@@ -19,7 +19,8 @@ import {
 } from '@/lib/icons';
 import { toast } from 'sonner';
 import { withTimeoutOrThrow } from '@/lib/async-timeout';
-import { liveAcademicSession } from '@/lib/reports/academic-period';
+import BodyPortal, { useOverlayScrollLock } from '@/components/ui/BodyPortal';
+import { liveAcademicSession, priorAcademicSession } from '@/lib/reports/academic-period';
 import { AcademicSessionScopeStrip, formatClassRowOptionLabel } from '@/components/reports/ReportSessionContextBanner';
 import {
   calendarSessionLabel,
@@ -106,6 +107,7 @@ function GradeModal({ sub, onClose, onSaved, onSaveAndNext, nextUngradedCount = 
     onSaveAndNext?: () => void;
     nextUngradedCount?: number;
 }) {
+    useOverlayScrollLock(true);
     const { profile } = useAuth();
     const max = sub.assignments?.max_points ?? 100;
     const [grade, setGrade] = useState<string>(sub.grade?.toString() ?? '');
@@ -220,8 +222,9 @@ function GradeModal({ sub, onClose, onSaved, onSaveAndNext, nextUngradedCount = 
     };
 
     return (
-        <div className="fixed inset-0 z-50 bg-foreground/35 dark:bg-black/70 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4" onClick={onClose}>
-            <div role="dialog" aria-modal="true" className="bg-card text-card-foreground border border-border rounded-t-[32px] sm:rounded-xl w-full sm:max-w-lg shadow-2xl max-h-[92vh] flex flex-col"
+        <BodyPortal>
+        <div className="fixed inset-0 z-[250] bg-foreground/35 dark:bg-black/70 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4" onClick={onClose}>
+            <div role="dialog" aria-modal="true" className="bg-card text-card-foreground border border-border rounded-t-[32px] sm:rounded-xl w-full sm:max-w-lg shadow-2xl max-h-[92dvh] flex flex-col"
                 onClick={e => e.stopPropagation()}>
 
                 {/* Drag handle (mobile) */}
@@ -418,6 +421,7 @@ function GradeModal({ sub, onClose, onSaved, onSaveAndNext, nextUngradedCount = 
                 </div>
             </div>
         </div>
+        </BodyPortal>
     );
 }
 
@@ -757,11 +761,17 @@ export default function GradesPage() {
     const isAdmin = role === 'admin';
     const canGrade = role === 'admin' || role === 'teacher';
     const activeSessionLabel = useMemo(() => {
+      if (sessionTermId === 'ALL') return 'All terms (including past & untagged)';
       const t = academicTerms.find((row) => row.id === sessionTermId);
       return t
         ? sessionLabel({ term: t.term_label, period: t.academic_year })
         : calendarSessionLabel();
     }, [academicTerms, sessionTermId]);
+
+    const prevTermId = useMemo(() => {
+      const prev = priorAcademicSession(liveAcademicSession());
+      return academicTerms.find((t) => t.academic_year === prev.periodLabel && t.term_label === prev.termLabel)?.id ?? '';
+    }, [academicTerms]);
 
     const filteredClassSession = useMemo(
       () => classSessionFromTerms(teacherClasses.find((c: any) => c.id === filterClass)?.academic_terms),
@@ -769,6 +779,7 @@ export default function GradesPage() {
     );
 
     const workingGradeSession = useMemo(() => {
+      if (sessionTermId === 'ALL') return liveSessionLike();
       const t = academicTerms.find((row) => row.id === sessionTermId);
       if (!t) return liveSessionLike();
       return { term: t.term_label, period: t.academic_year };
@@ -795,14 +806,15 @@ export default function GradesPage() {
                 const liveRow = terms.find((t) => t.academic_year === live.periodLabel && t.term_label === live.termLabel)
                   ?? terms.find((t) => t.is_current)
                   ?? terms[0];
-                const selectedId = sessionTermId || liveRow?.id || '';
+                const isAllTerms = sessionTermId === 'ALL';
+                const selectedId = isAllTerms ? '' : (sessionTermId || liveRow?.id || '');
                 if (!cancelled) {
                     setAcademicTerms(terms);
                     if (liveRow?.id) setLiveTermId(liveRow.id);
                     if (!sessionTermId && liveRow?.id) setSessionTermId(liveRow.id);
                 }
 
-                const includeUntagged = !selectedId;
+                const includeUntagged = isAllTerms || !selectedId;
                 const [subData, progData, courseData, classesRes] = await withTimeoutOrThrow(Promise.all([
                     isStaff
                         ? fetchSubmissionsForGrading({
@@ -1363,6 +1375,50 @@ export default function GradesPage() {
                         </div>
                     </div>
 
+                    <div className="flex flex-wrap items-center gap-1.5">
+                        <span className="inline-flex items-center gap-1 text-[10px] font-black uppercase tracking-wider text-muted-foreground mr-1">
+                            <ClockIcon className="w-3.5 h-3.5 text-primary" />
+                            Term scope:
+                        </span>
+                        {liveTermId && (
+                            <button
+                                type="button"
+                                onClick={() => setSessionTermId(liveTermId)}
+                                className={`min-h-8 rounded-lg px-2.5 py-1 text-xs font-black transition-colors ${
+                                    sessionTermId === liveTermId
+                                        ? 'bg-primary text-primary-foreground'
+                                        : 'border border-border bg-card text-foreground hover:bg-muted'
+                                }`}
+                            >
+                                Current term
+                            </button>
+                        )}
+                        {prevTermId && (
+                            <button
+                                type="button"
+                                onClick={() => setSessionTermId(prevTermId)}
+                                className={`min-h-8 rounded-lg px-2.5 py-1 text-xs font-black transition-colors ${
+                                    sessionTermId === prevTermId
+                                        ? 'bg-primary text-primary-foreground'
+                                        : 'border border-amber-500/40 bg-amber-500/10 text-amber-900 hover:bg-amber-500/20 dark:text-amber-200'
+                                }`}
+                            >
+                                ← Previous term
+                            </button>
+                        )}
+                        <button
+                            type="button"
+                            onClick={() => setSessionTermId('ALL')}
+                            className={`min-h-8 rounded-lg px-2.5 py-1 text-xs font-black transition-colors ${
+                                sessionTermId === 'ALL'
+                                    ? 'bg-primary text-primary-foreground'
+                                    : 'border border-border bg-card text-foreground hover:bg-muted'
+                            }`}
+                        >
+                            All terms
+                        </button>
+                    </div>
+
                     <div className="flex flex-col sm:flex-row gap-2 items-stretch sm:items-center">
                         <div className="sm:min-w-[240px]">
                             <select
@@ -1372,6 +1428,7 @@ export default function GradesPage() {
                               className="w-full px-3 py-3 bg-card shadow-sm border border-primary/30 rounded-xl text-sm text-foreground focus:outline-none focus:border-primary cursor-pointer"
                               title="Academic session for LMS grading isolation"
                             >
+                              <option value="ALL">All Terms (Include Past &amp; Untagged)</option>
                               {academicTerms.map((term) => (
                                 <option key={term.id} value={term.id}>
                                   {term.academic_year} · {term.term_label}{term.id === liveTermId ? ' · Current' : ''}

@@ -248,8 +248,10 @@ export async function POST(request: Request) {
       if (!nameMaps.byKey.has(key)) nameMaps.byKey.set(key, hit);
     }
 
+    const { generateTempPassword, normalizeRillcodTempPassword } = await import('@/lib/utils/password');
     for (const student of students) {
-      const { full_name, email, password, class_name, class_arm, class_id, gender } = student;
+      const { full_name, email, password: rawPassword, class_name, class_arm, class_id, gender } = student;
+      const password = rawPassword ? (normalizeRillcodTempPassword(rawPassword) || generateTempPassword()) : '';
       const duplicateExceptionReason = student.duplicate_exception_reason?.trim() || null;
       const hasDuplicateException = !!duplicateExceptionReason && duplicateExceptionReason.length >= 10;
 
@@ -403,7 +405,7 @@ export async function POST(request: Request) {
       }
 
       try {
-        // Attempt to create auth user
+        // Attempt to create auth user — printed Rillcod@XXXX class slips work immediately without a password wall
         const { data: authData, error: signupErr } = await supabaseAdmin.auth.admin.createUser({
           email: email.trim().toLowerCase(),
           password,
@@ -411,7 +413,7 @@ export async function POST(request: Request) {
           user_metadata: {
             full_name: full_name.trim(),
             role: 'student',
-            must_change_password: true,
+            must_change_password: false,
             ...(resolvedSchoolId ? { school_id: resolvedSchoolId } : {}),
           },
         });
@@ -470,7 +472,7 @@ export async function POST(request: Request) {
           user_metadata: {
             full_name: full_name.trim(),
             role: 'student',
-            must_change_password: true,
+            must_change_password: false,
             school_id: resolvedSchoolId,
             class_id: effectiveClassId,
           },
@@ -509,23 +511,12 @@ export async function POST(request: Request) {
           await supabaseAdmin.from('portal_users')
             .update({ is_deleted: true, is_active: false, class_id: null })
             .eq('id', ghost.id);
-          // Mirror is_deleted into the registry too (status alone left phantoms in
-          // registry-backed lists — the duplicate-appears-twice bug).
-          //
-          // status is deliberately not touched: students_status_check allows only
-          // pending, approved and rejected, so writing 'inactive' fails the whole
-          // update and the mirror never happens — which is the phantom this line
-          // was added to prevent. Deletion is is_deleted plus is_active, and
-          // nothing reads status for it; the 'inactive' the students list shows is
-          // derived from is_active in the page, not stored here.
           await supabaseAdmin.from('students')
             .update({ is_deleted: true, is_active: false })
             .eq('user_id', ghost.id);
         }
 
-        // Existing auth user, past every skip/conflict gate — NOW reset the password to
-        // the freshly printed credential and force a change on next login. Failing here
-        // fails the row before any profile mutation, so credentials never print wrong.
+        // Existing auth user, past every skip/conflict gate — sync password to canonical Rillcod@XXXX
         if (status === 'updated') {
           const { data: existingProfile } = await supabaseAdmin
             .from('portal_users')
@@ -586,7 +577,8 @@ export async function POST(request: Request) {
 
           const { error: pwErr } = await supabaseAdmin.auth.admin.updateUserById(authUserId, {
             password,
-            user_metadata: { must_change_password: true },
+            email_confirm: true,
+            user_metadata: { must_change_password: false },
           });
           if (pwErr) {
             results.push({

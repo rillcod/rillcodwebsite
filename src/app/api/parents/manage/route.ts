@@ -203,14 +203,27 @@ export async function PATCH(req: Request) {
       return NextResponse.json({ error: 'Parent profile not found' }, { status: 404 });
     }
 
-    // Password reset shortcut
+    // Password reset shortcut — issue canonical Rillcod@XXXX and sync Credentials Vault
     if (reset_password) {
       const newPw = generateTempPassword();
       const { error: pwErr } = await admin.auth.admin.updateUserById(parent_id, {
         password: newPw,
-        user_metadata: { must_change_password: true },
+        email_confirm: true,
+        user_metadata: { must_change_password: false },
       });
       if (pwErr) throw pwErr;
+      if (parent.email) {
+        const { archivePortalCredential } = await import('@/lib/credentials/archive-registration-result');
+        await archivePortalCredential(admin as any, {
+          schoolId: parent.school_id ?? null,
+          schoolName: parent.school_name ?? null,
+          fullName: parent.full_name || 'Parent',
+          email: parent.email,
+          password: newPw,
+          batchLabel: 'Parent Credentials',
+          status: 'updated',
+        });
+      }
       return NextResponse.json({ success: true, new_password: newPw });
     }
 

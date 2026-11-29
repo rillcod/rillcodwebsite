@@ -400,21 +400,63 @@ function ReportingPeriodLock({ term, period, set, unlocked, setUnlocked, readOnl
     setUnlocked: (v: boolean) => void;
     readOnly?: boolean;
 }) {
+    const quick = recentSelectableSessions(new Date(), 2);
+    const liveItem = quick[0];
+    const prevItem = quick[1];
     if (readOnly || !unlocked) {
         return (
-            <div className="flex flex-wrap items-center gap-2 bg-emerald-500/10 border border-emerald-500/25 rounded-xl px-4 py-3">
-                <span className="text-emerald-600 dark:text-emerald-400">🔒</span>
-                <p className="text-[11px] text-emerald-700 dark:text-emerald-300 font-bold">
-                    Reports you save here belong to{' '}
-                    <span className="underline">{term || '—'}</span>
-                    {' · '}
-                    <span className="underline">{period || '— set year —'}</span>.
-                </p>
+            <div className="space-y-2.5 bg-emerald-500/10 border border-emerald-500/25 rounded-xl px-4 py-3">
+                <div className="flex flex-wrap items-center gap-2">
+                    <span className="text-emerald-600 dark:text-emerald-400">🔒</span>
+                    <p className="text-[11px] text-emerald-800 dark:text-emerald-200 font-bold">
+                        Reports you save here belong to{' '}
+                        <span className="underline">{term || '—'}</span>
+                        {' · '}
+                        <span className="underline">{period || '— set year —'}</span>.
+                    </p>
+                </div>
                 {!readOnly && (
-                    <button type="button" onClick={() => setUnlocked(true)}
-                        className="ml-auto text-[10px] font-black uppercase tracking-wider text-emerald-600 dark:text-emerald-400 hover:text-emerald-700 dark:hover:text-emerald-300 underline underline-offset-2">
-                        Change period
-                    </button>
+                    <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
+                        {liveItem && (
+                            <button
+                                type="button"
+                                onClick={() => {
+                                    setUnlocked(false);
+                                    set(s => ({ ...s, report_term: liveItem.termLabel, report_period: liveItem.periodLabel, term_id: '' }));
+                                }}
+                                className={`min-h-9 rounded-lg px-3 py-1.5 text-xs font-black transition-all ${
+                                    term === liveItem.termLabel && period === liveItem.periodLabel
+                                        ? 'bg-primary text-primary-foreground shadow-sm'
+                                        : 'border border-border bg-card text-foreground hover:bg-muted'
+                                }`}
+                            >
+                                Current: {liveItem.label}
+                            </button>
+                        )}
+                        {prevItem && (
+                            <button
+                                type="button"
+                                onClick={() => {
+                                    setUnlocked(true);
+                                    set(s => ({ ...s, report_term: prevItem.termLabel, report_period: prevItem.periodLabel, term_id: '' }));
+                                }}
+                                className={`min-h-9 rounded-lg px-3 py-1.5 text-xs font-black transition-all ${
+                                    term === prevItem.termLabel && period === prevItem.periodLabel
+                                        ? 'bg-primary text-primary-foreground shadow-sm'
+                                        : 'border border-amber-500/40 bg-amber-500/10 text-amber-900 hover:bg-amber-500/20 dark:text-amber-200'
+                                }`}
+                            >
+                                ← Previous: {prevItem.label}
+                            </button>
+                        )}
+                        <button
+                            type="button"
+                            onClick={() => setUnlocked(true)}
+                            className="min-h-9 rounded-lg border border-border bg-card px-3 py-1.5 text-xs font-bold text-foreground hover:bg-muted"
+                        >
+                            Other term / year…
+                        </button>
+                    </div>
                 )}
             </div>
         );

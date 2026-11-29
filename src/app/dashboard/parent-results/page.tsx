@@ -1,20 +1,22 @@
 'use client';
 
 import { useAuth } from '@/contexts/auth-context';
-import { useEffect, useState, Suspense, useMemo } from 'react';
+import { useEffect, useState, Suspense, useMemo, useRef } from 'react';
 import { useSearchParams } from 'next/navigation';
 import { createClient } from '@/lib/supabase/client';
 import {
   DocumentChartBarIcon, AcademicCapIcon, ClipboardDocumentCheckIcon,
   TrophyIcon, UserIcon, HeartIcon, CheckCircleIcon, ShareIcon, PrinterIcon,
-  ExclamationTriangleIcon,
+  ExclamationTriangleIcon, ArrowDownTrayIcon, ClockIcon,
 } from '@/lib/icons';
 import { toast } from 'sonner';
 import { fetchWithTimeoutOrThrow } from '@/lib/async-timeout';
+import { compareReportsByPeriodDesc } from '@/lib/reports/academic-period';
 import { ParentPortalSessionBanner, ParentChildEnrollmentBanner } from '@/components/reports/ReportSessionContextBanner';
 import { parseScoreAuthority, progressReportComplement, scoreAuthorityFromStanding } from '@/lib/reports/complement';
 import { formatHostMark, hostLearningEvidence, hostSchoolScoreboard } from '@/lib/academic/host-marks';
 import ModernReportCard from '@/components/reports/ModernReportCard';
+import { generateReportPDF } from '@/lib/pdf-utils';
 
 interface Child {
   id: string;
@@ -139,6 +141,9 @@ function ParentResultsContent() {
   const [loadingChildren, setLoadingChildren] = useState(true);
   const [loadingReports, setLoadingReports] = useState(false);
   const [expandedId, setExpandedId] = useState<string | null>(null);
+  const [sessionFilter, setSessionFilter] = useState<string>('all');
+  const [downloadingPdfId, setDownloadingPdfId] = useState<string | null>(null);
+  const pdfCaptureRef = useRef<HTMLDivElement>(null);
   const [childrenError, setChildrenError] = useState('');
   const [reportsError, setReportsError] = useState('');
   const [childrenRevision, setChildrenRevision] = useState(0);
@@ -183,6 +188,7 @@ function ParentResultsContent() {
     let cancelled = false;
     setLoadingReports(true);
     setReports([]);
+    setSessionFilter('all');
     setReportsError('');
     setEnrollmentLabel(null);
     setIsEnrollmentActive(undefined);
@@ -195,7 +201,9 @@ function ParentResultsContent() {
       .then(data => {
         if (cancelled) return;
         if (!data.success) throw new Error(data.error || 'Failed to load report cards');
-        setReports((data.reports ?? []) as Report[]);
+        const ordered = [...((data.reports ?? []) as Report[])].sort(compareReportsByPeriodDesc);
+        setReports(ordered);
+        setExpandedId(ordered[0]?.id ?? null);
         setEnrollmentLabel(data.enrollment_label ?? null);
         setIsEnrollmentActive(data.is_enrollment_active);
         setProgrammeStanding(data.programme_standing === 'compulsory' ? 'compulsory' : 'optional');
@@ -212,6 +220,23 @@ function ParentResultsContent() {
     return () => { cancelled = true; };
   }, [selectedId, reportsRevision]);
 
+  const sessionTabs = useMemo(() => {
+    const seen = new Map<string, { key: string; label: string; count: number }>();
+    for (const r of reports) {
+      const key = `${r.report_period || ''}|${r.report_term || ''}`;
+      const label = [r.report_term, r.report_period].filter(Boolean).join(' · ') || 'Report';
+      const existing = seen.get(key);
+      if (existing) existing.count += 1;
+      else seen.set(key, { key, label, count: 1 });
+    }
+    return [...seen.values()];
+  }, [reports]);
+
+  const visibleReports = useMemo(() => {
+    if (sessionFilter === 'all') return reports;
+    return reports.filter((r) => `${r.report_period || ''}|${r.report_term || ''}` === sessionFilter);
+  }, [reports, sessionFilter]);
+
   if (profile?.role !== 'parent') {
     return (
       <div className="flex items-center justify-center h-64">
@@ -224,13 +249,31 @@ function ParentResultsContent() {
   const pageCopy = progressReportComplement(
     scoreAuthorityFromStanding(selectedChild?.programme_standing ?? programmeStanding),
   );
-  const scoredReports = reports.filter(report =>
+
+  const scoredReports = visibleReports.filter(report =>
     report.overall_score != null && Number.isFinite(Number(report.overall_score)),
   );
   const avgScore = scoredReports.length > 0
     ? Math.round(scoredReports.reduce((sum, report) => sum + Number(report.overall_score), 0) / scoredReports.length)
     : null;
-  const printableReport = reports.find(r => r.id === expandedId) ?? reports[0] ?? null;
+  const printableReport = visibleReports.find(r => r.id === expandedId) ?? visibleReports[0] ?? reports[0] ?? null;
+
+  const handleDownloadPdf = async (report: Report) => {
+    if (!selectedChild) return;
+    setExpandedId(report.id);
+    setDownloadingPdfId(report.id);
+    try {
+      await new Promise((resolve) => setTimeout(resolve, 120));
+      if (!pdfCaptureRef.current) throw new Error('Report capture not ready');
+      const safeName = `${selectedChild.full_name}_${report.report_term || 'Report'}_${report.report_period || ''}`
+        .replace(/[^A-Za-z0-9_-]+/g, '_');
+      await generateReportPDF(pdfCaptureRef.current, `${safeName}.pdf`);
+    } catch {
+      toast.error('Could not generate PDF. Try Print instead.');
+    } finally {
+      setDownloadingPdfId(null);
+    }
+  };
 
   return (
     <>
@@ -346,7 +389,46 @@ function ParentResultsContent() {
 
           {!loadingReports && !reportsError && reports.length > 0 && (
             <div className="space-y-3 mobile-page-root">
-              {reports.map(report => {
+              {sessionTabs.length > 1 && (
+                <div className="flex flex-wrap items-center gap-1.5 rounded-xl border border-border bg-card p-2.5">
+                  <span className="inline-flex items-center gap-1 text-[10px] font-black uppercase tracking-wider text-muted-foreground mr-1">
+                    <ClockIcon className="h-3.5 w-3.5 text-primary" />
+                    Term:
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setSessionFilter('all')}
+                    className={`min-h-8 rounded-lg px-2.5 py-1 text-xs font-black transition-colors ${
+                      sessionFilter === 'all'
+                        ? 'bg-primary text-primary-foreground'
+                        : 'border border-border bg-background text-foreground hover:bg-muted'
+                    }`}
+                  >
+                    All terms ({reports.length})
+                  </button>
+                  {sessionTabs.map((tab) => (
+                    <button
+                      key={tab.key}
+                      type="button"
+                      onClick={() => {
+                        setSessionFilter(tab.key);
+                        const firstMatch = reports.find(
+                          (r) => `${r.report_period || ''}|${r.report_term || ''}` === tab.key,
+                        );
+                        if (firstMatch) setExpandedId(firstMatch.id);
+                      }}
+                      className={`min-h-8 rounded-lg px-2.5 py-1 text-xs font-black transition-colors ${
+                        sessionFilter === tab.key
+                          ? 'bg-primary text-primary-foreground'
+                          : 'border border-border bg-background text-foreground hover:bg-muted'
+                      }`}
+                    >
+                      {tab.label}
+                    </button>
+                  ))}
+                </div>
+              )}
+              {visibleReports.map(report => {
                 const isOpen = expandedId === report.id;
                 const copy = progressReportComplement(
                   parseScoreAuthority(report.engagement_metrics) === 'host_school'
@@ -522,9 +604,19 @@ function ParentResultsContent() {
                             {report.report_date ? `  ·  ${new Date(report.report_date).toLocaleDateString('en-GB')}` : ''}
                           </span>
                           <div className="flex items-center gap-2">
+                            {/* Download PDF */}
+                            <button
+                              type="button"
+                              disabled={downloadingPdfId === report.id}
+                              onClick={() => void handleDownloadPdf(report)}
+                              className="flex items-center gap-1.5 px-3 py-1.5 bg-primary text-primary-foreground hover:opacity-90 disabled:opacity-50 text-[10px] font-black uppercase tracking-widest transition-all"
+                            >
+                              <ArrowDownTrayIcon className="w-3.5 h-3.5" />
+                              {downloadingPdfId === report.id ? 'Saving…' : 'PDF'}
+                            </button>
                             {/* Print */}
                             <button
-                              onClick={() => window.print()}
+                              onClick={() => { setExpandedId(report.id); setTimeout(() => window.print(), 80); }}
                               className="flex items-center gap-1.5 px-3 py-1.5 bg-white/5 border border-border hover:bg-white/10 text-[10px] font-black uppercase tracking-widest text-muted-foreground hover:text-foreground transition-all"
                             >
                               <PrinterIcon className="w-3.5 h-3.5" /> Print
@@ -554,16 +646,30 @@ function ParentResultsContent() {
       )}
     </div>
     {selectedChild && printableReport && (
-      <div className="hidden print:block print:w-[794px] print:mx-auto" data-theme="light" style={{ background: '#ffffff', color: '#111827', colorScheme: 'light' }}>
-        <ModernReportCard
-          report={{
-            ...(printableReport as any),
-            student_name: (printableReport as any).student_name || selectedChild.full_name,
-            school_name: (printableReport as any).school_name || selectedChild.school_name,
-          }}
-          orgSettings={null}
-        />
-      </div>
+      <>
+        <div className="print:hidden" style={{ position: 'fixed', left: -9999, top: 0, pointerEvents: 'none', zIndex: -100 }} aria-hidden="true">
+          <div ref={pdfCaptureRef} data-theme="light" style={{ background: '#ffffff', color: '#111827', colorScheme: 'light' }}>
+            <ModernReportCard
+              report={{
+                ...(printableReport as any),
+                student_name: (printableReport as any).student_name || selectedChild.full_name,
+                school_name: (printableReport as any).school_name || selectedChild.school_name,
+              }}
+              orgSettings={null}
+            />
+          </div>
+        </div>
+        <div className="hidden print:block print:w-[794px] print:mx-auto" data-theme="light" style={{ background: '#ffffff', color: '#111827', colorScheme: 'light' }}>
+          <ModernReportCard
+            report={{
+              ...(printableReport as any),
+              student_name: (printableReport as any).student_name || selectedChild.full_name,
+              school_name: (printableReport as any).school_name || selectedChild.school_name,
+            }}
+            orgSettings={null}
+          />
+        </div>
+      </>
     )}
     </>
   );

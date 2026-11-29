@@ -285,6 +285,7 @@ function ResultsPageInner() {
 
     // ── Edit / Delete state ────────────────────────────────────────────────────
     const [showEditModal, setShowEditModal] = useState(false);
+    const [showBulkMoveModal, setShowBulkMoveModal] = useState(false);
     const [moveNotice, setMoveNotice] = useState<string | null>(null);
     const [isDeletingReport, setIsDeletingReport] = useState(false);
     const [isTogglingInvoice, setIsTogglingInvoice] = useState(false);
@@ -652,7 +653,7 @@ function ResultsPageInner() {
                 );
                 await Promise.all(chunks.map(async (chunk) => {
                     let reportsQuery = db.from('student_progress_reports')
-                        .select('id, student_id, course_id, overall_grade, is_published, updated_at, report_date, report_term, report_period, school_section')
+                        .select('id, student_id, student_name, course_id, course_name, overall_grade, is_published, updated_at, report_date, report_term, report_period, school_section')
                         .in('student_id', chunk);
 
                     if (prefCourseId) {
@@ -1747,6 +1748,19 @@ function ResultsPageInner() {
                                                 : `Email ${selectedIds.size}`}
                                         </span>
                                     </button>
+                                    {isEditor && [...selectedIds].some((id) => Boolean(reportsMap[id]?.id)) && (
+                                        <button
+                                            type="button"
+                                            onClick={() => { setMoveNotice(null); setShowBulkMoveModal(true); }}
+                                            className="inline-flex min-h-11 shrink-0 items-center gap-1.5 rounded-xl border border-amber-500/40 bg-amber-500/15 px-3.5 py-2.5 text-xs font-black text-amber-900 transition-all hover:bg-amber-500/25 dark:text-amber-200"
+                                            title="Move all selected students' reports to another term or academic year at once"
+                                        >
+                                            <ClockIcon className="h-4 w-4 shrink-0" />
+                                            <span className="whitespace-nowrap">
+                                                Move Term ({[...selectedIds].filter((id) => Boolean(reportsMap[id]?.id)).length})
+                                            </span>
+                                        </button>
+                                    )}
                                 </>
                             )}
                             {isStaff && staffPeriodReady && students.length > 0 && (
@@ -2882,6 +2896,40 @@ function ResultsPageInner() {
                             setReportsMap((prev) => ({ ...prev, [selectedStudent.id]: updatedReport }));
                         }
                     }
+                }}
+            />
+
+            <MoveReportTermModal
+                open={showBulkMoveModal && selectedIds.size > 0}
+                report={null}
+                batchReports={[...selectedIds]
+                    .map((sid) => {
+                        const r = reportsMap[sid];
+                        if (!r?.id) return null;
+                        const stu = students.find((s) => s.id === sid);
+                        return {
+                            id: String(r.id),
+                            student_name: r.student_name || stu?.full_name || 'Student',
+                            course_name: r.course_name || null,
+                            report_term: r.report_term || confirmedPeriod?.term || null,
+                            report_period: r.report_period || confirmedPeriod?.year || null,
+                            is_published: Boolean(r.is_published),
+                            updated_at: r.updated_at || null,
+                        };
+                    })
+                    .filter((item): item is NonNullable<typeof item> => Boolean(item))}
+                onClose={() => setShowBulkMoveModal(false)}
+                onBatchMoved={(summary) => {
+                    setShowBulkMoveModal(false);
+                    setSelectedIds(new Set());
+                    const detail = summary.skippedCount > 0
+                        ? ` (${summary.skippedCount} skipped${summary.firstError ? ` — ${summary.firstError}` : ''})`
+                        : '';
+                    setMoveNotice(
+                        `Moved ${summary.movedCount} report${summary.movedCount === 1 ? '' : 's'} to ${summary.report_term} · ${summary.report_period}${detail}.`,
+                    );
+                    applyRosterPeriod({ year: summary.report_period, term: summary.report_term });
+                    setRefreshTick((t) => t + 1);
                 }}
             />
         </div>

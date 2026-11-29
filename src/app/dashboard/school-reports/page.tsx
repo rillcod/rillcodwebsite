@@ -1,11 +1,13 @@
 "use client";
 
 import Link from "next/link";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { SchoolReportLibrary } from "@/components/school-reports/SchoolReportLibrary";
+import { liveAcademicSession, priorAcademicSession } from "@/lib/reports/academic-period";
 import {
   AcademicCapIcon,
   BuildingOffice2Icon,
+  ClockIcon,
   DocumentTextIcon,
   MagnifyingGlassIcon,
   PlusIcon,
@@ -34,6 +36,17 @@ export default function SchoolReportsLibraryPage() {
 
   const canManage = role === "admin" || role === "teacher";
   const isSchool = role === "school";
+
+  const liveSession = useMemo(() => liveAcademicSession(), []);
+  const prevSession = useMemo(() => priorAcademicSession(liveSession), [liveSession]);
+  const liveTermRow = useMemo(
+    () => terms.find((t) => t.academic_year === liveSession.periodLabel && t.term_label === liveSession.termLabel) ?? null,
+    [terms, liveSession],
+  );
+  const prevTermRow = useMemo(
+    () => terms.find((t) => t.academic_year === prevSession.periodLabel && t.term_label === prevSession.termLabel) ?? null,
+    [terms, prevSession],
+  );
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -168,57 +181,106 @@ export default function SchoolReportsLibraryPage() {
           </div>
         </div>
 
-        {/* Integrated Filter & Status Bar */}
-        {canManage && (
-          <div className="pt-3 border-t border-border flex flex-col sm:flex-row sm:items-center gap-2.5">
-            <div className="relative flex-1 min-w-[200px]">
-              <MagnifyingGlassIcon className="h-4 w-4 text-muted-foreground absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
-              <input
-                aria-label="Search school reports"
-                type="search"
-                value={search}
-                onChange={(e) => setSearch(e.target.value)}
-                placeholder="Search school, title, or term…"
-                className="w-full min-h-10 rounded-xl border border-border bg-background pl-9 pr-3 py-2 text-sm text-foreground placeholder:text-muted-foreground focus:border-primary focus:outline-none"
-              />
-            </div>
-
-            <select
-              aria-label="Filter by academic term"
-              value={termFilter}
-              onChange={(e) => setTermFilter(e.target.value)}
-              className="min-h-10 rounded-xl border border-border bg-background px-3 py-2 text-xs sm:text-sm font-semibold text-foreground focus:border-primary focus:outline-none"
-            >
-              <option value="">All terms</option>
-              {terms.map((term) => (
-                <option key={term.id} value={term.id}>
-                  {term.academic_year} · {term.term_label}
-                </option>
-              ))}
-            </select>
-
-            <div className="inline-flex rounded-xl border border-border bg-background p-0.5 overflow-x-auto">
-              {(
-                [
-                  ["all", "All"],
-                  ["published", "Published"],
-                  ["draft", "Drafts"],
-                  ["archived", "Archived"],
-                ] as const
-              ).map(([value, label]) => (
+        {/* Integrated Filter & Term Retrieval Bar (Staff + Partner Schools) */}
+        {(canManage || isSchool) && (
+          <div className="pt-3 border-t border-border space-y-2.5">
+            {(liveTermRow || prevTermRow) && (
+              <div className="flex flex-wrap items-center gap-1.5">
+                <span className="inline-flex items-center gap-1 text-[10px] font-black uppercase tracking-wider text-muted-foreground mr-1">
+                  <ClockIcon className="h-3.5 w-3.5 text-primary" />
+                  Quick term:
+                </span>
                 <button
-                  key={value}
                   type="button"
-                  onClick={() => setStatusFilter(value)}
-                  className={`min-h-9 rounded-lg px-3 py-1.5 text-xs font-bold whitespace-nowrap transition-colors ${
-                    statusFilter === value
-                      ? "bg-primary text-primary-foreground shadow-2xs"
-                      : "text-muted-foreground hover:text-foreground"
+                  onClick={() => setTermFilter("")}
+                  className={`min-h-8 rounded-lg px-2.5 py-1 text-xs font-black transition-colors ${
+                    termFilter === ""
+                      ? "bg-primary text-primary-foreground"
+                      : "border border-border bg-background text-foreground hover:bg-muted"
                   }`}
                 >
-                  {label}
+                  All terms
                 </button>
-              ))}
+                {liveTermRow && (
+                  <button
+                    type="button"
+                    onClick={() => setTermFilter(liveTermRow.id)}
+                    className={`min-h-8 rounded-lg px-2.5 py-1 text-xs font-black transition-colors ${
+                      termFilter === liveTermRow.id
+                        ? "bg-primary text-primary-foreground"
+                        : "border border-border bg-background text-foreground hover:bg-muted"
+                    }`}
+                  >
+                    Current: {liveTermRow.term_label} · {liveTermRow.academic_year}
+                  </button>
+                )}
+                {prevTermRow && (
+                  <button
+                    type="button"
+                    onClick={() => setTermFilter(prevTermRow.id)}
+                    className={`min-h-8 rounded-lg px-2.5 py-1 text-xs font-black transition-colors ${
+                      termFilter === prevTermRow.id
+                        ? "bg-primary text-primary-foreground"
+                        : "border border-amber-500/40 bg-amber-500/10 text-amber-900 hover:bg-amber-500/20 dark:text-amber-200"
+                    }`}
+                  >
+                    ← Previous: {prevTermRow.term_label} · {prevTermRow.academic_year}
+                  </button>
+                )}
+              </div>
+            )}
+            <div className="flex flex-col sm:flex-row sm:items-center gap-2.5">
+              <div className="relative flex-1 min-w-[200px]">
+                <MagnifyingGlassIcon className="h-4 w-4 text-muted-foreground absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                <input
+                  aria-label="Search school reports"
+                  type="search"
+                  value={search}
+                  onChange={(e) => setSearch(e.target.value)}
+                  placeholder="Search school, title, or term…"
+                  className="w-full min-h-10 rounded-xl border border-border bg-background pl-9 pr-3 py-2 text-sm text-foreground placeholder:text-muted-foreground focus:border-primary focus:outline-none"
+                />
+              </div>
+
+              <select
+                aria-label="Filter by academic term"
+                value={termFilter}
+                onChange={(e) => setTermFilter(e.target.value)}
+                className="min-h-10 rounded-xl border border-border bg-background px-3 py-2 text-xs sm:text-sm font-semibold text-foreground focus:border-primary focus:outline-none"
+              >
+                <option value="">All terms</option>
+                {terms.map((term) => (
+                  <option key={term.id} value={term.id}>
+                    {term.academic_year} · {term.term_label}
+                  </option>
+                ))}
+              </select>
+
+              {canManage && (
+                <div className="inline-flex rounded-xl border border-border bg-background p-0.5 overflow-x-auto">
+                  {(
+                    [
+                      ["all", "All"],
+                      ["published", "Published"],
+                      ["draft", "Drafts"],
+                      ["archived", "Archived"],
+                    ] as const
+                  ).map(([value, label]) => (
+                    <button
+                      key={value}
+                      type="button"
+                      onClick={() => setStatusFilter(value)}
+                      className={`min-h-9 rounded-lg px-3 py-1.5 text-xs font-bold whitespace-nowrap transition-colors ${
+                        statusFilter === value
+                          ? "bg-primary text-primary-foreground shadow-2xs"
+                          : "text-muted-foreground hover:text-foreground"
+                      }`}
+                    >
+                      {label}
+                    </button>
+                  ))}
+                </div>
+              )}
             </div>
           </div>
         )}

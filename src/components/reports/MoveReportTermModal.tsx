@@ -33,22 +33,37 @@ export type MovedReportResult = {
   sessionChanged: boolean;
 };
 
+export type BatchMovedReportResult = {
+  movedCount: number;
+  skippedCount: number;
+  report_term: string;
+  report_period: string;
+  firstError?: string;
+};
+
 type Props = {
   open: boolean;
   report: MovableReportSummary | null;
+  batchReports?: MovableReportSummary[];
   studentName?: string | null;
   onClose: () => void;
-  onMoved: (result: MovedReportResult) => void;
+  onMoved?: (result: MovedReportResult) => void;
+  onBatchMoved?: (result: BatchMovedReportResult) => void;
 };
 
 export function MoveReportTermModal({
   open,
   report,
+  batchReports,
   studentName,
   onClose,
   onMoved,
+  onBatchMoved,
 }: Props) {
   useOverlayScrollLock(open);
+
+  const isBatch = Boolean(batchReports && batchReports.length > 0);
+  const seedReport = isBatch ? batchReports![0] ?? null : report;
 
   const live = useMemo(() => liveAcademicSession(), []);
   const quickSessions = useMemo(() => recentSelectableSessions(new Date(), 5), []);
@@ -60,42 +75,48 @@ export function MoveReportTermModal({
   const [keepPublished, setKeepPublished] = useState(true);
   const [autoYearHint, setAutoYearHint] = useState('');
   const [saving, setSaving] = useState(false);
+  const [batchProgress, setBatchProgress] = useState<{ done: number; total: number } | null>(null);
   const [error, setError] = useState('');
   const [needsDraftOverwriteConfirm, setNeedsDraftOverwriteConfirm] = useState(false);
 
   useEffect(() => {
-    if (!open || !report) return;
-    setCourseName(report.course_name ?? '');
-    setTargetTerm(report.report_term || live.termLabel);
-    setTargetPeriod(report.report_period || live.periodLabel);
-    setKeepPublished(Boolean(report.is_published));
+    if (!open || !seedReport) return;
+    setCourseName(seedReport.course_name ?? '');
+    setTargetTerm(seedReport.report_term || live.termLabel);
+    setTargetPeriod(seedReport.report_period || live.periodLabel);
+    const anyPublished = isBatch
+      ? Boolean(batchReports?.some((r) => r.is_published))
+      : Boolean(seedReport.is_published);
+    setKeepPublished(anyPublished);
     setAutoYearHint('');
+    setBatchProgress(null);
     setError('');
     setNeedsDraftOverwriteConfirm(false);
-  }, [open, report, live.termLabel, live.periodLabel]);
+  }, [open, isBatch, batchReports, seedReport, live.termLabel, live.periodLabel]);
 
-  if (!open || !report) return null;
+  if (!open || !seedReport) return null;
 
   const storedSession = {
-    term: report.report_term ?? '',
-    period: report.report_period ?? '',
+    term: seedReport.report_term ?? '',
+    period: seedReport.report_period ?? '',
   };
   const nextSession = {
     term: targetTerm.trim(),
     period: targetPeriod.trim(),
   };
   const sessionChanged = !sessionsMatch(storedSession, nextSession);
-  const courseChanged = courseName.trim() !== String(report.course_name ?? '').trim();
+  const courseChanged = !isBatch && courseName.trim() !== String(seedReport.course_name ?? '').trim();
   const isFutureTarget = Boolean(
     nextSession.term && nextSession.period && isFutureAcademicSession(nextSession.term, nextSession.period),
   );
+  const anyPublishedInScope = isBatch
+    ? Boolean(batchReports?.some((r) => r.is_published))
+    : Boolean(seedReport.is_published);
 
   const handlePickTerm = (nextTermValue: string) => {
     setTargetTerm(nextTermValue);
     setNeedsDraftOverwriteConfirm(false);
     setError('');
-    // Smart auto-year match: if selecting e.g. Third Term while the year is 2026/2027
-    // (which hasn't started yet), automatically step back to 2025/2026!
     if (targetPeriod && isFutureAcademicSession(nextTermValue, targetPeriod)) {
       const startY = academicYearStart(targetPeriod);
       if (startY > 2000) {
@@ -120,8 +141,99 @@ export function MoveReportTermModal({
     setError('');
   };
 
+  const moveOneReport = async (
+    item: MovableReportSummary,
+    opts: { overwriteDraft: boolean; overrideCourseName?: string },
+  ): Promise<
+    | { ok: true; result: MovedReportResult }
+    | { ok: false; code?: string; error: string }
+  > => {
+    let currentUpdatedAt = item.updated_at ?? null;
+    const wasPublished = Boolean(item.is_published);
+    let currentlyPublished = wasPublished;
+    const itemSessionChanged = !sessionsMatch(
+      { term: item.report_term ?? '', period: item.report_period ?? '' },
+      nextSession,
+    );
+
+    if (wasPublished) {
+      const unpubRes = await fetch(`/api/progress-reports/${item.id}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          is_published: false,
+          expected_updated_at: currentUpdatedAt,
+        }),
+      });
+      const unpubJson = await unpubRes.json().catch(() => ({}));
+      if (!unpubRes.ok) {
+        return {
+          ok: false,
+          code: unpubJson.code,
+          error: unpubJson.error || 'Could not unlock published report before moving.',
+        };
+      }
+      currentUpdatedAt = unpubJson.data?.updated_at ?? currentUpdatedAt;
+      currentlyPublished = false;
+    }
+
+    const effectiveCourseName = (opts.overrideCourseName ?? item.course_name ?? '').trim();
+    const patchRes = await fetch(`/api/progress-reports/${item.id}`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        ...(effectiveCourseName ? { course_name: effectiveCourseName } : {}),
+        report_term: targetTerm.trim(),
+        report_period: targetPeriod.trim(),
+        move_session: itemSessionChanged,
+        overwrite_target_draft: opts.overwriteDraft,
+        allow_backfill: true,
+        expected_updated_at: currentUpdatedAt,
+      }),
+    });
+    const patchJson = await patchRes.json().catch(() => ({}));
+    if (!patchRes.ok) {
+      return {
+        ok: false,
+        code: patchJson.code,
+        error: patchJson.error || 'Failed to reassign report term.',
+      };
+    }
+
+    currentUpdatedAt = patchJson.data?.updated_at ?? currentUpdatedAt;
+
+    if (wasPublished && keepPublished) {
+      const repubRes = await fetch(`/api/progress-reports/${item.id}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          is_published: true,
+          expected_updated_at: currentUpdatedAt,
+        }),
+      });
+      const repubJson = await repubRes.json().catch(() => ({}));
+      if (repubRes.ok) {
+        currentUpdatedAt = repubJson.data?.updated_at ?? currentUpdatedAt;
+        currentlyPublished = true;
+      }
+    }
+
+    return {
+      ok: true,
+      result: {
+        id: item.id,
+        course_name: effectiveCourseName || String(item.course_name ?? ''),
+        report_term: targetTerm.trim(),
+        report_period: targetPeriod.trim(),
+        is_published: currentlyPublished,
+        updated_at: currentUpdatedAt,
+        sessionChanged: itemSessionChanged,
+      },
+    };
+  };
+
   const submitMove = async (overwriteDraft = false) => {
-    if (!courseName.trim()) {
+    if (!isBatch && !courseName.trim()) {
       setError('Course name cannot be empty.');
       return;
     }
@@ -139,78 +251,54 @@ export function MoveReportTermModal({
     setSaving(true);
     setError('');
     try {
-      let currentUpdatedAt = report.updated_at ?? null;
-      const wasPublished = Boolean(report.is_published);
-      let currentlyPublished = wasPublished;
-
-      // Published reports require an explicit unpublish step before changing academic identity
-      if (wasPublished) {
-        const unpubRes = await fetch(`/api/progress-reports/${report.id}`, {
-          method: 'PATCH',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            is_published: false,
-            expected_updated_at: currentUpdatedAt,
-          }),
-        });
-        const unpubJson = await unpubRes.json().catch(() => ({}));
-        if (!unpubRes.ok) {
-          throw new Error(unpubJson.error || 'Could not unlock published report before moving.');
+      if (isBatch && batchReports) {
+        let movedCount = 0;
+        let skippedCount = 0;
+        let firstError = '';
+        let hitDraftConflict = false;
+        setBatchProgress({ done: 0, total: batchReports.length });
+        for (let i = 0; i < batchReports.length; i += 1) {
+          const item = batchReports[i];
+          const res = await moveOneReport(item, { overwriteDraft });
+          if (res.ok) {
+            movedCount += 1;
+          } else {
+            skippedCount += 1;
+            if (res.code === 'TARGET_SESSION_HAS_DRAFT') hitDraftConflict = true;
+            if (!firstError) {
+              firstError = `${item.student_name || 'Student'}: ${res.error}`;
+            }
+          }
+          setBatchProgress({ done: i + 1, total: batchReports.length });
         }
-        currentUpdatedAt = unpubJson.data?.updated_at ?? currentUpdatedAt;
-        currentlyPublished = false;
-      }
-
-      const patchRes = await fetch(`/api/progress-reports/${report.id}`, {
-        method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          course_name: courseName.trim(),
-          report_term: targetTerm.trim(),
-          report_period: targetPeriod.trim(),
-          move_session: sessionChanged,
-          overwrite_target_draft: overwriteDraft,
-          allow_backfill: true,
-          expected_updated_at: currentUpdatedAt,
-        }),
-      });
-      const patchJson = await patchRes.json().catch(() => ({}));
-      if (!patchRes.ok) {
-        if (patchJson.code === 'TARGET_SESSION_HAS_DRAFT') {
-          setNeedsDraftOverwriteConfirm(true);
-          setError(patchJson.error || 'A draft report already exists in that term.');
+        setBatchProgress(null);
+        if (movedCount === 0 && firstError) {
+          if (hitDraftConflict) setNeedsDraftOverwriteConfirm(true);
+          setError(firstError);
           return;
         }
-        throw new Error(patchJson.error || 'Failed to reassign report term.');
-      }
-
-      currentUpdatedAt = patchJson.data?.updated_at ?? currentUpdatedAt;
-
-      if (wasPublished && keepPublished) {
-        const repubRes = await fetch(`/api/progress-reports/${report.id}`, {
-          method: 'PATCH',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            is_published: true,
-            expected_updated_at: currentUpdatedAt,
-          }),
+        onBatchMoved?.({
+          movedCount,
+          skippedCount,
+          report_term: targetTerm.trim(),
+          report_period: targetPeriod.trim(),
+          firstError: firstError || undefined,
         });
-        const repubJson = await repubRes.json().catch(() => ({}));
-        if (repubRes.ok) {
-          currentUpdatedAt = repubJson.data?.updated_at ?? currentUpdatedAt;
-          currentlyPublished = true;
-        }
+        return;
       }
 
-      onMoved({
-        id: report.id,
-        course_name: courseName.trim(),
-        report_term: targetTerm.trim(),
-        report_period: targetPeriod.trim(),
-        is_published: currentlyPublished,
-        updated_at: currentUpdatedAt,
-        sessionChanged,
+      const single = await moveOneReport(seedReport, {
+        overwriteDraft,
+        overrideCourseName: courseName.trim(),
       });
+      if (!single.ok) {
+        if (single.code === 'TARGET_SESSION_HAS_DRAFT') {
+          setNeedsDraftOverwriteConfirm(true);
+        }
+        setError(single.error);
+        return;
+      }
+      onMoved?.(single.result);
     } catch (err: any) {
       setError(err?.message || 'Failed to update report term.');
     } finally {
@@ -238,18 +326,20 @@ export function MoveReportTermModal({
           <div className="flex items-start justify-between gap-3 border-b border-border px-5 py-4">
             <div className="min-w-0">
               <p className="text-[10px] font-black uppercase tracking-widest text-primary">
-                Move Term or Rename Course
+                {isBatch ? 'Bulk Move Selected Reports' : 'Move Term or Rename Course'}
               </p>
               <h3 id="move-report-term-title" className="mt-0.5 truncate text-base font-black text-foreground">
-                {studentName || report.student_name || 'Student Report'}
+                {isBatch
+                  ? `${batchReports!.length} Selected Student Report${batchReports!.length === 1 ? '' : 's'}`
+                  : (studentName || seedReport.student_name || 'Student Report')}
               </h3>
               <p className="mt-0.5 text-xs text-muted-foreground">
                 Currently filed under{' '}
                 <strong className="text-foreground">
-                  {report.report_term || 'Unset term'}
-                  {report.report_period ? ` · ${report.report_period}` : ''}
+                  {seedReport.report_term || 'Unset term'}
+                  {seedReport.report_period ? ` · ${seedReport.report_period}` : ''}
                 </strong>
-                {report.is_published ? ' (Published)' : ' (Draft)'}
+                {!isBatch ? (seedReport.is_published ? ' (Published)' : ' (Draft)') : ''}
               </p>
             </div>
             <button
@@ -374,25 +464,27 @@ export function MoveReportTermModal({
               </div>
             ) : null}
 
-            <div>
-              <label className="mb-1.5 block text-[11px] font-black uppercase tracking-wider text-muted-foreground">
-                Course Title on Report
-              </label>
-              <input
-                type="text"
-                value={courseName}
-                onChange={(e) => setCourseName(e.target.value)}
-                aria-label="Course Title on Report"
-                placeholder="e.g. Creative Coding with Scratch"
-                className="min-h-11 w-full rounded-xl border border-border bg-background px-3.5 py-2.5 text-sm text-foreground placeholder-muted-foreground focus:border-primary focus:outline-none"
-              />
-            </div>
+            {!isBatch ? (
+              <div>
+                <label className="mb-1.5 block text-[11px] font-black uppercase tracking-wider text-muted-foreground">
+                  Course Title on Report
+                </label>
+                <input
+                  type="text"
+                  value={courseName}
+                  onChange={(e) => setCourseName(e.target.value)}
+                  aria-label="Course Title on Report"
+                  placeholder="e.g. Creative Coding with Scratch"
+                  className="min-h-11 w-full rounded-xl border border-border bg-background px-3.5 py-2.5 text-sm text-foreground placeholder-muted-foreground focus:border-primary focus:outline-none"
+                />
+              </div>
+            ) : null}
 
             {sessionChanged ? (
               <div className="rounded-xl border border-primary/25 bg-primary/5 px-3.5 py-2.5 text-xs text-foreground">
-                This moves the exact saved report from{' '}
+                This moves {isBatch ? `all ${batchReports!.length} selected reports` : 'the exact saved report'} from{' '}
                 <strong>
-                  {report.report_term} · {report.report_period}
+                  {seedReport.report_term} · {seedReport.report_period}
                 </strong>{' '}
                 into{' '}
                 <strong>
@@ -402,7 +494,7 @@ export function MoveReportTermModal({
               </div>
             ) : null}
 
-            {report.is_published ? (
+            {anyPublishedInScope ? (
               <label className="flex cursor-pointer items-center gap-3 rounded-xl border border-border bg-muted/20 px-3.5 py-2.5 text-xs">
                 <input
                   type="checkbox"
@@ -411,9 +503,24 @@ export function MoveReportTermModal({
                   className="h-4 w-4 rounded border-border text-primary focus:ring-primary"
                 />
                 <span className="font-semibold text-foreground">
-                  Keep report published after moving to the selected term
+                  Keep published report{isBatch ? 's' : ''} live after moving to the selected term
                 </span>
               </label>
+            ) : null}
+
+            {batchProgress ? (
+              <div className="space-y-1.5 rounded-xl border border-primary/25 bg-primary/5 px-3.5 py-2.5 text-xs">
+                <div className="flex items-center justify-between font-black text-primary">
+                  <span>Moving reports…</span>
+                  <span>{batchProgress.done}/{batchProgress.total}</span>
+                </div>
+                <div className="h-2 overflow-hidden rounded-full bg-muted">
+                  <div
+                    className="h-full bg-primary transition-all"
+                    style={{ width: `${(batchProgress.done / Math.max(1, batchProgress.total)) * 100}%` }}
+                  />
+                </div>
+              </div>
             ) : null}
 
             {error ? (
@@ -427,7 +534,7 @@ export function MoveReportTermModal({
                     className="inline-flex min-h-10 items-center gap-1.5 rounded-xl bg-amber-700 px-3.5 py-2 text-xs font-black text-white hover:bg-amber-800 disabled:opacity-50"
                   >
                     <CheckIcon className="h-4 w-4" />
-                    Replace Target Draft &amp; Move Report Here
+                    Replace Target Draft{isBatch ? 's' : ''} &amp; Move Here
                   </button>
                 ) : null}
               </div>
@@ -445,7 +552,7 @@ export function MoveReportTermModal({
             </button>
             <button
               type="button"
-              disabled={saving || !courseName.trim() || (!sessionChanged && !courseChanged) || (sessionChanged && isFutureTarget)}
+              disabled={saving || (!isBatch && !courseName.trim()) || (!sessionChanged && !courseChanged) || (sessionChanged && isFutureTarget)}
               onClick={() => void submitMove(false)}
               className="inline-flex min-h-11 flex-1 items-center justify-center gap-1.5 rounded-xl bg-primary px-4 py-2.5 text-xs font-black text-primary-foreground shadow-sm hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-40"
             >
@@ -455,7 +562,7 @@ export function MoveReportTermModal({
                   Moving…
                 </>
               ) : sessionChanged ? (
-                `Move to ${targetTerm} · ${targetPeriod}`
+                `Move${isBatch ? ` (${batchReports!.length})` : ''} to ${targetTerm} · ${targetPeriod}`
               ) : (
                 'Save Course Title'
               )}
