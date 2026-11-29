@@ -460,7 +460,10 @@ export default function AcademicSpinePage() {
                   </p>
                 </div>
                 <div className="flex flex-wrap items-center gap-3 text-xs font-bold">
-                  <Link href="/dashboard/academic/build" className="text-primary hover:underline">
+                  <Link
+                    href={isAdmin ? "/dashboard/academic/build" : "/dashboard/learner-progress?view=curriculum"}
+                    className="text-primary hover:underline"
+                  >
                     Official curriculum
                   </Link>
                   <span className="text-muted-foreground/40">·</span>

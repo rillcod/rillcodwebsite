@@ -25,6 +25,10 @@ const TeachingCoverage = dynamic<{ embedded?: boolean }>(
   () => import("../academic/build/progress/panel"),
   { ssr: false }
 );
+const OfficialCurriculum = dynamic<{ embedded?: boolean }>(
+  () => import("@/components/curriculum/OfficialCurriculumGuidePanel"),
+  { ssr: false }
+);
 const PromotionDecisions = dynamic<{ embedded?: boolean }>(
   () => import("../progression/panel"),
   { ssr: false }
@@ -49,6 +53,7 @@ const AcademicSettings = dynamic<{ embedded?: boolean; forcedTab?: string }>(
 type ViewId =
   | "overview"
   | "delivery"
+  | "curriculum"
   | "decisions"
   | "insights"
   | "projects"
@@ -72,6 +77,13 @@ const VIEWS = [
     roles: ["admin", "teacher", "school"],
   },
   {
+    id: "curriculum" as const,
+    label: "Official curriculum",
+    purpose: "Full multi-term roadmap aligned to each school calendar",
+    icon: BookOpenIcon,
+    roles: ["admin", "teacher", "school"],
+  },
+  {
     id: "decisions" as const,
     label: "Promotion decisions",
     purpose: "Curriculum track advance · class grade moves use Class → Roster",
@@ -83,14 +95,14 @@ const VIEWS = [
     label: "Learning insights",
     purpose: "Patterns and topics needing attention",
     icon: ArrowTrendingUpIcon,
-    roles: ["admin"],
+    roles: ["admin", "teacher"],
   },
   {
     id: "projects" as const,
-    label: "Evidence register",
-    purpose: "Projects and practical learning evidence",
+    label: "Practical projects",
+    purpose: "Hands-on project catalogue and learning evidence",
     icon: BookOpenIcon,
-    roles: ["admin"],
+    roles: ["admin", "teacher", "school"],
   },
   {
     id: "history" as const,
@@ -118,12 +130,14 @@ const VIEWS = [
 const PRIMARY_VIEW_IDS = new Set<ViewId>([
   "overview",
   "delivery",
+  "curriculum",
   "decisions",
 ]);
 
 const PANELS: Record<ViewId, ComponentType<{ embedded?: boolean }>> = {
   overview: LearnerOverview,
   delivery: TeachingCoverage,
+  curriculum: OfficialCurriculum,
   decisions: PromotionDecisions,
   insights: LearningInsights,
   projects: ProjectsAndActivities,

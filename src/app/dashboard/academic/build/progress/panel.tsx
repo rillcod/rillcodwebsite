@@ -457,7 +457,7 @@ export default function CurriculumProgressPage({
                 <AcademicCapIcon className="w-3.5 h-3.5 text-primary" /> My Classes
               </Link>
               <Link
-                href="/dashboard/academic/build"
+                href={profile?.role === "admin" ? "/dashboard/academic/build" : "/dashboard/learner-progress?view=curriculum"}
                 className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-border bg-background hover:bg-muted text-xs font-bold text-foreground transition-colors"
               >
                 <BookOpenIcon className="w-3.5 h-3.5 text-primary" /> Official Curriculum

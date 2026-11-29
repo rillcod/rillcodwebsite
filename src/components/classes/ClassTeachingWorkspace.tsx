@@ -73,6 +73,7 @@ import { hostPaperLabel } from "@/lib/academic/host-marks";
 import { pickTimetableSessionForMeeting, schoolCalendarDate } from "@/lib/timetable/sessions-from-slots";
 import { createClient } from "@/lib/supabase/client";
 import { SmartCourseSelect } from "@/components/courses/SmartCourseSelect";
+import { ClassCurriculumDrawer } from "@/components/classes/ClassCurriculumDrawer";
 import WeekAIGenerator from "@/components/ai/WeekAIGenerator";
 import { ConfirmModal } from "@/components/ui/Modal";
 import { fetchActionJson } from "@/lib/async-timeout";
@@ -126,6 +127,17 @@ export function ClassTeachingWorkspace({
 
   // Detailed drawer toggles per week
   const [expandedCards, setExpandedCards] = useState<Set<string>>(new Set());
+  const [noteDraftByRow, setNoteDraftByRow] = useState<Record<string, string>>({});
+  const [curriculumDrawer, setCurriculumDrawer] = useState<{
+    open: boolean;
+    focusWeek?: {
+      week: number;
+      programmeTerm?: number | null;
+      programmeWeek?: number | null;
+      slotLabel: string;
+      topic: string;
+    } | null;
+  }>({ open: false, focusWeek: null });
 
   // AI Generation state
   const [aiBusy, setAiBusy] = useState(false);
@@ -824,16 +836,30 @@ export function ClassTeachingWorkspace({
                   {officialDirection || "No approved curriculum assigned"}
                 </p>
               </div>
-              {canManageCurriculum && courseId && (
-                <button
-                  disabled={busy}
-                  onClick={() => void act({ action: "ensure_plan", course_id: courseId })}
-                  className="inline-flex min-h-9 w-fit items-center rounded-lg border border-border bg-background px-3 py-1.5 text-xs font-bold text-foreground disabled:opacity-50"
-                  title="Re-read the approved curriculum. Completed and teacher-edited work stays unchanged."
-                >
-                  Check curriculum updates
-                </button>
-              )}
+              <div className="flex flex-wrap items-center gap-2">
+                {data?.curricula?.[0]?.content && (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setCurriculumDrawer({ open: true, focusWeek: null })
+                    }
+                    className="inline-flex min-h-10 items-center gap-1.5 rounded-xl bg-primary/10 border border-primary/25 hover:bg-primary/15 px-3 py-1.5 text-xs font-black text-primary transition-colors"
+                  >
+                    <BookOpenIcon className="h-3.5 w-3.5" />
+                    Full curriculum &amp; school calendar
+                  </button>
+                )}
+                {canEdit && courseId && (
+                  <button
+                    disabled={busy}
+                    onClick={() => void act({ action: "ensure_plan", course_id: courseId })}
+                    className="inline-flex min-h-10 w-fit items-center rounded-xl border border-border bg-background hover:bg-muted px-3 py-1.5 text-xs font-bold text-foreground disabled:opacity-50"
+                    title="Re-read the approved curriculum. Completed and teacher-edited work stays unchanged."
+                  >
+                    Check curriculum updates
+                  </button>
+                )}
+              </div>
             </div>
           </div>
         </details>
@@ -887,7 +913,7 @@ export function ClassTeachingWorkspace({
               )}
             </div>
           </div>
-          {canManageCurriculum && courseId && planStage && planStage.state !== "blocked" && !plan && (
+          {canEdit && courseId && planStage && planStage.state !== "blocked" && !plan && (
             <button
               disabled={busy}
               onClick={() =>
@@ -1093,20 +1119,34 @@ export function ClassTeachingWorkspace({
           </div>
           <p className="mt-3 text-base font-black">Teaching sessions have not been created</p>
           <p className="mt-1 text-xs text-muted-foreground max-w-md mx-auto">
-            An administrator creates them once from the approved curriculum. This does not generate lessons or share anything with students yet.
+            Initialize this class&apos;s teaching sessions from the approved official curriculum. Nothing is shared with students until you review and release a week.
           </p>
-          {canManageCurriculum && (
-            <button
-              type="button"
-              disabled={busy}
-              onClick={() =>
-                void act({ action: "ensure_plan", course_id: courseId })
-              }
-              className="mt-5 inline-flex min-h-11 items-center justify-center rounded-xl bg-primary px-6 py-2.5 text-xs font-black text-primary-foreground shadow-sm transition-transform active:scale-[0.98] disabled:opacity-50"
-            >
-              Create teaching sessions
-            </button>
-          )}
+          <div className="mt-5 flex flex-wrap items-center justify-center gap-2.5">
+            {canEdit && (
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() =>
+                  void act({ action: "ensure_plan", course_id: courseId })
+                }
+                className="inline-flex min-h-11 items-center justify-center rounded-xl bg-primary px-6 py-2.5 text-xs font-black text-primary-foreground shadow-sm transition-transform active:scale-[0.98] disabled:opacity-50"
+              >
+                Create teaching sessions
+              </button>
+            )}
+            {data?.curricula?.[0]?.content && (
+              <button
+                type="button"
+                onClick={() =>
+                  setCurriculumDrawer({ open: true, focusWeek: null })
+                }
+                className="inline-flex min-h-11 items-center justify-center gap-1.5 rounded-xl border border-border bg-card hover:bg-muted px-4 py-2.5 text-xs font-bold text-foreground"
+              >
+                <BookOpenIcon className="h-4 w-4 text-primary" />
+                Preview school-aligned curriculum
+              </button>
+            )}
+          </div>
         </div>
       )}
 
@@ -1546,8 +1586,35 @@ export function ClassTeachingWorkspace({
                     {workflow.curriculumWeeks} weeks · {workflow.totalSessions} sessions
                   </span>
                 </summary>
+                <div className="mx-3 flex flex-wrap items-center justify-between gap-2 border-t border-border pt-3">
+                  {data?.curricula?.[0]?.content && (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setCurriculumDrawer({ open: true, focusWeek: null })
+                      }
+                      className="inline-flex min-h-9 items-center gap-1.5 rounded-xl border border-primary/25 bg-primary/10 hover:bg-primary/15 px-3 py-1.5 text-[11px] font-black text-primary transition-colors"
+                    >
+                      <BookOpenIcon className="h-3.5 w-3.5" />
+                      Full school-calendar roadmap
+                    </button>
+                  )}
+                  {canEdit && planReady && workflow.missingContent > 0 && (
+                    <button
+                      type="button"
+                      disabled={busy || aiBusy}
+                      onClick={() => void generateMissingPackages()}
+                      className="inline-flex min-h-9 items-center gap-1.5 rounded-xl bg-violet-700 hover:bg-violet-800 px-3 py-1.5 text-[11px] font-black text-white transition-colors disabled:opacity-50"
+                    >
+                      <SparklesIcon className="h-3.5 w-3.5" />
+                      {aiBusy
+                        ? "Auto-filling…"
+                        : `Auto-fill ${workflow.missingContent} incomplete session${workflow.missingContent === 1 ? "" : "s"}`}
+                    </button>
+                  )}
+                </div>
                 <div
-                  className="mx-3 flex snap-x snap-mandatory gap-2 overflow-x-auto border-t border-border py-3 scrollbar-none [-webkit-overflow-scrolling:touch]"
+                  className="mx-3 flex snap-x snap-mandatory gap-2 overflow-x-auto py-3 scrollbar-none [-webkit-overflow-scrolling:touch]"
                   style={{ scrollbarWidth: "none" }}
                 >
                   {weekRows.map((row) => {
@@ -2224,6 +2291,33 @@ export function ClassTeachingWorkspace({
                             </Link>
                           )}
 
+                          {data?.curricula?.[0]?.content && (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setCurriculumDrawer({
+                                  open: true,
+                                  focusWeek: {
+                                    week,
+                                    programmeTerm:
+                                      weekMeta.official_position
+                                        ?.programme_term ?? null,
+                                    programmeWeek:
+                                      weekMeta.official_position
+                                        ?.programme_week ?? null,
+                                    slotLabel,
+                                    topic,
+                                  },
+                                })
+                              }
+                              title="Open official weekly teaching guide"
+                              className="inline-flex h-9 items-center justify-center gap-1.5 rounded-xl border border-primary/25 bg-primary/10 px-3 text-[11px] font-bold text-primary transition-colors hover:bg-primary/15"
+                            >
+                              <BookOpenIcon className="h-3.5 w-3.5" />
+                              <span>Guide</span>
+                            </button>
+                          )}
+
                           {canEdit && !taught && (
                             <button
                               disabled={busy}
@@ -2265,135 +2359,218 @@ export function ClassTeachingWorkspace({
 
                     {/* Collapsible Deep Asset Builder Section */}
                     {isExpanded && (
-                      <div className="border-t border-border bg-muted/25 p-3.5 sm:p-4 animate-in fade-in duration-200">
-                        <p className="text-[10px] font-black uppercase tracking-widest text-muted-foreground mb-2.5">
-                          Edit individual learning items
-                        </p>
-                        <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 md:flex md:flex-wrap">
-                          {lesson ? (
-                            <Link
-                              href={`/dashboard/lessons/${lesson.id}`}
-                              className={toolLinkClass}
-                            >
-                              Open lesson ↗
-                            </Link>
-                          ) : canEdit ? (
-                            <Link href={manualLessonHref} className={toolLinkClass}>
-                              Rich lesson builder
-                            </Link>
-                          ) : null}
-                          {lesson && (
-                            <Link
-                              href={buildLessonSlidesHref({
-                                lessonId: lesson.id,
-                                returnClassId: classId,
-                              })}
-                              className={toolLinkClass}
-                            >
-                              {slideDeck ? "Open slides ↗" : "Add slides +"}
-                            </Link>
-                          )}
-                          {flashcardDeck ? (
-                            <Link
-                              href={buildFlashcardsHref({
-                                deckId: flashcardDeck.id,
-                                classId,
-                                courseId,
-                                lessonId: lesson?.id || null,
-                                lessonPlanId: plan.id,
-                                topic,
-                              })}
-                              className={toolLinkClass}
-                            >
-                              Open flashcards ↗
-                            </Link>
-                          ) : canEdit ? (
-                            <button
-                              disabled={busy}
-                              onClick={() =>
-                                void createFlashcardDeck(lesson || weekMeta, week)
-                              }
-                              className={`${toolLinkClass} disabled:opacity-50`}
-                            >
-                              Create flashcards +
-                            </button>
-                          ) : null}
-                          {assignment ? (
-                            <Link
-                              href={`/dashboard/assignments/${assignment.id}`}
-                              className={toolLinkClass}
-                            >
-                              Open assignment ↗
-                            </Link>
-                          ) : canEdit ? (
-                            <Link
-                              href={buildAssignmentNewHref({
-                                classId,
-                                courseId,
-                                lessonPlanId: plan.id,
-                                lessonId: lesson?.id || null,
-                                week,
-                              })}
-                              className={toolLinkClass}
-                            >
-                              Create assignment +
-                            </Link>
-                          ) : null}
-                          {project ? (
-                            <Link
-                              href={`/dashboard/projects/${project.id}`}
-                              className={toolLinkClass}
-                            >
-                              Open project ↗
-                            </Link>
-                          ) : canEdit ? (
-                            <Link
-                              href={buildProjectNewHref({
-                                classId,
-                                courseId,
-                                schoolId: data?.class?.school_id,
-                                lessonPlanId: plan.id,
-                                lessonId: lesson?.id || null,
-                                week,
-                              })}
-                              className={toolLinkClass}
-                            >
-                              Create project +
-                            </Link>
-                          ) : null}
-                          {evaluation ? (
-                            <Link
-                              href={`/dashboard/cbt/${evaluation.id}`}
-                              className={toolLinkClass}
-                            >
-                              Open evaluation ↗
-                            </Link>
-                          ) : canEdit && taughtAssessmentHref ? (
-                            <Link
-                              href={taughtAssessmentHref}
-                              className={toolLinkClass}
-                            >
-                              Generate {hostPaperName || "paper"} +
-                            </Link>
-                          ) : canEdit && !data?.programme_policy?.usesHostEvaluation ? (
-                            <Link
-                              href={buildCbtNewHref({
-                                classId,
-                                courseId,
-                                programId: data?.class?.program_id,
-                                schoolId: data?.class?.school_id,
-                                lessonPlanId: plan.id,
-                                lessonId: lesson?.id || null,
-                                curriculumId: plan.curriculum_version_id,
-                                week,
-                                topic,
-                              })}
-                              className={toolLinkClass}
-                            >
-                              Create evaluation +
-                            </Link>
-                          ) : null}
+                      <div className="border-t border-border bg-muted/25 p-3.5 sm:p-4 space-y-3.5 animate-in fade-in duration-200">
+                        <div>
+                          <p className="text-[10px] font-black uppercase tracking-widest text-muted-foreground mb-2.5">
+                            Edit individual learning items
+                          </p>
+                          <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 md:flex md:flex-wrap">
+                            {lesson ? (
+                              <Link
+                                href={`/dashboard/lessons/${lesson.id}`}
+                                className={toolLinkClass}
+                              >
+                                Open lesson ↗
+                              </Link>
+                            ) : canEdit ? (
+                              <Link href={manualLessonHref} className={toolLinkClass}>
+                                Rich lesson builder
+                              </Link>
+                            ) : null}
+                            {lesson && (
+                              <Link
+                                href={buildLessonSlidesHref({
+                                  lessonId: lesson.id,
+                                  returnClassId: classId,
+                                })}
+                                className={toolLinkClass}
+                              >
+                                {slideDeck ? "Open slides ↗" : "Add slides +"}
+                              </Link>
+                            )}
+                            {flashcardDeck ? (
+                              <Link
+                                href={buildFlashcardsHref({
+                                  deckId: flashcardDeck.id,
+                                  classId,
+                                  courseId,
+                                  lessonId: lesson?.id || null,
+                                  lessonPlanId: plan.id,
+                                  topic,
+                                })}
+                                className={toolLinkClass}
+                              >
+                                Open flashcards ↗
+                              </Link>
+                            ) : canEdit ? (
+                              <button
+                                disabled={busy}
+                                onClick={() =>
+                                  void createFlashcardDeck(lesson || weekMeta, week)
+                                }
+                                className={`${toolLinkClass} disabled:opacity-50`}
+                              >
+                                Create flashcards +
+                              </button>
+                            ) : null}
+                            {assignment ? (
+                              <Link
+                                href={`/dashboard/assignments/${assignment.id}`}
+                                className={toolLinkClass}
+                              >
+                                Open assignment ↗
+                              </Link>
+                            ) : canEdit ? (
+                              <Link
+                                href={buildAssignmentNewHref({
+                                  classId,
+                                  courseId,
+                                  lessonPlanId: plan.id,
+                                  lessonId: lesson?.id || null,
+                                  week,
+                                })}
+                                className={toolLinkClass}
+                              >
+                                Create assignment +
+                              </Link>
+                            ) : null}
+                            {project ? (
+                              <Link
+                                href={`/dashboard/projects/${project.id}`}
+                                className={toolLinkClass}
+                              >
+                                Open project ↗
+                              </Link>
+                            ) : canEdit ? (
+                              <Link
+                                href={buildProjectNewHref({
+                                  classId,
+                                  courseId,
+                                  schoolId: data?.class?.school_id,
+                                  lessonPlanId: plan.id,
+                                  lessonId: lesson?.id || null,
+                                  week,
+                                })}
+                                className={toolLinkClass}
+                              >
+                                Create project +
+                              </Link>
+                            ) : null}
+                            {evaluation ? (
+                              <Link
+                                href={`/dashboard/cbt/${evaluation.id}`}
+                                className={toolLinkClass}
+                              >
+                                Open evaluation ↗
+                              </Link>
+                            ) : canEdit && taughtAssessmentHref ? (
+                              <Link
+                                href={taughtAssessmentHref}
+                                className={toolLinkClass}
+                              >
+                                Generate {hostPaperName || "paper"} +
+                              </Link>
+                            ) : canEdit && !data?.programme_policy?.usesHostEvaluation ? (
+                              <Link
+                                href={buildCbtNewHref({
+                                  classId,
+                                  courseId,
+                                  programId: data?.class?.program_id,
+                                  schoolId: data?.class?.school_id,
+                                  lessonPlanId: plan.id,
+                                  lessonId: lesson?.id || null,
+                                  curriculumId: plan.curriculum_version_id,
+                                  week,
+                                  topic,
+                                })}
+                                className={toolLinkClass}
+                              >
+                                Create evaluation +
+                              </Link>
+                            ) : null}
+                          </div>
                         </div>
+
+                        {canEdit && (
+                          <div className="border-t border-border/70 pt-3 flex flex-col gap-2 sm:flex-row sm:items-center">
+                            <input
+                              type="text"
+                              aria-label={`Delivery note for ${slotLabel}`}
+                              value={noteDraftByRow[rowKey] ?? ""}
+                              onChange={(e) =>
+                                setNoteDraftByRow((prev) => ({
+                                  ...prev,
+                                  [rowKey]: e.target.value,
+                                }))
+                              }
+                              placeholder="Optional teaching reflection or school calendar note (e.g. mid-term break, extra lab needed)…"
+                              className="min-h-10 flex-1 rounded-xl border border-border bg-card px-3 text-xs text-foreground placeholder:text-muted-foreground focus:border-primary focus:outline-none"
+                            />
+                            <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+                              <button
+                                type="button"
+                                disabled={busy || !(noteDraftByRow[rowKey] ?? "").trim()}
+                                onClick={() =>
+                                  void act({
+                                    action: "record_delivery",
+                                    lesson_plan_id: plan.id,
+                                    week_number: week,
+                                    session,
+                                    lesson_id: lesson?.id || null,
+                                    status: taught ? "delivered" : "planned",
+                                    notes: (noteDraftByRow[rowKey] ?? "").trim(),
+                                    class_session_id: timetableSessionId,
+                                  })
+                                }
+                                className="min-h-10 rounded-xl border border-border bg-card hover:bg-muted px-3 text-[11px] font-bold text-foreground disabled:opacity-50"
+                              >
+                                Save note
+                              </button>
+                              <button
+                                type="button"
+                                disabled={busy}
+                                onClick={() =>
+                                  void act({
+                                    action: "record_delivery",
+                                    lesson_plan_id: plan.id,
+                                    week_number: week,
+                                    session,
+                                    lesson_id: lesson?.id || null,
+                                    status: "skipped",
+                                    notes:
+                                      (noteDraftByRow[rowKey] ?? "").trim() ||
+                                      "Skipped due to school calendar event",
+                                    class_session_id: timetableSessionId,
+                                  })
+                                }
+                                className="min-h-10 rounded-xl border border-amber-500/30 bg-amber-500/10 hover:bg-amber-500/20 px-3 text-[11px] font-bold text-amber-800 dark:text-amber-300 disabled:opacity-50"
+                                title="Record as skipped (e.g. holiday or school event)"
+                              >
+                                Skip (Holiday/Event)
+                              </button>
+                              {taught && (
+                                <button
+                                  type="button"
+                                  disabled={busy}
+                                  onClick={() =>
+                                    void act({
+                                      action: "record_delivery",
+                                      lesson_plan_id: plan.id,
+                                      week_number: week,
+                                      session,
+                                      lesson_id: lesson?.id || null,
+                                      status: "planned",
+                                      class_session_id: timetableSessionId,
+                                    })
+                                  }
+                                  className="min-h-10 rounded-xl border border-border bg-card hover:bg-muted px-3 text-[11px] font-bold text-muted-foreground hover:text-foreground disabled:opacity-50"
+                                >
+                                  Undo Taught
+                                </button>
+                              )}
+                            </div>
+                          </div>
+                        )}
                       </div>
                     )}
                   </article>
@@ -2475,6 +2652,33 @@ export function ClassTeachingWorkspace({
           }}
         />
       )}
+
+      {/* Portaled Official Curriculum & School Calendar Drawer */}
+      <ClassCurriculumDrawer
+        isOpen={curriculumDrawer.open}
+        onClose={() => setCurriculumDrawer({ open: false, focusWeek: null })}
+        courseTitle={selectedCourse?.title}
+        schoolName={
+          Array.isArray(data?.class?.schools)
+            ? data.class.schools[0]?.name
+            : data?.class?.schools?.name
+        }
+        academicSession={
+          data?.class?.academic_terms?.academic_year ||
+          data?.academic_direction?.academic_session ||
+          "2025/2026"
+        }
+        termStart={data?.class?.academic_terms?.start_date ?? null}
+        termEnd={data?.class?.academic_terms?.end_date ?? null}
+        termNumber={data?.class?.academic_terms?.term_number ?? null}
+        schedule={data?.delivery_schedule ?? null}
+        content={data?.curricula?.[0]?.content ?? null}
+        focusWeek={curriculumDrawer.focusWeek}
+        onJumpToClassWeek={(weekNum) => {
+          const match = weekRows.find((r) => r.week === weekNum);
+          if (match) revealWeek(match.rowKey);
+        }}
+      />
     </div>
   );
 }

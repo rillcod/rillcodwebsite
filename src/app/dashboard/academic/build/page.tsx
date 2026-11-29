@@ -44,6 +44,8 @@ import {
   RectangleStackIcon,
 } from "@/lib/icons";
 import { motion, AnimatePresence } from "framer-motion";
+import BodyPortal from "@/components/ui/BodyPortal";
+import { MOBILE_PAGE_BOTTOM } from "@/components/mobile/mobile-styles";
 import { buildAddLessonQueryFromCurriculum } from "@/lib/curriculum/add-lesson-from-curriculum";
 import {
   buildCertifyHref,
@@ -4148,8 +4150,9 @@ export default function CurriculumPage() {
       </div>
       {/* Print Options Modal */}
       {showPrintOptions && curriculum && (
+        <BodyPortal>
         <div className="fixed inset-0 z-[200] flex items-end sm:items-center justify-center bg-black/70 backdrop-blur-sm print:hidden">
-          <div role="dialog" aria-modal="true" className="bg-card border border-border rounded-t-2xl sm:rounded-2xl p-5 w-full sm:max-w-sm shadow-2xl max-h-[90vh] overflow-y-auto">
+          <div role="dialog" aria-modal="true" className="bg-card border border-border rounded-t-2xl sm:rounded-2xl p-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] w-full sm:max-w-sm shadow-2xl max-h-[90dvh] overflow-y-auto">
             <div className="flex items-start justify-between gap-2 mb-4">
               <div>
                 <h3 className="text-sm font-black uppercase tracking-widest">
@@ -4264,12 +4267,13 @@ export default function CurriculumPage() {
             </div>
           </div>
         </div>
+        </BodyPortal>
       )}
 
       {/* No min-h-screen / nested overflow on mobile — DashboardShell (.app-shell-scroll)
           is the only scrollport (PWA + browser). Nested overflow-y-auto + min-h-screen
           traps touch scroll and hides the page under sticky chrome. */}
-      <div className="flex flex-col bg-background text-foreground print:hidden mobile-page-root md:min-h-0">
+      <div className={`flex flex-col bg-background text-foreground print:hidden mobile-page-root md:min-h-0 ${MOBILE_PAGE_BOTTOM}`}>
         {/* Single compact workspace bar — works cleanly for Teachers, Partner Schools, and Admins */}
         <div className="shrink-0 border-b border-border bg-card z-20">
           <div className="px-4 py-2 md:min-h-12 max-w-[1800px] mx-auto flex flex-wrap items-center justify-between gap-2 md:gap-3">
@@ -7363,14 +7367,15 @@ export default function CurriculumPage() {
 
         {/* ── Week Detail Panel ── */}
         {activeWeek && (
-          /* Mobile: bottom sheet (slide up, max 92vh)
-           Desktop md+: right side panel (max-w-2xl) */
-          <div className="fixed inset-0 z-50 flex flex-col justify-end md:flex-row md:justify-end">
+          <BodyPortal>
+          {/* Mobile: bottom sheet (slide up, max 92dvh)
+           Desktop md+: right side panel (max-w-2xl) */}
+          <div className="fixed inset-0 z-[200] flex flex-col justify-end md:flex-row md:justify-end">
             <div
               className="absolute inset-0 bg-black/50"
               onClick={() => setActiveWeek(null)}
             />
-            <div className="relative w-full md:max-w-2xl bg-background md:border-l border-t md:border-t-0 border-border flex flex-col max-h-[92vh] md:h-full overflow-hidden shadow-2xl rounded-t-2xl md:rounded-xl">
+            <div className="relative w-full md:max-w-2xl bg-background md:border-l border-t md:border-t-0 border-border flex flex-col max-h-[92dvh] md:h-full overflow-hidden shadow-2xl rounded-t-2xl md:rounded-xl pb-[max(0.5rem,env(safe-area-inset-bottom))]">
               {/* Drag handle on mobile */}
               <div className="md:hidden flex justify-center pt-2.5 pb-1 shrink-0">
                 <div className="w-10 h-1 rounded-full bg-border" />
@@ -7653,6 +7658,7 @@ export default function CurriculumPage() {
               )}
             </div>
           </div>
+          </BodyPortal>
         )}
 
         {/* ── Generate Modal — bottom-sheet on mobile, centered on sm+ ── */}

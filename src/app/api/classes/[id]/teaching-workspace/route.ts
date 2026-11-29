@@ -473,6 +473,31 @@ export async function GET(
               state: "ready",
               headline: "Teaching plan is ready to start automatically.",
             };
+  const deliveryScheduleRow =
+    direction && courseId
+      ? await resolveOfficialDeliverySchedule(db, {
+          schoolId: klass.school_id,
+          classId: id,
+          courseId,
+          releaseId: direction.id,
+        })
+      : null;
+  const deliverySchedule = deliveryScheduleRow
+    ? {
+        entryTerm: Number(deliveryScheduleRow.entry_term_number ?? 1),
+        entryWeek: Number(deliveryScheduleRow.entry_week_number ?? 1),
+        programmeYear: Number(deliveryScheduleRow.curriculum_year_number ?? 1),
+        programmeTerm: Number(deliveryScheduleRow.curriculum_term_number ?? 1),
+        programmeWeek: Number(deliveryScheduleRow.curriculum_week_number ?? 1),
+        sessionsPerWeek: Number(
+          deliveryScheduleRow.sessions_per_week ?? schoolPolicy.sessionsPerWeek
+        ),
+        pacingMode: String(deliveryScheduleRow.pacing_mode || "standard"),
+        source: deliveryScheduleRow.class_id
+          ? ("class_schedule" as const)
+          : ("school_schedule" as const),
+      }
+    : null;
   const autoGenerate = parseAutoGenerateSettings(
     plan?.metadata?.auto_generate_settings
   );
@@ -482,6 +507,7 @@ export async function GET(
       courses: courses || [],
       selected_course_id: courseId,
       curricula: legacyCurricula,
+      delivery_schedule: deliverySchedule,
       academic_direction: direction
         ? {
             available: true,
@@ -736,18 +762,58 @@ export async function POST(
     const currentSession = hasTerm
       ? klass.academic_terms.academic_year
       : direction.academic_session;
+    const mappedFreshWeeks = expandPlanWeeksForMeetings(
+      mapOfficialCurriculumToCalendarWeeks({
+        content: direction.content,
+        directionAcademicSession: direction.academic_session,
+        currentAcademicSession: currentSession,
+        calendarTerm,
+        schedule,
+      }),
+      sessionsPerWeek
+    );
     const weeks = !alreadyHasWeeks
-      ? expandPlanWeeksForMeetings(
-          mapOfficialCurriculumToCalendarWeeks({
-            content: direction.content,
-            directionAcademicSession: direction.academic_session,
-            currentAcademicSession: currentSession,
-            calendarTerm,
-            schedule,
-          }),
-          sessionsPerWeek
-        )
-      : null;
+      ? mappedFreshWeeks
+      : (() => {
+          // Non-destructive curriculum sync: keep every existing class week/session
+          // intact (especially taught or teacher-edited slots), enrich empty briefs,
+          // and append any newly added curriculum weeks!
+          const existingList = [...(currentPlanData.weeks as any[])];
+          const keyOf = (w: any) =>
+            `${Number(w?.week ?? 0)}:${Number(w?.session ?? w?.session_number ?? 1)}`;
+          const byKey = new Map<string, any>();
+          for (const item of existingList) {
+            byKey.set(keyOf(item), item);
+          }
+          for (const fresh of mappedFreshWeeks as any[]) {
+            const k = keyOf(fresh);
+            const cur = byKey.get(k);
+            if (!cur) {
+              existingList.push(fresh);
+              byKey.set(k, fresh);
+            } else if (cur.origin !== "edited") {
+              byKey.set(k, {
+                ...fresh,
+                ...cur,
+                topic: cur.topic || fresh.topic,
+                objectives: cur.objectives || fresh.objectives,
+                activities: cur.activities || fresh.activities,
+                assignment: cur.assignment || fresh.assignment,
+                project: cur.project || fresh.project,
+                official_position:
+                  cur.official_position || fresh.official_position,
+              });
+            }
+          }
+          return Array.from(byKey.values()).sort((a, b) => {
+            const wa = Number(a?.week ?? 0) - Number(b?.week ?? 0);
+            if (wa !== 0) return wa;
+            return (
+              Number(a?.session ?? a?.session_number ?? 1) -
+              Number(b?.session ?? b?.session_number ?? 1)
+            );
+          });
+        })();
     const { error: planUpdateError } = await db
       .from("lesson_plans")
       .update({
