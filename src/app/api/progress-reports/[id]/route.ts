@@ -146,7 +146,10 @@ export async function PATCH(
 
   // Central session resolve on PATCH (same rules as POST). Resubmitting the
   // stored term — e.g. a course rename — must not roll a prior report to live.
+  const isExplicitSessionMove = body.move_session === true;
   if ('report_term' in allowed || 'report_period' in allowed) {
+    const { academicYearStart, isFutureAcademicSession } = await import('@/lib/reports/academic-period');
+    const { automaticResultHasNoEvidence } = await import('@/lib/reports/score');
     const storedTerm = String((currentReport as any)?.report_term ?? '').trim();
     const storedPeriod = String((currentReport as any)?.report_period ?? '').trim();
     const nextTerm = String(allowed.report_term ?? storedTerm).trim();
@@ -155,7 +158,17 @@ export async function PATCH(
       { termLabel: nextTerm, periodLabel: nextPeriod },
       { termLabel: storedTerm, periodLabel: storedPeriod },
     );
-    const allowBackfill = body.allow_backfill === true || sameSession;
+
+    if (isExplicitSessionMove && nextTerm && nextPeriod && isFutureAcademicSession(nextTerm, nextPeriod)) {
+      const startYear = academicYearStart(nextPeriod);
+      const suggestedYear = startYear > 2000 ? `${startYear - 1}/${startYear}` : 'the previous academic year';
+      return NextResponse.json({
+        error: `${nextTerm} · ${nextPeriod} has not started yet. Select ${suggestedYear} if you are moving a previous session's ${nextTerm} result.`,
+        code: 'FUTURE_SESSION_NOT_STARTED',
+      }, { status: 400 });
+    }
+
+    const allowBackfill = body.allow_backfill === true || isExplicitSessionMove || sameSession;
     const { session } = resolveSessionForWrite(nextTerm, nextPeriod, { allowBackfill });
     allowed.report_term = session.termLabel;
     allowed.report_period = session.periodLabel;
@@ -167,7 +180,51 @@ export async function PATCH(
       if (canonicalTermError) {
         return NextResponse.json({ error: 'The academic term could not be verified. Please try again.' }, { status: 503 });
       }
-      if (canonicalTerm?.id) allowed.term_id = canonicalTerm.id;
+      if (canonicalTerm?.id) {
+        allowed.term_id = canonicalTerm.id;
+      } else if (isExplicitSessionMove) {
+        return NextResponse.json({
+          error: `No academic term exists in the calendar for ${allowed.report_term} · ${allowed.report_period}.`,
+          code: 'INVALID_TARGET_TERM',
+        }, { status: 400 });
+      }
+    }
+
+    // When moving an existing report into a different academic session, check for
+    // collisions on (student_id, report_term, report_period, course) before UPDATE.
+    if (!sameSession && (currentReport as any)?.student_id && allowed.report_term && allowed.report_period) {
+      const targetCourseId = String(allowed.course_id ?? (currentReport as any)?.course_id ?? '').trim();
+      const targetCourseName = String(allowed.course_name ?? (currentReport as any)?.course_name ?? '').trim();
+      let conflictQ = admin
+        .from('student_progress_reports')
+        .select('id, is_published, calculation_mode, theory_score, practical_score, attendance_score, participation_score, overall_score, engagement_metrics, course_id, course_name')
+        .eq('student_id', String((currentReport as any).student_id))
+        .eq('report_term', allowed.report_term)
+        .eq('report_period', allowed.report_period)
+        .neq('id', id);
+      if (targetCourseId) {
+        conflictQ = conflictQ.eq('course_id', targetCourseId);
+      } else if (targetCourseName) {
+        conflictQ = conflictQ.ilike('course_name', targetCourseName);
+      }
+      const { data: conflicts } = await conflictQ.limit(3);
+      for (const conflict of conflicts ?? []) {
+        if (conflict.is_published) {
+          return NextResponse.json({
+            error: `A published report already exists for ${allowed.report_term} · ${allowed.report_period}. Open that term in Publish first if you need to replace it.`,
+            code: 'TARGET_SESSION_PUBLISHED',
+          }, { status: 409 });
+        }
+        const emptyAutoShell = automaticResultHasNoEvidence(conflict as any);
+        if (emptyAutoShell || body.overwrite_target_draft === true) {
+          await admin.from('student_progress_reports').delete().eq('id', conflict.id);
+        } else {
+          return NextResponse.json({
+            error: `An unpublished draft already exists in ${allowed.report_term} · ${allowed.report_period}. Confirm replacement if you want to overwrite that draft with this report.`,
+            code: 'TARGET_SESSION_HAS_DRAFT',
+          }, { status: 409 });
+        }
+      }
     }
   }
 
@@ -263,7 +320,7 @@ export async function PATCH(
       ? updateQuery.eq('updated_at', expectedUpdatedAt)
       : updateQuery.is('updated_at', null);
     const updateResult = await updateQuery
-      .select('id, student_id, course_name, overall_score, overall_grade, is_published, verification_code, updated_at')
+      .select('id, student_id, course_name, report_term, report_period, term_id, overall_score, overall_grade, is_published, verification_code, updated_at')
       .maybeSingle();
     data = updateResult.data;
     error = updateResult.error;

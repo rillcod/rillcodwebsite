@@ -210,24 +210,31 @@ function LoginContent() {
           15_000,
         );
 
-      // Seamless transition between legacy `rillcod@XXXX` and canonical `Rillcod@XXXX`
-      // (also protects learners when mobile keyboards auto-capitalize or lower-case the first letter)
-      if (
-        authError
-        && /invalid login credentials/i.test(authError.message || '')
-        && /^[Rr]illcod@\d{4}$/.test(cleanPassword)
-      ) {
-        const altPassword = cleanPassword[0] === 'R'
-          ? `r${cleanPassword.slice(1)}`
-          : `R${cleanPassword.slice(1)}`;
-        const retryAuth = await withTimeoutOrThrow(
-          supabase.auth.signInWithPassword({ email: cleanEmail, password: altPassword }),
-          'Sign in is taking longer than expected. Check your connection and try again.',
-          15_000,
-        );
-        if (!retryAuth.error && retryAuth.data?.user) {
-          authData = retryAuth.data;
-          authError = null;
+      // Seamless transition between legacy `rillcod@XXXX` / `Rillcod#XXXX` and canonical `Rillcod@XXXX`
+      // (protects learners when cards were reprinted as `Rillcod@XXXX` or when mobile keyboards shift case)
+      let matchedLegacyTempPassword = /^[Rr]illcod#[A-Za-z0-9]{4,12}$|^rillcod@[A-Za-z0-9]{4,12}$/.test(cleanPassword);
+      let canonicalRillcodPassword = '';
+      {
+        const { normalizeRillcodTempPassword, rillcodPasswordAuthCandidates } = await import('@/lib/utils/password');
+        const normalizedCandidate = normalizeRillcodTempPassword(cleanPassword);
+        if (/^Rillcod@[A-Za-z0-9]{4,12}$/.test(normalizedCandidate)) {
+          canonicalRillcodPassword = normalizedCandidate;
+        }
+        if (authError && /invalid login credentials/i.test(authError.message || '')) {
+          const candidates = rillcodPasswordAuthCandidates(cleanPassword);
+          for (const altPassword of candidates) {
+            const retryAuth = await withTimeoutOrThrow(
+              supabase.auth.signInWithPassword({ email: cleanEmail, password: altPassword }),
+              'Sign in is taking longer than expected. Check your connection and try again.',
+              15_000,
+            );
+            if (!retryAuth.error && retryAuth.data?.user) {
+              authData = retryAuth.data;
+              authError = null;
+              matchedLegacyTempPassword = true;
+              break;
+            }
+          }
         }
       }
 
@@ -252,13 +259,22 @@ function LoginContent() {
         throw new Error("No account found. Please contact your school administrator.");
       }
 
-      if (
+      const needsStudentRepair =
         profileData.role === 'student'
         && !profileData.is_deleted
-        && (!profileData.is_active || !profileData.school_id || !profileData.class_id)
-      ) {
+        && (!profileData.is_active || !profileData.school_id || !profileData.class_id);
+
+      if (needsStudentRepair || (matchedLegacyTempPassword && canonicalRillcodPassword)) {
         try {
-          const syncRes = await fetch('/api/auth/sync-student-session', { method: 'POST' });
+          const syncRes = await fetch('/api/auth/sync-student-session', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(
+              matchedLegacyTempPassword && canonicalRillcodPassword
+                ? { upgradeRillcodPassword: canonicalRillcodPassword }
+                : {},
+            ),
+          });
           if (syncRes.ok) {
             const syncPayload = await syncRes.json();
             if (syncPayload?.profile) {

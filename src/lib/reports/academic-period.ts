@@ -152,7 +152,41 @@ export function liveAcademicSession(now = new Date()): AcademicSession {
 
 export function academicYearOptions(now = new Date()): string[] {
   const base = now.getMonth() + 1 >= 9 ? now.getFullYear() : now.getFullYear() - 1;
-  return [base - 1, base, base + 1, base + 2, base + 3].map((y) => `${y}/${y + 1}`);
+  return [base - 3, base - 2, base - 1, base, base + 1].map((y) => `${y}/${y + 1}`);
+}
+
+export type SelectableAcademicSession = {
+  termLabel: PositionalTermLabel;
+  periodLabel: string;
+  isLive: boolean;
+  isPrevious: boolean;
+  label: string;
+};
+
+/**
+ * Returns the live academic session plus the preceding positional terms in
+ * reverse-chronological order (e.g. Current Term, Previous Term, and earlier
+ * terms) for 1-tap term retrieval and term-reassignment pickers.
+ */
+export function recentSelectableSessions(
+  now = new Date(),
+  count = 6,
+): SelectableAcademicSession[] {
+  const live = liveAcademicSession(now);
+  const items: SelectableAcademicSession[] = [];
+  let cursor: AcademicSession = { ...live };
+  const total = Math.max(1, Math.min(12, count));
+  for (let i = 0; i < total; i += 1) {
+    items.push({
+      termLabel: cursor.termLabel as PositionalTermLabel,
+      periodLabel: cursor.periodLabel,
+      isLive: i === 0,
+      isPrevious: i === 1,
+      label: `${cursor.termLabel} · ${cursor.periodLabel}`,
+    });
+    cursor = priorAcademicSession(cursor);
+  }
+  return items;
 }
 
 /**

@@ -15,10 +15,33 @@ export function generateTempPassword(): string {
   return `Rillcod@${num}`;
 }
 
-/** Upgrades legacy lowercase `rillcod@XXXX` passwords to canonical `Rillcod@XXXX`. */
+/**
+ * Upgrades legacy lowercase `rillcod@XXXX` and `#`-delimited `Rillcod#XXXX` /
+ * `rillcod#XXXX` temporary passwords to canonical `Rillcod@XXXX`.
+ */
 export function normalizeRillcodTempPassword(password?: string | null): string {
   const clean = String(password ?? '').trim();
-  return /^rillcod@\d{4}$/.test(clean) ? `R${clean.slice(1)}` : clean;
+  const match = clean.match(/^[Rr]illcod[@#]([A-Za-z0-9]{4,12})$/);
+  return match ? `Rillcod@${match[1]}` : clean;
+}
+
+/**
+ * Returns alternate Rillcod temp-password variants (`@` <-> `#`, `R` <-> `r`)
+ * to try seamlessly during login when an account has not yet been synced to
+ * canonical `Rillcod@XXXX`. Excludes the exact input string itself.
+ */
+export function rillcodPasswordAuthCandidates(password?: string | null): string[] {
+  const clean = String(password ?? '').trim();
+  const match = clean.match(/^[Rr]illcod[@#]([A-Za-z0-9]{4,12})$/);
+  if (!match) return [];
+  const suffix = match[1];
+  const all = [
+    `Rillcod@${suffix}`,
+    `rillcod@${suffix}`,
+    `Rillcod#${suffix}`,
+    `rillcod#${suffix}`,
+  ];
+  return all.filter((candidate) => candidate !== clean);
 }
 
 /** Alias — some call sites import this name. */

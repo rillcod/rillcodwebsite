@@ -529,7 +529,29 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       refreshProfile,
       login: async (email: string, password: string) => {
         try {
-          const { data, error } = await supabase.auth.signInWithPassword({ email, password });
+          const cleanEmail = email.replace(/[\s\u00A0]+/g, '').toLowerCase();
+          const normalizedEmail = cleanEmail && !cleanEmail.includes('@')
+            ? `${cleanEmail}@rillcod.com`
+            : cleanEmail;
+          const cleanPassword = password.trim();
+          let { data, error } = await supabase.auth.signInWithPassword({
+            email: normalizedEmail,
+            password: cleanPassword,
+          });
+          if (error && /invalid login credentials/i.test(error.message || '')) {
+            const { rillcodPasswordAuthCandidates } = await import('@/lib/utils/password');
+            for (const altPassword of rillcodPasswordAuthCandidates(cleanPassword)) {
+              const retry = await supabase.auth.signInWithPassword({
+                email: normalizedEmail,
+                password: altPassword,
+              });
+              if (!retry.error && retry.data?.user) {
+                data = retry.data;
+                error = null;
+                break;
+              }
+            }
+          }
           if (error || !data?.user) return false;
           setSession(data.session ?? null);
           setUser(data.user);

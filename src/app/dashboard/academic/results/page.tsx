@@ -13,13 +13,17 @@ import {
   type AutoFillReport,
 } from '@/components/reports/AutoFillWorkspace';
 import { ResultStatusBadges } from '@/components/reports/ResultStatusBadges';
+import { MoveReportTermModal } from '@/components/reports/MoveReportTermModal';
 import { LearnerReportFlowStrip, learnerReportHref } from '@/components/reports/LearnerReportFlowStrip';
 import { formatClassRowOptionLabel, ReportSessionContextBanner } from '@/components/reports/ReportSessionContextBanner';
 import { autoFillResultMessage, automaticResultHasNoEvidence } from '@/lib/reports/score';
+import { liveAcademicSession, priorAcademicSession } from '@/lib/reports/academic-period';
 import {
   classSessionFromTerms,
   reportMatchesClassSession,
+  reportMatchesSession,
   sessionFromReport,
+  sessionLabel,
 } from '@/lib/reports/session-scope';
 import { buildClassTeachingHref } from '@/lib/curriculum/href';
 import { MOBILE_PAGE_BOTTOM } from '@/components/mobile/mobile-styles';
@@ -62,12 +66,22 @@ function CentralResultsPageInner() {
   const linkedCourseId = searchParams.get('course_id') ?? '';
   const linkedStudentId = searchParams.get('student') ?? '';
   const linkedReportId = searchParams.get('report') ?? '';
+  const linkedTerm = searchParams.get('term') || searchParams.get('report_term') || '';
+  const linkedYear = searchParams.get('year') || searchParams.get('report_period') || '';
 
   const [data, setData] = useState<Data>({ classes: [], students: [], plans: [], reports: [] });
   const [classId, setClassId] = useState(linkedClassId);
   const [studentId, setStudentId] = useState(linkedStudentId);
   const [courseId, setCourseId] = useState(linkedCourseId);
   const [listFilter, setListFilter] = useState<ListFilter>('all');
+  const [sessionFilterMode, setSessionFilterMode] = useState<'class' | 'previous' | 'all' | 'custom'>(
+    linkedTerm && linkedYear ? 'custom' : 'class',
+  );
+  const [customSession, setCustomSession] = useState<{ term: string; period: string }>({
+    term: linkedTerm,
+    period: linkedYear,
+  });
+  const [movingReport, setMovingReport] = useState<AutoFillReport | null>(null);
   const [search, setSearch] = useState('');
   const [openingTyped, setOpeningTyped] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -79,6 +93,11 @@ function CentralResultsPageInner() {
   const [messageTone, setMessageTone] = useState<MessageTone>('neutral');
   const [reportId, setReportId] = useState('');
   const [listLimit, setListLimit] = useState(60);
+
+  const previousCalendarSession = useMemo(() => {
+    const prev = priorAcademicSession(liveAcademicSession());
+    return { term: prev.termLabel, period: prev.periodLabel };
+  }, []);
 
   const load = useCallback(async () => {
     try {
@@ -101,6 +120,12 @@ function CentralResultsPageInner() {
   useEffect(() => { if (linkedClassId) setClassId(linkedClassId); }, [linkedClassId]);
   useEffect(() => { if (linkedCourseId) setCourseId(linkedCourseId); }, [linkedCourseId]);
   useEffect(() => { if (linkedStudentId) setStudentId(linkedStudentId); }, [linkedStudentId]);
+  useEffect(() => {
+    if (linkedTerm && linkedYear) {
+      setCustomSession({ term: linkedTerm, period: linkedYear });
+      setSessionFilterMode('custom');
+    }
+  }, [linkedTerm, linkedYear]);
 
   useEffect(() => {
     if (!linkedReportId) return;
@@ -109,6 +134,10 @@ function CentralResultsPageInner() {
     if (report.class_id) setClassId(report.class_id);
     if (report.student_id) setStudentId(report.student_id);
     if (report.course_id) setCourseId(report.course_id);
+    if (report.report_term && report.report_period) {
+      setCustomSession({ term: report.report_term, period: report.report_period });
+      setSessionFilterMode('custom');
+    }
     setReportId(linkedReportId);
   }, [linkedReportId, data.reports]);
 
@@ -121,10 +150,10 @@ function CentralResultsPageInner() {
     [allClassStudents],
   );
   const students = useMemo(
-    () => includeCarryover
+    () => includeCarryover || sessionFilterMode !== 'class'
       ? allClassStudents
       : allClassStudents.filter((item) => item.session_status !== 'carryover_unconfirmed'),
-    [allClassStudents, includeCarryover],
+    [allClassStudents, includeCarryover, sessionFilterMode],
   );
   const plans = useMemo(() => data.plans.filter((item) => item.class_id === classId), [data.plans, classId]);
   const courseOptions = useMemo(
@@ -147,27 +176,57 @@ function CentralResultsPageInner() {
     [activeClass],
   );
 
-  const sessionScopedReports = useMemo(() => {
+  // Current class session reports drive Auto-fill readiness & batch generation
+  const classSessionReports = useMemo(() => {
     if (!classSession) return data.reports;
     return data.reports.filter((report) => reportMatchesClassSession(report, activeClass));
   }, [data.reports, classSession, activeClass]);
+
+  // Visible retrieval scope lets teachers retrieve previous terms or view all terms
+  const sessionScopedReports = useMemo(() => {
+    if (sessionFilterMode === 'all') return data.reports;
+    if (sessionFilterMode === 'previous') {
+      return data.reports.filter((report) =>
+        reportMatchesSession(sessionFromReport(report), previousCalendarSession),
+      );
+    }
+    if (sessionFilterMode === 'custom' && customSession.term && customSession.period) {
+      return data.reports.filter((report) =>
+        reportMatchesSession(sessionFromReport(report), customSession),
+      );
+    }
+    return classSessionReports;
+  }, [data.reports, sessionFilterMode, previousCalendarSession, customSession, classSessionReports]);
+
+  const distinctSavedSessions = useMemo(() => {
+    const map = new Map<string, { term: string; period: string; label: string; count: number }>();
+    for (const r of data.reports) {
+      const s = sessionFromReport(r);
+      if (!s?.term || !s?.period) continue;
+      const key = `${s.period}|${s.term}`;
+      const prev = map.get(key);
+      if (prev) prev.count += 1;
+      else map.set(key, { term: s.term, period: s.period, label: sessionLabel(s), count: 1 });
+    }
+    return [...map.values()];
+  }, [data.reports]);
 
   useEffect(() => {
     if (!classId || students.length === 0) return;
     setStudentId((current) => {
       if (current && students.some((student) => student.id === current)) return current;
       const learnerWithoutResult = courseId
-        ? students.find((student) => !sessionScopedReports.some((report) =>
-            report.student_id === student.id && report.course_id === courseId,
-          ))
+        ? students.find((student) => !classSessionReports.some((report) =>
+          report.student_id === student.id && report.course_id === courseId,
+        ))
         : null;
       return learnerWithoutResult?.id ?? students[0].id;
     });
-  }, [classId, courseId, courseOptions, sessionScopedReports, students]);
+  }, [classId, courseId, courseOptions, classSessionReports, students]);
 
   const selectedReport = useMemo(() => {
     const matches = sessionScopedReports.filter(
-      (report) => report.student_id === studentId && report.course_id === courseId,
+      (report) => report.student_id === studentId && (!courseId || report.course_id === courseId),
     );
     return matches.sort((a, b) => String(b.updated_at || '').localeCompare(String(a.updated_at || '')))[0] ?? null;
   }, [sessionScopedReports, studentId, courseId]);
@@ -440,13 +499,12 @@ function CentralResultsPageInner() {
       ) : null}
 
       {message ? (
-        <div className={`flex flex-col gap-3 rounded-2xl border p-4 text-sm sm:flex-row sm:items-center sm:justify-between ${
-          messageTone === 'warning'
-            ? 'border-amber-500/30 bg-amber-500/10 text-amber-900 dark:text-amber-100'
-            : messageTone === 'success'
-              ? 'border-emerald-500/30 bg-emerald-500/10 text-emerald-800 dark:text-emerald-200'
-              : 'border-border bg-muted/30 text-foreground'
-        }`}>
+        <div className={`flex flex-col gap-3 rounded-2xl border p-4 text-sm sm:flex-row sm:items-center sm:justify-between ${messageTone === 'warning'
+          ? 'border-amber-500/30 bg-amber-500/10 text-amber-900 dark:text-amber-100'
+          : messageTone === 'success'
+            ? 'border-emerald-500/30 bg-emerald-500/10 text-emerald-800 dark:text-emerald-200'
+            : 'border-border bg-muted/30 text-foreground'
+          }`}>
           <span>{message}</span>
           {reportId ? (
             <div className="flex flex-wrap gap-2">
@@ -628,7 +686,7 @@ function CentralResultsPageInner() {
           <div>
             <h2 className="text-lg font-black">Class reports</h2>
             <p className="mt-1 text-sm text-muted-foreground">
-              Refresh only works on unpublished Auto-fill drafts. Typed scores stay protected.
+              Switch between this class&apos;s term, the previous term, or all saved terms. Refresh only updates unpublished Auto-fill drafts.
             </p>
           </div>
           <input
@@ -638,6 +696,76 @@ function CentralResultsPageInner() {
             placeholder="Search learner or course"
             className="min-h-11 w-full rounded-xl border border-border bg-background px-4 py-2 text-sm lg:max-w-xs"
           />
+        </div>
+
+        {/* Quick Term / Session Retrieval Bar */}
+        <div className="mt-4 flex flex-wrap items-center gap-2 rounded-2xl border border-border bg-muted/20 p-2.5">
+          <span className="px-1 text-[11px] font-black uppercase tracking-wider text-muted-foreground">
+            Term view:
+          </span>
+          <button
+            type="button"
+            onClick={() => setSessionFilterMode('class')}
+            className={`min-h-9 rounded-xl px-3 py-1.5 text-xs font-black transition-colors ${
+              sessionFilterMode === 'class'
+                ? 'bg-primary text-primary-foreground'
+                : 'border border-border bg-background text-foreground hover:bg-muted'
+            }`}
+          >
+            {classSession ? `Class term (${sessionLabel(classSession)})` : 'Class term'}
+          </button>
+          <button
+            type="button"
+            onClick={() => setSessionFilterMode('previous')}
+            className={`min-h-9 rounded-xl px-3 py-1.5 text-xs font-black transition-colors ${
+              sessionFilterMode === 'previous'
+                ? 'bg-primary text-primary-foreground'
+                : 'border border-amber-500/35 bg-amber-500/10 text-amber-900 hover:bg-amber-500/20 dark:text-amber-200'
+            }`}
+          >
+            ← Previous ({sessionLabel(previousCalendarSession)})
+          </button>
+          <button
+            type="button"
+            onClick={() => setSessionFilterMode('all')}
+            className={`min-h-9 rounded-xl px-3 py-1.5 text-xs font-black transition-colors ${
+              sessionFilterMode === 'all'
+                ? 'bg-primary text-primary-foreground'
+                : 'border border-border bg-background text-foreground hover:bg-muted'
+            }`}
+          >
+            All saved terms ({data.reports.length})
+          </button>
+          {distinctSavedSessions.length > 0 ? (
+            <select
+              aria-label="Filter by saved academic session"
+              value={
+                sessionFilterMode === 'custom'
+                  ? `${customSession.period}|${customSession.term}`
+                  : ''
+              }
+              onChange={(e) => {
+                const val = e.target.value;
+                if (!val) {
+                  setSessionFilterMode('class');
+                  return;
+                }
+                const [period, term] = val.split('|');
+                if (period && term) {
+                  setCustomSession({ term, period });
+                  setSessionFilterMode('custom');
+                }
+              }}
+              className="min-h-9 rounded-xl border border-border bg-background px-3 py-1.5 text-xs font-bold text-foreground"
+            >
+              <option value="">Jump to saved session…</option>
+              {distinctSavedSessions.map((s) => (
+                <option key={`${s.period}|${s.term}`} value={`${s.period}|${s.term}`}>
+                  {s.label} ({s.count})
+                </option>
+              ))}
+            </select>
+          ) : null}
         </div>
 
         <div className="mt-4 flex flex-wrap gap-2" role="group" aria-label="Result list filters">
@@ -656,9 +784,8 @@ function CentralResultsPageInner() {
               type="button"
               aria-pressed={listFilter === key}
               onClick={() => setListFilter(key)}
-              className={`rounded-xl px-3 py-2 text-xs font-black ${
-                listFilter === key ? 'bg-primary text-primary-foreground' : 'border border-border bg-background'
-              }`}
+              className={`rounded-xl px-3 py-2 text-xs font-black ${listFilter === key ? 'bg-primary text-primary-foreground' : 'border border-border bg-background'
+                }`}
             >
               {label}
             </button>
@@ -717,6 +844,14 @@ function CentralResultsPageInner() {
                       {recalcId === report.id ? 'Refreshing…' : 'Refresh'}
                     </button>
                   ) : null}
+                  <button
+                    type="button"
+                    onClick={() => setMovingReport(report)}
+                    className="rounded-xl border border-amber-500/35 bg-amber-500/10 px-3.5 py-2 text-sm font-bold text-amber-900 hover:bg-amber-500/20 dark:text-amber-200"
+                    title="Move report to another term or academic year"
+                  >
+                    Move term
+                  </button>
                   <Link
                     href={learnerReportHref('publish', {
                       reportId: report.id,
@@ -750,11 +885,33 @@ function CentralResultsPageInner() {
           )}
           {visibleReports.length === 0 ? (
             <p className="rounded-2xl bg-muted p-5 text-sm text-muted-foreground">
-              Nothing matches this filter. Fill from class work above, or type scores in Write.
+              Nothing matches this filter. Switch the Term view above (e.g. ← Previous or All saved terms), fill from class work, or type scores in Write.
             </p>
           ) : null}
         </div>
       </section>
+
+      <MoveReportTermModal
+        open={Boolean(movingReport)}
+        report={movingReport}
+        studentName={movingReport?.student_name}
+        onClose={() => setMovingReport(null)}
+        onMoved={(moved) => {
+          setMovingReport(null);
+          setFeedback(
+            moved.sessionChanged
+              ? `Moved report to ${moved.report_term} · ${moved.report_period}.`
+              : `Updated course title to "${moved.course_name}".`,
+            'success',
+            moved.id,
+          );
+          if (moved.sessionChanged) {
+            setCustomSession({ term: moved.report_term, period: moved.report_period });
+            setSessionFilterMode('custom');
+          }
+          void load();
+        }}
+      />
     </div>
   );
 }

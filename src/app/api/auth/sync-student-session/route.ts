@@ -1,17 +1,20 @@
-import { NextResponse } from 'next/server';
+import { NextRequest, NextResponse } from 'next/server';
 import { createClient as createServerClient } from '@/lib/supabase/server';
 import { createEngagementAdminClient } from '@/lib/supabase/admin';
 import { syncStudentAccessAndAllocation } from '@/lib/students/student-access-sync';
+import { normalizeRillcodTempPassword } from '@/lib/utils/password';
 
 export const dynamic = 'force-dynamic';
 
 /**
  * POST /api/auth/sync-student-session
- * Authenticated self-repair for students who signed in with valid credentials
- * whose `portal_users` row had stale `is_active: false` or missing `class_id` / `school_id`
- * despite having an active `class_term_rosters` or `students` placement.
+ * Authenticated self-repair for users who signed in with valid credentials:
+ * - Upgrades legacy `rillcod@XXXX` / `Rillcod#XXXX` temporary passwords in
+ *   `auth.users` and `registration_results` to canonical `Rillcod@XXXX`
+ * - Repairs stale student `is_active: false` or missing `class_id` / `school_id`
+ *   when backed by an active `class_term_rosters` or `students` placement.
  */
-export async function POST() {
+export async function POST(request: NextRequest) {
   try {
     const supabase = await createServerClient();
     const {
@@ -23,6 +26,31 @@ export async function POST() {
     }
 
     const admin = createEngagementAdminClient();
+    const body = await request.json().catch(() => ({}));
+    const rawUpgradePw = typeof body?.upgradeRillcodPassword === 'string'
+      ? body.upgradeRillcodPassword.trim()
+      : '';
+    const canonicalTempPassword = /^Rillcod@[A-Za-z0-9]{4,12}$/.test(normalizeRillcodTempPassword(rawUpgradePw))
+      ? normalizeRillcodTempPassword(rawUpgradePw)
+      : '';
+
+    if (canonicalTempPassword) {
+      try {
+        await (admin as any).auth?.admin?.updateUserById?.(user.id, {
+          password: canonicalTempPassword,
+          email_confirm: true,
+        });
+        if (user.email) {
+          await admin
+            .from('registration_results')
+            .update({ password: canonicalTempPassword })
+            .ilike('email', user.email.trim());
+        }
+      } catch {
+        // Non-blocking: user is already signed in
+      }
+    }
+
     const { data: profile } = await admin
       .from('portal_users')
       .select('id, role, is_active, is_deleted, full_name, metadata, school_id, class_id')
@@ -30,7 +58,10 @@ export async function POST() {
       .maybeSingle();
 
     if (!profile || profile.is_deleted || profile.role !== 'student') {
-      return NextResponse.json({ repaired: false, profile: profile ?? null });
+      return NextResponse.json({
+        repaired: Boolean(canonicalTempPassword),
+        profile: profile ?? null,
+      });
     }
 
     // Find active roster placement first

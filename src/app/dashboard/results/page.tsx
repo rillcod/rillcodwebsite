@@ -4,7 +4,7 @@
 import { useState, useEffect, useRef, Suspense } from 'react';
 import { useAuth } from '@/contexts/auth-context';
 import { createClient } from '@/lib/supabase/client';
-import { compareReportsByPeriodDesc, liveAcademicSession, isStaleAcademicSession, academicYearOptions, ACADEMIC_TERM_OPTIONS } from '@/lib/reports/academic-period';
+import { compareReportsByPeriodDesc, liveAcademicSession, isStaleAcademicSession, academicYearOptions, ACADEMIC_TERM_OPTIONS, recentSelectableSessions } from '@/lib/reports/academic-period';
 import { fetchJsonWithTimeout, withTimeout } from '@/lib/async-timeout';
 import { requiredReportRead } from '@/lib/reports/required-report-read';
 import { selectSavedReport } from '@/lib/reports/select-saved-report';
@@ -33,10 +33,11 @@ import ModernReportCard from '@/components/reports/ModernReportCard';
 import PrintableReport from '@/components/reports/PrintableReport';
 import { PublishedResultSummary } from '@/components/reports/PublishedResultSummary';
 import { ReportAppearanceControls } from '@/components/reports/ReportAppearanceControls';
+import { MoveReportTermModal } from '@/components/reports/MoveReportTermModal';
 import { LearnerReportFlowStrip, learnerReportHref } from '@/components/reports/LearnerReportFlowStrip';
 import { AutoFillStatusBanner, NoScoresYetNotice, ResultStatusBadges } from '@/components/reports/ResultStatusBadges';
 import { ReportSessionContextBanner, SessionCalendarRollNotice } from '@/components/reports/ReportSessionContextBanner';
-import { sessionFromReport, sessionLabel } from '@/lib/reports/session-scope';
+import { liveSessionLike, sessionFromReport, sessionLabel, sessionsMatch } from '@/lib/reports/session-scope';
 import { getSessionBoundary, isStudentInCurrentSession } from '@/lib/academic/session-scope';
 import { isTermlySchoolCalendar, canonicalizeEnrollmentType } from '@/lib/academic/enrollment-type';
 import {
@@ -230,13 +231,17 @@ function ResultsPageInner() {
     // Keep draft/confirmed aligned with live calendar; never mash sessions together.
     // A term/year in the URL is an explicit request to open that session.
     useEffect(() => {
-        if (prefTerm && prefYear) {
+        const live = liveAcademicSession();
+        if (prefTerm || prefYear) {
+            const explicitNext = {
+                year: prefYear || live.periodLabel,
+                term: prefTerm || live.termLabel,
+            };
             setCalendarRollFrom(null);
-            setPeriodDraft({ year: prefYear, term: prefTerm });
-            setConfirmedPeriod({ year: prefYear, term: prefTerm });
+            setPeriodDraft(explicitNext);
+            setConfirmedPeriod(explicitNext);
             return;
         }
-        const live = liveAcademicSession();
         setPeriodDraft((d) => {
             const rolled = rollRosterSessionIfStale(
                 { term: d.term, period: d.year },
@@ -260,14 +265,27 @@ function ResultsPageInner() {
         });
     }, [prefTerm, prefYear]);
 
+    const applyRosterPeriod = (next: { year: string; term: string }) => {
+        setCalendarRollFrom(null);
+        setPeriodDraft(next);
+        if (next.year && next.term) {
+            setConfirmedPeriod(next);
+            const params = new URLSearchParams(searchParams.toString());
+            params.set('term', next.term);
+            params.set('year', next.year);
+            const qs = params.toString();
+            router.replace(qs ? `/dashboard/results?${qs}` : '/dashboard/results', { scroll: false });
+        }
+        setSelectedIds(new Set());
+    };
+    const recentQuickSessions = recentSelectableSessions(new Date(), 4);
+
     // ── Multi-select ───────────────────────────────────────────────────────────
     const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
 
     // ── Edit / Delete state ────────────────────────────────────────────────────
     const [showEditModal, setShowEditModal] = useState(false);
-    const [editCourseName, setEditCourseName] = useState('');
-    const [editTerm, setEditTerm] = useState('');
-    const [isSavingEdit, setIsSavingEdit] = useState(false);
+    const [moveNotice, setMoveNotice] = useState<string | null>(null);
     const [isDeletingReport, setIsDeletingReport] = useState(false);
     const [isTogglingInvoice, setIsTogglingInvoice] = useState(false);
     const [isTogglingPublish, setIsTogglingPublish] = useState(false);
@@ -899,7 +917,12 @@ function ResultsPageInner() {
         [...schoolScoped.map(s => (s as any).grade_level), filterGrade].filter(Boolean)
     )].sort() as string[];
 
-    const isViewingLiveSession = confirmedPeriod?.year === currentSessionBoundary.periodLabel;
+    const isViewingLiveSession = Boolean(
+        confirmedPeriod && sessionsMatch(
+            { term: confirmedPeriod.term, period: confirmedPeriod.year },
+            liveSessionLike(),
+        ),
+    );
     const filtered = students.filter(s => {
         const r = reportsMap[s.id];
         if (isViewingLiveSession && !showAllSessionsRoster) {
@@ -1396,35 +1419,6 @@ function ResultsPageInner() {
         }
     }
 
-    // ── Patch report (rename course / term) ────────────────────────────────────
-    async function handleSaveEdit() {
-        if (!selectedReport) return;
-        setIsSavingEdit(true);
-        try {
-            const res = await fetch(`/api/progress-reports/${selectedReport.id}`, {
-                method: 'PATCH',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({
-                    course_name: editCourseName.trim(),
-                    report_term: editTerm.trim(),
-                    report_period: selectedReport.report_period,
-                    allow_backfill: true,
-                    expected_updated_at: selectedReport.updated_at ?? null,
-                }),
-            });
-            const json = await res.json().catch(() => ({}));
-            if (!res.ok) {
-                alert(json.error ?? 'Failed to save changes.');
-                return;
-            }
-            const updated = { ...selectedReport, ...json.data, course_name: editCourseName.trim(), report_term: editTerm.trim() };
-            setSelectedReport(updated as StudentReport);
-            setShowEditModal(false);
-        } finally {
-            setIsSavingEdit(false);
-        }
-    }
-
     // ── Toggle Invoice ────────────────────────────────────────────────────────
     async function handlePublishToggle() {
         if (!selectedReport) return;
@@ -1802,38 +1796,72 @@ function ResultsPageInner() {
                     )}
 
                     {isStaff && (
-                        <div className="w-full rounded-xl border border-border bg-card p-2.5 sm:w-auto sm:min-w-[280px]">
-                            <p className="mb-1.5 text-[10px] font-black uppercase tracking-widest text-primary">Roster filter — reports for</p>
+                        <div className="w-full rounded-xl border border-border bg-card p-2.5 sm:w-auto sm:min-w-[310px] space-y-2">
+                            <div className="flex flex-wrap items-center justify-between gap-1.5">
+                                <p className="text-[10px] font-black uppercase tracking-widest text-primary">Roster filter — reports for</p>
+                                {!isViewingLiveSession && (stats.published + stats.draft) > 0 && (
+                                    <button
+                                        type="button"
+                                        onClick={() => setFilterStatus(s => s === 'has' ? 'all' : 'has')}
+                                        className={`rounded-full border px-2 py-0.5 text-[10px] font-black transition-colors ${
+                                            filterStatus === 'has'
+                                                ? 'border-primary bg-primary text-primary-foreground'
+                                                : 'border-primary/30 bg-primary/10 text-primary hover:bg-primary/20'
+                                        }`}
+                                    >
+                                        {filterStatus === 'has' ? 'Showing with report ✓' : `With report (${stats.published + stats.draft})`}
+                                    </button>
+                                )}
+                            </div>
+                            <div className="flex flex-wrap gap-1.5">
+                                {recentQuickSessions.slice(0, 2).map((qs) => {
+                                    const activeQs = Boolean(
+                                        confirmedPeriod && sessionsMatch(
+                                            { term: confirmedPeriod.term, period: confirmedPeriod.year },
+                                            { term: qs.termLabel, period: qs.periodLabel },
+                                        ),
+                                    );
+                                    return (
+                                        <button
+                                            key={`${qs.periodLabel}-${qs.termLabel}`}
+                                            type="button"
+                                            onClick={() => applyRosterPeriod({ year: qs.periodLabel, term: qs.termLabel })}
+                                            className={`min-h-8 flex-1 rounded-lg px-2.5 py-1 text-[11px] font-black transition-all ${
+                                                activeQs
+                                                    ? 'bg-primary text-primary-foreground shadow-sm'
+                                                    : qs.isPrevious
+                                                        ? 'border border-amber-500/40 bg-amber-500/10 text-amber-900 hover:bg-amber-500/20 dark:text-amber-200'
+                                                        : 'border border-border bg-background text-foreground hover:bg-muted'
+                                            }`}
+                                        >
+                                            {qs.isPrevious ? `← Prev: ${qs.termLabel}` : `Current: ${qs.termLabel}`}
+                                        </button>
+                                    );
+                                })}
+                            </div>
                             <div className="grid grid-cols-2 gap-1.5">
                                 <select
                                     value={periodDraft.year}
                                     onChange={e => {
                                         const year = e.target.value;
-                                        setPeriodDraft(p => {
-                                            const next = { ...p, year };
-                                            if (next.year && next.term) setConfirmedPeriod(next);
-                                            return next;
-                                        });
-                                        setSelectedIds(new Set());
+                                        applyRosterPeriod({ year, term: periodDraft.term });
                                     }}
-                                    className="h-9 rounded-lg border border-border bg-background px-2 text-xs text-foreground focus:border-primary focus:outline-none"
+                                    className="h-9 rounded-lg border border-border bg-background px-2 text-xs font-semibold text-foreground focus:border-primary focus:outline-none"
                                     aria-label="Academic year"
                                 >
                                     <option value="">Academic year</option>
+                                    {periodDraft.year && !academicYearOptions().includes(periodDraft.year) && (
+                                        <option value={periodDraft.year}>{periodDraft.year}</option>
+                                    )}
                                     {academicYearOptions().map(y => <option key={y} value={y}>{y}</option>)}
                                 </select>
                                 <select
                                     value={periodDraft.term}
                                     onChange={e => {
                                         const term = e.target.value;
-                                        setPeriodDraft(p => {
-                                            const next = { ...p, term };
-                                            if (next.year && next.term) setConfirmedPeriod(next);
-                                            return next;
-                                        });
-                                        setSelectedIds(new Set());
+                                        applyRosterPeriod({ year: periodDraft.year, term });
                                     }}
-                                    className="h-9 rounded-lg border border-border bg-background px-2 text-xs text-foreground focus:border-primary focus:outline-none"
+                                    className="h-9 rounded-lg border border-border bg-background px-2 text-xs font-semibold text-foreground focus:border-primary focus:outline-none"
                                     aria-label="Term"
                                 >
                                     <option value="">Term</option>
@@ -2337,16 +2365,15 @@ function ResultsPageInner() {
                                                     )}
                                                     {isEditor && (
                                                         <>
-                                                            {!selectedReport.is_published && (
-                                                                <button
-                                                                    type="button"
-                                                                    onClick={() => { setEditCourseName(selectedReport.course_name ?? ''); setEditTerm(selectedReport.report_term ?? ''); setShowEditModal(true); }}
-                                                                    className="inline-flex min-h-11 items-center gap-1.5 rounded-xl border border-border bg-background px-3 py-2 text-xs font-bold text-foreground hover:bg-muted"
-                                                                >
-                                                                    <PencilSquareIcon className="h-3.5 w-3.5 text-amber-600 dark:text-amber-400 shrink-0" />
-                                                                    <span>Rename</span>
-                                                                </button>
-                                                            )}
+                                                            <button
+                                                                type="button"
+                                                                onClick={() => { setMoveNotice(null); setShowEditModal(true); }}
+                                                                className="inline-flex min-h-11 items-center gap-1.5 rounded-xl border border-amber-500/35 bg-amber-500/10 px-3 py-2 text-xs font-black text-amber-900 hover:bg-amber-500/20 dark:text-amber-200"
+                                                                title="Move this report to another term/year or rename course"
+                                                            >
+                                                                <PencilSquareIcon className="h-3.5 w-3.5 text-amber-600 dark:text-amber-400 shrink-0" />
+                                                                <span>Move / Change Term</span>
+                                                            </button>
                                                             <button
                                                                 type="button"
                                                                 onClick={handleInvoiceToggle}
@@ -2370,6 +2397,14 @@ function ResultsPageInner() {
                                                 </div>
                                             )}
                                         </div>
+                                        {moveNotice && (
+                                            <div className="flex items-center justify-between gap-2 rounded-xl border border-emerald-500/35 bg-emerald-500/10 px-3 py-2 text-xs font-bold text-emerald-800 dark:text-emerald-200">
+                                                <span>{moveNotice}</span>
+                                                <button type="button" onClick={() => setMoveNotice(null)} className="text-muted-foreground hover:text-foreground">
+                                                    <XMarkIcon className="h-3.5 w-3.5" />
+                                                </button>
+                                            </div>
+                                        )}
                                     </div>
 
                                     {/* Email Activity Strip */}
@@ -2813,61 +2848,42 @@ function ResultsPageInner() {
                 </div>
             </div>
 
-            {/* ══ Edit / Rename modal ══ */}
-            {showEditModal && (
-                <div className="mobile-native-dialog fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm print:hidden" onClick={() => setShowEditModal(false)}>
-                    <div role="dialog" aria-modal="true" className="bg-background border border-border rounded-xl p-6 w-full max-w-sm shadow-2xl" onClick={e => e.stopPropagation()}>
-                        <div className="flex items-center justify-between mb-5">
-                            <div>
-                                <h3 className="text-base font-extrabold text-foreground">Rename / Reassign Report</h3>
-                                <p className="text-xs text-muted-foreground mt-0.5">{selectedStudent?.full_name}</p>
-                            </div>
-                            <button onClick={() => setShowEditModal(false)} className="p-1.5 rounded-xl hover:bg-muted text-muted-foreground hover:text-foreground transition-colors">
-                                <XMarkIcon className="w-4 h-4" />
-                            </button>
-                        </div>
-
-                        <div className="space-y-4">
-                            <div>
-                                <label className="block text-xs font-bold text-muted-foreground mb-1.5 uppercase tracking-wider">Course / Class Name</label>
-                                <input
-                                    type="text"
-                                    value={editCourseName}
-                                    onChange={e => setEditCourseName(e.target.value)}
-                                    placeholder="e.g. Web Development, Python Basics"
-                                    className="w-full px-4 py-2.5 bg-card shadow-sm border border-border rounded-xl text-sm text-foreground placeholder-muted-foreground focus:outline-none focus:border-primary transition-colors"
-                                />
-                            </div>
-                            <div>
-                                <label className="block text-xs font-bold text-muted-foreground mb-1.5 uppercase tracking-wider">Report Term</label>
-                                <input
-                                    type="text"
-                                    value={editTerm}
-                                    onChange={e => setEditTerm(e.target.value)}
-                                    placeholder="e.g. First Term 2025/2026"
-                                    className="w-full px-4 py-2.5 bg-card shadow-sm border border-border rounded-xl text-sm text-foreground placeholder-muted-foreground focus:outline-none focus:border-primary transition-colors"
-                                />
-                            </div>
-                        </div>
-
-                        <div className="flex gap-3 mt-6">
-                            <button
-                                onClick={() => setShowEditModal(false)}
-                                className="flex-1 py-2.5 bg-card shadow-sm border border-border rounded-xl text-sm text-muted-foreground hover:text-foreground hover:bg-muted transition-all font-semibold"
-                            >
-                                Cancel
-                            </button>
-                            <button
-                                onClick={handleSaveEdit}
-                                disabled={isSavingEdit || !editCourseName.trim()}
-                                className="flex-1 py-2.5 bg-primary hover:bg-primary/90 disabled:opacity-50 disabled:cursor-not-allowed rounded-xl text-sm text-primary-foreground font-bold transition-all shadow-lg shadow-primary/30"
-                            >
-                                {isSavingEdit ? 'Saving…' : 'Save Changes'}
-                            </button>
-                        </div>
-                    </div>
-                </div>
-            )}
+            <MoveReportTermModal
+                open={showEditModal && Boolean(selectedReport?.id)}
+                report={selectedReport}
+                studentName={selectedStudent?.full_name || selectedReport?.student_name}
+                onClose={() => setShowEditModal(false)}
+                onMoved={(moved) => {
+                    setShowEditModal(false);
+                    const updatedReport = selectedReport
+                        ? ({
+                              ...selectedReport,
+                              course_name: moved.course_name,
+                              report_term: moved.report_term,
+                              report_period: moved.report_period,
+                              is_published: moved.is_published,
+                              updated_at: moved.updated_at ?? selectedReport.updated_at,
+                          } as StudentReport)
+                        : null;
+                    if (updatedReport) {
+                        setSelectedReport(updatedReport);
+                        setReportHistory((prev) =>
+                            prev
+                                .map((item) => (item.id === moved.id ? updatedReport : item))
+                                .sort(compareReportsByPeriodDesc),
+                        );
+                    }
+                    if (moved.sessionChanged) {
+                        setMoveNotice(`Report moved cleanly to ${moved.report_term} · ${moved.report_period}.`);
+                        applyRosterPeriod({ year: moved.report_period, term: moved.report_term });
+                    } else {
+                        setMoveNotice(`Updated course title to "${moved.course_name}".`);
+                        if (selectedStudent && updatedReport) {
+                            setReportsMap((prev) => ({ ...prev, [selectedStudent.id]: updatedReport }));
+                        }
+                    }
+                }}
+            />
         </div>
         </>
     );

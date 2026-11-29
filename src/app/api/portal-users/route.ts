@@ -278,6 +278,7 @@ export async function GET(request: NextRequest) {
     }
 
     if (searchParams.get('with_credentials') === '1' && rows.length) {
+      const { normalizeRillcodTempPassword } = await import('@/lib/utils/password');
       const emails = [...new Set(rows.map((r: any) => String(r.email || '').trim().toLowerCase()).filter(Boolean))];
       if (emails.length > 0) {
         const passByEmail = new Map<string, string>();
@@ -290,7 +291,7 @@ export async function GET(request: NextRequest) {
             .order('created_at', { ascending: false });
           for (const c of credRows ?? []) {
             const em = String((c as any).email || '').trim().toLowerCase();
-            const pw = String((c as any).password || '').trim();
+            const pw = normalizeRillcodTempPassword((c as any).password);
             if (em && pw && !passByEmail.has(em)) passByEmail.set(em, pw);
           }
         }

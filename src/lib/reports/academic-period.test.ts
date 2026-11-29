@@ -1,11 +1,14 @@
 import { describe, expect, it } from 'vitest';
 import {
+  academicYearOptions,
   compareSessions,
   academicSessionDrift,
   isFutureAcademicSession,
   isStaleAcademicSession,
   liveAcademicSession,
   nextAcademicSession,
+  priorAcademicSession,
+  recentSelectableSessions,
   resolveSessionForWrite,
   sessionIdentityKey,
   sessionsEqual,
@@ -16,6 +19,33 @@ import {
 } from './academic-period';
 
 describe('academic session identity isolation', () => {
+  it('offers past academic years for retrieval and walks prior terms cleanly', () => {
+    const nov2026 = new Date('2026-11-15T12:00:00Z');
+    const years = academicYearOptions(nov2026);
+    expect(years).toEqual([
+      '2023/2024',
+      '2024/2025',
+      '2025/2026',
+      '2026/2027',
+      '2027/2028',
+    ]);
+    const recent = recentSelectableSessions(nov2026, 4);
+    expect(recent[0]).toMatchObject({
+      termLabel: 'First Term',
+      periodLabel: '2026/2027',
+      isLive: true,
+    });
+    expect(recent[1]).toMatchObject({
+      termLabel: 'Third Term',
+      periodLabel: '2025/2026',
+      isPrevious: true,
+    });
+    expect(priorAcademicSession({ termLabel: 'First Term', periodLabel: '2026/2027' })).toEqual({
+      termLabel: 'Third Term',
+      periodLabel: '2025/2026',
+    });
+  });
+
   it('keeps Second Term and Third Term as different identities', () => {
     const second = { termLabel: 'Second Term', periodLabel: '2025/2026' };
     const third = { termLabel: 'Third Term', periodLabel: '2025/2026' };

@@ -1,4 +1,5 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
+import { normalizeRillcodTempPassword } from '@/lib/utils/password';
 
 type AnySupabase = SupabaseClient<any>;
 
@@ -20,7 +21,8 @@ export async function archivePortalCredential(
   },
 ): Promise<void> {
   const email = input.email.trim().toLowerCase();
-  if (!email || !input.password) return;
+  const canonicalPassword = normalizeRillcodTempPassword(input.password);
+  if (!email || !canonicalPassword) return;
 
   const batchName = input.batchLabel ?? 'Portal Credentials';
   let batchId: string | undefined;
@@ -55,7 +57,7 @@ export async function archivePortalCredential(
 
   if (existing?.id) {
     await admin.from('registration_results').update({
-      password: input.password,
+      password: canonicalPassword,
       full_name: input.fullName,
       class_name: input.className ?? null,
       status: input.status ?? 'created',
@@ -79,7 +81,7 @@ export async function archivePortalCredential(
     batch_id: batchId,
     full_name: input.fullName,
     email,
-    password: input.password,
+    password: canonicalPassword,
     class_name: input.className ?? null,
     status: input.status ?? 'created',
   });

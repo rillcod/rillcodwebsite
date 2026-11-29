@@ -343,7 +343,7 @@ export async function GET(
         const passByEmail = new Map<string, string>();
         for (const row of credRows ?? []) {
           const em = String((row as any).email || '').trim().toLowerCase();
-          const pw = String((row as any).password || '').trim();
+          const pw = normalizeRillcodTempPassword((row as any).password);
           if (em && pw && !passByEmail.has(em)) passByEmail.set(em, pw);
         }
         const attachCred = (s: any) => ({

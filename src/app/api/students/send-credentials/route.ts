@@ -108,11 +108,13 @@ export async function POST(req: Request) {
       .order('created_at', { ascending: false });
     if (credentialError) throw credentialError;
 
+    const { normalizeRillcodTempPassword } = await import('@/lib/utils/password');
     const passwordByEmail = new Map<string, string>();
     for (const credential of credentialRows ?? []) {
       const email = credential.email?.trim().toLowerCase();
-      if (email && credential.password && !passwordByEmail.has(email)) {
-        passwordByEmail.set(email, credential.password);
+      const canonicalPw = normalizeRillcodTempPassword(credential.password);
+      if (email && canonicalPw && !passwordByEmail.has(email)) {
+        passwordByEmail.set(email, canonicalPw);
       }
     }
     const studentPassword = studentEmail ? passwordByEmail.get(studentEmail) ?? null : null;

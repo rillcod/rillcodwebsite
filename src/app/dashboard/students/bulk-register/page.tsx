@@ -1113,7 +1113,13 @@ export default function BulkRegisterPage() {
       .select('*')
       .eq('batch_id', batchId);
     if (!error && data) {
-      setResults(data as any);
+      const { normalizeRillcodTempPassword } = await import('@/lib/utils/password');
+      setResults(
+        (data as any[]).map((row) => ({
+          ...row,
+          password: row?.password ? normalizeRillcodTempPassword(row.password) : row?.password,
+        })),
+      );
       setStep('done');
       setShowHistory(false);
       setActiveTab('register'); // Switch to main view to see results
@@ -1172,9 +1178,10 @@ export default function BulkRegisterPage() {
     try {
       const { data: rows } = await (supabase as any).from('registration_results').select('*').eq('batch_id', batch.id);
       if (!rows?.length) { toast.error('No records found.'); return; }
+      const { normalizeRillcodTempPassword } = await import('@/lib/utils/password');
       const header = 'Full Name,Email,Password,Class';
       const lines = rows.map((r: any) =>
-        `"${(r.full_name || '').replace(/"/g, '""')}","${r.email || ''}","${r.password || ''}","${r.class_name || ''}"`
+        `"${(r.full_name || '').replace(/"/g, '""')}","${r.email || ''}","${r.password ? normalizeRillcodTempPassword(r.password) : ''}","${r.class_name || ''}"`
       );
       const csv = [header, ...lines].join('\n');
       const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });

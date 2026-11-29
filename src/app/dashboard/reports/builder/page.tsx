@@ -11,6 +11,7 @@ import ReportCard from '@/components/reports/ReportCard';
 import ModernReportCard from '@/components/reports/ModernReportCard';
 import PrintableReport from '@/components/reports/PrintableReport';
 import { ReportSchoolPicker } from '@/components/reports/ReportSchoolPicker';
+import { MoveReportTermModal } from '@/components/reports/MoveReportTermModal';
 import { generateReportPDF, ScaledReportCard, shareReportCard, printElement } from '@/lib/pdf-utils';
 import {
   coverageSessionOrFilter,
@@ -18,9 +19,12 @@ import {
   liveAcademicSession,
   ACADEMIC_TERM_OPTIONS,
   academicSessionDrift,
+  academicYearStart,
+  isFutureAcademicSession,
   getCurrentTermLabel,
   getCurrentAcademicYear,
   academicYearOptions,
+  recentSelectableSessions,
 } from '@/lib/reports/academic-period';
 import { fetchAcademicTerms } from '@/lib/reports/academic-terms';
 import { getSessionBoundary, isStudentInCurrentSession } from '@/lib/academic/session-scope';
@@ -979,6 +983,9 @@ function ReportBuilderInner() {
         // Default the academic session (Sept–Aug Nigerian calendar) and the current
         // term when none is set, so school reports always carry a session/term and a
         // new year never collides with the previous one's same-named term.
+        if (prefReportId || prefReportTerm || prefReportPeriod) {
+            setPeriodUnlocked(true);
+        }
         setSessionConfig(s => {
             const live = liveAcademicSession();
             // Opening a specific prior report must keep that identity. Rolling it to
@@ -1480,10 +1487,14 @@ function ReportBuilderInner() {
         // the same name, email or grade fields advertised by the search box.
         if (overrideFilters || search.length >= 2) return matchesSearch;
 
-        // Current Session Only guard (default ON): hide unconfirmed prior-session students
-        // unless they belong to the current session (via canonical session_status/metadata/created_at)
-        // or already have a report for this term.
-        if (currentSessionOnly) {
+        // Current Session Only guard (default ON for the live session): hide unconfirmed
+        // prior-session students unless they belong to the current session, already have a
+        // report for this term, OR the teacher is deliberately retrieving/grading a past term.
+        const isPastWorkingSession = isStaleAcademicSession(
+            sessionConfig.report_term,
+            sessionConfig.report_period,
+        );
+        if (currentSessionOnly && !isPastWorkingSession) {
             const studentClass = teacherClasses.find(c => c.id === (s as any).class_id);
             const classEnrollmentType = (studentClass as any)?.academic_offerings?.enrollment_type ?? null;
             const inCurrentSession =
@@ -1525,13 +1536,17 @@ function ReportBuilderInner() {
                 && (!activeSessionClass.school_id || student.school_id === activeSessionClass.school_id));
     });
     const activeClassEnrollmentType = (activeSessionClass as any)?.academic_offerings?.enrollment_type ?? null;
+    const isPastBuilderSession = isStaleAcademicSession(
+        sessionConfig.report_term,
+        sessionConfig.report_period,
+    );
     const classCarryoverRoster = allClassRoster.filter(
         (student: any) =>
             !isStudentInCurrentSession(student, sessionBoundary, { classEnrollmentType: activeClassEnrollmentType }) &&
             !reportedIds.has(student.id) &&
             !draftedIds.has(student.id),
     );
-    const classRoster = currentSessionOnly
+    const classRoster = currentSessionOnly && !isPastBuilderSession
         ? allClassRoster.filter(
             (student: any) =>
                 isStudentInCurrentSession(student, sessionBoundary, { classEnrollmentType: activeClassEnrollmentType }) ||
@@ -1542,6 +1557,55 @@ function ReportBuilderInner() {
     const classPublishedCount = classRoster.filter(student => reportedIds.has(student.id)).length;
     const classDraftCount = classRoster.filter(student => draftedIds.has(student.id)).length;
     const classRemainingCount = Math.max(0, classRoster.length - classPublishedCount - classDraftCount);
+
+    const [showMoveTermModal, setShowMoveTermModal] = useState(false);
+    const builderQuickSessions = useMemo(() => recentSelectableSessions(new Date(), 4), []);
+
+    // Switch the active term/year inline from Pick or Edit without resetting class/course!
+    const switchWorkingSessionInline = async (nextTerm: string, nextPeriod: string, targetReportId?: string | null) => {
+        let resolvedPeriod = nextPeriod.trim() || sessionConfig.report_period || getCurrentAcademicYear();
+        const resolvedTerm = nextTerm.trim() || sessionConfig.report_term || getCurrentTermLabel();
+        if (!targetReportId && isFutureAcademicSession(resolvedTerm, resolvedPeriod)) {
+            const startY = academicYearStart(resolvedPeriod);
+            if (startY > 2000 && !isFutureAcademicSession(resolvedTerm, `${startY - 1}/${startY}`)) {
+                resolvedPeriod = `${startY - 1}/${startY}`;
+            }
+        }
+        if (selectedStudent && isDirty) {
+            const saved = await handleSave(false);
+            if (!saved) return;
+        }
+        setPeriodUnlocked(true);
+        setSessionConfig((prev) => ({
+            ...prev,
+            report_term: resolvedTerm,
+            report_period: resolvedPeriod,
+            term_id: '',
+        }));
+        const params = new URLSearchParams(searchParams.toString());
+        params.set('report_term', resolvedTerm);
+        params.set('report_period', resolvedPeriod);
+        if (targetReportId) params.set('report', targetReportId);
+        else params.delete('report');
+        router.replace(`/dashboard/reports/builder?${params.toString()}`, { scroll: false });
+
+        if (selectedStudent) {
+            await selectStudent(selectedStudent, currentStudentIdx >= 0 ? currentStudentIdx : 0, {
+                forceHydrate: true,
+                reportId: targetReportId ?? null,
+                session: {
+                    report_term: resolvedTerm,
+                    report_period: resolvedPeriod,
+                    class_id: sessionConfig.class_id,
+                    course_id: sessionConfig.course_id,
+                },
+            });
+            setSuccessMsg(`Switched active term to ${resolvedTerm} · ${resolvedPeriod}.`);
+        } else {
+            sessionStudents.current = [];
+            setSuccessMsg(`Now viewing ${resolvedTerm} · ${resolvedPeriod} for ${sessionConfig.section_class || 'this class'}.`);
+        }
+    };
 
     // One-flow: after session start, open the first student who still needs a report.
     useEffect(() => {
@@ -1588,10 +1652,17 @@ function ReportBuilderInner() {
         // new-term grading after unlock / calendar rollover.
         setSessionConfig((current) => {
             const classSession = classSessionFromTerms(term);
+            const explicitUrlSession = (prefReportTerm || prefReportPeriod)
+                ? {
+                    term: prefReportTerm || current.report_term,
+                    period: prefReportPeriod || current.report_period,
+                }
+                : null;
             const resolved = resolveSmartWorkingSession({
                 classSession,
                 saved: { term: current.report_term, period: current.report_period },
-                periodUnlocked,
+                explicit: explicitUrlSession,
+                periodUnlocked: periodUnlocked || Boolean(prefReportTerm || prefReportPeriod),
             });
             const report_term = resolved.term || current.report_term;
             const report_period = resolved.period || current.report_period;
@@ -3925,6 +3996,63 @@ function ReportBuilderInner() {
                                     </button>
                                 </div>
                             </div>
+
+                            {/* Inline Term & Academic Year Quick Retrieval Bar (switch term without losing class!) */}
+                            {isSchoolSection(sessionConfig.school_section) && (
+                                <div className="mt-3 flex flex-wrap items-center gap-2 rounded-xl border border-primary/20 bg-primary/5 p-2.5">
+                                    <span className="inline-flex items-center gap-1 text-[10px] font-black uppercase tracking-wider text-primary">
+                                        <ClockIcon className="h-3.5 w-3.5" />
+                                        Active term:
+                                    </span>
+                                    {builderQuickSessions.slice(0, 2).map((qs) => {
+                                        const isActiveQs =
+                                            qs.termLabel === sessionConfig.report_term &&
+                                            qs.periodLabel === sessionConfig.report_period;
+                                        return (
+                                            <button
+                                                key={`${qs.periodLabel}-${qs.termLabel}`}
+                                                type="button"
+                                                onClick={() => void switchWorkingSessionInline(qs.termLabel, qs.periodLabel)}
+                                                className={`min-h-9 rounded-lg px-2.5 py-1 text-xs font-black transition-all ${
+                                                    isActiveQs
+                                                        ? 'bg-primary text-primary-foreground shadow-sm'
+                                                        : qs.isPrevious
+                                                            ? 'border border-amber-500/40 bg-amber-500/10 text-amber-900 hover:bg-amber-500/20 dark:text-amber-200'
+                                                            : 'border border-border bg-card text-foreground hover:bg-muted'
+                                                }`}
+                                            >
+                                                {qs.isPrevious ? `← Previous (${qs.label})` : `Current (${qs.label})`}
+                                            </button>
+                                        );
+                                    })}
+                                    <div className="ml-auto flex flex-wrap items-center gap-1.5">
+                                        <select
+                                            aria-label="Switch reporting term in Result Builder"
+                                            value={sessionConfig.report_term}
+                                            onChange={(e) => void switchWorkingSessionInline(e.target.value, sessionConfig.report_period)}
+                                            className="min-h-9 rounded-lg border border-border bg-card px-2.5 py-1 text-xs font-bold text-foreground"
+                                        >
+                                            {TERM_OPTIONS.map((t) => (
+                                                <option key={t} value={t}>{t}</option>
+                                            ))}
+                                        </select>
+                                        <select
+                                            aria-label="Switch academic year in Result Builder"
+                                            value={sessionConfig.report_period}
+                                            onChange={(e) => void switchWorkingSessionInline(sessionConfig.report_term, e.target.value)}
+                                            className="min-h-9 rounded-lg border border-border bg-card px-2.5 py-1 text-xs font-bold text-foreground"
+                                        >
+                                            {sessionConfig.report_period && !ACADEMIC_YEAR_OPTIONS.includes(sessionConfig.report_period) ? (
+                                                <option value={sessionConfig.report_period}>{sessionConfig.report_period}</option>
+                                            ) : null}
+                                            {ACADEMIC_YEAR_OPTIONS.map((y) => (
+                                                <option key={y} value={y}>{y}</option>
+                                            ))}
+                                        </select>
+                                    </div>
+                                </div>
+                            )}
+
                             <div className="mt-4 grid grid-cols-2 gap-2 sm:grid-cols-4">
                                 <div className="rounded-xl border border-border bg-muted/20 p-3">
                                     <p className="text-xl font-black text-foreground">{classRoster.length}</p>
@@ -4423,9 +4551,50 @@ function ReportBuilderInner() {
                                     >
                                         <span>Report View</span>
                                     </Link>
+                                    {existingReport?.id && (
+                                        <button
+                                            type="button"
+                                            disabled={saving || publishing}
+                                            onClick={() => setShowMoveTermModal(true)}
+                                            className="inline-flex items-center justify-center gap-1 px-3 py-1.5 min-h-10 sm:min-h-9 rounded-xl border border-amber-500/40 bg-amber-500/10 hover:bg-amber-500/20 text-xs font-black text-amber-900 dark:text-amber-200 transition-colors disabled:opacity-50"
+                                            title="Filed under the wrong term? Move this saved result to another term or academic year"
+                                        >
+                                            <span>Move term…</span>
+                                        </button>
+                                    )}
                                 </div>
 
-                                <div className="flex items-center gap-1.5">
+                                <div className="flex flex-wrap items-center gap-1.5">
+                                    {isSchoolSection(sessionConfig.school_section) && (
+                                        <div className="inline-flex items-center gap-1 rounded-xl border border-border bg-muted/20 px-2 py-1">
+                                            <select
+                                                aria-label="Active report term"
+                                                disabled={saving || publishing}
+                                                value={sessionConfig.report_term}
+                                                onChange={(e) => void switchWorkingSessionInline(e.target.value, sessionConfig.report_period)}
+                                                className="bg-transparent text-xs font-black text-foreground outline-none cursor-pointer"
+                                            >
+                                                {TERM_OPTIONS.map((t) => (
+                                                    <option key={t} value={t} className="bg-card">{t}</option>
+                                                ))}
+                                            </select>
+                                            <span className="text-muted-foreground">·</span>
+                                            <select
+                                                aria-label="Active report academic year"
+                                                disabled={saving || publishing}
+                                                value={sessionConfig.report_period}
+                                                onChange={(e) => void switchWorkingSessionInline(sessionConfig.report_term, e.target.value)}
+                                                className="bg-transparent text-xs font-black text-foreground outline-none cursor-pointer"
+                                            >
+                                                {sessionConfig.report_period && !ACADEMIC_YEAR_OPTIONS.includes(sessionConfig.report_period) ? (
+                                                    <option value={sessionConfig.report_period} className="bg-card">{sessionConfig.report_period}</option>
+                                                ) : null}
+                                                {ACADEMIC_YEAR_OPTIONS.map((y) => (
+                                                    <option key={y} value={y} className="bg-card">{y}</option>
+                                                ))}
+                                            </select>
+                                        </div>
+                                    )}
                                     <button
                                         type="button"
                                         onClick={() => setShowHistoryPanel(prev => !prev)}
@@ -4477,7 +4646,7 @@ function ReportBuilderInner() {
                                             </h3>
                                         </div>
                                         <span className="text-[11px] text-muted-foreground">
-                                            View an exact record or reuse only its written feedback
+                                            Switch directly to any past term, preview it, or reuse its written feedback
                                         </span>
                                     </div>
 
@@ -4551,7 +4720,7 @@ function ReportBuilderInner() {
                                                             </p>
                                                         )}
 
-                                                        <div className="flex items-center justify-end gap-1.5 pt-1.5 border-t border-border/50">
+                                                        <div className="flex flex-wrap items-center justify-end gap-1.5 pt-1.5 border-t border-border/50">
                                                             <button
                                                                 type="button"
                                                                 onClick={() => setViewingHistoryReport(report)}
@@ -4560,6 +4729,22 @@ function ReportBuilderInner() {
                                                                 <EyeIcon className="h-3.5 w-3.5 text-muted-foreground" />
                                                                 <span>Preview</span>
                                                             </button>
+                                                            {!isCurrentReport && !report.is_published && report.report_term && report.report_period ? (
+                                                                <button
+                                                                    type="button"
+                                                                    onClick={() => {
+                                                                        setShowHistoryPanel(false);
+                                                                        void switchWorkingSessionInline(
+                                                                            report.report_term!,
+                                                                            report.report_period!,
+                                                                            report.id,
+                                                                        );
+                                                                    }}
+                                                                    className="inline-flex min-h-9 items-center gap-1 rounded-xl bg-primary px-3 py-1.5 text-xs font-black text-primary-foreground hover:opacity-90"
+                                                                >
+                                                                    Switch &amp; Edit
+                                                                </button>
+                                                            ) : null}
                                                             {!isCurrentReport && report.student_id ? (
                                                                 <Link
                                                                     href={learnerReportHref(report.is_published ? 'publish' : 'write', {
@@ -6030,6 +6215,61 @@ function ReportBuilderInner() {
                 studentName={form.student_name || selectedStudent?.full_name}
                 onConfirm={confirmAutomaticScoreEdit}
                 onCancel={cancelAutomaticScoreEdit}
+            />
+
+            <MoveReportTermModal
+                open={showMoveTermModal && Boolean(existingReport?.id)}
+                report={existingReport}
+                studentName={form.student_name || selectedStudent?.full_name}
+                onClose={() => setShowMoveTermModal(false)}
+                onMoved={(moved) => {
+                    setShowMoveTermModal(false);
+                    setExistingReport((prev) =>
+                        prev
+                            ? ({
+                                  ...prev,
+                                  course_name: moved.course_name,
+                                  report_term: moved.report_term,
+                                  report_period: moved.report_period,
+                                  is_published: moved.is_published,
+                                  updated_at: moved.updated_at ?? prev.updated_at,
+                              } as StudentReport)
+                            : prev,
+                    );
+                    setStudentHistoryReports((prev) =>
+                        prev.map((item) =>
+                            item.id === moved.id
+                                ? ({
+                                      ...item,
+                                      course_name: moved.course_name,
+                                      report_term: moved.report_term,
+                                      report_period: moved.report_period,
+                                      is_published: moved.is_published,
+                                      updated_at: moved.updated_at ?? item.updated_at,
+                                  } as StudentReport)
+                                : item,
+                        ),
+                    );
+                    if (moved.sessionChanged) {
+                        setPeriodUnlocked(true);
+                        setSessionConfig((prev) => ({
+                            ...prev,
+                            course_name: moved.course_name,
+                            report_term: moved.report_term,
+                            report_period: moved.report_period,
+                            term_id: '',
+                        }));
+                        const params = new URLSearchParams(searchParams.toString());
+                        params.set('report_term', moved.report_term);
+                        params.set('report_period', moved.report_period);
+                        params.set('report', moved.id);
+                        router.replace(`/dashboard/reports/builder?${params.toString()}`, { scroll: false });
+                        setSuccessMsg(`Moved report cleanly to ${moved.report_term} · ${moved.report_period}.`);
+                    } else {
+                        setSessionConfig((prev) => ({ ...prev, course_name: moved.course_name }));
+                        setSuccessMsg(`Updated report course title to "${moved.course_name}".`);
+                    }
+                }}
             />
         </div >
     );
