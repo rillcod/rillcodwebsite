@@ -74,6 +74,11 @@ const PROGRAMS = [
   { value: 'teen_developers',  label: 'Teen Developers :: SEC',  sub: 'Ages 11–19 · Advanced coding & project development' },
 ] as const;
 
+const QUICK_CLASSES = [
+  'Primary 1', 'Primary 2', 'Primary 3', 'Primary 4', 'Primary 5', 'Primary 6',
+  'JSS 1', 'JSS 2', 'JSS 3', 'SS 1', 'SS 2', 'SS 3',
+] as const;
+
 const DEVICES = [
   { value: 'computer', label: 'Computer / Laptop' },
   { value: 'tablet',   label: 'Tablet' },
@@ -263,12 +268,46 @@ export default function PublicConsentForm({ form, publicUrl, schoolsList = [] }:
 
   // ── Helpers ──────────────────────────────────────────────────────────────────
   function updateChildCount(n: number) {
-    setChildCount(n);
+    const clamped = Math.max(1, Math.min(6, n));
+    setChildCount(clamped);
     setChildren(prev => {
       const next = [...prev];
-      while (next.length < n) next.push(emptyChild());
-      return next.slice(0, n);
+      const primarySchool = next[0]?.school ?? '';
+      while (next.length < clamped) {
+        next.push({ ...emptyChild(), school: primarySchool });
+      }
+      return next.slice(0, clamped);
     });
+  }
+
+  function addSiblingCard() {
+    if (children.length >= 6) return;
+    setChildren(prev => {
+      const primarySchool = prev[0]?.school ?? '';
+      const next = [...prev, { ...emptyChild(), school: primarySchool }];
+      setChildCount(next.length);
+      return next;
+    });
+  }
+
+  function removeSiblingCard(idx: number) {
+    if (children.length <= 1) return;
+    setChildren(prev => {
+      const next = prev.filter((_, i) => i !== idx);
+      setChildCount(next.length);
+      return next;
+    });
+  }
+
+  function startAnotherSiblingSubmission() {
+    const firstSchool = children[0]?.school ?? '';
+    setChildren([{ ...emptyChild(), school: firstSchool }]);
+    setChildCount(1);
+    setAttempted(false);
+    setError('');
+    setData(prev => ({ ...prev, consent_acknowledged: false }));
+    setStep('form');
+    window.scrollTo({ top: 0, behavior: 'smooth' });
   }
 
   function updateChild(idx: number, field: keyof ChildEntry, value: string) {
@@ -421,21 +460,23 @@ export default function PublicConsentForm({ form, publicUrl, schoolsList = [] }:
               }
             </p>
           </div>
-          <div className="bg-[#1c1e22] rounded-xl p-4 text-left space-y-2 mt-2">
+          <div className="bg-[#1c1e22] rounded-xl p-4 text-left space-y-2.5 mt-2">
             {children.map((child, idx) => (
-              <div key={idx} className="flex justify-between gap-3 text-sm">
-                <span className="text-[#71717a] font-bold w-24 shrink-0">{children.length > 1 ? `Child ${idx + 1}` : 'Child'}</span>
-                <span className="text-white text-right">
-                  {child.name}{child.gender ? `, ${child.gender.charAt(0).toUpperCase() + child.gender.slice(1)}` : ''}{child.age ? `, Age ${child.age}` : ''}{child.class_ ? ` · ${child.class_}` : ''}
-                </span>
+              <div key={idx} className="space-y-0.5 border-b border-[#2a2d33]/60 pb-2 last:border-b-0 last:pb-0">
+                <div className="flex justify-between gap-3 text-sm">
+                  <span className="text-[#71717a] font-bold w-24 shrink-0">{children.length > 1 ? `Child ${idx + 1}` : 'Child'}</span>
+                  <span className="text-white font-semibold text-right">
+                    {child.name}{child.gender ? `, ${child.gender.charAt(0).toUpperCase() + child.gender.slice(1)}` : ''}{child.age ? `, Age ${child.age}` : ''}{child.class_ ? ` · ${child.class_}` : ''}
+                  </span>
+                </div>
+                {child.program && (
+                  <div className="flex justify-between gap-3 text-xs">
+                    <span className="text-[#71717a] w-24 shrink-0">Programme</span>
+                    <span className="text-amber-300 text-right">{child.program === 'young_innovators' ? 'Young Innovators (PRY)' : 'Teen Developers (SEC)'}</span>
+                  </div>
+                )}
               </div>
             ))}
-            {children.length === 1 && (
-              <div className="flex justify-between gap-3 text-sm">
-                <span className="text-[#71717a] font-bold w-24 shrink-0">Programme</span>
-                <span className="text-white text-right">{children[0].program === 'young_innovators' ? 'Young Innovators (PRY)' : 'Teen Developers (SEC)'}</span>
-              </div>
-            )}
             {bodyHasFee && (
               <div className="flex justify-between gap-3 text-sm pt-2 mt-1 border-t border-[#2a2d33]">
                 <span className="text-[#71717a] font-bold w-24 shrink-0">Fee estimate</span>
@@ -463,6 +504,13 @@ export default function PublicConsentForm({ form, publicUrl, schoolsList = [] }:
               <p className="mt-1">Our team can still see your form even if a confirmation message is delayed.</p>
             )}
           </div>
+          <button
+            type="button"
+            onClick={startAnotherSiblingSubmission}
+            className="w-full rounded-xl border border-amber-500/40 bg-amber-500/10 py-3 text-xs font-black uppercase tracking-wider text-amber-300 hover:bg-amber-500/20 transition-colors"
+          >
+            + Register Another Sibling (Keep My Contact Details)
+          </button>
         </div>
 
         {isAssessment && (
@@ -575,14 +623,19 @@ export default function PublicConsentForm({ form, publicUrl, schoolsList = [] }:
 
       {/* ── How many children ── */}
       <section className="space-y-3">
-        <p className="text-[10px] font-black text-[#71717a] uppercase tracking-widest">How Many Children Are You Registering?</p>
+        <div className="flex items-center justify-between gap-2">
+          <p className="text-[10px] font-black text-[#71717a] uppercase tracking-widest">How Many Children Are You Registering?</p>
+          {childCount > 1 && (
+            <span className="text-[10px] font-bold text-amber-400">One parent login covers all {childCount} siblings</span>
+          )}
+        </div>
         <div className="grid grid-cols-4 gap-2">
           {[1, 2, 3, 4].map(n => (
             <button key={n} type="button" onClick={() => updateChildCount(n)}
-              className={`py-3 rounded-xl border font-black text-base transition-all ${childCount === n
+              className={`py-3 rounded-xl border font-black text-base transition-all ${(n < 4 ? childCount === n : childCount >= 4)
                 ? 'border-amber-500 bg-amber-500/10 text-white'
                 : 'border-[#2a2d33] bg-[#141618] text-[#71717a] hover:border-[#3a3d43]'}`}>
-              {n}
+              {n === 4 && childCount > 4 ? `${childCount} kids` : n === 4 ? '4+' : n}
             </button>
           ))}
         </div>
@@ -610,14 +663,26 @@ export default function PublicConsentForm({ form, publicUrl, schoolsList = [] }:
         const ageErr     = attempted && !child.age;
         const classErr   = attempted && !child.class_.trim();
         const programErr = attempted && !child.program;
+        const firstSiblingSchool = idx > 0 ? children[0]?.school?.trim() || '' : '';
 
         return (
           <section key={idx} className={`space-y-3 border rounded-2xl p-4 transition-colors ${
             (nameErr || genderErr || ageErr || classErr || programErr) ? 'border-rose-500/40' : 'border-[#2a2d33]'
           }`}>
-            <p className="text-[10px] font-black text-amber-400 uppercase tracking-widest">
-              {childCount > 1 ? `Child ${idx + 1}` : "Child's Information"}
-            </p>
+            <div className="flex items-center justify-between gap-2">
+              <p className="text-[10px] font-black text-amber-400 uppercase tracking-widest">
+                {childCount > 1 ? `Child ${idx + 1}${idx > 0 ? ' (Sibling)' : ''}` : "Child's Information"}
+              </p>
+              {childCount > 1 && (
+                <button
+                  type="button"
+                  onClick={() => removeSiblingCard(idx)}
+                  className="text-[10px] font-bold text-[#71717a] hover:text-rose-400 transition-colors"
+                >
+                  Remove
+                </button>
+              )}
+            </div>
 
             {/* Name */}
             <div data-field-error={nameErr || undefined}>
@@ -676,6 +741,24 @@ export default function PublicConsentForm({ form, publicUrl, schoolsList = [] }:
               </div>
             </div>
 
+            {/* Quick class chips for mobile speed */}
+            <div className="flex flex-wrap gap-1.5">
+              {QUICK_CLASSES.map(cls => (
+                <button
+                  key={cls}
+                  type="button"
+                  onClick={() => updateChild(idx, 'class_', cls)}
+                  className={`rounded-lg border px-2 py-1 text-[10px] font-bold transition-colors ${
+                    child.class_.trim().toLowerCase() === cls.toLowerCase()
+                      ? 'border-amber-500 bg-amber-500/15 text-amber-300'
+                      : 'border-[#2a2d33] bg-[#101214] text-[#a1a1aa] hover:border-[#3a3d43] hover:text-white'
+                  }`}
+                >
+                  {cls}
+                </button>
+              ))}
+            </div>
+
             {/* Programme */}
             <div data-field-error={programErr || undefined}>
               <p className={`text-[10px] font-bold mb-2 ${programErr ? 'text-rose-400' : 'text-[#71717a]'}`}>Programme *</p>
@@ -693,7 +776,7 @@ export default function PublicConsentForm({ form, publicUrl, schoolsList = [] }:
               </div>
             </div>
 
-            <div className="relative">
+            <div className="relative space-y-1.5">
               <input
                 value={child.school}
                 onChange={e => {
@@ -708,6 +791,15 @@ export default function PublicConsentForm({ form, publicUrl, schoolsList = [] }:
                 placeholder="Child's current school (optional)"
                 className={inputCls()}
               />
+              {idx > 0 && firstSiblingSchool && child.school !== firstSiblingSchool && (
+                <button
+                  type="button"
+                  onClick={() => updateChild(idx, 'school', firstSiblingSchool)}
+                  className="text-[10px] font-bold text-amber-400 hover:text-amber-300"
+                >
+                  Use same school as {children[0]?.name?.split(' ')[0] || 'Child 1'} ({firstSiblingSchool})
+                </button>
+              )}
               {focusedSchoolIdx === idx && schoolsList && schoolsList.length > 0 && (() => {
                 const filtered = schoolsList.filter(s =>
                   s.toLowerCase().includes((child.school || '').toLowerCase())
@@ -735,6 +827,16 @@ export default function PublicConsentForm({ form, publicUrl, schoolsList = [] }:
           </section>
         );
       })}
+
+      {childCount < 6 && (
+        <button
+          type="button"
+          onClick={addSiblingCard}
+          className="w-full rounded-xl border border-dashed border-amber-500/40 bg-amber-500/5 py-3 text-xs font-black uppercase tracking-wider text-amber-300 hover:bg-amber-500/10 transition-colors"
+        >
+          + Add Another Child / Sibling ({childCount}/6)
+        </button>
+      )}
 
       {/* ── Assessment extras ── */}
       {isAssessment && (
@@ -773,10 +875,10 @@ export default function PublicConsentForm({ form, publicUrl, schoolsList = [] }:
 
           <section className="space-y-3">
             <p className="text-[10px] font-black text-[#71717a] uppercase tracking-widest">Primary Learning Goal</p>
-            <div className="space-y-2">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
               {GOALS.map(g => (
                 <button key={g} type="button" onClick={() => set('learning_goal', g)}
-                  className={`w-full text-left px-4 py-2.5 rounded-xl border text-sm font-bold transition-all ${data.learning_goal === g
+                  className={`w-full text-left px-3.5 py-2.5 rounded-xl border text-xs sm:text-sm font-bold transition-all ${data.learning_goal === g
                     ? 'border-amber-500 bg-amber-500/10 text-white'
                     : 'border-[#2a2d33] bg-[#141618] text-[#71717a] hover:border-[#3a3d43]'}`}>
                   {g}
@@ -801,10 +903,10 @@ export default function PublicConsentForm({ form, publicUrl, schoolsList = [] }:
 
           <section className="space-y-3">
             <p className="text-[10px] font-black text-[#71717a] uppercase tracking-widest">How Did You Hear About Us?</p>
-            <div className="space-y-2">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
               {REFERRALS.map(r => (
                 <button key={r} type="button" onClick={() => set('referral_source', r)}
-                  className={`w-full text-left px-4 py-2.5 rounded-xl border text-sm font-bold transition-all ${data.referral_source === r
+                  className={`w-full text-left px-3.5 py-2.5 rounded-xl border text-xs sm:text-sm font-bold transition-all ${data.referral_source === r
                     ? 'border-amber-500 bg-amber-500/10 text-white'
                     : 'border-[#2a2d33] bg-[#141618] text-[#71717a] hover:border-[#3a3d43]'}`}>
                   {r}
@@ -841,10 +943,10 @@ export default function PublicConsentForm({ form, publicUrl, schoolsList = [] }:
 
           <section className="space-y-3">
             <p className="text-[10px] font-black text-[#71717a] uppercase tracking-widest">How Did You Hear About Us?</p>
-            <div className="space-y-2">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
               {REFERRALS.map(r => (
                 <button key={r} type="button" onClick={() => set('referral_source', r)}
-                  className={`w-full text-left px-4 py-2.5 rounded-xl border text-sm font-bold transition-all ${data.referral_source === r
+                  className={`w-full text-left px-3.5 py-2.5 rounded-xl border text-xs sm:text-sm font-bold transition-all ${data.referral_source === r
                     ? 'border-amber-500 bg-amber-500/10 text-white'
                     : 'border-[#2a2d33] bg-[#141618] text-[#71717a] hover:border-[#3a3d43]'}`}>
                   {r}

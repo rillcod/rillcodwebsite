@@ -1338,9 +1338,15 @@ export default function ResponsesPage() {
     return leads.filter(lead => {
       const rd  = lead.response_data as Record<string, string>;
       const workflow = getLeadWorkflowState(lead);
+      const siblingNamesInLead = Array.isArray((lead.response_data as Record<string, unknown>)?.children)
+        ? ((lead.response_data as Record<string, unknown>).children as Array<{ name?: string }>)
+            .map(c => String(c?.name ?? '').toLowerCase())
+            .join(' ')
+        : '';
       const matchSearch = !q
         || (rd.parent_name ?? '').toLowerCase().includes(q)
         || (rd.child_name  ?? '').toLowerCase().includes(q)
+        || siblingNamesInLead.includes(q)
         || (lead.email     ?? '').toLowerCase().includes(q)
         || (rd.parent_email ?? '').toLowerCase().includes(q)
         || (rd.parent_whatsapp ?? '').includes(q);
@@ -1422,7 +1428,9 @@ export default function ResponsesPage() {
     const anyApprovedLink = (lead.child_links ?? []).find((link) =>
       ['approved', 'onboarded'].includes(link.link_status),
     );
-    const primaryLinked = !!lead.matched_student_id || !!primaryLink || !!anyApprovedLink;
+    const primaryLinked = childCount === 1
+      ? (!!lead.matched_student_id || !!primaryLink || !!anyApprovedLink)
+      : (!!lead.matched_student_id || !!primaryLink);
     const primaryName = primaryLink?.student_name
       ?? lead.match_candidate?.full_name
       ?? rd.child_name
@@ -2028,8 +2036,16 @@ export default function ResponsesPage() {
                               </select>
                             </div>
 
-                            <div className="rounded-lg bg-muted/40 px-3 py-2 space-y-0.5">
-                              <p className="text-sm font-medium text-foreground">{rd.child_name || '—'}</p>
+                            <div className="rounded-lg bg-muted/40 px-3 py-2 space-y-1">
+                              <div className="flex items-center justify-between gap-2">
+                                <p className="text-sm font-medium text-foreground">{rd.child_name || '—'}</p>
+                                {Array.isArray((lead.response_data as Record<string, unknown>)?.children)
+                                  && ((lead.response_data as Record<string, unknown>).children as unknown[]).length > 1 && (
+                                  <span className="inline-flex shrink-0 items-center rounded-full border border-violet-500/30 bg-violet-500/10 px-2 py-0.5 text-[10px] font-semibold text-violet-700 dark:text-violet-300">
+                                    {((lead.response_data as Record<string, unknown>).children as unknown[]).length} siblings
+                                  </span>
+                                )}
+                              </div>
                               <p className="text-[11px] text-muted-foreground">
                                 {[
                                   rd.child_age ? `Age ${rd.child_age}` : null,
@@ -2037,6 +2053,15 @@ export default function ResponsesPage() {
                                   lead.child_current_school || rd.child_current_school,
                                 ].filter(Boolean).join(' · ') || '—'}
                               </p>
+                              {Array.isArray((lead.response_data as Record<string, unknown>)?.children)
+                                && ((lead.response_data as Record<string, unknown>).children as Array<{ name?: string; age?: string; class?: string }>)
+                                  .slice(1)
+                                  .filter(sib => sib?.name?.trim())
+                                  .map((sib, sibIdx) => (
+                                    <p key={sibIdx} className="text-[11px] font-medium text-foreground/90 pt-0.5 border-t border-border/50">
+                                      + {sib.name}{sib.age ? ` · Age ${sib.age}` : ''}{sib.class ? ` · ${sib.class}` : ''}
+                                    </p>
+                                  ))}
                               {(prog || scoreLabel) && (
                                 <p className={`text-[11px] font-medium ${scoreTone}`}>
                                   {[prog, scoreLabel].filter(Boolean).join(' · ')}

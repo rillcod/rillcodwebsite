@@ -5,5 +5,6 @@ export type ParentClaimLinkedResult = {
   childName: string | null;
   accountCreated: boolean;
   siblingsLinked: number;
+  siblingNames?: string[];
   credentials?: CredentialDelivery | null;
 };

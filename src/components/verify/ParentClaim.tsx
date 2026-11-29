@@ -13,6 +13,7 @@ const RESEND_COOLDOWN = 30; // seconds before a code can be resent
 // The form is handed to Google and must survive the OAuth round-trip. Session
 // storage (not local) so it dies with the tab and never outlives the claim.
 const GOOGLE_CLAIM_STASH = 'rc:parent-claim:google';
+const VERIFIED_PARENT_STASH = 'rc:parent-claim:verified-profile';
 
 // Verification is on by default. Frictionless intake only works when BOTH
 // NEXT_PUBLIC_PARENT_CLAIM_SKIP_OTP=true (UI) and PARENT_CLAIM_ALLOW_SKIP_OTP=true (server).
@@ -24,8 +25,29 @@ type ClaimCompletionResponse = {
   childName?: string | null;
   accountCreated?: boolean;
   siblingsLinked?: number;
+  siblingNames?: string[];
   credentials?: ParentClaimLinkedResult['credentials'];
   enrichment?: { genderRecorded?: boolean; ageRecorded?: boolean; dobRecorded?: boolean; whatsappOptInSet?: boolean } | null;
+};
+
+type ClaimPreviewState = {
+  found: boolean;
+  error?: string;
+  student?: {
+    displayName: string;
+    schoolName: string | null;
+    classLabel: string | null;
+    hasSchool: boolean;
+  };
+  recordGaps?: { needsGender?: boolean; needsAge?: boolean };
+  alreadyLinkedToOtherParent?: boolean;
+  loggedInParent?: {
+    id: string;
+    fullName: string;
+    email: string;
+    phone: string | null;
+    alreadyLinkedToChild: boolean;
+  } | null;
 };
 
 function claimRequestError(error: unknown): string {
@@ -85,6 +107,7 @@ export default function ParentClaim({
   initialPhone = '',
   autoOpen = true,
   onLinked,
+  onClaimAnotherSibling,
 }: {
   code: string;
   recordGaps?: { needsGender?: boolean; needsAge?: boolean };
@@ -93,12 +116,16 @@ export default function ParentClaim({
   /** When true (default), open the details form immediately — no extra “Set up” tap. */
   autoOpen?: boolean;
   onLinked?: (result: ParentClaimLinkedResult) => void;
+  /** Optional callback to claim another sibling's RC code right after completion. */
+  onClaimAnotherSibling?: () => void;
 }) {
   const [step, setStep] = useState<Step>(autoOpen ? 'form' : 'cta');
   const [form, setForm] = useState({
     fullName: '', email: '', phone: initialPhone, relationship: 'Guardian',
     childGender: '' as '' | 'male' | 'female', childAge: '', childDob: '', whatsappOptIn: true,
   });
+  const [previewState, setPreviewState] = useState<ClaimPreviewState | null>(null);
+  const [forceManualForm, setForceManualForm] = useState(false);
   const [claimId, setClaimId] = useState('');
   const [googleLoading, setGoogleLoading] = useState(false);
   const googleReturnHandled = useRef(false);
@@ -111,6 +138,7 @@ export default function ParentClaim({
     childName: string | null;
     accountCreated: boolean;
     siblingsLinked: number;
+    siblingNames?: string[];
     credentials?: {
       email?: boolean;
       whatsapp?: boolean;
@@ -124,6 +152,46 @@ export default function ParentClaim({
     genderRecorded?: boolean;
     enrichment?: { genderRecorded?: boolean; ageRecorded?: boolean; dobRecorded?: boolean; whatsappOptInSet?: boolean } | null;
   } | null>(null);
+
+  // Restore verified parent contact from sessionStorage when claiming Sibling #2/#3 in the same tab,
+  // and fetch card preview + signed-in parent session status.
+  useEffect(() => {
+    try {
+      const savedRaw = window.sessionStorage.getItem(VERIFIED_PARENT_STASH);
+      if (savedRaw) {
+        const saved = JSON.parse(savedRaw) as { fullName?: string; email?: string; phone?: string; relationship?: string };
+        setForm((prev) => ({
+          ...prev,
+          fullName: prev.fullName || saved.fullName || '',
+          email: prev.email || saved.email || '',
+          phone: prev.phone || saved.phone || initialPhone || '',
+          relationship: saved.relationship || prev.relationship || 'Guardian',
+        }));
+      }
+    } catch {
+      /* ignore sessionStorage restrictions */
+    }
+
+    let cancelled = false;
+    fetch(`/api/parent-claim/session-link?code=${encodeURIComponent(code)}`, { cache: 'no-store' })
+      .then(async (res) => {
+        const json = (await res.json().catch(() => null)) as ClaimPreviewState | null;
+        if (cancelled || !json) return;
+        setPreviewState(json);
+        if (json.loggedInParent) {
+          setForm((prev) => ({
+            ...prev,
+            fullName: prev.fullName || json.loggedInParent?.fullName || '',
+            email: prev.email || json.loggedInParent?.email || '',
+            phone: prev.phone || json.loggedInParent?.phone || initialPhone || '',
+          }));
+        }
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [code, initialPhone]);
 
   // Resend cooldown ticker.
   useEffect(() => {
@@ -204,13 +272,28 @@ export default function ParentClaim({
     childName?: string | null;
     accountCreated?: boolean;
     siblingsLinked?: number;
+    siblingNames?: string[];
     credentials?: ParentClaimLinkedResult['credentials'];
     enrichment?: { genderRecorded?: boolean; ageRecorded?: boolean; dobRecorded?: boolean; whatsappOptInSet?: boolean } | null;
   }) {
+    try {
+      window.sessionStorage.setItem(
+        VERIFIED_PARENT_STASH,
+        JSON.stringify({
+          fullName: form.fullName,
+          email: j.credentials?.parentEmail || form.email,
+          phone: form.phone,
+          relationship: form.relationship,
+        }),
+      );
+    } catch {
+      /* ignore sessionStorage restrictions */
+    }
     const result: ParentClaimLinkedResult = {
       childName: j.childName ?? null,
       accountCreated: !!j.accountCreated,
       siblingsLinked: j.siblingsLinked ?? 0,
+      siblingNames: j.siblingNames ?? [],
       credentials: j.credentials ?? null,
     };
     if (onLinked) {
@@ -224,6 +307,35 @@ export default function ParentClaim({
       enrichment: j.enrichment ?? null,
     });
     setStep('done');
+  }
+
+  async function linkAsLoggedInParent() {
+    setError(null);
+    setLoading(true);
+    try {
+      const { response, data } = await fetchActionJson<ClaimCompletionResponse>('/api/parent-claim/session-link', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          code,
+          relationship: form.relationship,
+          phone: form.phone || undefined,
+          childGender: form.childGender || undefined,
+          childAge: form.childAge || undefined,
+          childDob: form.childDob || undefined,
+          whatsappOptIn: form.whatsappOptIn,
+        }),
+      });
+      if (!response.ok) {
+        setError(response.status < 500 && data.error ? data.error : 'Could not link your child right now. Please try again.');
+        return;
+      }
+      applyDone(data);
+    } catch (err) {
+      setError(claimRequestError(err));
+    } finally {
+      setLoading(false);
+    }
   }
 
   async function sendCode(): Promise<boolean> {
@@ -341,8 +453,13 @@ export default function ParentClaim({
     finally { setLoading(false); }
   }
 
-  const genderRequired = !!recordGaps?.needsGender;
-  const ageRequired = !!recordGaps?.needsAge;
+  const genderRequired = Boolean(recordGaps?.needsGender || previewState?.recordGaps?.needsGender);
+  const ageRequired = Boolean(recordGaps?.needsAge || previewState?.recordGaps?.needsAge);
+  const sessionParent = !forceManualForm ? previewState?.loggedInParent ?? null : null;
+  const sessionFormValid = Boolean(sessionParent)
+    && isValidParentRelationship(form.relationship)
+    && (!genderRequired || Boolean(form.childGender))
+    && (!ageRequired || Boolean(form.childAge && parseInt(form.childAge, 10) >= 3));
   // Google supplies the email itself, so that one field is the only difference
   // between the two paths — everything the child's record needs is still required.
   const googleFormValid = isValidParentName(form.fullName)
@@ -356,7 +473,7 @@ export default function ParentClaim({
     const creds = done.credentials;
     const deliveryNote = creds?.email || creds?.whatsapp
       ? `Login details sent${creds.email && creds.whatsapp ? ' by email and WhatsApp' : creds.email ? ' by email' : ' via WhatsApp'}.`
-      : 'We could not deliver login details automatically — use the links below or contact the school.';
+      : 'Use the saved links below anytime to view results or open your family portal.';
     const resultCheckUrl = absoluteUrl(`/result-check/${encodeURIComponent(code)}`);
     const parentLoginUrl = absoluteUrl(
       creds?.parentLoginUrl ?? `/login?type=parent&email=${encodeURIComponent(form.email)}`,
@@ -378,10 +495,13 @@ export default function ParentClaim({
           </p>
         )}
         {!done.accountCreated && (
-          <p className="text-xs text-foreground">Your existing parent account is now linked to this child.</p>
+          <p className="text-xs text-foreground">Your family parent account is now linked to this child.</p>
         )}
         {done.siblingsLinked > 0 && (
-          <p className="text-xs text-foreground">We also linked {done.siblingsLinked} sibling{done.siblingsLinked !== 1 ? 's' : ''} on record with your contact.</p>
+          <div className="rounded-xl border border-emerald-500/30 bg-emerald-500/10 p-3 text-xs font-semibold text-emerald-800 dark:text-emerald-200">
+            ✓ Family sync: we also linked {done.siblingsLinked} sibling{done.siblingsLinked !== 1 ? 's' : ''}
+            {done.siblingNames && done.siblingNames.length > 0 ? ` (${done.siblingNames.join(', ')})` : ''} on record with your contact.
+          </div>
         )}
 
         {(done.enrichment?.genderRecorded || done.enrichment?.ageRecorded || done.enrichment?.dobRecorded) && (
@@ -392,6 +512,16 @@ export default function ParentClaim({
               done.enrichment.ageRecorded && 'Age',
             ].filter(Boolean).join(', ')} saved to your child&apos;s school record — thank you.
           </p>
+        )}
+
+        {onClaimAnotherSibling && (
+          <button
+            type="button"
+            onClick={onClaimAnotherSibling}
+            className="w-full rounded-xl border-2 border-primary/40 bg-primary/10 px-4 py-3 text-xs font-black uppercase tracking-wider text-primary hover:bg-primary/15 transition-colors"
+          >
+            + Link Another Child / Sibling (Enter Next RC Code)
+          </button>
         )}
 
         <div className="rounded-xl border border-primary/20 bg-primary/5 p-4 space-y-3">
@@ -506,6 +636,127 @@ export default function ParentClaim({
         <button onClick={resend} disabled={loading || cooldown > 0}
           className="text-[11px] font-bold text-primary hover:text-primary/80 disabled:text-muted-foreground disabled:cursor-default transition-colors">
           {cooldown > 0 ? `Resend code in ${cooldown}s` : 'Didn’t get it? Resend code'}
+        </button>
+      </div>
+    );
+  }
+
+  // step === 'form' — fast-track when signed in as a parent
+  if (sessionParent) {
+    if (sessionParent.alreadyLinkedToChild) {
+      return (
+        <div id="parent-claim-form" className={`${box} scroll-mt-24`}>
+          <p className="text-sm font-black text-emerald-600 dark:text-emerald-400">
+            ✓ Already linked to your family account ({sessionParent.email})
+          </p>
+          <p className="text-xs text-muted-foreground">
+            {previewState?.student?.displayName ?? 'This learner'} is already connected to your parent portal.
+          </p>
+          <div className="flex flex-wrap gap-2">
+            <a
+              href={`/result-check/${encodeURIComponent(code)}`}
+              className="rc-cta inline-flex min-h-11 items-center justify-center rounded-xl px-5 py-2.5 text-xs font-bold"
+            >
+              Open Result Card →
+            </a>
+            {onClaimAnotherSibling && (
+              <button
+                type="button"
+                onClick={onClaimAnotherSibling}
+                className="min-h-11 rounded-xl border border-border bg-background px-4 py-2.5 text-xs font-bold text-foreground hover:bg-muted"
+              >
+                + Link Another Sibling
+              </button>
+            )}
+          </div>
+        </div>
+      );
+    }
+
+    return (
+      <div id="parent-claim-form" className={`${box} scroll-mt-24`}>
+        <div className="space-y-1">
+          <p className="text-[10px] font-bold uppercase tracking-[0.18em] text-primary">
+            Instant Family Link · {formatAccessCardCodeDisplay(code) || code}
+          </p>
+          <p className="text-sm font-black text-foreground">
+            Link {previewState?.student?.displayName || 'this child'} to {sessionParent.fullName}
+          </p>
+          <p className="text-xs text-muted-foreground">
+            Signed in as <span className="font-mono font-semibold text-foreground">{sessionParent.email}</span> — no verification code needed.
+          </p>
+        </div>
+
+        {previewState?.alreadyLinkedToOtherParent && (
+          <div className="rounded-xl border border-amber-500/30 bg-amber-500/10 p-3 text-xs text-amber-800 dark:text-amber-200">
+            This child is already linked to another parent account. Contact your school to add you as an additional guardian.
+          </div>
+        )}
+
+        {error && <p role="alert" className="text-xs text-rose-600 dark:text-rose-400 font-bold">{error}</p>}
+
+        <select
+          className={field}
+          value={form.relationship}
+          onChange={e => setForm(f => ({ ...f, relationship: e.target.value }))}
+          aria-label="Relationship to child"
+        >
+          {['Guardian', 'Father', 'Mother', 'Other'].map(r => <option key={r} value={r}>{r}</option>)}
+        </select>
+
+        {!sessionParent.phone && (
+          <input
+            className={field}
+            type="tel"
+            placeholder="Your phone / WhatsApp (optional)"
+            value={form.phone}
+            onChange={e => setForm(f => ({ ...f, phone: e.target.value }))}
+          />
+        )}
+
+        {genderRequired && (
+          <div>
+            <select
+              className={field}
+              value={form.childGender}
+              onChange={e => setForm(f => ({ ...f, childGender: e.target.value as '' | 'male' | 'female' }))}
+            >
+              <option value="">Child&apos;s gender (required) *</option>
+              <option value="male">Male</option>
+              <option value="female">Female</option>
+            </select>
+          </div>
+        )}
+
+        {ageRequired && (
+          <div className="space-y-2">
+            <input
+              className={field}
+              type="number"
+              min={3}
+              max={25}
+              placeholder="Child's age (required for records) *"
+              value={form.childAge}
+              onChange={e => setForm(f => ({ ...f, childAge: e.target.value.replace(/\D/g, '').slice(0, 2) }))}
+            />
+          </div>
+        )}
+
+        <button
+          type="button"
+          onClick={() => void linkAsLoggedInParent()}
+          disabled={loading || !sessionFormValid || Boolean(previewState?.alreadyLinkedToOtherParent)}
+          className="rc-cta w-full rounded-2xl px-6 py-4 text-sm sm:text-base font-bold tracking-wide shadow-lg disabled:opacity-50"
+        >
+          {loading ? 'Linking to your family account…' : 'Link to My Family Account →'}
+        </button>
+
+        <button
+          type="button"
+          onClick={() => setForceManualForm(true)}
+          className="w-full text-center text-[11px] font-bold text-muted-foreground hover:text-foreground underline"
+        >
+          Use a different parent email instead
         </button>
       </div>
     );

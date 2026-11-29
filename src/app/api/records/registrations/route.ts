@@ -97,6 +97,7 @@ export async function GET() {
   const liveByEmail = new Map(users.map((u: any) => [norm(u.email), u.is_active !== false]));
 
   const { normalizeRillcodTempPassword } = await import('@/lib/utils/password');
+  const { accessCardCodeForStudent } = await import('@/lib/access-card-code');
   const rows = results.map((r: any) => {
     const b = batchById.get(r.batch_id) || {};
     const creator = b.created_by ? creatorById.get(b.created_by) : null;
@@ -105,6 +106,7 @@ export async function GET() {
     return {
       id: r.id,
       portalUserId: liveUser?.id ?? null,
+      rcCode: liveUser?.id ? accessCardCodeForStudent(liveUser.id) : null,
       name: r.full_name,
       email: r.email,
       password: canViewCredentials ? (r.password ? normalizeRillcodTempPassword(r.password) : null) : null,

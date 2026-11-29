@@ -12,11 +12,29 @@ export default function ConsentEntryPage() {
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
 
+  function extractPastedConsentRoute(raw: string): string | null {
+    const trimmed = raw.trim();
+    const formMatch = trimmed.match(/\/forms\/([0-9a-f-]{8,})/i);
+    if (formMatch?.[1]) return `/forms/${encodeURIComponent(formMatch[1])}`;
+    const consentMatch = trimmed.match(/\/consent\/([A-Za-z0-9-]+)/i);
+    if (consentMatch?.[1]) {
+      const norm = normalizeConsentAccessCode(consentMatch[1]);
+      if (norm) return `/consent/${encodeURIComponent(norm)}?via=typed`;
+    }
+    return null;
+  }
+
   function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    const pastedRoute = extractPastedConsentRoute(code);
+    if (pastedRoute) {
+      setBusy(true);
+      router.push(pastedRoute);
+      return;
+    }
     const target = normalizeConsentAccessCode(code);
     if (!target) {
-      setError('Enter the 8 characters on the school form card, for example CF-AB12-CD34.');
+      setError('Enter the 8 characters on the school form card (for example CF-AB12-CD34) or paste the form link.');
       return;
     }
     setBusy(true);
@@ -50,14 +68,19 @@ export default function ConsentEntryPage() {
               aria-invalid={!!error}
               value={code}
               onChange={(event) => {
-                setCode(formatConsentAccessCodeInput(event.target.value));
+                const raw = event.target.value;
+                if (raw.includes('/') || raw.toLowerCase().startsWith('http')) {
+                  setCode(raw.trim());
+                } else {
+                  setCode(formatConsentAccessCodeInput(raw));
+                }
                 setError('');
               }}
               placeholder="AB12-CD34"
               inputMode="text"
               autoComplete="off"
               spellCheck={false}
-              maxLength={9}
+              maxLength={120}
               className="rc-input w-full border-0 bg-transparent px-3 py-4 text-center text-xl font-bold tracking-[0.2em] outline-none transition placeholder:tracking-normal sm:text-2xl"
             />
           </div>

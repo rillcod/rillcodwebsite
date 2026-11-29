@@ -282,10 +282,11 @@ export async function POST(req: NextRequest, context: { params: Promise<{ id: st
 
   const response_data = sanitizeSubmittedResponse(rawData) as Record<string, any>;
 
-  // Duplicate detection — same email + child name + form within 30 days
+  // Duplicate detection — same email + same child/sibling set + form within 30 days.
+  // Allows a parent who registered Child #1 earlier to come back and submit Child #2 (a new sibling),
+  // while blocking accidental re-submissions of children already recorded on this form.
   const parentEmail = (rawData.parent_email || email || '').trim().toLowerCase();
-  const submittedChildKey = String(rawData.child_name ?? '').toLowerCase().replace(/\s+/g, ' ').trim();
-  if (parentEmail) {
+  if (parentEmail && normalizedChildNames.length > 0) {
     const thirtyDaysAgo = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000).toISOString();
     const { data: existingForContact } = await (sb as any)
       .from('form_leads')
@@ -294,14 +295,24 @@ export async function POST(req: NextRequest, context: { params: Promise<{ id: st
       .eq('email', parentEmail)
       .gte('submitted_at', thirtyDaysAgo)
       .limit(50);
-    const existing = (existingForContact ?? []).find((row: any) =>
-      String(row.response_data?.child_name ?? '').toLowerCase().replace(/\s+/g, ' ').trim() === submittedChildKey
-    );
-    if (existing) {
+    const alreadySubmittedNames = new Set<string>();
+    for (const row of existingForContact ?? []) {
+      const rd = (row?.response_data ?? {}) as Record<string, any>;
+      const primary = String(rd.child_name ?? '').toLowerCase().replace(/\s+/g, ' ').trim();
+      if (primary) alreadySubmittedNames.add(primary);
+      if (Array.isArray(rd.children)) {
+        for (const c of rd.children) {
+          const nm = String(c?.name ?? '').toLowerCase().replace(/\s+/g, ' ').trim();
+          if (nm) alreadySubmittedNames.add(nm);
+        }
+      }
+    }
+    const allSubmittedAlreadyPresent = normalizedChildNames.every((nm) => alreadySubmittedNames.has(nm));
+    if (allSubmittedAlreadyPresent) {
       return NextResponse.json({
         success: true,
         duplicate: true,
-        message: `We already have a submission for this email. Our team will be in touch soon!`,
+        message: `We already have a submission for ${normalizedChildNames.length > 1 ? 'these children' : 'this child'} under your email. Our team will be in touch soon!`,
       });
     }
   }
@@ -347,9 +358,11 @@ export async function POST(req: NextRequest, context: { params: Promise<{ id: st
   // ── Multi-child matching (index ≥ 1) ─────────────────────────────────────
   interface ChildMatchEntry {
     childIndex: number;
+    submittedName: string;
     studentId: string;
     studentName: string;
     studentClass: string | null;
+    parentMatch: boolean;
     confidence: 'high' | 'medium';
   }
   const childMatchEntries: ChildMatchEntry[] = [];
@@ -371,11 +384,13 @@ export async function POST(req: NextRequest, context: { params: Promise<{ id: st
         });
         if (childMatch && childMatch.confidence !== 'low') {
           childMatchEntries.push({
-            childIndex:   ci,
-            studentId:    childMatch.candidate.id,
-            studentName:  childMatch.candidate.full_name,
-            studentClass: childMatch.candidate.section_class,
-            confidence:   childMatch.confidence,
+            childIndex:    ci,
+            submittedName: child.name.trim(),
+            studentId:     childMatch.candidate.id,
+            studentName:   childMatch.candidate.full_name,
+            studentClass:  childMatch.candidate.section_class,
+            parentMatch:   childMatch.candidate.parentMatch,
+            confidence:    childMatch.confidence,
           });
         }
       } catch (error) {
@@ -517,6 +532,42 @@ export async function POST(req: NextRequest, context: { params: Promise<{ id: st
       }
     } catch (error) {
       console.warn('[consent-submit] automatic student link was deferred', { leadId: lead.id, error });
+    }
+  }
+
+  // Also auto-resolve additional siblings (childIndex >= 1) under the exact same verified-parent policy
+  // so multi-child families never leave Sibling #2/#3 stuck in manual candidate limbo.
+  for (const entry of childMatchEntries) {
+    if (!isAutoResolvableConsentMatch({
+      submittedName: entry.submittedName,
+      candidateName: entry.studentName,
+      parentMatch: entry.parentMatch,
+      confidence: entry.confidence,
+      parentPortalVerified,
+    })) {
+      needsReview = true;
+      continue;
+    }
+    try {
+      const sibAuto = await resolveConsentLeadMatch(sb as any, {
+        leadId: lead.id,
+        studentPortalUserId: entry.studentId,
+        childIndex: entry.childIndex,
+        actorId: null,
+        source: 'auto',
+        parentMatch: entry.parentMatch,
+        confidence: entry.confidence,
+      });
+      if (!sibAuto.ok) {
+        needsReview = true;
+      }
+    } catch (error) {
+      needsReview = true;
+      console.warn('[consent-submit] automatic sibling link was deferred', {
+        leadId: lead.id,
+        childIndex: entry.childIndex,
+        error,
+      });
     }
   }
 

@@ -79,14 +79,46 @@ export async function GET(_req: NextRequest) {
     });
   }
 
-  // Build search terms from the most recent lead
-  const lead = leads[0];
-  const rd        = (lead.response_data ?? {}) as Record<string, string>;
-  const childName = (rd.child_name || '').trim();
-  const childClass = (rd.child_class || '').trim();
-  const schoolName = lead.child_current_school || rd.child_current_school || '';
+  // Build search terms across ALL children listed on the parent's recent leads (including siblings)
+  const submittedChildEntries: Array<{ name: string; klass: string; school: string; leadId: string }> = [];
+  const seenSubmittedNames = new Set<string>();
+  for (const leadRow of leads) {
+    const rd = (leadRow.response_data ?? {}) as Record<string, any>;
+    const fallbackSchool = String(leadRow.child_current_school || rd.child_current_school || '').trim();
+    const multi = Array.isArray(rd.children) ? (rd.children as Array<Record<string, string>>) : [];
+    if (multi.length > 0) {
+      for (const entry of multi) {
+        const nm = String(entry?.name ?? '').trim();
+        const key = nm.toLowerCase();
+        if (!nm || seenSubmittedNames.has(key)) continue;
+        seenSubmittedNames.add(key);
+        submittedChildEntries.push({
+          name: nm,
+          klass: String(entry?.class ?? '').trim(),
+          school: String(entry?.school ?? fallbackSchool).trim(),
+          leadId: leadRow.id,
+        });
+      }
+    }
+    const primaryName = String(rd.child_name ?? '').trim();
+    if (primaryName && !seenSubmittedNames.has(primaryName.toLowerCase())) {
+      seenSubmittedNames.add(primaryName.toLowerCase());
+      submittedChildEntries.push({
+        name: primaryName,
+        klass: String(rd.child_class ?? '').trim(),
+        school: fallbackSchool,
+        leadId: leadRow.id,
+      });
+    }
+  }
 
-  if (!childName) {
+  const lead = leads[0];
+  const primaryEntry = submittedChildEntries[0];
+  const childName = primaryEntry?.name ?? '';
+  const childClass = primaryEntry?.klass ?? '';
+  const schoolName = primaryEntry?.school ?? '';
+
+  if (submittedChildEntries.length === 0) {
     return NextResponse.json({
       suggestions: rosterSuggestions,
       alreadyLinked,
@@ -94,20 +126,36 @@ export async function GET(_req: NextRequest) {
     });
   }
 
-  // Search students by name similarity
-  const nameParts = childName.toLowerCase().split(' ').filter(Boolean);
-  const { data: candidates } = await (sb as any)
-    .from('portal_users')
-    .select('id, full_name, section_class, school_name, school_id')
-    .eq('role', 'student')
-    .ilike('full_name', `%${nameParts[0]}%`)
-    .limit(20);
+  // Search students by first-name tokens across all submitted children/siblings
+  const firstTokens = [...new Set(
+    submittedChildEntries
+      .map((entry) => entry.name.toLowerCase().split(/\s+/).filter((t) => t.length >= 2)[0])
+      .filter(Boolean),
+  )].slice(0, 5);
 
-  if (!candidates || candidates.length === 0) {
+  const candidateBatches = await Promise.all(
+    firstTokens.map((tok) =>
+      (sb as any)
+        .from('portal_users')
+        .select('id, full_name, section_class, school_name, school_id')
+        .eq('role', 'student')
+        .ilike('full_name', `%${tok}%`)
+        .limit(20),
+    ),
+  );
+  const candidateMap = new Map<string, any>();
+  for (const batch of candidateBatches) {
+    for (const c of batch?.data ?? []) {
+      if (c?.id && !candidateMap.has(c.id)) candidateMap.set(c.id, c);
+    }
+  }
+  const candidates = [...candidateMap.values()];
+
+  if (candidates.length === 0) {
     return NextResponse.json({ suggestions: rosterSuggestions, alreadyLinked, childName, childClass, leadId: lead.id });
   }
 
-  // Score each candidate for relevance
+  // Score each candidate against the best-matching submitted child/sibling
   const candidatePortalIds = candidates.map((candidate: any) => candidate.id);
   const { data: studentRows } = await (sb as any)
     .from('students')
@@ -121,22 +169,33 @@ export async function GET(_req: NextRequest) {
   const linkedByStudentRow = new Map((existingCandidateLinks ?? []).map((link: any) => [link.student_id, link.parent_id]));
 
   const scored = candidates.map((c: any) => {
-    let score = 0;
     const cn = (c.full_name ?? '').toLowerCase();
-    // Name token overlap
-    nameParts.forEach((t: string) => { if (cn.includes(t)) score += 10; });
-    if (cn === childName.toLowerCase()) score += 30;
-    // Class match
-    if (childClass && c.section_class?.toLowerCase().includes(childClass.toLowerCase())) score += 15;
-    // School match (current school the child is at, or Rillcod school)
-    if (schoolName && c.school_name?.toLowerCase().includes(schoolName.toLowerCase())) score += 10;
-    // Penalise if already linked elsewhere
+    let bestScore = 0;
+    let bestLeadId = lead.id;
+    for (const entry of submittedChildEntries) {
+      let entryScore = 0;
+      const parts = entry.name.toLowerCase().split(/\s+/).filter(Boolean);
+      parts.forEach((t: string) => { if (cn.includes(t)) entryScore += 10; });
+      if (cn === entry.name.toLowerCase()) entryScore += 30;
+      if (entry.klass && c.section_class?.toLowerCase().includes(entry.klass.toLowerCase())) entryScore += 15;
+      if (entry.school && c.school_name?.toLowerCase().includes(entry.school.toLowerCase())) entryScore += 10;
+      if (entryScore > bestScore) {
+        bestScore = entryScore;
+        bestLeadId = entry.leadId;
+      }
+    }
     const studentRowId = studentRowByPortal.get(c.id);
     const linkedParentId = studentRowId ? linkedByStudentRow.get(studentRowId) : null;
-    return { ...c, score, already_linked: Boolean(linkedParentId), linked_to_current_parent: linkedParentId === profile.id };
+    return {
+      ...c,
+      score: bestScore,
+      lead_id: bestLeadId,
+      already_linked: Boolean(linkedParentId),
+      linked_to_current_parent: linkedParentId === profile.id,
+    };
   }).filter((c: any) => c.score >= 10)
     .sort((a: any, b: any) => b.score - a.score)
-    .slice(0, 5);
+    .slice(0, 6);
 
   // Roster (contact-matched) siblings rank above name-similarity guesses, and a
   // child already linked to this parent is never re-suggested.
@@ -149,10 +208,11 @@ export async function GET(_req: NextRequest) {
       section_class: c.section_class,
       school_name:  c.school_name,
       score:        c.score,
+      lead_id:      c.lead_id,
       already_linked: c.already_linked,
       linked_to_current_parent: c.linked_to_current_parent,
       matched_on:   'name' as const,
-      reason:       'Name matches the child on your consent form.',
+      reason:       'Name matches a child on your consent form.',
     }));
 
   return NextResponse.json({
@@ -166,8 +226,9 @@ export async function GET(_req: NextRequest) {
 }
 
 // POST /api/parents/child-suggestions
-// Parent confirms a suggested student. This records a pending staff review;
-// public/self-service consent flows never create parent-child links directly.
+// 1. If the student record ALREADY carries this signed-in parent's verified email/phone
+//    (`wouldLink` in linkParentSiblings), link the sibling directly (safe ownership match).
+// 2. Otherwise (name-only similarity), record a pending staff review on the owned consent lead.
 export async function POST(req: NextRequest) {
   const supabase = await createClient();
   const { data: { user } } = await supabase.auth.getUser();
@@ -186,6 +247,31 @@ export async function POST(req: NextRequest) {
   if (!student_portal_id) return NextResponse.json({ error: 'student_portal_id is required' }, { status: 400 });
 
   const sb = admin();
+
+  // Check if this candidate is a verified contact-matched sibling on the school roster.
+  const { linkParentSiblings } = await import('@/lib/parents/sibling-links');
+  const dryCheck = await linkParentSiblings(sb as any, {
+    parentId: profile.id,
+    source: 'parents.childSuggestions.confirmCheck',
+    dryRun: true,
+  }).catch(() => null);
+
+  const contactMatchedSibling = (dryCheck?.wouldLink ?? []).find(
+    (candidate) => candidate.portalUserId === student_portal_id,
+  );
+  if (contactMatchedSibling) {
+    const { syncExplicitParentStudentLink } = await import('@/lib/parents/links');
+    await syncExplicitParentStudentLink(sb as any, profile.id, contactMatchedSibling.studentRowId, {
+      actorId: profile.id,
+      source: 'parents.childSuggestions.confirmedContactSibling',
+      parentVerified: true,
+    });
+    return NextResponse.json({
+      success: true,
+      linked: true,
+      childName: contactMatchedSibling.fullName ?? null,
+    });
+  }
 
   if (!lead_id) return NextResponse.json({ error: 'lead_id is required for staff review' }, { status: 400 });
   const { data: ownedLead } = await (sb as any)

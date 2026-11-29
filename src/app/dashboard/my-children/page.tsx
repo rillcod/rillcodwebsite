@@ -12,6 +12,8 @@ import {
 } from '@/lib/icons';
 import { RadialRing, GaugeBar, CHART_COLORS } from '@/components/charts';
 import { parentInactiveLearnerHint } from '@/lib/parents/enrollment-label';
+import { accessCardCodeForStudent, formatAccessCardCodeInput, resolveResultCheckTarget } from '@/lib/access-card-code';
+import { fetchActionJson } from '@/lib/async-timeout';
 
 interface Child {
   id: string;
@@ -64,12 +66,12 @@ function calcAge(dob: string | null): string | null {
 }
 
 const QUICK_LINKS = (id: string) => [
-  { label: 'Curriculum',    href: `/dashboard/parent-path-progress?child_id=${id}`, icon: AcademicCapIcon,           color: 'bg-primary/20 text-primary', hover: 'group-hover/link:bg-primary/30' },
-  { label: 'Report Cards',  href: `/dashboard/parent-results?student=${id}`,      icon: DocumentChartBarIcon,      color: 'bg-primary/20 text-primary', hover: 'group-hover/link:bg-primary/30' },
-  { label: 'Attendance',    href: `/dashboard/parent-attendance?student=${id}`,   icon: ClipboardDocumentCheckIcon, color: 'bg-emerald-500/20 text-emerald-600 dark:text-emerald-400', hover: 'group-hover/link:bg-emerald-500/30' },
-  { label: 'Grades',        href: `/dashboard/parent-grades?student=${id}`,       icon: ClipboardDocumentListIcon,  color: 'bg-primary/20 text-primary', hover: 'group-hover/link:bg-primary/30' },
-  { label: 'Invoices',      href: `/dashboard/parent-invoices?student=${id}`,     icon: BanknotesIcon,              color: 'bg-rose-500/20 text-rose-600 dark:text-rose-400', hover: 'group-hover/link:bg-rose-500/30' },
-  { label: 'Certificates',  href: `/dashboard/parent-certificates?student=${id}`, icon: TrophyIcon,                 color: 'bg-amber-500/20 text-amber-600 dark:text-amber-400', hover: 'group-hover/link:bg-amber-500/30' },
+  { label: 'Curriculum', href: `/dashboard/parent-path-progress?child_id=${id}`, icon: AcademicCapIcon, color: 'bg-primary/20 text-primary', hover: 'group-hover/link:bg-primary/30' },
+  { label: 'Report Cards', href: `/dashboard/parent-results?student=${id}`, icon: DocumentChartBarIcon, color: 'bg-primary/20 text-primary', hover: 'group-hover/link:bg-primary/30' },
+  { label: 'Attendance', href: `/dashboard/parent-attendance?student=${id}`, icon: ClipboardDocumentCheckIcon, color: 'bg-emerald-500/20 text-emerald-600 dark:text-emerald-400', hover: 'group-hover/link:bg-emerald-500/30' },
+  { label: 'Grades', href: `/dashboard/parent-grades?student=${id}`, icon: ClipboardDocumentListIcon, color: 'bg-primary/20 text-primary', hover: 'group-hover/link:bg-primary/30' },
+  { label: 'Invoices', href: `/dashboard/parent-invoices?student=${id}`, icon: BanknotesIcon, color: 'bg-rose-500/20 text-rose-600 dark:text-rose-400', hover: 'group-hover/link:bg-rose-500/30' },
+  { label: 'Certificates', href: `/dashboard/parent-certificates?student=${id}`, icon: TrophyIcon, color: 'bg-amber-500/20 text-amber-600 dark:text-amber-400', hover: 'group-hover/link:bg-amber-500/30' },
 ];
 
 interface ActivityEvent {
@@ -106,6 +108,35 @@ export default function MyChildrenPage() {
   const [consentAccessUnaffected, setConsentAccessUnaffected] = useState(false);
   const [activityError, setActivityError] = useState('');
   const [refreshKey, setRefreshKey] = useState(0);
+  const [showLinkSibling, setShowLinkSibling] = useState(false);
+  const [siblingCode, setSiblingCode] = useState('');
+  const [siblingRelationship, setSiblingRelationship] = useState('Guardian');
+  const [siblingGender, setSiblingGender] = useState<'' | 'male' | 'female'>('');
+  const [siblingAge, setSiblingAge] = useState('');
+  const [siblingBusy, setSiblingBusy] = useState(false);
+  const [siblingError, setSiblingError] = useState('');
+  const [siblingSuccess, setSiblingSuccess] = useState('');
+  const [siblingPreview, setSiblingPreview] = useState<{
+    loading: boolean;
+    found?: boolean;
+    error?: string;
+    displayName?: string;
+    schoolName?: string | null;
+    classLabel?: string | null;
+    alreadyLinkedToChild?: boolean;
+    alreadyLinkedToOtherParent?: boolean;
+    recordGaps?: { needsGender?: boolean; needsAge?: boolean };
+  }>({ loading: false });
+  const [siblingSuggestions, setSiblingSuggestions] = useState<Array<{
+    id: string;
+    full_name: string;
+    section_class: string | null;
+    school_name: string | null;
+    matched_on: 'email' | 'phone' | 'name';
+    reason: string;
+    lead_id?: string;
+  }>>([]);
+  const [suggestionBusyId, setSuggestionBusyId] = useState<string | null>(null);
   const [pendingConsent, setPendingConsent] = useState<Array<{
     studentUserId: string;
     childName: string;
@@ -115,6 +146,142 @@ export default function MyChildrenPage() {
     formId: string;
     formType: string | null;
   }>>([]);
+
+  useEffect(() => {
+    if (!profileId || profileRole !== 'parent') return;
+    fetch('/api/parents/child-suggestions', { cache: 'no-store' })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((json) => {
+        if (!json || !Array.isArray(json.suggestions)) return;
+        setSiblingSuggestions(
+          json.suggestions.filter((s: any) => s?.id && !s.already_linked && !s.linked_to_current_parent),
+        );
+      })
+      .catch(() => {});
+  }, [profileId, profileRole, refreshKey]);
+
+  useEffect(() => {
+    const resolved = resolveResultCheckTarget(siblingCode) || siblingCode.trim();
+    if (!showLinkSibling || resolved.replace(/[^A-Z0-9]/gi, '').length < 6) {
+      setSiblingPreview({ loading: false });
+      return;
+    }
+    let cancelled = false;
+    const timer = window.setTimeout(() => {
+      setSiblingPreview({ loading: true });
+      fetch(`/api/parent-claim/session-link?code=${encodeURIComponent(resolved)}`, { cache: 'no-store' })
+        .then(async (res) => {
+          const json = await res.json().catch(() => ({}));
+          if (cancelled) return;
+          if (!res.ok || !json?.found) {
+            setSiblingPreview({
+              loading: false,
+              found: false,
+              error: json?.error || 'No student record matches this RC code.',
+            });
+            return;
+          }
+          setSiblingPreview({
+            loading: false,
+            found: true,
+            displayName: json.student?.displayName || 'Student',
+            schoolName: json.student?.schoolName || null,
+            classLabel: json.student?.classLabel || null,
+            alreadyLinkedToChild: Boolean(json.loggedInParent?.alreadyLinkedToChild),
+            alreadyLinkedToOtherParent: Boolean(json.alreadyLinkedToOtherParent),
+            recordGaps: json.recordGaps ?? undefined,
+          });
+        })
+        .catch(() => {
+          if (!cancelled) setSiblingPreview({ loading: false });
+        });
+    }, 280);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
+  }, [siblingCode, showLinkSibling]);
+
+  async function handleLinkSiblingSubmit(e: React.FormEvent) {
+    e.preventDefault();
+    const resolved = resolveResultCheckTarget(siblingCode) || siblingCode.trim();
+    if (!resolved) {
+      setSiblingError('Enter the 8-character RC student number on your child’s card.');
+      return;
+    }
+    setSiblingBusy(true);
+    setSiblingError('');
+    setSiblingSuccess('');
+    try {
+      const { response, data } = await fetchActionJson<{
+        error?: string;
+        childName?: string | null;
+        siblingsLinked?: number;
+        siblingNames?: string[];
+      }>('/api/parent-claim/session-link', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          code: resolved,
+          relationship: siblingRelationship,
+          childGender: siblingGender || undefined,
+          childAge: siblingAge || undefined,
+        }),
+      });
+      if (!response.ok) {
+        setSiblingError(data?.error || 'Could not link this student card right now.');
+        return;
+      }
+      const extraCount = data.siblingsLinked ?? 0;
+      const extraText = extraCount > 0
+        ? ` We also linked ${extraCount} matching sibling${extraCount !== 1 ? 's' : ''}${data.siblingNames?.length ? ` (${data.siblingNames.join(', ')})` : ''}!`
+        : '';
+      setSiblingSuccess(`✓ ${data.childName || 'Child'} is now linked to your family account.${extraText}`);
+      setSiblingCode('');
+      setSiblingGender('');
+      setSiblingAge('');
+      setSiblingPreview({ loading: false });
+      setRefreshKey((k) => k + 1);
+    } catch {
+      setSiblingError('Could not connect right now. Check your connection and try again.');
+    } finally {
+      setSiblingBusy(false);
+    }
+  }
+
+  async function handleConfirmSuggestedSibling(item: {
+    id: string;
+    full_name: string;
+    matched_on: 'email' | 'phone' | 'name';
+    lead_id?: string;
+  }) {
+    setSuggestionBusyId(item.id);
+    setSiblingError('');
+    setSiblingSuccess('');
+    try {
+      const res = await fetch('/api/parents/child-suggestions', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ student_portal_id: item.id, lead_id: item.lead_id }),
+      });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        setSiblingError(json?.error || 'Could not confirm this sibling right now.');
+        return;
+      }
+      setSiblingSuggestions((prev) => prev.filter((s) => s.id !== item.id));
+      if (json.linked) {
+        setSiblingSuccess(`✓ ${item.full_name} is now linked to your family account.`);
+        setRefreshKey((k) => k + 1);
+      } else {
+        setSiblingSuccess(`Request sent — our team will verify and link ${item.full_name} shortly.`);
+      }
+    } catch {
+      setSiblingError('Could not confirm right now. Please try again.');
+    } finally {
+      setSuggestionBusyId(null);
+    }
+  }
 
   useEffect(() => {
     if (!profileId || profileRole !== 'parent') return;
@@ -308,10 +475,212 @@ export default function MyChildrenPage() {
         </div>
       )}
 
-      <div>
-        <h2 className="text-base font-black text-foreground tracking-tight">My Children</h2>
-        <p className="text-sm text-muted-foreground mt-0.5">All children linked to your parent account.</p>
+      {siblingSuccess ? (
+        <div role="status" className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 rounded-xl border border-emerald-500/30 bg-emerald-500/10 p-4">
+          <p className="text-xs sm:text-sm font-bold text-emerald-800 dark:text-emerald-200">{siblingSuccess}</p>
+          <button
+            type="button"
+            onClick={() => setSiblingSuccess('')}
+            className="self-start sm:self-center text-xs font-black text-emerald-700 dark:text-emerald-300 hover:underline"
+          >
+            Dismiss
+          </button>
+        </div>
+      ) : null}
+
+      {siblingSuggestions.length > 0 && (
+        <div className="rounded-xl border border-primary/30 bg-primary/5 p-4 space-y-3 mobile-page-root">
+          <div className="flex items-start justify-between gap-3">
+            <div>
+              <p className="text-sm font-black text-foreground">
+                Sibling{siblingSuggestions.length > 1 ? 's' : ''} found matching your details
+              </p>
+              <p className="text-xs text-muted-foreground mt-0.5">
+                Link your other child{siblingSuggestions.length > 1 ? 'ren' : ''} in one tap so all siblings appear together under this login.
+              </p>
+            </div>
+          </div>
+          <div className="space-y-2">
+            {siblingSuggestions.map((item) => (
+              <div
+                key={item.id}
+                className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 rounded-lg border border-border bg-card px-3.5 py-2.5"
+              >
+                <div className="min-w-0">
+                  <p className="text-xs font-black text-foreground">{item.full_name}</p>
+                  <p className="text-[11px] text-muted-foreground">
+                    {[item.school_name, item.section_class, item.reason].filter(Boolean).join(' · ')}
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  disabled={suggestionBusyId === item.id}
+                  onClick={() => void handleConfirmSuggestedSibling(item)}
+                  className="min-h-9 shrink-0 rounded-lg bg-primary px-3.5 py-1.5 text-[11px] font-black uppercase tracking-wider text-primary-foreground hover:bg-primary/90 disabled:opacity-50"
+                >
+                  {suggestionBusyId === item.id
+                    ? 'Linking…'
+                    : item.matched_on === 'name'
+                      ? 'Request Link'
+                      : 'Link Sibling'}
+                </button>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
+      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+        <div>
+          <h2 className="text-base font-black text-foreground tracking-tight">My Children</h2>
+          <p className="text-sm text-muted-foreground mt-0.5">
+            All children linked to your parent account{children.length > 1 ? ` (${children.length} siblings)` : ''}.
+          </p>
+        </div>
+        <button
+          type="button"
+          onClick={() => {
+            setShowLinkSibling((v) => !v);
+            setSiblingError('');
+          }}
+          className="min-h-11 inline-flex items-center justify-center gap-1.5 rounded-xl bg-primary px-4 py-2.5 text-xs font-black uppercase tracking-wider text-primary-foreground hover:bg-primary/90 transition-colors"
+        >
+          {showLinkSibling ? 'Close Card Linker' : `+ Link ${children.length > 0 ? 'Another Child / Sibling' : 'Child by RC Card'}`}
+        </button>
       </div>
+
+      {showLinkSibling && (
+        <form
+          onSubmit={handleLinkSiblingSubmit}
+          className="rounded-2xl border border-primary/30 bg-card p-5 space-y-4 shadow-sm"
+        >
+          <div className="space-y-1">
+            <p className="text-[10px] font-black uppercase tracking-widest text-primary">
+              Instant Family Card Link
+            </p>
+            <h3 className="text-sm font-black text-foreground">
+              Enter your child or sibling&apos;s RC number
+            </h3>
+            <p className="text-xs text-muted-foreground">
+              Because you are already signed in, entering their RC code links them straight to your family account — no extra verification code needed.
+            </p>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+            <div className="sm:col-span-2 flex items-center overflow-hidden rounded-xl border border-border bg-background focus-within:border-primary">
+              <span className="pl-3.5 text-sm font-black tracking-wider text-primary">RC-</span>
+              <input
+                type="text"
+                value={siblingCode}
+                onChange={(e) => {
+                  const raw = e.target.value;
+                  if (raw.includes('/') || raw.toLowerCase().startsWith('http')) {
+                    const extracted = resolveResultCheckTarget(raw);
+                    setSiblingCode(extracted ? formatAccessCardCodeInput(extracted) : formatAccessCardCodeInput(raw));
+                  } else {
+                    setSiblingCode(formatAccessCardCodeInput(raw));
+                  }
+                  setSiblingError('');
+                }}
+                placeholder="1234-5678"
+                maxLength={64}
+                className="w-full bg-transparent px-3 py-2.5 text-sm font-black tracking-[0.18em] text-foreground outline-none placeholder:tracking-normal"
+              />
+            </div>
+            <select
+              value={siblingRelationship}
+              onChange={(e) => setSiblingRelationship(e.target.value)}
+              aria-label="Relationship to child"
+              className="rounded-xl border border-border bg-background px-3 py-2.5 text-sm font-semibold text-foreground focus:border-primary focus:outline-none"
+            >
+              {['Guardian', 'Father', 'Mother', 'Other'].map((r) => (
+                <option key={r} value={r}>{r}</option>
+              ))}
+            </select>
+          </div>
+
+          {siblingPreview.loading && (
+            <p className="text-xs text-muted-foreground">Checking student RC code…</p>
+          )}
+
+          {siblingPreview.found && (
+            <div className="rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-4 py-3 space-y-2">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <p className="text-xs font-black text-emerald-800 dark:text-emerald-200">
+                  ✓ Matched: {siblingPreview.displayName}
+                </p>
+                <span className="text-[11px] font-semibold text-muted-foreground">
+                  {[siblingPreview.schoolName, siblingPreview.classLabel].filter(Boolean).join(' · ') || 'Rillcod Technologies'}
+                </span>
+              </div>
+              {siblingPreview.alreadyLinkedToChild && (
+                <p className="text-xs font-semibold text-emerald-700 dark:text-emerald-300">
+                  This child is already linked to your account.
+                </p>
+              )}
+              {siblingPreview.alreadyLinkedToOtherParent && (
+                <p className="text-xs font-semibold text-amber-700 dark:text-amber-300">
+                  This child is already linked to another parent login. Contact your school to add you as an additional guardian.
+                </p>
+              )}
+            </div>
+          )}
+
+          {siblingPreview.found === false && siblingPreview.error && (
+            <p className="text-xs font-bold text-rose-600 dark:text-rose-400">{siblingPreview.error}</p>
+          )}
+
+          {(siblingPreview.recordGaps?.needsGender || siblingPreview.recordGaps?.needsAge) && (
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
+              {siblingPreview.recordGaps?.needsGender && (
+                <select
+                  value={siblingGender}
+                  onChange={(e) => setSiblingGender(e.target.value as '' | 'male' | 'female')}
+                  className="rounded-xl border border-border bg-background px-3 py-2.5 text-sm text-foreground focus:border-primary focus:outline-none"
+                >
+                  <option value="">Child&apos;s gender (required) *</option>
+                  <option value="male">Male</option>
+                  <option value="female">Female</option>
+                </select>
+              )}
+              {siblingPreview.recordGaps?.needsAge && (
+                <input
+                  type="number"
+                  min={3}
+                  max={25}
+                  value={siblingAge}
+                  onChange={(e) => setSiblingAge(e.target.value.replace(/\D/g, '').slice(0, 2))}
+                  placeholder="Child's age (required) *"
+                  className="rounded-xl border border-border bg-background px-3 py-2.5 text-sm text-foreground focus:border-primary focus:outline-none"
+                />
+              )}
+            </div>
+          )}
+
+          {siblingError && (
+            <p role="alert" className="text-xs font-bold text-rose-600 dark:text-rose-400">
+              {siblingError}
+            </p>
+          )}
+
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="submit"
+              disabled={siblingBusy || Boolean(siblingPreview.alreadyLinkedToChild) || Boolean(siblingPreview.alreadyLinkedToOtherParent)}
+              className="min-h-11 rounded-xl bg-primary px-5 py-2.5 text-xs font-black uppercase tracking-wider text-primary-foreground hover:bg-primary/90 disabled:opacity-50"
+            >
+              {siblingBusy ? 'Linking…' : 'Link to My Family Account →'}
+            </button>
+            <button
+              type="button"
+              onClick={() => setShowLinkSibling(false)}
+              className="min-h-11 rounded-xl border border-border px-4 py-2.5 text-xs font-bold text-muted-foreground hover:text-foreground"
+            >
+              Cancel
+            </button>
+          </div>
+        </form>
+      )}
 
       {loading && (
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
@@ -362,11 +731,10 @@ export default function MyChildrenPage() {
                   <div className="flex-1 min-w-0">
                     <div className="flex items-center gap-2 flex-wrap">
                       <h2 className="text-base font-black text-foreground">{child.full_name}</h2>
-                      <span className={`text-[9px] font-black uppercase tracking-widest px-2 py-0.5 border ${
-                        child.is_enrollment_active !== false
-                          ? 'bg-emerald-500/10 border-emerald-500/30 text-emerald-600 dark:text-emerald-400'
-                          : 'bg-amber-500/10 border-amber-500/30 text-amber-600 dark:text-amber-400'
-                      }`}>
+                      <span className={`text-[9px] font-black uppercase tracking-widest px-2 py-0.5 border ${child.is_enrollment_active !== false
+                        ? 'bg-emerald-500/10 border-emerald-500/30 text-emerald-600 dark:text-emerald-400'
+                        : 'bg-amber-500/10 border-amber-500/30 text-amber-600 dark:text-amber-400'
+                        }`}>
                         {child.enrollment_label ?? 'Active'}
                       </span>
                     </div>
@@ -389,6 +757,15 @@ export default function MyChildrenPage() {
                       {child.parent_relationship && (
                         <span className="text-xs text-primary font-bold">{child.parent_relationship}</span>
                       )}
+                      {child.user_id && (
+                        <Link
+                          href={`/result-check/${encodeURIComponent(accessCardCodeForStudent(child.user_id))}`}
+                          className="text-[11px] font-mono font-bold text-primary bg-primary/10 border border-primary/20 px-2 py-0.5 rounded hover:bg-primary/20 transition-colors"
+                          title="Open verified result card"
+                        >
+                          {accessCardCodeForStudent(child.user_id)}
+                        </Link>
+                      )}
                       {s?.teacherName && (
                         <span className="text-xs text-primary flex items-center gap-1" title={s.teacherPhone ?? undefined}>
                           <UserIcon className="w-3 h-3" /> Teacher: {s.teacherName}
@@ -404,11 +781,10 @@ export default function MyChildrenPage() {
                 </div>
 
                 {child.lifecycle && child.lifecycle.nextAction.kind !== 'view_overview' && (
-                  <div className={`mx-4 mb-4 rounded-xl border px-4 py-3 flex flex-col sm:flex-row sm:items-center gap-3 sm:justify-between ${
-                    child.lifecycle.nextAction.kind === 'retry'
-                      ? 'border-amber-500/30 bg-amber-500/10'
-                      : 'border-primary/20 bg-primary/5'
-                  }`}>
+                  <div className={`mx-4 mb-4 rounded-xl border px-4 py-3 flex flex-col sm:flex-row sm:items-center gap-3 sm:justify-between ${child.lifecycle.nextAction.kind === 'retry'
+                    ? 'border-amber-500/30 bg-amber-500/10'
+                    : 'border-primary/20 bg-primary/5'
+                    }`}>
                     <div className="min-w-0">
                       <p className="text-[10px] font-black uppercase tracking-widest text-muted-foreground">Next step</p>
                       <p className="mt-0.5 text-xs text-foreground">{child.lifecycle.nextAction.description}</p>
@@ -447,18 +823,18 @@ export default function MyChildrenPage() {
                       <RadialRing
                         value={
                           s.lastGrade?.startsWith('A') ? 90 :
-                          s.lastGrade?.startsWith('B') ? 75 :
-                          s.lastGrade?.startsWith('C') ? 60 :
-                          s.lastGrade?.startsWith('D') ? 45 : 0
+                            s.lastGrade?.startsWith('B') ? 75 :
+                              s.lastGrade?.startsWith('C') ? 60 :
+                                s.lastGrade?.startsWith('D') ? 45 : 0
                         }
                         max={100}
                         size={72}
                         strokeWidth={7}
                         color={
                           s.lastGrade?.startsWith('A') ? CHART_COLORS.emerald :
-                          s.lastGrade?.startsWith('B') ? CHART_COLORS.blue :
-                          s.lastGrade?.startsWith('C') ? CHART_COLORS.amber :
-                          CHART_COLORS.rose
+                            s.lastGrade?.startsWith('B') ? CHART_COLORS.blue :
+                              s.lastGrade?.startsWith('C') ? CHART_COLORS.amber :
+                                CHART_COLORS.rose
                         }
                         label={s.lastGrade ?? 'Grade'}
                         subLabel="Last result"

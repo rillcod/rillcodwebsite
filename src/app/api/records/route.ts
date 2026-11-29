@@ -8,6 +8,8 @@ import { programLabel } from '@/lib/consent/onboard-lead-children';
 import { RESULT_INTAKE_FORM_TYPE } from '@/lib/parent-claim/intake-form';
 import { roleHasCapability } from '@/lib/auth/capabilities';
 import { fetchAllSupabaseRows } from '@/lib/supabase/fetch-all-rows';
+import { accessCardCodeForStudent } from '@/lib/access-card-code';
+import { resolveReportClassIdentity } from '@/lib/reports/class-identity';
 
 export const dynamic = 'force-dynamic';
 
@@ -89,7 +91,7 @@ export async function GET() {
   // ── Pull the source tables ──
   let usersQuery = sb
     .from('portal_users')
-    .select('id, email, full_name, role, school_id, school_name, section_class, grade, enrollment_type, is_active, created_at')
+    .select('id, email, phone, full_name, role, school_id, school_name, section_class, grade, enrollment_type, is_active, created_at')
     .neq('is_deleted', true);
   let leadsQuery = sb
     .from('form_leads')
@@ -105,16 +107,63 @@ export async function GET() {
     prospectsQuery = prospectsQuery.in('school_id', scopeSchoolIds);
   }
 
-  const [users, leads, prospects, regResults, childLinks, forms, studentRows, enrollments] = await Promise.all([
+  const [users, leads, prospects, regResults, childLinks, forms, studentRows, enrollments, parentStudentLinks] = await Promise.all([
     fetchAll(usersQuery),
     fetchAll(leadsQuery),
     fetchAll(prospectsQuery),
     fetchAll(sb.from('registration_results').select('email, status').in('status', ['created', 'updated', 'success', 'registered'])),
     fetchAll(sb.from('form_lead_child_links').select('lead_id, student_portal_user_id, source, link_status:status')),
     fetchAll(sb.from('consent_forms').select('id, form_type, title, school_id')),
-    fetchAll(sb.from('students').select('user_id, course_interest, school_id, school_name').not('user_id', 'is', null)),
+    fetchAll(sb.from('students').select('id, user_id, full_name, course_interest, school_id, school_name, parent_name, parent_email, parent_phone').not('user_id', 'is', null)),
     fetchAll(sb.from('enrollments').select('user_id, program_id, status').eq('status', 'active')),
+    fetchAll(sb.from('parent_student_links').select('parent_id, student_id')),
   ]);
+
+  // Build fast O(1) maps for students and family/parent links
+  const studentByUserId = new Map<string, any>();
+  const studentByRowId = new Map<string, any>();
+  for (const s of studentRows as any[]) {
+    if (s.user_id) studentByUserId.set(s.user_id, s);
+    if (s.id) studentByRowId.set(s.id, s);
+  }
+
+  const parentIdsByStudentRowId = new Map<string, string[]>();
+  const studentRowIdsByParentId = new Map<string, string[]>();
+  for (const l of parentStudentLinks as any[]) {
+    if (!l.parent_id || !l.student_id) continue;
+    const pArr = parentIdsByStudentRowId.get(l.student_id) ?? [];
+    if (!pArr.includes(l.parent_id)) pArr.push(l.parent_id);
+    parentIdsByStudentRowId.set(l.student_id, pArr);
+
+    const sArr = studentRowIdsByParentId.get(l.parent_id) ?? [];
+    if (!sArr.includes(l.student_id)) sArr.push(l.student_id);
+    studentRowIdsByParentId.set(l.parent_id, sArr);
+  }
+
+  // Ensure linked parents whose portal_users.school_id differs from scope are still resolvable for family display
+  const userById = new Map<string, any>((users as any[]).map((u) => [u.id, u]));
+  const missingParentIds = [...new Set(
+    [...studentRowIdsByParentId.keys()].filter((pid) => !userById.has(pid)),
+  )];
+  if (missingParentIds.length > 0) {
+    for (let i = 0; i < missingParentIds.length; i += 100) {
+      const { data: extraParents } = await sb
+        .from('portal_users')
+        .select('id, email, phone, full_name, role, school_id, school_name, section_class, grade, enrollment_type, is_active, created_at')
+        .in('id', missingParentIds.slice(i, i + 100))
+        .neq('is_deleted', true);
+      for (const ep of extraParents ?? []) {
+        userById.set(ep.id, ep);
+        // Include parent in `users` if at least one of their linked children is in scope
+        const childSchools = (studentRowIdsByParentId.get(ep.id) ?? [])
+          .map((sid) => studentByRowId.get(sid)?.school_id)
+          .filter(Boolean);
+        if (childSchools.some((csid) => inScope(csid))) {
+          (users as any[]).push(ep);
+        }
+      }
+    }
+  }
 
   const formById = new Map((forms as any[]).map((f) => [f.id, f]));
   const schoolIdsNeeded = new Set<string>();
@@ -257,10 +306,14 @@ export async function GET() {
 
     if (u.role === 'parent') {
       const parentMeta = metaByParentId.get(u.id);
+      const linkedChildSchoolIds = (studentRowIdsByParentId.get(u.id) ?? [])
+        .map((sid) => studentByRowId.get(sid)?.school_id)
+        .filter(Boolean);
       const parentInScope =
         !scopeSchoolIds
         || inScope(u.school_id)
-        || (parentMeta?.schoolId != null && inScope(parentMeta.schoolId));
+        || (parentMeta?.schoolId != null && inScope(parentMeta.schoolId))
+        || linkedChildSchoolIds.some((csid) => inScope(csid));
       if (!parentInScope) continue;
     } else if (!inScope(u.school_id)) {
       continue;
@@ -268,7 +321,7 @@ export async function GET() {
 
     const role = u.role ?? 'student';
     const leadMeta = role === 'student' ? metaByStudentId.get(u.id) : metaByParentId.get(u.id);
-    const studentRow = (studentRows as any[]).find((s) => s.user_id === u.id);
+    const studentRow = studentByUserId.get(u.id);
     const school =
       leadMeta?.school
       || u.school_name
@@ -279,19 +332,68 @@ export async function GET() {
       ? (programByUserId.get(u.id) || leadMeta?.program || '')
       : '';
 
+    const identity = resolveReportClassIdentity({
+      studentGrade: u.grade,
+      sectionClass: u.section_class,
+    });
+    const klass = identity.combinedLabel !== '—' ? identity.combinedLabel : (u.grade || u.section_class || '');
+
+    let rcCode: string | null = null;
+    let parentLinked = false;
+    let parentName: string | null = null;
+    let parentEmail: string | null = null;
+    let phone = u.phone || '';
+    let siblingCount = 0;
+    let siblingNames: string[] = [];
+    let familyChildren: string[] = [];
+
+    if (role === 'student') {
+      rcCode = accessCardCodeForStudent(u.id);
+      const linkedParentIds = studentRow?.id ? (parentIdsByStudentRowId.get(studentRow.id) ?? []) : [];
+      const primaryParentId = linkedParentIds[0] ?? leadMeta?.parentId ?? null;
+      const primaryParent = primaryParentId ? userById.get(primaryParentId) : null;
+      parentLinked = Boolean(linkedParentIds.length > 0 || leadMeta?.parentId);
+      parentName = primaryParent?.full_name || studentRow?.parent_name || null;
+      parentEmail = primaryParent?.email || studentRow?.parent_email || null;
+      phone = studentRow?.parent_phone || primaryParent?.phone || u.phone || '';
+
+      if (primaryParentId) {
+        const familyRowIds = studentRowIdsByParentId.get(primaryParentId) ?? [];
+        const sibs = familyRowIds
+          .filter((sid) => sid !== studentRow?.id)
+          .map((sid) => studentByRowId.get(sid)?.full_name)
+          .filter(Boolean) as string[];
+        siblingNames = sibs;
+        siblingCount = sibs.length;
+      }
+    } else if (role === 'parent') {
+      const childRowIds = studentRowIdsByParentId.get(u.id) ?? [];
+      familyChildren = childRowIds
+        .map((sid) => studentByRowId.get(sid)?.full_name)
+        .filter(Boolean) as string[];
+      siblingCount = familyChildren.length;
+    }
+
     records.push({
       id: u.id,
       type: role.charAt(0).toUpperCase() + role.slice(1),
       name: u.full_name || '(no name)',
       email: u.email || '',
+      phone,
+      rcCode,
       school,
-      // Prefer specific grade; fall back to section/cohort only when grade is missing.
-      klass: u.grade || u.section_class || '',
+      klass,
       program,
       source: role === 'student' || role === 'parent' ? sourceFor(u) : '—',
       status: u.is_active === false ? 'Inactive' : 'Active',
       registered: u.created_at || null,
       href: role === 'student' ? `/dashboard/students?focus=${u.id}` : `/dashboard/directory`,
+      parentLinked,
+      parentName,
+      parentEmail,
+      siblingCount,
+      siblingNames,
+      familyChildren,
     });
   }
 
@@ -309,11 +411,18 @@ export async function GET() {
       String(rd.school_name || rd.child_current_school || l.child_current_school || '').trim()
       || (schoolId ? schoolNameById.get(schoolId) || '' : '')
       || '';
+    const extraChildren = Array.isArray(rd.children) && rd.children.length > 1
+      ? rd.children.slice(1).map((c: any) => String(c?.name ?? '').trim()).filter(Boolean)
+      : [];
     records.push({
       id: l.id,
       type: 'Lead',
       name: rd.child_name || rd.parent_name || '(unnamed lead)',
       email: l.email || rd.parent_email || '',
+      phone: rd.parent_whatsapp || '',
+      parentName: rd.parent_name || null,
+      siblingCount: extraChildren.length,
+      siblingNames: extraChildren,
       school,
       klass: rd.child_class || '',
       program: formatProgram(rd.program_category || rd.course_interest || ''),

@@ -108,6 +108,7 @@ export default function ResultQuickCheckPage() {
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [justLinked, setJustLinked] = useState(false);
+  const [linkedSiblingsSummary, setLinkedSiblingsSummary] = useState<{ count: number; names: string[] } | null>(null);
   const [reportRefreshFailed, setReportRefreshFailed] = useState(false);
   const [claimPortalAccess, setClaimPortalAccess] = useState<QuickCheckResponse['portalAccess']>(null);
   const [selectedReportId, setSelectedReportId] = useState<string | null>(null);
@@ -179,6 +180,12 @@ export default function ResultQuickCheckPage() {
 
   function handleClaimLinked(result: ParentClaimLinkedResult) {
     setJustLinked(true);
+    if ((result.siblingsLinked ?? 0) > 0) {
+      setLinkedSiblingsSummary({
+        count: result.siblingsLinked,
+        names: result.siblingNames ?? [],
+      });
+    }
     setReportRefreshFailed(false);
     const creds = result.credentials;
     if (creds?.parentLoginUrl || creds?.parentEmail) {
@@ -553,6 +560,20 @@ export default function ResultQuickCheckPage() {
               ) : reports.length > 0 ? (
                 <>
                   {/* Term Selector Pills (when multiple term reports exist) */}
+                  {linkedSiblingsSummary && linkedSiblingsSummary.count > 0 && (
+                    <div role="status" className="flex flex-col gap-2 rounded-2xl border border-emerald-500/30 bg-emerald-500/10 p-3.5 sm:flex-row sm:items-center sm:justify-between">
+                      <p className="text-xs font-semibold text-emerald-800 dark:text-emerald-200">
+                        ✓ Family sync: we also linked {linkedSiblingsSummary.count} sibling{linkedSiblingsSummary.count !== 1 ? 's' : ''}
+                        {linkedSiblingsSummary.names.length > 0 ? ` (${linkedSiblingsSummary.names.join(', ')})` : ''} to your parent account.
+                      </p>
+                      <Link
+                        href="/dashboard/my-children"
+                        className="whitespace-nowrap text-xs font-black text-emerald-700 dark:text-emerald-300 hover:underline"
+                      >
+                        View all my children →
+                      </Link>
+                    </div>
+                  )}
                   {reports.length > 1 && (
                     <div className="flex items-center gap-1.5 overflow-x-auto pb-1" role="tablist" aria-label="Published term reports">
                       {reports.map((report) => {
@@ -642,21 +663,31 @@ export default function ResultQuickCheckPage() {
             </ResultGate>
           </div>
 
-          <div className="border-t border-border/60 pt-3 flex items-center justify-between gap-3">
+          <div className="border-t border-border/60 pt-3 flex flex-wrap items-center justify-between gap-3">
             <Link
               href="/result-check"
               className="min-h-10 inline-flex items-center text-xs font-bold text-muted-foreground transition hover:text-foreground"
             >
               ← Check another student
             </Link>
-            {activePortalAccess?.parentLoginUrl && (
-              <Link
-                href={activePortalAccess.parentLoginUrl}
-                className="min-h-10 inline-flex items-center text-xs font-bold text-primary hover:underline"
-              >
-                Open Parent Portal →
-              </Link>
-            )}
+            <div className="flex flex-wrap items-center gap-4">
+              {parentVerified && (
+                <Link
+                  href="/parent-claim"
+                  className="min-h-10 inline-flex items-center text-xs font-bold text-emerald-700 dark:text-emerald-300 hover:underline"
+                >
+                  + Link another sibling
+                </Link>
+              )}
+              {activePortalAccess?.parentLoginUrl && (
+                <Link
+                  href={activePortalAccess.parentLoginUrl}
+                  className="min-h-10 inline-flex items-center text-xs font-bold text-primary hover:underline"
+                >
+                  Open Parent Portal →
+                </Link>
+              )}
+            </div>
           </div>
         </Panel>
       )}
