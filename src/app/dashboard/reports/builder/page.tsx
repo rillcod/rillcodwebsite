@@ -61,8 +61,8 @@ import { computeWeightedScore, getWAECGrade } from '@/lib/grading';
 import { resolveEffectiveScoreWeights, scoreWeightPercent, type PublishedGradingScheme } from '@/lib/grading-scheme';
 import { fetchJsonWithTimeout, withTimeout } from '@/lib/async-timeout';
 import { requiredReportRead } from '@/lib/reports/required-report-read';
-import { BuilderField as Field, BuilderSection as Section, EvidenceEditorPanel, NarrativeEditorPanel, EvidenceStatusBanner, PublishControls, ScorePanelSkeleton, BuilderContextStrip } from '@/components/reports/builder/workflow-panels';
-import { ManualProtectionBanner, AutoFillStatusBanner, AutoFillEditConfirmDialog, ResultStatusBadges } from '@/components/reports/ResultStatusBadges';
+import { BuilderField as Field, BuilderSection as Section, EvidenceEditorPanel, NarrativeEditorPanel, PublishControls, ScorePanelSkeleton, BuilderContextStrip } from '@/components/reports/builder/workflow-panels';
+import { AutoFillEditConfirmDialog } from '@/components/reports/ResultStatusBadges';
 import { formatClassRowOptionLabel, ReportSessionContextBanner } from '@/components/reports/ReportSessionContextBanner';
 import { resolveSmartWorkingSession, classSessionFromTerms, sessionFromReport, liveSessionLike } from '@/lib/reports/session-scope';
 import { resolveWriteHydrateSession } from '@/lib/reports/session-workflows';
@@ -78,7 +78,8 @@ import { automaticResultHasNoEvidence, isUnsetScore, parseOptionalScore, parseSc
 import { scoreAuthorityFromStanding } from '@/lib/reports/complement';
 import { applyHostAssessmentToReportScores, hostAssessmentMetricFields } from '@/lib/academic/taught-assessment';
 import { emptyHostPaperExamIds, emptyHostPaperMarks, formatHostMark, hostPaperLabel, hostPapersComplete, hostPapersFromMetrics, hostSchoolTotal, mergeHostPaperExamIds, mergeHostPaperMarks, pickHostPaperExamIds, type HostAssessmentKind, type HostMark, type HostPaperExamIds, type HostPaperMarks } from '@/lib/academic/host-marks';
-import { hostPaperEntryHref, hostPaperEntryLabel } from '@/lib/curriculum/href';
+import { hostPaperDatasheetHref, hostPaperEntryHref, hostPaperEntryLabel } from '@/lib/curriculum/href';
+import { resolveReportClassIdentity } from '@/lib/reports/class-identity';
 import {
     printClassMasterBroadsheet,
     printBlankClassMarkSheet,
@@ -1601,7 +1602,292 @@ function ReportBuilderInner() {
     const classRemainingCount = Math.max(0, classRoster.length - classPublishedCount - classDraftCount);
 
     const [showMoveTermModal, setShowMoveTermModal] = useState(false);
+    const [globalRecordQuery, setGlobalRecordQuery] = useState('');
+    const [globalRecordMatches, setGlobalRecordMatches] = useState<StudentReport[]>([]);
+    const [searchingGlobalRecords, setSearchingGlobalRecords] = useState(false);
+    const [unlockingPublished, setUnlockingPublished] = useState(false);
+    const handledUrlTargetRef = useRef<string>(
+        [prefReportId || '', prefStudentId || '', prefReportTerm || '', prefReportPeriod || ''].join('|'),
+    );
     const builderQuickSessions = useMemo(() => recentSelectableSessions(new Date(), 4), []);
+
+    // Live search across saved reports in any term/year so teachers can reopen any record immediately.
+    useEffect(() => {
+        const q = globalRecordQuery.trim();
+        if (q.length < 2) {
+            setGlobalRecordMatches([]);
+            setSearchingGlobalRecords(false);
+            return;
+        }
+        let cancelled = false;
+        setSearchingGlobalRecords(true);
+        const timer = setTimeout(async () => {
+            try {
+                const db = createClient();
+                const safe = q.replace(/[%_]/g, '');
+                const { data } = await withTimeout(
+                    db
+                        .from('student_progress_reports')
+                        .select('*')
+                        .or(`student_name.ilike.%${safe}%,section_class.ilike.%${safe}%,course_name.ilike.%${safe}%,report_term.ilike.%${safe}%`)
+                        .order('updated_at', { ascending: false })
+                        .limit(20),
+                    { data: [], error: null },
+                    'search saved reports',
+                );
+                if (!cancelled) setGlobalRecordMatches((data as StudentReport[]) ?? []);
+            } finally {
+                if (!cancelled) setSearchingGlobalRecords(false);
+            }
+        }, 200);
+        return () => {
+            cancelled = true;
+            clearTimeout(timer);
+        };
+    }, [globalRecordQuery]);
+
+    // Open any saved report (from Recent, Search, History, or URL) directly in Write without page-reload traps.
+    const openSavedReportDirectly = async (reportInput: Partial<StudentReport> & { id?: string | null; student_id?: string | null }) => {
+        if (saving || publishing || openingReport.current) return;
+        if (selectedStudent && isDirty) {
+            const saved = await handleSave(false);
+            if (!saved) return;
+        }
+        const db = createClient();
+        let reportRow = reportInput;
+        if (reportInput.id && (!reportInput.student_id || !reportInput.report_term)) {
+            const { data: fullRow } = await withTimeout(
+                db.from('student_progress_reports').select('*').eq('id', reportInput.id).maybeSingle(),
+                { data: null, error: null },
+                'open saved report detail',
+            );
+            if (fullRow) reportRow = fullRow as StudentReport;
+        }
+        const wantedStudentId = reportRow.student_id || null;
+        if (!wantedStudentId) {
+            setError('Could not locate the student linked to that report.');
+            return;
+        }
+        let targetStudent: any = students.find((x: any) => x.id === wantedStudentId || x._original_id === wantedStudentId);
+        if (!targetStudent) {
+            const { data: one } = await withTimeout(
+                db
+                    .from('portal_users')
+                    .select('id, full_name, email, role, school_id, school_name, class_id, section_class, photo_url, grade, gender')
+                    .eq('id', wantedStudentId)
+                    .maybeSingle(),
+                { data: null, error: null },
+                'open saved report student',
+            );
+            if (one) {
+                targetStudent = {
+                    ...one,
+                    section_class: one.section_class || '',
+                    class_id: one.class_id || null,
+                    grade_level: one.grade ?? null,
+                    _source: 'portal',
+                };
+                setStudents((prev) => (prev.some((p) => p.id === targetStudent.id) ? prev : [targetStudent as PortalUser, ...prev]));
+            }
+        }
+        if (!targetStudent) {
+            setError('That student record could not be opened or is outside your access.');
+            return;
+        }
+
+        const matchedClass =
+            teacherClasses.find((c) => c.id === (reportRow.class_id || targetStudent.class_id)) ||
+            teacherClasses.find((c) => c.name === (reportRow.section_class || targetStudent.section_class));
+        const linkedCourse =
+            courses.find((c) => c.id === reportRow.course_id) ||
+            (matchedClass ? resolveLinkedCourseForClass(matchedClass, courses) : null);
+        const resolvedProgramId = matchedClass?.program_id || linkedCourse?.program_id || sessionProgramId;
+        if (resolvedProgramId) setSessionProgramId(resolvedProgramId);
+
+        const nextTerm = reportRow.report_term || sessionConfig.report_term || getCurrentTermLabel();
+        const nextPeriod = reportRow.report_period || sessionConfig.report_period || getCurrentAcademicYear();
+        const nextClassId = reportRow.class_id || matchedClass?.id || targetStudent.class_id || '';
+        const nextSection = reportRow.section_class || matchedClass?.name || targetStudent.section_class || '';
+        const nextSchoolId = reportRow.school_id || matchedClass?.school_id || targetStudent.school_id || sessionConfig.school_id;
+        const nextSchoolName =
+            reportRow.school_name ||
+            schools.find((sch) => sch.id === nextSchoolId)?.name ||
+            targetStudent.school_name ||
+            sessionConfig.school_name;
+
+        skipAutoPickRef.current = true;
+        setPeriodUnlocked(true);
+        setClassFilter(nextSection);
+        setSessionConfig((prev) => ({
+            ...prev,
+            school_id: nextSchoolId || prev.school_id,
+            school_name: nextSchoolName || prev.school_name,
+            class_id: nextClassId,
+            section_class: nextSection,
+            course_id: reportRow.course_id || linkedCourse?.id || prev.course_id,
+            course_name: reportRow.course_name || linkedCourse?.title || prev.course_name,
+            report_term: nextTerm,
+            report_period: nextPeriod,
+            term_id: reportRow.term_id || '',
+            school_section: reportRow.school_section || prev.school_section || 'school',
+            instructor_name: reportRow.instructor_name || prev.instructor_name || profile?.full_name || '',
+        }));
+
+        const nextParams = new URLSearchParams();
+        nextParams.set('student', targetStudent.id);
+        if (reportRow.id) nextParams.set('report', reportRow.id);
+        if (nextTerm) nextParams.set('report_term', nextTerm);
+        if (nextPeriod) nextParams.set('report_period', nextPeriod);
+        handledUrlTargetRef.current = [reportRow.id || '', targetStudent.id, nextTerm, nextPeriod].join('|');
+        router.replace(`/dashboard/reports/builder?${nextParams.toString()}`, { scroll: false });
+
+        setSessionDone(true);
+        setSessionExpanded(false);
+        setStep('edit');
+        setGlobalRecordQuery('');
+        const rosterIdx = students.findIndex((s) => s.id === targetStudent.id);
+        await selectStudent(targetStudent as PortalUser, rosterIdx >= 0 ? rosterIdx : 0, {
+            forceHydrate: true,
+            reportId: reportRow.id ?? null,
+            session: {
+                report_term: nextTerm,
+                report_period: nextPeriod,
+                class_id: nextClassId || null,
+                course_id: reportRow.course_id || linkedCourse?.id || null,
+                term_id: reportRow.term_id || null,
+            },
+        });
+    };
+
+    // Open any student directly from search (auto-filling their school, class, and course).
+    const openStudentDirectly = async (student: PortalUser) => {
+        if (saving || publishing || openingReport.current) return;
+        if (selectedStudent && isDirty) {
+            const saved = await handleSave(false);
+            if (!saved) return;
+        }
+        const sAny = student as any;
+        const matchedClass =
+            teacherClasses.find((c) => c.id === sAny.class_id) ||
+            teacherClasses.find((c) => c.name === sAny.section_class && (!sAny.school_id || c.school_id === sAny.school_id)) ||
+            teacherClasses.find((c) => c.name === sAny.section_class);
+        const linkedCourse = matchedClass ? resolveLinkedCourseForClass(matchedClass, courses) : null;
+        const resolvedProgramId = matchedClass?.program_id || linkedCourse?.program_id || sessionProgramId || programs[0]?.id || '';
+        const fallbackCourse = linkedCourse || courses.find((c) => c.program_id === resolvedProgramId) || courses[0] || null;
+        if (resolvedProgramId) setSessionProgramId(resolvedProgramId);
+
+        const nextSection = matchedClass?.name || sAny.section_class || sessionConfig.section_class || '';
+        const nextSchoolId = matchedClass?.school_id || sAny.school_id || sessionConfig.school_id || '';
+        const nextSchoolName =
+            schools.find((sch) => sch.id === nextSchoolId)?.name || sAny.school_name || sessionConfig.school_name || '';
+        const nextTerm = sessionConfig.report_term || getCurrentTermLabel();
+        const nextPeriod = sessionConfig.report_period || getCurrentAcademicYear();
+
+        skipAutoPickRef.current = true;
+        setClassFilter(nextSection);
+        setSessionConfig((prev) => ({
+            ...prev,
+            school_id: nextSchoolId,
+            school_name: nextSchoolName,
+            class_id: matchedClass?.id || sAny.class_id || prev.class_id || '',
+            section_class: nextSection,
+            course_id: prev.course_id || fallbackCourse?.id || '',
+            course_name: prev.course_name || fallbackCourse?.title || '',
+            report_term: nextTerm,
+            report_period: nextPeriod,
+            school_section: prev.school_section || 'school',
+            instructor_name: prev.instructor_name || profile?.full_name || '',
+            report_date: prev.report_date || new Date().toISOString().split('T')[0],
+        }));
+        setSessionDone(true);
+        setSessionExpanded(false);
+        setStep('edit');
+        setGlobalRecordQuery('');
+        setEditSearch('');
+        const idx = filteredStudents.findIndex((x) => x.id === student.id);
+        await selectStudent(student, idx >= 0 ? idx : 0, { forceHydrate: true });
+    };
+
+    // React to client-side URL ?report= / ?student= navigation while already mounted on Builder.
+    useEffect(() => {
+        if (loading || (!prefReportId && !prefStudentId)) return;
+        const nextKey = [prefReportId || '', prefStudentId || '', prefReportTerm || '', prefReportPeriod || ''].join('|');
+        if (nextKey === handledUrlTargetRef.current) return;
+        handledUrlTargetRef.current = nextKey;
+        void openSavedReportDirectly({
+            id: prefReportId ?? undefined,
+            student_id: prefStudentId ?? undefined,
+            report_term: prefReportTerm ?? undefined,
+            report_period: prefReportPeriod ?? undefined,
+        });
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [loading, prefReportId, prefStudentId, prefReportTerm, prefReportPeriod]);
+
+    // 1-click Unlock Published Report right inside Write so teachers don't have to leave the page to fix a typo/score.
+    const unlockPublishedReportInline = async () => {
+        if (!existingReport?.id || unlockingPublished) return;
+        setUnlockingPublished(true);
+        setError('');
+        try {
+            const res = await apiFetch(`/api/progress-reports/${existingReport.id}`, {
+                method: 'PATCH',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({
+                    is_published: false,
+                    expected_updated_at: existingReport.updated_at ?? null,
+                }),
+            });
+            const json = await res.json().catch(() => ({}));
+            if (!res.ok) throw new Error(json.error || 'Could not unlock this published report.');
+            setExistingReport((prev) =>
+                prev
+                    ? ({
+                          ...prev,
+                          ...(json.data ?? {}),
+                          is_published: false,
+                      } as StudentReport)
+                    : prev,
+            );
+            setForm((f) => ({ ...f, is_published: false }));
+            if (selectedStudent?.id) {
+                setReportedIds((prev) => {
+                    const next = new Set(prev);
+                    next.delete(selectedStudent.id);
+                    return next;
+                });
+                setDraftedIds((prev) => new Set(prev).add(selectedStudent.id));
+            }
+            setSuccessMsg('Report unlocked to Draft — you can now edit scores or comments and re-publish.');
+        } catch (err: any) {
+            setError(err?.message || 'Could not unlock report.');
+        } finally {
+            setUnlockingPublished(false);
+        }
+    };
+
+    // Refresh recentReports and return cleanly to the Start / Recent Records hub in 1 click.
+    const returnToStartAndRecent = async () => {
+        if (saving || publishing || openingReport.current) return;
+        if (selectedStudent && isDirty) {
+            const saved = await handleSave(false);
+            if (!saved) return;
+        }
+        const db = createClient();
+        const { data: freshRecent } = await withTimeout(
+            db.from('student_progress_reports').select('*').order('updated_at', { ascending: false }).limit(12),
+            { data: recentReports, error: null },
+            'refresh recent reports',
+        );
+        if (Array.isArray(freshRecent)) setRecentReports(freshRecent as StudentReport[]);
+        skipAutoPickRef.current = true;
+        setSelectedStudent(null);
+        setExistingReport(null);
+        setCurrentStudentIdx(-1);
+        setSessionDone(false);
+        setStep('session');
+        handledUrlTargetRef.current = '';
+        router.replace('/dashboard/reports/builder', { scroll: false });
+    };
 
     // Switch the active term/year inline from Pick or Edit without resetting class/course!
     const switchWorkingSessionInline = async (nextTerm: string, nextPeriod: string, targetReportId?: string | null) => {
@@ -2781,8 +3067,12 @@ function ReportBuilderInner() {
                 gender: form.gender || null,
                 school_name: sessionConfig.school_name || (selectedStudent as any).school_name || null,
                 section_class: form.section_class || sessionConfig.section_class || (selectedStudent as any).section_class || null,
-                // CLASS (grade) — isolated from SECTION (section_class/cohort).
-                student_grade: profileGrade || (selectedStudent as any).grade || null,
+                // CLASS (grade) — isolated from SECTION (section_class/cohort), inferred cleanly when unset.
+                student_grade:
+                    resolveReportClassIdentity({
+                        studentGrade: profileGrade || (selectedStudent as any).grade || (selectedStudent as any).grade_level,
+                        sectionClass: form.section_class || sessionConfig.section_class || (selectedStudent as any).section_class,
+                    }).classLabel || null,
                 course_name: sessionConfig.course_name,
                 report_date: sessionConfig.report_date,
                 report_term: sessionConfig.report_term,
@@ -3249,7 +3539,11 @@ function ReportBuilderInner() {
             ? `This document officially recognizes that ${form.student_name} has successfully completed the intensive study programme in ${sessionConfig.course_name || 'the enrolled course'}.`
             : undefined,
         section_class: form.section_class || sessionConfig.section_class || undefined,
-        student_grade: profileGrade || (selectedStudent as any)?.grade || undefined,
+        student_grade:
+            resolveReportClassIdentity({
+                studentGrade: profileGrade || (selectedStudent as any)?.grade || (selectedStudent as any)?.grade_level,
+                sectionClass: form.section_class || sessionConfig.section_class || (selectedStudent as any)?.section_class,
+            }).classLabel || undefined,
         school_name: sessionConfig.school_name || undefined,
         fee_status: form.fee_status || undefined,
         fee_label: sessionConfig.fee_label || undefined,
@@ -3555,24 +3849,27 @@ function ReportBuilderInner() {
                         </button>
                     </div>
                 )}
-                {existingReport ? (
-                    <div className="space-y-2">
-                        <ResultStatusBadges report={existingReport} />
-                        <ManualProtectionBanner mode={existingReport.calculation_mode} />
-                        <AutoFillStatusBanner report={existingReport} />
-                        {existingReport.is_published ? (
-                            <div className="flex flex-col gap-2 rounded-xl border border-amber-500/30 bg-amber-500/10 px-3 py-2.5 text-xs sm:flex-row sm:items-center">
-                                <p className="min-w-0 flex-1 text-muted-foreground">
-                                    <strong className="text-foreground">Published and locked.</strong> Families see this version. Unpublish it before correcting scores or comments.
-                                </p>
-                                <Link href={returnToResultsHref} className="inline-flex min-h-10 items-center justify-center rounded-lg bg-amber-600 px-3 font-black text-black">
-                                    Open Publish &amp; Share
-                                </Link>
-                            </div>
-                        ) : null}
+                {existingReport?.is_published ? (
+                    <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-xs">
+                        <p className="min-w-0 flex-1 text-foreground">
+                            <strong>Published report.</strong> Unlock to edit scores or comments right here, or open Publish &amp; Share.
+                        </p>
+                        <div className="flex flex-wrap items-center gap-2">
+                            <button
+                                type="button"
+                                disabled={unlockingPublished}
+                                onClick={() => void unlockPublishedReportInline()}
+                                className="inline-flex min-h-9 items-center justify-center rounded-lg bg-primary px-3 font-black text-primary-foreground hover:opacity-90 disabled:opacity-50"
+                            >
+                                {unlockingPublished ? 'Unlocking…' : 'Unlock to Edit'}
+                            </button>
+                            <Link href={returnToResultsHref} className="inline-flex min-h-9 items-center justify-center rounded-lg bg-amber-600 px-3 font-black text-black">
+                                Open Publish &amp; Share
+                            </Link>
+                        </div>
                     </div>
                 ) : null}
-                {(sessionConfig.report_term || sessionConfig.class_id) ? (
+                {!sessionDone && (sessionConfig.report_term || sessionConfig.class_id) ? (
                     <ReportSessionContextBanner
                         context="write"
                         workingSession={{
@@ -3587,17 +3884,120 @@ function ReportBuilderInner() {
                 {/* Session setup — shown until grading starts */}
                 {!sessionDone && (
                     <div className="space-y-3 pb-[calc(var(--app-sticky-actions-height)+0.75rem)] md:pb-0">
-                        {recentReports.length > 0 && !prefStudentId && !prefReportId ? (
-                            <section className="rounded-2xl border border-border bg-card p-3 shadow-sm sm:p-4" aria-labelledby="recent-report-work-heading">
-                                <div className="mb-3 flex flex-wrap items-end justify-between gap-2">
-                                    <div>
-                                        <h2 id="recent-report-work-heading" className="text-sm font-black text-foreground">Continue recent work</h2>
-                                        <p className="mt-0.5 text-xs text-muted-foreground">Pick up where you left off.</p>
-                                    </div>
-                                    <Link href="/dashboard/results" className="inline-flex min-h-11 items-center rounded-lg border border-border px-3 text-sm font-medium text-primary hover:bg-muted">Find an older report</Link>
+                        <section className="rounded-2xl border border-border bg-card p-3 shadow-sm sm:p-4 space-y-3" aria-labelledby="recent-report-work-heading">
+                            <div className="flex flex-wrap items-center justify-between gap-2">
+                                <div>
+                                    <h2 id="recent-report-work-heading" className="text-sm font-black text-foreground">Continue recent work &amp; quick search</h2>
+                                    <p className="mt-0.5 text-xs text-muted-foreground">Jump straight to any student or saved report across any term.</p>
                                 </div>
+                                <Link href="/dashboard/results" className="inline-flex min-h-9 items-center rounded-lg border border-border px-3 text-xs font-bold text-primary hover:bg-muted">Find an older report</Link>
+                            </div>
+
+                            <div className="relative">
+                                <MagnifyingGlassIcon className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
+                                <input
+                                    type="search"
+                                    aria-label="Find any student or saved report"
+                                    value={globalRecordQuery}
+                                    onChange={(e) => setGlobalRecordQuery(e.target.value)}
+                                    placeholder="Search student name, class, course, or term to open immediately…"
+                                    className="min-h-11 w-full rounded-xl border border-border bg-background pl-9 pr-9 text-sm text-foreground placeholder:text-muted-foreground focus:border-primary focus:outline-none"
+                                />
+                                {globalRecordQuery && (
+                                    <button
+                                        type="button"
+                                        onClick={() => setGlobalRecordQuery('')}
+                                        aria-label="Clear quick search"
+                                        className="absolute right-2.5 top-1/2 -translate-y-1/2 rounded p-1 text-muted-foreground hover:text-foreground"
+                                    >
+                                        <XMarkIcon className="h-4 w-4" />
+                                    </button>
+                                )}
+                            </div>
+
+                            {globalRecordQuery.trim().length >= 2 ? (
+                                <div className="space-y-2.5 rounded-xl border border-border bg-muted/15 p-2.5">
+                                    {searchingGlobalRecords ? (
+                                        <p className="py-3 text-center text-xs text-muted-foreground">Searching saved reports…</p>
+                                    ) : (() => {
+                                        const qLower = globalRecordQuery.trim().toLowerCase();
+                                        const matchedStudentsQuick = students
+                                            .filter((s: any) =>
+                                                s.full_name?.toLowerCase().includes(qLower) ||
+                                                s.email?.toLowerCase().includes(qLower) ||
+                                                String(s.section_class || '').toLowerCase().includes(qLower) ||
+                                                String(s.grade_level || s.grade || '').toLowerCase().includes(qLower),
+                                            )
+                                            .slice(0, 8);
+                                        if (globalRecordMatches.length === 0 && matchedStudentsQuick.length === 0) {
+                                            return <p className="py-3 text-center text-xs text-muted-foreground">No matching reports or students found.</p>;
+                                        }
+                                        return (
+                                            <div className="space-y-3">
+                                                {globalRecordMatches.length > 0 && (
+                                                    <div className="space-y-1.5">
+                                                        <p className="text-[10px] font-black uppercase tracking-wider text-muted-foreground">
+                                                            Saved Reports ({globalRecordMatches.length})
+                                                        </p>
+                                                        <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
+                                                            {globalRecordMatches.slice(0, 9).map((report) => (
+                                                                <button
+                                                                    key={report.id}
+                                                                    type="button"
+                                                                    onClick={() => void openSavedReportDirectly(report)}
+                                                                    className="flex flex-col justify-between rounded-xl border border-border bg-card p-2.5 text-left transition-colors hover:border-primary/50 hover:bg-primary/5"
+                                                                >
+                                                                    <div>
+                                                                        <p className="truncate text-xs font-black text-foreground">{report.student_name || 'Student'}</p>
+                                                                        <p className="mt-0.5 truncate text-[11px] text-muted-foreground">
+                                                                            {[report.section_class, report.course_name].filter(Boolean).join(' · ') || 'Report'}
+                                                                        </p>
+                                                                        <p className="mt-0.5 truncate text-[10px] font-semibold text-primary">
+                                                                            {[report.report_term, report.report_period].filter(Boolean).join(' · ')}
+                                                                        </p>
+                                                                    </div>
+                                                                    <div className="mt-2 flex items-center justify-between gap-2">
+                                                                        <span className={`rounded-full border px-2 py-0.5 text-[9px] font-black uppercase ${report.is_published ? 'border-emerald-500/30 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300' : 'border-amber-500/30 bg-amber-500/10 text-amber-800 dark:text-amber-300'}`}>
+                                                                            {report.is_published ? 'Published' : 'Draft'}
+                                                                            {report.overall_score != null ? ` · ${Math.round(Number(report.overall_score))}%` : ''}
+                                                                        </span>
+                                                                        <span className="text-[11px] font-black text-primary">Open →</span>
+                                                                    </div>
+                                                                </button>
+                                                            ))}
+                                                        </div>
+                                                    </div>
+                                                )}
+                                                {matchedStudentsQuick.length > 0 && (
+                                                    <div className="space-y-1.5">
+                                                        <p className="text-[10px] font-black uppercase tracking-wider text-muted-foreground">
+                                                            Students ({matchedStudentsQuick.length})
+                                                        </p>
+                                                        <div className="flex flex-wrap gap-1.5">
+                                                            {matchedStudentsQuick.map((stu: any) => (
+                                                                <button
+                                                                    key={stu.id}
+                                                                    type="button"
+                                                                    onClick={() => void openStudentDirectly(stu as PortalUser)}
+                                                                    className="inline-flex min-h-9 items-center gap-2 rounded-xl border border-border bg-card px-3 py-1.5 text-left text-xs font-bold text-foreground hover:border-primary/40 hover:bg-primary/5"
+                                                                >
+                                                                    <span>{stu.full_name}</span>
+                                                                    <span className="text-[10px] text-muted-foreground">
+                                                                        {[stu.grade_level || stu.grade, stu.section_class].filter(Boolean).join(' · ')}
+                                                                    </span>
+                                                                    <span className="text-[10px] font-black text-primary">Grade →</span>
+                                                                </button>
+                                                            ))}
+                                                        </div>
+                                                    </div>
+                                                )}
+                                            </div>
+                                        );
+                                    })()}
+                                </div>
+                            ) : recentReports.length > 0 && !prefStudentId && !prefReportId ? (
                                 <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
-                                    {recentReports.slice(0, 4).map((report) => {
+                                    {recentReports.slice(0, 8).map((report) => {
                                         const destination = learnerReportHref(report.is_published ? 'publish' : 'write', {
                                             studentId: report.student_id,
                                             reportId: report.id,
@@ -3609,35 +4009,43 @@ function ReportBuilderInner() {
                                             from: 'results',
                                         });
                                         return (
-                                            <Link key={report.id} href={destination} className="group flex min-h-24 flex-col justify-between rounded-xl border border-border bg-background p-3 transition-colors hover:border-primary/40 hover:bg-primary/5">
+                                            <Link
+                                                key={report.id}
+                                                href={destination}
+                                                onClick={(e) => {
+                                                    e.preventDefault();
+                                                    void openSavedReportDirectly(report);
+                                                }}
+                                                className="group flex min-h-20 flex-col justify-between rounded-xl border border-border bg-background p-3 transition-colors hover:border-primary/40 hover:bg-primary/5"
+                                            >
                                                 <span className="min-w-0">
                                                     <span className="block truncate text-sm font-black text-foreground">{report.student_name || 'Student report'}</span>
-                                                    <span className="mt-0.5 block break-words text-xs text-muted-foreground">{[report.school_name, report.section_class, report.course_name].filter(Boolean).join(' · ') || 'Progress report'}</span>
-                                                    <span className="mt-0.5 block truncate text-[11px] text-muted-foreground">{[report.report_term, report.report_period].filter(Boolean).join(' · ')}</span>
+                                                    <span className="mt-0.5 block truncate text-xs text-muted-foreground">{[report.section_class, report.course_name].filter(Boolean).join(' · ') || report.school_name || 'Progress report'}</span>
+                                                    <span className="mt-0.5 block truncate text-[11px] font-semibold text-primary/80">{[report.report_term, report.report_period].filter(Boolean).join(' · ')}</span>
                                                 </span>
                                                 <span className="mt-2 flex items-center justify-between gap-2">
                                                     <span className={`rounded-full border px-2 py-0.5 text-[10px] font-black uppercase ${report.is_published ? 'border-emerald-500/30 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300' : 'border-amber-500/30 bg-amber-500/10 text-amber-800 dark:text-amber-300'}`}>
                                                         {report.is_published ? 'Published' : 'Draft'}
                                                     </span>
                                                     <span className="inline-flex items-center gap-1 text-xs font-black text-primary">
-                                                        {report.is_published ? 'View' : 'Continue'} <ChevronRightIcon className="h-3.5 w-3.5" />
+                                                        Open <ChevronRightIcon className="h-3.5 w-3.5" />
                                                     </span>
                                                 </span>
                                             </Link>
                                         );
                                     })}
                                 </div>
-                            </section>
-                        ) : null}
+                            ) : null}
+                        </section>
+
                         {/* School & Class — first, largest controls */}
-                        <div className="bg-card shadow-sm border-2 border-primary/25 rounded-xl p-5 space-y-4">
-                            <div className="flex items-center gap-2 border-b border-border pb-3 mb-1">
-                                <h3 className="text-sm font-black text-foreground">School &amp; class</h3>
-                                <span className="ml-auto text-[10px] font-bold text-primary uppercase tracking-wider">Required</span>
+                        <div className="bg-card shadow-sm border-2 border-primary/25 rounded-xl p-4 sm:p-5 space-y-4">
+                            <div className="flex items-center gap-2 border-b border-border pb-2.5">
+                                <h3 className="text-sm font-black text-foreground">1. School, Class &amp; Course</h3>
                             </div>
                             {teacherClasses.length > 0 && (
                                 <div className="space-y-1.5">
-                                    <p className="text-[10px] font-black uppercase tracking-widest text-muted-foreground">Quick-pick your class (1 click)</p>
+                                    <p className="text-[10px] font-black uppercase tracking-widest text-muted-foreground">Your classes</p>
                                     <div className="flex flex-wrap gap-1.5">
                                         {teacherClasses.slice(0, 10).map((c: any) => {
                                             const active = sessionConfig.class_id === c.id;
@@ -3656,7 +4064,7 @@ function ReportBuilderInner() {
                                                 >
                                                     {c.name}
                                                     <span className="ml-1.5 opacity-80">
-                                                        ({confirmedCnt > 0 ? `${confirmedCnt} confirmed` : unconfirmedCnt > 0 ? `0 · ${unconfirmedCnt} 3rd-term` : '0'})
+                                                        ({confirmedCnt > 0 ? confirmedCnt : unconfirmedCnt > 0 ? `${unconfirmedCnt}*` : '0'})
                                                     </span>
                                                 </button>
                                             );
@@ -3664,7 +4072,7 @@ function ReportBuilderInner() {
                                     </div>
                                 </div>
                             )}
-                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                                 <Field label="School">
                                     <ReportSchoolPicker schools={schools} value={sessionConfig.school_id} selectedName={sessionConfig.school_name}
                                         onChange={school => {
@@ -3694,90 +4102,47 @@ function ReportBuilderInner() {
                                     </select>
                                 </Field>
                             </div>
-                            {sessionConfig.class_id && (
-                                <p className="text-[11px] text-emerald-600 dark:text-emerald-400 font-semibold">
-                                    Class selected: {sessionConfig.section_class || '—'}
-                                    {sessionConfig.course_name ? ` · Course: ${sessionConfig.course_name}` : ''}
-                                </p>
-                            )}
-                            <div className="border-t border-border pt-4">
-                                <div className="flex flex-wrap items-center gap-2 mb-3">
-                                    <h3 className="text-xs font-bold text-muted-foreground uppercase tracking-widest">Programme &amp; course</h3>
-                                    <span className="ml-auto text-[10px] font-semibold text-primary">Usually filled from the class</span>
-                                </div>
-                                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                                    <ProgramCourseFields programs={programs} courses={courses} programId={sessionProgramId} setProgramId={setSessionProgramId} courseId={sessionConfig.course_id} set={setSessionConfig} prominent programLocked={!!sessionConfig.class_id} />
-                                </div>
+                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 border-t border-border pt-3">
+                                <ProgramCourseFields programs={programs} courses={courses} programId={sessionProgramId} setProgramId={setSessionProgramId} courseId={sessionConfig.course_id} set={setSessionConfig} prominent programLocked={!!sessionConfig.class_id} />
                             </div>
                         </div>
 
-                        {/* ── Reporting Period ── */}
-                        <div className="bg-gradient-to-br from-primary/10 to-primary/5 border border-primary/30 rounded-2xl p-5 space-y-4">
-                            <div className="flex items-center gap-2">
-                                <h3 className="text-sm font-black text-primary uppercase tracking-widest">Reporting period</h3>
-                            </div>
-                            <p className="text-[11px] text-muted-foreground -mt-2">
-                                Term &amp; year for these reports. New terms never overwrite old ones.
-                            </p>
-
-                            {/* Timing route. Score authority remains centralized on the school. */}
-                            <div>
-                                <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
-                                    <label className="block text-[10px] font-black uppercase tracking-widest text-muted-foreground">Report timing</label>
-                                    {sessionConfig.school_id ? (
-                                        <span className="rounded-full border border-primary/25 bg-primary/10 px-2.5 py-1 text-[10px] font-black text-primary">{reportPathwayLabel}</span>
-                                    ) : null}
-                                </div>
-                                <div className="grid grid-cols-2 gap-2">
-                                    {([
-                                        { value: 'school', label: 'School term', hint: 'Term and academic year' },
-                                        { value: 'bootcamp', label: 'Course / cohort', hint: 'Duration-based programme' },
-                                    ] as const).map(option => (
-                                        <button key={option.value} type="button"
-                                            onClick={() => setSessionConfig(s => ({
-                                                ...s,
-                                                school_section: option.value,
-                                                ...(isSchoolSection(option.value)
-                                                    ? { report_term: s.report_term || getCurrentTermLabel(), report_period: s.report_period || getCurrentAcademicYear() }
-                                                    : {}),
-                                            }))}
-                                            className={`min-h-14 rounded-xl border px-3 py-2 text-left transition-colors ${sessionConfig.school_section === option.value || (option.value === 'school' && isSchoolSection(sessionConfig.school_section)) ? 'border-primary bg-primary text-primary-foreground shadow' : 'border-border bg-card text-muted-foreground hover:bg-muted'}`}>
-                                            <span className="block text-xs font-black">{option.label}</span>
-                                            <span className="mt-0.5 block text-[10px] opacity-80">{option.hint}</span>
-                                        </button>
-                                    ))}
-                                </div>
+                        {/* ── Reporting Period & Instructor (compact single card) ── */}
+                        <div className="bg-card border border-border rounded-xl p-4 sm:p-5 space-y-4 shadow-sm">
+                            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border pb-2.5">
+                                <h3 className="text-sm font-black text-foreground">2. Term &amp; Instructor</h3>
+                                {sessionConfig.school_id ? (
+                                    <span className="rounded-full border border-primary/25 bg-primary/10 px-2.5 py-0.5 text-[10px] font-black text-primary">{reportPathwayLabel}</span>
+                                ) : null}
                             </div>
 
-                            {!sessionConfig.school_section ? (
-                                <div className="flex items-center gap-2 bg-amber-500/10 border border-amber-500/30 rounded-xl px-4 py-3">
-                                    <ExclamationTriangleIcon className="w-4 h-4 text-amber-600 dark:text-amber-400 flex-shrink-0" />
-                                    <p className="text-[11px] text-amber-700/80 dark:text-amber-300/80 font-semibold">Choose school-term or course/cohort timing.</p>
-                                </div>
-                            ) : isSchoolSection(sessionConfig.school_section) ? (
-                                <>
-                                    <ReportingPeriodLock term={sessionConfig.report_term} period={sessionConfig.report_period}
-                                        set={setSessionConfig} unlocked={periodUnlocked} setUnlocked={setPeriodUnlocked} />
-                                </>
+                            <div className="grid grid-cols-2 gap-2">
+                                {([
+                                    { value: 'school', label: 'School term' },
+                                    { value: 'bootcamp', label: 'Course / cohort' },
+                                ] as const).map(option => (
+                                    <button key={option.value} type="button"
+                                        onClick={() => setSessionConfig(s => ({
+                                            ...s,
+                                            school_section: option.value,
+                                            ...(isSchoolSection(option.value)
+                                                ? { report_term: s.report_term || getCurrentTermLabel(), report_period: s.report_period || getCurrentAcademicYear() }
+                                                : {}),
+                                        }))}
+                                        className={`min-h-11 rounded-xl border px-3 py-2 text-xs font-black transition-colors ${sessionConfig.school_section === option.value || (option.value === 'school' && isSchoolSection(sessionConfig.school_section)) ? 'border-primary bg-primary text-primary-foreground shadow-sm' : 'border-border bg-background text-muted-foreground hover:bg-muted'}`}>
+                                        {option.label}
+                                    </button>
+                                ))}
+                            </div>
+
+                            {!sessionConfig.school_section ? null : isSchoolSection(sessionConfig.school_section) ? (
+                                <ReportingPeriodLock term={sessionConfig.report_term} period={sessionConfig.report_period}
+                                    set={setSessionConfig} unlocked={periodUnlocked} setUnlocked={setPeriodUnlocked} />
                             ) : (
-                                <>
-                                    <DurationField value={sessionConfig.course_duration} set={setSessionConfig} prominent placeholder alsoSetTerm />
-                                    <div className="flex items-center gap-2 bg-sky-500/10 border border-sky-500/25 rounded-xl px-4 py-2.5">
-                                        <CheckCircleIcon className="w-4 h-4 text-sky-600 dark:text-sky-400 flex-shrink-0" />
-                                        <p className="text-[11px] text-sky-700 dark:text-sky-300 font-bold">
-                                            Cohort-based report — {sessionConfig.course_duration || '— set duration —'} (no school term / academic year).
-                                        </p>
-                                    </div>
-                                </>
+                                <DurationField value={sessionConfig.course_duration} set={setSessionConfig} prominent placeholder alsoSetTerm />
                             )}
-                        </div>
 
-                        {/* Session fields */}
-                        <div className="bg-card/90 backdrop-blur-2xl border border-border/80 rounded-3xl p-4 sm:p-6 shadow-xl space-y-4">
-                            <div className="flex items-center gap-2 border-b border-border pb-3 mb-2">
-                                <h3 className="text-xs font-bold text-muted-foreground uppercase tracking-widest">Instructor</h3>
-                            </div>
-                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 border-t border-border pt-3">
                                 <Field label="Instructor Name *">
                                     <input value={sessionConfig.instructor_name}
                                         onChange={e => setSessionConfig(s => ({ ...s, instructor_name: e.target.value }))}
@@ -3793,15 +4158,12 @@ function ReportBuilderInner() {
 
                         {/* Payment / Fee Section — optional, won't appear on report if left blank */}
                         <details className="group overflow-hidden rounded-xl border border-border bg-card">
-                            <summary className="flex min-h-12 cursor-pointer list-none items-center gap-2 bg-muted/20 px-5 py-3 marker:content-none">
+                            <summary className="flex min-h-11 cursor-pointer list-none items-center gap-2 bg-muted/20 px-4 py-2.5 marker:content-none">
                                 <h3 className="text-xs font-bold text-muted-foreground">Payment notice</h3>
                                 <span className="ml-auto text-[10px] font-semibold text-muted-foreground/60">Optional</span>
                                 <ChevronDownIcon className="h-4 w-4 text-muted-foreground transition-transform group-open:rotate-180" />
                             </summary>
-                            <div className="p-5 space-y-4">
-                                <p className="text-[11px] text-muted-foreground leading-relaxed">
-                                    Optional fee label for extracurricular billing. Leave blank if not needed.
-                                </p>
+                            <div className="p-4 space-y-3">
                                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                                     <Field label="Fee Label">
                                         <input
@@ -3970,11 +4332,18 @@ function ReportBuilderInner() {
                         <div ref={classProgressRef} className="scroll-mt-24 rounded-xl border border-border bg-card p-3 sm:p-5">
                             <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
                                 <div className="min-w-0">
-                                    <p className="text-[10px] font-black uppercase tracking-widest text-primary">Class Result Builder Workspace</p>
-                                    <h2 className="mt-1 truncate text-base font-black text-foreground">{sessionConfig.section_class || 'Selected class'}</h2>
+                                    <h2 className="truncate text-base font-black text-foreground">{sessionConfig.section_class || 'Selected class'}</h2>
                                     <p className="mt-0.5 truncate text-xs text-muted-foreground">{sessionConfig.course_name} · {sessionConfig.report_term} · {sessionConfig.report_period}</p>
                                 </div>
                                 <div className="flex flex-wrap items-center gap-2">
+                                    <button
+                                        type="button"
+                                        onClick={() => void returnToStartAndRecent()}
+                                        className="inline-flex min-h-10 items-center gap-1.5 rounded-xl border border-border bg-background px-3 py-2 text-xs font-bold text-foreground hover:bg-muted"
+                                    >
+                                        <MagnifyingGlassIcon className="h-3.5 w-3.5 text-primary" />
+                                        Recent &amp; Search
+                                    </button>
                                     {classRoster.length > 0 && (
                                         <button
                                             type="button"
@@ -3990,7 +4359,7 @@ function ReportBuilderInner() {
                                             }}
                                             className="min-h-10 rounded-xl bg-primary px-4 py-2 text-xs font-black text-primary-foreground shadow-sm hover:opacity-90"
                                         >
-                                            Grade Next Member
+                                            Grade Next
                                         </button>
                                     )}
                                     {teacherClasses.length > 1 && (
@@ -4032,10 +4401,6 @@ function ReportBuilderInner() {
                                     >
                                         Report View
                                     </Link>
-                                    <button type="button" onClick={async () => { if (isDirty) { const saved = await handleSave(false); if (!saved) return; } prepareNextClass(); }}
-                                        className="min-h-10 rounded-xl border border-border bg-muted/30 px-3 py-2 text-xs font-bold text-foreground hover:bg-muted">
-                                        Session Setup
-                                    </button>
                                 </div>
                             </div>
 
@@ -4092,6 +4457,85 @@ function ReportBuilderInner() {
                                             ))}
                                         </select>
                                     </div>
+                                </div>
+                            )}
+
+                            {/* Inline Official School Papers Bar (1st Test · 2nd Test · Examination) when school uses compulsory papers */}
+                            {reportScoreAuthority === 'host_school' && sessionConfig.class_id && (
+                                <div className="mt-3 rounded-xl border border-primary/25 bg-primary/[0.04] p-3 space-y-2">
+                                    <div className="flex flex-wrap items-center justify-between gap-2">
+                                        <div>
+                                            <p className="text-[10px] font-black uppercase tracking-wider text-primary">
+                                                Official School Paper Sheets · Whole Class Fast Entry
+                                            </p>
+                                            <p className="text-[11px] text-muted-foreground">
+                                                Enter or sync First Test, Second Test, and Examination for everyone in {sessionConfig.section_class || 'this class'} on one sheet.
+                                            </p>
+                                        </div>
+                                        {profile?.role === 'admin' && sessionConfig.school_id && (
+                                            <button
+                                                type="button"
+                                                onClick={async () => {
+                                                    if (!confirm('Switch this school from Official 3-Paper mode (First Test, Second Test, Examination) to 6-Component WAEC mode?')) return;
+                                                    const res = await apiFetch(`/api/schools/${sessionConfig.school_id}`, {
+                                                        method: 'PATCH',
+                                                        headers: { 'Content-Type': 'application/json' },
+                                                        body: JSON.stringify({ programme_standing: 'optional' }),
+                                                    });
+                                                    if (res.ok) {
+                                                        setSchools((prev) => prev.map((sch) => sch.id === sessionConfig.school_id ? { ...sch, programme_standing: 'optional' } : sch));
+                                                        setSuccessMsg('School switched to 6-Component WAEC continuous assessment.');
+                                                    }
+                                                }}
+                                                className="rounded-lg border border-border bg-card px-2.5 py-1 text-[10px] font-bold text-muted-foreground hover:text-foreground"
+                                            >
+                                                Switch to 6-Box WAEC
+                                            </button>
+                                        )}
+                                    </div>
+                                    <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
+                                        {(['first_test', 'second_test', 'examination'] as const).map((kind) => (
+                                            <Link
+                                                key={kind}
+                                                href={hostPaperDatasheetHref({
+                                                    kind,
+                                                    classId: sessionConfig.class_id || '',
+                                                    courseId: sessionConfig.course_id,
+                                                    programId: sessionProgramId,
+                                                    schoolId: sessionConfig.school_id,
+                                                    from: 'write',
+                                                })}
+                                                className="inline-flex min-h-10 items-center justify-between rounded-xl border border-border bg-card px-3 py-2 text-xs font-black text-foreground shadow-sm transition-colors hover:border-primary/50 hover:text-primary"
+                                            >
+                                                <span>{hostPaperLabel(kind)}</span>
+                                                <span className="text-[10px] font-bold text-primary">Open sheet →</span>
+                                            </Link>
+                                        ))}
+                                    </div>
+                                </div>
+                            )}
+                            {reportScoreAuthority !== 'host_school' && profile?.role === 'admin' && sessionConfig.school_id && (
+                                <div className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-border bg-muted/20 px-3 py-2 text-xs">
+                                    <span className="text-muted-foreground">
+                                        Scoring pathway: <strong className="text-foreground">6-Component WAEC</strong>. Need First Test + Second Test + Examination for this school?
+                                    </span>
+                                    <button
+                                        type="button"
+                                        onClick={async () => {
+                                            const res = await apiFetch(`/api/schools/${sessionConfig.school_id}`, {
+                                                method: 'PATCH',
+                                                headers: { 'Content-Type': 'application/json' },
+                                                body: JSON.stringify({ programme_standing: 'compulsory' }),
+                                            });
+                                            if (res.ok) {
+                                                setSchools((prev) => prev.map((sch) => sch.id === sessionConfig.school_id ? { ...sch, programme_standing: 'compulsory' } : sch));
+                                                setSuccessMsg('School switched to Official School Papers (First Test + Second Test + Examination).');
+                                            }
+                                        }}
+                                        className="rounded-lg border border-primary/35 bg-primary/10 px-2.5 py-1 text-[11px] font-black text-primary hover:bg-primary/20"
+                                    >
+                                        Enable 1st Test · 2nd Test · Exam
+                                    </button>
                                 </div>
                             )}
 
@@ -4164,6 +4608,7 @@ function ReportBuilderInner() {
                                                     students: classRoster.map((s: any) => ({
                                                         id: s.id,
                                                         full_name: s.full_name || 'Student',
+                                                        student_grade: (s as any).grade || (s as any).grade_level || reportById[s.id]?.student_grade || null,
                                                         class_label: s.section_class || sessionConfig.section_class || null,
                                                         school_name: sessionConfig.school_name || null,
                                                         report: reportById[s.id] ?? null,
@@ -4575,10 +5020,20 @@ function ReportBuilderInner() {
                                             setStep('pick');
                                         }}
                                         className="inline-flex items-center justify-center gap-1.5 px-3 py-1.5 min-h-10 sm:min-h-9 rounded-xl border border-border bg-background hover:bg-muted text-xs font-bold text-foreground transition-colors disabled:opacity-50"
-                                        title="View all members of this class in Result Builder"
+                                        title="View all members of this class"
                                     >
                                         <UserGroupIcon className="h-3.5 w-3.5 text-primary" />
-                                        <span>Class Members ({classRoster.length || activeNavList.length})</span>
+                                        <span>Class List ({classRoster.length || activeNavList.length})</span>
+                                    </button>
+                                    <button
+                                        type="button"
+                                        disabled={saving || publishing}
+                                        onClick={() => void returnToStartAndRecent()}
+                                        className="inline-flex items-center justify-center gap-1.5 px-3 py-1.5 min-h-10 sm:min-h-9 rounded-xl border border-border bg-background hover:bg-muted text-xs font-bold text-foreground transition-colors disabled:opacity-50"
+                                        title="Return to Recent Work and Global Search"
+                                    >
+                                        <MagnifyingGlassIcon className="h-3.5 w-3.5 text-primary" />
+                                        <span>Recent &amp; Search</span>
                                     </button>
                                     <Link
                                         href={learnerReportHref('publish', {
@@ -4799,6 +5254,11 @@ function ReportBuilderInner() {
                                                                         period: report.report_period,
                                                                         from: 'results',
                                                                     })}
+                                                                    onClick={(e) => {
+                                                                        e.preventDefault();
+                                                                        setShowHistoryPanel(false);
+                                                                        void openSavedReportDirectly(report);
+                                                                    }}
                                                                     className="inline-flex min-h-9 items-center gap-1 rounded-xl border border-border bg-card px-3 py-1.5 text-xs font-bold text-foreground hover:bg-muted"
                                                                 >
                                                                     {report.is_published ? 'Open record' : 'Open draft'}
@@ -5001,42 +5461,20 @@ function ReportBuilderInner() {
                             </div>
                         </Section>
 
-                        <EvidenceStatusBanner
-                            status={
-                                fetchingStats
-                                    ? 'loading'
-                                    : studentStats.totalAssignments === 0 && studentStats.totalSessions === 0
-                                        ? 'missing'
-                                        : 'ready'
-                            }
-                            message={
-                                fetchingStats
-                                    ? 'Loading class work'
-                                    : studentStats.totalAssignments === 0 && studentStats.totalSessions === 0
-                                        ? 'No assignments or sessions found yet'
-                                        : 'Class work found'
-                            }
-                            detail={
-                                fetchingStats
-                                    ? undefined
-                                    : `${studentStats.assignments}/${studentStats.totalAssignments} assignments · ${studentStats.attendance}/${studentStats.totalSessions} sessions`
-                            }
-                        />
-
                         {/* Alerts */}
                         {error && (
-                            <div className="flex items-center gap-3 bg-rose-500/10 border border-rose-500/20 rounded-xl p-4">
-                                <ExclamationTriangleIcon className="w-5 h-5 text-rose-600 dark:text-rose-400 flex-shrink-0" />
-                                <p className="text-rose-600 dark:text-rose-400 text-sm">{error}</p>
+                            <div className="flex items-center gap-3 bg-rose-500/10 border border-rose-500/20 rounded-xl p-3">
+                                <ExclamationTriangleIcon className="w-4 h-4 text-rose-600 dark:text-rose-400 flex-shrink-0" />
+                                <p className="text-rose-600 dark:text-rose-400 text-xs font-semibold">{error}</p>
                                 <button onClick={() => setError('')} className="ml-auto text-rose-600/50 dark:text-rose-400/50 hover:text-rose-600 dark:hover:text-rose-400 transition-colors flex-shrink-0">
                                     <XMarkIcon className="w-4 h-4" />
                                 </button>
                             </div>
                         )}
                         {success && (
-                            <div className="flex items-center gap-3 bg-emerald-500/10 border border-emerald-500/20 rounded-xl p-4">
-                                <CheckIcon className="w-5 h-5 text-emerald-600 dark:text-emerald-400 flex-shrink-0" />
-                                <p className="text-emerald-600 dark:text-emerald-400 text-sm font-semibold">{success}</p>
+                            <div className="flex items-center gap-3 bg-emerald-500/10 border border-emerald-500/20 rounded-xl p-3">
+                                <CheckIcon className="w-4 h-4 text-emerald-600 dark:text-emerald-400 flex-shrink-0" />
+                                <p className="text-emerald-600 dark:text-emerald-400 text-xs font-semibold">{success}</p>
                             </div>
                         )}
 
@@ -5046,97 +5484,131 @@ function ReportBuilderInner() {
                             {/* Left column */}
                             <div className="space-y-3">
 
-                                {/* Scores — 6 weighted components */}
-                                <EvidenceEditorPanel
-                                    title="Scores"
-                                    description={
-                                        reportScoreAuthority === 'host_school'
-                                            ? 'See each school paper on its datasheet. Enter classwork here. Papers add together; classwork sits beside that total.'
-                                            : 'Grade here first. Assignments are not attendance.'
-                                    }
-                                >
+                                {/* Scores */}
+                                <EvidenceEditorPanel title="Scores">
                                     {fetchingStats ? (
                                         <ScorePanelSkeleton />
                                     ) : (
                                     <div className="space-y-2">
                                         {reportScoreAuthority === 'host_school' ? (
                                             <div className="overflow-hidden rounded-xl border border-border bg-card">
-                                                <div className="border-b border-border px-3 py-2.5">
-                                                    <p className="text-[11px] font-black uppercase tracking-widest text-foreground">School papers</p>
-                                                    <p className="mt-0.5 text-[11px] text-muted-foreground">See the paper and the class mark sheet. Do not type these marks here.</p>
-                                                </div>
-                                                <div className="divide-y divide-border">
-                                                {hostPaperRows.map((row) => (
-                                                    <div key={row.kind} className="flex items-center justify-between gap-3 px-3 py-2.5">
-                                                        <div className="min-w-0">
-                                                            <p className="text-sm font-bold text-foreground">{row.label}</p>
-                                                            <p className="text-xs tabular-nums text-muted-foreground">{row.mark ? formatHostMark(row.mark) : 'No mark yet'}</p>
-                                                        </div>
-                                                        <Link
-                                                            href={row.href}
-                                                            className="inline-flex min-h-11 shrink-0 items-center rounded-xl border border-border bg-background px-3 text-xs font-black uppercase tracking-wider"
+                                                <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border px-3 py-2">
+                                                    <p className="text-[11px] font-black uppercase tracking-widest text-foreground">First Test · Second Test · Examination</p>
+                                                    {selectedStudent && (
+                                                        <button
+                                                            type="button"
+                                                            onClick={() => void selectStudent(selectedStudent, currentStudentIdx >= 0 ? currentStudentIdx : 0, { forceHydrate: true })}
+                                                            className="inline-flex min-h-8 items-center gap-1 rounded-lg border border-border bg-background px-2.5 py-1 text-[10px] font-black text-primary hover:border-primary/40"
+                                                            title="Reload latest marks from the class sheets"
                                                         >
-                                                            {row.action}
-                                                        </Link>
-                                                    </div>
-                                                ))}
+                                                            <ArrowPathIcon className="h-3 w-3" /> Refresh
+                                                        </button>
+                                                    )}
                                                 </div>
-                                                <div className="flex items-center justify-between border-t border-border bg-muted/30 px-3 py-2.5">
-                                                    <span className="text-[11px] font-black uppercase tracking-widest">Total</span>
-                                                    <span className="text-base font-black tabular-nums">
+                                                <div className="grid grid-cols-1 gap-2 p-2.5 sm:grid-cols-3">
+                                                {hostPaperRows.map((row) => {
+                                                    const pct = row.mark?.percent ?? null;
+                                                    return (
+                                                        <div key={row.kind} className="flex flex-col justify-between gap-1.5 rounded-xl border border-border bg-muted/15 p-2.5">
+                                                            <div className="flex items-start justify-between gap-1.5">
+                                                                <span className="text-[11px] font-black uppercase tracking-wider text-muted-foreground">{row.label}</span>
+                                                                {pct != null ? (
+                                                                    <span className="rounded bg-primary/10 px-1.5 py-0.5 text-[10px] font-black text-primary tabular-nums">{pct}%</span>
+                                                                ) : null}
+                                                            </div>
+                                                            <p className="text-lg font-black tabular-nums text-foreground">
+                                                                {row.mark ? formatHostMark(row.mark) : '—'}
+                                                            </p>
+                                                            <Link
+                                                                href={row.href}
+                                                                className="inline-flex min-h-8 items-center justify-center rounded-lg border border-border bg-card px-2 text-[11px] font-black text-foreground hover:border-primary/40 hover:text-primary transition-colors"
+                                                            >
+                                                                {row.action}
+                                                            </Link>
+                                                        </div>
+                                                    );
+                                                })}
+                                                </div>
+                                                <div className="flex items-center justify-between border-t border-border bg-muted/30 px-3 py-2">
+                                                    <span className="text-[11px] font-black uppercase tracking-widest text-foreground">School paper total</span>
+                                                    <span className="text-base font-black tabular-nums text-foreground">
                                                         {formatHostMark(studentStats.hostTotalMark)}
+                                                        {studentStats.hostTotal != null && isAllScoresFilled ? (
+                                                            <span className="ml-1.5 rounded bg-primary/15 px-1.5 py-0.5 text-xs font-black text-primary">
+                                                                {waecCode}
+                                                            </span>
+                                                        ) : null}
                                                     </span>
                                                 </div>
                                             </div>
-                                        ) : (
-                                        <div className="rounded-lg border border-primary/20 bg-primary/5 px-2.5 py-2 text-[10px] text-muted-foreground">
-                                            Score weights: <span className="font-black text-foreground">{effectiveWeighting.scheme?.name || 'Standard weights'}</span>
-                                        </div>
-                                        )}
-                                        {reportScoreAuthority !== 'host_school' && (
-                                        <div className="flex flex-wrap items-center gap-1.5 pb-2 border-b border-border">
-                                            <span className="text-[10px] font-bold text-muted-foreground self-center flex-shrink-0">Quick:</span>
-                                            {([
-                                                { label: 'Excellent',   scores: [90, 85, 88, 85, 90, 88], color: 'emerald' },
-                                                { label: 'Good',        scores: [75, 72, 75, 70, 78, 72], color: 'primary' },
-                                                { label: 'Fair',        scores: [58, 55, 58, 55, 60, 55], color: 'amber'   },
-                                                { label: 'Struggling',  scores: [42, 40, 42, 40, 48, 40], color: 'rose'    },
-                                            ] as const).map(({ label, scores, color }) => (
+                                        ) : null}
+
+                                        {reportScoreAuthority === 'host_school' ? (
+                                            <div className="flex items-center justify-between gap-2 pt-1">
+                                                <span className="text-[11px] font-black uppercase tracking-wider text-muted-foreground">Classwork, Projects &amp; Attendance</span>
                                                 <button
-                                                    key={label} type="button"
-                                                    onClick={() => guardAutomaticScoreEdit(() => setForm(f => ({
-                                                        ...f,
-                                                        theory_score:        String(scores[0]),
-                                                        classwork_score:     String(scores[1]),
-                                                        practical_score:     String(scores[2]),
-                                                        attendance_score:    String(scores[3]),
-                                                        participation_score: String(scores[4]),
-                                                        assessment_score:    String(scores[5]),
-                                                        proficiency_level:   scores[0] >= 80 ? 'advanced' : scores[0] >= 50 ? 'intermediate' : 'beginner',
-                                                    })))}
-                                                    className={`h-7 px-2 text-[10px] font-black uppercase tracking-wider border rounded-lg transition-all ${
-                                                        color === 'emerald' ? 'bg-emerald-500/10 border-emerald-500/30 text-emerald-600 dark:text-emerald-400 hover:bg-emerald-500/20'
-                                                        : color === 'primary' ? 'bg-primary/10 border-primary/30 text-primary hover:bg-primary/20'
-                                                        : color === 'amber' ? 'bg-amber-500/10 border-amber-500/30 text-amber-600 dark:text-amber-400 hover:bg-amber-500/20'
-                                                        : 'bg-rose-500/10 border-rose-500/30 text-rose-600 dark:text-rose-400 hover:bg-rose-500/20'
-                                                    }`}
+                                                    type="button"
+                                                    onClick={() => {
+                                                        guardAutomaticScoreEdit(() => {
+                                                            const autoClasswork = studentStats.assignmentAvg > 0 ? String(studentStats.assignmentAvg) : '';
+                                                            const autoAssignments = studentStats.totalAssignments > 0 ? String(studentStats.assignmentPct) : '';
+                                                            const autoAttendance = studentStats.totalSessions > 0 ? String(Math.round((studentStats.attendance / studentStats.totalSessions) * 100)) : '';
+                                                            setForm((f) => {
+                                                                const nextClasswork = isUnsetScore(f.classwork_score) && autoClasswork ? autoClasswork : f.classwork_score;
+                                                                const nextAssign = isUnsetScore(f.attendance_score) && autoAssignments ? autoAssignments : f.attendance_score;
+                                                                const nextAttend = isUnsetScore(f.participation_score) && autoAttendance ? autoAttendance : f.participation_score;
+                                                                const pct = Number(studentStats.hostTotal ?? nextClasswork ?? 70);
+                                                                const qualifier = pct >= 85 ? 'Exceeds Expectations' : pct >= 70 ? 'Meets Expectations' : pct >= 50 ? 'Developing' : 'Needs Support';
+                                                                return {
+                                                                    ...f,
+                                                                    classwork_score: nextClasswork,
+                                                                    attendance_score: nextAssign,
+                                                                    participation_score: nextAttend,
+                                                                    participation_grade: f.participation_grade || qualifier,
+                                                                    projects_grade: f.projects_grade || qualifier,
+                                                                    homework_grade: f.homework_grade || qualifier,
+                                                                };
+                                                            });
+                                                            setSuccessMsg('Classwork & attendance synced!');
+                                                        });
+                                                    }}
+                                                    className="inline-flex min-h-8 shrink-0 items-center gap-1 rounded-lg bg-primary px-2.5 py-1 text-[10px] font-black text-primary-foreground hover:opacity-90"
                                                 >
-                                                    {label}
+                                                    <SparklesIcon className="h-3 w-3" /> Auto-Fill Classwork
                                                 </button>
-                                            ))}
-                                        </div>
-                                        )}
-                                        {reportScoreAuthority === 'host_school' && (
-                                            <div className="pt-1">
-                                                <p className="text-[10px] font-black uppercase tracking-widest text-foreground">Enter classwork, assignments and projects</p>
-                                                <p className="text-[10px] text-muted-foreground">Type or slide these here. They sit beside the paper total and are not mixed into it.</p>
                                             </div>
-                                        )}
-                                        {reportScoreAuthority !== 'host_school' && (
-                                            <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-primary/25 bg-primary/5 px-3 py-2">
-                                                <div className="min-w-0">
-                                                    <p className="text-[11px] font-black text-primary">1-Click Evidence &amp; AI Synergy</p>
-                                                    <p className="text-[10px] text-muted-foreground">Pulls CBT, Written Exams, Assignments &amp; Attendance + sets Qualifiers + drafts AI remarks.</p>
+                                        ) : (
+                                            <div className="flex flex-wrap items-center justify-between gap-1.5 pb-2 border-b border-border">
+                                                <div className="flex flex-wrap items-center gap-1.5">
+                                                    <span className="text-[10px] font-bold text-muted-foreground self-center">Quick:</span>
+                                                    {([
+                                                        { label: 'Excellent',   scores: [90, 85, 88, 85, 90, 88], color: 'emerald' },
+                                                        { label: 'Good',        scores: [75, 72, 75, 70, 78, 72], color: 'primary' },
+                                                        { label: 'Fair',        scores: [58, 55, 58, 55, 60, 55], color: 'amber'   },
+                                                        { label: 'Struggling',  scores: [42, 40, 42, 40, 48, 40], color: 'rose'    },
+                                                    ] as const).map(({ label, scores, color }) => (
+                                                        <button
+                                                            key={label} type="button"
+                                                            onClick={() => guardAutomaticScoreEdit(() => setForm(f => ({
+                                                                ...f,
+                                                                theory_score:        String(scores[0]),
+                                                                classwork_score:     String(scores[1]),
+                                                                practical_score:     String(scores[2]),
+                                                                attendance_score:    String(scores[3]),
+                                                                participation_score: String(scores[4]),
+                                                                assessment_score:    String(scores[5]),
+                                                                proficiency_level:   scores[0] >= 80 ? 'advanced' : scores[0] >= 50 ? 'intermediate' : 'beginner',
+                                                            })))}
+                                                            className={`h-7 px-2 text-[10px] font-black uppercase tracking-wider border rounded-lg transition-all ${
+                                                                color === 'emerald' ? 'bg-emerald-500/10 border-emerald-500/30 text-emerald-600 dark:text-emerald-400 hover:bg-emerald-500/20'
+                                                                : color === 'primary' ? 'bg-primary/10 border-primary/30 text-primary hover:bg-primary/20'
+                                                                : color === 'amber' ? 'bg-amber-500/10 border-amber-500/30 text-amber-600 dark:text-amber-400 hover:bg-amber-500/20'
+                                                                : 'bg-rose-500/10 border-rose-500/30 text-rose-600 dark:text-rose-400 hover:bg-rose-500/20'
+                                                            }`}
+                                                        >
+                                                            {label}
+                                                        </button>
+                                                    ))}
                                                 </div>
                                                 <button
                                                     type="button"
@@ -5167,36 +5639,29 @@ function ReportBuilderInner() {
                                                                     homework_grade: f.homework_grade || qualifier,
                                                                 };
                                                             });
-                                                            setSuccessMsg('Synced available LMS evidence & qualifiers. AI remarks will auto-draft if blank!');
+                                                            setSuccessMsg('Class scores synced!');
                                                         });
                                                     }}
-                                                    className="inline-flex items-center gap-1.5 rounded-xl bg-primary px-3 py-1.5 text-[11px] font-black text-primary-foreground hover:bg-primary/90 shadow-sm transition-colors"
+                                                    className="inline-flex h-7 items-center gap-1 rounded-lg bg-primary px-2.5 text-[10px] font-black text-primary-foreground hover:opacity-90"
                                                 >
-                                                    <SparklesIcon className="h-3.5 w-3.5" /> Smart Sync All
+                                                    <SparklesIcon className="h-3 w-3" /> Sync Class Scores
                                                 </button>
                                             </div>
                                         )}
                                         {studentStats.pendingCbt > 0 && (
                                             <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-xs">
-                                                <div className="min-w-0">
-                                                    <p className="font-black text-amber-900 dark:text-amber-200">
-                                                        {studentStats.pendingCbt} CBT script{studentStats.pendingCbt === 1 ? '' : 's'} awaiting Theory / Written grading
-                                                    </p>
-                                                    <p className="text-[11px] text-muted-foreground truncate">
-                                                        {studentStats.pendingCbtTitle
-                                                            ? `Score "${studentStats.pendingCbtTitle}" first so the full Theory mark pulls into this report.`
-                                                            : 'Grade pending written answers so the full Theory mark pulls into this report.'}
-                                                    </p>
-                                                </div>
+                                                <p className="font-bold text-amber-900 dark:text-amber-200">
+                                                    {studentStats.pendingCbt} CBT script{studentStats.pendingCbt === 1 ? '' : 's'} awaiting Theory grading
+                                                </p>
                                                 <Link
                                                     href={
                                                         studentStats.pendingCbtExamId && studentStats.pendingCbtSessionId
                                                             ? `/dashboard/cbt/${studentStats.pendingCbtExamId}/sessions/${studentStats.pendingCbtSessionId}/grade`
                                                             : '/dashboard/cbt'
                                                     }
-                                                    className="inline-flex min-h-9 shrink-0 items-center gap-1 rounded-lg bg-amber-700 hover:bg-amber-800 px-3 py-1.5 text-[11px] font-black text-white transition-colors"
+                                                    className="inline-flex min-h-8 shrink-0 items-center gap-1 rounded-lg bg-amber-700 hover:bg-amber-800 px-2.5 py-1 text-[11px] font-black text-white transition-colors"
                                                 >
-                                                    Grade Theory Now →
+                                                    Grade Theory →
                                                 </Link>
                                             </div>
                                         )}
@@ -5205,52 +5670,40 @@ function ReportBuilderInner() {
                                             (
                                                 reportScoreAuthority === 'host_school'
                                                     ? [
-                                                        { key: 'classwork_score',    label: 'Classwork',             weight: '', color: '#06b6d4', hint: `Asgn avg: ${studentStats.assignmentAvg > 0 ? studentStats.assignmentAvg + '%' : '—'}`, autoValue: studentStats.assignmentAvg > 0 ? String(studentStats.assignmentAvg) : null },
-                                                        { key: 'practical_score',    label: 'Projects',              weight: '', color: '#8b5cf6', hint: `${studentStats.projects} project${studentStats.projects !== 1 ? 's' : ''}`, autoValue: null },
-                                                        { key: 'attendance_score',   label: 'Assignments',           weight: '', color: '#10b981', hint: `${studentStats.assignments}/${studentStats.totalAssignments} (${studentStats.assignmentPct}%)`, autoValue: studentStats.totalAssignments > 0 ? String(studentStats.assignmentPct) : null },
-                                                        { key: 'participation_score',label: 'Attendance',            weight: '', color: '#f59e0b', hint: `${studentStats.attendance}/${studentStats.totalSessions}`, autoValue: studentStats.totalSessions > 0 ? String(Math.round((studentStats.attendance / studentStats.totalSessions) * 100)) : null },
+                                                        { key: 'classwork_score',    label: 'Classwork',             weight: '', color: '#06b6d4', autoValue: studentStats.assignmentAvg > 0 ? String(studentStats.assignmentAvg) : null },
+                                                        { key: 'practical_score',    label: 'Projects',              weight: '', color: '#8b5cf6', autoValue: null },
+                                                        { key: 'attendance_score',   label: 'Assignments',           weight: '', color: '#10b981', autoValue: studentStats.totalAssignments > 0 ? String(studentStats.assignmentPct) : null },
+                                                        { key: 'participation_score',label: 'Attendance',            weight: '', color: '#f59e0b', autoValue: studentStats.totalSessions > 0 ? String(Math.round((studentStats.attendance / studentStats.totalSessions) * 100)) : null },
                                                     ]
                                                     : [
-                                                        { key: 'theory_score',       label: 'Theory / Written',      weight: `${weightPct('theory')}%`, color: '#6366f1', hint: studentStats.examination != null ? `Exam: ${studentStats.examination}%` : `CBT: ${studentStats.cbtScore > 0 ? studentStats.cbtScore + '%' : '—'}`, autoValue: studentStats.examination != null ? String(studentStats.examination) : (studentStats.cbtScore > 0 ? String(studentStats.cbtScore) : null) },
-                                                        { key: 'classwork_score',    label: 'Classwork',             weight: `${weightPct('classwork')}%`, color: '#06b6d4', hint: `Asgn avg: ${studentStats.assignmentAvg > 0 ? studentStats.assignmentAvg + '%' : '—'}`, autoValue: studentStats.assignmentAvg > 0 ? String(studentStats.assignmentAvg) : null },
-                                                        { key: 'practical_score',    label: 'Practical / Projects',  weight: `${weightPct('practical')}%`, color: '#8b5cf6', hint: `${studentStats.projects} project${studentStats.projects !== 1 ? 's' : ''}`, autoValue: null },
-                                                        { key: 'attendance_score',   label: 'Assignments',           weight: `${weightPct('assignments')}%`, color: '#10b981', hint: `${studentStats.assignments}/${studentStats.totalAssignments} (${studentStats.assignmentPct}%)`, autoValue: studentStats.totalAssignments > 0 ? String(studentStats.assignmentPct) : null },
-                                                        { key: 'participation_score',label: 'Attendance',            weight: `${weightPct('attendance')}%`, color: '#f59e0b', hint: `${studentStats.attendance}/${studentStats.totalSessions}`, autoValue: studentStats.totalSessions > 0 ? String(Math.round((studentStats.attendance / studentStats.totalSessions) * 100)) : null },
-                                                        { key: 'assessment_score',   label: 'Mid-term',              weight: `${weightPct('assessment')}%`, color: '#f43f5e', hint: studentStats.firstTest != null || studentStats.secondTest != null ? `1st ${studentStats.firstTest ?? '—'} · 2nd ${studentStats.secondTest ?? '—'}` : `Eval: ${studentStats.evalScore > 0 ? studentStats.evalScore + '%' : '—'}`, autoValue: studentStats.firstTest != null ? String(studentStats.firstTest) : (studentStats.evalScore > 0 ? String(studentStats.evalScore) : null) },
+                                                        { key: 'theory_score',       label: 'Theory / Written',      weight: `${weightPct('theory')}%`, color: '#6366f1', autoValue: studentStats.examination != null ? String(studentStats.examination) : (studentStats.cbtScore > 0 ? String(studentStats.cbtScore) : null) },
+                                                        { key: 'classwork_score',    label: 'Classwork',             weight: `${weightPct('classwork')}%`, color: '#06b6d4', autoValue: studentStats.assignmentAvg > 0 ? String(studentStats.assignmentAvg) : null },
+                                                        { key: 'practical_score',    label: 'Practical / Projects',  weight: `${weightPct('practical')}%`, color: '#8b5cf6', autoValue: null },
+                                                        { key: 'attendance_score',   label: 'Assignments',           weight: `${weightPct('assignments')}%`, color: '#10b981', autoValue: studentStats.totalAssignments > 0 ? String(studentStats.assignmentPct) : null },
+                                                        { key: 'participation_score',label: 'Attendance',            weight: `${weightPct('attendance')}%`, color: '#f59e0b', autoValue: studentStats.totalSessions > 0 ? String(Math.round((studentStats.attendance / studentStats.totalSessions) * 100)) : null },
+                                                        { key: 'assessment_score',   label: 'Mid-term',              weight: `${weightPct('assessment')}%`, color: '#f43f5e', autoValue: studentStats.firstTest != null ? String(studentStats.firstTest) : (studentStats.evalScore > 0 ? String(studentStats.evalScore) : null) },
                                                     ]
-                                            ) as { key: keyof typeof form; label: string; weight: string; color: string; hint: string; autoValue: string | null }[]
-                                        ).map(({ key, label, weight, color, hint, autoValue }) => {
+                                            ) as { key: keyof typeof form; label: string; weight: string; color: string; autoValue: string | null }[]
+                                        ).map(({ key, label, weight, color, autoValue }) => {
                                             const isUnset = isUnsetScore(form[key]);
-                                            const isAuto = isAutomaticDraft && !isUnset;
                                             const val = Math.min(100, Math.max(0, parseInt(String(form[key])) || 0));
                                             return (
-                                                <div key={key} className={`rounded-lg border px-2 py-1.5 transition-colors ${isUnset ? 'border-border/40 bg-muted/5' : 'border-border/60 bg-muted/15'}`}>
+                                                <div key={key} className={`rounded-lg border px-2.5 py-2 transition-colors ${isUnset ? 'border-border/40 bg-muted/5' : 'border-border/60 bg-muted/15'}`}>
                                                     <div className="flex items-center justify-between gap-1.5">
                                                         <div className="flex min-w-0 items-center gap-1.5">
-                                                            <span className="h-1.5 w-1.5 flex-shrink-0 rounded-full" style={{ background: color }} />
-                                                            <label className="truncate text-[11px] font-bold text-foreground">{label}</label>
-                                                            <span className="flex-shrink-0 text-[9px] font-bold text-muted-foreground">{weight}</span>
-                                                            {isUnset ? (
-                                                                <span className="rounded bg-muted/60 px-1 text-[8px] font-bold uppercase tracking-wider text-muted-foreground/70">Unset</span>
-                                                            ) : isAuto ? (
-                                                                <span className="rounded bg-indigo-500/10 px-1 text-[8px] font-bold uppercase tracking-wider text-indigo-600 dark:text-indigo-400">Auto</span>
-                                                            ) : (
-                                                                <span className="rounded bg-muted px-1 text-[8px] font-bold uppercase tracking-wider text-muted-foreground">Typed</span>
-                                                            )}
+                                                            <span className="h-2 w-2 flex-shrink-0 rounded-full" style={{ background: color }} />
+                                                            <label className="truncate text-xs font-bold text-foreground">{label}</label>
+                                                            {weight ? <span className="flex-shrink-0 text-[10px] font-semibold text-muted-foreground">{weight}</span> : null}
                                                         </div>
-                                                        <div className="flex items-center gap-1.5 flex-shrink-0">
-                                                            {autoValue && (isUnset || String(form[key]) !== String(autoValue)) && (
-                                                                <button
-                                                                    type="button"
-                                                                    onClick={() => guardAutomaticScoreEdit(() => setForm(f => ({ ...f, [key]: autoValue })), key)}
-                                                                    className="rounded bg-primary/10 px-1.5 py-0.5 text-[9px] font-black text-primary hover:bg-primary/20 transition-colors"
-                                                                    title={`Apply central LMS score: ${autoValue}%`}
-                                                                >
-                                                                    {isUnset ? `Use auto (${autoValue}%)` : `Sync ${autoValue}%`}
-                                                                </button>
-                                                            )}
-                                                            <span className="truncate text-[9px] text-muted-foreground max-w-[7rem] sm:max-w-[9rem]" title={hint}>{hint}</span>
-                                                        </div>
+                                                        {autoValue && (isUnset || String(form[key]) !== String(autoValue)) ? (
+                                                            <button
+                                                                type="button"
+                                                                onClick={() => guardAutomaticScoreEdit(() => setForm(f => ({ ...f, [key]: autoValue })), key)}
+                                                                className="rounded bg-primary/10 px-1.5 py-0.5 text-[9px] font-black text-primary hover:bg-primary/20 transition-colors"
+                                                            >
+                                                                Use {autoValue}%
+                                                            </button>
+                                                        ) : null}
                                                     </div>
                                                     <div className="mt-1 flex items-center gap-1.5">
                                                         <input
@@ -5312,19 +5765,6 @@ function ReportBuilderInner() {
                                     })}
                                     </div>
 
-                                    {/* Incomplete Draft Safety Banner */}
-                                    {isPartiallyFilled && (
-                                        <div className="mt-2 rounded-xl border border-amber-500/30 bg-amber-500/10 p-2.5 text-xs text-amber-800 dark:text-amber-300 flex items-start gap-2">
-                                            <ExclamationTriangleIcon className="h-4 w-4 shrink-0 mt-0.5 text-amber-600 dark:text-amber-400" />
-                                            <div className="space-y-0.5">
-                                                <span className="font-bold">Incomplete Draft ({filledScoresCount} of {totalScoresCount} components entered)</span>
-                                                <p className="text-[11px] text-muted-foreground">
-                                                    Unfilled criteria are safely held as drafts and not counted as failing zeros. Fill all components to compute the official WAEC grade.
-                                                </p>
-                                            </div>
-                                        </div>
-                                    )}
-
                                     {/* Overall — weighted score display */}
                                     <div className="mt-1 flex items-center justify-between border-t border-border pt-2">
                                         <div>
@@ -5350,7 +5790,7 @@ function ReportBuilderInner() {
                                                 isPartiallyFilled ? (
                                                     <div
                                                         className="flex items-center gap-1.5 px-2.5 py-1 rounded-lg border border-amber-500/30 bg-amber-500/10 text-amber-700 dark:text-amber-300 text-xs font-bold"
-                                                        title="Incomplete draft: Enter remaining scores to compute official WAEC grade"
+                                                        title="Enter remaining scores to compute official WAEC grade"
                                                     >
                                                         <span className="h-2 w-2 rounded-full bg-amber-500" />
                                                         <span>DRAFT ({filledScoresCount}/{totalScoresCount})</span>
@@ -5365,27 +5805,10 @@ function ReportBuilderInner() {
                                                     </>
                                                 )
                                             ) : (
-                                                <span className="text-[10px] font-semibold text-amber-700 dark:text-amber-300">Awaiting evidence</span>
+                                                <span className="text-[10px] font-semibold text-amber-700 dark:text-amber-300">Pending</span>
                                             )}
                                         </div>
                                     </div>
-
-                                        {reportScoreAuthority !== 'host_school' && (
-                                        <div className="mt-1 space-y-1 rounded-lg border border-border bg-muted/20 px-2 py-1.5">
-                                            <div className="flex items-center justify-between">
-                                                <span className="text-[9px] font-black uppercase tracking-widest text-muted-foreground">Weights</span>
-                                                <span className="text-[9px] font-bold text-muted-foreground">{overallScore}% / 100%</span>
-                                            </div>
-                                            <div className="flex h-1.5 w-full overflow-hidden rounded-full bg-muted/40">
-                                                <div className="h-full bg-indigo-500 transition-all duration-300" style={{ width: `${(parseInt(String(form.theory_score)) || 0) * effectiveWeighting.weights.theory}%` }} title={`Theory: ${Math.round((parseInt(String(form.theory_score)) || 0) * effectiveWeighting.weights.theory)}%`} />
-                                                <div className="h-full bg-cyan-500 transition-all duration-300" style={{ width: `${(parseInt(String(form.classwork_score)) || 0) * effectiveWeighting.weights.classwork}%` }} title={`Classwork: ${Math.round((parseInt(String(form.classwork_score)) || 0) * effectiveWeighting.weights.classwork)}%`} />
-                                                <div className="h-full bg-violet-500 transition-all duration-300" style={{ width: `${(parseInt(String(form.practical_score)) || 0) * effectiveWeighting.weights.practical}%` }} title={`Practical: ${Math.round((parseInt(String(form.practical_score)) || 0) * effectiveWeighting.weights.practical)}%`} />
-                                                <div className="h-full bg-emerald-500 transition-all duration-300" style={{ width: `${(parseInt(String(form.attendance_score)) || 0) * effectiveWeighting.weights.assignments}%` }} title={`Assignments: ${Math.round((parseInt(String(form.attendance_score)) || 0) * effectiveWeighting.weights.assignments)}%`} />
-                                                <div className="h-full bg-amber-500 transition-all duration-300" style={{ width: `${(parseInt(String(form.participation_score)) || 0) * effectiveWeighting.weights.attendance}%` }} title={`Attendance: ${Math.round((parseInt(String(form.participation_score)) || 0) * effectiveWeighting.weights.attendance)}%`} />
-                                                <div className="h-full bg-rose-500 transition-all duration-300" style={{ width: `${(parseInt(String(form.assessment_score)) || 0) * effectiveWeighting.weights.assessment}%` }} title={`Assessment: ${Math.round((parseInt(String(form.assessment_score)) || 0) * effectiveWeighting.weights.assessment)}%`} />
-                                            </div>
-                                        </div>
-                                        )}
                                     </div>
                                     )}
                                 </EvidenceEditorPanel>
@@ -5393,10 +5816,7 @@ function ReportBuilderInner() {
                                 {/* Activity Qualifiers — compact glanceable entry */}
                                 <div className="rounded-xl border border-border bg-card p-3 shadow-sm">
                                     <div className="mb-2 flex items-center justify-between gap-2">
-                                        <div>
-                                            <p className="text-xs font-black uppercase tracking-wider text-foreground">Activity Qualifiers</p>
-                                            <p className="text-[11px] text-muted-foreground">Tap a match — or type your own</p>
-                                        </div>
+                                        <p className="text-xs font-black uppercase tracking-wider text-foreground">Activity Qualifiers</p>
                                         <button
                                             type="button"
                                             onClick={() => {
@@ -5445,7 +5865,7 @@ function ReportBuilderInner() {
                                                     return next;
                                                 });
                                             }}
-                                            className="inline-flex min-h-9 items-center gap-1 rounded-lg border border-primary/30 bg-primary/10 px-2.5 py-1.5 text-[11px] font-bold text-primary"
+                                            className="inline-flex min-h-8 items-center gap-1 rounded-lg border border-primary/30 bg-primary/10 px-2.5 py-1 text-[11px] font-bold text-primary"
                                         >
                                             Fill empty
                                         </button>
@@ -5519,9 +5939,6 @@ function ReportBuilderInner() {
                                                                 {p}
                                                             </button>
                                                         ))}
-                                                        {!val && (
-                                                            <span className="self-center text-[10px] text-muted-foreground/70">score-matched</span>
-                                                        )}
                                                     </div>
                                                 </div>
                                             );
@@ -5556,10 +5973,18 @@ function ReportBuilderInner() {
                                 </Section>
 
                                 {/* Evaluation */}
-                                <NarrativeEditorPanel title="Report-Visible Evaluation" icon="✍️">
-                                    <div className="space-y-5">
-                                        <div className="rounded-xl border border-primary/20 bg-primary/5 p-3 text-[11px] text-muted-foreground leading-relaxed">
-                                            These two comments are printed on the report card and shown to parents. Use <span className="font-black text-primary">Draft Text</span> for a starting point, then review and edit it in your own voice before publishing.
+                                <NarrativeEditorPanel title="Teacher Remarks">
+                                    <div className="space-y-4">
+                                        <div className="flex items-center justify-end">
+                                            <button
+                                                type="button"
+                                                disabled={generatingAll || !!generating}
+                                                onClick={() => void handleGenerateAll()}
+                                                className="inline-flex min-h-8 items-center gap-1.5 rounded-lg bg-primary px-3 py-1.5 text-[11px] font-black text-primary-foreground hover:opacity-90 disabled:opacity-50"
+                                            >
+                                                {generatingAll ? <ArrowPathIcon className="h-3.5 w-3.5 animate-spin" /> : <SparklesIcon className="h-3.5 w-3.5" />}
+                                                {generatingAll ? 'Drafting…' : 'Auto-Draft All'}
+                                            </button>
                                         </div>
                                         {(['key_strengths', 'areas_for_growth'] as const).map(field => {
                                             const labels: Record<string, string> = {
@@ -5568,17 +5993,17 @@ function ReportBuilderInner() {
                                             };
                                             return (
                                                 <div key={field}>
-                                                    <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
+                                                    <div className="flex flex-wrap items-center justify-between gap-2 mb-1.5">
                                                         <label className="text-[10px] font-bold text-muted-foreground uppercase tracking-widest">{labels[field]}</label>
                                                         <button onClick={() => handleAIGenerate(field)} disabled={!!generating}
-                                                            className="flex items-center gap-1.5 text-[10px] font-bold text-primary hover:text-primary disabled:opacity-50 transition-all hover:translate-x-1">
+                                                            className="flex items-center gap-1 text-[10px] font-bold text-primary hover:opacity-80 disabled:opacity-50">
                                                             {generating === field
                                                                 ? <ArrowPathIcon className="w-3 h-3 animate-spin" />
                                                                 : <SparklesIcon className="w-3 h-3" />}
-                                                            {generating === field ? 'Drafting...' : 'Draft Text'}
+                                                            {generating === field ? 'Drafting...' : 'Draft'}
                                                         </button>
                                                     </div>
-                                                    <textarea rows={field === 'areas_for_growth' ? 4 : 5} value={(form as any)[field]}
+                                                    <textarea rows={3} value={(form as any)[field]}
                                                         maxLength={REPORT_COMMENT_LIMIT}
                                                         onChange={e => setForm(f => ({ ...f, [field]: e.target.value }))}
                                                         onBlur={e => setForm(f => ({
@@ -5587,72 +6012,69 @@ function ReportBuilderInner() {
                                                                 ? compactGrowthText(limitStudentNameMentions(e.target.value, f.student_name))
                                                                 : compactStrengthText(limitStudentNameMentions(e.target.value, f.student_name)),
                                                         }))}
-                                                        placeholder={field === 'key_strengths' ? 'Visible on report: what the student did well...' : 'Maximum two concise sentences: one improvement area and one practical next step.'}
-                                                        className={`${INPUT} min-h-[112px] resize-y text-sm leading-relaxed`} />
+                                                        placeholder={field === 'key_strengths' ? 'What the student did well…' : 'One improvement area and next step…'}
+                                                        className={`${INPUT} min-h-[92px] resize-y text-sm leading-relaxed`} />
                                                     <div className="mt-1 flex items-center justify-between text-[10px] text-muted-foreground">
-                                                        <span>Maximum two concise sentences</span>
-                                                        <span>{String((form as any)[field] || '').length}/{REPORT_COMMENT_LIMIT}</span>
+                                                        {(() => {
+                                                            const warehouseInput = {
+                                                                studentName: form.student_name,
+                                                                gender: form.gender,
+                                                                topic: sessionConfig.current_module || sessionConfig.course_name,
+                                                                courseName: sessionConfig.course_name,
+                                                                overallScore,
+                                                                theoryScore: parseScoreForDisplay(form.theory_score),
+                                                                practicalScore: parseScoreForDisplay(form.practical_score),
+                                                                classworkScore: parseScoreForDisplay(form.classwork_score),
+                                                                attendanceScore: parseScoreForDisplay(form.attendance_score),
+                                                                participationScore: parseScoreForDisplay(form.participation_score),
+                                                                assessmentScore: parseScoreForDisplay(form.assessment_score),
+                                                                qualifiers: {
+                                                                    classwork: form.participation_grade,
+                                                                    projects: form.projects_grade,
+                                                                    homework: form.homework_grade,
+                                                                },
+                                                                recommendations: growthRecommendations.slice(0, 2).map(r => r.text),
+                                                            };
+                                                            const suggestions = field === 'key_strengths'
+                                                                ? getStrengthBankSuggestions(warehouseInput)
+                                                                : getGrowthBankSuggestions(warehouseInput);
+                                                            if (!suggestions || suggestions.length === 0) return <span />;
+                                                            const flavorBadges = field === 'key_strengths'
+                                                                ? ['Technical', 'Practical', 'Diligence', 'Summary']
+                                                                : ['Mastery', 'Practice', 'Confidence', 'Action'];
+                                                            return (
+                                                                <details className="group flex-1">
+                                                                    <summary className="inline-flex cursor-pointer list-none items-center gap-1 text-[10px] font-bold text-primary hover:underline">
+                                                                        <SparklesIcon className="h-3 w-3" /> Quick comment ideas ▾
+                                                                    </summary>
+                                                                    <div className="mt-2 grid gap-1.5">
+                                                                        {suggestions.map((suggestionText, sIdx) => (
+                                                                            <button
+                                                                                key={sIdx}
+                                                                                type="button"
+                                                                                onClick={() => {
+                                                                                    setForm(f => ({
+                                                                                        ...f,
+                                                                                        [field]: field === 'areas_for_growth'
+                                                                                            ? compactGrowthText(limitStudentNameMentions(suggestionText, f.student_name))
+                                                                                            : compactStrengthText(limitStudentNameMentions(suggestionText, f.student_name)),
+                                                                                    }));
+                                                                                    setIsDirty(true);
+                                                                                }}
+                                                                                className="text-left text-xs p-2 rounded-lg border border-border/60 bg-muted/20 hover:bg-primary/5 hover:border-primary/40 text-muted-foreground hover:text-foreground transition-colors leading-relaxed line-clamp-2 touch-manipulation"
+                                                                            >
+                                                                                <span className="inline-block text-[9px] font-bold text-primary/90 bg-primary/10 border border-primary/20 px-1.5 py-0.5 rounded mr-1.5 uppercase tracking-wider">
+                                                                                    {flavorBadges[sIdx] || 'Option'}
+                                                                                </span>
+                                                                                {suggestionText}
+                                                                            </button>
+                                                                        ))}
+                                                                    </div>
+                                                                </details>
+                                                            );
+                                                        })()}
+                                                        <span className="ml-auto shrink-0 pl-2">{String((form as any)[field] || '').length}/{REPORT_COMMENT_LIMIT}</span>
                                                     </div>
-                                                    {(() => {
-                                                        const warehouseInput = {
-                                                            studentName: form.student_name,
-                                                            gender: form.gender,
-                                                            topic: sessionConfig.current_module || sessionConfig.course_name,
-                                                            courseName: sessionConfig.course_name,
-                                                            overallScore,
-                                                            theoryScore: parseScoreForDisplay(form.theory_score),
-                                                            practicalScore: parseScoreForDisplay(form.practical_score),
-                                                            classworkScore: parseScoreForDisplay(form.classwork_score),
-                                                            attendanceScore: parseScoreForDisplay(form.attendance_score),
-                                                            participationScore: parseScoreForDisplay(form.participation_score),
-                                                            assessmentScore: parseScoreForDisplay(form.assessment_score),
-                                                            qualifiers: {
-                                                                classwork: form.participation_grade,
-                                                                projects: form.projects_grade,
-                                                                homework: form.homework_grade,
-                                                            },
-                                                            recommendations: growthRecommendations.slice(0, 2).map(r => r.text),
-                                                        };
-                                                        const suggestions = field === 'key_strengths'
-                                                            ? getStrengthBankSuggestions(warehouseInput)
-                                                            : getGrowthBankSuggestions(warehouseInput);
-                                                        if (!suggestions || suggestions.length === 0) return null;
-                                                        const flavorBadges = field === 'key_strengths'
-                                                            ? ['Technical Focus', 'Creative / Practical', 'Character & Diligence', 'Concise Summary']
-                                                            : ['Mastery Target', 'Methodical Strategy', 'Confidence Builder', 'Direct Action'];
-                                                        return (
-                                                            <div className="mt-2.5 space-y-1.5">
-                                                                <span className="text-[9px] font-black uppercase tracking-wider text-muted-foreground flex items-center gap-1">
-                                                                    <SparklesIcon className="w-3 h-3 text-primary shrink-0" />
-                                                                    Quick Bank Suggestions (click to apply):
-                                                                </span>
-                                                                <div className="grid gap-1.5">
-                                                                    {suggestions.map((suggestionText, sIdx) => (
-                                                                        <button
-                                                                            key={sIdx}
-                                                                            type="button"
-                                                                            onClick={() => {
-                                                                                setForm(f => ({
-                                                                                    ...f,
-                                                                                    [field]: field === 'areas_for_growth'
-                                                                                        ? compactGrowthText(limitStudentNameMentions(suggestionText, f.student_name))
-                                                                                        : compactStrengthText(limitStudentNameMentions(suggestionText, f.student_name)),
-                                                                                }));
-                                                                                setIsDirty(true);
-                                                                            }}
-                                                                            className="text-left text-xs p-2 rounded-lg border border-border/60 bg-muted/20 hover:bg-primary/5 hover:border-primary/40 text-muted-foreground hover:text-foreground transition-colors leading-relaxed line-clamp-2 touch-manipulation"
-                                                                            title={`Apply ${flavorBadges[sIdx] || 'suggestion'}`}
-                                                                        >
-                                                                            <span className="inline-block text-[9px] font-bold text-primary/90 bg-primary/10 border border-primary/20 px-1.5 py-0.5 rounded mr-1.5 uppercase tracking-wider">
-                                                                                {flavorBadges[sIdx] || 'Option'}
-                                                                            </span>
-                                                                            {suggestionText}
-                                                                        </button>
-                                                                    ))}
-                                                                </div>
-                                                            </div>
-                                                        );
-                                                    })()}
                                                 </div>
                                             );
                                         })}
@@ -5676,9 +6098,6 @@ function ReportBuilderInner() {
                                 <EyeIcon className="w-4 h-4 text-primary flex-shrink-0" />
                                 <div className="flex-1 text-left">
                                     <p className="text-xs font-black text-primary uppercase tracking-widest">Live Preview</p>
-                                    <p className="text-[10px] text-muted-foreground mt-0.5">
-                                        {livePreviewOpen ? 'Report card updates in real-time as you type' : 'Tap to see the report card live — no modal needed'}
-                                    </p>
                                 </div>
                                 <span className={`text-[10px] font-black uppercase tracking-wider px-2 py-1 rounded-lg ${
                                     livePreviewOpen ? 'bg-emerald-500/20 text-emerald-600 dark:text-emerald-400' : 'bg-primary/20 text-primary'
@@ -5768,12 +6187,25 @@ function ReportBuilderInner() {
                             )}
                             {(() => {
                                 const navList = sessionStudents.current.length > 0 ? sessionStudents.current : filteredStudents;
-                                const editMatches = editSearch.trim().length >= 1
+                                const qEdit = editSearch.trim().toLowerCase();
+                                const inClassIds = new Set(navList.map((s: any) => s.id));
+                                const classMatches = qEdit.length >= 1
                                     ? navList.filter((s: any) =>
-                                        s.full_name?.toLowerCase().includes(editSearch.toLowerCase())
-                                        || s.email?.toLowerCase().includes(editSearch.toLowerCase())
-                                        || String(s.grade_level || s.grade || '').toLowerCase().includes(editSearch.toLowerCase()))
+                                        s.full_name?.toLowerCase().includes(qEdit)
+                                        || s.email?.toLowerCase().includes(qEdit)
+                                        || String(s.grade_level || s.grade || '').toLowerCase().includes(qEdit))
                                     : [];
+                                const crossClassMatches = qEdit.length >= 2 && classMatches.length < 10
+                                    ? students
+                                        .filter((s: any) =>
+                                            !inClassIds.has(s.id) &&
+                                            (s.full_name?.toLowerCase().includes(qEdit)
+                                                || s.email?.toLowerCase().includes(qEdit)
+                                                || String(s.section_class || '').toLowerCase().includes(qEdit)
+                                                || String(s.grade_level || s.grade || '').toLowerCase().includes(qEdit)))
+                                        .slice(0, 10 - classMatches.length)
+                                    : [];
+                                const editMatches = [...classMatches, ...crossClassMatches];
                                 const selectedGrade = String(
                                     (selectedStudent as any)?.grade_level || (selectedStudent as any)?.grade || '',
                                 ).trim();
@@ -5836,23 +6268,28 @@ function ReportBuilderInner() {
                                         {currentStudentIdx + 1}/{navList.length}
                                     </span>
                                     {editMatches.length > 0 && (
-                                        <div className="absolute bottom-full left-0 right-0 z-50 mb-1 max-h-48 overflow-y-auto rounded-xl border border-border bg-card shadow-2xl">
+                                        <div className="absolute bottom-full left-0 right-0 z-50 mb-1 max-h-56 overflow-y-auto rounded-xl border border-border bg-card shadow-2xl">
                                             {editMatches.map((ms: any) => {
                                                 const published = reportedIds.has(ms.id);
                                                 const draft = !published && draftedIds.has(ms.id);
+                                                const isInActiveClass = inClassIds.has(ms.id);
                                                 return (
                                                 <button
                                                     key={ms.id}
                                                     type="button"
                                                     onClick={async () => {
-                                                        const realIdx = navList.findIndex((x: any) => x.id === ms.id);
                                                         if (saving || publishing) return;
-                                                        if (isDirty) {
-                                                            const saved = await handleSave(false);
-                                                            if (!saved) return;
+                                                        if (isInActiveClass) {
+                                                            const realIdx = navList.findIndex((x: any) => x.id === ms.id);
+                                                            if (isDirty) {
+                                                                const saved = await handleSave(false);
+                                                                if (!saved) return;
+                                                            }
+                                                            await selectStudent(ms as PortalUser, realIdx >= 0 ? realIdx : 0);
+                                                            setEditSearch('');
+                                                        } else {
+                                                            await openStudentDirectly(ms as PortalUser);
                                                         }
-                                                        await selectStudent(ms as PortalUser, realIdx >= 0 ? realIdx : 0);
-                                                        setEditSearch('');
                                                     }}
                                                     className="flex w-full items-center gap-2 border-b border-border px-3 py-2 text-left text-xs last:border-0 hover:bg-muted active:bg-muted/80 touch-manipulation min-h-[40px]"
                                                 >
@@ -5862,10 +6299,12 @@ function ReportBuilderInner() {
                                                     <span className="min-w-0 flex-1">
                                                         <span className="block truncate font-bold text-foreground">{ms.full_name}</span>
                                                         <span className="block truncate text-[10px] font-semibold text-muted-foreground">
-                                                            {ms.grade_level || ms.grade || 'Grade not assigned'}
+                                                            {[ms.grade_level || ms.grade || 'Grade not assigned', !isInActiveClass ? ms.section_class || ms.school_name : null].filter(Boolean).join(' · ')}
                                                         </span>
                                                     </span>
-                                                    {published ? (
+                                                    {!isInActiveClass ? (
+                                                        <span className="flex-shrink-0 text-[9px] font-black uppercase tracking-wide text-primary">Jump</span>
+                                                    ) : published ? (
                                                         <span className="flex-shrink-0 text-[9px] font-black uppercase tracking-wide text-emerald-700 dark:text-emerald-400">Pub</span>
                                                     ) : draft ? (
                                                         <span className="flex-shrink-0 text-[9px] font-black uppercase tracking-wide text-amber-800 dark:text-amber-400">Draft</span>

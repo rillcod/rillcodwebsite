@@ -21,6 +21,7 @@ import {
     hostLearningEvidence,
     hostSchoolScoreboard,
 } from '@/lib/academic/host-marks';
+import { resolveReportClassIdentity } from '@/lib/reports/class-identity';
 
 export interface ReportCardData {
     id?: string | null;
@@ -307,28 +308,36 @@ export default function ModernReportCard({ report, orgSettings }: {
                         <h3 style={{ fontSize: 15, fontWeight: 900, textTransform: 'uppercase', lineHeight: 1.15, marginBottom: 8, color: isExecutive ? '#1A1A2E' : '#000' }}>
                             {report.student_name || '—'}
                         </h3>
-                        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '5px 10px' }}>
-                            {[
-                                { l: 'Class', v: report.student_grade },
-                                { l: 'Section', v: report.section_class },
-                                { l: 'Gender', v: report.gender ? (report.gender.charAt(0).toUpperCase() + report.gender.slice(1)) : null },
-                                { l: 'School', v: report.school_name },
-                                {
-                                    l: ['basic', 'secondary', 'unified', 'school'].includes(report.school_section ?? '') ? 'Term' : 'Duration',
-                                    v: ['basic', 'secondary', 'unified', 'school'].includes(report.school_section ?? '')
-                                        ? [report.report_term, report.report_period].filter(Boolean).join(' · ')
-                                        : (report.course_duration || report.report_term),
-                                },
-                                { l: 'Status', v: reportStatusLabel, green: reportStatusGreen },
-                            ].filter(f => f.v).map(f => (
-                                <div key={f.l}>
-                                    <p style={{ fontSize: 7, fontWeight: 900, color: '#9ca3af', textTransform: 'uppercase', letterSpacing: '0.15em', marginBottom: 2 }}>{f.l}</p>
-                                    <p style={{ fontSize: 11, fontWeight: 900, fontStyle: 'italic', textTransform: 'uppercase', color: f.green ? '#059669' : (isExecutive ? '#1A1A2E' : '#111827'), lineHeight: 1.2 }}>
-                                        {f.v || '—'}
-                                    </p>
+                        {(() => {
+                            const clsIdentity = resolveReportClassIdentity({
+                                studentGrade: report.student_grade,
+                                sectionClass: report.section_class,
+                            });
+                            return (
+                                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '5px 10px' }}>
+                                    {[
+                                        { l: 'Class', v: clsIdentity.classLabel },
+                                        { l: clsIdentity.classLabel ? 'Section' : 'Cohort / Section', v: clsIdentity.sectionLabel },
+                                        { l: 'Gender', v: report.gender ? (report.gender.charAt(0).toUpperCase() + report.gender.slice(1)) : null },
+                                        { l: 'School', v: report.school_name },
+                                        {
+                                            l: ['basic', 'secondary', 'unified', 'school'].includes(report.school_section ?? '') ? 'Term' : 'Duration',
+                                            v: ['basic', 'secondary', 'unified', 'school'].includes(report.school_section ?? '')
+                                                ? [report.report_term, report.report_period].filter(Boolean).join(' · ')
+                                                : (report.course_duration || report.report_term),
+                                        },
+                                        { l: 'Status', v: reportStatusLabel, green: reportStatusGreen },
+                                    ].filter(f => f.v).map(f => (
+                                        <div key={f.l}>
+                                            <p style={{ fontSize: 7, fontWeight: 900, color: '#9ca3af', textTransform: 'uppercase', letterSpacing: '0.15em', marginBottom: 2 }}>{f.l}</p>
+                                            <p style={{ fontSize: 11, fontWeight: 900, fontStyle: 'italic', textTransform: 'uppercase', color: f.green ? '#059669' : (isExecutive ? '#1A1A2E' : '#111827'), lineHeight: 1.2 }}>
+                                                {f.v || '—'}
+                                            </p>
+                                        </div>
+                                    ))}
                                 </div>
-                            ))}
-                        </div>
+                            );
+                        })()}
                     </div>
 
                     {/* Course + module panel */}
@@ -365,24 +374,67 @@ export default function ModernReportCard({ report, orgSettings }: {
                             <div style={{ background: '#fff', border: isIndustrial ? '2px solid #000' : isExecutive ? '1px solid #C5A059' : '1px solid #f3f4f6', borderRadius: isIndustrial ? 0 : isExecutive ? 0 : 18, padding: '12px 14px' }}>
                                 {board ? (
                                     <>
-                                        <p style={{ fontSize: 8, fontWeight: 900, textTransform: 'uppercase', letterSpacing: '0.2em', color: '#6b7280', marginBottom: 8 }}>{copy.schoolTestsCaption}</p>
-                                        <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-                                            {board.papers.map((row) => (
-                                                <div key={row.kind} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline' }}>
-                                                    <span style={{ fontSize: 8, fontWeight: 900, textTransform: 'uppercase', letterSpacing: '0.1em', color: '#9ca3af' }}>{row.label}</span>
-                                                    <span style={{ fontSize: 16, fontWeight: 900, fontStyle: 'italic', color: isIndustrial ? '#000' : accent }}>{formatHostMark(row.mark)}</span>
-                                                </div>
-                                            ))}
-                                            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', paddingTop: 6, borderTop: isIndustrial ? '2px solid #000' : '1px solid #e5e7eb' }}>
-                                                <span style={{ fontSize: 8, fontWeight: 900, textTransform: 'uppercase', letterSpacing: '0.1em', color: '#111827' }}>School paper total</span>
-                                                <span style={{ fontSize: 18, fontWeight: 900, fontStyle: 'italic', color: '#111827' }}>{formatHostMark(board.total)}</span>
-                                            </div>
+                                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 6 }}>
+                                            <p style={{ fontSize: 8, fontWeight: 900, textTransform: 'uppercase', letterSpacing: '0.2em', color: '#475569' }}>{copy.schoolTestsCaption}</p>
+                                            <span style={{ fontSize: 7.5, fontWeight: 800, textTransform: 'uppercase', letterSpacing: '0.12em', color: board.complete ? '#047857' : '#b45309' }}>
+                                                {board.complete ? 'Official 3-Paper Record' : 'Papers In Progress'}
+                                            </span>
                                         </div>
-                                        <p style={{ fontSize: 8, fontWeight: 900, textTransform: 'uppercase', letterSpacing: '0.2em', color: '#6b7280', marginTop: 12, marginBottom: 6 }}>{copy.learningCaption}</p>
-                                        {copy.learningNote ? (
-                                            <p style={{ fontSize: 8, lineHeight: 1.4, color: '#6b7280', marginBottom: 8 }}>{copy.learningNote}</p>
-                                        ) : null}
-                                        <div style={{ display: 'flex', flexDirection: 'column', gap: 7 }}>
+                                        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 6, marginBottom: 8 }}>
+                                            {board.papers.map((row) => {
+                                                const pct = row.mark?.percent ?? null;
+                                                return (
+                                                    <div
+                                                        key={row.kind}
+                                                        style={{
+                                                            background: accentLight,
+                                                            border: panelBorder,
+                                                            borderRadius: radiusSm,
+                                                            padding: '7px 9px',
+                                                            display: 'flex',
+                                                            flexDirection: 'column',
+                                                            gap: 3,
+                                                        }}
+                                                    >
+                                                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 4 }}>
+                                                            <span style={{ fontSize: 7.5, fontWeight: 900, textTransform: 'uppercase', letterSpacing: '0.08em', color: '#64748b' }}>{row.label}</span>
+                                                            {pct != null && (
+                                                                <span style={{ fontSize: 7.5, fontWeight: 900, color: accent }}>{pct}%</span>
+                                                            )}
+                                                        </div>
+                                                        <span style={{ fontSize: 16, fontWeight: 900, fontStyle: 'italic', lineHeight: 1.1, color: row.mark ? (isIndustrial ? '#000' : '#111827') : '#9ca3af' }}>
+                                                            {formatHostMark(row.mark)}
+                                                        </span>
+                                                        <div style={{ height: 4, width: '100%', background: '#e2e8f0', borderRadius: isIndustrial ? 0 : 999, overflow: 'hidden' }}>
+                                                            <div style={{ height: '100%', width: `${pct ?? 0}%`, background: accent, borderRadius: isIndustrial ? 0 : 999 }} />
+                                                        </div>
+                                                    </div>
+                                                );
+                                            })}
+                                        </div>
+                                        <div style={{
+                                            display: 'flex',
+                                            justifyContent: 'space-between',
+                                            alignItems: 'center',
+                                            padding: '6px 10px',
+                                            background: isIndustrial ? '#000' : isExecutive ? '#1A1A2E' : '#eef2ff',
+                                            border: isIndustrial ? '2px solid #000' : isExecutive ? '1px solid #C5A059' : '1px solid #c7d2fe',
+                                            borderRadius: radiusSm,
+                                        }}>
+                                            <span style={{ fontSize: 8.5, fontWeight: 900, textTransform: 'uppercase', letterSpacing: '0.14em', color: isIndustrial || isExecutive ? '#fff' : '#1e1b4b' }}>
+                                                School paper total
+                                            </span>
+                                            <span style={{ fontSize: 16, fontWeight: 900, fontStyle: 'italic', color: isIndustrial ? '#fff' : isExecutive ? '#C5A059' : '#312e81' }}>
+                                                {formatHostMark(board.total)}{board.complete && board.total ? ` (${board.total.percent}%)` : ''}
+                                            </span>
+                                        </div>
+                                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', marginTop: 9, marginBottom: 5, gap: 8 }}>
+                                            <p style={{ fontSize: 8, fontWeight: 900, textTransform: 'uppercase', letterSpacing: '0.18em', color: '#475569', flexShrink: 0 }}>{copy.learningCaption}</p>
+                                            {copy.learningNote ? (
+                                                <p style={{ fontSize: 7.5, lineHeight: 1.25, color: '#6b7280', textAlign: 'right' }}>{copy.learningNote}</p>
+                                            ) : null}
+                                        </div>
+                                        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '7px 12px' }}>
                                             {[
                                                 { label: copy.assignments, value: learning.assignments },
                                                 { label: copy.practical, value: learning.practical },
@@ -390,11 +442,11 @@ export default function ModernReportCard({ report, orgSettings }: {
                                                 { label: copy.attendance, value: learning.attendance },
                                             ].map((row) => (
                                                 <div key={row.label}>
-                                                    <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 3 }}>
-                                                        <span style={{ fontSize: 8, fontWeight: 900, textTransform: 'uppercase', letterSpacing: '0.1em', color: '#9ca3af' }}>{row.label}</span>
-                                                        <span style={{ fontSize: 12, fontWeight: 900, color: '#374151' }}>{row.value != null ? `${row.value}%` : '—'}</span>
+                                                    <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 2 }}>
+                                                        <span style={{ fontSize: 7.5, fontWeight: 900, textTransform: 'uppercase', letterSpacing: '0.08em', color: '#64748b' }}>{row.label}</span>
+                                                        <span style={{ fontSize: 11, fontWeight: 900, color: '#1f2937' }}>{row.value != null ? `${row.value}%` : '—'}</span>
                                                     </div>
-                                                    <div style={{ height: 5, width: '100%', background: isIndustrial ? '#f5f5f5' : '#f8fafc', border: isIndustrial ? '1px solid #000' : '1px solid #f3f4f6', borderRadius: isIndustrial ? 0 : 999, overflow: 'hidden' }}>
+                                                    <div style={{ height: 4.5, width: '100%', background: isIndustrial ? '#f5f5f5' : '#f1f5f9', border: isIndustrial ? '1px solid #000' : '1px solid #e2e8f0', borderRadius: isIndustrial ? 0 : 999, overflow: 'hidden' }}>
                                                         <div style={{ height: '100%', width: `${row.value ?? 0}%`, background: accent, borderRadius: isIndustrial ? 0 : 999 }} />
                                                     </div>
                                                 </div>

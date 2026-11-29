@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   extractAttendanceScores,
   extractExamScores,
+  extractHostPaperSummary,
   mapProgressReportScores,
   progressReportDedupeKey,
   resolveReportAttendance,
@@ -74,5 +75,42 @@ describe('progress-report', () => {
       source: 'manual_roll',
       recordCount: 3,
     });
+  });
+
+  it('maps compulsory host-school 3-paper reports cleanly without losing First Test, Second Test and Examination', () => {
+    const hostRow = {
+      overall_score: 80,
+      participation_score: 92,
+      attendance_score: 85,
+      theory_score: null,
+      practical_score: 78,
+      engagement_metrics: {
+        score_authority: 'host_school',
+        programme_standing: 'compulsory',
+        classwork_score: 82,
+        assessment_score: null,
+        first_test_earned: 14,
+        first_test_max: 20,
+        second_test_earned: 16,
+        second_test_max: 20,
+        examination_earned: 50,
+        examination_max: 60,
+        host_total_earned: 80,
+        host_total_max: 100,
+        host_total_percent: 80,
+      },
+    };
+    const mapped = mapProgressReportScores(hostRow);
+    expect(mapped.exam).toBe(80);
+    expect(mapped.theory).toBe(83); // 50/60 = 83%
+    expect(mapped.assessment).toBe(75); // (14+16)/(20+20) = 30/40 = 75%
+    expect(mapped.classwork).toBe(82);
+
+    const summary = extractHostPaperSummary([hostRow]);
+    expect(summary.usesHostPapers).toBe(true);
+    expect(summary.firstTestLabel).toBe('14/20');
+    expect(summary.secondTestLabel).toBe('16/20');
+    expect(summary.examinationLabel).toBe('50/60');
+    expect(summary.totalLabel).toBe('80/100');
   });
 });

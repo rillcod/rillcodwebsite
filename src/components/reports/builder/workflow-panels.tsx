@@ -376,8 +376,8 @@ export function ScorePanelSkeleton() {
 }
 
 export function EvidenceEditorPanel({
-  title = 'Performance Scores',
-  description = 'Six weighted parts. What you type here is the official score.',
+  title = 'Scores',
+  description,
   children,
   icon: _icon,
 }: {

@@ -23,15 +23,36 @@ export function buildAppendixLearnerRosterSection(ctx: SchoolReportPdfContext): 
   const { snapshot, sortedLearners } = ctx;
   if (!ctx.showSec('learnerRoster') || sortedLearners.length === 0) return [];
 
+  const usesHostPapers = sortedLearners.some((row) => Boolean(row.gradebook?.usesHostPapers));
   const rosterAssessedCount = sortedLearners.filter(
     (row) => row.gradebook?.examScore != null || row.averageScore != null,
   ).length;
   const rosterExcellentCount = sortedLearners.filter((row) => row.status === 'Excellent').length;
 
+  const colCount = usesHostPapers ? 9 : 8;
   const learnerRows = sortedLearners.length
-    ? buildGroupedLearnerTableRows(sortedLearners, 8, (row, labels) => {
+    ? buildGroupedLearnerTableRows(sortedLearners, colCount, (row, labels) => {
         const gradebook = row.gradebook;
         const examScore = gradebook?.examScore ?? row.averageScore;
+        if (usesHostPapers) {
+          return [
+            { text: formatPersonDisplayName(row.name), fontSize: 8, bold: true, color: INK },
+            { text: labels.gradeLabel, fontSize: 7.5, bold: true, color: INK },
+            { text: cleanDisplayText(labels.classLabel), fontSize: 7, color: MUTED },
+            gradebook?.firstTestLabel
+              ? { text: gradebook.firstTestLabel, fontSize: 7.5, alignment: 'right' as const, color: INK }
+              : scorePctCell(gradebook?.firstTestScore),
+            gradebook?.secondTestLabel
+              ? { text: gradebook.secondTestLabel, fontSize: 7.5, alignment: 'right' as const, color: INK }
+              : scorePctCell(gradebook?.secondTestScore),
+            gradebook?.examinationLabel
+              ? { text: gradebook.examinationLabel, fontSize: 7.5, alignment: 'right' as const, color: INK }
+              : scorePctCell(gradebook?.examinationScore ?? gradebook?.theoryScore),
+            scorePctCell(examScore, true),
+            scorePctCell(row.attendanceRate),
+            statusBadgeCell(row.status),
+          ];
+        }
         return [
           { text: formatPersonDisplayName(row.name), fontSize: 8, bold: true, color: INK },
           { text: labels.gradeLabel, fontSize: 7.5, bold: true, color: INK },
@@ -46,12 +67,12 @@ export function buildAppendixLearnerRosterSection(ctx: SchoolReportPdfContext): 
     : [[
         {
           text: 'Learner roster is not included in this report.',
-          colSpan: 8,
+          colSpan: colCount,
           color: MUTED,
           italics: true,
           fontSize: 8,
         },
-        {}, {}, {}, {}, {}, {}, {},
+        ...Array.from({ length: colCount - 1 }, () => ({})),
       ]];
 
   return [
@@ -59,7 +80,9 @@ export function buildAppendixLearnerRosterSection(ctx: SchoolReportPdfContext): 
       appendixHero({
         letter: 'A',
         title: 'Learner roster',
-        subtitle: `${snapshot.period.termLabel}, ${snapshot.period.academicYear}. Teacher-entered term results remain the primary score source; the gradebook fills only missing results. Attendance uses class rolls first.`,
+        subtitle: usesHostPapers
+          ? `${snapshot.period.termLabel}, ${snapshot.period.academicYear}. Official partner school paper scores (First Test, Second Test, and Examination) are shown alongside overall standing and class roll attendance.`
+          : `${snapshot.period.termLabel}, ${snapshot.period.academicYear}. Teacher-entered term results remain the primary score source; the gradebook fills only missing results. Attendance uses class rolls first.`,
         accent: APPENDIX_A_ACCENT,
         chips: [
           { label: 'Active learners', value: String(sortedLearners.length) },
@@ -69,10 +92,16 @@ export function buildAppendixLearnerRosterSection(ctx: SchoolReportPdfContext): 
       }),
       printableAppendixTable(
         [
-          appendixHeaderCells(['Learner', 'Grade', 'Class', 'Theory', 'Practical', 'Exam', 'Attend', 'Status']),
+          appendixHeaderCells(
+            usesHostPapers
+              ? ['Learner', 'Grade', 'Class', '1st Test', '2nd Test', 'Exam', 'Total %', 'Attend', 'Status']
+              : ['Learner', 'Grade', 'Class', 'Theory', 'Practical', 'Exam', 'Attend', 'Status'],
+          ),
           ...learnerRows,
         ],
-        ['*', 34, 64, 30, 30, 30, 34, 54],
+        usesHostPapers
+          ? ['*', 32, 54, 34, 34, 34, 34, 32, 50]
+          : ['*', 34, 64, 30, 30, 30, 34, 54],
         APPENDIX_ROSTER_TINT,
         ctx.densityMetrics.appendixRowPadding,
       ),

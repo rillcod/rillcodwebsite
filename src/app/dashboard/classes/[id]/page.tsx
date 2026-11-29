@@ -4244,14 +4244,58 @@ export default function ClassDetailPage() {
                   </div>
 
                   {!isSchool && assessmentPolicy?.usesHostEvaluation ? (
-                    <div className="rounded-2xl border border-primary/20 bg-primary/[0.03] p-3.5 sm:p-4">
-                      <div className="flex flex-wrap items-center justify-between gap-2 mb-2.5">
-                        <h3 className="text-xs font-black uppercase tracking-wider text-foreground">
-                          Record official school papers
-                        </h3>
-                        <span className="text-[11px] font-semibold text-muted-foreground">
-                          Live 3-paper sync · mobile score entry · executive PDF mark sheets &amp; broadsheet
-                        </span>
+                    <div className="rounded-2xl border border-primary/20 bg-primary/[0.03] p-3.5 sm:p-4 space-y-3">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div>
+                          <h3 className="text-xs font-black uppercase tracking-wider text-foreground">
+                            Record official school papers
+                          </h3>
+                          <p className="mt-0.5 text-[11px] font-semibold text-muted-foreground">
+                            First Test + Second Test + Examination · live 3-paper sync · mobile entry &amp; official broadsheet PDF
+                          </p>
+                        </div>
+                        <div className="flex flex-wrap items-center gap-2">
+                          {currentTermStudents.length > 0 && (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                printBlankClassMarkSheet({
+                                  students: currentTermStudents.map((s: any) => ({
+                                    id: s.id,
+                                    full_name: s.full_name || 'Student',
+                                    grade: s.grade ?? null,
+                                    section_class: s.section_class || cls?.name || null,
+                                  })),
+                                  className: cls?.name || 'Class',
+                                  courseName: cls?.programs?.name || 'Coding & STEM',
+                                  schoolName: cls?.schools?.name ?? null,
+                                  instructorName: cls?.portal_users?.full_name || profile?.full_name || null,
+                                  scoringMode: 'host_papers',
+                                })
+                              }
+                              className="inline-flex min-h-9 items-center gap-1.5 rounded-xl border border-border bg-card px-3 py-1.5 text-[11px] font-black text-foreground hover:border-primary/40"
+                            >
+                              <PrinterIcon className="h-3.5 w-3.5 text-primary" /> Blank Paper Sheet
+                            </button>
+                          )}
+                          {profile?.role === 'admin' && cls?.school_id && (
+                            <button
+                              type="button"
+                              onClick={async () => {
+                                if (!confirm('Switch this school from Official 3-Paper mode (1st Test, 2nd Test, Exam) to the 6-Component WAEC continuous assessment model?')) return;
+                                const res = await fetch(`/api/schools/${cls.school_id}`, {
+                                  method: 'PATCH',
+                                  headers: { 'Content-Type': 'application/json' },
+                                  body: JSON.stringify({ programme_standing: 'optional' }),
+                                });
+                                if (res.ok) await fetchData();
+                              }}
+                              className="inline-flex min-h-9 items-center rounded-xl border border-border bg-background px-2.5 py-1 text-[10px] font-bold text-muted-foreground hover:text-foreground"
+                            >
+                              Switch to 6-Box WAEC
+                            </button>
+                          )}
+                        </div>
                       </div>
                       <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
                         {(['first_test', 'second_test', 'examination'] as const).map((kind) => (
@@ -4264,13 +4308,43 @@ export default function ClassDetailPage() {
                               programId: cls?.program_id,
                               schoolId: cls?.school_id,
                             })}
-                            className="inline-flex min-h-12 items-center justify-between rounded-xl border border-border bg-card px-3.5 text-xs font-black text-foreground shadow-sm transition-all hover:border-primary/50 hover:text-primary"
+                            className="inline-flex min-h-12 items-center justify-between rounded-xl border border-border bg-card px-3.5 py-2 text-xs font-black text-foreground shadow-sm transition-all hover:border-primary/50 hover:text-primary"
                           >
-                            <span>{kind === 'first_test' ? 'First Test' : kind === 'second_test' ? 'Second Test' : 'Examination'}</span>
+                            <span className="flex flex-col">
+                              <span>{kind === 'first_test' ? 'First Test' : kind === 'second_test' ? 'Second Test' : 'Examination'}</span>
+                              <span className="text-[10px] font-semibold text-muted-foreground">
+                                {kind === 'examination' ? 'Suggested /60 · Hall or CBT' : 'Suggested /20 · Hall or CBT'}
+                              </span>
+                            </span>
                             <ChevronRightIcon className="h-4 w-4 shrink-0" />
                           </Link>
                         ))}
                       </div>
+                    </div>
+                  ) : !isSchool && profile?.role === 'admin' && cls?.school_id ? (
+                    <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-border bg-card/70 px-4 py-3">
+                      <div className="min-w-0">
+                        <p className="text-xs font-black text-foreground">
+                          Active Pathway: 6-Component WAEC Continuous Assessment
+                        </p>
+                        <p className="mt-0.5 text-[11px] text-muted-foreground">
+                          Does {cls?.schools?.name || 'this school'} grade by <strong>First Test + Second Test + Examination</strong> instead? Enable Official School Papers in one click.
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          const res = await fetch(`/api/schools/${cls.school_id}`, {
+                            method: 'PATCH',
+                            headers: { 'Content-Type': 'application/json' },
+                            body: JSON.stringify({ programme_standing: 'compulsory' }),
+                          });
+                          if (res.ok) await fetchData();
+                        }}
+                        className="inline-flex min-h-10 shrink-0 items-center gap-1.5 rounded-xl border border-primary/35 bg-primary/10 px-3.5 py-2 text-xs font-black text-primary hover:bg-primary/20"
+                      >
+                        Enable 1st Test · 2nd Test · Exam
+                      </button>
                     </div>
                   ) : null}
                 </div>

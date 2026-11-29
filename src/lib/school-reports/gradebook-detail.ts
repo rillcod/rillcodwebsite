@@ -1,6 +1,7 @@
 import {
   averageNullable,
   clampScore,
+  extractHostPaperSummary,
   extractResultEntryAttendanceScores,
   mapProgressReportScores,
   parseEngagementMetrics,
@@ -22,6 +23,15 @@ export type LearnerGradebookDetail = {
   classworkScore: number | null;
   assignmentAverage: number | null;
   assessmentScore: number | null;
+  /** Official host-school paper scores when school uses compulsory 3-paper pathway. */
+  usesHostPapers?: boolean;
+  firstTestScore?: number | null;
+  secondTestScore?: number | null;
+  examinationScore?: number | null;
+  firstTestLabel?: string | null;
+  secondTestLabel?: string | null;
+  examinationLabel?: string | null;
+  hostTotalLabel?: string | null;
   /** Linked attendance % — from session roll or participation_score backfill at snapshot time. */
   attendanceScore: number | null;
   assignments: LearnerAssignmentScore[];
@@ -132,6 +142,7 @@ export function buildLearnerGradebookDetail(
     : submissionAssignments;
 
   const submissionPercents = submissionAssignments.flatMap((row) => (row.percent == null ? [] : [row.percent]));
+  const hostSummary = extractHostPaperSummary(sprPool);
 
   return {
     theoryScore: averageNullable(theoryScores),
@@ -139,6 +150,18 @@ export function buildLearnerGradebookDetail(
     examScore: averageNullable(examScores),
     classworkScore: averageNullable(classworkScores),
     assessmentScore: averageNullable(assessmentScores),
+    ...(hostSummary.usesHostPapers
+      ? {
+          usesHostPapers: true,
+          firstTestScore: hostSummary.firstTestPercent,
+          secondTestScore: hostSummary.secondTestPercent,
+          examinationScore: hostSummary.examinationPercent,
+          firstTestLabel: hostSummary.firstTestLabel,
+          secondTestLabel: hostSummary.secondTestLabel,
+          examinationLabel: hostSummary.examinationLabel,
+          hostTotalLabel: hostSummary.totalLabel,
+        }
+      : {}),
     attendanceScore: linkedAttendanceRate ?? averageNullable(publishedAttendanceScores),
     assignmentAverage: publishedAssignmentScores.length
       ? averageNullable(publishedAssignmentScores)
@@ -146,7 +169,7 @@ export function buildLearnerGradebookDetail(
         ? averageNullable(submissionPercents)
         : null,
     assignments,
-    fromPublishedReport: publishedRows.length > 0,
+    fromPublishedReport: publishedRows.length > 0 || hostSummary.usesHostPapers,
   };
 }
 

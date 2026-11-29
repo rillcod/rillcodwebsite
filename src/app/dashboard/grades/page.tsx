@@ -29,7 +29,7 @@ import {
   sessionLabel,
 } from '@/lib/reports/session-scope';
 import { getWAECGrade } from '@/lib/grading';
-import { brandContact } from '@/config/brand';
+import { openOfficialOfficePrintable } from '@/lib/reports/office-printables';
 import { SubmissionAttachmentCard } from '@/components/submissions/SubmissionAttachmentCard';
 
 function pctInfo(grade: number, max: number) {
@@ -589,135 +589,109 @@ function exportCSV(items: any[], isStaff: boolean) {
     URL.revokeObjectURL(url);
 }
 
-function exportPDF(items: any[], isStaff: boolean, profile: any) {
-    const printWindow = window.open('', '_blank');
-    if (!printWindow) return;
+function exportPDF(
+    items: any[],
+    isStaff: boolean,
+    profile: any,
+    context?: { termLabel?: string; className?: string; courseName?: string },
+) {
+    const esc = (v: unknown) =>
+        String(v ?? '')
+            .replace(/&/g, '&amp;')
+            .replace(/</g, '&lt;')
+            .replace(/>/g, '&gt;')
+            .replace(/"/g, '&quot;')
+            .replace(/'/g, '&#39;');
 
-    const today = new Date().toLocaleDateString('en-GB', { day: '2-digit', month: 'long', year: 'numeric' });
-    
-    const rowsHtml = items.map(s => {
-        const max = s.assignments?.max_points ?? 100;
-        const info = s.grade != null ? pctInfo(s.grade, max) : null;
-        const statusColor = s.status === 'graded' ? '#10b981' : s.status === 'submitted' ? '#3b82f6' : '#f43f5e';
-        
-        return `
+    let gradedCount = 0;
+    let submittedCount = 0;
+    const pcts: number[] = [];
+
+    const rowsHtml = items
+        .map((s, idx) => {
+            const max = s.assignments?.max_points ?? 100;
+            const info = s.grade != null ? pctInfo(s.grade, max) : null;
+            if (s.status === 'graded' && info?.pct != null) {
+                gradedCount++;
+                pcts.push(info.pct);
+            } else if (s.status === 'submitted') {
+                submittedCount++;
+            }
+            const statusBg =
+                s.status === 'graded' ? '#dcfce7' : s.status === 'submitted' ? '#dbeafe' : '#ffe4e6';
+            const statusFg =
+                s.status === 'graded' ? '#047857' : s.status === 'submitted' ? '#1d4ed8' : '#be123c';
+            const studentGrade = s.portal_users?.grade || s.portal_users?.section_class || '';
+
+            return `
             <tr>
-                ${isStaff ? `<td><div style="font-weight: 800; color: #111;">${s.portal_users?.full_name || '—'}</div><div style="font-size: 10px; color: #666;">${s.portal_users?.email || ''}</div></td>` : ''}
-                <td><div style="font-weight: 700;">${s.assignments?.title || '—'}</div><div style="font-size: 10px; color: #666;">${s.assignments?.courses?.title || ''}</div></td>
-                <td><span style="display: inline-block; padding: 2px 8px; border-radius: 99px; font-size: 10px; font-weight: 800; text-transform: uppercase; background: ${statusColor}15; color: ${statusColor}; border: 1px solid ${statusColor}30;">${s.status}</span></td>
-                <td style="text-align: center;"><div style="font-size: 14px; font-weight: 900;">${s.grade ?? '—'} <span style="font-size: 10px; color: #999; font-weight: 400;">/ ${max}</span></div></td>
-                <td style="text-align: center;"><div style="font-weight: 900; color: ${info?.color === 'emerald' ? '#10b981' : info?.color === 'amber' ? '#f59e0b' : '#f43f5e'}">${info?.pct ? info.pct + '%' : '—'}</div></td>
-                <td style="text-align: center;"><div style="font-weight: 900; font-size: 16px;">${info?.letter || '—'}</div></td>
-            </tr>
-        `;
-    }).join('');
-
-    const html = `
-        <!DOCTYPE html>
-        <html>
-        <head>
-            <title>Grade Report - ${profile?.full_name || 'Rillcod'}</title>
-            <style>
-                @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;700;900&display=swap');
-                body { font-family: 'Inter', sans-serif; padding: 40px; color: #111; max-width: 1000px; margin: 0 auto; background: #fff; }
-                .header-container { display: flex; justify-content: space-between; align-items: center; border-bottom: 4px solid #1a1a2e; padding-bottom: 20px; margin-bottom: 30px; }
-                .logo-section { display: flex; align-items: center; gap: 15px; }
-                .logo { width: 60px; height: 60px; object-contain: contain; }
-                .brand-title { font-size: 24px; font-weight: 900; color: #000; text-transform: uppercase; letter-spacing: -0.02em; }
-                .brand-subtitle { font-size: 11px; color: #6366f1; font-weight: 800; text-transform: uppercase; letter-spacing: 0.2em; }
-                .doc-title { text-align: right; }
-                .doc-title h1 { margin: 0; font-size: 28px; font-weight: 900; text-transform: uppercase; color: #111; letter-spacing: -0.03em; }
-                .doc-title p { margin: 5px 0 0; font-size: 12px; font-weight: 700; color: #666; text-transform: uppercase; letter-spacing: 0.1em; }
-                
-                .meta-summary { display: grid; grid-template-cols: repeat(4, 1fr); gap: 20px; margin-bottom: 40px; background: #f8fafc; padding: 20px; border-radius: 16px; border: 1px solid #e2e8f0; }
-                .meta-item { border-left: 2px solid #e2e8f0; padding-left: 15px; }
-                .meta-label { font-size: 9px; font-weight: 900; color: #94a3b8; text-transform: uppercase; letter-spacing: 0.1em; margin-bottom: 4px; }
-                .meta-value { font-size: 14px; font-weight: 800; color: #1e293b; }
-                
-                table { width: 100%; border-collapse: collapse; margin-top: 20px; font-size: 13px; }
-                th { background: #f1f5f9; padding: 12px 15px; text-align: left; font-weight: 900; color: #475569; text-transform: uppercase; font-size: 10px; letter-spacing: 0.1em; border-bottom: 2px solid #e2e8f0; }
-                td { padding: 15px; border-bottom: 1px solid #f1f5f9; color: #334155; vertical-align: middle; }
-                
-                .footer { margin-top: 60px; border-top: 1px solid #eee; padding-top: 20px; text-align: center; }
-                .footer-text { font-size: 10px; color: #94a3b8; display: flex; justify-content: center; align-items: center; gap: 20px; }
-                
-                .print-btn { position: fixed; bottom: 30px; right: 30px; padding: 12px 24px; background: #1a1a2e; color: white; border: none; border-radius: 12px; cursor: pointer; font-weight: 900; text-transform: uppercase; font-size: 12px; letter-spacing: 0.1em; box-shadow: 0 10px 15px -3px rgba(0,0,0,0.1); transition: all 0.2s; }
-                .print-btn:hover { transform: translateY(-2px); box-shadow: 0 20px 25px -5px rgba(0,0,0,0.1); background: #000; }
-                
-                @media print {
-                    body { padding: 0; }
-                    .print-btn { display: none; }
+                <td style="text-align:center;font-weight:800;color:#64748b;">${idx + 1}</td>
+                ${
+                    isStaff
+                        ? `<td>
+                            <div style="font-weight:800;color:#0f172a;">${esc(s.portal_users?.full_name || '—')}</div>
+                            <div style="font-size:9px;color:#64748b;">${esc([studentGrade, s.portal_users?.email].filter(Boolean).join(' · '))}</div>
+                        </td>`
+                        : ''
                 }
-            </style>
-        </head>
-        <body>
-            <div class="header-container">
-                <div class="logo-section">
-                    <img src="/logo.png" alt="Rillcod Logo" class="logo" />
-                    <div>
-                        <div class="brand-title">Rillcod Technologies</div>
-                        <div class="brand-subtitle">Technical Excellence</div>
-                    </div>
-                </div>
-                <div class="doc-title">
-                    <h1>Academic Report</h1>
-                    <p>Official Performance Record</p>
-                </div>
-            </div>
+                <td>
+                    <div style="font-weight:700;color:#0f172a;">${esc(s.assignments?.title || '—')}</div>
+                    <div style="font-size:9px;color:#64748b;">${esc(s.assignments?.courses?.title || '')}</div>
+                </td>
+                <td style="text-align:center;">
+                    <span style="display:inline-block;padding:2px 7px;border-radius:4px;font-size:8.5px;font-weight:800;text-transform:uppercase;background:${statusBg};color:${statusFg};">${esc(s.status || 'pending')}</span>
+                </td>
+                <td style="text-align:center;font-weight:800;">${s.grade != null ? `${esc(s.grade)} / ${esc(max)}` : '—'}</td>
+                <td style="text-align:center;font-weight:900;color:${info?.color === 'emerald' ? '#047857' : info?.color === 'amber' ? '#b45309' : '#be123c'};">${info?.pct != null ? `${info.pct}%` : '—'}</td>
+                <td style="text-align:center;font-weight:900;color:#4f46e5;">${esc(info?.letter || '—')}</td>
+            </tr>`;
+        })
+        .join('');
 
-            <div class="meta-summary">
-                <div class="meta-item">
-                    <div class="meta-label">Issued To</div>
-                    <div class="meta-value">${profile?.full_name || 'Standard Report'}</div>
-                </div>
-                <div class="meta-item">
-                    <div class="meta-label">System Role</div>
-                    <div class="meta-value" style="text-transform: capitalize;">${isStaff ? 'Administrator View' : 'Student Record'}</div>
-                </div>
-                <div class="meta-item">
-                    <div class="meta-label">Record Date</div>
-                    <div class="meta-value">${today}</div>
-                </div>
-                <div class="meta-item">
-                    <div class="meta-label">Verification</div>
-                    <div class="meta-value">rillcod.com/verify</div>
-                </div>
-            </div>
+    const avgPct = pcts.length > 0 ? Math.round(pcts.reduce((a, b) => a + b, 0) / pcts.length) : null;
+    const passCount = pcts.filter((p) => p >= 50).length;
+    const passRate = pcts.length > 0 ? Math.round((passCount / pcts.length) * 100) : null;
 
-            <table>
-                <thead>
-                    <tr>
-                        ${isStaff ? '<th>Student Participant</th>' : ''}
-                        <th>Assignment / Programme</th>
-                        <th style="width: 100px;">Status</th>
-                        <th style="text-align: center; width: 100px;">Score</th>
-                        <th style="text-align: center; width: 80px;">%</th>
-                        <th style="text-align: center; width: 80px;">Grade</th>
-                    </tr>
-                </thead>
-                <tbody>
-                    ${rowsHtml}
-                    ${items.length === 0 ? '<tr><td colspan="6" style="text-align: center; padding: 60px; color: #94a3b8; font-weight: 700;">No academic records found for this period.</td></tr>' : ''}
-                </tbody>
-            </table>
-
-            <div class="footer">
-                <div class="footer-text">
-                    <span>© Rillcod Technologies Limited</span>
-                    <span>•</span>
-                    <span>26 Ogiesoba Avenue, GRA, Benin City</span>
-                    <span>•</span>
-                    <span>${brandContact.phoneShort}</span>
-                </div>
-            </div>
-
-            <button class="print-btn" onclick="window.print()">Print PDF Report</button>
-        </body>
-        </html>
-    `;
-
-    printWindow.document.write(html);
-    printWindow.document.close();
+    openOfficialOfficePrintable({
+        title: isStaff ? 'Official Gradebook & Assessment Ledger' : 'Student Academic Grade Record',
+        subtitle: 'Verified Assignment, Project & Coursework Marking Register',
+        docCodePrefix: 'RC-GRADEBOOK',
+        orientation: 'landscape',
+        schoolName: profile?.school_name || 'Rillcod Partner Institution',
+        metaItems: [
+            { label: isStaff ? 'Prepared By' : 'Student', value: profile?.full_name || 'Rillcod User' },
+            { label: 'Role', value: String(profile?.role || (isStaff ? 'Instructor' : 'Student')).toUpperCase() },
+            { label: 'Academic Term', value: context?.termLabel || 'Active Term Filter' },
+            { label: 'Class / Course', value: [context?.className, context?.courseName].filter(Boolean).join(' · ') || 'All Matching Records' },
+        ],
+        kpis: [
+            { label: 'Total Submissions', value: items.length, sub: `${gradedCount} graded · ${submittedCount} awaiting review` },
+            { label: 'Average Score', value: avgPct != null ? `${avgPct}%` : '—', tone: avgPct != null && avgPct >= 65 ? 'emerald' : 'indigo' },
+            { label: 'Credit / Pass Rate', value: passRate != null ? `${passRate}%` : '—', sub: `${passCount} scored ≥ 50%`, tone: passRate != null && passRate >= 70 ? 'emerald' : 'amber' },
+            { label: 'Awaiting Grading', value: submittedCount, tone: submittedCount > 0 ? 'amber' : 'emerald' },
+        ],
+        headers: [
+            { label: '#', align: 'center', width: '34px' },
+            ...(isStaff ? [{ label: 'Student & Class' }] : []),
+            { label: 'Assignment / Coursework' },
+            { label: 'Status', align: 'center', width: '92px' },
+            { label: 'Raw Marks', align: 'center', width: '92px' },
+            { label: 'Score %', align: 'center', width: '76px' },
+            { label: 'WAEC', align: 'center', width: '68px' },
+        ],
+        rowsHtml,
+        emptyMessage: 'No academic submission records match the selected term or class filter.',
+        signatories: isStaff
+            ? [
+                  { role: 'Facilitator / Instructor Signature & Date', name: profile?.full_name },
+                  { role: 'Academic Coordinator / Quality Assurance' },
+                  { role: 'School Principal / Head of Department Stamp' },
+              ]
+            : [
+                  { role: 'Student / Parent Acknowledgement', name: profile?.full_name },
+                  { role: 'Rillcod Academic Registry Verification' },
+              ],
+    });
 }
 
 // ─── Main Page ────────────────────────────────────────────────

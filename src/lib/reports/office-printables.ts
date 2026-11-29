@@ -1,5 +1,14 @@
 import { getWAECGrade } from '@/lib/grading';
 import { brandContact } from '@/config/brand';
+import {
+  formatHostMark,
+  hostLearningEvidence,
+  hostPapersFromMetrics,
+  hostSchoolScoreboard,
+  hostSchoolTotal,
+} from '@/lib/academic/host-marks';
+import { buildBroadsheet } from '@/lib/academic/broadsheet';
+import { resolveReportClassIdentity } from '@/lib/reports/class-identity';
 
 export interface OfficePrintableKpi {
   label: string;
@@ -363,6 +372,11 @@ export function openOfficialOfficePrintable(config: OfficePrintableConfig): bool
       ${sigHtml}
     </div>
 
+    <div style="margin-top:12px;padding:8px 12px;border:1px solid #cbd5e1;border-radius:6px;background:#f8fafc;display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:8px;font-size:8.5px;color:#475569;page-break-inside:avoid;">
+      <div><strong>ACCOUNTABILITY &amp; VERIFICATION DECLARATION:</strong> Scores recorded on this official ledger match the Rillcod Academic Registry at time of issue. Any manual alteration without Principal &amp; Coordinator counter-signature is invalid.</div>
+      <div style="font-weight:800;color:#1e1b4b;white-space:nowrap;">Verify online: rillcod.com/result-check · Ref: ${escapeHtml(docRef)}</div>
+    </div>
+
     <div class="footer-bar">
       <span>© ${new Date().getFullYear()} ${escapeHtml(orgName)} · Official Academic &amp; Administrative Printable</span>
       <span>Document Ref: ${escapeHtml(docRef)} · Generated ${escapeHtml(issuedDate)}</span>
@@ -382,6 +396,7 @@ export function openOfficialOfficePrintable(config: OfficePrintableConfig): bool
 export interface BroadsheetStudentRow {
   id: string;
   full_name: string;
+  student_grade?: string | null;
   class_label?: string | null;
   school_name?: string | null;
   report?: any | null;
@@ -389,7 +404,7 @@ export interface BroadsheetStudentRow {
 
 /**
  * Prints the complete 6-Component WAEC Class Master Broadsheet (or 3-paper Host School Broadsheet)
- * with full class analytics, grade distribution, and signatory blocks.
+ * with full class analytics, tie-aware positions, grade distribution, and signatory blocks.
  */
 export function printClassMasterBroadsheet(params: {
   students: BroadsheetStudentRow[];
@@ -404,18 +419,134 @@ export function printClassMasterBroadsheet(params: {
   instructorName?: string | null;
   scoringMode?: 'rillcod_weighted' | 'host_papers';
 }): boolean {
-  const isHost = params.scoringMode === 'host_papers';
+  const autoDetectedHost = params.students.some((s) => !!hostSchoolScoreboard(s.report?.engagement_metrics));
+  const isHost = params.scoringMode === 'host_papers' || autoDetectedHost;
   const rows = params.students;
+
+  const hostBroadsheet = isHost
+    ? buildBroadsheet(
+        rows.map((s) => ({
+          studentId: s.id,
+          studentName: s.full_name,
+          metrics: s.report?.engagement_metrics ?? null,
+        })),
+      )
+    : null;
+  const hostRowByStudentId = new Map((hostBroadsheet?.rows ?? []).map((r) => [r.studentId, r]));
+
+  // Tie-aware ranking for 6-component WAEC mode
+  const rillcodRankById = new Map<string, number>();
+  if (!isHost) {
+    const scoredList = rows
+      .map((s) => {
+        const raw = s.report?.overall_score;
+        const num = raw != null && raw !== '' && !Number.isNaN(Number(raw)) ? Math.round(Number(raw)) : null;
+        return { id: s.id, score: num };
+      })
+      .filter((x): x is { id: string; score: number } => x.score !== null)
+      .sort((a, b) => b.score - a.score);
+    let lastScore: number | null = null;
+    let lastPos = 0;
+    scoredList.forEach((item, idx) => {
+      if (lastScore !== null && item.score === lastScore) {
+        rillcodRankById.set(item.id, lastPos);
+      } else {
+        lastPos = idx + 1;
+        lastScore = item.score;
+        rillcodRankById.set(item.id, lastPos);
+      }
+    });
+  }
 
   const scoredScores: number[] = [];
   const gradeCounts: Record<string, number> = {};
   let publishedCount = 0;
   let draftCount = 0;
+  let awaitingPapersCount = 0;
+  let topStudentName: string | null = null;
+  let topStudentScore = -1;
 
   const rowsHtml = rows
     .map((s, i) => {
       const r = s.report;
       const em = r?.engagement_metrics ?? {};
+      const clsIdentity = resolveReportClassIdentity({
+        studentGrade: s.student_grade ?? r?.student_grade,
+        sectionClass: s.class_label ?? r?.section_class,
+      });
+
+      if (r?.is_published) publishedCount++;
+      else if (r) draftCount++;
+
+      if (isHost) {
+        const hb = hostRowByStudentId.get(s.id);
+        const papers = hb?.papers ?? hostPapersFromMetrics(em);
+        const partTotal = hostSchoolTotal(papers);
+        const complete = Boolean(hb?.complete);
+        const totalMark = hb?.total ?? (complete ? partTotal : null);
+        const overallNum =
+          totalMark?.percent ??
+          (complete && r?.overall_score != null && !Number.isNaN(Number(r.overall_score))
+            ? Math.round(Number(r.overall_score))
+            : null);
+        const waec = overallNum != null ? getWAECGrade(overallNum) : null;
+        const gradeCode = complete ? (hb?.grade || r?.overall_grade || waec?.code || '—') : partTotal ? 'Awaiting' : '—';
+
+        if (complete && overallNum != null) {
+          scoredScores.push(overallNum);
+          gradeCounts[gradeCode] = (gradeCounts[gradeCode] || 0) + 1;
+          if (overallNum > topStudentScore) {
+            topStudentScore = overallNum;
+            topStudentName = s.full_name;
+          }
+        } else if (partTotal) {
+          awaitingPapersCount++;
+        }
+
+        const learning = r ? hostLearningEvidence(r) : null;
+        const taughtVals = learning
+          ? [learning.classwork, learning.practical, learning.assignments, learning.attendance].filter(
+              (v): v is number => v !== null,
+            )
+          : [];
+        const taughtAvg =
+          taughtVals.length > 0
+            ? `${Math.round(taughtVals.reduce((a, b) => a + b, 0) / taughtVals.length)}%`
+            : '—';
+
+        const statusBadge = r?.is_published
+          ? `<span style="padding:2px 6px;border-radius:4px;background:#dcfce7;color:#047857;font-weight:800;font-size:8.5px;">PUBLISHED</span>`
+          : !complete && partTotal
+            ? `<span style="padding:2px 6px;border-radius:4px;background:#fef3c7;color:#b45309;font-weight:800;font-size:8.5px;">${3 - (hb?.missing.length ?? 0)}/3 PAPERS</span>`
+            : r
+              ? `<span style="padding:2px 6px;border-radius:4px;background:#fef3c7;color:#b45309;font-weight:800;font-size:8.5px;">DRAFT</span>`
+              : `<span style="padding:2px 6px;border-radius:4px;background:#f1f5f9;color:#64748b;font-weight:800;font-size:8.5px;">PENDING</span>`;
+
+        const pos = hb?.position;
+        return `
+        <tr>
+          <td style="text-align:center;font-weight:800;color:#64748b;">${i + 1}</td>
+          <td>
+            <div style="font-weight:800;color:#0f172a;">${escapeHtml(s.full_name)}</div>
+            <div style="font-size:9px;color:#64748b;">${escapeHtml(clsIdentity.combinedLabel)}</div>
+          </td>
+          <td style="text-align:center;font-weight:700;">${escapeHtml(formatHostMark(papers.first_test))}</td>
+          <td style="text-align:center;font-weight:700;">${escapeHtml(formatHostMark(papers.second_test))}</td>
+          <td style="text-align:center;font-weight:700;">${escapeHtml(formatHostMark(papers.examination))}</td>
+          <td style="text-align:center;font-weight:900;font-size:11.5px;color:#0f172a;">${
+            totalMark
+              ? `${escapeHtml(formatHostMark(totalMark))} (${totalMark.percent}%)`
+              : partTotal
+                ? `<span style="color:#b45309;">${escapeHtml(formatHostMark(partTotal))} (part)</span>`
+                : '—'
+          }</td>
+          <td style="text-align:center;font-weight:700;color:#334155;">${escapeHtml(taughtAvg)}</td>
+          <td style="text-align:center;font-weight:900;color:${complete ? '#4f46e5' : '#94a3b8'};">${escapeHtml(gradeCode)}</td>
+          <td style="text-align:center;font-weight:800;color:#0f172a;">${pos ? `#${pos}` : '—'}</td>
+          <td style="text-align:center;">${statusBadge}</td>
+        </tr>`;
+      }
+
       const overallNum =
         r?.overall_score != null && r.overall_score !== '' && !Number.isNaN(Number(r.overall_score))
           ? Math.round(Number(r.overall_score))
@@ -425,9 +556,11 @@ export function printClassMasterBroadsheet(params: {
       if (overallNum != null) {
         scoredScores.push(overallNum);
         gradeCounts[gradeCode] = (gradeCounts[gradeCode] || 0) + 1;
+        if (overallNum > topStudentScore) {
+          topStudentScore = overallNum;
+          topStudentName = s.full_name;
+        }
       }
-      if (r?.is_published) publishedCount++;
-      else if (r) draftCount++;
 
       const statusBadge = r?.is_published
         ? `<span style="padding:2px 6px;border-radius:4px;background:#dcfce7;color:#047857;font-weight:800;font-size:8.5px;">PUBLISHED</span>`
@@ -435,39 +568,20 @@ export function printClassMasterBroadsheet(params: {
           ? `<span style="padding:2px 6px;border-radius:4px;background:#fef3c7;color:#b45309;font-weight:800;font-size:8.5px;">DRAFT</span>`
           : `<span style="padding:2px 6px;border-radius:4px;background:#f1f5f9;color:#64748b;font-weight:800;font-size:8.5px;">PENDING</span>`;
 
-      if (isHost) {
-        const p1 = em.host_first_test_score ?? '—';
-        const p2 = em.host_second_test_score ?? '—';
-        const exam = em.host_exam_score ?? r?.theory_score ?? '—';
-        return `
-        <tr>
-          <td style="text-align:center;font-weight:800;color:#64748b;">${i + 1}</td>
-          <td>
-            <div style="font-weight:800;color:#0f172a;">${escapeHtml(s.full_name)}</div>
-            ${s.class_label ? `<div style="font-size:9px;color:#64748b;">${escapeHtml(s.class_label)}</div>` : ''}
-          </td>
-          <td style="text-align:center;font-weight:700;">${escapeHtml(p1)}</td>
-          <td style="text-align:center;font-weight:700;">${escapeHtml(p2)}</td>
-          <td style="text-align:center;font-weight:700;">${escapeHtml(exam)}</td>
-          <td style="text-align:center;font-weight:900;font-size:12px;color:#0f172a;">${overallNum != null ? `${overallNum}%` : '—'}</td>
-          <td style="text-align:center;font-weight:900;color:#4f46e5;">${escapeHtml(gradeCode)}</td>
-          <td style="text-align:center;">${statusBadge}</td>
-        </tr>`;
-      }
-
       const theory = r?.theory_score ?? '—';
       const classwork = em.classwork_score ?? '—';
       const practical = r?.practical_score ?? '—';
-      const assignments = r?.participation_score ?? '—';
-      const attendance = r?.attendance_score ?? '—';
+      const assignments = r?.attendance_score ?? '—';
+      const attendance = r?.participation_score ?? '—';
       const assessment = em.assessment_score ?? '—';
+      const pos = rillcodRankById.get(s.id);
 
       return `
       <tr>
         <td style="text-align:center;font-weight:800;color:#64748b;">${i + 1}</td>
         <td>
           <div style="font-weight:800;color:#0f172a;">${escapeHtml(s.full_name)}</div>
-          ${s.class_label ? `<div style="font-size:9px;color:#64748b;">${escapeHtml(s.class_label)}</div>` : ''}
+          <div style="font-size:9px;color:#64748b;">${escapeHtml(clsIdentity.combinedLabel)}</div>
         </td>
         <td style="text-align:center;font-weight:700;">${escapeHtml(theory)}</td>
         <td style="text-align:center;font-weight:700;">${escapeHtml(classwork)}</td>
@@ -477,6 +591,7 @@ export function printClassMasterBroadsheet(params: {
         <td style="text-align:center;font-weight:700;">${escapeHtml(assessment)}</td>
         <td style="text-align:center;font-weight:900;font-size:12px;color:#0f172a;">${overallNum != null ? `${overallNum}%` : '—'}</td>
         <td style="text-align:center;font-weight:900;color:#4f46e5;">${escapeHtml(gradeCode)}</td>
+        <td style="text-align:center;font-weight:800;color:#0f172a;">${pos ? `#${pos}` : '—'}</td>
         <td style="text-align:center;">${statusBadge}</td>
       </tr>`;
     })
@@ -492,22 +607,25 @@ export function printClassMasterBroadsheet(params: {
 
   const gradeSummaryHtml =
     Object.keys(gradeCounts).length > 0
-      ? `<div style="display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin-bottom:10px;padding:6px 10px;background:#f8fafc;border:1px solid #cbd5e1;border-radius:6px;font-size:9.5px;">
-          <strong style="text-transform:uppercase;color:#475569;margin-right:4px;">WAEC Grade Breakdown:</strong>
-          ${Object.entries(gradeCounts)
-            .sort(([a], [b]) => a.localeCompare(b))
-            .map(
-              ([code, cnt]) =>
-                `<span style="padding:2px 8px;border-radius:99px;background:#eef2ff;border:1px solid #c7d2fe;color:#3730a3;font-weight:800;">${escapeHtml(code)}: ${cnt}</span>`,
-            )
-            .join('')}
+      ? `<div style="display:flex;flex-wrap:wrap;gap:6px;align-items:center;justify-content:space-between;margin-bottom:10px;padding:6px 10px;background:#f8fafc;border:1px solid #cbd5e1;border-radius:6px;font-size:9.5px;">
+          <div style="display:flex;flex-wrap:wrap;gap:6px;align-items:center;">
+            <strong style="text-transform:uppercase;color:#475569;margin-right:4px;">WAEC Grade Breakdown:</strong>
+            ${Object.entries(gradeCounts)
+              .sort(([a], [b]) => a.localeCompare(b))
+              .map(
+                ([code, cnt]) =>
+                  `<span style="padding:2px 8px;border-radius:99px;background:#eef2ff;border:1px solid #c7d2fe;color:#3730a3;font-weight:800;">${escapeHtml(code)}: ${cnt}</span>`,
+              )
+              .join('')}
+          </div>
+          ${topStudentName ? `<div style="font-weight:800;color:#047857;">Top Performer: ${escapeHtml(topStudentName)} (${topStudentScore}%)</div>` : ''}
         </div>`
       : '';
 
   return openOfficialOfficePrintable({
     title: 'Class Master Performance Broadsheet',
     subtitle: isHost
-      ? 'Official Host School Paper Score Ledger (1st Test · 2nd Test · Examination)'
+      ? 'Official Host School Paper Score Ledger (First Test · Second Test · Examination + Taught Learning)'
       : 'Official 6-Component WAEC Continuous Assessment & Examination Ledger',
     docCodePrefix: 'RC-BROADSHEET',
     orientation: 'landscape',
@@ -526,13 +644,13 @@ export function printClassMasterBroadsheet(params: {
       {
         label: 'Class Average',
         value: avgScore != null ? `${avgScore}%` : '—',
-        sub: avgScore != null ? getWAECGrade(avgScore).label : 'No scores yet',
+        sub: avgScore != null ? getWAECGrade(avgScore).label : 'No complete scores yet',
         tone: avgScore != null && avgScore >= 65 ? 'emerald' : 'indigo',
       },
       {
         label: 'Highest Score',
         value: maxScore != null ? `${maxScore}%` : '—',
-        sub: `${scoredScores.length} of ${rows.length} scored`,
+        sub: `${scoredScores.length} of ${rows.length} complete`,
         tone: 'emerald',
       },
       {
@@ -542,36 +660,39 @@ export function printClassMasterBroadsheet(params: {
         tone: passRate != null && passRate >= 70 ? 'emerald' : 'amber',
       },
       {
-        label: 'Pending Reports',
-        value: Math.max(0, rows.length - publishedCount - draftCount),
-        sub: 'Awaiting grading',
-        tone: rows.length - publishedCount - draftCount > 0 ? 'rose' : 'emerald',
+        label: isHost && awaitingPapersCount > 0 ? 'Awaiting Papers' : 'Pending Reports',
+        value: isHost && awaitingPapersCount > 0 ? awaitingPapersCount : Math.max(0, rows.length - publishedCount - draftCount),
+        sub: isHost && awaitingPapersCount > 0 ? '1–2 of 3 papers entered' : 'Awaiting grading',
+        tone: Math.max(awaitingPapersCount, rows.length - publishedCount - draftCount) > 0 ? 'rose' : 'emerald',
       },
     ],
     summaryBlockHtml: gradeSummaryHtml,
     headers: isHost
       ? [
-          { label: '#', align: 'center', width: '34px' },
-          { label: 'Student Name' },
-          { label: 'First Test', align: 'center', width: '88px' },
-          { label: 'Second Test', align: 'center', width: '88px' },
-          { label: 'Examination', align: 'center', width: '88px' },
-          { label: 'School Paper Total', align: 'center', width: '98px' },
-          { label: 'WAEC Grade', align: 'center', width: '82px' },
-          { label: 'Status', align: 'center', width: '92px' },
+          { label: '#', align: 'center', width: '32px' },
+          { label: 'Student & Class' },
+          { label: 'First Test', align: 'center', width: '82px' },
+          { label: 'Second Test', align: 'center', width: '82px' },
+          { label: 'Examination', align: 'center', width: '84px' },
+          { label: 'School Paper Total', align: 'center', width: '112px' },
+          { label: 'Taught Avg', align: 'center', width: '76px' },
+          { label: 'WAEC Grade', align: 'center', width: '76px' },
+          { label: 'Rank', align: 'center', width: '54px' },
+          { label: 'Status', align: 'center', width: '88px' },
         ]
       : [
-          { label: '#', align: 'center', width: '32px' },
-          { label: 'Student Name' },
-          { label: 'Theory (20%)', align: 'center', width: '76px' },
-          { label: 'Classwork (10%)', align: 'center', width: '84px' },
-          { label: 'Practical (25%)', align: 'center', width: '82px' },
-          { label: 'Assign. (20%)', align: 'center', width: '78px' },
-          { label: 'Attend. (10%)', align: 'center', width: '76px' },
-          { label: 'Mid-Term (15%)', align: 'center', width: '82px' },
-          { label: 'Overall %', align: 'center', width: '76px' },
-          { label: 'WAEC', align: 'center', width: '64px' },
-          { label: 'Status', align: 'center', width: '84px' },
+          { label: '#', align: 'center', width: '30px' },
+          { label: 'Student & Class' },
+          { label: 'Theory (20%)', align: 'center', width: '72px' },
+          { label: 'Classwork (10%)', align: 'center', width: '78px' },
+          { label: 'Practical (25%)', align: 'center', width: '76px' },
+          { label: 'Assign. (20%)', align: 'center', width: '74px' },
+          { label: 'Attend. (10%)', align: 'center', width: '72px' },
+          { label: 'Mid-Term (15%)', align: 'center', width: '76px' },
+          { label: 'Overall %', align: 'center', width: '70px' },
+          { label: 'WAEC', align: 'center', width: '58px' },
+          { label: 'Rank', align: 'center', width: '52px' },
+          { label: 'Status', align: 'center', width: '82px' },
         ],
     rowsHtml,
     signatories: [
@@ -599,17 +720,23 @@ export function printBlankClassMarkSheet(params: {
 }): boolean {
   const isHost = params.scoringMode === 'host_papers';
   const rowsHtml = params.students
-    .map(
-      (s, idx) => `
+    .map((s, idx) => {
+      const clsIdentity = resolveReportClassIdentity({
+        studentGrade: s.grade,
+        sectionClass: s.section_class || params.className,
+      });
+      return `
       <tr>
         <td style="text-align:center;font-weight:800;color:#64748b;">${idx + 1}</td>
         <td>
           <div style="font-weight:800;color:#0f172a;">${escapeHtml(s.full_name)}</div>
         </td>
-        <td style="text-align:center;font-size:9.5px;color:#475569;">${escapeHtml(s.grade || s.section_class || '—')}</td>
+        <td style="text-align:center;font-size:9.5px;color:#475569;font-weight:700;">${escapeHtml(clsIdentity.classLabel || clsIdentity.combinedLabel)}</td>
         ${
           isHost
             ? `
+          <td>&nbsp;</td>
+          <td>&nbsp;</td>
           <td>&nbsp;</td>
           <td>&nbsp;</td>
           <td>&nbsp;</td>
@@ -625,21 +752,21 @@ export function printBlankClassMarkSheet(params: {
           <td>&nbsp;</td>
           <td>&nbsp;</td>`
         }
-      </tr>`,
-    )
+      </tr>`;
+    })
     .join('');
 
   return openOfficialOfficePrintable({
     title: 'Official Classroom Score & Attendance Recording Sheet',
     subtitle: isHost
-      ? 'Offline Exam & Test Mark Sheet (1st Test · 2nd Test · Examination)'
+      ? 'Offline Exam & Test Mark Sheet (First Test · Second Test · Examination + Classroom Evidence)'
       : 'Offline 6-Component WAEC Score Collection & Attendance Register',
     docCodePrefix: 'RC-MARKSHEET',
     orientation: 'landscape',
     schoolName: params.schoolName,
     schoolLogoUrl: params.schoolLogoUrl,
     instructionHtml:
-      '<strong>CLASSROOM / EXAM HALL USE:</strong> Record raw percentage scores (0–100) or component marks clearly in ink. You can enter these marks directly into the Result Builder or upload a scanned/typed copy using <strong>Import Scores (.PDF / .TXT)</strong>.',
+      '<strong>CLASSROOM / EXAM HALL USE:</strong> Record official paper marks and classroom scores clearly in ink. Enter paper marks in the Class Paper Mark Sheet (or upload via <strong>Import Scores</strong> in Result Builder).',
     metaItems: [
       { label: 'Class / Cohort', value: params.className || 'Class Roster' },
       { label: 'Course / Module', value: params.courseName || 'Assigned Course' },
@@ -649,19 +776,21 @@ export function printBlankClassMarkSheet(params: {
     ],
     headers: isHost
       ? [
-          { label: '#', align: 'center', width: '32px' },
-          { label: 'Student Full Name', width: '240px' },
-          { label: 'Grade', align: 'center', width: '70px' },
-          { label: '1st Test (/20)', align: 'center', width: '95px' },
-          { label: '2nd Test (/20)', align: 'center', width: '95px' },
-          { label: 'Exam (/60)', align: 'center', width: '95px' },
-          { label: 'Total (/100)', align: 'center', width: '95px' },
+          { label: '#', align: 'center', width: '30px' },
+          { label: 'Student Full Name', width: '210px' },
+          { label: 'Class', align: 'center', width: '68px' },
+          { label: 'First Test (/20)', align: 'center', width: '84px' },
+          { label: 'Second Test (/20)', align: 'center', width: '86px' },
+          { label: 'Examination (/60)', align: 'center', width: '92px' },
+          { label: 'Paper Total (/100)', align: 'center', width: '92px' },
+          { label: 'Classwork %', align: 'center', width: '78px' },
+          { label: 'Practical %', align: 'center', width: '78px' },
           { label: 'Teacher Remark / Notes' },
         ]
       : [
           { label: '#', align: 'center', width: '32px' },
           { label: 'Student Full Name', width: '210px' },
-          { label: 'Grade', align: 'center', width: '64px' },
+          { label: 'Class', align: 'center', width: '64px' },
           { label: 'Theory (0-100)', align: 'center', width: '78px' },
           { label: 'Classwork (0-100)', align: 'center', width: '82px' },
           { label: 'Practical (0-100)', align: 'center', width: '82px' },

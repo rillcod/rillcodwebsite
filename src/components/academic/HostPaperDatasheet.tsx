@@ -35,8 +35,16 @@ import {
 import { getWAECGrade } from '@/lib/grading';
 import { openOfficialOfficePrintable } from '@/lib/reports/office-printables';
 import { buildCbtNewHref, buildClassTeachingHref, hostPaperDatasheetHref } from '@/lib/curriculum/href';
+import { learnerReportHref } from '@/components/reports/LearnerReportFlowStrip';
+import { resolveReportClassIdentity } from '@/lib/reports/class-identity';
 
-type StudentRow = { id: string; full_name: string | null; session_status?: string | null };
+type StudentRow = {
+  id: string;
+  full_name: string | null;
+  grade?: string | null;
+  section_class?: string | null;
+  session_status?: string | null;
+};
 
 type SessionRow = {
   id?: string;
@@ -725,9 +733,16 @@ export function HostPaperDatasheet(props: {
       const gradeCode = m?.waec?.code ?? '—';
       const remark = m?.waec?.label ?? 'Pending';
       const source = m?.isCbt ? 'Online CBT' : m?.earned !== null ? 'Hall Paper' : 'Missing';
+      const clsIdentity = resolveReportClassIdentity({
+        studentGrade: student.grade,
+        sectionClass: student.section_class || className,
+      });
       return `<tr>
         <td style="text-align:center;font-weight:700;color:#64748b;">${index + 1}</td>
-        <td style="font-weight:700;">${escapeHtml(student.full_name || 'Student')}</td>
+        <td>
+          <div style="font-weight:800;color:#0f172a;">${escapeHtml(student.full_name || 'Student')}</div>
+          ${clsIdentity.classLabel ? `<div style="font-size:9px;color:#64748b;">Class: ${escapeHtml(clsIdentity.classLabel)}</div>` : ''}
+        </td>
         <td style="text-align:right;font-weight:800;">${earnedText}</td>
         <td style="text-align:right;font-weight:700;">${pctText}</td>
         <td style="text-align:center;font-weight:900;">${escapeHtml(gradeCode)}</td>
@@ -743,7 +758,7 @@ export function HostPaperDatasheet(props: {
       orientation: 'portrait',
       schoolName: schoolName || profile?.school_name || 'Partner School',
       metaItems: [
-        { label: 'Class', value: className || 'Class' },
+        { label: 'Class / Section', value: className || 'Class' },
         { label: 'Course / Subject', value: courseName || programName || 'Coding & Robotics' },
         { label: 'Assessment', value: `${paperName} (Max ${hallMax})` },
         { label: 'Recorded By', value: profile?.full_name || 'Instructor' },
@@ -756,7 +771,7 @@ export function HostPaperDatasheet(props: {
       ],
       headers: [
         { label: '#', align: 'center', width: '36px' },
-        { label: 'Learner Full Name', align: 'left' },
+        { label: 'Learner & Class', align: 'left' },
         { label: `Score / ${hallMax}`, align: 'right', width: '88px' },
         { label: '%', align: 'right', width: '58px' },
         { label: 'Grade', align: 'center', width: '60px' },
@@ -764,11 +779,16 @@ export function HostPaperDatasheet(props: {
         { label: 'Source', align: 'center', width: '78px' },
       ],
       rowsHtml,
+      signatories: [
+        { role: 'Subject Facilitator Signature & Date', name: profile?.full_name },
+        { role: 'Academic Coordinator / QA Verification' },
+        { role: 'School Principal / Head of School Stamp' },
+      ],
     });
     if (!ok) setError('Allow pop-ups to open the printable PDF mark sheet.');
   };
 
-  // Executive Combined 3-Paper Master Broadsheet PDF (1st Test + 2nd Test + Exam + Total + Rank)
+  // Executive Combined 3-Paper Master Broadsheet PDF (1st Test + 2nd Test + Exam + Total + Tie-Aware Rank)
   const handlePrintCombinedBroadsheet = () => {
     const f1Max = props.kind === 'first_test' ? hallMax : paperSnapshots.first_test.max;
     const f2Max = props.kind === 'second_test' ? hallMax : paperSnapshots.second_test.max;
@@ -779,35 +799,56 @@ export function HostPaperDatasheet(props: {
       const f1 = props.kind === 'first_test' ? m?.earned : (paperSnapshots.first_test.byStudent[s.id]?.earned ?? null);
       const f2 = props.kind === 'second_test' ? m?.earned : (paperSnapshots.second_test.byStudent[s.id]?.earned ?? null);
       const ex = props.kind === 'examination' ? m?.earned : (paperSnapshots.examination.byStudent[s.id]?.earned ?? null);
+      const allThreeComplete = f1 !== null && f2 !== null && ex !== null;
       return {
         student: s,
         f1,
         f2,
         ex,
+        complete: allThreeComplete,
         total: m?.combinedEarned ?? 0,
         max: m?.combinedMax ?? 0,
-        pct: m?.combinedPct ?? null,
-        waec: m?.combinedWaec ?? null,
+        pct: allThreeComplete ? (m?.combinedPct ?? null) : null,
+        waec: allThreeComplete ? (m?.combinedWaec ?? null) : null,
       };
     });
 
+    // Tie-aware ranking across complete 3-paper rows (matching src/lib/academic/broadsheet.ts)
     const sortedForRank = [...ranked]
-      .filter((r) => r.pct !== null)
+      .filter((r) => r.complete && r.pct !== null)
       .sort((a, b) => (b.pct ?? -1) - (a.pct ?? -1));
     const rankById = new Map<string, number>();
-    sortedForRank.forEach((r, idx) => rankById.set(r.student.id, idx + 1));
+    let lastPct: number | null = null;
+    let lastPos = 0;
+    sortedForRank.forEach((r, idx) => {
+      const p = r.pct!;
+      if (lastPct !== null && p === lastPct) {
+        rankById.set(r.student.id, lastPos);
+      } else {
+        lastPos = idx + 1;
+        lastPct = p;
+        rankById.set(r.student.id, lastPos);
+      }
+    });
 
     const rowsHtml = ranked.map((r, idx) => {
       const pos = rankById.get(r.student.id);
+      const clsIdentity = resolveReportClassIdentity({
+        studentGrade: r.student.grade,
+        sectionClass: r.student.section_class || className,
+      });
       return `<tr>
         <td style="text-align:center;color:#64748b;font-weight:700;">${idx + 1}</td>
-        <td style="font-weight:700;">${escapeHtml(r.student.full_name || 'Student')}</td>
-        <td style="text-align:right;">${r.f1 !== null ? r.f1 : '—'}</td>
-        <td style="text-align:right;">${r.f2 !== null ? r.f2 : '—'}</td>
-        <td style="text-align:right;">${r.ex !== null ? r.ex : '—'}</td>
-        <td style="text-align:right;font-weight:800;">${r.max > 0 ? `${r.total}/${r.max}` : '—'}</td>
+        <td>
+          <div style="font-weight:800;color:#0f172a;">${escapeHtml(r.student.full_name || 'Student')}</div>
+          ${clsIdentity.classLabel ? `<div style="font-size:9px;color:#64748b;">${escapeHtml(clsIdentity.classLabel)}</div>` : ''}
+        </td>
+        <td style="text-align:right;font-weight:700;">${r.f1 !== null ? `${r.f1}/${f1Max}` : '—'}</td>
+        <td style="text-align:right;font-weight:700;">${r.f2 !== null ? `${r.f2}/${f2Max}` : '—'}</td>
+        <td style="text-align:right;font-weight:700;">${r.ex !== null ? `${r.ex}/${exMax}` : '—'}</td>
+        <td style="text-align:right;font-weight:800;">${r.complete && r.max > 0 ? `${r.total}/${r.max}` : r.max > 0 ? `${r.total}/${r.max} (part)` : '—'}</td>
         <td style="text-align:right;font-weight:800;">${r.pct !== null ? `${r.pct}%` : '—'}</td>
-        <td style="text-align:center;font-weight:900;">${escapeHtml(r.waec?.code ?? '—')}</td>
+        <td style="text-align:center;font-weight:900;color:#4f46e5;">${escapeHtml(r.waec?.code ?? (r.max > 0 ? 'Pending' : '—'))}</td>
         <td style="text-align:center;font-weight:700;">${pos ? `#${pos}` : '—'}</td>
       </tr>`;
     }).join('');
@@ -823,29 +864,34 @@ export function HostPaperDatasheet(props: {
       orientation: 'landscape',
       schoolName: schoolName || profile?.school_name || 'Partner School',
       metaItems: [
-        { label: 'Class', value: className || 'Class' },
+        { label: 'Class / Section', value: className || 'Class' },
         { label: 'Course', value: courseName || programName || 'Coding & Robotics' },
-        { label: 'Weighting', value: `1st (${f1Max}) + 2nd (${f2Max}) + Exam (${exMax})` },
+        { label: 'Paper Structure', value: `First Test (/${f1Max}) + Second Test (/${f2Max}) + Exam (/${exMax})` },
         { label: 'Prepared By', value: profile?.full_name || 'Instructor' },
       ],
       kpis: [
-        { label: 'Class Size', value: roster.length, tone: 'indigo' },
+        { label: 'Class Size', value: roster.length, sub: `${combinedPcts.length} complete 3-paper records`, tone: 'indigo' },
         { label: 'Combined Average', value: overallAvg !== null ? `${overallAvg}% (${getWAECGrade(overallAvg).code})` : '—', tone: 'emerald' },
-        { label: 'Combined Pass Rate', value: overallPass !== null ? `${overallPass}%` : '—', tone: 'default' },
-        { label: 'Graded Learners', value: combinedPcts.length, tone: 'default' },
+        { label: 'Credit / Pass Rate', value: overallPass !== null ? `${overallPass}%` : '—', sub: 'Complete 3-paper learners ≥ 50%', tone: 'default' },
+        { label: 'Awaiting Papers', value: Math.max(0, roster.length - combinedPcts.length), sub: 'Held safely until all 3 entered', tone: roster.length - combinedPcts.length > 0 ? 'amber' : 'emerald' },
       ],
       headers: [
         { label: '#', align: 'center', width: '34px' },
-        { label: 'Learner Full Name', align: 'left' },
-        { label: `1st Test (/${f1Max})`, align: 'right', width: '84px' },
-        { label: `2nd Test (/${f2Max})`, align: 'right', width: '84px' },
-        { label: `Exam (/${exMax})`, align: 'right', width: '80px' },
-        { label: 'Total', align: 'right', width: '84px' },
+        { label: 'Learner & Class', align: 'left' },
+        { label: `First Test (/${f1Max})`, align: 'right', width: '92px' },
+        { label: `Second Test (/${f2Max})`, align: 'right', width: '92px' },
+        { label: `Examination (/${exMax})`, align: 'right', width: '94px' },
+        { label: 'School Paper Total', align: 'right', width: '104px' },
         { label: 'Overall %', align: 'right', width: '74px' },
-        { label: 'WAEC', align: 'center', width: '58px' },
+        { label: 'WAEC', align: 'center', width: '64px' },
         { label: 'Rank', align: 'center', width: '56px' },
       ],
       rowsHtml,
+      signatories: [
+        { role: 'Facilitator / Instructor Signature & Date', name: profile?.full_name },
+        { role: 'Academic Coordinator / Quality Assurance' },
+        { role: 'School Principal / Head of School Stamp' },
+      ],
     });
     if (!ok) setError('Allow pop-ups to print the combined broadsheet PDF.');
   };
@@ -938,6 +984,18 @@ export function HostPaperDatasheet(props: {
             >
               <PrinterIcon className="h-4 w-4" /> Exam Paper
             </button>
+            <Link
+              href={learnerReportHref('write', {
+                classId: props.classId,
+                courseId: courseId || props.courseId,
+                schoolId: schoolId || props.schoolId,
+                studentId: props.studentId ?? undefined,
+              })}
+              onClick={guardNavigation}
+              className="inline-flex min-h-10 items-center gap-1.5 rounded-xl border border-primary/35 bg-primary/10 px-3 text-xs font-black text-primary hover:bg-primary/20"
+            >
+              <ClipboardDocumentListIcon className="h-4 w-4" /> Write Reports
+            </Link>
             <Link
               href={generateHref}
               onClick={guardNavigation}

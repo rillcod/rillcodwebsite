@@ -1,5 +1,10 @@
 import { average } from './calculations';
 import { measuredAttendancePercentage } from '@/lib/attendance/policy';
+import {
+  formatHostMark,
+  hostSchoolScoreboard,
+  hostTestsCombined,
+} from '@/lib/academic/host-marks';
 
 import {
   resolveProgressReportCourseEvidence,
@@ -80,30 +85,121 @@ export function parseEngagementMetrics(
   if (!metrics || typeof metrics !== 'object' || Array.isArray(metrics)) {
     return { classwork: null, assessment: null };
   }
-  const classwork = Number((metrics as EngagementMetrics).classwork_score);
-  const assessment = Number((metrics as EngagementMetrics).assessment_score);
+  const rawClasswork = (metrics as EngagementMetrics).classwork_score;
+  const rawAssessment = (metrics as EngagementMetrics).assessment_score;
+  const classwork = rawClasswork == null ? NaN : Number(rawClasswork);
+  const assessment = rawAssessment == null ? NaN : Number(rawAssessment);
   return {
     classwork: Number.isFinite(classwork) ? classwork : null,
     assessment: Number.isFinite(assessment) ? assessment : null,
   };
 }
 
-/** Canonical mapping from DB columns to report semantics. */
+/** Canonical mapping from DB columns to report semantics (including compulsory 3-paper host school reports). */
 export function mapProgressReportScores(row: StudentProgressReportRow): MappedProgressReportScores {
   const engagement = parseEngagementMetrics(row);
+  const hostBoard = hostSchoolScoreboard(row?.engagement_metrics);
+  const firstPaper = hostBoard?.papers.find((p) => p.kind === 'first_test')?.mark ?? null;
+  const secondPaper = hostBoard?.papers.find((p) => p.kind === 'second_test')?.mark ?? null;
+  const examPaper = hostBoard?.papers.find((p) => p.kind === 'examination')?.mark ?? null;
+  const combinedTests = hostBoard
+    ? hostTestsCombined({
+        first_test: firstPaper,
+        second_test: secondPaper,
+        examination: examPaper,
+      })
+    : null;
+
   const exam = Number(row.overall_score);
   const attendance = Number(row.participation_score);
   const assignments = Number(row.attendance_score);
   const theory = Number(row.theory_score);
   const practical = Number(row.practical_score);
   return {
-    exam: Number.isFinite(exam) ? clampScore(exam) : null,
-    attendance: Number.isFinite(attendance) ? clampScore(attendance) : null,
-    assignments: Number.isFinite(assignments) ? clampScore(assignments) : null,
+    exam:
+      row.overall_score != null && Number.isFinite(exam)
+        ? clampScore(exam)
+        : hostBoard?.total
+          ? clampScore(hostBoard.total.percent)
+          : null,
+    attendance: row.participation_score != null && Number.isFinite(attendance) ? clampScore(attendance) : null,
+    assignments: row.attendance_score != null && Number.isFinite(assignments) ? clampScore(assignments) : null,
     classwork: engagement.classwork,
-    assessment: engagement.assessment,
-    theory: Number.isFinite(theory) ? clampScore(theory) : null,
-    practical: Number.isFinite(practical) ? clampScore(practical) : null,
+    assessment:
+      engagement.assessment != null
+        ? clampScore(engagement.assessment)
+        : combinedTests
+          ? clampScore(combinedTests.percent)
+          : null,
+    theory:
+      row.theory_score != null && Number.isFinite(theory)
+        ? clampScore(theory)
+        : examPaper
+          ? clampScore(examPaper.percent)
+          : null,
+    practical: row.practical_score != null && Number.isFinite(practical) ? clampScore(practical) : null,
+  };
+}
+
+export type HostPaperPoolSummary = {
+  usesHostPapers: boolean;
+  firstTestPercent: number | null;
+  secondTestPercent: number | null;
+  examinationPercent: number | null;
+  totalPercent: number | null;
+  firstTestLabel: string | null;
+  secondTestLabel: string | null;
+  examinationLabel: string | null;
+  totalLabel: string | null;
+};
+
+/** Extract First Test, Second Test & Examination marks from published host_school reports when present. */
+export function extractHostPaperSummary(rows: StudentProgressReportRow[]): HostPaperPoolSummary {
+  const boards = rows
+    .map((row) => hostSchoolScoreboard(row?.engagement_metrics))
+    .filter((b): b is NonNullable<ReturnType<typeof hostSchoolScoreboard>> => Boolean(b));
+  if (boards.length === 0) {
+    return {
+      usesHostPapers: false,
+      firstTestPercent: null,
+      secondTestPercent: null,
+      examinationPercent: null,
+      totalPercent: null,
+      firstTestLabel: null,
+      secondTestLabel: null,
+      examinationLabel: null,
+      totalLabel: null,
+    };
+  }
+  const primary = boards[0];
+  const p1 = primary.papers.find((p) => p.kind === 'first_test')?.mark ?? null;
+  const p2 = primary.papers.find((p) => p.kind === 'second_test')?.mark ?? null;
+  const ex = primary.papers.find((p) => p.kind === 'examination')?.mark ?? null;
+  return {
+    usesHostPapers: true,
+    firstTestPercent: averageNullable(
+      boards.flatMap((b) => {
+        const m = b.papers.find((p) => p.kind === 'first_test')?.mark;
+        return m ? [m.percent] : [];
+      }),
+    ),
+    secondTestPercent: averageNullable(
+      boards.flatMap((b) => {
+        const m = b.papers.find((p) => p.kind === 'second_test')?.mark;
+        return m ? [m.percent] : [];
+      }),
+    ),
+    examinationPercent: averageNullable(
+      boards.flatMap((b) => {
+        const m = b.papers.find((p) => p.kind === 'examination')?.mark;
+        return m ? [m.percent] : [];
+      }),
+    ),
+    totalPercent: averageNullable(boards.flatMap((b) => (b.total ? [b.total.percent] : []))),
+    firstTestLabel: p1 ? formatHostMark(p1) : null,
+    secondTestLabel: p2 ? formatHostMark(p2) : null,
+    examinationLabel: ex ? formatHostMark(ex) : null,
+    totalLabel: primary.total ? formatHostMark(primary.total) : null,
   };
 }
 

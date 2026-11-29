@@ -47,6 +47,7 @@ import {
 import { automaticResultHasNoEvidence } from '@/lib/reports/score';
 import { formatHostMark, hostLearningEvidence, hostSchoolScoreboard } from '@/lib/academic/host-marks';
 import { printClassMasterBroadsheet } from '@/lib/reports/office-printables';
+import { resolveReportClassIdentity } from '@/lib/reports/class-identity';
 import { accessCardCodeForStudent, formatAccessCardCodeDisplay } from '@/lib/access-card-code';
 import { escapeHtml } from '@/lib/cbt/print-utils';
 import { ScaledReportCard, generateReportPDF, shareReportCard } from '@/lib/pdf-utils';
@@ -1543,6 +1544,7 @@ function ResultsPageInner() {
             students: studentsToSheet.map(s => ({
                 id: s.id,
                 full_name: s.full_name ?? 'Student',
+                student_grade: (s as any).grade || fullRMap[s.id]?.student_grade || null,
                 class_label: studentClassName(s) || null,
                 school_name: studentSchoolName(s) || null,
                 report: fullRMap[s.id] ?? null,
@@ -2713,93 +2715,183 @@ function ResultsPageInner() {
                 </div>
               </div>
 
-              {/* Summary strip + student table */}
-              <>
-                  <div style={{
-                    background: 'linear-gradient(135deg, #1e3a8a 0%, #2563eb 100%)',
-                    borderRadius: '10px', padding: '12px 20px', marginBottom: '16px',
-                    display: 'flex', alignItems: 'center', justifyContent: 'space-between',
-                  }}>
-                    <div>
-                      <div style={{ fontSize: '16px', fontWeight: 900, color: '#fff' }}>Student Progress Reports</div>
-                      <div style={{ fontSize: '11px', color: 'rgba(255,255,255,0.7)', marginTop: '2px' }}>
-                        {filterSchool && `School: ${filterSchool}  ·  `}
-                        {filterClass && `Class: ${filterClass}  ·  `}
-                        {filtered.length} student{filtered.length !== 1 ? 's' : ''}
-                      </div>
-                    </div>
-                    <div style={{ display: 'flex', gap: '10px' }}>
-                      {WAEC_TIERS.map(tier => {
-                        const cnt = filtered.filter(s => {
-                          const g = (reportsMap[s.id]?.overall_grade ?? '').toUpperCase().trim();
-                          return tier.codes.includes(g) ||
-                            (g.length === 1 && tier.codes.some(c => c[0] === g));
-                        }).length;
-                        const hexMap: Record<string, string> = {
-                          'A1': '#10b981', 'B2/B3': '#22c55e', 'C': '#3b82f6',
-                          'D7': '#f59e0b', 'E8': '#f97316', 'F9': '#ef4444',
-                        };
-                        return cnt > 0 ? (
-                          <div key={tier.label} style={{ textAlign: 'center', color: '#fff' }}>
-                            <div style={{ fontSize: '16px', fontWeight: 900, lineHeight: 1 }}>{cnt}</div>
-                            <div style={{ fontSize: '9px', fontWeight: 700, color: hexMap[tier.label] ?? '#9ca3af', background: 'rgba(255,255,255,0.15)', borderRadius: '4px', padding: '1px 5px', marginTop: '2px' }}>{tier.label}</div>
+              {/* Summary strip + statistical KPIs + student table + accountability sign-off */}
+              {(() => {
+                  const printScores = filtered
+                      .map((s) => {
+                          const r = reportsMap[s.id];
+                          const hb = hostSchoolScoreboard(r?.engagement_metrics);
+                          if (hb) return hb.complete ? (hb.total?.percent ?? null) : null;
+                          return r?.overall_score != null && Number.isFinite(Number(r.overall_score))
+                              ? Math.round(Number(r.overall_score))
+                              : null;
+                      })
+                      .filter((n): n is number => n !== null);
+                  const printAvg = printScores.length
+                      ? Math.round(printScores.reduce((a, b) => a + b, 0) / printScores.length)
+                      : null;
+                  const printPassCount = printScores.filter((v) => v >= 50).length;
+                  const printPassRate = printScores.length
+                      ? Math.round((printPassCount / printScores.length) * 100)
+                      : null;
+                  const printPubCount = filtered.filter((s) => reportsMap[s.id]?.is_published).length;
+                  const printDraftCount = filtered.filter((s) => reportsMap[s.id] && !reportsMap[s.id]?.is_published).length;
+                  const printAnyHost = filtered.some((s) => !!hostSchoolScoreboard(reportsMap[s.id]?.engagement_metrics));
+
+                  return (
+                      <>
+                          <div style={{
+                              background: 'linear-gradient(135deg, #1e3a8a 0%, #2563eb 100%)',
+                              borderRadius: '10px', padding: '12px 20px', marginBottom: '12px',
+                              display: 'flex', alignItems: 'center', justifyContent: 'space-between',
+                          }}>
+                              <div>
+                                  <div style={{ fontSize: '16px', fontWeight: 900, color: '#fff' }}>Official Student Performance &amp; Result Summary</div>
+                                  <div style={{ fontSize: '11px', color: 'rgba(255,255,255,0.82)', marginTop: '2px' }}>
+                                      {confirmedPeriod?.term && `${confirmedPeriod.term}${confirmedPeriod.year ? ` · ${confirmedPeriod.year}` : ''}  ·  `}
+                                      {filterSchool && `School: ${filterSchool}  ·  `}
+                                      {filterClass && `Class: ${filterClass}  ·  `}
+                                      {filtered.length} student{filtered.length !== 1 ? 's' : ''}
+                                  </div>
+                              </div>
+                              <div style={{ display: 'flex', gap: '10px' }}>
+                                  {WAEC_TIERS.map(tier => {
+                                      const cnt = filtered.filter(s => {
+                                          const g = (reportsMap[s.id]?.overall_grade ?? '').toUpperCase().trim();
+                                          return tier.codes.includes(g) ||
+                                              (g.length === 1 && tier.codes.some(c => c[0] === g));
+                                      }).length;
+                                      const hexMap: Record<string, string> = {
+                                          'A1': '#10b981', 'B2/B3': '#22c55e', 'C': '#60a5fa',
+                                          'D7': '#fbbf24', 'E8': '#fb923c', 'F9': '#f87171',
+                                      };
+                                      return cnt > 0 ? (
+                                          <div key={tier.label} style={{ textAlign: 'center', color: '#fff' }}>
+                                              <div style={{ fontSize: '16px', fontWeight: 900, lineHeight: 1 }}>{cnt}</div>
+                                              <div style={{ fontSize: '9px', fontWeight: 700, color: hexMap[tier.label] ?? '#e5e7eb', background: 'rgba(255,255,255,0.15)', borderRadius: '4px', padding: '1px 5px', marginTop: '2px' }}>{tier.label}</div>
+                                          </div>
+                                      ) : null;
+                                  })}
+                              </div>
                           </div>
-                        ) : null;
-                      })}
-                    </div>
-                  </div>
 
-                  {/* Students table */}
-                  <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '11px' }}>
-                    <thead>
-                      <tr style={{ background: '#1e3a8a', color: '#fff' }}>
-                        <th style={{ padding: '7px 10px', textAlign: 'left', fontWeight: 700, width: '4%' }}>#</th>
-                        <th style={{ padding: '7px 10px', textAlign: 'left', fontWeight: 700, width: '28%' }}>Student Name</th>
-                        <th style={{ padding: '7px 10px', textAlign: 'left', fontWeight: 700, width: '20%' }}>School</th>
-                        <th style={{ padding: '7px 10px', textAlign: 'left', fontWeight: 700, width: '12%' }}>Class</th>
-                        <th style={{ padding: '7px 10px', textAlign: 'center', fontWeight: 700, width: '10%' }}>Grade</th>
-                        <th style={{ padding: '7px 10px', textAlign: 'center', fontWeight: 700, width: '12%' }}>Status</th>
-                        <th style={{ padding: '7px 10px', textAlign: 'left', fontWeight: 700, width: '14%' }}>Last Updated</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {filtered.map((s, i) => {
-                        const r = reportsMap[s.id];
-                        const grade = r?.overall_grade ?? null;
-                        const gradeColors: Record<string,string> = { A1:'#10b981', B2:'#22c55e', B3:'#22c55e', C4:'#3b82f6', C5:'#3b82f6', C6:'#3b82f6', D7:'#f59e0b', E8:'#f97316', F9:'#ef4444' };
-                        return (
-                          <tr key={s.id} style={{ background: i % 2 === 0 ? '#fff' : '#f9fafb', borderBottom: '1px solid #e5e7eb' }}>
-                            <td style={{ padding: '6px 10px', color: '#9ca3af' }}>{i + 1}</td>
-                            <td style={{ padding: '6px 10px', fontWeight: 600 }}>{s.full_name ?? '—'}</td>
-                            <td style={{ padding: '6px 10px', color: '#6b7280' }}>{studentSchoolName(s) || '—'}</td>
-                            <td style={{ padding: '6px 10px', color: '#6b7280' }}>{s.section_class ?? '—'}</td>
-                            <td style={{ padding: '6px 10px', textAlign: 'center' }}>
-                              {grade ? (
-                                <span style={{ fontWeight: 900, fontSize: '13px', color: gradeColors[grade] ?? '#374151' }}>{grade}</span>
-                              ) : <span style={{ color: '#d1d5db' }}>—</span>}
-                            </td>
-                            <td style={{ padding: '6px 10px', textAlign: 'center' }}>
-                              {!r ? (
-                                <span style={{ fontSize: '9px', fontWeight: 700, background: '#f3f4f6', color: '#9ca3af', borderRadius: '9999px', padding: '2px 7px' }}>No Report</span>
-                              ) : r.is_published ? (
-                                <span style={{ fontSize: '9px', fontWeight: 700, background: '#d1fae5', color: '#065f46', borderRadius: '9999px', padding: '2px 7px' }}>Published</span>
-                              ) : (
-                                <span style={{ fontSize: '9px', fontWeight: 700, background: '#fef9c3', color: '#92400e', borderRadius: '9999px', padding: '2px 7px' }}>Draft</span>
-                              )}
-                            </td>
-                            <td style={{ padding: '6px 10px', color: '#9ca3af', fontSize: '10px' }}>
-                              {r?.updated_at ? new Date(r.updated_at).toLocaleDateString('en-GB') : '—'}
-                            </td>
-                          </tr>
-                        );
-                      })}
-                    </tbody>
-                  </table>
+                          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: '8px', marginBottom: '14px' }}>
+                              <div style={{ padding: '7px 10px', border: '1px solid #cbd5e1', borderRadius: '6px', background: '#f8fafc' }}>
+                                  <div style={{ fontSize: '8px', fontWeight: 800, textTransform: 'uppercase', color: '#64748b' }}>Published / Draft</div>
+                                  <div style={{ fontSize: '14px', fontWeight: 900, color: '#0f172a', marginTop: '2px' }}>{printPubCount} Published · {printDraftCount} Draft</div>
+                              </div>
+                              <div style={{ padding: '7px 10px', border: '1px solid #a7f3d0', borderRadius: '6px', background: '#ecfdf5' }}>
+                                  <div style={{ fontSize: '8px', fontWeight: 800, textTransform: 'uppercase', color: '#047857' }}>Class Average</div>
+                                  <div style={{ fontSize: '14px', fontWeight: 900, color: '#065f46', marginTop: '2px' }}>{printAvg != null ? `${printAvg}%` : '—'}</div>
+                              </div>
+                              <div style={{ padding: '7px 10px', border: '1px solid #c7d2fe', borderRadius: '6px', background: '#eef2ff' }}>
+                                  <div style={{ fontSize: '8px', fontWeight: 800, textTransform: 'uppercase', color: '#4338ca' }}>Credit / Pass Rate</div>
+                                  <div style={{ fontSize: '14px', fontWeight: 900, color: '#312e81', marginTop: '2px' }}>{printPassRate != null ? `${printPassRate}% (≥50%)` : '—'}</div>
+                              </div>
+                              <div style={{ padding: '7px 10px', border: '1px solid #cbd5e1', borderRadius: '6px', background: '#f8fafc' }}>
+                                  <div style={{ fontSize: '8px', fontWeight: 800, textTransform: 'uppercase', color: '#64748b' }}>Pending Entry</div>
+                                  <div style={{ fontSize: '14px', fontWeight: 900, color: '#0f172a', marginTop: '2px' }}>{Math.max(0, filtered.length - printPubCount - printDraftCount)} Learner{filtered.length - printPubCount - printDraftCount === 1 ? '' : 's'}</div>
+                              </div>
+                          </div>
 
-                  <div style={{ marginTop: '16px', fontSize: '10px', color: '#9ca3af', borderTop: '1px solid #e5e7eb', paddingTop: '10px' }}>
-                    Printed from Rillcod Technologies portal — academy.rillcod.com &nbsp;·&nbsp; Confidential
-                  </div>
-              </>
+                          {/* Students table */}
+                          <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '10.5px' }}>
+                              <thead>
+                                  <tr style={{ background: '#0f172a', color: '#fff' }}>
+                                      <th style={{ padding: '7px 8px', textAlign: 'left', fontWeight: 800, width: '4%' }}>#</th>
+                                      <th style={{ padding: '7px 8px', textAlign: 'left', fontWeight: 800, width: '24%' }}>Student Name</th>
+                                      <th style={{ padding: '7px 8px', textAlign: 'left', fontWeight: 800, width: '16%' }}>Class &amp; Section</th>
+                                      <th style={{ padding: '7px 8px', textAlign: 'left', fontWeight: 800, width: '20%' }}>
+                                          {printAnyHost ? 'Official Papers (1st · 2nd · Exam)' : 'School / Course'}
+                                      </th>
+                                      <th style={{ padding: '7px 8px', textAlign: 'center', fontWeight: 800, width: '10%' }}>Score</th>
+                                      <th style={{ padding: '7px 8px', textAlign: 'center', fontWeight: 800, width: '8%' }}>WAEC</th>
+                                      <th style={{ padding: '7px 8px', textAlign: 'center', fontWeight: 800, width: '9%' }}>Status</th>
+                                      <th style={{ padding: '7px 8px', textAlign: 'left', fontWeight: 800, width: '9%' }}>Ref Code</th>
+                                  </tr>
+                              </thead>
+                              <tbody>
+                                  {filtered.map((s, i) => {
+                                      const r = reportsMap[s.id];
+                                      const hb = hostSchoolScoreboard(r?.engagement_metrics);
+                                      const clsIdentity = resolveReportClassIdentity({
+                                          studentGrade: (s as any).grade || r?.student_grade,
+                                          sectionClass: s.section_class || r?.section_class,
+                                      });
+                                      const grade = hb && !hb.complete ? null : (r?.overall_grade ?? null);
+                                      const scoreDisplay = hb
+                                          ? formatHostMark(hb.total)
+                                          : r?.overall_score != null && Number.isFinite(Number(r.overall_score))
+                                              ? `${Math.round(Number(r.overall_score))}%`
+                                              : '—';
+                                      const papersSummary = hb
+                                          ? hb.papers.map((p) => formatHostMark(p.mark)).join(' · ')
+                                          : (r?.course_name || studentSchoolName(s) || '—');
+                                      const gradeColors: Record<string, string> = {
+                                          A1: '#059669', B2: '#0891b2', B3: '#4f46e5',
+                                          C4: '#2563eb', C5: '#2563eb', C6: '#2563eb',
+                                          D7: '#d97706', E8: '#ea580c', F9: '#dc2626',
+                                      };
+                                      return (
+                                          <tr key={s.id} style={{ background: i % 2 === 0 ? '#fff' : '#f8fafc', borderBottom: '1px solid #e2e8f0' }}>
+                                              <td style={{ padding: '6px 8px', color: '#64748b', fontWeight: 700 }}>{i + 1}</td>
+                                              <td style={{ padding: '6px 8px', fontWeight: 700, color: '#0f172a' }}>{s.full_name ?? '—'}</td>
+                                              <td style={{ padding: '6px 8px', color: '#475569', fontWeight: 600 }}>{clsIdentity.combinedLabel}</td>
+                                              <td style={{ padding: '6px 8px', color: '#334155', fontSize: '10px' }}>{papersSummary}</td>
+                                              <td style={{ padding: '6px 8px', textAlign: 'center', fontWeight: 800, color: '#0f172a' }}>{scoreDisplay}</td>
+                                              <td style={{ padding: '6px 8px', textAlign: 'center' }}>
+                                                  {hb && !hb.complete ? (
+                                                      <span style={{ fontSize: '9px', fontWeight: 800, color: '#b45309' }}>Pending</span>
+                                                  ) : grade ? (
+                                                      <span style={{ fontWeight: 900, fontSize: '12px', color: gradeColors[grade] ?? '#374151' }}>{grade}</span>
+                                                  ) : (
+                                                      <span style={{ color: '#cbd5e1' }}>—</span>
+                                                  )}
+                                              </td>
+                                              <td style={{ padding: '6px 8px', textAlign: 'center' }}>
+                                                  {!r ? (
+                                                      <span style={{ fontSize: '8.5px', fontWeight: 800, background: '#f1f5f9', color: '#64748b', borderRadius: '4px', padding: '2px 6px' }}>PENDING</span>
+                                                  ) : r.is_published ? (
+                                                      <span style={{ fontSize: '8.5px', fontWeight: 800, background: '#dcfce7', color: '#065f46', borderRadius: '4px', padding: '2px 6px' }}>PUBLISHED</span>
+                                                  ) : (
+                                                      <span style={{ fontSize: '8.5px', fontWeight: 800, background: '#fef3c7', color: '#92400e', borderRadius: '4px', padding: '2px 6px' }}>DRAFT</span>
+                                                  )}
+                                              </td>
+                                              <td style={{ padding: '6px 8px', color: '#475569', fontFamily: 'monospace', fontSize: '9.5px', fontWeight: 700 }}>
+                                                  {r?.verification_code || '—'}
+                                              </td>
+                                          </tr>
+                                      );
+                                  })}
+                              </tbody>
+                          </table>
+
+                          {/* Official Accountability Sign-Off Block */}
+                          <div style={{ marginTop: '22px', paddingTop: '14px', borderTop: '1.5px solid #cbd5e1', display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: '20px', pageBreakInside: 'avoid' }}>
+                              <div style={{ textAlign: 'center' }}>
+                                  <div style={{ fontSize: '10px', fontWeight: 700, color: '#334155', minHeight: '16px', marginBottom: '12px' }}>{profile?.full_name || '\u00a0'}</div>
+                                  <div style={{ borderBottom: '1.5px solid #0f172a', width: '85%', margin: '0 auto 4px' }} />
+                                  <div style={{ fontSize: '8.5px', fontWeight: 800, textTransform: 'uppercase', letterSpacing: '0.6px', color: '#64748b' }}>Facilitator / Instructor Signature &amp; Date</div>
+                              </div>
+                              <div style={{ textAlign: 'center' }}>
+                                  <div style={{ fontSize: '10px', fontWeight: 700, color: '#334155', minHeight: '16px', marginBottom: '12px' }}>&nbsp;</div>
+                                  <div style={{ borderBottom: '1.5px solid #0f172a', width: '85%', margin: '0 auto 4px' }} />
+                                  <div style={{ fontSize: '8.5px', fontWeight: 800, textTransform: 'uppercase', letterSpacing: '0.6px', color: '#64748b' }}>Rillcod Academic QA Verification</div>
+                              </div>
+                              <div style={{ textAlign: 'center' }}>
+                                  <div style={{ fontSize: '10px', fontWeight: 700, color: '#334155', minHeight: '16px', marginBottom: '12px' }}>&nbsp;</div>
+                                  <div style={{ borderBottom: '1.5px solid #0f172a', width: '85%', margin: '0 auto 4px' }} />
+                                  <div style={{ fontSize: '8.5px', fontWeight: 800, textTransform: 'uppercase', letterSpacing: '0.6px', color: '#64748b' }}>School Principal / Head of School Stamp</div>
+                              </div>
+                          </div>
+
+                          <div style={{ marginTop: '14px', fontSize: '9px', color: '#64748b', borderTop: '1px solid #e5e7eb', paddingTop: '8px', display: 'flex', justifyContent: 'space-between' }}>
+                              <span>Official Academic Performance Ledger · Verify codes at rillcod.com/result-check</span>
+                              <span>Generated {new Date().toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' })}</span>
+                          </div>
+                      </>
+                  );
+              })()}
 
             </div>
 

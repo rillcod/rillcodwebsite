@@ -7,6 +7,7 @@ import { scoreWeightPercent, scoreWeightsFromReportMetrics } from '@/lib/grading
 import { reportHasDisplayableScores } from '@/lib/reports/score';
 import { parseScoreAuthority, progressReportComplement } from '@/lib/reports/complement';
 import { formatHostMark, hostLearningEvidence, hostSchoolScoreboard } from '@/lib/academic/host-marks';
+import { resolveReportClassIdentity } from '@/lib/reports/class-identity';
 
 function SparklesIcon({ className }: { className?: string }) {
     return (
@@ -312,14 +313,28 @@ export default function ReportCard({ report, orgSettings }: {
                                     <p className="text-[10px] font-black uppercase tracking-widest text-muted-foreground/70">Programme</p>
                                     <p className="text-[13px] font-bold text-foreground/80">{report.course_name ?? '—'}</p>
                                 </div>
-                                <div>
-                                    <p className="text-[10px] font-black uppercase tracking-widest text-muted-foreground/70">Class</p>
-                                    <p className="text-[13px] font-bold text-foreground/80">{report.student_grade ?? '—'}</p>
-                                </div>
-                                <div>
-                                    <p className="text-[10px] font-black uppercase tracking-widest text-muted-foreground/70">Section</p>
-                                    <p className="text-[13px] font-bold text-foreground/80">{report.section_class ?? '—'}</p>
-                                </div>
+                                {(() => {
+                                    const clsIdentity = resolveReportClassIdentity({
+                                        studentGrade: report.student_grade,
+                                        sectionClass: report.section_class,
+                                    });
+                                    return (
+                                        <>
+                                            {clsIdentity.classLabel && (
+                                                <div>
+                                                    <p className="text-[10px] font-black uppercase tracking-widest text-muted-foreground/70">Class</p>
+                                                    <p className="text-[13px] font-bold text-foreground/80">{clsIdentity.classLabel}</p>
+                                                </div>
+                                            )}
+                                            {(clsIdentity.sectionLabel || !clsIdentity.classLabel) && (
+                                                <div>
+                                                    <p className="text-[10px] font-black uppercase tracking-widest text-muted-foreground/70">{clsIdentity.classLabel ? 'Section' : 'Class / Section'}</p>
+                                                    <p className="text-[13px] font-bold text-foreground/80">{clsIdentity.sectionLabel || clsIdentity.rawSection || '—'}</p>
+                                                </div>
+                                            )}
+                                        </>
+                                    );
+                                })()}
                                 {report.gender && (
                                     <div>
                                         <p className="text-[10px] font-black uppercase tracking-widest text-muted-foreground/70">Gender</p>
@@ -357,29 +372,51 @@ export default function ReportCard({ report, orgSettings }: {
                     <div className="col-span-8 flex flex-col gap-3">
                         <SectionHeaderPremium title="Final Performance Assessment" />
                         {showScores ? (
-                        <div className="flex-1 grid grid-cols-2 gap-5">
+                        <div className="flex-1 grid grid-cols-12 gap-4">
 
                             {/* Left — scores */}
-                            <div className="bg-background border border-border rounded-2xl px-5 py-4 flex flex-col gap-3">
+                            <div className="col-span-8 bg-background border border-border rounded-2xl px-4 py-3.5 flex flex-col gap-2.5">
                                 {board ? (
                                     <>
-                                        <p className="text-[10px] font-black text-muted-foreground uppercase tracking-widest">{copy.schoolTestsCaption}</p>
-                                        {board.papers.map((row) => (
-                                            <div key={row.kind} className="flex justify-between items-end">
-                                                <span className="text-[11px] font-black text-muted-foreground/70 uppercase tracking-widest">{row.label}</span>
-                                                <span className="text-sm font-black text-foreground">{formatHostMark(row.mark)}</span>
-                                            </div>
-                                        ))}
-                                        <div className="flex justify-between items-end pt-1 border-t border-border">
-                                            <span className="text-[11px] font-black uppercase tracking-widest">School paper total</span>
-                                            <span className="text-base font-black">{formatHostMark(board.total)}</span>
+                                        <div className="flex items-center justify-between gap-2">
+                                            <p className="text-[10px] font-black text-muted-foreground uppercase tracking-widest">{copy.schoolTestsCaption}</p>
+                                            <span className="text-[9px] font-black uppercase tracking-wider text-primary">
+                                                {board.complete ? '3 Papers Complete' : 'In Progress'}
+                                            </span>
                                         </div>
-                                        <p className="text-[10px] font-black text-muted-foreground uppercase tracking-widest pt-2">{copy.learningCaption}</p>
-                                        {copy.learningNote ? <p className="text-[10px] text-muted-foreground leading-4">{copy.learningNote}</p> : null}
-                                        <MetricBar label={copy.assignments} value={learning.assignments ?? 0} color="#10b981" />
-                                        <MetricBar label={copy.practical} value={learning.practical ?? 0} color="#06b6d4" />
-                                        <MetricBar label={copy.classwork} value={learning.classwork ?? 0} color="#f97316" />
-                                        <MetricBar label={copy.attendance} value={learning.attendance ?? 0} color="#8b5cf6" />
+                                        <div className="grid grid-cols-3 gap-2">
+                                            {board.papers.map((row) => {
+                                                const pct = row.mark?.percent ?? null;
+                                                return (
+                                                    <div key={row.kind} className="rounded-xl border border-border bg-card px-2.5 py-2 flex flex-col gap-1">
+                                                        <div className="flex items-center justify-between gap-1">
+                                                            <span className="text-[9px] font-black text-muted-foreground uppercase tracking-wider">{row.label}</span>
+                                                            {pct != null && <span className="text-[9px] font-black text-primary">{pct}%</span>}
+                                                        </div>
+                                                        <span className="text-base font-black text-foreground tabular-nums">{formatHostMark(row.mark)}</span>
+                                                        <div className="h-1 w-full rounded-full bg-muted overflow-hidden">
+                                                            <div className="h-full rounded-full bg-indigo-600" style={{ width: `${pct ?? 0}%` }} />
+                                                        </div>
+                                                    </div>
+                                                );
+                                            })}
+                                        </div>
+                                        <div className="flex justify-between items-center rounded-xl bg-indigo-50/80 border border-indigo-200 px-3 py-1.5">
+                                            <span className="text-[10px] font-black uppercase tracking-widest text-indigo-950">School paper total</span>
+                                            <span className="text-base font-black text-indigo-950 tabular-nums">
+                                                {formatHostMark(board.total)}{board.complete && board.total ? ` (${board.total.percent}%)` : ''}
+                                            </span>
+                                        </div>
+                                        <div className="pt-1">
+                                            <p className="text-[10px] font-black text-muted-foreground uppercase tracking-widest">{copy.learningCaption}</p>
+                                            {copy.learningNote ? <p className="text-[9px] text-muted-foreground leading-tight mt-0.5">{copy.learningNote}</p> : null}
+                                        </div>
+                                        <div className="grid grid-cols-2 gap-x-4 gap-y-2">
+                                            <MetricBar label={copy.assignments} value={learning.assignments ?? 0} color="#10b981" />
+                                            <MetricBar label={copy.practical} value={learning.practical ?? 0} color="#06b6d4" />
+                                            <MetricBar label={copy.classwork} value={learning.classwork ?? 0} color="#f97316" />
+                                            <MetricBar label={copy.attendance} value={learning.attendance ?? 0} color="#8b5cf6" />
+                                        </div>
                                     </>
                                 ) : (
                                     <>
@@ -413,7 +450,7 @@ export default function ReportCard({ report, orgSettings }: {
                             </div>
 
                             {/* Right — weighted grade display */}
-                            <div className="flex flex-col items-center justify-center bg-background rounded-[32px] p-4 relative overflow-hidden border border-border" style={{ borderLeft: '4px solid #1a1a2e' }}>
+                            <div className="col-span-4 flex flex-col items-center justify-center bg-background rounded-[28px] p-4 relative overflow-hidden border border-border" style={{ borderLeft: '4px solid #1a1a2e' }}>
                                 <div className="relative z-10 text-center">
                                     <SparklesIcon className="w-10 h-10 text-amber-500 mx-auto mb-2" />
                                     <p className="text-[11px] font-black text-muted-foreground/70 uppercase tracking-[0.2em] mb-1">{board && !board.complete ? 'Result status' : 'WAEC Grade'}</p>
