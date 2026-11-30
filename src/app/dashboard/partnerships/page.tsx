@@ -36,6 +36,7 @@ import { PartnershipTermsEditor } from "@/components/partnerships/PartnershipTer
 import { AddProspectForm } from "@/components/partnerships/AddProspectForm";
 import { ProposalStudio, loadStudioConfig } from "@/components/partnerships/ProposalStudio";
 import { PartnershipPipeline } from "@/components/partnerships/PartnershipPipeline";
+import { PartnershipMarketingKit } from "@/components/partnerships/PartnershipMarketingKit";
 import { defaultStudioConfig, type ProposalStudioConfig } from "@/lib/partnerships/studio-config";
 import type {
   IssuedDocument,
@@ -78,7 +79,7 @@ type WorkspaceTab = "compose" | "terms";
   existed per school, so anything spanning schools — what is going cold, what
   actually converts — could not be seen at all.
 */
-type PageView = "school" | "pipeline";
+type PageView = "school" | "pipeline" | "marketing";
 
 /**
  * A wa.me link with the message already written.
@@ -151,19 +152,24 @@ export default function PartnershipsPage() {
   /** Leave the terms editor for the real next step, but only after a save. */
   const [termsJustSaved, setTermsJustSaved] = useState(false);
 
-  const canView = profile?.role === "admin" || profile?.role === "teacher";
+  const isSchoolPartner = profile?.role === "school";
+  const canView = profile?.role === "admin" || profile?.role === "teacher" || isSchoolPartner;
   const canWrite = profile?.role === "admin";
 
   const loadSchools = useCallback(async () => {
     setLoadError("");
     try {
       const db = createClient();
+      let schoolQuery = db
+        .from("schools")
+        .select("id, name, city, state, student_count, status, contact_person, email, phone, address")
+        .neq("is_deleted", true)
+        .order("name");
+      if (isSchoolPartner && profile?.school_id) {
+        schoolQuery = schoolQuery.eq("id", profile.school_id);
+      }
       const [schoolRes, termsRes] = await Promise.all([
-        db
-          .from("schools")
-          .select("id, name, city, state, student_count, status, contact_person, email, phone, address")
-          .neq("is_deleted", true)
-          .order("name"),
+        schoolQuery,
         db.from("partnership_terms").select("school_id").eq("status", "agreed"),
       ]);
       if (schoolRes.error) throw new Error(schoolRes.error.message);
@@ -178,28 +184,37 @@ export default function PartnershipsPage() {
     } finally {
       setLoadingSchools(false);
     }
-  }, []);
+  }, [isSchoolPartner, profile?.school_id]);
 
   useEffect(() => {
     if (canView) void loadSchools();
     else setLoadingSchools(false);
   }, [canView, loadSchools]);
 
-  // Honor ?school=<name> deep links (e.g. from CRM Deal Desk button)
+  // Honor ?school=<name> deep links (or auto-select assigned school for teachers & school partners)
   const deepLinkedRef = useRef(false);
   useEffect(() => {
     if (deepLinkedRef.current || schools.length === 0 || typeof window === "undefined") return;
     const target = new URLSearchParams(window.location.search).get("school")?.trim().toLowerCase();
-    if (!target) return;
-    deepLinkedRef.current = true;
-    const match = schools.find((s) => s.name.toLowerCase() === target || s.name.toLowerCase().includes(target));
-    if (match) {
-      setPageView("school");
-      selectSchool(match.id);
-    } else {
-      setSearch(target);
+    if (target) {
+      deepLinkedRef.current = true;
+      const match = schools.find((s) => s.name.toLowerCase() === target || s.name.toLowerCase().includes(target));
+      if (match) {
+        setPageView("school");
+        selectSchool(match.id);
+      } else {
+        setSearch(target);
+      }
+      return;
     }
-  }, [schools]);
+    if (!selectedId && (isSchoolPartner || profile?.role === "teacher")) {
+      const ownSchool = (profile?.school_id && schools.find((s) => s.id === profile.school_id)) || (schools.length === 1 ? schools[0] : null);
+      if (ownSchool) {
+        deepLinkedRef.current = true;
+        selectSchool(ownSchool.id);
+      }
+    }
+  }, [schools, selectedId, isSchoolPartner, profile?.role, profile?.school_id]);
 
   /** Terms history and issued documents for the school in hand. */
   const loadSchoolDetail = useCallback(async (schoolId: string) => {
@@ -541,10 +556,16 @@ export default function PartnershipsPage() {
       */}
       <div className="flex items-center gap-1 p-1 rounded-2xl bg-muted/50 border border-border w-full sm:w-auto sm:inline-flex">
         {(
-          [
-            { v: "school" as const, label: "This school" },
-            { v: "pipeline" as const, label: "Waiting" },
-          ]
+          isSchoolPartner
+            ? [
+                { v: "school" as const, label: "My school" },
+                { v: "marketing" as const, label: "Parent & Outreach Kit" },
+              ]
+            : [
+                { v: "school" as const, label: "This school" },
+                { v: "pipeline" as const, label: "Waiting" },
+                { v: "marketing" as const, label: "Marketing Kit" },
+              ]
         ).map((v) => (
           <button
             key={v.v}
@@ -569,7 +590,16 @@ export default function PartnershipsPage() {
         ))}
       </div>
 
-      {pageView === "pipeline" && (
+      {pageView === "marketing" && (
+        <PartnershipMarketingKit
+          schoolName={selected?.name ?? null}
+          contactPerson={selected?.contact_person ?? null}
+          phone={selected?.phone ?? null}
+          studentCount={selected?.student_count ?? null}
+        />
+      )}
+
+      {pageView === "pipeline" && !isSchoolPartner && (
         <PartnershipPipeline
           onAttentionCount={setNeedsAttention}
           onOpenSchool={(id, hint) => {
