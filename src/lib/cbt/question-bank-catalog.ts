@@ -193,12 +193,23 @@ export function resolveMcqAnswerToOption(rawAnswer: string, options: string[]): 
     if (normMatch) return normMatch;
   }
 
-  // 3. Explicit letter match: "B", "(b)", "B)", "Option B", "Answer: B", "Correct answer is B"
-  const letterMatch = clean.match(
-    /^(?:(?:the\s+)?(?:correct\s+)?(?:answer|ans|option)\s*(?:is|[:\-])?\s*)?\(?([A-Fa-f])\)?(?:[\.\)\:\-\s]|$)/i,
+  // 3. Explicit letter match ONLY when unambiguous:
+  //    - Bare letter: "B", "(b)", "B)", "B.", "B:"
+  //    - Explicit prefix: "Option B", "Answer: C", "Correct answer is D"
+  //    - Option label with punctuation + space: "B) 8", "(c) Python", "D. Hardware"
+  //    IMPORTANT: Never match English prose like "A variable stores..." or "C language" as Option A / Option C!
+  const bareLetterMatch = clean.match(/^\(?([A-Fa-f])\)?[\.\)\:]?$/);
+  const explicitPrefixLetterMatch = clean.match(
+    /^(?:the\s+)?(?:correct\s+)?(?:answer|ans|option)\s*(?:is\s+|[:\-]\s*|\s+)\(?([A-Fa-f])\)?(?:[\.\)\:\-\s]|$)/i,
   );
-  if (letterMatch) {
-    const idx = letterMatch[1].toUpperCase().charCodeAt(0) - 65;
+  const punctuatedLabelMatch = clean.match(/^(?:\(([A-Fa-f])\)|([A-Fa-f])[\.\)\:])\s+/);
+  const matchedLetter =
+    bareLetterMatch?.[1] ??
+    explicitPrefixLetterMatch?.[1] ??
+    punctuatedLabelMatch?.[1] ??
+    punctuatedLabelMatch?.[2];
+  if (matchedLetter) {
+    const idx = matchedLetter.toUpperCase().charCodeAt(0) - 65;
     if (validOptions[idx]) return validOptions[idx];
   }
 

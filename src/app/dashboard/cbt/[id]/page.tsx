@@ -21,7 +21,15 @@ import {
   openCbtPrintWindow,
 } from '@/lib/cbt/print-utils';
 import CbtMarkdown from '@/components/cbt/CbtMarkdown';
-import { cbtAnswerMatchesOption, isCbtAnswerCorrect, isManualCbtQuestion } from '@/lib/cbt/grading';
+import {
+  cbtAnswerMatchesOption,
+  getCbtQuestionKeyPolicy,
+  isCbtAnswerCorrect,
+  isManualCbtQuestion,
+  type CbtQuestionKeyPolicy,
+  type CbtQuestionKeyPolicyMode,
+} from '@/lib/cbt/grading';
+import { analyzeCbtExamQuestions } from '@/lib/cbt/key-audit';
 import { isPaperCaptureAnswers } from '@/lib/cbt/paper-capture';
 import {
   formatHostMark,
@@ -81,8 +89,31 @@ export default function ExamDetailPage() {
   const [monitorNotice, setMonitorNotice] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
   const [regradeMode, setRegradeMode] = useState(false);
   const [keyEdits, setKeyEdits] = useState<Record<string, string>>({});
+  const [policyEdits, setPolicyEdits] = useState<Record<string, CbtQuestionKeyPolicy>>({});
+  const [showFlaggedOnly, setShowFlaggedOnly] = useState(false);
   const [regradeReason, setRegradeReason] = useState('');
   const [regrading, setRegrading] = useState(false);
+  const [previewingRegrade, setPreviewingRegrade] = useState(false);
+  const [regradePreview, setRegradePreview] = useState<{
+    preview: boolean;
+    sessionsChecked: number;
+    sessionsChanged: number;
+    improvedCount: number;
+    loweredCount: number;
+    unchangedCount: number;
+    avgOldScore: number | null;
+    avgNewScore: number | null;
+    changes: Array<{
+      session_id: string;
+      user_id: string;
+      student_name: string;
+      old_score: number | null;
+      new_score: number;
+      delta: number;
+      old_status: string | null;
+      new_status: string;
+    }>;
+  } | null>(null);
   const [regradeNotice, setRegradeNotice] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
   const userMapRef = useRef<Record<string, any>>({});
   const printMenuRef = useRef<HTMLDivElement>(null);
@@ -371,22 +402,71 @@ export default function ExamDetailPage() {
     }
   };
 
+  const buildPendingCorrections = () => {
+    const qIds = new Set([...Object.keys(keyEdits), ...Object.keys(policyEdits)]);
+    const list: Array<{ question_id: string; correct_answer?: string; key_policy?: CbtQuestionKeyPolicy }> = [];
+    for (const qid of qIds) {
+      const orig = questions.find((q) => q.id === qid);
+      if (!orig) continue;
+      const nextAns = keyEdits[qid]?.trim();
+      const ansChanged = Boolean(nextAns && nextAns !== String(orig.correct_answer ?? '').trim());
+      const nextPolicy = policyEdits[qid];
+      const origPolicy = getCbtQuestionKeyPolicy(orig);
+      const policyChanged = Boolean(
+        nextPolicy &&
+        (nextPolicy.mode !== origPolicy.mode ||
+          JSON.stringify(nextPolicy.accepted_answers ?? []) !== JSON.stringify(origPolicy.accepted_answers ?? [])),
+      );
+      if (!ansChanged && !policyChanged) continue;
+      list.push({
+        question_id: qid,
+        ...(ansChanged ? { correct_answer: nextAns } : {}),
+        ...(policyChanged ? { key_policy: nextPolicy } : {}),
+      });
+    }
+    return list;
+  };
+
+  const handlePreviewRegrade = async () => {
+    if (!exam?.id) return;
+    setPreviewingRegrade(true);
+    setRegradeNotice(null);
+    try {
+      const corrections = buildPendingCorrections();
+      const res = await fetch(`/api/cbt/exams/${exam.id}/regrade`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          preview: true,
+          corrections,
+          reason: regradeReason.trim() || undefined,
+        }),
+      });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(json?.error || 'Could not preview score changes.');
+      setRegradePreview(json?.data ?? null);
+    } catch (err: any) {
+      setRegradeNotice({
+        type: 'error',
+        text: err?.message || 'Failed to preview score impact.',
+      });
+    } finally {
+      setPreviewingRegrade(false);
+    }
+  };
+
   const handleSaveKeysAndRegrade = async () => {
     if (!exam?.id) return;
     setRegrading(true);
     setRegradeNotice(null);
     try {
-      const corrections = Object.entries(keyEdits)
-        .filter(([qid, nextAns]) => {
-          const orig = questions.find((q) => q.id === qid);
-          return Boolean(orig && nextAns.trim() && nextAns.trim() !== String(orig.correct_answer ?? '').trim());
-        })
-        .map(([question_id, correct_answer]) => ({ question_id, correct_answer: correct_answer.trim() }));
+      const corrections = buildPendingCorrections();
 
       const res = await fetch(`/api/cbt/exams/${exam.id}/regrade`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
+          preview: false,
           corrections,
           reason: regradeReason.trim() || undefined,
         }),
@@ -399,8 +479,11 @@ export default function ExamDetailPage() {
         setQuestions(payload.questions);
       }
       setKeyEdits({});
+      setPolicyEdits({});
       setRegradeReason('');
       setRegradeMode(false);
+      setShowFlaggedOnly(false);
+      setRegradePreview(payload ?? null);
       await refreshLiveSessions(true);
 
       const qCount = Number(payload?.updatedQuestionsCount ?? 0);
@@ -410,8 +493,8 @@ export default function ExamDetailPage() {
         type: 'success',
         text:
           qCount > 0
-            ? `Updated ${qCount} answer key${qCount === 1 ? '' : 's'} and auto-remarked ${checked} submitted session${checked === 1 ? '' : 's'} (${changed} score${changed === 1 ? '' : 's'} updated) — no student had to retake the exam.`
-            : `Re-marked ${checked} submitted session${checked === 1 ? '' : 's'} against current keys (${changed} score${changed === 1 ? '' : 's'} updated).`,
+            ? `Saved ${qCount} question fix${qCount === 1 ? '' : 'es'} and auto-remarked ${checked} submitted student${checked === 1 ? '' : 's'} (${changed} score${changed === 1 ? '' : 's'} updated) — no student had to retake the exam.`
+            : `Re-marked ${checked} submitted student${checked === 1 ? '' : 's'} against current keys (${changed} score${changed === 1 ? '' : 's'} updated).`,
       });
     } catch (err: any) {
       setRegradeNotice({
@@ -1062,20 +1145,43 @@ export default function ExamDetailPage() {
               <div className="space-y-3">
                 {reviewed.map((r, i) => {
                   const { q, studentAnswer, isManual, isCorrect, pts, earnedPts } = r;
+                  const policy = getCbtQuestionKeyPolicy(q);
+                  const isExcluded = policy.mode === 'exclude';
+                  const isAwardAll = policy.mode === 'award_all';
                   const isMCQ = q.options && Array.isArray(q.options) && q.options.length > 0;
                   const isFillOrCode = !isMCQ && !isManual;
 
-                  const badgeCls = isManual
-                    ? 'bg-amber-500/10 border-amber-500/30 text-amber-600 dark:text-amber-400'
-                    : isCorrect
+                  const badgeCls = isExcluded
+                    ? 'bg-muted border-border text-muted-foreground'
+                    : isAwardAll
                       ? 'bg-emerald-500/10 border-emerald-500/30 text-emerald-600 dark:text-emerald-400'
-                      : 'bg-rose-500/10 border-rose-500/30 text-rose-600 dark:text-rose-400';
-                  const badgeLabel = isManual ? 'Pending' : isCorrect ? 'Correct' : 'Incorrect';
+                      : isManual
+                        ? 'bg-amber-500/10 border-amber-500/30 text-amber-600 dark:text-amber-400'
+                        : isCorrect
+                          ? 'bg-emerald-500/10 border-emerald-500/30 text-emerald-600 dark:text-emerald-400'
+                          : 'bg-rose-500/10 border-rose-500/30 text-rose-600 dark:text-rose-400';
+                  const badgeLabel = isExcluded
+                    ? 'Excluded'
+                    : isAwardAll
+                      ? 'Full Marks'
+                      : isManual
+                        ? 'Pending'
+                        : isCorrect
+                          ? 'Correct'
+                          : 'Incorrect';
 
-                  const ptsCls = isManual
-                    ? 'text-amber-600 dark:text-amber-400'
-                    : isCorrect ? 'text-emerald-600 dark:text-emerald-400' : 'text-rose-600 dark:text-rose-400';
-                  const ptsLabel = isManual ? `?/${pts} pts` : `${earnedPts}/${pts} pts`;
+                  const ptsCls = isExcluded
+                    ? 'text-muted-foreground'
+                    : isAwardAll
+                      ? 'text-emerald-600 dark:text-emerald-400'
+                      : isManual
+                        ? 'text-amber-600 dark:text-amber-400'
+                        : isCorrect ? 'text-emerald-600 dark:text-emerald-400' : 'text-rose-600 dark:text-rose-400';
+                  const ptsLabel = isExcluded
+                    ? 'Not counted'
+                    : isAwardAll
+                      ? `${pts}/${pts} pts`
+                      : isManual ? `?/${pts} pts` : `${earnedPts}/${pts} pts`;
 
                   return (
                     <div key={q.id} className="bg-card border border-border p-5 space-y-4 rounded-xl">
@@ -1099,9 +1205,14 @@ export default function ExamDetailPage() {
                       {isMCQ && (
                         <div className="space-y-1.5 pl-8">
                           {(q.options as string[]).map((opt: string, oi: number) => {
-                            const isAnswer = cbtAnswerMatchesOption(opt, oi, q.correct_answer);
+                            const isAnswer =
+                              !isExcluded &&
+                              (isAwardAll ||
+                                cbtAnswerMatchesOption(opt, oi, q.correct_answer) ||
+                                (policy.mode === 'multi' &&
+                                  (policy.accepted_answers ?? []).some((alt) => cbtAnswerMatchesOption(opt, oi, alt))));
                             const isSelected = cbtAnswerMatchesOption(opt, oi, studentAnswer);
-                            const isWrong = isSelected && !isAnswer;
+                            const isWrong = isSelected && !isAnswer && !isExcluded && !isAwardAll;
 
                             let optCls = 'border-border text-muted-foreground';
                             if (isAnswer) optCls = 'bg-emerald-500/10 border-emerald-500/30 text-emerald-600 dark:text-emerald-400';
@@ -1949,19 +2060,32 @@ export default function ExamDetailPage() {
         )}
 
         {/* Staff: questions preview (collapsible with count + quick CRUD) */}
-        {isStaff && questions.length > 0 && (
+        {isStaff && questions.length > 0 && (() => {
+          const examAudit = analyzeCbtExamQuestions(questions, sessions);
+          const pendingCorrections = buildPendingCorrections();
+          const pendingChanges = pendingCorrections.length;
+          const visibleQuestions = showFlaggedOnly && examAudit.flaggedCount > 0
+            ? questions.filter((q) => examAudit.flaggedQuestionIds.includes(q.id))
+            : questions;
+
+          return (
           <div className="bg-card shadow-sm border border-border rounded-xl overflow-hidden">
-            <div className="p-4 sm:p-5 border-b border-border flex items-center justify-between gap-3">
+            <div className="p-4 sm:p-5 border-b border-border flex flex-wrap items-center justify-between gap-3">
               <button
                 type="button"
                 onClick={() => setQuestionsOpen(v => !v)}
                 aria-expanded={questionsOpen}
-                className="flex items-center gap-2 text-left flex-1 min-w-0"
+                className="flex flex-wrap items-center gap-2 text-left flex-1 min-w-0"
               >
-                <h2 className="font-bold text-foreground">Questions Preview</h2>
+                <h2 className="font-bold text-foreground">Questions &amp; Answer Keys</h2>
                 <span className="rounded-full bg-primary/15 px-2.5 py-0.5 text-xs font-black text-primary">
                   {questions.length} · {totalPoints} pts
                 </span>
+                {examAudit.flaggedCount > 0 && (
+                  <span className="rounded-full bg-amber-500/15 border border-amber-500/40 px-2.5 py-0.5 text-[11px] font-black text-amber-800 dark:text-amber-300">
+                    ⚠ {examAudit.flaggedCount} key issue{examAudit.flaggedCount === 1 ? '' : 's'} detected
+                  </span>
+                )}
                 <ChevronDownIcon className={`w-4 h-4 text-muted-foreground transition-transform ${questionsOpen ? 'rotate-180' : ''}`} />
               </button>
               {canManageExam && (
@@ -1980,7 +2104,7 @@ export default function ExamDetailPage() {
                     }`}
                   >
                     <CheckCircleIcon className="w-3.5 h-3.5" />
-                    {regradeMode ? 'Done Fixing Keys' : 'Fix Answer Key & Auto-Remark'}
+                    {regradeMode ? 'Done Fixing Keys' : 'Fix Answer Keys & Auto-Remark'}
                   </button>
                   <Link
                     href={`/dashboard/cbt/${exam.id}/edit`}
@@ -1991,6 +2115,41 @@ export default function ExamDetailPage() {
                 </div>
               )}
             </div>
+
+            {/* Automatic Smart Anomaly Alert */}
+            {canManageExam && examAudit.flaggedCount > 0 && !regradeMode && (
+              <div className="mx-4 sm:mx-5 mt-4 rounded-2xl border border-amber-500/40 bg-amber-500/10 p-3.5 sm:p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div className="flex items-start gap-2.5 min-w-0">
+                  <ExclamationTriangleIcon className="w-5 h-5 text-amber-700 dark:text-amber-300 shrink-0 mt-0.5" />
+                  <div className="min-w-0">
+                    <p className="text-xs font-black text-amber-950 dark:text-amber-200">
+                      {examAudit.flaggedCount} question{examAudit.flaggedCount === 1 ? '' : 's'} may have a wrong or broken answer key
+                    </p>
+                    <p className="text-xs text-amber-900/80 dark:text-amber-200/80 mt-0.5">
+                      {examAudit.brokenKeyCount > 0
+                        ? `${examAudit.brokenKeyCount} broken key${examAudit.brokenKeyCount === 1 ? '' : 's'} don't match any option. `
+                        : ''}
+                      {examAudit.likelyWrongKeyCount > 0
+                        ? `${examAudit.likelyWrongKeyCount} question${examAudit.likelyWrongKeyCount === 1 ? '' : 's'} had most students pick a different option than the saved key. `
+                        : ''}
+                      You can fix keys, accept multiple options, or give full marks to everyone — and auto-remark all submitted students with zero retakes.
+                    </p>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setRegradeMode(true);
+                    setShowFlaggedOnly(true);
+                    setQuestionsOpen(true);
+                    setRegradeNotice(null);
+                  }}
+                  className="shrink-0 inline-flex items-center justify-center gap-1.5 rounded-xl bg-amber-600 hover:bg-amber-700 px-3.5 py-2 text-xs font-black text-white shadow-sm transition-colors"
+                >
+                  Review &amp; Fix Now →
+                </button>
+              </div>
+            )}
 
             {regradeNotice && (
               <div className={`mx-4 sm:mx-5 mt-4 rounded-xl border px-3.5 py-2.5 text-xs font-bold flex items-center justify-between gap-2 ${
@@ -2005,25 +2164,91 @@ export default function ExamDetailPage() {
               </div>
             )}
 
-            {regradeMode && canManageExam && (() => {
-              const pendingChanges = Object.entries(keyEdits).filter(([qid, val]) => {
-                const orig = questions.find((q) => q.id === qid);
-                return Boolean(orig && val.trim() && val.trim() !== String(orig.correct_answer ?? '').trim());
-              }).length;
-              return (
+            {/* Live Before → After Impact Table (shown for Preview AND right after Apply) */}
+            {regradePreview && (
+              <div className="mx-4 sm:mx-5 mt-4 rounded-2xl border border-sky-500/35 bg-sky-500/5 p-4 space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <p className="text-xs font-black uppercase tracking-wider text-sky-900 dark:text-sky-200">
+                      {regradePreview.preview ? 'Preview: Score Impact (Not Saved Yet)' : 'Updated Student Scores (Saved)'}
+                    </p>
+                    <p className="text-xs text-muted-foreground mt-0.5">
+                      Checked {regradePreview.sessionsChecked} student{regradePreview.sessionsChecked === 1 ? '' : 's'} ·{' '}
+                      <span className="font-bold text-emerald-700 dark:text-emerald-400">{regradePreview.improvedCount} improved</span>
+                      {regradePreview.loweredCount > 0 && (
+                        <> · <span className="font-bold text-amber-700 dark:text-amber-400">{regradePreview.loweredCount} lowered</span></>
+                      )}
+                      {' '}· {regradePreview.unchangedCount} unchanged
+                      {regradePreview.avgOldScore !== null && regradePreview.avgNewScore !== null && (
+                        <> · Class average: <strong className="text-foreground">{regradePreview.avgOldScore}% → {regradePreview.avgNewScore}%</strong></>
+                      )}
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setRegradePreview(null)}
+                    className="rounded-lg border border-border bg-card px-2.5 py-1 text-[11px] font-bold text-muted-foreground hover:text-foreground"
+                  >
+                    Dismiss
+                  </button>
+                </div>
+                {regradePreview.changes.length === 0 ? (
+                  <p className="text-xs text-muted-foreground">No student scores would change with these settings.</p>
+                ) : (
+                  <div className="max-h-56 overflow-y-auto rounded-xl border border-border bg-card divide-y divide-border">
+                    {regradePreview.changes.map((ch) => (
+                      <div key={ch.session_id} className="flex items-center justify-between gap-2 px-3 py-2 text-xs">
+                        <span className="font-bold text-foreground truncate">{ch.student_name}</span>
+                        <div className="flex items-center gap-2 shrink-0 tabular-nums">
+                          <span className="text-muted-foreground">{ch.old_score ?? '—'}%</span>
+                          <span className="text-muted-foreground">→</span>
+                          <span className="font-black text-foreground">{ch.new_score}%</span>
+                          <span className={`rounded-full px-2 py-0.5 text-[10px] font-black ${
+                            ch.delta > 0
+                              ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300'
+                              : ch.delta < 0
+                                ? 'bg-amber-500/15 text-amber-800 dark:text-amber-300'
+                                : 'bg-muted text-muted-foreground'
+                          }`}>
+                            {ch.delta > 0 ? `+${ch.delta}%` : `${ch.delta}%`}
+                          </span>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            )}
+
+            {regradeMode && canManageExam && (
                 <div className="mx-4 sm:mx-5 mt-4 rounded-2xl border border-emerald-500/35 bg-emerald-500/8 p-4 space-y-3">
                   <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
                     <div>
                       <p className="text-xs font-black uppercase tracking-wider text-emerald-800 dark:text-emerald-300">
-                        Answer-Key Correction &amp; Automatic Re-Marking
+                        Answer-Key Repair &amp; Zero-Retake Re-Marking
                       </p>
                       <p className="text-xs text-muted-foreground mt-0.5">
-                        Click the true correct option on any question below, then click Save &amp; Auto-Remark. Every submitted student session is re-scored automatically — no student has to retake the exam.
+                        Fix any wrong key, accept multiple options (so nobody loses marks), give full marks to everyone, or exclude a flawed question. Preview every student&apos;s new score before saving.
                       </p>
                     </div>
-                    <span className="shrink-0 rounded-full bg-card border border-border px-2.5 py-1 text-[11px] font-black text-foreground">
-                      {pendingChanges} key change{pendingChanges === 1 ? '' : 's'} pending
-                    </span>
+                    <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+                      {examAudit.flaggedCount > 0 && (
+                        <button
+                          type="button"
+                          onClick={() => setShowFlaggedOnly((v) => !v)}
+                          className={`rounded-full border px-2.5 py-1 text-[11px] font-black transition-colors ${
+                            showFlaggedOnly
+                              ? 'border-amber-600 bg-amber-600 text-white'
+                              : 'border-amber-500/40 bg-amber-500/10 text-amber-800 dark:text-amber-200'
+                          }`}
+                        >
+                          {showFlaggedOnly ? `Showing ${examAudit.flaggedCount} Flagged` : `Show Flagged Only (${examAudit.flaggedCount})`}
+                        </button>
+                      )}
+                      <span className="rounded-full bg-card border border-border px-2.5 py-1 text-[11px] font-black text-foreground">
+                        {pendingChanges} fix{pendingChanges === 1 ? '' : 'es'} pending
+                      </span>
+                    </div>
                   </div>
                   <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2">
                     <input
@@ -2031,12 +2256,21 @@ export default function ExamDetailPage() {
                       aria-label="Reason for answer key correction"
                       value={regradeReason}
                       onChange={(e) => setRegradeReason(e.target.value)}
-                      placeholder="Optional audit note (e.g. Fixed Q4 key from B to C)…"
+                      placeholder="Optional note (e.g. Fixed Q4 key from A to C, gave full marks on Q9)…"
                       className="flex-1 rounded-xl border border-border bg-background px-3 py-2 text-xs text-foreground placeholder:text-muted-foreground focus:outline-none focus:border-emerald-500"
                     />
                     <button
                       type="button"
-                      disabled={regrading}
+                      disabled={previewingRegrade || regrading}
+                      onClick={() => void handlePreviewRegrade()}
+                      className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-sky-500/40 bg-sky-500/10 hover:bg-sky-500/20 px-3.5 py-2 text-xs font-black text-sky-900 dark:text-sky-200 disabled:opacity-50"
+                    >
+                      {previewingRegrade ? <ArrowPathIcon className="w-4 h-4 animate-spin" /> : <ChartBarIcon className="w-4 h-4" />}
+                      {previewingRegrade ? 'Calculating…' : 'Preview Score Impact'}
+                    </button>
+                    <button
+                      type="button"
+                      disabled={regrading || previewingRegrade}
                       onClick={() => void handleSaveKeysAndRegrade()}
                       className="inline-flex items-center justify-center gap-2 rounded-xl bg-emerald-700 hover:bg-emerald-800 px-4 py-2 text-xs font-black uppercase tracking-wider text-white shadow-sm disabled:opacity-50"
                     >
@@ -2045,40 +2279,190 @@ export default function ExamDetailPage() {
                         ? 'Re-marking…'
                         : pendingChanges > 0
                           ? `Save ${pendingChanges} Fix${pendingChanges === 1 ? '' : 'es'} & Auto-Remark`
-                          : 'Re-mark All Submitted Sessions'}
+                          : 'Re-mark All Submitted Students'}
                     </button>
                   </div>
                 </div>
-              );
-            })()}
+            )}
 
             {questionsOpen && (
             <div className="divide-y divide-border">
-              {questions.map((q: any, i: number) => {
+              {visibleQuestions.map((q: any) => {
+                const i = questions.findIndex((item) => item.id === q.id);
+                const auditItem = examAudit.byQuestionId[q.id];
+                const savedPolicy = getCbtQuestionKeyPolicy(q);
+                const effectivePolicy: CbtQuestionKeyPolicy = policyEdits[q.id] ?? savedPolicy;
+                const policyMode: CbtQuestionKeyPolicyMode = effectivePolicy.mode ?? 'single';
                 const effectiveAnswer = keyEdits[q.id] ?? String(q.correct_answer ?? '');
-                const isEdited = keyEdits[q.id] !== undefined && keyEdits[q.id].trim() !== String(q.correct_answer ?? '').trim();
+                const acceptedAlts = effectivePolicy.accepted_answers ?? [];
+                const isEdited =
+                  (keyEdits[q.id] !== undefined && keyEdits[q.id].trim() !== String(q.correct_answer ?? '').trim()) ||
+                  (policyEdits[q.id] !== undefined &&
+                    (policyEdits[q.id].mode !== savedPolicy.mode ||
+                      JSON.stringify(policyEdits[q.id].accepted_answers ?? []) !== JSON.stringify(savedPolicy.accepted_answers ?? [])));
                 const optionList = Array.isArray(q.options) && q.options.length > 0
                   ? q.options
                   : q.question_type === 'true_false'
                     ? ['True', 'False']
                     : null;
+                const hasAnomaly = Boolean(auditItem && auditItem.anomalies.length > 0);
+
+                const setPolicyModeForQ = (nextMode: CbtQuestionKeyPolicyMode) => {
+                  setRegradePreview(null);
+                  setPolicyEdits((prev) => ({
+                    ...prev,
+                    [q.id]: {
+                      mode: nextMode,
+                      ...(nextMode === 'multi'
+                        ? {
+                            accepted_answers: Array.from(
+                              new Set([
+                                ...(effectivePolicy.accepted_answers ?? []),
+                                effectiveAnswer,
+                                ...(auditItem?.suggestedOption ? [auditItem.suggestedOption] : []),
+                              ].filter(Boolean)),
+                            ),
+                          }
+                        : {}),
+                    },
+                  }));
+                };
+
+                const toggleMultiOption = (opt: string) => {
+                  setRegradePreview(null);
+                  const currentList = Array.from(new Set([effectiveAnswer, ...acceptedAlts].filter(Boolean)));
+                  const exists = currentList.some((x) => x === opt);
+                  const nextList = exists
+                    ? currentList.filter((x) => x !== opt)
+                    : [...currentList, opt];
+                  if (nextList.length === 0) return;
+                  setKeyEdits((prev) => ({ ...prev, [q.id]: nextList[0] }));
+                  setPolicyEdits((prev) => ({
+                    ...prev,
+                    [q.id]: {
+                      mode: nextList.length > 1 ? 'multi' : 'single',
+                      accepted_answers: nextList,
+                    },
+                  }));
+                };
+
                 return (
-                <div key={q.id} className={`px-5 py-4 ${isEdited ? 'bg-amber-500/[0.06]' : ''}`}>
+                <div
+                  key={q.id}
+                  className={`px-5 py-4 ${
+                    isEdited
+                      ? 'bg-amber-500/[0.06]'
+                      : hasAnomaly
+                        ? 'bg-rose-500/[0.04]'
+                        : ''
+                  }`}
+                >
                   <div className="flex items-start gap-3">
                     <span className="text-xs font-bold text-muted-foreground w-6 flex-shrink-0 pt-0.5">{i + 1}.</span>
-                    <div className="flex-1">
-                      <CbtMarkdown text={q.question_text} className="text-sm text-foreground" />
+                    <div className="flex-1 min-w-0">
+                      <div className="flex flex-wrap items-start justify-between gap-2">
+                        <CbtMarkdown text={q.question_text} className="text-sm text-foreground flex-1 min-w-0" />
+                        <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+                          {policyMode === 'award_all' && (
+                            <span className="rounded-full bg-emerald-500/15 border border-emerald-500/35 px-2 py-0.5 text-[10px] font-black text-emerald-800 dark:text-emerald-300">
+                              Full Marks to All
+                            </span>
+                          )}
+                          {policyMode === 'exclude' && (
+                            <span className="rounded-full bg-muted border border-border px-2 py-0.5 text-[10px] font-black text-muted-foreground">
+                              Excluded from Total
+                            </span>
+                          )}
+                          {policyMode === 'multi' && (
+                            <span className="rounded-full bg-sky-500/15 border border-sky-500/35 px-2 py-0.5 text-[10px] font-black text-sky-800 dark:text-sky-300">
+                              Multiple Answers Accepted
+                            </span>
+                          )}
+                          {auditItem && auditItem.totalResponses > 0 && auditItem.correctPct !== null && (
+                            <span className={`rounded-full px-2 py-0.5 text-[10px] font-black tabular-nums ${
+                              auditItem.correctPct < 40
+                                ? 'bg-rose-500/15 text-rose-700 dark:text-rose-300'
+                                : 'bg-muted text-muted-foreground'
+                            }`}>
+                              {auditItem.correctPct}% got right ({auditItem.correctCount}/{auditItem.totalResponses})
+                            </span>
+                          )}
+                        </div>
+                      </div>
+
+                      {auditItem?.summary && (
+                        <div className="mt-2 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-xs text-amber-950 dark:text-amber-200">
+                          <span className="font-semibold">⚠ {auditItem.summary}</span>
+                          {regradeMode && canManageExam && auditItem.suggestedOption && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setRegradePreview(null);
+                                setKeyEdits((prev) => ({ ...prev, [q.id]: auditItem.suggestedOption! }));
+                                setPolicyEdits((prev) => ({ ...prev, [q.id]: { mode: 'single' } }));
+                              }}
+                              className="shrink-0 rounded-lg bg-amber-600 hover:bg-amber-700 px-2.5 py-1 text-[11px] font-black text-white"
+                            >
+                              Switch Key to Option {auditItem.suggestedOptionLabel}
+                            </button>
+                          )}
+                        </div>
+                      )}
+
+                      {/* Per-question Fairness Policy Switcher in Regrade Mode */}
+                      {regradeMode && canManageExam && (
+                        <div className="mt-2.5 flex flex-wrap items-center gap-1.5">
+                          <span className="text-[10px] font-black uppercase tracking-wider text-muted-foreground mr-1">
+                            Marking Rule:
+                          </span>
+                          {([
+                            { mode: 'single', label: 'Single Answer' },
+                            ...(optionList ? [{ mode: 'multi', label: 'Accept Multiple' }] : []),
+                            { mode: 'award_all', label: 'Give Full Marks to All' },
+                            { mode: 'exclude', label: 'Exclude Question' },
+                          ] as Array<{ mode: CbtQuestionKeyPolicyMode; label: string }>).map((btn) => (
+                            <button
+                              key={btn.mode}
+                              type="button"
+                              onClick={() => setPolicyModeForQ(btn.mode)}
+                              className={`rounded-lg border px-2.5 py-1 text-[11px] font-bold transition-colors ${
+                                policyMode === btn.mode
+                                  ? 'border-emerald-600 bg-emerald-600 text-white'
+                                  : 'border-border bg-background text-muted-foreground hover:border-emerald-500/40 hover:text-foreground'
+                              }`}
+                            >
+                              {btn.label}
+                            </button>
+                          ))}
+                        </div>
+                      )}
+
                       {optionList && (
                         <div className="mt-2 space-y-1.5">
                           {optionList.map((opt: string, oi: number) => {
-                            const isSelectedKey = opt === effectiveAnswer || cbtAnswerMatchesOption(opt, oi, effectiveAnswer);
+                            const statRow = auditItem?.optionStats[oi];
+                            const isPrimaryKey = opt === effectiveAnswer || cbtAnswerMatchesOption(opt, oi, effectiveAnswer);
+                            const isAcceptedMulti =
+                              policyMode === 'multi' &&
+                              (isPrimaryKey || acceptedAlts.some((alt) => opt === alt || cbtAnswerMatchesOption(opt, oi, alt)));
+                            const isSelectedKey = policyMode === 'multi' ? isAcceptedMulti : isPrimaryKey;
+
                             if (regradeMode && canManageExam) {
                               return (
                                 <button
                                   key={oi}
                                   type="button"
-                                  onClick={() => setKeyEdits((prev) => ({ ...prev, [q.id]: opt }))}
-                                  className={`w-full text-left flex items-center gap-2 text-xs px-3 py-2 rounded-xl border transition-all ${
+                                  disabled={policyMode === 'award_all' || policyMode === 'exclude'}
+                                  onClick={() => {
+                                    if (policyMode === 'multi') {
+                                      toggleMultiOption(opt);
+                                    } else {
+                                      setRegradePreview(null);
+                                      setKeyEdits((prev) => ({ ...prev, [q.id]: opt }));
+                                      setPolicyEdits((prev) => ({ ...prev, [q.id]: { mode: 'single' } }));
+                                    }
+                                  }}
+                                  className={`w-full text-left flex items-center gap-2 text-xs px-3 py-2 rounded-xl border transition-all disabled:opacity-50 ${
                                     isSelectedKey
                                       ? 'bg-emerald-500/15 border-emerald-600 text-emerald-900 dark:text-emerald-200 font-bold'
                                       : 'bg-background border-border text-muted-foreground hover:border-emerald-500/40 hover:text-foreground'
@@ -2092,18 +2476,34 @@ export default function ExamDetailPage() {
                                   <span className="flex-1 min-w-0">
                                     <CbtMarkdown text={opt} className="inline" />
                                   </span>
+                                  {statRow && auditItem && auditItem.totalResponses > 0 && (
+                                    <span className={`text-[10px] font-bold tabular-nums shrink-0 ${
+                                      !isSelectedKey && statRow.pct >= 40
+                                        ? 'text-amber-700 dark:text-amber-300 font-black'
+                                        : 'text-muted-foreground'
+                                    }`}>
+                                      {statRow.pct}% ({statRow.count})
+                                    </span>
+                                  )}
                                   {isSelectedKey && (
                                     <span className="text-[10px] font-black uppercase text-emerald-700 dark:text-emerald-300 shrink-0">
-                                      Correct Key
+                                      {policyMode === 'multi' ? 'Accepted' : 'Correct Key'}
                                     </span>
                                   )}
                                 </button>
                               );
                             }
                             return (
-                              <p key={oi} className={`text-xs px-2 py-1 rounded ${isSelectedKey ? 'bg-emerald-500/10 text-emerald-700 dark:text-emerald-400 font-semibold' : 'text-muted-foreground'}`}>
-                                {String.fromCharCode(65 + oi)}. <CbtMarkdown text={opt} className="inline" />
-                              </p>
+                              <div key={oi} className={`flex items-center justify-between gap-2 text-xs px-2 py-1 rounded ${isSelectedKey ? 'bg-emerald-500/10 text-emerald-700 dark:text-emerald-400 font-semibold' : 'text-muted-foreground'}`}>
+                                <span>
+                                  {String.fromCharCode(65 + oi)}. <CbtMarkdown text={opt} className="inline" />
+                                </span>
+                                {statRow && auditItem && auditItem.totalResponses > 0 && (
+                                  <span className="text-[10px] font-bold tabular-nums opacity-80 shrink-0">
+                                    {statRow.pct}% ({statRow.count})
+                                  </span>
+                                )}
+                              </div>
                             );
                           })}
                         </div>
@@ -2115,8 +2515,12 @@ export default function ExamDetailPage() {
                           </label>
                           <input
                             type="text"
+                            aria-label={`Expected answer for question ${i + 1}`}
                             value={effectiveAnswer}
-                            onChange={(e) => setKeyEdits((prev) => ({ ...prev, [q.id]: e.target.value }))}
+                            onChange={(e) => {
+                              setRegradePreview(null);
+                              setKeyEdits((prev) => ({ ...prev, [q.id]: e.target.value }));
+                            }}
                             className="w-full rounded-xl border border-border bg-background px-3 py-1.5 text-xs text-foreground focus:outline-none focus:border-emerald-500"
                           />
                         </div>
@@ -2124,10 +2528,16 @@ export default function ExamDetailPage() {
                       <div className="flex flex-wrap items-center gap-3 mt-2 text-xs text-muted-foreground">
                         <span>{q.points} pts</span>
                         <span className="capitalize">{q.question_type?.replace('_', ' ')}</span>
-                        <span className="text-emerald-800 dark:text-emerald-400 font-semibold">Answer: {effectiveAnswer}</span>
+                        <span className="text-emerald-800 dark:text-emerald-400 font-semibold">
+                          {policyMode === 'award_all'
+                            ? 'Rule: Full marks awarded to all students'
+                            : policyMode === 'exclude'
+                              ? 'Rule: Excluded from total score'
+                              : `Answer: ${effectiveAnswer}`}
+                        </span>
                         {isEdited && (
                           <span className="rounded-full bg-amber-500/15 border border-amber-500/35 px-2 py-0.5 text-[10px] font-black text-amber-900 dark:text-amber-200">
-                            Key Edited — Click Save &amp; Auto-Remark
+                            Edited — Preview or Save &amp; Auto-Remark
                           </span>
                         )}
                       </div>
@@ -2163,7 +2573,8 @@ export default function ExamDetailPage() {
             </div>
             )}
           </div>
-        )}
+          );
+        })()}
       </div>
       <CopyExamModal
         kind="cbt"
