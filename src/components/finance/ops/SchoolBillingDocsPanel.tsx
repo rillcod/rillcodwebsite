@@ -2238,6 +2238,20 @@ body{background:#fff;color:#111;-webkit-print-color-adjust:exact;print-color-adj
           bankAccounts={bankAccounts}
           logoSrc={logoSrc}
           selectedGrade={gradeFilter}
+          onSheetPrinted={(info) => {
+            if (!isAdmin) return;
+            saveRecentDoc({
+              ref: info.ref,
+              type: 'payment_register',
+              school: school?.name ?? (schoolId || 'Partner School'),
+              term: termLabel,
+              amount: info.amount,
+              currency,
+              date: new Date().toISOString(),
+              studentCount: info.studentCount,
+              html: info.html,
+            });
+          }}
         />
       ) : (
       <div>

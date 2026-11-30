@@ -4,13 +4,15 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { toast } from 'sonner';
 import { brandContact } from '@/config/brand';
 import {
-  ArrowPathIcon,
   CheckCircleIcon,
   ClipboardIcon,
   DocumentTextIcon,
+  EyeIcon,
   PlusIcon,
   PrinterIcon,
+  SparklesIcon,
   TrashIcon,
+  XMarkIcon,
 } from '@/lib/icons';
 import { resolveReportClassIdentity } from '@/lib/reports/class-identity';
 import {
@@ -76,6 +78,7 @@ interface ManualCollectionSheetPanelProps {
   bankAccounts: SheetBankAccount[];
   logoSrc: string;
   selectedGrade?: string;
+  onSheetPrinted?: (info: { ref: string; amount: number; studentCount: number; html: string }) => void;
 }
 
 function escapeHtml(text: string): string {
@@ -84,6 +87,17 @@ function escapeHtml(text: string): string {
     .replace(/</g, '&lt;')
     .replace(/>/g, '&gt;')
     .replace(/"/g, '&quot;');
+}
+
+/** Order-insensitive normalized name tokens for smart fuzzy matching ("Okafor Adaeze" <-> "Adaeze Okafor"). */
+function nameTokenKey(name: string): string {
+  return name
+    .toLowerCase()
+    .replace(/[^a-z0-9\s]/g, ' ')
+    .split(/\s+/)
+    .filter((t) => t.length > 1)
+    .sort()
+    .join(' ');
 }
 
 export function ManualCollectionSheetPanel({
@@ -98,40 +112,51 @@ export function ManualCollectionSheetPanel({
   bankAccounts,
   logoSrc,
   selectedGrade = '',
+  onSheetPrinted,
 }: ManualCollectionSheetPanelProps) {
   const [systemStudents, setSystemStudents] = useState<SystemStudent[]>([]);
   const [loadingStudents, setLoadingStudents] = useState(false);
   const [termReportCount, setTermReportCount] = useState(0);
 
-  // Entries (persisted per school + year + term)
+  // Entries (auto-persisted per school + year + term)
   const [entries, setEntries] = useState<ManualSheetEntry[]>([]);
+  const [lastSavedAt, setLastSavedAt] = useState<string>('');
   const [sheetSearch, setSheetSearch] = useState('');
   const [activeClassFilter, setActiveClassFilter] = useState(selectedGrade || '');
+  const [onlyMissingReceipt, setOnlyMissingReceipt] = useState(false);
   const [groupByClass, setGroupByClass] = useState(true);
   const [autoIncrementReceipt, setAutoIncrementReceipt] = useState(true);
 
-  // Compact Pricing & Revenue Split
+  // Pricing & Revenue Split
   const [unitPrice, setUnitPrice] = useState(defaultRate || '');
   const [classPrices, setClassPrices] = useState<Record<string, string>>({});
   const [showSplit, setShowSplit] = useState(true);
   const [rillcodPct, setRillcodPct] = useState('70');
 
-  // Optional collapsible drawers (keeps main workspace clean & focused!)
+  // Collapsible drawers
   const [openDrawer, setOpenDrawer] = useState<'none' | 'paste' | 'import' | 'class_fees' | 'options'>('none');
   const [pasteText, setPasteText] = useState('');
   const [docRefInput, setDocRefInput] = useState('');
   const [sheetNote, setSheetNote] = useState('');
   const [blankRowCount, setBlankRowCount] = useState<number>(25);
 
-  // Quick-add inputs
+  // Inline PDF Preview (works even when mobile browsers block pop-ups!)
+  const [previewDoc, setPreviewDoc] = useState<{ title: string; html: string } | null>(null);
+  const previewIframeRef = useRef<HTMLIFrameElement | null>(null);
+
+  // Quick-add inputs + keyboard autocomplete
   const [nameInput, setNameInput] = useState('');
   const [matchedStudentId, setMatchedStudentId] = useState<string | null>(null);
   const [classInput, setClassInput] = useState(selectedGrade || '');
   const [amountInput, setAmountInput] = useState(defaultRate || '');
   const [receiptInput, setReceiptInput] = useState('');
   const [showSuggestions, setShowSuggestions] = useState(false);
+  const [highlightedIdx, setHighlightedIdx] = useState(0);
 
   const nameRef = useRef<HTMLInputElement | null>(null);
+  const receiptRef = useRef<HTMLInputElement | null>(null);
+  const comboRef = useRef<HTMLDivElement | null>(null);
+
   const storageKey = schoolId
     ? `rillcod_manual_collection_sheet_${schoolId}_${academicYear}_T${termNumber}`
     : '';
@@ -141,6 +166,17 @@ export function ManualCollectionSheetPanel({
     (n: number) => `${currency === 'USD' ? '$' : '₦'}${n.toLocaleString('en-NG')}`,
     [currency],
   );
+
+  // Close autocomplete dropdown on outside click
+  useEffect(() => {
+    const onDocClick = (e: MouseEvent) => {
+      if (comboRef.current && !comboRef.current.contains(e.target as Node)) {
+        setShowSuggestions(false);
+      }
+    };
+    document.addEventListener('mousedown', onDocClick);
+    return () => document.removeEventListener('mousedown', onDocClick);
+  }, []);
 
   // Sync Step 2 Class Level filter
   useEffect(() => {
@@ -206,6 +242,7 @@ export function ManualCollectionSheetPanel({
   useEffect(() => {
     if (!storageKey || typeof window === 'undefined') {
       setEntries([]);
+      setLastSavedAt('');
       return;
     }
     try {
@@ -222,6 +259,7 @@ export function ManualCollectionSheetPanel({
       if (storageKey && typeof window !== 'undefined') {
         try {
           localStorage.setItem(storageKey, JSON.stringify(next));
+          setLastSavedAt(new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }));
         } catch { /* ignore */ }
       }
     },
@@ -275,19 +313,121 @@ export function ManualCollectionSheetPanel({
     return systemStudents.filter((s) => matchesClassFilter(studentClassLabel(s), activeClassFilter));
   }, [systemStudents, activeClassFilter, studentClassLabel]);
 
+  // Duplicate receipt detector (highlights any receipt number used more than once!)
+  const duplicateReceipts = useMemo(() => {
+    const counts = new Map<string, number>();
+    for (const e of entries) {
+      const key = e.receipt_no.trim().toLowerCase();
+      if (!key) continue;
+      counts.set(key, (counts.get(key) || 0) + 1);
+    }
+    return new Set(Array.from(counts.entries()).filter(([, c]) => c > 1).map(([k]) => k));
+  }, [entries]);
+
+  const missingReceiptCount = useMemo(
+    () => entries.filter((e) => !e.receipt_no.trim()).length,
+    [entries],
+  );
+
+  const unmatchedManualCount = useMemo(
+    () => entries.filter((e) => !e.on_system).length,
+    [entries],
+  );
+
+  // Smart Auto-Match: fuzzy-links manual rows to system records (handles reversed name order!)
+  const autoMatchManualRows = () => {
+    if (systemStudents.length === 0) {
+      toast.info('Select a school first to match against system records.');
+      return;
+    }
+    const byToken = new Map<string, SystemStudent>();
+    for (const s of systemStudents) {
+      const tk = nameTokenKey(s.full_name);
+      if (tk && !byToken.has(tk)) byToken.set(tk, s);
+    }
+    let matched = 0;
+    const updated = entries.map((e) => {
+      if (e.on_system) return e;
+      const tk = nameTokenKey(e.full_name);
+      const hit = byToken.get(tk);
+      if (!hit) return e;
+      matched++;
+      const cls = studentClassLabel(hit);
+      return {
+        ...e,
+        student_id: hit.portal_user_id ?? hit.id,
+        full_name: hit.full_name,
+        class_label: e.class_label && e.class_label !== '—' ? e.class_label : (cls || '—'),
+        receipt_no: e.receipt_no || hit.existing_receipt_no || '',
+        on_system: true,
+      };
+    });
+    if (matched === 0) {
+      toast.info('No additional manual entries matched the school directory.');
+      return;
+    }
+    persistEntries(updated);
+    toast.success(`Linked ${matched} manual student${matched === 1 ? '' : 's'} to system records.`);
+  };
+
   // ── CRUD Actions ──────────────────────────────────────────────────
-  const handleAddEntry = () => {
+  const handleAddEntry = (allowDuplicate = false) => {
     const cleanName = nameInput.trim();
     if (!cleanName) {
       toast.error('Enter the student name first.');
       nameRef.current?.focus();
       return;
     }
+
+    const trimmedReceipt = receiptInput.trim();
+
+    // Smart duplicate student check
+    if (!allowDuplicate) {
+      const existing = entries.find(
+        (e) =>
+          (matchedStudentId && e.student_id === matchedStudentId) ||
+          nameTokenKey(e.full_name) === nameTokenKey(cleanName),
+      );
+      if (existing) {
+        toast.warning(`${existing.full_name} is already on this sheet.`, {
+          action: {
+            label: 'Update Row',
+            onClick: () => {
+              const parsedAmt = Math.max(
+                0,
+                parseFloat((amountInput || '').replace(/,/g, '')) || existing.amount,
+              );
+              const nextCls = normalizeCollectionClass(classInput) || existing.class_label;
+              updateEntry(existing.uid, {
+                class_label: nextCls,
+                amount: parsedAmt,
+                receipt_no: trimmedReceipt || existing.receipt_no,
+              });
+              setNameInput('');
+              setMatchedStudentId(null);
+              setReceiptInput(autoIncrementReceipt && trimmedReceipt ? nextSequentialReceiptNo(trimmedReceipt) : '');
+              toast.success(`Updated ${existing.full_name}.`);
+              nameRef.current?.focus();
+            },
+          },
+        });
+        return;
+      }
+    }
+
+    // Warn on duplicate receipt number (still allows entry if intentional family receipt)
+    if (trimmedReceipt) {
+      const rcptHolder = entries.find((e) => e.receipt_no.trim().toLowerCase() === trimmedReceipt.toLowerCase());
+      if (rcptHolder) {
+        toast.info(`Note: Receipt ${trimmedReceipt} is also on ${rcptHolder.full_name} (sibling/shared receipt).`);
+      }
+    }
+
     let resolvedId = matchedStudentId;
     let resolvedClass = normalizeCollectionClass(classInput) || normalizeCollectionClass(activeClassFilter);
     if (!resolvedId) {
       const exact = systemStudents.find(
-        (s) => s.full_name.trim().toLowerCase() === cleanName.toLowerCase(),
+        (s) => nameTokenKey(s.full_name) === nameTokenKey(cleanName),
       );
       if (exact) {
         resolvedId = exact.portal_user_id || exact.id;
@@ -298,7 +438,6 @@ export function ManualCollectionSheetPanel({
       0,
       parseFloat((amountInput || '').replace(/,/g, '')) || resolveFeeForClass(resolvedClass),
     );
-    const trimmedReceipt = receiptInput.trim();
     const nextEntry: ManualSheetEntry = {
       uid: `row-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
       student_id: resolvedId,
@@ -315,6 +454,7 @@ export function ManualCollectionSheetPanel({
     const nextFee = resolveFeeForClass(resolvedClass);
     if (nextFee > 0) setAmountInput(String(nextFee));
     setShowSuggestions(false);
+    setHighlightedIdx(0);
     nameRef.current?.focus();
   };
 
@@ -341,10 +481,7 @@ export function ManualCollectionSheetPanel({
     const snapshot = [...entries];
     persistEntries(entries.filter((e) => e.uid !== entry.uid));
     toast(`Removed ${entry.full_name}`, {
-      action: {
-        label: 'Undo',
-        onClick: () => persistEntries(snapshot),
-      },
+      action: { label: 'Undo', onClick: () => persistEntries(snapshot) },
     });
   };
 
@@ -394,12 +531,12 @@ export function ManualCollectionSheetPanel({
       toast.info('No matching students found to import.');
       return;
     }
-    const existingNames = new Set(entries.map((e) => e.full_name.trim().toLowerCase()));
+    const existingKeys = new Set(entries.map((e) => nameTokenKey(e.full_name)));
     const existingIds = new Set(entries.map((e) => e.student_id).filter(Boolean) as string[]);
     const additions: ManualSheetEntry[] = [];
     for (const s of pool) {
       const canonicalId = s.portal_user_id || s.id;
-      if (existingIds.has(canonicalId) || existingNames.has(s.full_name.trim().toLowerCase())) continue;
+      if (existingIds.has(canonicalId) || existingKeys.has(nameTokenKey(s.full_name))) continue;
       const cls = studentClassLabel(s) || normalizeCollectionClass(activeClassFilter) || '—';
       additions.push({
         uid: `row-${Date.now()}-${Math.random().toString(36).slice(2, 7)}-${additions.length}`,
@@ -447,7 +584,7 @@ export function ManualCollectionSheetPanel({
         if (!Number.isNaN(p2Num)) rawAmount = p2Num;
         rawReceipt = parts[3];
       }
-      const sysHit = systemStudents.find((s) => s.full_name.trim().toLowerCase() === rawName.toLowerCase());
+      const sysHit = systemStudents.find((s) => nameTokenKey(s.full_name) === nameTokenKey(rawName));
       const normalizedCls = normalizeCollectionClass(rawClass || (sysHit ? studentClassLabel(sysHit) : '') || classInput || activeClassFilter) || '—';
       created.push({
         uid: `row-${Date.now()}-${Math.random().toString(36).slice(2, 7)}-${created.length}`,
@@ -510,6 +647,9 @@ export function ManualCollectionSheetPanel({
     }
     if (s.existing_receipt_no && !receiptInput) setReceiptInput(s.existing_receipt_no);
     setShowSuggestions(false);
+    setHighlightedIdx(0);
+    // Fluid UX: jump focus straight to Receipt No. so user just types receipt & hits Enter!
+    setTimeout(() => receiptRef.current?.focus(), 10);
   };
 
   const allClassGroups = useMemo(
@@ -528,6 +668,7 @@ export function ManualCollectionSheetPanel({
     const q = sheetSearch.trim().toLowerCase();
     return entries.filter((e) => {
       if (activeClassFilter && !matchesClassFilter(e.class_label, activeClassFilter)) return false;
+      if (onlyMissingReceipt && e.receipt_no.trim()) return false;
       if (!q) return true;
       return (
         e.full_name.toLowerCase().includes(q) ||
@@ -535,7 +676,7 @@ export function ManualCollectionSheetPanel({
         e.receipt_no.toLowerCase().includes(q)
       );
     });
-  }, [entries, activeClassFilter, sheetSearch]);
+  }, [entries, activeClassFilter, onlyMissingReceipt, sheetSearch]);
 
   const visibleClassGroups = useMemo(
     () =>
@@ -558,14 +699,10 @@ export function ManualCollectionSheetPanel({
     return { totalAmount, rPct, sPct, rillcodAmount, schoolAmount };
   }, [visibleEntries, rillcodPct]);
 
-  // ── Clean, Focused PDF Output (Truly Blank OR Filled) ─────────────
-  const printSheet = (mode: 'filled' | 'blank', forceAllClasses = false) => {
+  // ── Build Clean, Focused PDF HTML (Truly Blank OR Filled) ─────────
+  const buildSheetHtml = (mode: 'filled' | 'blank', forceAllClasses: boolean, autoPrint: boolean) => {
     const printScope = forceAllClasses ? entries : visibleEntries;
     const scopeClass = forceAllClasses ? '' : activeClassFilter;
-    if (mode === 'filled' && printScope.length === 0) {
-      toast.error('Add at least one student first, or print a blank sheet.');
-      return;
-    }
     const today = new Date().toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' });
     const docRef = docRefInput.trim() || `CS-${Date.now().toString(36).toUpperCase().slice(-6)}`;
     const rateNum = resolveFeeForClass(scopeClass || classInput) || parseFloat(unitPrice.replace(/,/g, '')) || 0;
@@ -593,7 +730,6 @@ export function ManualCollectionSheetPanel({
       <td style="text-align:center;font-size:9px;font-weight:700;color:${e.on_system ? '#059669' : '#b45309'}">${e.on_system ? 'System' : 'Manual'}</td>
     </tr>`;
 
-    // Truly Blank Sheet: genuinely empty writable rows — zero clutter!
     const rowsHtml =
       mode === 'blank'
         ? Array.from({ length: blankRowCount })
@@ -742,16 +878,51 @@ ${compactBankHtml}
   <div class="sig"><div class="sig-line"></div><div class="sig-lbl">School Bursar / Principal</div></div>
   <div class="sig"><div class="sig-line"></div><div class="sig-lbl">Date &amp; Stamp</div></div>
 </div>
-<script>window.onload = () => { setTimeout(() => window.print(), 400); }</script>
+${autoPrint ? '<script>window.onload = () => { setTimeout(() => window.print(), 400); }</script>' : ''}
 </body></html>`;
 
-    const w = window.open('', '_blank', 'width=940,height=820');
-    if (!w) {
-      toast.error('Pop-up blocked — allow pop-ups to print.');
+    return { html, docRef, amount: printTotalAmt, studentCount: printScope.length };
+  };
+
+  const printSheet = (mode: 'filled' | 'blank', forceAllClasses = false) => {
+    const printScope = forceAllClasses ? entries : visibleEntries;
+    if (mode === 'filled' && printScope.length === 0) {
+      toast.error('Add at least one student first, or print a blank sheet.');
       return;
     }
-    w.document.write(html);
+    const built = buildSheetHtml(mode, forceAllClasses, true);
+    if (mode === 'filled' && onSheetPrinted) {
+      onSheetPrinted({
+        ref: built.docRef,
+        amount: built.amount,
+        studentCount: built.studentCount,
+        html: built.html,
+      });
+    }
+    const w = window.open('', '_blank', 'width=940,height=820');
+    if (!w) {
+      // Fluid mobile fallback: open inline preview modal instead of failing!
+      setPreviewDoc({
+        title: mode === 'blank' ? 'Blank Collection Sheet Preview' : 'Fee Collection Schedule Preview',
+        html: buildSheetHtml(mode, forceAllClasses, false).html,
+      });
+      toast.info('Opened inline preview — tap Print PDF inside.');
+      return;
+    }
+    w.document.write(built.html);
     w.document.close();
+  };
+
+  const openInlinePreview = (mode: 'filled' | 'blank') => {
+    if (mode === 'filled' && visibleEntries.length === 0) {
+      toast.error('Add at least one student first.');
+      return;
+    }
+    const built = buildSheetHtml(mode, false, false);
+    setPreviewDoc({
+      title: mode === 'blank' ? 'Blank Collection Sheet Preview' : 'Fee Collection Schedule Preview',
+      html: built.html,
+    });
   };
 
   const handleCopySummary = () => {
@@ -812,76 +983,106 @@ ${compactBankHtml}
     URL.revokeObjectURL(url);
   };
 
-  const renderEditableRow = (entry: ManualSheetEntry, idx: number) => (
-    <div key={entry.uid} className="p-2.5 grid grid-cols-1 sm:grid-cols-12 gap-2 items-center hover:bg-muted/20">
-      <div className="sm:col-span-4 flex items-center gap-2 min-w-0">
-        <span className="text-[11px] font-bold text-muted-foreground w-5 shrink-0">{idx + 1}.</span>
-        <div className="min-w-0 flex-1 space-y-0.5">
-          <input
-            type="text"
-            aria-label={`Student name for row ${idx + 1}`}
-            value={entry.full_name}
-            onChange={(e) => updateEntry(entry.uid, { full_name: e.target.value })}
-            className="w-full px-2 py-1 rounded-md border border-transparent hover:border-border focus:border-teal-600 bg-transparent focus:bg-background text-sm font-bold text-foreground focus:outline-none"
-          />
-          <span
-            className={`inline-flex items-center gap-1 ml-2 text-[9px] font-black uppercase tracking-wider ${
-              entry.on_system ? 'text-emerald-700 dark:text-emerald-400' : 'text-amber-700 dark:text-amber-400'
-            }`}
+  // Fluid mobile 2-row compact card + clean desktop 12-col row
+  const renderEditableRow = (entry: ManualSheetEntry, idx: number) => {
+    const isDupReceipt =
+      entry.receipt_no.trim() !== '' && duplicateReceipts.has(entry.receipt_no.trim().toLowerCase());
+    return (
+      <div key={entry.uid} className="p-2.5 space-y-2 sm:space-y-0 sm:grid sm:grid-cols-12 sm:gap-2 sm:items-center hover:bg-muted/20">
+        {/* Top line on mobile / left cols on desktop: # + Editable Name + Status + Actions */}
+        <div className="sm:col-span-5 flex items-center gap-1.5 min-w-0">
+          <span className="text-[11px] font-bold text-muted-foreground w-5 shrink-0">{idx + 1}.</span>
+          <div className="min-w-0 flex-1 flex items-center gap-1.5">
+            <input
+              type="text"
+              aria-label={`Student name for row ${idx + 1}`}
+              value={entry.full_name}
+              onChange={(e) => updateEntry(entry.uid, { full_name: e.target.value })}
+              className="flex-1 min-w-0 px-2 py-1 rounded-md border border-transparent hover:border-border focus:border-teal-600 bg-transparent focus:bg-background text-sm font-bold text-foreground focus:outline-none"
+            />
+            <span
+              className={`shrink-0 inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-full text-[9px] font-black uppercase ${
+                entry.on_system
+                  ? 'bg-emerald-500/10 text-emerald-700 dark:text-emerald-400'
+                  : 'bg-amber-500/10 text-amber-700 dark:text-amber-400'
+              }`}
+            >
+              {entry.on_system ? <><CheckCircleIcon className="w-2.5 h-2.5" /> Sys</> : 'Manual'}
+            </span>
+          </div>
+          {/* Mobile-only quick actions */}
+          <div className="flex sm:hidden items-center gap-1 shrink-0">
+            <button
+              type="button"
+              onClick={() => removeEntry(entry)}
+              aria-label={`Remove ${entry.full_name}`}
+              className="p-1.5 rounded-lg text-rose-600 dark:text-rose-400 hover:bg-rose-500/10"
+            >
+              <TrashIcon className="w-4 h-4" />
+            </button>
+          </div>
+        </div>
+
+        {/* Bottom 3-col strip on mobile / inline cols on desktop: Class | Amount | Receipt No. */}
+        <div className="grid grid-cols-3 gap-1.5 sm:contents">
+          <div className="sm:col-span-2">
+            <input
+              type="text"
+              aria-label={`Class for ${entry.full_name}`}
+              value={entry.class_label}
+              onChange={(e) => updateEntry(entry.uid, { class_label: e.target.value })}
+              placeholder="Class"
+              className="w-full px-2 py-1.5 rounded-lg border border-border bg-background text-xs font-semibold text-foreground"
+            />
+          </div>
+          <div className="sm:col-span-2">
+            <input
+              type="number"
+              aria-label={`Amount for ${entry.full_name}`}
+              min={0}
+              value={entry.amount || ''}
+              onChange={(e) => updateEntry(entry.uid, { amount: parseFloat(e.target.value) || 0 })}
+              placeholder="Amount"
+              className="w-full px-2 py-1.5 rounded-lg border border-border bg-background text-xs font-bold text-foreground"
+            />
+          </div>
+          <div className="sm:col-span-2">
+            <input
+              type="text"
+              aria-label={`Receipt number for ${entry.full_name}`}
+              value={entry.receipt_no}
+              onChange={(e) => updateEntry(entry.uid, { receipt_no: e.target.value })}
+              placeholder="Receipt #"
+              title={isDupReceipt ? 'Duplicate receipt number on this sheet' : 'Receipt number'}
+              className={`w-full px-2 py-1.5 rounded-lg border bg-background font-mono text-xs font-bold text-foreground ${
+                isDupReceipt ? 'border-amber-500 ring-1 ring-amber-500/40' : 'border-border'
+              }`}
+            />
+          </div>
+        </div>
+
+        {/* Desktop actions */}
+        <div className="hidden sm:flex sm:col-span-1 items-center justify-end gap-1">
+          <button
+            type="button"
+            onClick={() => duplicateEntry(entry)}
+            title="Duplicate row"
+            className="px-1.5 py-1 rounded-md border border-border bg-card hover:bg-muted text-[10px] font-bold text-muted-foreground hover:text-foreground"
           >
-            {entry.on_system ? <><CheckCircleIcon className="w-2.5 h-2.5" /> System</> : 'Manual'}
-          </span>
+            +
+          </button>
+          <button
+            type="button"
+            onClick={() => removeEntry(entry)}
+            aria-label={`Remove ${entry.full_name}`}
+            className="p-1.5 rounded-lg text-rose-600 dark:text-rose-400 hover:bg-rose-500/10"
+          >
+            <TrashIcon className="w-4 h-4" />
+          </button>
         </div>
       </div>
-      <div className="sm:col-span-2">
-        <input
-          type="text"
-          aria-label={`Class for ${entry.full_name}`}
-          value={entry.class_label}
-          onChange={(e) => updateEntry(entry.uid, { class_label: e.target.value })}
-          className="w-full px-2.5 py-1.5 rounded-lg border border-border bg-background text-xs font-semibold text-foreground"
-        />
-      </div>
-      <div className="sm:col-span-2">
-        <input
-          type="number"
-          aria-label={`Amount for ${entry.full_name}`}
-          min={0}
-          value={entry.amount || ''}
-          onChange={(e) => updateEntry(entry.uid, { amount: parseFloat(e.target.value) || 0 })}
-          className="w-full px-2.5 py-1.5 rounded-lg border border-border bg-background text-xs font-bold text-foreground"
-        />
-      </div>
-      <div className="sm:col-span-2">
-        <input
-          type="text"
-          aria-label={`Receipt number for ${entry.full_name}`}
-          value={entry.receipt_no}
-          onChange={(e) => updateEntry(entry.uid, { receipt_no: e.target.value })}
-          placeholder="Receipt No."
-          className="w-full px-2.5 py-1.5 rounded-lg border border-border bg-background font-mono text-xs font-bold text-foreground"
-        />
-      </div>
-      <div className="sm:col-span-2 flex items-center justify-end gap-1">
-        <button
-          type="button"
-          onClick={() => duplicateEntry(entry)}
-          title="Duplicate row"
-          className="px-2 py-1 rounded-md border border-border bg-card hover:bg-muted text-[10px] font-bold text-muted-foreground hover:text-foreground"
-        >
-          Copy
-        </button>
-        <button
-          type="button"
-          onClick={() => removeEntry(entry)}
-          aria-label={`Remove ${entry.full_name}`}
-          className="p-1.5 rounded-lg text-rose-600 dark:text-rose-400 hover:bg-rose-500/10"
-        >
-          <TrashIcon className="w-4 h-4" />
-        </button>
-      </div>
-    </div>
-  );
+    );
+  };
 
   return (
     <div className="space-y-4">
@@ -963,7 +1164,7 @@ ${compactBankHtml}
                   openDrawer === 'import' ? 'bg-teal-700 text-white border-teal-700' : 'bg-muted/40 text-foreground border-border hover:bg-muted'
                 }`}
               >
-                {loadingStudents ? 'Syncing…' : `Import School (${systemStudents.length})`}
+                {loadingStudents ? 'Syncing…' : `Import (${systemStudents.length})`}
               </button>
             )}
             <button
@@ -1000,7 +1201,7 @@ ${compactBankHtml}
         {openDrawer === 'import' && (
           <div className="rounded-xl border border-violet-500/25 bg-violet-500/[0.05] p-3 flex flex-wrap items-center justify-between gap-2">
             <span className="text-xs text-foreground">
-              Load students from <strong>{schoolName || 'this school'}</strong> (includes active, old-term &amp; left students):
+              Load students from <strong>{schoolName || 'this school'}</strong> (active, old-term &amp; alumni):
             </span>
             <div className="flex flex-wrap gap-1.5">
               {activeClassFilter && directoryMatchingActiveClass.length > 0 && (
@@ -1137,12 +1338,19 @@ ${compactBankHtml}
         )}
       </div>
 
-      {/* Fast Phone-First Add Row */}
+      {/* Fast Phone-First Add Row (Keyboard + Touch Fluid) */}
       <div className="rounded-2xl border-2 border-teal-500/30 bg-teal-500/[0.03] p-3.5 space-y-2.5">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <span className="text-xs font-black uppercase tracking-wider text-teal-800 dark:text-teal-300">
-            Add Student Entry
-          </span>
+          <div className="flex items-center gap-2">
+            <span className="text-xs font-black uppercase tracking-wider text-teal-800 dark:text-teal-300">
+              Quick Entry
+            </span>
+            {lastSavedAt && (
+              <span className="text-[10px] font-bold text-emerald-700 dark:text-emerald-400">
+                ✓ Saved {lastSavedAt}
+              </span>
+            )}
+          </div>
           <label className="inline-flex cursor-pointer items-center gap-1.5 text-[10px] font-bold text-muted-foreground">
             <input
               type="checkbox"
@@ -1156,7 +1364,7 @@ ${compactBankHtml}
         </div>
 
         <div className="grid grid-cols-1 sm:grid-cols-12 gap-2">
-          <div className="sm:col-span-5 relative">
+          <div ref={comboRef} className="sm:col-span-5 relative">
             <input
               ref={nameRef}
               type="text"
@@ -1166,29 +1374,59 @@ ${compactBankHtml}
               onChange={(e) => {
                 setNameInput(e.target.value);
                 setMatchedStudentId(null);
+                setHighlightedIdx(0);
                 setShowSuggestions(true);
               }}
               onKeyDown={(e) => {
+                if (showSuggestions && suggestions.length > 0) {
+                  if (e.key === 'ArrowDown') {
+                    e.preventDefault();
+                    setHighlightedIdx((i) => (i + 1) % suggestions.length);
+                    return;
+                  }
+                  if (e.key === 'ArrowUp') {
+                    e.preventDefault();
+                    setHighlightedIdx((i) => (i - 1 + suggestions.length) % suggestions.length);
+                    return;
+                  }
+                  if (e.key === 'Escape') {
+                    setShowSuggestions(false);
+                    return;
+                  }
+                  if (e.key === 'Enter' && !matchedStudentId) {
+                    e.preventDefault();
+                    selectSuggestion(suggestions[highlightedIdx] ?? suggestions[0]);
+                    return;
+                  }
+                }
                 if (e.key === 'Enter') {
                   e.preventDefault();
                   handleAddEntry();
                 }
               }}
-              placeholder="Student full name (system or off-system)…"
+              placeholder="Type student name (↑↓ + Enter to pick)…"
               className="w-full min-h-11 px-3 py-2 bg-card border border-border rounded-xl text-sm font-semibold text-foreground focus:outline-none focus:border-teal-600"
             />
             {showSuggestions && suggestions.length > 0 && (
               <div className="absolute left-0 right-0 top-full mt-1 z-30 rounded-xl border border-border bg-card shadow-xl overflow-hidden divide-y divide-border">
-                {suggestions.map((s) => (
+                {suggestions.map((s, idx) => (
                   <button
                     key={s.id}
                     type="button"
-                    onClick={() => selectSuggestion(s)}
-                    className="w-full flex items-center justify-between gap-2 px-3 py-2 text-left hover:bg-teal-500/10"
+                    onMouseDown={(e) => {
+                      e.preventDefault();
+                      selectSuggestion(s);
+                    }}
+                    className={`w-full flex items-center justify-between gap-2 px-3 py-2 text-left transition-colors ${
+                      idx === highlightedIdx ? 'bg-teal-500/15' : 'hover:bg-teal-500/10'
+                    }`}
                   >
                     <div className="min-w-0">
                       <p className="text-xs font-bold text-foreground truncate">{s.full_name}</p>
-                      <p className="text-[10px] text-muted-foreground">{studentClassLabel(s) || 'No class'}</p>
+                      <p className="text-[10px] text-muted-foreground">
+                        {studentClassLabel(s) || 'No class'}
+                        {s.existing_receipt_no ? ` · Rcpt: ${s.existing_receipt_no}` : ''}
+                      </p>
                     </div>
                     <span className="text-[10px] font-black text-emerald-700 dark:text-emerald-400">Select</span>
                   </button>
@@ -1196,52 +1434,56 @@ ${compactBankHtml}
               </div>
             )}
           </div>
-          <div className="sm:col-span-2">
-            <input
-              type="text"
-              aria-label="Student class or section"
-              value={classInput}
-              onChange={(e) => setClassInput(e.target.value)}
-              placeholder="Class (e.g. JSS 2)"
-              className="w-full min-h-11 px-3 py-2 bg-card border border-border rounded-xl text-xs font-semibold text-foreground focus:outline-none focus:border-teal-600"
-            />
-          </div>
-          <div className="sm:col-span-2">
-            <input
-              type="number"
-              aria-label="Fee amount"
-              inputMode="numeric"
-              min={0}
-              value={amountInput}
-              onChange={(e) => setAmountInput(e.target.value)}
-              placeholder="Amount"
-              className="w-full min-h-11 px-3 py-2 bg-card border border-border rounded-xl text-xs font-bold text-foreground focus:outline-none focus:border-teal-600"
-            />
-          </div>
-          <div className="sm:col-span-2">
-            <input
-              type="text"
-              aria-label="Student receipt number"
-              value={receiptInput}
-              onChange={(e) => setReceiptInput(e.target.value)}
-              onKeyDown={(e) => {
-                if (e.key === 'Enter') {
-                  e.preventDefault();
-                  handleAddEntry();
-                }
-              }}
-              placeholder="Receipt No."
-              className="w-full min-h-11 px-3 py-2 bg-card border border-border rounded-xl text-xs font-mono font-bold text-foreground focus:outline-none focus:border-teal-600"
-            />
+          <div className="grid grid-cols-3 gap-1.5 sm:contents">
+            <div className="sm:col-span-2">
+              <input
+                type="text"
+                aria-label="Student class or section"
+                value={classInput}
+                onChange={(e) => setClassInput(e.target.value)}
+                placeholder="Class"
+                className="w-full min-h-11 px-2.5 py-2 bg-card border border-border rounded-xl text-xs font-semibold text-foreground focus:outline-none focus:border-teal-600"
+              />
+            </div>
+            <div className="sm:col-span-2">
+              <input
+                type="number"
+                aria-label="Fee amount"
+                inputMode="numeric"
+                min={0}
+                value={amountInput}
+                onChange={(e) => setAmountInput(e.target.value)}
+                placeholder="Amount"
+                className="w-full min-h-11 px-2.5 py-2 bg-card border border-border rounded-xl text-xs font-bold text-foreground focus:outline-none focus:border-teal-600"
+              />
+            </div>
+            <div className="sm:col-span-2">
+              <input
+                ref={receiptRef}
+                type="text"
+                aria-label="Student receipt number"
+                value={receiptInput}
+                onChange={(e) => setReceiptInput(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') {
+                    e.preventDefault();
+                    handleAddEntry();
+                  }
+                }}
+                placeholder="Receipt #"
+                className="w-full min-h-11 px-2.5 py-2 bg-card border border-border rounded-xl text-xs font-mono font-bold text-foreground focus:outline-none focus:border-teal-600"
+              />
+            </div>
           </div>
           <div className="sm:col-span-1">
             <button
               type="button"
-              onClick={handleAddEntry}
+              onClick={() => handleAddEntry()}
               aria-label="Add student to collection sheet"
-              className="w-full min-h-11 flex items-center justify-center rounded-xl bg-teal-700 hover:bg-teal-800 text-white font-black text-xs shadow-sm"
+              className="w-full min-h-11 flex items-center justify-center gap-1 rounded-xl bg-teal-700 hover:bg-teal-800 text-white font-black text-xs shadow-sm"
             >
               <PlusIcon className="w-4 h-4" />
+              <span className="sm:hidden">Add Student</span>
             </button>
           </div>
         </div>
@@ -1290,8 +1532,18 @@ ${compactBankHtml}
                 value={sheetSearch}
                 onChange={(e) => setSheetSearch(e.target.value)}
                 placeholder="Search sheet…"
-                className="w-36 px-2.5 py-1 rounded-lg border border-border bg-background text-xs text-foreground"
+                className="w-32 sm:w-36 px-2.5 py-1 rounded-lg border border-border bg-background text-xs text-foreground"
               />
+              {unmatchedManualCount > 0 && systemStudents.length > 0 && (
+                <button
+                  type="button"
+                  onClick={autoMatchManualRows}
+                  className="inline-flex items-center gap-1 px-2 py-1 rounded-md bg-violet-500/15 text-violet-800 dark:text-violet-300 text-[10px] font-black hover:bg-violet-500/25"
+                >
+                  <SparklesIcon className="w-3 h-3" />
+                  Auto-Match ({unmatchedManualCount})
+                </button>
+              )}
               <label className="inline-flex cursor-pointer items-center gap-1 text-[10px] font-bold text-foreground">
                 <input
                   type="checkbox"
@@ -1300,7 +1552,7 @@ ${compactBankHtml}
                   onChange={(e) => setGroupByClass(e.target.checked)}
                   className="h-3.5 w-3.5 accent-teal-600"
                 />
-                <span>Group by Class</span>
+                <span>Group</span>
               </label>
               <button
                 type="button"
@@ -1320,36 +1572,56 @@ ${compactBankHtml}
                 }}
                 className="text-[10px] font-black text-rose-600 dark:text-rose-400 hover:underline"
               >
-                Clear All
+                Clear
               </button>
             </div>
           </div>
 
-          {allClassGroups.length > 1 && (
+          {/* Class & Missing-Receipt Filter Pills */}
+          {(allClassGroups.length > 1 || missingReceiptCount > 0) && (
             <div className="flex flex-wrap items-center gap-1.5 px-3.5 py-2 bg-muted/15 border-b border-border">
               <button
                 type="button"
-                onClick={() => setActiveClassFilter('')}
+                onClick={() => {
+                  setActiveClassFilter('');
+                  setOnlyMissingReceipt(false);
+                }}
                 className={`px-2.5 py-0.5 rounded-full text-[10px] font-black border ${
-                  !activeClassFilter ? 'bg-teal-700 text-white border-teal-700' : 'bg-card text-muted-foreground border-border'
+                  !activeClassFilter && !onlyMissingReceipt
+                    ? 'bg-teal-700 text-white border-teal-700'
+                    : 'bg-card text-muted-foreground border-border'
                 }`}
               >
                 All ({entries.length})
               </button>
-              {allClassGroups.map((grp) => (
+              {missingReceiptCount > 0 && (
                 <button
-                  key={grp.classLabel}
                   type="button"
-                  onClick={() => setActiveClassFilter(activeClassFilter === grp.classLabel ? '' : grp.classLabel)}
+                  onClick={() => setOnlyMissingReceipt((v) => !v)}
                   className={`px-2.5 py-0.5 rounded-full text-[10px] font-black border ${
-                    activeClassFilter === grp.classLabel
-                      ? 'bg-teal-700 text-white border-teal-700'
-                      : 'bg-card text-foreground border-border'
+                    onlyMissingReceipt
+                      ? 'bg-amber-600 text-white border-amber-600'
+                      : 'bg-amber-500/10 text-amber-800 dark:text-amber-300 border-amber-500/30'
                   }`}
                 >
-                  {grp.classLabel} ({grp.studentCount})
+                  Missing Receipt ({missingReceiptCount})
                 </button>
-              ))}
+              )}
+              {allClassGroups.length > 1 &&
+                allClassGroups.map((grp) => (
+                  <button
+                    key={grp.classLabel}
+                    type="button"
+                    onClick={() => setActiveClassFilter(activeClassFilter === grp.classLabel ? '' : grp.classLabel)}
+                    className={`px-2.5 py-0.5 rounded-full text-[10px] font-black border ${
+                      activeClassFilter === grp.classLabel
+                        ? 'bg-teal-700 text-white border-teal-700'
+                        : 'bg-card text-foreground border-border'
+                    }`}
+                  >
+                    {grp.classLabel} ({grp.studentCount})
+                  </button>
+                ))}
             </div>
           )}
 
@@ -1371,7 +1643,7 @@ ${compactBankHtml}
         </div>
       )}
 
-      {/* Clean Print & Export Action Bar */}
+      {/* Clean Print, Preview & Export Action Bar */}
       <div className="flex flex-wrap items-center gap-2">
         <button
           type="button"
@@ -1397,7 +1669,14 @@ ${compactBankHtml}
           className="inline-flex min-h-10 items-center gap-2 px-4 py-2 rounded-xl border border-teal-600/40 bg-teal-500/10 hover:bg-teal-500/20 text-teal-800 dark:text-teal-300 text-xs font-black uppercase tracking-wider"
         >
           <DocumentTextIcon className="w-4 h-4" />
-          Print Truly Blank Sheet ({blankRowCount} rows)
+          Print Truly Blank ({blankRowCount} rows)
+        </button>
+        <button
+          type="button"
+          onClick={() => openInlinePreview(entries.length > 0 ? 'filled' : 'blank')}
+          className="inline-flex min-h-10 items-center gap-1.5 px-3 py-2 rounded-xl border border-border bg-card hover:bg-muted text-xs font-bold text-foreground"
+        >
+          <EyeIcon className="w-4 h-4" /> Preview
         </button>
         <button
           type="button"
@@ -1416,6 +1695,39 @@ ${compactBankHtml}
           CSV
         </button>
       </div>
+
+      {/* Inline PDF Preview Pane (Popup-Blocker Proof on Phones & Tablets) */}
+      {previewDoc && (
+        <div className="rounded-2xl border-2 border-teal-600/30 bg-card overflow-hidden shadow-lg">
+          <div className="flex items-center justify-between gap-2 px-4 py-2.5 bg-teal-500/10 border-b border-border">
+            <span className="text-xs font-black text-teal-900 dark:text-teal-200">{previewDoc.title}</span>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => previewIframeRef.current?.contentWindow?.print()}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-teal-700 hover:bg-teal-800 text-white text-[11px] font-black"
+              >
+                <PrinterIcon className="w-3.5 h-3.5" /> Print / Save PDF
+              </button>
+              <button
+                type="button"
+                onClick={() => setPreviewDoc(null)}
+                aria-label="Close PDF preview"
+                className="p-1.5 rounded-lg border border-border bg-card hover:bg-muted text-foreground"
+              >
+                <XMarkIcon className="w-4 h-4" />
+              </button>
+            </div>
+          </div>
+          <iframe
+            ref={previewIframeRef}
+            srcDoc={previewDoc.html}
+            title={previewDoc.title}
+            className="w-full bg-white"
+            style={{ height: '560px', border: 'none' }}
+          />
+        </div>
+      )}
     </div>
   );
 }

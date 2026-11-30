@@ -29,10 +29,16 @@ import { FREE_FALLBACK_MODELS } from '@/lib/ai/openrouter';
  * sake. Use this from any non-route caller that needs plain system+user text.
  */
 
-const openrouter = new OpenAI({
-  baseURL: 'https://openrouter.ai/api/v1',
-  apiKey: process.env.OPENROUTER_API_KEY ?? '',
-});
+let _openrouter: OpenAI | null = null;
+function getOpenRouter(): OpenAI {
+  if (!_openrouter) {
+    _openrouter = new OpenAI({
+      baseURL: 'https://openrouter.ai/api/v1',
+      apiKey: process.env.OPENROUTER_API_KEY ?? '',
+    });
+  }
+  return _openrouter;
+}
 
 export type FreeFirstResult = { text: string; model: string } | null;
 
@@ -115,7 +121,7 @@ export async function generateTextFreeFirst(
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), 25_000);
     try {
-      const response = await openrouter.chat.completions.create(
+      const response = await getOpenRouter().chat.completions.create(
         {
           model,
           messages: [
