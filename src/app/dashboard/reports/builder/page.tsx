@@ -2,6 +2,7 @@
 'use client';
 
 import { useState, useEffect, useRef, useMemo, useCallback, Suspense, useDeferredValue } from 'react';
+import { toast } from 'sonner';
 import { useSearchParams, useRouter } from 'next/navigation';
 import Link from 'next/link';
 import { useAuth } from '@/contexts/auth-context';
@@ -220,22 +221,24 @@ const FINAL_CBT_STATUSES = new Set(['completed', 'passed', 'failed', 'pending_gr
 const examMeta = (row: any) => row?.cbt_exams?.metadata && typeof row.cbt_exams.metadata === 'object' ? row.cbt_exams.metadata : {};
 const examTypeOf = (row: any) => String(examMeta(row).exam_type ?? 'examination').toLowerCase();
 const isScoreReadyCbt = (row: any) => row?.score != null && FINAL_CBT_STATUSES.has(String(row?.status ?? '').toLowerCase());
-const cbtScopeRank = (row: any, courseId?: string | null, programId?: string | null) => {
+const cbtScopeRank = (row: any, courseId?: string | null, programId?: string | null, classId?: string | null) => {
     const exam = row?.cbt_exams;
     if (!exam) return !courseId && !programId ? 1 : 0;
+    if (classId && exam.class_id === classId) return 4;
     if (courseId && exam.course_id === courseId) return 3;
     if (programId && exam.program_id === programId) return 2;
     if (!exam.course_id && !exam.program_id) return 1;
     if (!courseId && !programId) return 1;
     return 0;
 };
-const matchesReportExamScope = (row: any, courseId?: string | null, programId?: string | null) => cbtScopeRank(row, courseId, programId) > 0;
-const topCbtScore = (rows: any[], kind: 'examination' | 'evaluation', courseId?: string | null, programId?: string | null) => Math.min(100, rows
+const matchesReportExamScope = (row: any, courseId?: string | null, programId?: string | null, classId?: string | null) =>
+    cbtScopeRank(row, courseId, programId, classId) > 0;
+const topCbtScore = (rows: any[], kind: 'examination' | 'evaluation', courseId?: string | null, programId?: string | null, classId?: string | null) => Math.min(100, rows
     .filter(isScoreReadyCbt)
     .filter((row) => kind === 'evaluation' ? examTypeOf(row) === 'evaluation' : examTypeOf(row) !== 'evaluation')
-    .filter((row) => matchesReportExamScope(row, courseId, programId))
+    .filter((row) => matchesReportExamScope(row, courseId, programId, classId))
     .sort((a, b) =>
-        cbtScopeRank(b, courseId, programId) - cbtScopeRank(a, courseId, programId)
+        cbtScopeRank(b, courseId, programId, classId) - cbtScopeRank(a, courseId, programId, classId)
         || Number(b.score ?? 0) - Number(a.score ?? 0)
         || new Date(b.end_time ?? 0).getTime() - new Date(a.end_time ?? 0).getTime()
     )[0]?.score ?? 0);
@@ -2662,10 +2665,10 @@ function ReportBuilderInner() {
               { includeUntagged: true },
             );
             const scopedCbt = allCbt.filter((row: any) =>
-                matchesReportExamScope(row, evidenceCourseId, statsProgramId),
+                matchesReportExamScope(row, evidenceCourseId, statsProgramId, targetClassId),
             );
-            const examinationFallback = topCbtScore(scopedCbt, 'examination', evidenceCourseId, statsProgramId);
-            const evaluationFallback = topCbtScore(scopedCbt, 'evaluation', evidenceCourseId, statsProgramId);
+            const examinationFallback = topCbtScore(scopedCbt, 'examination', evidenceCourseId, statsProgramId, targetClassId);
+            const evaluationFallback = topCbtScore(scopedCbt, 'evaluation', evidenceCourseId, statsProgramId, targetClassId);
             const statsAuthority = scoreAuthorityFromStanding(
                 schools.find((school) => school.id === (sessionConfig.school_id || s.school_id))?.programme_standing,
             );
@@ -2702,8 +2705,11 @@ function ReportBuilderInner() {
             const writtenExamPcts = ((writtenExamRes?.data ?? []) as any[])
                 .filter((w: any) => {
                     const ex = Array.isArray(w.exams) ? w.exams[0] : w.exams;
-                    if (evidenceCourseId && ex?.course_id && ex.course_id !== evidenceCourseId) return false;
-                    if (targetClassId && ex?.class_id && ex.class_id !== targetClassId) return false;
+                    const exactClassMatch = Boolean(targetClassId && ex?.class_id && ex.class_id === targetClassId);
+                    if (!exactClassMatch) {
+                        if (evidenceCourseId && ex?.course_id && ex.course_id !== evidenceCourseId) return false;
+                        if (targetClassId && ex?.class_id && ex.class_id !== targetClassId) return false;
+                    }
                     // Guard against prior-academic-year written exam attempts bleeding into this term
                     if (w.created_at) {
                         const attemptMs = Date.parse(w.created_at);
@@ -6513,11 +6519,14 @@ function ReportBuilderInner() {
 
                                 <button
                                     type="button"
+                                    aria-label="Publish report and move to next student"
                                     onClick={() => {
                                         if (!canPublishReport) {
-                                            setError(reportIsPublished
+                                            const msg = reportIsPublished
                                                 ? 'Already published. Open Publish & Share to view, share, or unpublish it.'
-                                                : publishQualityIssues[0] || 'Finish required items to publish');
+                                                : publishQualityIssues[0] || 'Finish required items to publish';
+                                            setError(msg);
+                                            toast.error(msg);
                                             return;
                                         }
                                         void saveAndNext(true);
@@ -6531,6 +6540,7 @@ function ReportBuilderInner() {
 
                                 <button
                                     type="button"
+                                    aria-label={currentStudentIdx < navList.length - 1 ? 'Save draft and open next student' : 'Finish class'}
                                     disabled={saving || publishing}
                                     onClick={async () => {
                                         if (currentStudentIdx < navList.length - 1) {
@@ -6548,7 +6558,7 @@ function ReportBuilderInner() {
                                     title={currentStudentIdx < navList.length - 1 ? 'Save draft and open next student' : 'Finish class and pick another'}
                                     className="flex h-8 sm:h-9 flex-shrink-0 items-center gap-1 rounded-xl bg-primary hover:bg-primary/90 px-2.5 sm:px-3 text-xs font-black text-primary-foreground disabled:opacity-50 touch-manipulation transition-colors shadow-sm"
                                 >
-                                    <span className="hidden sm:inline">
+                                    <span>
                                         {currentStudentIdx < navList.length - 1 ? 'Next' : 'Done'}
                                     </span>
                                     {currentStudentIdx < navList.length - 1
@@ -6567,8 +6577,8 @@ function ReportBuilderInner() {
             {/* ── Branding Settings Modal ── */}
             {
                 showSettings && (
-                    <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center sm:p-4 bg-black/80 backdrop-blur-sm">
-                        <div role="dialog" aria-modal="true" className="bg-background border border-border rounded-t-[32px] sm:rounded-[32px] w-full sm:max-w-2xl shadow-2xl overflow-hidden flex flex-col max-h-[92vh]">
+                    <div className="fixed inset-0 z-[130] flex items-end sm:items-center justify-center sm:p-4 bg-black/80 backdrop-blur-sm">
+                        <div role="dialog" aria-modal="true" className="bg-background border border-border rounded-t-[32px] sm:rounded-[32px] w-full sm:max-w-2xl shadow-2xl overflow-hidden flex flex-col max-h-[92dvh] pb-[env(safe-area-inset-bottom)]">
                             <div className="px-6 py-5 border-b border-border flex items-center justify-between bg-muted/20">
                                 <div>
                                     <h3 className="text-xl font-extrabold text-foreground">Branding Settings</h3>
