@@ -89,6 +89,11 @@ export default function ExamDetailPage() {
   const [attemptsOpen, setAttemptsOpen] = useState(true);
   const [questionsOpen, setQuestionsOpen] = useState(true);
   const [deletingExam, setDeletingExam] = useState(false);
+  const [liveMonitor, setLiveMonitor] = useState(false);
+  const [refreshingMonitor, setRefreshingMonitor] = useState(false);
+  const [attemptFilter, setAttemptFilter] = useState<'all' | 'in_progress' | 'needs_review' | 'graded' | 'flagged'>('all');
+  const [attemptSearch, setAttemptSearch] = useState('');
+  const [lastMonitorAt, setLastMonitorAt] = useState<string | null>(null);
 
   const [qForm, setQForm] = useState({
     question_text: '',
@@ -124,7 +129,27 @@ export default function ExamDetailPage() {
     }
   }, [id]);
 
+  const refreshAttemptsSilently = useCallback(async () => {
+    setRefreshingMonitor(true);
+    try {
+      const attemptRes = await fetch(`/api/exams/${id}/attempts`, { cache: 'no-store' });
+      if (attemptRes.ok) {
+        const attemptJson = await attemptRes.json();
+        setAttempts(attemptJson.data ?? []);
+        setLastMonitorAt(new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' }));
+      }
+    } finally {
+      setRefreshingMonitor(false);
+    }
+  }, [id]);
+
   useEffect(() => { if (!authLoading && profile) load(); }, [authLoading, profile, load]);
+
+  useEffect(() => {
+    if (!liveMonitor || !canReview) return;
+    const timer = setInterval(() => { void refreshAttemptsSilently(); }, 10000);
+    return () => clearInterval(timer);
+  }, [liveMonitor, canReview, refreshAttemptsSilently]);
 
   function openForm(q?: Question) {
     if (q) {
@@ -342,44 +367,163 @@ export default function ExamDetailPage() {
         ))}
       </div>
 
-      {canReview && (
+      {canReview && (() => {
+        const inProgressCount = attempts.filter(a => !a.status || a.status === 'in_progress').length;
+        const needsReviewCount = attempts.filter(a => a.status === 'submitted' || a.moderation_status === 'returned').length;
+        const gradedCount = attempts.filter(a => a.status === 'graded').length;
+        const flaggedCount = attempts.filter(a => (a.tab_switches ?? 0) > 0).length;
+        const q = attemptSearch.trim().toLowerCase();
+        const filteredAttempts = attempts.filter(a => {
+          const matchesSearch = !q
+            || (a.student?.full_name || '').toLowerCase().includes(q)
+            || (a.student?.email || '').toLowerCase().includes(q);
+          if (!matchesSearch) return false;
+          if (attemptFilter === 'in_progress') return !a.status || a.status === 'in_progress';
+          if (attemptFilter === 'needs_review') return a.status === 'submitted' || a.moderation_status === 'returned';
+          if (attemptFilter === 'graded') return a.status === 'graded';
+          if (attemptFilter === 'flagged') return (a.tab_switches ?? 0) > 0;
+          return true;
+        });
+
+        return (
         <section className="rounded-2xl border border-border bg-card/60 overflow-hidden" aria-labelledby="written-attempts-heading">
-          <button
-            type="button"
-            onClick={() => setAttemptsOpen(v => !v)}
-            aria-expanded={attemptsOpen}
-            className="w-full flex items-center justify-between gap-3 px-4 py-3.5 bg-muted/20 border-b border-border/60 text-left hover:bg-muted/30 transition-colors"
-          >
-            <div>
-              <div className="flex items-center gap-2">
-                <h2 id="written-attempts-heading" className="text-base sm:text-lg font-black text-card-foreground">Learner attempts</h2>
-                <span className="rounded-full bg-primary/15 px-2.5 py-0.5 text-xs font-black text-primary">{attempts.length}</span>
-              </div>
-              <p className="text-xs text-muted-foreground">Review submitted papers and publish complete, auditable grades.</p>
+          <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-3.5 bg-muted/20 border-b border-border/60">
+            <button
+              type="button"
+              onClick={() => setAttemptsOpen(v => !v)}
+              aria-expanded={attemptsOpen}
+              className="flex items-center gap-2 text-left min-w-0"
+            >
+              <h2 id="written-attempts-heading" className="text-base sm:text-lg font-black text-card-foreground">Live Monitor &amp; Attempts</h2>
+              <span className="rounded-full bg-primary/15 px-2.5 py-0.5 text-xs font-black text-primary">{attempts.length}</span>
+              <ChevronDownIcon className={`w-4 h-4 text-muted-foreground transition-transform ${attemptsOpen ? 'rotate-180' : ''}`} />
+            </button>
+            <div className="flex flex-wrap items-center gap-2">
+              {lastMonitorAt && (
+                <span className="text-[10px] font-bold text-muted-foreground">Updated {lastMonitorAt}</span>
+              )}
+              <button
+                type="button"
+                onClick={() => {
+                  const link = `${window.location.origin}/dashboard/exams/${id}/take`;
+                  navigator.clipboard.writeText(link);
+                  toast.success('Student exam link copied.');
+                }}
+                className="px-2.5 py-1.5 rounded-lg border border-border bg-card hover:bg-muted text-[11px] font-bold text-foreground transition-colors"
+              >
+                Copy Exam Link
+              </button>
+              <button
+                type="button"
+                onClick={() => setLiveMonitor(v => !v)}
+                className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border text-[11px] font-black transition-colors ${
+                  liveMonitor
+                    ? 'border-emerald-500/40 bg-emerald-500/15 text-emerald-700 dark:text-emerald-300'
+                    : 'border-border bg-card text-muted-foreground hover:text-foreground'
+                }`}
+              >
+                <span className={`h-2 w-2 rounded-full ${liveMonitor ? 'bg-emerald-500 animate-pulse' : 'bg-muted-foreground/40'}`} />
+                {liveMonitor ? 'Live (10s)' : 'Start Live Monitor'}
+              </button>
+              <button
+                type="button"
+                disabled={refreshingMonitor}
+                onClick={() => void refreshAttemptsSilently()}
+                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-border bg-card hover:bg-muted text-[11px] font-bold text-foreground disabled:opacity-50"
+              >
+                <ArrowPathIcon className={`w-3.5 h-3.5 ${refreshingMonitor ? 'animate-spin' : ''}`} />
+                Refresh
+              </button>
             </div>
-            <ChevronDownIcon className={`w-4 h-4 text-muted-foreground transition-transform ${attemptsOpen ? 'rotate-180' : ''}`} />
-          </button>
+          </div>
+
           {attemptsOpen && (
-          <div className="p-4">
-          {attempts.length === 0 ? (
-            <div className="rounded-2xl border border-dashed border-border bg-card p-6 text-center text-sm text-muted-foreground">No learner has started this paper.</div>
-          ) : (
-            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-              {attempts.map(attempt => (
-                <Link key={attempt.id} href={`/dashboard/exams/${id}/attempts/${attempt.id}`} className="rounded-2xl border border-border bg-card p-4 transition-colors hover:border-primary/40 hover:bg-muted/30">
-                  <div className="flex items-start justify-between gap-3">
-                    <div className="min-w-0"><p className="truncate font-bold text-foreground">{attempt.student?.full_name || 'Learner'}</p><p className="truncate text-xs text-muted-foreground">{attempt.student?.email || 'No email'}</p></div>
-                    <span className={`rounded-full px-2 py-1 text-[10px] font-bold uppercase ${attempt.moderation_status === 'returned' ? 'bg-rose-100 text-rose-800 dark:bg-rose-950 dark:text-rose-200' : attempt.status === 'graded' ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-200' : attempt.status === 'submitted' ? 'bg-amber-100 text-amber-900 dark:bg-amber-950 dark:text-amber-200' : 'bg-muted text-muted-foreground'}`}>{attempt.moderation_status === 'returned' ? 'Correction requested' : attempt.moderation_status === 'approved' ? 'Verified' : attempt.status === 'submitted' ? 'Needs review' : attempt.status === 'graded' ? 'Graded' : attempt.status || 'In progress'}</span>
-                  </div>
-                  <div className="mt-3 flex items-center justify-between text-xs text-muted-foreground"><span>{attempt.status === 'graded' ? `${Number(attempt.percentage ?? 0).toFixed(1)}% · ${attempt.score ?? 0}/${attempt.total_points ?? 0}` : attempt.submitted_at ? `Submitted ${new Date(attempt.submitted_at).toLocaleDateString()}` : 'Attempt in progress'}</span>{(attempt.tab_switches ?? 0) > 0 && <span>{attempt.tab_switches} tab switch{attempt.tab_switches === 1 ? '' : 'es'}</span>}</div>
-                </Link>
-              ))}
+          <div className="p-4 space-y-4">
+            {/* Live Status KPI Strip */}
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+              <button type="button" onClick={() => setAttemptFilter(attemptFilter === 'in_progress' ? 'all' : 'in_progress')}
+                className={`rounded-xl border p-3 text-left transition-colors ${attemptFilter === 'in_progress' ? 'border-sky-500 bg-sky-500/10' : 'border-border bg-card hover:border-sky-500/40'}`}>
+                <p className="text-xl font-black text-sky-700 dark:text-sky-400 tabular-nums">{inProgressCount}</p>
+                <p className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground">In Progress</p>
+              </button>
+              <button type="button" onClick={() => setAttemptFilter(attemptFilter === 'needs_review' ? 'all' : 'needs_review')}
+                className={`rounded-xl border p-3 text-left transition-colors ${attemptFilter === 'needs_review' ? 'border-amber-500 bg-amber-500/10' : 'border-border bg-card hover:border-amber-500/40'}`}>
+                <p className="text-xl font-black text-amber-700 dark:text-amber-400 tabular-nums">{needsReviewCount}</p>
+                <p className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground">Needs Review</p>
+              </button>
+              <button type="button" onClick={() => setAttemptFilter(attemptFilter === 'graded' ? 'all' : 'graded')}
+                className={`rounded-xl border p-3 text-left transition-colors ${attemptFilter === 'graded' ? 'border-emerald-500 bg-emerald-500/10' : 'border-border bg-card hover:border-emerald-500/40'}`}>
+                <p className="text-xl font-black text-emerald-700 dark:text-emerald-400 tabular-nums">{gradedCount}</p>
+                <p className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground">Graded</p>
+              </button>
+              <button type="button" onClick={() => setAttemptFilter(attemptFilter === 'flagged' ? 'all' : 'flagged')}
+                className={`rounded-xl border p-3 text-left transition-colors ${attemptFilter === 'flagged' ? 'border-rose-500 bg-rose-500/10' : flaggedCount > 0 ? 'border-rose-500/30 bg-rose-500/5 hover:border-rose-500/50' : 'border-border bg-card'}`}>
+                <p className={`text-xl font-black tabular-nums ${flaggedCount > 0 ? 'text-rose-700 dark:text-rose-400' : 'text-muted-foreground'}`}>{flaggedCount}</p>
+                <p className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground">Tab-Switch Alerts</p>
+              </button>
             </div>
-          )}
+
+            {attempts.length > 0 && (
+              <div className="flex flex-wrap items-center gap-2">
+                <input
+                  type="search"
+                  value={attemptSearch}
+                  onChange={e => setAttemptSearch(e.target.value)}
+                  placeholder="Find student in attempts…"
+                  className="flex-1 min-w-[200px] px-3 py-2 rounded-xl border border-border bg-background text-xs text-foreground placeholder:text-muted-foreground focus:outline-none focus:border-primary"
+                />
+                {attemptFilter !== 'all' && (
+                  <button
+                    type="button"
+                    onClick={() => setAttemptFilter('all')}
+                    className="px-3 py-2 rounded-xl border border-border bg-card text-xs font-bold text-primary hover:bg-muted"
+                  >
+                    Show All ({attempts.length})
+                  </button>
+                )}
+              </div>
+            )}
+
+            {filteredAttempts.length === 0 ? (
+              <div className="rounded-2xl border border-dashed border-border bg-card p-6 text-center text-sm text-muted-foreground">
+                {attempts.length === 0 ? 'No learner has started this paper yet. Turn on Live Monitor when the exam begins.' : 'No attempts match this filter.'}
+              </div>
+            ) : (
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                {filteredAttempts.map(attempt => (
+                  <Link key={attempt.id} href={`/dashboard/exams/${id}/attempts/${attempt.id}`} className={`rounded-2xl border bg-card p-4 transition-colors hover:border-primary/40 hover:bg-muted/30 ${(attempt.tab_switches ?? 0) > 0 ? 'border-rose-500/35' : 'border-border'}`}>
+                    <div className="flex items-start justify-between gap-3">
+                      <div className="min-w-0">
+                        <p className="truncate font-bold text-foreground">{attempt.student?.full_name || 'Learner'}</p>
+                        <p className="truncate text-xs text-muted-foreground">{attempt.student?.email || 'No email'}</p>
+                      </div>
+                      <span className={`rounded-full px-2 py-1 text-[10px] font-bold uppercase ${attempt.moderation_status === 'returned' ? 'bg-rose-100 text-rose-800 dark:bg-rose-950 dark:text-rose-200' : attempt.status === 'graded' ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-200' : attempt.status === 'submitted' ? 'bg-amber-100 text-amber-900 dark:bg-amber-950 dark:text-amber-200' : 'bg-sky-500/15 text-sky-700 dark:text-sky-300'}`}>
+                        {attempt.moderation_status === 'returned' ? 'Correction requested' : attempt.moderation_status === 'approved' ? 'Verified' : attempt.status === 'submitted' ? 'Needs review' : attempt.status === 'graded' ? 'Graded' : 'In progress'}
+                      </span>
+                    </div>
+                    <div className="mt-3 flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground">
+                      <span className="font-semibold">
+                        {attempt.status === 'graded'
+                          ? `${Number(attempt.percentage ?? 0).toFixed(1)}% · ${attempt.score ?? 0}/${attempt.total_points ?? 0}`
+                          : attempt.submitted_at
+                            ? `Submitted ${new Date(attempt.submitted_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`
+                            : 'Writing now…'}
+                      </span>
+                      {(attempt.tab_switches ?? 0) > 0 && (
+                        <span className="inline-flex items-center gap-1 rounded-full bg-rose-500/15 border border-rose-500/30 px-2 py-0.5 text-[10px] font-black text-rose-700 dark:text-rose-300">
+                          ⚠ {attempt.tab_switches} tab switch{attempt.tab_switches === 1 ? '' : 'es'}
+                        </span>
+                      )}
+                    </div>
+                  </Link>
+                ))}
+              </div>
+            )}
           </div>
           )}
         </section>
-      )}
+        );
+      })()}
 
       {/* AI Question Designer & Blueprint Studio for Written Exam */}
       {canManage && attempts.length === 0 && (

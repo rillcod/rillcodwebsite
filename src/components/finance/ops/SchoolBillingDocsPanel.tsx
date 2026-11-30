@@ -19,6 +19,7 @@
  */
 
 import { useEffect, useState, useCallback, useRef } from 'react';
+import { toast } from 'sonner';
 import { useAuth } from '@/contexts/auth-context';
 import { brandContact } from '@/config/brand';
 import {
@@ -28,6 +29,7 @@ import {
 import { deriveSchoolPricingFromInvoice } from '@/lib/billing/derive-school-pricing';
 import { liveSchoolTermRef, buildSchoolTermMetadata, schoolSessionDisplay } from '@/lib/finance/school-term';
 import { academicYearOptions, periodStartYear } from '@/lib/reports/academic-period';
+import { resolveReportClassIdentity } from '@/lib/reports/class-identity';
 
 type DocType = 'payment_register' | 'attendance_roster' | 'billing_statement' | 'fee_slips';
 const DOCS_STORAGE_KEY = 'rillcod_billing_docs_recent';
@@ -384,8 +386,151 @@ export function SchoolBillingDocsPanel() {
   const [emailSent, setEmailSent] = useState<string | null>(null);
   const [emailError, setEmailError] = useState<string | null>(null);
   const [recipientEmail, setRecipientEmail] = useState('');
+  const [manualDocRef, setManualDocRef] = useState('');
+  const [blankFillLines, setBlankFillLines] = useState(false);
+  const [manualReceipts, setManualReceipts] = useState<Record<string, { receiptNo: string; datePaid?: string; amount?: string }>>({});
+  const [showReceiptEditor, setShowReceiptEditor] = useState(false);
+  const [editorStudents, setEditorStudents] = useState<StudentRow[]>([]);
+  const [loadingEditorStudents, setLoadingEditorStudents] = useState(false);
+  const [editorSearch, setEditorSearch] = useState('');
+  const [showPasteReceipts, setShowPasteReceipts] = useState(false);
+  const [pasteReceiptsText, setPasteReceiptsText] = useState('');
+  const receiptInputRefs = useRef<Record<string, HTMLInputElement | null>>({});
   const resultRef = useRef<HTMLDivElement>(null);
   const iframeRef = useRef<HTMLIFrameElement>(null);
+
+  const manualReceiptStorageKey = schoolId
+    ? `rillcod_manual_receipts_${schoolId}_${academicYear}_T${termNumber}`
+    : '';
+
+  // Restore saved manual receipt numbers whenever school / academic year / term changes
+  useEffect(() => {
+    if (!manualReceiptStorageKey || typeof window === 'undefined') {
+      setManualReceipts({});
+      return;
+    }
+    try {
+      const raw = localStorage.getItem(manualReceiptStorageKey);
+      setManualReceipts(raw ? JSON.parse(raw) : {});
+    } catch {
+      setManualReceipts({});
+    }
+  }, [manualReceiptStorageKey]);
+
+  const updateManualReceipt = useCallback(
+    (studentId: string, patch: { receiptNo?: string; datePaid?: string; amount?: string }) => {
+      setManualReceipts((prev) => {
+        const current = prev[studentId] ?? { receiptNo: '' };
+        const merged = { ...current, ...patch };
+        const next = { ...prev };
+        if (!merged.receiptNo?.trim() && !merged.datePaid?.trim() && !merged.amount?.trim()) {
+          delete next[studentId];
+        } else {
+          next[studentId] = merged;
+        }
+        if (manualReceiptStorageKey && typeof window !== 'undefined') {
+          try { localStorage.setItem(manualReceiptStorageKey, JSON.stringify(next)); } catch { /* ignore */ }
+        }
+        return next;
+      });
+    },
+    [manualReceiptStorageKey],
+  );
+
+  const loadEditorStudents = useCallback(async () => {
+    if (!schoolId) return;
+    setLoadingEditorStudents(true);
+    try {
+      const regRes = await fetch(`/api/billing/docs/data?mode=register&schoolId=${encodeURIComponent(schoolId)}`, { cache: 'no-store' });
+      const regJson = await regRes.json().catch(() => ({}));
+      if (!regRes.ok) throw new Error(regJson.error || 'Could not load students');
+      const invoices: InvoiceRow[] = (regJson.data?.invoices ?? []) as InvoiceRow[];
+      const receipts: ReceiptRow[] = (regJson.data?.receipts ?? []) as ReceiptRow[];
+      const allStudents = (regJson.data?.students ?? []) as StudentRow[];
+      const paidOrBilledIds = new Set<string>([
+        ...invoices.map((i) => i.portal_user_id).filter((x): x is string => Boolean(x)),
+        ...receipts.map((r) => r.portal_user_id).filter((x): x is string => Boolean(x)),
+      ]);
+      const confirmedOnly = allStudents.filter(
+        (s) => s.session_status !== 'carryover_unconfirmed' || paidOrBilledIds.has(s.id),
+      );
+      const scoped = currentSessionOnly ? confirmedOnly : allStudents;
+      const ordered = byGrade(scoped, gradeFilter);
+      setEditorStudents(ordered);
+      // Pre-fill any portal receipts that aren't already manually overridden
+      if (receipts.length > 0) {
+        setManualReceipts((prev) => {
+          const next = { ...prev };
+          let changed = false;
+          receipts.forEach((rec) => {
+            if (rec.portal_user_id && rec.receipt_number && !next[rec.portal_user_id]?.receiptNo) {
+              next[rec.portal_user_id] = {
+                receiptNo: rec.receipt_number,
+                datePaid: rec.issued_at ? String(rec.issued_at).slice(0, 10) : undefined,
+                amount: rec.amount ? String(rec.amount) : undefined,
+              };
+              changed = true;
+            }
+          });
+          return changed ? next : prev;
+        });
+      }
+    } catch (err: any) {
+      toast.error(err?.message || 'Could not load school students');
+    } finally {
+      setLoadingEditorStudents(false);
+    }
+  }, [schoolId, currentSessionOnly, gradeFilter]);
+
+  useEffect(() => {
+    if (showReceiptEditor && schoolId) {
+      void loadEditorStudents();
+    }
+  }, [showReceiptEditor, schoolId, currentSessionOnly, gradeFilter, loadEditorStudents]);
+
+  const applyPastedReceipts = () => {
+    const lines = pasteReceiptsText
+      .split(/\r?\n/)
+      .map((l) => l.trim())
+      .filter(Boolean);
+    if (lines.length === 0 || editorStudents.length === 0) {
+      toast.error('Paste receipt numbers first.');
+      return;
+    }
+    let matched = 0;
+    const next = { ...manualReceipts };
+    lines.forEach((line, idx) => {
+      // Support "Student Name, RCT-001" or "Student Name | RCT-001" or "Student Name\tRCT-001"
+      const parts = line.split(/[\t|,]+/).map((p) => p.trim()).filter(Boolean);
+      if (parts.length >= 2) {
+        const nameKey = parts[0].toLowerCase();
+        const rcpt = parts[1];
+        const amt = parts[2] && /^\d+(\.\d+)?$/.test(parts[2].replace(/,/g, '')) ? parts[2].replace(/,/g, '') : undefined;
+        const hit = editorStudents.find((s) => s.full_name.toLowerCase().includes(nameKey) || nameKey.includes(s.full_name.toLowerCase()));
+        if (hit && rcpt) {
+          next[hit.id] = { ...(next[hit.id] ?? { receiptNo: '' }), receiptNo: rcpt, ...(amt ? { amount: amt } : {}) };
+          matched++;
+        }
+      } else if (editorStudents[idx]) {
+        // Plain column of receipt numbers aligned to sorted student order
+        next[editorStudents[idx].id] = { ...(next[editorStudents[idx].id] ?? { receiptNo: '' }), receiptNo: line };
+        matched++;
+      }
+    });
+    if (matched === 0) {
+      toast.error('No receipt numbers matched. Use "Student Name, Receipt No" per line or a plain column.');
+      return;
+    }
+    setManualReceipts(next);
+    if (manualReceiptStorageKey && typeof window !== 'undefined') {
+      try { localStorage.setItem(manualReceiptStorageKey, JSON.stringify(next)); } catch { /* ignore */ }
+    }
+    setPasteReceiptsText('');
+    setShowPasteReceipts(false);
+    toast.success(`Filled ${matched} manual receipt number${matched === 1 ? '' : 's'}.`);
+  };
+
+  const manualReceiptCount = Object.values(manualReceipts).filter((v) => v.receiptNo?.trim()).length;
 
   useEffect(() => {
     const init = async () => {
@@ -661,38 +806,49 @@ export function SchoolBillingDocsPanel() {
       const rate = parseFloat(flatRate) || null;
       const fmtDate = (d: string) => new Date(d).toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' });
       const today = new Date().toLocaleDateString('en-GB', { day: '2-digit', month: 'long', year: 'numeric' });
-      const docRef = `${DOC_META.payment_register.code}-${Date.now().toString(36).toUpperCase().slice(-6)}`;
+      const docRef = manualDocRef.trim() || `${DOC_META.payment_register.code}-${Date.now().toString(36).toUpperCase().slice(-6)}`;
       const invRef = linkedInvoice?.invoice_number ?? null;
+      const writeLine = '<span style="display:inline-block;width:85%;border-bottom:1px solid #9ca3af;height:13px">&nbsp;</span>';
+
+      let paidCount = 0;
+      let totalCollected = 0;
 
       const rows = students.map((s, i) => {
         const inv = invMap[s.id];
         const rec = recMap[s.id];
-        const amount = rec?.amount ?? inv?.amount ?? (rate ?? 0);
-        const status = rec ? 'PAID' : inv ? inv.status.toUpperCase() : 'NO RECORD';
-        const statusColor = rec || inv?.status === 'paid'
+        const manual = manualReceipts[s.id];
+        const manualNo = manual?.receiptNo?.trim() || '';
+        const manualAmt = manual?.amount ? parseFloat(manual.amount) : null;
+        const hasManualPaid = Boolean(manualNo);
+        const isPaid = Boolean(rec || inv?.status === 'paid' || hasManualPaid);
+        const amount = (manualAmt && !Number.isNaN(manualAmt) ? manualAmt : null) ?? rec?.amount ?? inv?.amount ?? (rate ?? 0);
+        if (isPaid) {
+          paidCount++;
+          totalCollected += amount || 0;
+        }
+        const status = isPaid ? 'PAID' : inv ? inv.status.toUpperCase() : (blankFillLines ? '' : 'PENDING');
+        const statusColor = isPaid
           ? '#059669' : inv?.status === 'sent' ? '#d97706' : '#6b7280';
-        const receiptNo = rec?.receipt_number ?? '—';
-        const datePaid = rec?.issued_at ? fmtDate(rec.issued_at) : '—';
-        const grade = s.grade || '—';
-        const cls = s.section_class || '—';
+        const receiptNo = manualNo || rec?.receipt_number || (blankFillLines ? writeLine : '—');
+        const datePaid = manual?.datePaid
+          ? fmtDate(manual.datePaid)
+          : rec?.issued_at
+            ? fmtDate(rec.issued_at)
+            : (blankFillLines ? writeLine : '—');
+        const identity = resolveReportClassIdentity({ studentGrade: s.grade, sectionClass: s.section_class });
+        const grade = identity.classLabel || '—';
+        const cls = identity.sectionLabel || '—';
         return `<tr>
           <td style="text-align:center;color:#9ca3af">${i + 1}</td>
           <td style="font-weight:700">${s.full_name}</td>
           <td style="text-align:center;font-weight:700">${grade}</td>
           <td style="text-align:center;font-size:10px">${cls}</td>
-          <td style="text-align:right;font-weight:700">${amount ? fmt(amount, currency) : '—'}</td>
-          <td style="text-align:center;font-family:monospace;font-size:10px">${receiptNo}</td>
+          <td style="text-align:right;font-weight:700">${amount ? fmt(amount, currency) : (blankFillLines ? writeLine : '—')}</td>
+          <td style="text-align:center;font-family:monospace;font-size:10px;font-weight:${manualNo || rec?.receipt_number ? '800' : '400'}">${receiptNo}</td>
           <td style="text-align:center">${datePaid}</td>
-          <td style="text-align:center;font-weight:900;color:${statusColor}">${status}</td>
+          <td style="text-align:center;font-weight:900;color:${statusColor}">${status || writeLine}</td>
         </tr>`;
       }).join('');
-
-      const paidCount = students.filter(s => recMap[s.id] || invMap[s.id]?.status === 'paid').length;
-      const totalCollected = students.reduce((sum, s) => {
-        const rec = recMap[s.id];
-        const inv = invMap[s.id];
-        return sum + (rec?.amount ?? (inv?.status === 'paid' ? inv.amount : 0) ?? 0);
-      }, 0);
 
       const html = `<!DOCTYPE html><html><head><meta charset="UTF-8"/>
 <title>${DOC_META.payment_register.code} · ${DOC_META.payment_register.title} — ${school?.name}</title>
@@ -947,11 +1103,24 @@ ${brandFooterContact(docRef)}
         receipts.forEach(rec => { if (rec.portal_user_id && !recMap[rec.portal_user_id]) recMap[rec.portal_user_id] = rec; });
         students = rawStudents.map(s => {
           const inv = invMap[s.id]; const rec = recMap[s.id];
-          const amt = rec?.amount ?? inv?.amount ?? (rate ?? null);
+          const manual = manualReceipts[s.id];
+          const manualNo = manual?.receiptNo?.trim() || '';
+          const manualAmt = manual?.amount ? parseFloat(manual.amount) : null;
+          const isPaid = Boolean(rec || inv?.status === 'paid' || manualNo);
+          const amt = (manualAmt && !Number.isNaN(manualAmt) ? manualAmt : null) ?? rec?.amount ?? inv?.amount ?? (rate ?? null);
           if (amt) totalAmount += amt;
-          const status = rec ? 'PAID' : inv ? inv.status.toUpperCase() : '—';
-          const col = rec || inv?.status === 'paid' ? '#059669' : inv?.status === 'sent' ? '#d97706' : '#6b7280';
-          return { name: s.full_name, grade: s.grade || '—', cls: s.section_class || '—', amount: amt, receiptNumber: rec?.receipt_number ?? '—', status, statusColor: col };
+          const status = isPaid ? 'PAID' : inv ? inv.status.toUpperCase() : (blankFillLines ? '' : 'PENDING');
+          const col = isPaid ? '#059669' : inv?.status === 'sent' ? '#d97706' : '#6b7280';
+          const identity = resolveReportClassIdentity({ studentGrade: s.grade, sectionClass: s.section_class });
+          return {
+            name: s.full_name,
+            grade: identity.classLabel || '—',
+            cls: identity.sectionLabel || '—',
+            amount: amt,
+            receiptNumber: manualNo || rec?.receipt_number || (blankFillLines ? '________' : '—'),
+            status,
+            statusColor: col,
+          };
         });
       } else {
         const stmtAttRes = await fetch('/api/billing/docs/data?mode=attendance&schoolId=' + encodeURIComponent(schoolId) + '&dateFrom=' + encodeURIComponent(dateFrom) + '&dateTo=' + encodeURIComponent(dateTo), { cache: 'no-store' });
@@ -964,7 +1133,8 @@ ${brandFooterContact(docRef)}
           const sessionCount = (row.sessions || []).length;
           const amt = rate ? rate * sessionCount : null;
           if (amt) totalAmount += amt;
-          students.push({ name: row.full_name, grade: row.grade || '—', cls: row.section_class || '—', amount: amt, sessions: sessionCount, status: 'PENDING', statusColor: '#d97706' });
+          const identity = resolveReportClassIdentity({ studentGrade: row.grade, sectionClass: row.section_class });
+          students.push({ name: row.full_name, grade: identity.classLabel || '—', cls: identity.sectionLabel || '—', amount: amt, sessions: sessionCount, status: 'PENDING', statusColor: '#d97706' });
         });
       }
 
@@ -973,14 +1143,14 @@ ${brandFooterContact(docRef)}
 
       const fmtDate = (d: string) => new Date(d).toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' });
       const today = new Date().toLocaleDateString('en-GB', { day: '2-digit', month: 'long', year: 'numeric' });
-      const docRef = `${printMode === 'individual' ? DOC_META.fee_slips.code : DOC_META.billing_statement.code}-${Date.now().toString(36).toUpperCase().slice(-6)}`;
+      const docRef = manualDocRef.trim() || `${printMode === 'individual' ? DOC_META.fee_slips.code : DOC_META.billing_statement.code}-${Date.now().toString(36).toUpperCase().slice(-6)}`;
 
       // Look up school invoice
       const linkedRes = await fetch('/api/billing/docs/data?mode=linked&schoolId=' + encodeURIComponent(schoolId) + '&academicYear=' + encodeURIComponent(academicYear) + '&termNumber=' + encodeURIComponent(termNumber), { cache: 'no-store' });
       const linkedJson = await linkedRes.json().catch(() => ({}));
       const schoolInv = (linkedJson.data?.invoice ?? null) as (LinkedInvoice & { due_date?: string | null; payment_link?: string | null }) | null;
       const invoiceTotal = schoolInv ? Number(schoolInv.amount) : totalAmount;
-      const invoiceRef = schoolInv?.invoice_number ?? docRef;
+      const invoiceRef = manualDocRef.trim() || schoolInv?.invoice_number || docRef;
       const dueDate = schoolInv?.due_date ?? new Date(Date.now() + 30 * 86400000).toISOString().split('T')[0];
       const periodLabel = billStyle === 'payment' ? termLabel : `${fmtDate(dateFrom)} – ${fmtDate(dateTo)}`;
 
@@ -1535,6 +1705,211 @@ body{background:#fff;color:#111;-webkit-print-color-adjust:exact;print-color-adj
               <p className="text-[10px] text-amber-600 dark:text-amber-400">No matching school invoice found for this term — will use manual rate if provided.</p>
             )}
           </div>
+        </div>
+      )}
+
+      {/* Manual Receipt Numbers & Document Options (Payment Register & Billing Statement) */}
+      {schoolId && (docType === 'payment_register' || (docType === 'billing_statement' && billStyle === 'payment')) && (
+        <div className="rounded-2xl border border-emerald-500/25 bg-emerald-500/[0.03] p-4 space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <p className="text-xs font-black uppercase tracking-wider text-emerald-800 dark:text-emerald-300">
+                Manual Receipt Numbers &amp; Document Ref
+              </p>
+              <p className="text-[11px] text-muted-foreground">
+                Fill in each student&apos;s school receipt number before printing, or print blank writing lines for the school bursar.
+              </p>
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-border bg-card px-2.5 py-1.5 text-[11px] font-bold text-foreground">
+                <input
+                  type="checkbox"
+                  checked={blankFillLines}
+                  onChange={(e) => setBlankFillLines(e.target.checked)}
+                  className="h-3.5 w-3.5 accent-emerald-600"
+                />
+                <span>Blank lines for pen</span>
+              </label>
+              <button
+                type="button"
+                onClick={() => setShowReceiptEditor((v) => !v)}
+                className={`inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-black transition-colors ${
+                  showReceiptEditor
+                    ? 'border-emerald-600 bg-emerald-700 text-white'
+                    : 'border-emerald-500/35 bg-card text-emerald-800 dark:text-emerald-300 hover:bg-emerald-500/10'
+                }`}
+              >
+                <DocumentTextIcon className="w-3.5 h-3.5" />
+                <span>{showReceiptEditor ? 'Hide Receipt Table' : `Fill Receipt Numbers${manualReceiptCount > 0 ? ` (${manualReceiptCount})` : ''}`}</span>
+              </button>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div>
+              <DocsLbl>Manual Document / Statement Ref (optional)</DocsLbl>
+              <DocsInput
+                type="text"
+                placeholder="e.g. WOF-2026-T1-001 (auto if blank)"
+                value={manualDocRef}
+                onChange={(e) => setManualDocRef(e.target.value)}
+              />
+            </div>
+            {manualReceiptCount > 0 && (
+              <div className="flex items-end justify-between gap-2 rounded-lg border border-emerald-500/25 bg-card px-3 py-2">
+                <span className="text-xs font-bold text-emerald-700 dark:text-emerald-300">
+                  ✓ {manualReceiptCount} manual receipt number{manualReceiptCount === 1 ? '' : 's'} ready for print
+                </span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setManualReceipts({});
+                    if (manualReceiptStorageKey && typeof window !== 'undefined') {
+                      try { localStorage.removeItem(manualReceiptStorageKey); } catch { /* ignore */ }
+                    }
+                    toast.success('Cleared manual receipt numbers for this school & term.');
+                  }}
+                  className="text-[10px] font-black uppercase tracking-wider text-rose-600 dark:text-rose-400 hover:underline"
+                >
+                  Clear all
+                </button>
+              </div>
+            )}
+          </div>
+
+          {showReceiptEditor && (
+            <div className="border-t border-emerald-500/20 pt-3 space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <input
+                  type="search"
+                  value={editorSearch}
+                  onChange={(e) => setEditorSearch(e.target.value)}
+                  placeholder="Find student in register…"
+                  className="flex-1 min-w-[180px] px-3 py-1.5 rounded-lg border border-border bg-card text-xs text-foreground focus:outline-none focus:border-primary"
+                />
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setShowPasteReceipts((v) => !v)}
+                    className="px-2.5 py-1.5 rounded-lg border border-border bg-card hover:bg-muted text-[11px] font-bold text-foreground"
+                  >
+                    {showPasteReceipts ? 'Close Paste' : 'Bulk Paste Receipt Nos.'}
+                  </button>
+                  <button
+                    type="button"
+                    disabled={loadingEditorStudents}
+                    onClick={() => void loadEditorStudents()}
+                    className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-border bg-card hover:bg-muted text-[11px] font-bold text-foreground disabled:opacity-50"
+                  >
+                    <ArrowPathIcon className={`w-3.5 h-3.5 ${loadingEditorStudents ? 'animate-spin' : ''}`} />
+                    Refresh
+                  </button>
+                </div>
+              </div>
+
+              {showPasteReceipts && (
+                <div className="rounded-xl border border-border bg-card p-3 space-y-2">
+                  <p className="text-[11px] text-muted-foreground">
+                    Paste one per line as <code className="font-mono text-foreground">Student Name, RCT-001</code> (or a plain column of receipt numbers matching the order below).
+                  </p>
+                  <textarea
+                    rows={4}
+                    value={pasteReceiptsText}
+                    onChange={(e) => setPasteReceiptsText(e.target.value)}
+                    placeholder={'Adaeze Okafor, WOF-001\nChidi Eze, WOF-002'}
+                    className="w-full px-3 py-2 rounded-lg border border-border bg-background text-xs font-mono text-foreground focus:outline-none focus:border-primary"
+                  />
+                  <div className="flex justify-end">
+                    <button
+                      type="button"
+                      onClick={applyPastedReceipts}
+                      className="px-3.5 py-1.5 rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-black"
+                    >
+                      Apply Pasted Numbers
+                    </button>
+                  </div>
+                </div>
+              )}
+
+              {loadingEditorStudents ? (
+                <div className="py-6 text-center text-xs text-muted-foreground flex items-center justify-center gap-2">
+                  <ArrowPathIcon className="w-4 h-4 animate-spin text-primary" /> Loading students…
+                </div>
+              ) : editorStudents.length === 0 ? (
+                <p className="py-4 text-center text-xs text-muted-foreground">No students found for this school &amp; filter.</p>
+              ) : (() => {
+                const eq = editorSearch.trim().toLowerCase();
+                const visibleEd = eq
+                  ? editorStudents.filter((s) =>
+                      s.full_name.toLowerCase().includes(eq) ||
+                      (s.grade || '').toLowerCase().includes(eq) ||
+                      (s.section_class || '').toLowerCase().includes(eq),
+                    )
+                  : editorStudents;
+                return (
+                  <div className="max-h-80 overflow-y-auto rounded-xl border border-border bg-card divide-y divide-border">
+                    {visibleEd.map((stu, idx) => {
+                      const entry = manualReceipts[stu.id] ?? { receiptNo: '', datePaid: '', amount: '' };
+                      const identity = resolveReportClassIdentity({ studentGrade: stu.grade, sectionClass: stu.section_class });
+                      return (
+                        <div key={stu.id} className="grid grid-cols-1 sm:grid-cols-12 gap-2 items-center px-3 py-2 text-xs">
+                          <div className="sm:col-span-5 min-w-0">
+                            <p className="font-bold text-foreground truncate">
+                              <span className="text-muted-foreground mr-1.5">{idx + 1}.</span>
+                              {stu.full_name}
+                            </p>
+                            <p className="text-[10px] text-muted-foreground truncate">
+                              {identity.combinedLabel || 'Unassigned'}
+                            </p>
+                          </div>
+                          <div className="sm:col-span-3">
+                            <input
+                              ref={(el) => { receiptInputRefs.current[stu.id] = el; }}
+                              type="text"
+                              value={entry.receiptNo || ''}
+                              onChange={(e) => updateManualReceipt(stu.id, { receiptNo: e.target.value })}
+                              onKeyDown={(e) => {
+                                if (e.key === 'Enter' || e.key === 'ArrowDown') {
+                                  e.preventDefault();
+                                  const nextStu = visibleEd[idx + 1];
+                                  if (nextStu) receiptInputRefs.current[nextStu.id]?.focus();
+                                } else if (e.key === 'ArrowUp') {
+                                  e.preventDefault();
+                                  const prevStu = visibleEd[idx - 1];
+                                  if (prevStu) receiptInputRefs.current[prevStu.id]?.focus();
+                                }
+                              }}
+                              placeholder="Receipt No."
+                              className="w-full px-2.5 py-1.5 rounded-lg border border-border bg-background font-mono text-xs font-bold text-foreground focus:outline-none focus:border-emerald-600"
+                            />
+                          </div>
+                          <div className="sm:col-span-2">
+                            <input
+                              type="date"
+                              value={entry.datePaid || ''}
+                              onChange={(e) => updateManualReceipt(stu.id, { datePaid: e.target.value })}
+                              title="Date paid (optional)"
+                              className="w-full px-2 py-1.5 rounded-lg border border-border bg-background text-[11px] text-foreground focus:outline-none focus:border-emerald-600"
+                            />
+                          </div>
+                          <div className="sm:col-span-2">
+                            <input
+                              type="number"
+                              min={0}
+                              value={entry.amount || ''}
+                              onChange={(e) => updateManualReceipt(stu.id, { amount: e.target.value })}
+                              placeholder={flatRate ? `₦${flatRate}` : 'Amount ₦'}
+                              className="w-full px-2 py-1.5 rounded-lg border border-border bg-background text-xs text-foreground focus:outline-none focus:border-emerald-600"
+                            />
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                );
+              })()}
+            </div>
+          )}
         </div>
       )}
 

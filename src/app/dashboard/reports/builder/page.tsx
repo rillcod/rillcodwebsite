@@ -6063,98 +6063,196 @@ function ReportBuilderInner() {
                                     <p className="text-[10px] text-muted-foreground mt-1">Overall {overallScore}% — suggest: <span className="text-primary font-bold">{overallScore >= 80 ? 'Advanced' : overallScore >= 50 ? 'Intermediate' : 'Beginner'}</span></p>
                                 </Section>
 
-                                {/* Evaluation */}
-                                <NarrativeEditorPanel title="Teacher Remarks">
+                                {/* Evaluation — Smart Side-by-Side Strengths & Growth Studio */}
+                                <NarrativeEditorPanel title="Key Strengths & Areas for Growth">
                                     <div className="space-y-4">
-                                        <div className="flex items-center justify-end">
+                                        <div className="flex flex-wrap items-center justify-between gap-2">
+                                            <div className="flex items-center gap-2 text-xs text-muted-foreground">
+                                                <span className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-black uppercase tracking-wider border ${
+                                                    form.key_strengths.trim() && form.areas_for_growth.trim()
+                                                        ? 'border-emerald-500/30 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300'
+                                                        : 'border-amber-500/30 bg-amber-500/10 text-amber-800 dark:text-amber-300'
+                                                }`}>
+                                                    {form.key_strengths.trim() && form.areas_for_growth.trim() ? '✓ Both Ready' : 'Tap a chip or Auto-Draft'}
+                                                </span>
+                                            </div>
                                             <button
                                                 type="button"
                                                 disabled={generatingAll || !!generating}
                                                 onClick={() => void handleGenerateAll()}
-                                                className="inline-flex min-h-8 items-center gap-1.5 rounded-lg bg-primary px-3 py-1.5 text-[11px] font-black text-primary-foreground hover:opacity-90 disabled:opacity-50"
+                                                className="inline-flex min-h-9 items-center gap-1.5 rounded-xl bg-primary px-3.5 py-1.5 text-xs font-black text-primary-foreground shadow-sm hover:opacity-90 disabled:opacity-50"
                                             >
                                                 {generatingAll ? <ArrowPathIcon className="h-3.5 w-3.5 animate-spin" /> : <SparklesIcon className="h-3.5 w-3.5" />}
-                                                {generatingAll ? 'Drafting…' : 'Auto-Draft All'}
+                                                {generatingAll ? 'Drafting both…' : 'Auto-Draft Both'}
                                             </button>
                                         </div>
-                                        {(['key_strengths', 'areas_for_growth'] as const).map(field => {
-                                            const labels: Record<string, string> = {
-                                                key_strengths: 'Key Strengths',
-                                                areas_for_growth: 'Areas for Growth',
-                                            };
-                                            return (
-                                                <div key={field}>
-                                                    <div className="flex flex-wrap items-center justify-between gap-2 mb-1.5">
-                                                        <label className="text-[10px] font-bold text-muted-foreground uppercase tracking-widest">{labels[field]}</label>
-                                                        <button onClick={() => handleAIGenerate(field)} disabled={!!generating}
-                                                            className="flex items-center gap-1 text-[10px] font-bold text-primary hover:opacity-80 disabled:opacity-50">
-                                                            {generating === field
-                                                                ? <ArrowPathIcon className="w-3 h-3 animate-spin" />
-                                                                : <SparklesIcon className="w-3 h-3" />}
-                                                            {generating === field ? 'Drafting...' : 'Draft'}
-                                                        </button>
-                                                    </div>
-                                                    <textarea rows={3} value={(form as any)[field]}
-                                                        maxLength={REPORT_COMMENT_LIMIT}
-                                                        onChange={e => setForm(f => ({ ...f, [field]: e.target.value }))}
-                                                        onBlur={e => setForm(f => ({
-                                                            ...f,
-                                                            [field]: field === 'areas_for_growth'
-                                                                ? compactGrowthText(limitStudentNameMentions(e.target.value, f.student_name))
-                                                                : compactStrengthText(limitStudentNameMentions(e.target.value, f.student_name)),
-                                                        }))}
-                                                        placeholder={field === 'key_strengths' ? 'What the student did well…' : 'One improvement area and next step…'}
-                                                        className={`${INPUT} min-h-[92px] resize-y text-sm leading-relaxed`} />
-                                                    <div className="mt-1 flex items-center justify-between text-[10px] text-muted-foreground">
-                                                        {(() => {
-                                                            const warehouseInput = {
-                                                                studentName: form.student_name,
-                                                                gender: form.gender,
-                                                                topic: sessionConfig.current_module || sessionConfig.course_name,
-                                                                courseName: sessionConfig.course_name,
-                                                                overallScore,
-                                                                theoryScore: parseScoreForDisplay(form.theory_score),
-                                                                practicalScore: parseScoreForDisplay(form.practical_score),
-                                                                classworkScore: parseScoreForDisplay(form.classwork_score),
-                                                                attendanceScore: parseScoreForDisplay(form.attendance_score),
-                                                                participationScore: parseScoreForDisplay(form.participation_score),
-                                                                assessmentScore: parseScoreForDisplay(form.assessment_score),
-                                                                qualifiers: {
-                                                                    classwork: form.participation_grade,
-                                                                    projects: form.projects_grade,
-                                                                    homework: form.homework_grade,
-                                                                },
-                                                                recommendations: growthRecommendations.slice(0, 2).map(r => r.text),
-                                                            };
-                                                            const suggestions = field === 'key_strengths'
-                                                                ? getStrengthBankSuggestions(warehouseInput)
-                                                                : getGrowthBankSuggestions(warehouseInput);
-                                                            if (!suggestions || suggestions.length === 0) return <span />;
-                                                            const flavorBadges = field === 'key_strengths'
-                                                                ? ['Technical', 'Practical', 'Diligence', 'Summary']
-                                                                : ['Mastery', 'Practice', 'Confidence', 'Action'];
-                                                            return (
-                                                                <details className="group flex-1">
-                                                                    <summary className="inline-flex cursor-pointer list-none items-center gap-1 text-[10px] font-bold text-primary hover:underline">
-                                                                        <SparklesIcon className="h-3 w-3" /> Quick comment ideas ▾
+
+                                        <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+                                            {(['key_strengths', 'areas_for_growth'] as const).map(field => {
+                                                const isStrength = field === 'key_strengths';
+                                                const val = String((form as any)[field] || '');
+                                                const hasText = val.trim().length > 0;
+                                                const quickChips = isStrength
+                                                    ? [
+                                                        { label: 'Strong logic', text: 'Shows strong logical thinking and grasps new coding concepts quickly.' },
+                                                        { label: 'Great practicals', text: 'Builds clean, working practical projects with impressive attention to detail.' },
+                                                        { label: 'Active in class', text: 'Participates enthusiastically in class discussions and helps peers stay on track.' },
+                                                        { label: 'Consistent effort', text: 'Demonstrates steady focus, neat work habits, and reliable effort every week.' },
+                                                    ]
+                                                    : [
+                                                        { label: 'More practice', text: 'Consistent home practice on core exercises will boost speed and confidence.' },
+                                                        { label: 'Careful debugging', text: 'Taking extra time to review and test code step-by-step will reduce avoidable errors.' },
+                                                        { label: 'Exam readiness', text: 'Practising timed theory and practical questions will strengthen exam performance.' },
+                                                        { label: 'Timely tasks', text: 'Submitting class tasks and revision work on schedule will unlock even higher marks.' },
+                                                    ];
+
+                                                const warehouseInput = {
+                                                    studentName: form.student_name,
+                                                    gender: form.gender,
+                                                    topic: sessionConfig.current_module || sessionConfig.course_name,
+                                                    courseName: sessionConfig.course_name,
+                                                    overallScore,
+                                                    theoryScore: parseScoreForDisplay(form.theory_score),
+                                                    practicalScore: parseScoreForDisplay(form.practical_score),
+                                                    classworkScore: parseScoreForDisplay(form.classwork_score),
+                                                    attendanceScore: parseScoreForDisplay(form.attendance_score),
+                                                    participationScore: parseScoreForDisplay(form.participation_score),
+                                                    assessmentScore: parseScoreForDisplay(form.assessment_score),
+                                                    qualifiers: {
+                                                        classwork: form.participation_grade,
+                                                        projects: form.projects_grade,
+                                                        homework: form.homework_grade,
+                                                    },
+                                                    recommendations: growthRecommendations.slice(0, 2).map(r => r.text),
+                                                };
+                                                const suggestions = isStrength
+                                                    ? getStrengthBankSuggestions(warehouseInput)
+                                                    : getGrowthBankSuggestions(warehouseInput);
+                                                const flavorBadges = isStrength
+                                                    ? ['Technical', 'Practical', 'Diligence', 'Summary']
+                                                    : ['Mastery', 'Practice', 'Confidence', 'Action'];
+
+                                                const applyComment = (rawText: string) => {
+                                                    setForm(f => ({
+                                                        ...f,
+                                                        [field]: isStrength
+                                                            ? compactStrengthText(limitStudentNameMentions(rawText, f.student_name))
+                                                            : compactGrowthText(limitStudentNameMentions(rawText, f.student_name)),
+                                                    }));
+                                                    setIsDirty(true);
+                                                };
+
+                                                return (
+                                                    <div
+                                                        key={field}
+                                                        className={`rounded-2xl border p-3.5 sm:p-4 space-y-3 transition-colors ${
+                                                            isStrength
+                                                                ? 'border-emerald-500/25 bg-emerald-500/[0.03]'
+                                                                : 'border-amber-500/25 bg-amber-500/[0.03]'
+                                                        }`}
+                                                    >
+                                                        {/* Card Header */}
+                                                        <div className="flex items-center justify-between gap-2">
+                                                            <div className="flex items-center gap-2">
+                                                                <span className={`inline-flex h-6 w-6 items-center justify-center rounded-lg text-xs font-black ${
+                                                                    isStrength
+                                                                        ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300'
+                                                                        : 'bg-amber-500/15 text-amber-800 dark:text-amber-300'
+                                                                }`}>
+                                                                    {isStrength ? '★' : '↗'}
+                                                                </span>
+                                                                <div>
+                                                                    <label className="block text-xs font-black uppercase tracking-wider text-foreground">
+                                                                        {isStrength ? 'Key Strengths' : 'Areas for Growth'}
+                                                                    </label>
+                                                                    <span className="text-[10px] text-muted-foreground">
+                                                                        {isStrength ? 'What the learner did well' : 'Next focus for higher mastery'}
+                                                                    </span>
+                                                                </div>
+                                                            </div>
+                                                            <div className="flex items-center gap-1.5">
+                                                                {hasText && (
+                                                                    <button
+                                                                        type="button"
+                                                                        onClick={() => { setForm(f => ({ ...f, [field]: '' })); setIsDirty(true); }}
+                                                                        title="Clear text"
+                                                                        className="rounded-lg border border-border bg-card px-2 py-1 text-[10px] font-bold text-muted-foreground hover:text-foreground"
+                                                                    >
+                                                                        Clear
+                                                                    </button>
+                                                                )}
+                                                                <button
+                                                                    type="button"
+                                                                    onClick={() => handleAIGenerate(field)}
+                                                                    disabled={!!generating}
+                                                                    className={`inline-flex items-center gap-1 rounded-lg border px-2.5 py-1 text-[10px] font-black uppercase tracking-wider transition-colors disabled:opacity-50 ${
+                                                                        isStrength
+                                                                            ? 'border-emerald-500/35 bg-emerald-500/10 text-emerald-800 dark:text-emerald-300 hover:bg-emerald-500/20'
+                                                                            : 'border-amber-500/35 bg-amber-500/10 text-amber-900 dark:text-amber-200 hover:bg-amber-500/20'
+                                                                    }`}
+                                                                >
+                                                                    {generating === field
+                                                                        ? <ArrowPathIcon className="w-3 h-3 animate-spin" />
+                                                                        : <SparklesIcon className="w-3 h-3" />}
+                                                                    {generating === field ? 'Drafting…' : 'AI Draft'}
+                                                                </button>
+                                                            </div>
+                                                        </div>
+
+                                                        {/* 1-Tap Trait Chips */}
+                                                        <div className="flex flex-wrap gap-1.5">
+                                                            {quickChips.map((chip) => (
+                                                                <button
+                                                                    key={chip.label}
+                                                                    type="button"
+                                                                    onClick={() => {
+                                                                        const combined = val.trim()
+                                                                            ? `${val.trim().replace(/[.!?]+$/, '')}. ${chip.text}`
+                                                                            : chip.text;
+                                                                        applyComment(combined);
+                                                                    }}
+                                                                    className={`rounded-full border px-2.5 py-1 text-[10px] font-bold transition-colors touch-manipulation ${
+                                                                        isStrength
+                                                                            ? 'border-emerald-500/25 bg-card text-emerald-800 dark:text-emerald-300 hover:bg-emerald-500/10'
+                                                                            : 'border-amber-500/25 bg-card text-amber-900 dark:text-amber-200 hover:bg-amber-500/10'
+                                                                    }`}
+                                                                >
+                                                                    + {chip.label}
+                                                                </button>
+                                                            ))}
+                                                        </div>
+
+                                                        {/* Main Textarea */}
+                                                        <textarea
+                                                            rows={3}
+                                                            value={val}
+                                                            maxLength={REPORT_COMMENT_LIMIT}
+                                                            onChange={e => setForm(f => ({ ...f, [field]: e.target.value }))}
+                                                            onBlur={e => applyComment(e.target.value)}
+                                                            placeholder={isStrength ? 'Tap a chip above, pick a smart suggestion below, or type…' : 'Tap a focus chip above, pick a suggestion below, or type…'}
+                                                            className={`${INPUT} min-h-[96px] resize-y text-sm leading-relaxed bg-card`}
+                                                        />
+
+                                                        {/* Score-Aware Smart Suggestions + Character Counter */}
+                                                        <div className="flex items-start justify-between gap-2">
+                                                            {suggestions && suggestions.length > 0 ? (
+                                                                <details open={!hasText} className="group flex-1">
+                                                                    <summary className="inline-flex cursor-pointer list-none items-center gap-1 text-[10px] font-black uppercase tracking-wider text-primary hover:underline">
+                                                                        <SparklesIcon className="h-3 w-3" /> Score-based suggestions ({suggestions.length}) ▾
                                                                     </summary>
                                                                     <div className="mt-2 grid gap-1.5">
-                                                                        {suggestions.map((suggestionText, sIdx) => (
+                                                                        {suggestions.slice(0, 3).map((suggestionText, sIdx) => (
                                                                             <button
                                                                                 key={sIdx}
                                                                                 type="button"
-                                                                                onClick={() => {
-                                                                                    setForm(f => ({
-                                                                                        ...f,
-                                                                                        [field]: field === 'areas_for_growth'
-                                                                                            ? compactGrowthText(limitStudentNameMentions(suggestionText, f.student_name))
-                                                                                            : compactStrengthText(limitStudentNameMentions(suggestionText, f.student_name)),
-                                                                                    }));
-                                                                                    setIsDirty(true);
-                                                                                }}
-                                                                                className="text-left text-xs p-2 rounded-lg border border-border/60 bg-muted/20 hover:bg-primary/5 hover:border-primary/40 text-muted-foreground hover:text-foreground transition-colors leading-relaxed line-clamp-2 touch-manipulation"
+                                                                                onClick={() => applyComment(suggestionText)}
+                                                                                className="text-left text-xs p-2 rounded-xl border border-border/70 bg-card hover:bg-primary/5 hover:border-primary/40 text-muted-foreground hover:text-foreground transition-colors leading-relaxed line-clamp-2 touch-manipulation"
                                                                             >
-                                                                                <span className="inline-block text-[9px] font-bold text-primary/90 bg-primary/10 border border-primary/20 px-1.5 py-0.5 rounded mr-1.5 uppercase tracking-wider">
+                                                                                <span className={`inline-block text-[9px] font-black px-1.5 py-0.5 rounded mr-1.5 uppercase tracking-wider border ${
+                                                                                    isStrength
+                                                                                        ? 'bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 border-emerald-500/20'
+                                                                                        : 'bg-amber-500/10 text-amber-800 dark:text-amber-300 border-amber-500/20'
+                                                                                }`}>
                                                                                     {flavorBadges[sIdx] || 'Option'}
                                                                                 </span>
                                                                                 {suggestionText}
@@ -6162,13 +6260,17 @@ function ReportBuilderInner() {
                                                                         ))}
                                                                     </div>
                                                                 </details>
-                                                            );
-                                                        })()}
-                                                        <span className="ml-auto shrink-0 pl-2">{String((form as any)[field] || '').length}/{REPORT_COMMENT_LIMIT}</span>
+                                                            ) : <span />}
+                                                            <span className={`shrink-0 text-[10px] font-bold tabular-nums ${
+                                                                val.length >= REPORT_COMMENT_LIMIT - 20 ? 'text-amber-600 dark:text-amber-400' : 'text-muted-foreground'
+                                                            }`}>
+                                                                {val.length}/{REPORT_COMMENT_LIMIT}
+                                                            </span>
+                                                        </div>
                                                     </div>
-                                                </div>
-                                            );
-                                        })}
+                                                );
+                                            })}
+                                        </div>
                                     </div>
                                 </NarrativeEditorPanel>
                             </div>

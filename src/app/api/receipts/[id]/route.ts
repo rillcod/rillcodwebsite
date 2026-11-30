@@ -79,3 +79,80 @@ export async function DELETE(
 
   return NextResponse.json({ success: true, action: 'withdrawn', audit: { receipt_number: (receipt as any).receipt_number, reason }, effects: ['transaction_receipt_unlinked', 'receipt_preserved', 'audit_logged'] });
 }
+
+// PATCH /api/receipts/[id] — admin-only manual receipt number update (e.g. matching school booklet / voucher no.)
+export async function PATCH(
+  req: NextRequest,
+  context: { params: Promise<{ id: string }> },
+) {
+  const supabase = await createServerClient();
+  const { data: { user }, error: authErr } = await supabase.auth.getUser();
+  if (authErr || !user) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+
+  const { data: profile } = await supabase
+    .from('portal_users')
+    .select('role, full_name, email')
+    .eq('id', user.id)
+    .single();
+
+  if (!roleHasCapability(profile?.role, 'manage_finance')) {
+    return NextResponse.json({ error: 'Only finance administrators can update receipt numbers' }, { status: 403 });
+  }
+
+  const { id } = await context.params;
+  const body = await req.json().catch(() => ({}));
+  const nextNumber = String(body.receipt_number || '').trim();
+  if (!nextNumber || nextNumber.length < 2 || nextNumber.length > 60) {
+    return NextResponse.json({ error: 'Please enter a valid receipt number (2–60 characters).' }, { status: 400 });
+  }
+
+  const admin = adminClient();
+  const { data: current, error: fetchErr } = await admin
+    .from('receipts')
+    .select('id, receipt_number, metadata')
+    .eq('id', id)
+    .maybeSingle();
+  if (fetchErr) return NextResponse.json({ error: fetchErr.message }, { status: 500 });
+  if (!current) return NextResponse.json({ error: 'Receipt not found' }, { status: 404 });
+
+  const { data: clash } = await admin
+    .from('receipts')
+    .select('id')
+    .ilike('receipt_number', nextNumber)
+    .neq('id', id)
+    .maybeSingle();
+  if (clash) {
+    return NextResponse.json({ error: `Receipt number "${nextNumber}" is already assigned to another receipt.` }, { status: 409 });
+  }
+
+  const nextMeta = {
+    ...(current.metadata && typeof current.metadata === 'object' ? current.metadata : {}),
+    manual_receipt_number: nextNumber,
+    reference: nextNumber,
+    previous_receipt_number: current.receipt_number,
+  };
+
+  const { data: updated, error: updateErr } = await admin
+    .from('receipts')
+    .update({ receipt_number: nextNumber, metadata: nextMeta })
+    .eq('id', id)
+    .select('id, receipt_number, metadata')
+    .single();
+  if (updateErr) return NextResponse.json({ error: updateErr.message }, { status: 500 });
+
+  await logAudit(admin as any, {
+    action: 'receipt_number_updated',
+    actorId: user.id,
+    resourceType: 'receipt',
+    resourceId: id,
+    tableName: 'receipts',
+    oldValue: current.receipt_number,
+    newValue: nextNumber,
+    newValues: {
+      previous_receipt_number: current.receipt_number,
+      receipt_number: nextNumber,
+    },
+  });
+
+  return NextResponse.json({ success: true, data: updated });
+}

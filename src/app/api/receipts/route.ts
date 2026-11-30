@@ -76,7 +76,9 @@ export async function GET(request: NextRequest) {
 }
 
 // POST /api/receipts - canonical issue/reissue wrapper.
-// Official receipts can only originate from a completed payment transaction.
+// Supports both:
+//   1. Automated/gateway transaction receipts (`transaction_id`)
+//   2. Manual official financial documents / school receipts (`amount` + optional manual `receipt_number`)
 export async function POST(request: NextRequest) {
   const caller = await requireCaller();
   if (!caller || !roleHasCapability(caller.role, 'manage_finance')) {
@@ -85,9 +87,92 @@ export async function POST(request: NextRequest) {
 
   const body = await request.json().catch(() => ({}));
   const transactionId = String(body.transaction_id || '').trim();
-  if (!transactionId) return NextResponse.json({ success: false, error: 'transaction_id is required', code: 'validation' }, { status: 400 });
-
   const admin = adminClient();
+
+  // Branch A: Manual Official Receipt / School Financial Document issuance
+  if (!transactionId && Number(body.amount) > 0) {
+    const amount = Number(body.amount);
+    if (!Number.isFinite(amount) || amount <= 0) {
+      return NextResponse.json({ success: false, error: 'Valid positive amount is required', code: 'validation' }, { status: 400 });
+    }
+    const rawMeta = (body.metadata && typeof body.metadata === 'object') ? body.metadata : {};
+    const manualNo = String(body.receipt_number || rawMeta.manual_receipt_number || rawMeta.reference || '').trim();
+    const payerType = String(rawMeta.payer_type || (body.school_id ? 'school' : 'individual')).toLowerCase();
+    const stream = payerType === 'school' || body.school_id ? 'school' : 'individual';
+    const currency = String(body.currency || 'NGN').trim().toUpperCase() || 'NGN';
+    const schoolId = body.school_id ? String(body.school_id).trim() : null;
+
+    if (manualNo) {
+      const { data: existingNo } = await admin
+        .from('receipts')
+        .select('id, receipt_number')
+        .ilike('receipt_number', manualNo)
+        .maybeSingle();
+      if (existingNo) {
+        return NextResponse.json(
+          { success: false, error: `Receipt number "${manualNo}" is already used on another receipt. Please enter a unique receipt number.`, code: 'duplicate_receipt_number' },
+          { status: 409 },
+        );
+      }
+    }
+
+    const insertPayload: Record<string, any> = {
+      school_id: schoolId,
+      amount,
+      currency,
+      stream,
+      issued_at: new Date().toISOString(),
+      metadata: {
+        ...rawMeta,
+        source: 'manual_builder',
+        issued_by_id: caller.id,
+        ...(manualNo ? { manual_receipt_number: manualNo, reference: manualNo } : {}),
+      },
+    };
+    if (manualNo) {
+      insertPayload.receipt_number = manualNo;
+    }
+
+    const { data: created, error: insertError } = await admin
+      .from('receipts')
+      .insert(insertPayload)
+      .select('id, receipt_number, amount, currency, stream, issued_at, school_id, metadata')
+      .single();
+
+    if (insertError || !created) {
+      return NextResponse.json(
+        { success: false, error: insertError?.message || 'Could not save receipt', code: 'db_error' },
+        { status: 500 },
+      );
+    }
+
+    await logAudit(admin as any, {
+      action: 'manual_receipt_issued',
+      actorId: caller.id,
+      resourceType: 'receipt',
+      resourceId: created.id,
+      tableName: 'receipts',
+      newValue: created.receipt_number,
+      newValues: {
+        receipt_id: created.id,
+        receipt_number: created.receipt_number,
+        manual_receipt_number: manualNo || null,
+        amount: created.amount,
+        currency: created.currency,
+        school_id: schoolId,
+        stream,
+      },
+    });
+
+    return NextResponse.json({
+      success: true,
+      data: created,
+      effects: ['manual_receipt_issued'],
+    });
+  }
+
+  if (!transactionId) return NextResponse.json({ success: false, error: 'transaction_id or amount is required', code: 'validation' }, { status: 400 });
+
   const { data: transaction, error: transactionError } = await admin
     .from('payment_transactions')
     .select('id, payment_status, school_id')

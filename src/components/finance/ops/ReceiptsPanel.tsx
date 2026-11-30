@@ -92,8 +92,41 @@ export function ReceiptsPanel() {
   const [preview, setPreview] = useState<DocPreviewData | null>(null);
   const [withdrawingId, setWithdrawingId] = useState<string | null>(null);
   const [resendingId, setResendingId] = useState<string | null>(null);
+  const [editingNumberId, setEditingNumberId] = useState<string | null>(null);
   const [auditLog, setAuditLog] = useState<AuditEntry[]>([]);
   const [showAudit, setShowAudit] = useState(false);
+
+  const editReceiptNumber = async (r: ReceiptRow) => {
+    const next = window.prompt(
+      `Enter the manual receipt number for ${r.metadata?.payer_name || r.schools?.name || 'this receipt'}:`,
+      r.receipt_number || '',
+    );
+    if (next === null) return;
+    const trimmed = next.trim();
+    if (!trimmed || trimmed === r.receipt_number) return;
+    setEditingNumberId(r.id);
+    try {
+      const res = await fetch(`/api/receipts/${r.id}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ receipt_number: trimmed }),
+      });
+      const j = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(j.error || 'Could not update receipt number');
+      setRows((prev) =>
+        prev.map((row) =>
+          row.id === r.id
+            ? { ...row, receipt_number: trimmed, metadata: { ...(row.metadata ?? {}), reference: trimmed } }
+            : row,
+        ),
+      );
+      toast.success(`Receipt number updated to ${trimmed}.`);
+    } catch (err: any) {
+      toast.error(err?.message || 'Could not update receipt number');
+    } finally {
+      setEditingNumberId(null);
+    }
+  };
 
   const loadAuditLog = async () => {
     if (!isAdmin) return;
@@ -421,6 +454,20 @@ export function ReceiptsPanel() {
                       <span className="text-[10px] font-mono text-muted-foreground truncate">
                         {r.receipt_number}
                       </span>
+                      {isAdmin && !withdrawn && (
+                        <button
+                          type="button"
+                          disabled={editingNumberId === r.id}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            void editReceiptNumber(r);
+                          }}
+                          title="Manually set or edit receipt number"
+                          className="text-[9px] font-black uppercase tracking-wider px-1.5 py-0.5 rounded bg-muted hover:bg-primary/15 text-muted-foreground hover:text-primary border border-border transition-colors disabled:opacity-50"
+                        >
+                          {editingNumberId === r.id ? 'Saving…' : 'Edit No.'}
+                        </button>
+                      )}
                     </div>
                     <p className="text-sm font-black text-foreground mt-1 truncate">{payer}</p>
                   </div>

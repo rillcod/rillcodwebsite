@@ -22,6 +22,10 @@ export interface ReceiptHTMLInput {
   totalAmount: number;
   payToAcc?: { bank_name: string; account_number: string; account_name: string } | null;
   notes: string;
+  /** Optional document heading (e.g. "Official Payment Receipt", "School Settlement Receipt"). */
+  docTitle?: string;
+  /** Optional term / academic session (e.g. "First Term · 2026/2027"). */
+  termLabel?: string;
   /**
    * 'print' (default) — for the in-app Receipt Builder iframe/popup; renders a
    *   JavaScript window.print() button (works in a real browser context).
@@ -36,11 +40,40 @@ export interface ReceiptHTMLInput {
   logoUrl?: string;
 }
 
+function amountToNairaWords(amount: number): string {
+  const n = Math.floor(Math.max(0, Number(amount) || 0));
+  if (n === 0) return 'Zero Naira Only';
+  const ones = ['', 'One', 'Two', 'Three', 'Four', 'Five', 'Six', 'Seven', 'Eight', 'Nine',
+    'Ten', 'Eleven', 'Twelve', 'Thirteen', 'Fourteen', 'Fifteen', 'Sixteen', 'Seventeen', 'Eighteen', 'Nineteen'];
+  const tens = ['', '', 'Twenty', 'Thirty', 'Forty', 'Fifty', 'Sixty', 'Seventy', 'Eighty', 'Ninety'];
+  const under1000 = (num: number): string => {
+    if (num === 0) return '';
+    if (num < 20) return ones[num];
+    if (num < 100) return `${tens[Math.floor(num / 10)]}${num % 10 ? ` ${ones[num % 10]}` : ''}`;
+    return `${ones[Math.floor(num / 100)]} Hundred${num % 100 ? ` and ${under1000(num % 100)}` : ''}`;
+  };
+  const scales = ['', 'Thousand', 'Million', 'Billion'];
+  const parts: string[] = [];
+  let rem = n;
+  let idx = 0;
+  while (rem > 0 && idx < scales.length) {
+    const chunk = rem % 1000;
+    if (chunk > 0) {
+      parts.unshift(`${under1000(chunk)}${scales[idx] ? ` ${scales[idx]}` : ''}`);
+    }
+    rem = Math.floor(rem / 1000);
+    idx++;
+  }
+  return `${parts.join(', ')} Naira Only`;
+}
+
 export function buildReceiptHTML(p: ReceiptHTMLInput): string {
   const {
     docRef, dateStr, payDateStr, payerLabel, payerType, paymentMethod,
-    receivedBy, items, totalAmount, payToAcc, notes,
+    receivedBy, items, totalAmount, payToAcc, notes, docTitle, termLabel,
   } = p;
+  const resolvedTitle = (docTitle || 'Official Payment Receipt').trim();
+  const amountWords = amountToNairaWords(totalAmount);
   const mode = p.mode ?? 'print';
   const actionUrl = p.actionUrl ?? null;
   // Email image proxies (Gmail/Outlook) don't follow redirects and can't resolve
@@ -114,8 +147,9 @@ hr{border:none;border-top:1px solid #05966922;margin:8px 0}
     </div>
   </div>
   <div class="rcpt-badge">
-    <div class="rcpt-label">Official Receipt</div>
+    <div class="rcpt-label">${resolvedTitle}</div>
     <div class="rcpt-number">${docRef}</div>
+    ${termLabel ? `<div style="display:inline-block;margin-top:4px;padding:2px 8px;border-radius:999px;background:#ecfdf5;border:1px solid #05966944;color:#065f46;font-size:9px;font-weight:800;text-transform:uppercase;letter-spacing:0.4px">${termLabel}</div>` : ''}
     <div style="font-size:10px;color:#6b7280;margin-top:4px"><b>Issued:</b> ${dateStr}</div>
     <div style="font-size:10px;color:#6b7280"><b>Payment Date:</b> ${payDateStr}</div>
     <div class="paid-stamp">PAID</div>
@@ -131,7 +165,7 @@ hr{border:none;border-top:1px solid #05966922;margin:8px 0}
   <div class="party-box">
     <div class="party-label">Received From</div>
     <div class="party-name">${payerLabel}</div>
-    <div class="party-sub">${payerType === 'school' ? 'School Partner' : payerType === 'student' ? 'Enrolled Student' : 'Client'}<br/>Payment Method: <b>${methodLabels[paymentMethod] || paymentMethod}</b></div>
+    <div class="party-sub">${payerType === 'school' ? 'School Partner' : payerType === 'student' ? 'Enrolled Student' : 'Client'}${termLabel ? ` · <b>${termLabel}</b>` : ''}<br/>Payment Method: <b>${methodLabels[paymentMethod] || paymentMethod}</b></div>
   </div>
 </div>
 
@@ -139,7 +173,7 @@ hr{border:none;border-top:1px solid #05966922;margin:8px 0}
   <div class="meta-cell"><div class="meta-label">Amount Paid</div><div class="meta-val">${fmt(totalAmount)}</div></div>
   <div class="meta-cell"><div class="meta-label">Payment Method</div><div class="meta-val" style="font-size:11px">${methodLabels[paymentMethod] || ''}</div></div>
   <div class="meta-cell"><div class="meta-label">Payment Date</div><div class="meta-val" style="font-size:11px">${payDateStr}</div></div>
-  <div class="meta-cell"><div class="meta-label">Reference</div><div class="meta-val" style="font-size:11px">${docRef}</div></div>
+  <div class="meta-cell"><div class="meta-label">Receipt No.</div><div class="meta-val" style="font-size:11px">${docRef}</div></div>
 </div>
 
 <table>
@@ -158,6 +192,9 @@ hr{border:none;border-top:1px solid #05966922;margin:8px 0}
   ${items.length > 1 ? items.map(i => `<div class="totals-row"><span class="totals-label">${i.description}</span><span class="totals-val">${fmt(i.quantity * i.unit_price)}</span></div>`).join('') : ''}
   <hr/>
   <div class="totals-row"><span class="totals-grand-label">Total Amount Received</span><span class="totals-grand-val">${fmt(totalAmount)}</span></div>
+  <div style="margin-top:6px;padding-top:6px;border-top:1px dashed #05966933;font-size:10px;color:#065f46;font-weight:700">
+    <span style="text-transform:uppercase;letter-spacing:0.5px;color:#059669;font-size:8.5px;margin-right:6px">Amount in Words:</span>${amountWords}
+  </div>
 </div>
 
 ${payToAcc ? `
