@@ -12,6 +12,7 @@ import {
   ChevronDownIcon,
   CogIcon,
   UserIcon,
+  ClockIcon,
 } from '@/lib/icons';
 import ThemeToggle from '@/components/ThemeToggle';
 import ViewAsSwitcher from '@/components/layout/ViewAsSwitcher';
@@ -24,9 +25,10 @@ interface MobileNavSheetProps {
   navEntries: Array<{ name: string; href: string; icon: any } | { divider: true; label: string }>;
 }
 
+type NavItem = { name: string; href: string; icon: any };
 type NavGroup = {
   title: string;
-  items: Array<{ name: string; href: string; icon: any }>;
+  items: NavItem[];
 };
 
 const ROLE_LABELS: Record<string, string> = {
@@ -36,6 +38,8 @@ const ROLE_LABELS: Record<string, string> = {
   student: 'Student',
   parent: 'Parent',
 };
+
+const RECENT_STORAGE_KEY = 'rillcod_mobile_nav_recent_v1';
 
 function isNavActive(pathname: string, href: string) {
   const targetPath = href.split('?')[0].replace(/\/$/, '') || '/';
@@ -61,15 +65,11 @@ function buildGroups(navEntries: MobileNavSheetProps['navEntries']): NavGroup[] 
   return groups;
 }
 
-function defaultExpanded(groups: NavGroup[], pathname: string): Record<string, boolean> {
-  const activeTitle = groups.find((group) =>
-    group.items.some((item) => isNavActive(pathname, item.href)),
-  )?.title;
+/** Expand ALL groups by default so nothing is ever hidden when opening the mobile menu. */
+function defaultExpanded(groups: NavGroup[]): Record<string, boolean> {
   const next: Record<string, boolean> = {};
-
-  groups.forEach((group, index) => {
-    next[group.title] =
-      group.title === activeTitle || group.items.length <= 2 || (index === 0 && !activeTitle);
+  groups.forEach((group) => {
+    next[group.title] = true;
   });
   return next;
 }
@@ -82,15 +82,46 @@ export default function MobileNavSheet({ isOpen, onClose, navEntries }: MobileNa
   const [search, setSearch] = useState('');
   const [expanded, setExpanded] = useState<Record<string, boolean>>({});
   const [keyboardInset, setKeyboardInset] = useState(0);
+  const [recentHrefs, setRecentHrefs] = useState<string[]>([]);
   const searchInputRef = useRef<HTMLInputElement>(null);
   const [selectedCategory, setSelectedCategory] = useState<string>('All');
   const groups = useMemo(() => buildGroups(navEntries), [navEntries]);
 
+  const flatItems = useMemo(
+    () => groups.flatMap((g) => g.items.map((item) => ({ ...item, groupTitle: g.title }))),
+    [groups],
+  );
+
+  // Track last 4 visited pages for 1-tap "Jump Back In" pills
+  useEffect(() => {
+    if (typeof window === 'undefined' || !pathname) return;
+    try {
+      const saved = JSON.parse(localStorage.getItem(RECENT_STORAGE_KEY) || '[]');
+      const prev: string[] = Array.isArray(saved) ? saved : [];
+      const match = flatItems.find((i) => isNavActive(pathname, i.href));
+      if (match && match.href !== '/dashboard') {
+        const next = [match.href, ...prev.filter((h) => h !== match.href)].slice(0, 4);
+        localStorage.setItem(RECENT_STORAGE_KEY, JSON.stringify(next));
+        setRecentHrefs(next);
+      } else {
+        setRecentHrefs(prev);
+      }
+    } catch {
+      /* ignore storage errors */
+    }
+  }, [pathname, flatItems]);
+
+  const recentItems = useMemo(() => {
+    return recentHrefs
+      .map((href) => flatItems.find((i) => i.href === href))
+      .filter((x): x is NavItem & { groupTitle: string } => Boolean(x));
+  }, [recentHrefs, flatItems]);
+
   const resetSheet = useCallback(() => {
     setSearch('');
     setSelectedCategory('All');
-    setExpanded(defaultExpanded(groups, pathname));
-  }, [groups, pathname]);
+    setExpanded(defaultExpanded(groups));
+  }, [groups]);
 
   useEffect(() => {
     if (isOpen) resetSheet();
@@ -122,23 +153,29 @@ export default function MobileNavSheet({ isOpen, onClose, navEntries }: MobileNa
   const isSearching = normalizedQuery.length > 0;
   const filteredGroups = useMemo(() => {
     let result = groups;
-    if (selectedCategory !== 'All') {
+    if (selectedCategory !== 'All' && !normalizedQuery) {
       result = result.filter((g) => g.title === selectedCategory);
     }
     if (normalizedQuery) {
       result = result
-        .map((group) => ({
-          ...group,
-          items: group.items.filter(
-            (item) =>
-              item.name.toLowerCase().includes(normalizedQuery) ||
-              item.href.toLowerCase().includes(normalizedQuery),
-          ),
-        }))
+        .map((group) => {
+          const groupHit = group.title.toLowerCase().includes(normalizedQuery);
+          return {
+            ...group,
+            items: groupHit
+              ? group.items
+              : group.items.filter(
+                  (item) =>
+                    item.name.toLowerCase().includes(normalizedQuery) ||
+                    item.href.toLowerCase().includes(normalizedQuery),
+                ),
+          };
+        })
         .filter((group) => group.items.length > 0);
     }
     return result;
   }, [groups, selectedCategory, normalizedQuery]);
+
   const totalMatches = filteredGroups.reduce((sum, group) => sum + group.items.length, 0);
   const firstMatch = filteredGroups[0]?.items[0];
   const compactChrome = isSearching || keyboardInset > 0;
@@ -172,55 +209,51 @@ export default function MobileNavSheet({ isOpen, onClose, navEntries }: MobileNa
             : undefined
         }
       >
-        {/* Identity header — Material 3 sheet header pattern */}
-        <div className="flex shrink-0 items-center gap-3 border-b border-border px-4 py-3 bg-card/60">
+        {/* Compact Identity Header — maximizes room for menu items */}
+        <div className="flex shrink-0 items-center gap-2.5 border-b border-border px-4 py-2.5 bg-card/80">
           <div
-            className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-gradient-to-br from-primary to-indigo-600 text-sm font-black text-white shadow-md shadow-primary/20"
+            className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-primary to-indigo-600 text-xs font-black text-white shadow-sm"
             aria-hidden
           >
             {profile.full_name?.charAt(0) ?? 'U'}
           </div>
           <div className="min-w-0 flex-1">
-            <p className="truncate text-base font-bold text-foreground">
+            <p className="truncate text-sm font-black text-foreground leading-tight">
               {profile.full_name}
             </p>
-            <p className="truncate text-xs font-semibold text-muted-foreground">{roleLabel}</p>
+            <p className="truncate text-[11px] font-semibold text-muted-foreground leading-tight">
+              {roleLabel}
+            </p>
           </div>
           <ThemeToggle />
           <button
             type="button"
             onClick={onClose}
-            className="flex h-10 w-10 items-center justify-center rounded-full text-muted-foreground hover:bg-muted hover:text-foreground active:scale-90 transition-transform"
+            className="flex h-9 w-9 items-center justify-center rounded-full text-muted-foreground hover:bg-muted hover:text-foreground active:scale-90 transition-transform"
             aria-label="Close menu"
           >
             <XMarkIcon className="h-5 w-5" />
           </button>
         </div>
 
-        {(profile.role === 'admin' || profile.role === 'teacher') && !compactChrome && (
-          <div className="shrink-0 border-b border-border bg-muted/40 px-4 py-2">
-            <ViewAsSwitcher />
-          </div>
-        )}
-
-        {/* Search near the top — standard for iOS Settings / Material navigation */}
-        <form onSubmit={submitSearch} className="shrink-0 border-b border-border px-4 py-3 bg-muted/20">
+        {/* Search + Category Filter Chips */}
+        <form onSubmit={submitSearch} className="shrink-0 border-b border-border px-3.5 py-2.5 bg-muted/20">
           <div className="relative">
-            <MagnifyingGlassIcon className="pointer-events-none absolute start-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
+            <MagnifyingGlassIcon className="pointer-events-none absolute start-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
             <input
               ref={searchInputRef}
               type="search"
+              aria-label="Search pages and sections"
               value={search}
               onChange={(event) => setSearch(event.target.value)}
-              placeholder="Search pages &amp; actions…"
-              aria-label="Search pages"
+              placeholder="Find any page (e.g. Exams, Finance, Reports)…"
               enterKeyHint="go"
               autoComplete="off"
               autoCorrect="off"
               autoCapitalize="none"
               spellCheck={false}
               dir="auto"
-              className="min-h-11 w-full rounded-2xl border border-border bg-card pe-10 ps-10 text-sm text-foreground placeholder:text-muted-foreground focus:border-primary focus:outline-none shadow-sm"
+              className="min-h-10 w-full rounded-xl border border-border bg-card pe-9 ps-9 text-sm text-foreground placeholder:text-muted-foreground focus:border-primary focus:outline-none"
             />
             {search && (
               <button
@@ -229,7 +262,7 @@ export default function MobileNavSheet({ isOpen, onClose, navEntries }: MobileNa
                   setSearch('');
                   searchInputRef.current?.focus();
                 }}
-                className="absolute end-1.5 top-1/2 flex h-8 w-8 -translate-y-1/2 items-center justify-center rounded-full text-muted-foreground hover:bg-muted"
+                className="absolute end-1 top-1/2 flex h-8 w-8 -translate-y-1/2 items-center justify-center rounded-full text-muted-foreground hover:bg-muted"
                 aria-label="Clear search"
               >
                 <XMarkIcon className="h-4 w-4" />
@@ -237,64 +270,109 @@ export default function MobileNavSheet({ isOpen, onClose, navEntries }: MobileNa
             )}
           </div>
 
-          {/* Quick Category Filter Chips */}
-          {!isSearching && groups.length > 2 && (
+          {!isSearching && groups.length > 1 && (
             <div className="flex items-center gap-1.5 overflow-x-auto pt-2 pb-0.5 no-scrollbar">
               <button
                 type="button"
-                onClick={() => setSelectedCategory('All')}
-                className={`px-3 py-1 rounded-full text-xs font-bold whitespace-nowrap transition-all active:scale-95 ${
+                onClick={() => {
+                  setSelectedCategory('All');
+                  setExpanded(defaultExpanded(groups));
+                }}
+                className={`px-2.5 py-1 rounded-full text-[11px] font-bold whitespace-nowrap transition-all active:scale-95 ${
                   selectedCategory === 'All'
-                    ? 'bg-primary text-white shadow-sm'
+                    ? 'bg-primary text-primary-foreground shadow-sm'
                     : 'bg-card border border-border text-muted-foreground hover:text-foreground'
                 }`}
               >
-                All
+                All ({flatItems.length})
               </button>
               {groups.map((g) => (
                 <button
                   key={g.title}
                   type="button"
-                  onClick={() => setSelectedCategory(g.title)}
-                  className={`px-3 py-1 rounded-full text-xs font-bold whitespace-nowrap transition-all active:scale-95 ${
+                  onClick={() => {
+                    setSelectedCategory(g.title);
+                    // Always force-expand the tapped category so items are immediately visible
+                    setExpanded((cur) => ({ ...cur, [g.title]: true }));
+                  }}
+                  className={`px-2.5 py-1 rounded-full text-[11px] font-bold whitespace-nowrap transition-all active:scale-95 ${
                     selectedCategory === g.title
-                      ? 'bg-primary text-white shadow-sm'
+                      ? 'bg-primary text-primary-foreground shadow-sm'
                       : 'bg-card border border-border text-muted-foreground hover:text-foreground'
                   }`}
                 >
-                  {g.title}
+                  {g.title} ({g.items.length})
                 </button>
               ))}
             </div>
           )}
 
           {isSearching && (
-            <p className="mt-2 px-1 text-xs text-muted-foreground" aria-live="polite">
+            <p className="mt-1.5 px-1 text-[11px] text-muted-foreground" aria-live="polite">
               {totalMatches === 0
-                ? 'No results'
-                : totalMatches === 1
-                  ? '1 result'
-                  : `${totalMatches} results`}
+                ? 'No pages match that search'
+                : `${totalMatches} match${totalMatches === 1 ? '' : 'es'}`}
               {firstMatch ? ` · Enter opens ${firstMatch.name}` : ''}
             </p>
           )}
         </form>
 
-        <div className="custom-scrollbar flex min-h-0 flex-1 flex-col overflow-y-auto overscroll-contain px-3 py-3">
-          <div className="space-y-5">
+        {/* Scrollable Menu Body — All Sections Visible + 2-Column Smart Grid */}
+        <div className="custom-scrollbar flex min-h-0 flex-1 flex-col overflow-y-auto overscroll-contain px-3 pt-3 pb-6">
+          <div className="space-y-4">
+            {/* Role Simulator inside scroll area so it never steals fixed screen height */}
+            {(profile.role === 'admin' || profile.role === 'teacher') && !compactChrome && (
+              <div className="rounded-xl border border-border bg-muted/35 px-3 py-2">
+                <ViewAsSwitcher />
+              </div>
+            )}
+
+            {/* 1-Tap Recent Pages Strip */}
+            {!isSearching && selectedCategory === 'All' && recentItems.length > 0 && (
+              <div className="space-y-1.5">
+                <div className="flex items-center gap-1.5 px-1 text-[10px] font-black uppercase tracking-wider text-muted-foreground">
+                  <ClockIcon className="h-3 w-3" />
+                  <span>Jump Back In</span>
+                </div>
+                <div className="flex flex-wrap gap-1.5">
+                  {recentItems.map((item) => {
+                    const Icon = item.icon;
+                    const active = isNavActive(pathname, item.href);
+                    return (
+                      <Link
+                        key={`recent-${item.href}`}
+                        href={item.href}
+                        onClick={onClose}
+                        className={`inline-flex items-center gap-1.5 rounded-xl border px-2.5 py-1.5 text-xs font-bold transition-colors active:scale-95 ${
+                          active
+                            ? 'border-primary/40 bg-primary/10 text-primary'
+                            : 'border-border bg-card text-foreground hover:bg-muted'
+                        }`}
+                      >
+                        <Icon className="h-3.5 w-3.5 shrink-0" />
+                        <span className="truncate max-w-[140px]">{item.name}</span>
+                      </Link>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+
             {filteredGroups.length === 0 ? (
-              <div className="py-16 text-center">
-                <MagnifyingGlassIcon className="mx-auto mb-3 h-8 w-8 text-muted-foreground/30" />
-                <p className="text-sm font-semibold text-foreground">No pages found</p>
-                <p className="mt-1 text-sm text-muted-foreground">Try a different search</p>
+              <div className="py-14 text-center">
+                <MagnifyingGlassIcon className="mx-auto mb-2.5 h-8 w-8 text-muted-foreground/30" />
+                <p className="text-sm font-bold text-foreground">No pages found</p>
+                <p className="mt-1 text-xs text-muted-foreground">Try a different keyword or clear the filter</p>
               </div>
             ) : (
               filteredGroups.map((group) => {
-                const sectionOpen = isSearching || expanded[group.title] !== false;
+                // Always open when searching, when filtered to a single category, or when expanded
+                const sectionOpen =
+                  isSearching || selectedCategory !== 'All' || expanded[group.title] !== false;
                 const activeInSection = group.items.some((item) =>
                   isNavActive(pathname, item.href),
                 );
-                const canCollapse = !isSearching && group.items.length > 2;
+                const canCollapse = !isSearching && selectedCategory === 'All' && group.items.length > 3;
 
                 return (
                   <section key={group.title} aria-label={group.title}>
@@ -304,30 +382,30 @@ export default function MobileNavSheet({ isOpen, onClose, navEntries }: MobileNa
                         onClick={() =>
                           setExpanded((current) => ({
                             ...current,
-                            [group.title]: !current[group.title],
+                            [group.title]: current[group.title] === false,
                           }))
                         }
                         aria-expanded={sectionOpen}
-                        className="mb-1 flex min-h-11 w-full items-center gap-2 px-2 text-start"
+                        className="mb-1.5 flex min-h-9 w-full items-center gap-2 px-1 text-start"
                       >
                         <span
-                          className={`flex-1 truncate text-xs font-semibold ${
+                          className={`flex-1 truncate text-[11px] font-black uppercase tracking-wider ${
                             activeInSection ? 'text-primary' : 'text-muted-foreground'
                           }`}
                         >
                           {group.title}
                         </span>
-                        <span className="tabular-nums text-xs text-muted-foreground">
+                        <span className="tabular-nums text-[10px] font-bold text-muted-foreground">
                           {group.items.length}
                         </span>
                         <ChevronDownIcon
-                          className={`h-4 w-4 text-muted-foreground transition-transform ${
+                          className={`h-3.5 w-3.5 text-muted-foreground transition-transform ${
                             sectionOpen ? 'rotate-180' : ''
                           }`}
                         />
                       </button>
                     ) : (
-                      <div className="mb-1 px-2 text-xs font-semibold text-muted-foreground">
+                      <div className="mb-1.5 px-1 text-[11px] font-black uppercase tracking-wider text-muted-foreground">
                         {group.title}
                       </div>
                     )}
@@ -341,32 +419,34 @@ export default function MobileNavSheet({ isOpen, onClose, navEntries }: MobileNa
                           transition={{ duration: reduceMotion ? 0 : 0.12 }}
                           className="overflow-hidden"
                         >
-                          <ul className="space-y-1">
+                          <ul className={`grid gap-1.5 ${group.items.length === 1 ? 'grid-cols-1' : 'grid-cols-2'}`}>
                             {group.items.map(({ name, href, icon: Icon }) => {
                               const active = isNavActive(pathname, href);
                               return (
-                                <li key={`${group.title}-${name}-${href}`}>
+                                <li key={`${group.title}-${name}-${href}`} className="min-w-0">
                                   <Link
                                     href={href}
                                     onClick={onClose}
                                     aria-current={active ? 'page' : undefined}
-                                    className={`flex min-h-12 items-center gap-3 rounded-xl px-3 py-2 active:scale-[0.98] ${
+                                    className={`flex min-h-12 items-center gap-2.5 rounded-xl border px-2.5 py-2 active:scale-[0.98] transition-all ${
                                       active
-                                        ? 'bg-primary/10 text-primary'
-                                        : 'text-foreground hover:bg-muted'
+                                        ? 'border-primary/35 bg-primary/10 text-primary shadow-sm'
+                                        : 'border-border/70 bg-card text-foreground hover:bg-muted/70'
                                     }`}
                                   >
                                     <div
-                                      className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-lg ${
+                                      className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-lg ${
                                         active
                                           ? 'bg-primary text-primary-foreground'
                                           : 'bg-muted text-muted-foreground'
                                       }`}
                                       aria-hidden
                                     >
-                                      <Icon className="h-5 w-5" />
+                                      <Icon className="h-4 w-4" />
                                     </div>
-                                    <span className="truncate text-[15px] font-medium">{name}</span>
+                                    <span className="line-clamp-2 text-xs font-bold leading-tight">
+                                      {name}
+                                    </span>
                                   </Link>
                                 </li>
                               );
@@ -382,25 +462,26 @@ export default function MobileNavSheet({ isOpen, onClose, navEntries }: MobileNa
           </div>
         </div>
 
+        {/* Compact Footer */}
         {!compactChrome && (
-          <div className="flex shrink-0 items-center gap-2 border-t border-border bg-card px-4 py-3">
+          <div className="flex shrink-0 items-center gap-2 border-t border-border bg-card px-3.5 py-2.5">
             <Link
               href="/dashboard/settings"
               onClick={onClose}
-              className="flex min-h-12 flex-1 items-center justify-center gap-2 rounded-xl bg-muted px-4 text-sm font-semibold text-foreground"
+              className="flex min-h-10 flex-1 items-center justify-center gap-1.5 rounded-xl bg-muted px-3 text-xs font-bold text-foreground"
             >
-              <UserIcon className="h-5 w-5" />
+              <UserIcon className="h-4 w-4" />
               Account
             </Link>
             {profile.role === 'admin' && (
               <Link
                 href="/dashboard/platform-operations"
                 onClick={onClose}
-                className="flex h-12 w-12 items-center justify-center rounded-xl bg-muted text-foreground"
+                className="flex h-10 w-10 items-center justify-center rounded-xl bg-muted text-foreground"
                 aria-label="Platform configuration"
                 title="Platform configuration"
               >
-                <CogIcon className="h-5 w-5" />
+                <CogIcon className="h-4 w-4" />
               </Link>
             )}
             <button
@@ -417,9 +498,9 @@ export default function MobileNavSheet({ isOpen, onClose, navEntries }: MobileNa
                 void signOut();
               }}
               disabled={signingOut}
-              className="flex min-h-12 flex-1 items-center justify-center gap-2 rounded-xl bg-destructive/10 px-4 text-sm font-semibold text-destructive disabled:opacity-50"
+              className="flex min-h-10 flex-1 items-center justify-center gap-1.5 rounded-xl bg-destructive/10 px-3 text-xs font-bold text-destructive disabled:opacity-50"
             >
-              <ArrowRightOnRectangleIcon className="h-5 w-5" />
+              <ArrowRightOnRectangleIcon className="h-4 w-4" />
               {signingOut ? 'Signing out…' : 'Sign out'}
             </button>
           </div>
