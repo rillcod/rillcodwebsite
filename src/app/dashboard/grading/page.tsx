@@ -24,6 +24,7 @@ import {
 } from '@/lib/icons';
 import { GradingAssessmentView } from '@/components/grading/GradingAssessmentView';
 import { AcademicSessionScopeStrip } from '@/components/reports/ReportSessionContextBanner';
+import { LearnerReportFlowStrip } from '@/components/reports/LearnerReportFlowStrip';
 import { gradingEvidenceSession } from '@/lib/reports/session-workflows';
 import Link from 'next/link';
 import { fetchJsonWithTimeout } from '@/lib/async-timeout';
@@ -556,19 +557,20 @@ export default function GradingQueuePage() {
               <span className="inline-block px-3 py-1 bg-brand-red-accent text-white text-[9px] font-black uppercase tracking-widest rounded-full shadow-sm mb-1">
                 Teacher Workspace
               </span>
-              <h1 className="text-2xl sm:text-3xl font-black text-foreground uppercase tracking-tight">Grading Queue</h1>
+              <h1 className="text-2xl sm:text-3xl font-black text-foreground uppercase tracking-tight">Mark &amp; Grade</h1>
               <p className="text-xs sm:text-sm text-muted-foreground font-medium mt-0.5 max-w-2xl">
-                All submissions awaiting evaluation. Each card shows exactly where the work comes from —
-                school, class, term — so you always know the context before marking.
+                Mark assignments, written exams, and CBT tests here. Every score you save flows straight into student report cards.
               </p>
             </div>
           </div>
         </div>
 
+        <LearnerReportFlowStrip current="grade" />
+
         <AcademicSessionScopeStrip
-          purpose="Grading & evaluation evidence"
+          purpose="Current marking term"
           workingSession={evidenceSession}
-          hint="Assignments, CBT evaluations, and written exams shown here attach to this evidence session. Batch-sync and Auto-fill pull from the same term when building report cards."
+          hint="Assignments, CBT tests, and written exams marked here belong to this term and can be pulled directly into report cards."
         />
 
         {/* ── Tab bar ─────────────────────────────────────────────────────── */}

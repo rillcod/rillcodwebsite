@@ -1573,8 +1573,8 @@ function ReportBuilderInner() {
         school.id === (sessionConfig.school_id || (selectedStudent as any)?.school_id),
     )?.programme_standing;
     const reportPathwayLabel = selectedSchoolStanding === 'compulsory'
-        ? 'Compulsory school · school examination papers'
-        : 'Optional programme · Rillcod learning evidence';
+        ? 'School Format · 1st Test, 2nd Test & Exam'
+        : 'Standard Format · Classwork, Tests & Exam';
     const allClassRoster = students.filter((student: any) => {
         if (!activeSessionClass) return false;
         return student.class_id === activeSessionClass.id
@@ -4487,17 +4487,17 @@ function ReportBuilderInner() {
                                     <div className="flex flex-wrap items-center justify-between gap-2">
                                         <div>
                                             <p className="text-[10px] font-black uppercase tracking-wider text-primary">
-                                                Official School Paper Sheets · Whole Class Fast Entry
+                                                Class Score Sheets · Fast Whole-Class Entry
                                             </p>
                                             <p className="text-[11px] text-muted-foreground">
-                                                Enter or sync First Test, Second Test, and Examination for everyone in {sessionConfig.section_class || 'this class'} on one sheet.
+                                                Enter or pull First Test, Second Test, and Examination for everyone in {sessionConfig.section_class || 'this class'} on one sheet.
                                             </p>
                                         </div>
                                         {profile?.role === 'admin' && sessionConfig.school_id && (
                                             <button
                                                 type="button"
                                                 onClick={async () => {
-                                                    if (!confirm('Switch this school from Official 3-Paper mode (First Test, Second Test, Examination) to 6-Component WAEC mode?')) return;
+                                                    if (!confirm('Switch this school from 1st Test · 2nd Test · Exam format to Standard (6 Areas) format?')) return;
                                                     const res = await apiFetch(`/api/schools/${sessionConfig.school_id}`, {
                                                         method: 'PATCH',
                                                         headers: { 'Content-Type': 'application/json' },
@@ -4505,12 +4505,12 @@ function ReportBuilderInner() {
                                                     });
                                                     if (res.ok) {
                                                         setSchools((prev) => prev.map((sch) => sch.id === sessionConfig.school_id ? { ...sch, programme_standing: 'optional' } : sch));
-                                                        setSuccessMsg('School switched to 6-Component WAEC continuous assessment.');
+                                                        setSuccessMsg('School switched to Standard (6 Areas) score format.');
                                                     }
                                                 }}
                                                 className="rounded-lg border border-border bg-card px-2.5 py-1 text-[10px] font-bold text-muted-foreground hover:text-foreground"
                                             >
-                                                Switch to 6-Box WAEC
+                                                Use Standard Format
                                             </button>
                                         )}
                                     </div>
@@ -4538,7 +4538,7 @@ function ReportBuilderInner() {
                             {reportScoreAuthority !== 'host_school' && profile?.role === 'admin' && sessionConfig.school_id && (
                                 <div className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-border bg-muted/20 px-3 py-2 text-xs">
                                     <span className="text-muted-foreground">
-                                        Scoring pathway: <strong className="text-foreground">6-Component WAEC</strong>. Need First Test + Second Test + Examination for this school?
+                                        Score format: <strong className="text-foreground">Standard (6 Areas)</strong>. Prefer 1st Test, 2nd Test &amp; Exam for this school?
                                     </span>
                                     <button
                                         type="button"
@@ -4550,12 +4550,12 @@ function ReportBuilderInner() {
                                             });
                                             if (res.ok) {
                                                 setSchools((prev) => prev.map((sch) => sch.id === sessionConfig.school_id ? { ...sch, programme_standing: 'compulsory' } : sch));
-                                                setSuccessMsg('School switched to Official School Papers (First Test + Second Test + Examination).');
+                                                setSuccessMsg('School switched to 1st Test · 2nd Test · Exam format.');
                                             }
                                         }}
                                         className="rounded-lg border border-primary/35 bg-primary/10 px-2.5 py-1 text-[11px] font-black text-primary hover:bg-primary/20"
                                     >
-                                        Enable 1st Test · 2nd Test · Exam
+                                        Use 1st Test · 2nd Test · Exam
                                     </button>
                                 </div>
                             )}
@@ -4575,8 +4575,8 @@ function ReportBuilderInner() {
                                 <div className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-500/35 bg-amber-500/10 px-3.5 py-2.5 text-xs">
                                     <span className="font-bold text-amber-900 dark:text-amber-200">
                                         {classRoster.length === 0
-                                            ? `0 students confirmed for ${sessionBoundary.periodLabel} in this class (${classCarryoverRoster.length} carried over from 3rd Term).`
-                                            : `${classCarryoverRoster.length} unconfirmed 3rd-term carryover student${classCarryoverRoster.length === 1 ? ' is' : 's are'} excluded from ${sessionBoundary.periodLabel} grading.`}
+                                            ? `No students confirmed for ${sessionBoundary.periodLabel} yet (${classCarryoverRoster.length} from last term).`
+                                            : `${classCarryoverRoster.length} student${classCarryoverRoster.length === 1 ? '' : 's'} from last term still need${classCarryoverRoster.length === 1 ? 's' : ''} to be confirmed for ${sessionBoundary.periodLabel}.`}
                                     </span>
                                     <div className="flex flex-wrap items-center gap-2">
                                         {sessionConfig.class_id && (
@@ -4584,7 +4584,7 @@ function ReportBuilderInner() {
                                                 href={`/dashboard/classes/${sessionConfig.class_id}?operation=roster`}
                                                 className="rounded-lg bg-emerald-700 px-3 py-1.5 font-black text-white hover:bg-emerald-800"
                                             >
-                                                Open Class → Confirm or Promote ({classCarryoverRoster.length})
+                                                Confirm or Promote Class ({classCarryoverRoster.length})
                                             </Link>
                                         )}
                                         <button
@@ -4592,7 +4592,7 @@ function ReportBuilderInner() {
                                             onClick={() => setCurrentSessionOnly(false)}
                                             className="rounded-lg border border-border bg-card px-3 py-1.5 font-bold text-foreground hover:bg-muted"
                                         >
-                                            Include 3rd-Term Carryover ({classCarryoverRoster.length})
+                                            Show Last-Term Students ({classCarryoverRoster.length})
                                         </button>
                                     </div>
                                 </div>
@@ -5582,7 +5582,7 @@ function ReportBuilderInner() {
                             <div className="space-y-3">
 
                                 {/* Scores */}
-                                <EvidenceEditorPanel title="Scores">
+                                <EvidenceEditorPanel title="Scores & Performance">
                                     {fetchingStats ? (
                                         <ScorePanelSkeleton />
                                     ) : (
@@ -6070,7 +6070,7 @@ function ReportBuilderInner() {
                                 </Section>
 
                                 {/* Evaluation — Smart Side-by-Side Strengths & Growth Studio */}
-                                <NarrativeEditorPanel title="Key Strengths & Areas for Growth">
+                                <NarrativeEditorPanel title="Comments & Remarks">
                                     <div className="space-y-4">
                                         <div className="flex flex-wrap items-center justify-between gap-2">
                                             <div className="flex items-center gap-2 text-xs text-muted-foreground">

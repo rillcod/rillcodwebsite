@@ -44,10 +44,11 @@ describe('result builder operational workflow', () => {
     expect(results).toContain('Open another report for this student');
   });
 
-  it('presents one report workflow with Auto-fill as an optional helper', () => {
-    expect(flow).toContain("label: 'Write & edit'");
-    expect(flow).toContain("label: 'Review & publish'");
-    expect(flow).toContain('Optional');
+  it('presents one 3-step Grading-to-Results workflow with Pull Scores as a shortcut', () => {
+    expect(flow).toContain("label: 'Mark & Grade'");
+    expect(flow).toContain("label: 'Write Reports'");
+    expect(flow).toContain("label: 'Get & Print Results'");
+    expect(flow).toContain('Shortcut');
     expect(flow).toContain("filter((step) => step.key !== 'prepare')");
   });
 
@@ -55,8 +56,8 @@ describe('result builder operational workflow', () => {
     expect(builder).toContain('<details className="group overflow-hidden rounded-xl border border-border bg-card">');
     expect(builder).toContain('Payment notice');
     expect(builder).toContain('Optional · shown on every card');
-    expect(builder).toContain('Compulsory school · school examination papers');
-    expect(builder).toContain('Optional programme · Rillcod learning evidence');
+    expect(builder).toContain('School Format · 1st Test, 2nd Test & Exam');
+    expect(builder).toContain('Standard Format · Classwork, Tests & Exam');
     expect(builder).toContain('<span className="font-black text-foreground">Next: </span>');
     expect(builder).toContain('{selectedStudent ? <div id="pdf-print-target" aria-hidden="true"');
   });

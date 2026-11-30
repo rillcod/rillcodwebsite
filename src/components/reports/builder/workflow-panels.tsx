@@ -376,7 +376,7 @@ export function ScorePanelSkeleton() {
 }
 
 export function EvidenceEditorPanel({
-  title = 'Scores',
+  title = 'Scores & Performance',
   description,
   children,
   icon: _icon,
@@ -395,7 +395,7 @@ export function EvidenceEditorPanel({
 }
 
 export function NarrativeEditorPanel({
-  title = 'Evaluation',
+  title = 'Comments & Remarks',
   description,
   children,
   icon: _icon,

@@ -201,6 +201,7 @@ function ResultsPageInner() {
 
     // ── Filters ────────────────────────────────────────────────────────────────
     const [search, setSearch] = useState('');
+    const [quickFind, setQuickFind] = useState('');
     const [filterSchool, setFilterSchool] = useState(prefSchoolName);
     useEffect(() => { if (prefSchoolName) setFilterSchool(prefSchoolName); }, [prefSchoolName]);
     const [filterClass, setFilterClass] = useState(prefClassParam);
@@ -973,6 +974,35 @@ function ResultsPageInner() {
         if (sortBy === 'date') return dir * ((reportMs(a) - reportMs(b)) || (a.full_name ?? '').localeCompare(b.full_name ?? ''));
         return dir * (a.full_name ?? '').localeCompare(b.full_name ?? '');
     });
+
+    // Instant Result Finder: search across all loaded students by name, class, or school,
+    // prioritizing students who already have a report card for the selected term.
+    const quickFindQuery = quickFind.trim().toLowerCase();
+    const quickFindMatches = quickFindQuery
+        ? students
+            .filter((s) => {
+                const name = (s.full_name ?? '').toLowerCase();
+                const email = (s.email ?? '').toLowerCase();
+                const school = studentSchoolName(s).toLowerCase();
+                const cls = studentClassName(s).toLowerCase();
+                const grade = String((s as any).grade_level ?? '').toLowerCase();
+                return (
+                    name.includes(quickFindQuery) ||
+                    cls.includes(quickFindQuery) ||
+                    school.includes(quickFindQuery) ||
+                    grade.includes(quickFindQuery) ||
+                    email.includes(quickFindQuery)
+                );
+            })
+            .sort((a, b) => {
+                const ra = reportsMap[a.id];
+                const rb = reportsMap[b.id];
+                const rankA = ra?.is_published ? 0 : ra ? 1 : 2;
+                const rankB = rb?.is_published ? 0 : rb ? 1 : 2;
+                if (rankA !== rankB) return rankA - rankB;
+                return (a.full_name ?? '').localeCompare(b.full_name ?? '');
+            })
+        : [];
 
     // Filter controls — shared select style + clear-all, so the sidebar stays neat.
     const selectCls = 'w-full min-h-8 px-2.5 py-1.5 bg-card shadow-sm border border-border rounded-lg text-xs text-foreground focus:outline-none focus:border-primary transition-colors';
@@ -1934,6 +1964,158 @@ function ResultsPageInner() {
                             Select the exact academic year and term above. The centre will then load only matching reports, so reports from other terms cannot mix into printing, export, or parent email workflows.
                         </p>
                     </div>
+                )}
+
+                {/* ── Instant Result Finder (staff only) ── */}
+                {isStaff && staffPeriodReady && !mobileReportFocus && (
+                    <section
+                        aria-label="Instant Result Finder"
+                        className="rounded-2xl border border-border bg-card p-3 sm:p-4 shadow-sm space-y-2.5"
+                    >
+                        <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
+                            <div className="relative flex-1 min-w-0">
+                                <MagnifyingGlassIcon className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
+                                <input
+                                    type="text"
+                                    aria-label="Find any student result by name, class, or school"
+                                    placeholder="Quick find: type a student name, class, or school…"
+                                    value={quickFind}
+                                    onChange={(e) => setQuickFind(e.target.value)}
+                                    className="w-full min-h-10 rounded-xl border border-border bg-background pl-9 pr-9 py-2 text-sm text-foreground placeholder-muted-foreground focus:border-primary focus:outline-none transition-colors"
+                                />
+                                {quickFind ? (
+                                    <button
+                                        type="button"
+                                        aria-label="Clear quick find"
+                                        onClick={() => setQuickFind('')}
+                                        className="absolute right-2.5 top-1/2 -translate-y-1/2 rounded-md p-1 text-muted-foreground hover:bg-muted hover:text-foreground"
+                                    >
+                                        <XMarkIcon className="h-4 w-4" />
+                                    </button>
+                                ) : null}
+                            </div>
+                            <div className="flex flex-wrap items-center gap-1.5">
+                                {([
+                                    { key: 'all', label: `All (${students.length})` },
+                                    { key: 'published', label: `Published (${stats.published})` },
+                                    { key: 'draft', label: `Drafts (${stats.draft})` },
+                                    { key: 'none', label: `No Report (${stats.none})` },
+                                ] as const).map((pill) => {
+                                    const active = filterStatus === pill.key;
+                                    return (
+                                        <button
+                                            key={pill.key}
+                                            type="button"
+                                            onClick={() => setFilterStatus(pill.key)}
+                                            className={`min-h-8 rounded-lg border px-2.5 py-1 text-[11px] font-bold transition-colors ${
+                                                active
+                                                    ? 'border-primary bg-primary/10 text-primary'
+                                                    : 'border-border bg-background text-muted-foreground hover:bg-muted/60 hover:text-foreground'
+                                            }`}
+                                        >
+                                            {pill.label}
+                                        </button>
+                                    );
+                                })}
+                            </div>
+                        </div>
+
+                        {quickFindQuery ? (
+                            <div className="rounded-xl border border-border bg-background/80 divide-y divide-border overflow-hidden">
+                                {quickFindMatches.length === 0 ? (
+                                    <p className="px-3 py-3 text-xs text-muted-foreground">
+                                        No student matched &ldquo;{quickFind.trim()}&rdquo; in this term.
+                                    </p>
+                                ) : (
+                                    <>
+                                        {quickFindMatches.slice(0, 6).map((s) => {
+                                            const r = reportsMap[s.id];
+                                            const clsLabel = studentClassName(s);
+                                            const schLabel = studentSchoolName(s);
+                                            const scoreLabel =
+                                                typeof r?.overall_score === 'number'
+                                                    ? `${Math.round(r.overall_score)}%${r?.overall_grade ? ` · ${r.overall_grade}` : ''}`
+                                                    : r?.overall_grade || null;
+                                            return (
+                                                <div
+                                                    key={s.id}
+                                                    className="flex flex-col gap-2 px-3 py-2.5 sm:flex-row sm:items-center sm:justify-between hover:bg-muted/40 transition-colors"
+                                                >
+                                                    <div className="min-w-0">
+                                                        <div className="flex flex-wrap items-center gap-2">
+                                                            <span className="truncate text-sm font-black text-foreground">
+                                                                {s.full_name || 'Student'}
+                                                            </span>
+                                                            {r ? (
+                                                                <span
+                                                                    className={`rounded-full px-2 py-0.5 text-[10px] font-black uppercase ${
+                                                                        r.is_published
+                                                                            ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300'
+                                                                            : 'bg-amber-500/15 text-amber-800 dark:text-amber-300'
+                                                                    }`}
+                                                                >
+                                                                    {r.is_published ? 'Published' : 'Draft'}
+                                                                </span>
+                                                            ) : (
+                                                                <span className="rounded-full bg-muted px-2 py-0.5 text-[10px] font-bold text-muted-foreground">
+                                                                    No report yet
+                                                                </span>
+                                                            )}
+                                                            {scoreLabel ? (
+                                                                <span className="text-xs font-black text-primary">
+                                                                    {scoreLabel}
+                                                                </span>
+                                                            ) : null}
+                                                        </div>
+                                                        <p className="truncate text-[11px] text-muted-foreground">
+                                                            {[clsLabel, schLabel].filter(Boolean).join(' · ') || 'No class assigned'}
+                                                        </p>
+                                                    </div>
+                                                    <div className="flex shrink-0 items-center gap-1.5">
+                                                        <button
+                                                            type="button"
+                                                            onClick={() => {
+                                                                loadStudentReport(s);
+                                                                setQuickFind('');
+                                                            }}
+                                                            className="inline-flex min-h-8 items-center gap-1 rounded-lg bg-primary px-3 py-1 text-xs font-bold text-primary-foreground hover:opacity-90"
+                                                        >
+                                                            <PrinterIcon className="h-3.5 w-3.5" />
+                                                            <span>{r ? 'View / Print' : 'Open'}</span>
+                                                        </button>
+                                                        {isEditor ? (
+                                                            <Link
+                                                                href={reportBuilderEditHref(s.id, r, confirmedPeriod, activeFilterClassId, activeFilterSchoolId)}
+                                                                className="inline-flex min-h-8 items-center gap-1 rounded-lg border border-border bg-card px-2.5 py-1 text-xs font-bold text-foreground hover:bg-muted"
+                                                            >
+                                                                <PencilSquareIcon className="h-3.5 w-3.5" />
+                                                                <span>{r ? 'Edit' : 'Write'}</span>
+                                                            </Link>
+                                                        ) : null}
+                                                    </div>
+                                                </div>
+                                            );
+                                        })}
+                                        {quickFindMatches.length > 6 ? (
+                                            <div className="flex items-center justify-between bg-muted/30 px-3 py-2 text-[11px] text-muted-foreground">
+                                                <span>Showing top 6 of {quickFindMatches.length} matches</span>
+                                                <button
+                                                    type="button"
+                                                    onClick={() => {
+                                                        setSearch(quickFind.trim());
+                                                        setQuickFind('');
+                                                    }}
+                                                    className="font-bold text-primary hover:underline"
+                                                >
+                                                    Filter full list ({quickFindMatches.length})
+                                                </button>
+                                            </div>
+                                        ) : null}
+                                    </>
+                                )}
+                            </div>
+                        ) : null}
+                    </section>
                 )}
 
                 {/* ── Main layout ── */}
