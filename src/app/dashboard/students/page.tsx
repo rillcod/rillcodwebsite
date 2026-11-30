@@ -3,6 +3,7 @@
 
 import { useState, useEffect, useCallback, type ComponentType } from 'react';
 import Link from 'next/link';
+import { toast } from 'sonner';
 import { useAuth } from '@/contexts/auth-context';
 import { createClient } from '@/lib/supabase/client';
 import {
@@ -18,7 +19,7 @@ import {
 import { AddStudentModal } from '@/features/students/components/AddStudentModal';
 import { SINGLE_GRADES } from '@/lib/classes/naming';
 import { fetchCardConfig, buildSingleCardHtml, openPrintWindow, holderCode, type CardHolder } from '@/lib/cards/printCard';
-import { buildStudentRosterRows, buildRosterPdfGroups, downloadStudentRosterPdf } from '@/lib/cards/exportRoster';
+import { buildStudentRosterRows, buildRosterPdfGroups, downloadStudentRosterPdf, compareClassNames } from '@/lib/cards/exportRoster';
 import { brandContact } from '@/config/brand';
 import { isSpecialEnrollment } from '@/lib/registration/enrollment-types';
 import { getSessionBoundary, isStudentInCurrentSession } from '@/lib/academic/session-scope';
@@ -1221,7 +1222,8 @@ export default function StudentsPage() {
       (s.parent_name ?? '').toLowerCase().includes(q) ||
       (s.school_name ?? '').toLowerCase().includes(q) ||
       (s.city ?? '').toLowerCase().includes(q) ||
-      (s.section_class ?? '').toLowerCase().includes(q);
+      (s.section_class ?? '').toLowerCase().includes(q) ||
+      `rc-${String(s.id ?? '').slice(0, 8)}`.toLowerCase().includes(q);
     const matchSource = sourceFilter === 'all' ||
       (sourceFilter === 'enrolled' && s._source === 'enrolled') ||
       (sourceFilter === 'applications' && s._source === 'application') ||
@@ -1250,12 +1252,13 @@ export default function StudentsPage() {
     return ms && matchSource && matchStatus && matchSchoolReg && matchClassReg && matchGradeReg && matchFee && matchGender;
   });
 
-  // Distinct values for registry filter dropdowns
+  // Distinct values for registry filter dropdowns (classes smartly scope to selected school)
   const distinctSchoolsReg = [...new Set(combined.map(s => s.school_name).filter(Boolean))].sort() as string[];
+  const schoolScopedCombined = filterSchoolReg ? combined.filter(s => (s.school_name ?? '') === filterSchoolReg) : combined;
   const distinctClassesReg = [...new Set([
-    ...combined.map(s => s.section_class).filter(Boolean),
-    ...combined.filter(s => s.class_id && classMap[s.class_id]).map(s => classMap[s.class_id]),
-  ])].sort() as string[];
+    ...schoolScopedCombined.map(s => s.section_class).filter(Boolean),
+    ...schoolScopedCombined.filter(s => s.class_id && classMap[s.class_id]).map(s => classMap[s.class_id]),
+  ])].sort(compareClassNames) as string[];
   const distinctGradesReg = [...new Set(combined.map(s => s.grade_level).filter(Boolean))].sort(sortByGrade) as string[];
   const scopedEnrolled = currentSessionOnly
     ? normalizedEnrolled.filter(s => isStudentInCurrentSession(s as any, sessionBoundary))
@@ -2296,6 +2299,16 @@ export default function StudentsPage() {
                                 title="Remove from class"
                                 className="p-1.5 rounded-xl bg-rose-500/5 border border-rose-500/20 hover:border-rose-500/40 text-rose-600/60 dark:text-rose-400/60 hover:text-rose-600 dark:hover:text-rose-400 transition-all">
                                 <XMarkIcon className="w-3.5 h-3.5" />
+                              </button>
+                            )}
+                            {/* Enrolled student: 1-tap print access card */}
+                            {isEnrolled && (
+                              <button
+                                type="button"
+                                onClick={e => { e.stopPropagation(); void handlePrintLoginSlip(s); }}
+                                title="Print student access card"
+                                className="p-1.5 rounded-xl bg-emerald-500/5 border border-emerald-500/20 hover:border-emerald-500/40 text-emerald-700 dark:text-emerald-400 hover:bg-emerald-500/10 transition-all">
+                                <PrinterIcon className="w-3.5 h-3.5" />
                               </button>
                             )}
                             {/* Enrolled student: reset password */}

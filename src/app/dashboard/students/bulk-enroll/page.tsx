@@ -4,7 +4,11 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import { useAuth } from '@/contexts/auth-context';
 import Link from 'next/link';
+import { toast } from 'sonner';
 import { createClient } from '@/lib/supabase/client';
+import { SINGLE_GRADES } from '@/lib/classes/naming';
+import { compareClassNames } from '@/lib/cards/exportRoster';
+import { getSessionBoundary, isStudentInCurrentSession } from '@/lib/academic/session-scope';
 import {
   AcademicCapIcon,
   MagnifyingGlassIcon,
@@ -20,9 +24,8 @@ import {
 } from '@/lib/icons';
 
 const GRADE_PRESETS = [
-  'Primary 1','Primary 2','Primary 3','Primary 4','Primary 5','Primary 6',
-  'JSS1','JSS2','JSS3','SS1','SS2','SS3',
-  'Cohort A','Cohort B','Cohort C',
+  ...SINGLE_GRADES,
+  'Cohort A', 'Cohort B', 'Cohort C',
 ];
 
 interface StudentRow {
@@ -34,40 +37,45 @@ interface StudentRow {
   section_class: string;
   school_name: string;
   school_id: string;
+  created_at?: string | null;
+  updated_at?: string | null;
+  current_term_confirmed?: boolean;
 }
 
 export default function BulkEnrollPage() {
   const { profile, loading: authLoading, profileLoading } = useAuth();
 
-  const [students,    setStudents]    = useState<StudentRow[]>([]);
-  const [programs,    setPrograms]    = useState<any[]>([]);
-  const [schools,     setSchools]     = useState<any[]>([]);
+  const [students, setStudents] = useState<StudentRow[]>([]);
+  const [programs, setPrograms] = useState<any[]>([]);
+  const [schools, setSchools] = useState<any[]>([]);
   const [classesList, setClassesList] = useState<any[]>([]);
-  const [loading,     setLoading]     = useState(true);
-  const [selected,    setSelected]    = useState<Set<string>>(new Set());
+  const [loading, setLoading] = useState(true);
+  const [selected, setSelected] = useState<Set<string>>(new Set());
   const [enrolledIds, setEnrolledIds] = useState<Set<string>>(new Set()); // persists across refreshes
-  const [search,      setSearch]      = useState('');
+  const [search, setSearch] = useState('');
   const [classFilter, setClassFilter] = useState('');
   const [gradeFilter, setGradeFilter] = useState('');
   const [placementFilter, setPlacementFilter] = useState<'all' | 'unassigned' | 'assigned'>('all');
-  const [enrolling,   setEnrolling]   = useState(false);
-  const [result,      setResult]      = useState<{ enrolled: number; skipped: number; className: string; programName?: string } | null>(null);
+  const [enrolling, setEnrolling] = useState(false);
+  const [result, setResult] = useState<{ enrolled: number; skipped: number; className: string; programName?: string } | null>(null);
 
   // Enrolment settings
-  const [programId,   setProgramId]   = useState('');
-  const [schoolId,    setSchoolId]    = useState('');
+  const [programId, setProgramId] = useState('');
+  const [schoolId, setSchoolId] = useState('');
   const [showSettings, setShowSettings] = useState(true);
 
   // Class selection mode
-  const [classMode,     setClassMode]     = useState<'pick' | 'create'>('pick');
-  const [classId,       setClassId]       = useState('');
-  const [newClass,      setNewClass]      = useState({ grade_level: '', name: '', school_id: '' });
+  const [classMode, setClassMode] = useState<'pick' | 'create'>('pick');
+  const [classId, setClassId] = useState('');
+  const [newClass, setNewClass] = useState({ grade_level: '', name: '', school_id: '' });
   const [creatingClass, setCreatingClass] = useState(false);
 
-  // Active school filter chip
+  // Active school filter chip & session filter
   const [schoolFilter, setSchoolFilter] = useState('');
+  const [currentSessionOnly, setCurrentSessionOnly] = useState(true);
+  const sessionBoundary = getSessionBoundary();
 
-  const isAdmin   = profile?.role === 'admin';
+  const isAdmin = profile?.role === 'admin';
   const canAccess = isAdmin || profile?.role === 'teacher';
 
   async function load() {
@@ -105,6 +113,9 @@ export default function BulkEnrollPage() {
         section_class: s.section_class ?? '',
         school_name: s.school_name ?? '',
         school_id: s.school_id ?? '',
+        created_at: s.created_at ?? null,
+        updated_at: s.updated_at ?? null,
+        current_term_confirmed: Boolean(s.current_term_confirmed),
       }));
 
     setStudents(mappedStudents);
@@ -142,6 +153,9 @@ export default function BulkEnrollPage() {
   const filtered = useMemo(() => {
     const q = search.toLowerCase();
     return students.filter((s) => {
+      if (currentSessionOnly && q.length < 2 && !isStudentInCurrentSession(s as any, sessionBoundary)) {
+        return false;
+      }
       const currentClassLabel = (s.class_id && classById.get(s.class_id)?.name) || s.section_class || '';
       const hasClass = Boolean(s.class_id || s.section_class);
       const matchSearch = !q ||
@@ -150,8 +164,8 @@ export default function BulkEnrollPage() {
         (s.school_name ?? '').toLowerCase().includes(q) ||
         (s.grade ?? '').toLowerCase().includes(q) ||
         currentClassLabel.toLowerCase().includes(q);
-      const matchClass  = !classFilter || currentClassLabel.toLowerCase() === classFilter.toLowerCase();
-      const matchGrade  = !gradeFilter || (s.grade ?? '').toLowerCase() === gradeFilter.toLowerCase();
+      const matchClass = !classFilter || currentClassLabel.toLowerCase() === classFilter.toLowerCase();
+      const matchGrade = !gradeFilter || (s.grade ?? '').toLowerCase() === gradeFilter.toLowerCase();
       const matchPlacement =
         placementFilter === 'all' ||
         (placementFilter === 'unassigned' && !hasClass) ||
@@ -159,25 +173,25 @@ export default function BulkEnrollPage() {
       const matchSchool = !schoolFilter || s.school_name === schoolFilter;
       return matchSearch && matchClass && matchGrade && matchPlacement && matchSchool;
     });
-  }, [students, search, classFilter, gradeFilter, placementFilter, schoolFilter, classById]);
+  }, [students, search, classFilter, gradeFilter, placementFilter, schoolFilter, classById, currentSessionOnly, sessionBoundary]);
 
   const allClasses = useMemo(
-    () => [...new Set(students.map((s) => (s.class_id && classById.get(s.class_id)?.name) || s.section_class).filter(Boolean) as string[])].sort(),
+    () => [...new Set(students.map((s) => (s.class_id && classById.get(s.class_id)?.name) || s.section_class).filter(Boolean) as string[])].sort(compareClassNames),
     [students, classById],
   );
 
   const allGrades = useMemo(
-    () => [...new Set(students.map((s) => s.grade).filter(Boolean) as string[])].sort(),
+    () => [...new Set(students.map((s) => s.grade).filter(Boolean) as string[])].sort(compareClassNames),
     [students],
   );
 
   const unassignedCount = useMemo(
-    () => students.filter((s) => (!schoolFilter || s.school_name === schoolFilter) && !s.class_id && !s.section_class).length,
-    [students, schoolFilter],
+    () => students.filter((s) => (!currentSessionOnly || isStudentInCurrentSession(s as any, sessionBoundary)) && (!schoolFilter || s.school_name === schoolFilter) && !s.class_id && !s.section_class).length,
+    [students, schoolFilter, currentSessionOnly, sessionBoundary],
   );
   const assignedCount = useMemo(
-    () => students.filter((s) => (!schoolFilter || s.school_name === schoolFilter) && Boolean(s.class_id || s.section_class)).length,
-    [students, schoolFilter],
+    () => students.filter((s) => (!currentSessionOnly || isStudentInCurrentSession(s as any, sessionBoundary)) && (!schoolFilter || s.school_name === schoolFilter) && Boolean(s.class_id || s.section_class)).length,
+    [students, schoolFilter, currentSessionOnly, sessionBoundary],
   );
 
   const groupedBySchool = useMemo(() => {
@@ -220,9 +234,10 @@ export default function BulkEnrollPage() {
     const selectedStudentObjs = students.filter(s => selected.has(s.id));
     const relevantSchoolIds = new Set(selectedStudentObjs.map(s => s.school_id).filter(Boolean));
     const relevantSchoolNames = new Set(selectedStudentObjs.map(s => s.school_name).filter(Boolean));
+    if (schoolFilter) relevantSchoolNames.add(schoolFilter);
 
     return classesList.filter((c: any) => {
-      // School filter — if students selected, restrict to their schools; else show all
+      // School filter — if students or school chip selected, restrict to those schools; else show all
       const noSchoolScope = relevantSchoolIds.size === 0 && relevantSchoolNames.size === 0;
       const schoolMatch = noSchoolScope ||
         (c.school_id && relevantSchoolIds.has(c.school_id)) ||
@@ -234,7 +249,7 @@ export default function BulkEnrollPage() {
 
       return true;
     });
-  }, [classesList, students, selected, programId]);
+  }, [classesList, students, selected, programId, schoolFilter]);
 
   // Group scoped classes by school name
   const classGroups = useMemo(() => {
@@ -252,7 +267,7 @@ export default function BulkEnrollPage() {
     const studentIds = [...selected];
 
     if (classMode === 'pick') {
-      if (!classId) { alert('Please pick a class or switch to Create New Class.'); return; }
+      if (!classId) { toast.error('Pick a class first, or switch to Create New Class.'); return; }
       setEnrolling(true);
       try {
         const res = await fetch(`/api/classes/${classId}/enroll`, {
@@ -267,19 +282,19 @@ export default function BulkEnrollPage() {
         const enrolledSet = new Set<string>(Array.isArray(data.enrolledIds) && data.enrolledIds.length > 0 ? data.enrolledIds : studentIds);
         setResult({ enrolled: data.enrolled ?? enrolledSet.size, skipped: data.skipped ?? 0, className: cls?.name ?? 'class', programName: prog || undefined });
         setEnrolledIds(prev => { const n = new Set(prev); enrolledSet.forEach(id => n.add(id)); return n; });
-        setStudents(prev => prev.map(s => enrolledSet.has(s.id) ? { ...s, class_id: classId, section_class: cls?.name ?? s.section_class } : s));
+        setStudents(prev => prev.map(s => enrolledSet.has(s.id) ? { ...s, class_id: classId, section_class: cls?.name ?? s.section_class, current_term_confirmed: true } : s));
         setClassesList(prev => prev.map((c: any) => c.id === classId ? { ...c, current_students: (c.current_students ?? 0) + enrolledSet.size } : c));
         setSelected(new Set());
-        // keep classId so user can enrol more students into the same class
+        toast.success(`Enrolled ${data.enrolled ?? enrolledSet.size} student${(data.enrolled ?? enrolledSet.size) === 1 ? '' : 's'} into ${cls?.name ?? 'class'}`);
       } catch (err: any) {
-        alert(err.message);
+        toast.error(err.message || 'Enrollment failed');
       } finally {
         setEnrolling(false);
       }
     } else {
       // Create new class then enroll
       const className = newClass.grade_level || newClass.name.trim();
-      if (!className || !programId) { alert('Class name (or grade) and programme are required.'); return; }
+      if (!className || !programId) { toast.error('Class name (or grade) and programme are required.'); return; }
       setCreatingClass(true);
       try {
         const body: any = { name: className, program_id: programId, status: 'active' };
@@ -305,15 +320,15 @@ export default function BulkEnrollPage() {
         const progName = programs.find((p: any) => p.id === programId)?.name;
         setResult({ enrolled: enrJson.enrolled ?? studentIds.length, skipped: enrJson.skipped ?? 0, className, programName: progName || undefined });
         setEnrolledIds(prev => { const n = new Set(prev); studentIds.forEach(id => n.add(id)); return n; });
-        setStudents(prev => prev.map(s => studentIds.includes(s.id) ? { ...s, class_id: newClassId, section_class: className } : s));
+        setStudents(prev => prev.map(s => studentIds.includes(s.id) ? { ...s, class_id: newClassId, section_class: className, current_term_confirmed: true } : s));
         setSelected(new Set());
-        // Optimistically add the new class to the list and switch to pick mode
         setClassesList(prev => [...prev, { ...clsJson.data, current_students: enrJson.enrolled ?? studentIds.length }]);
         setClassId(newClassId);
         setClassMode('pick');
         setNewClass({ grade_level: '', name: '', school_id: '' });
+        toast.success(`Created "${className}" and enrolled ${enrJson.enrolled ?? studentIds.length} students`);
       } catch (err: any) {
-        alert(err.message ?? 'Failed');
+        toast.error(err.message ?? 'Failed to create class');
       } finally {
         setCreatingClass(false);
       }
@@ -349,8 +364,8 @@ export default function BulkEnrollPage() {
             Select students → pick or create a class → enrol
           </p>
         </div>
-        <Link 
-          href="/dashboard/students" 
+        <Link
+          href="/dashboard/students"
           className="px-4 py-2 bg-white/5 hover:bg-white/10 border border-white/5 hover:border-white/10 rounded-xl text-xs font-black uppercase tracking-wider text-muted-foreground hover:text-foreground transition-all duration-200"
         >
           ← Back
@@ -380,8 +395,8 @@ export default function BulkEnrollPage() {
               </p>
             )}
           </div>
-          <button 
-            onClick={() => setResult(null)} 
+          <button
+            onClick={() => setResult(null)}
             className="text-muted-foreground hover:text-foreground shrink-0 w-8 h-8 rounded-lg hover:bg-white/5 flex items-center justify-center transition-colors"
           >
             <XMarkIcon className="w-5 h-5" />
@@ -390,23 +405,23 @@ export default function BulkEnrollPage() {
       )}
 
       {/* Enrolment settings Accordion */}
-      <div className="bg-[#080d19]/60 backdrop-blur-md border border-white/5 rounded-2xl mb-6 overflow-hidden shadow-xl">
+      <div className="bg-card border border-border rounded-2xl mb-6 overflow-hidden shadow-sm">
         <button
           onClick={() => setShowSettings(v => !v)}
-          className="w-full flex items-center justify-between px-5 sm:px-6 py-5 hover:bg-white/[0.02] transition-colors"
+          className="w-full flex items-center justify-between px-5 sm:px-6 py-4 hover:bg-muted/30 transition-colors"
         >
           <div className="flex items-center gap-3 flex-wrap">
-            <div className="w-8 h-8 rounded-lg bg-white/5 border border-white/10 flex items-center justify-center">
+            <div className="w-8 h-8 rounded-lg bg-primary/10 border border-primary/20 flex items-center justify-center">
               <BookOpenIcon className="w-4 h-4 text-primary" />
             </div>
-            <span className="text-foreground font-bold text-sm uppercase tracking-wider">Enrolment Settings</span>
+            <span className="text-foreground font-bold text-sm uppercase tracking-wider">Target Class</span>
             {selectedClass && (
               <span className="text-primary text-[10px] bg-primary/10 px-2.5 py-0.5 rounded-full border border-primary/20 font-black uppercase tracking-wider">
                 {selectedClass.name}
               </span>
             )}
             {classMode === 'create' && (newClass.grade_level || newClass.name) && (
-              <span className="text-emerald-600 dark:text-emerald-400 text-[10px] bg-emerald-500/10 px-2.5 py-0.5 rounded-full border border-emerald-500/20 font-black uppercase tracking-wider">
+              <span className="text-emerald-700 dark:text-emerald-300 text-[10px] bg-emerald-500/10 px-2.5 py-0.5 rounded-full border border-emerald-500/20 font-black uppercase tracking-wider">
                 New: {newClass.grade_level || newClass.name}
               </span>
             )}
@@ -415,26 +430,24 @@ export default function BulkEnrollPage() {
         </button>
 
         {showSettings && (
-          <div className="border-t border-white/5 bg-white/[0.01]">
+          <div className="border-t border-border bg-muted/10">
             {/* Class mode tabs */}
             <div className="px-5 sm:px-6 pt-5 pb-3 flex gap-3">
               <button
                 onClick={() => setClassMode('pick')}
-                className={`flex-1 py-3 rounded-xl text-xs font-black uppercase tracking-widest transition-all duration-300 ${
-                  classMode === 'pick' 
-                    ? 'bg-primary text-primary-foreground shadow-lg shadow-primary/10' 
-                    : 'bg-white/5 border border-white/5 text-muted-foreground hover:bg-white/10 hover:text-foreground'
-                }`}
+                className={`flex-1 py-3 rounded-xl text-xs font-black uppercase tracking-widest transition-all duration-300 ${classMode === 'pick'
+                  ? 'bg-primary text-primary-foreground shadow-sm'
+                  : 'bg-background border border-border text-muted-foreground hover:bg-muted hover:text-foreground'
+                  }`}
               >
                 Pick Existing Class
               </button>
               <button
                 onClick={() => setClassMode('create')}
-                className={`flex-1 py-3 rounded-xl text-xs font-black uppercase tracking-widest transition-all duration-300 flex items-center justify-center gap-2 ${
-                  classMode === 'create' 
-                    ? 'bg-emerald-500 text-white shadow-lg shadow-emerald-500/10' 
-                    : 'bg-white/5 border border-white/5 text-muted-foreground hover:bg-white/10 hover:text-foreground'
-                }`}
+                className={`flex-1 py-3 rounded-xl text-xs font-black uppercase tracking-widest transition-all duration-300 flex items-center justify-center gap-2 ${classMode === 'create'
+                  ? 'bg-emerald-700 text-white shadow-sm'
+                  : 'bg-background border border-border text-muted-foreground hover:bg-muted hover:text-foreground'
+                  }`}
               >
                 <PlusIcon className="w-3.5 h-3.5 stroke-2" /> Create New Class
               </button>
@@ -449,8 +462,8 @@ export default function BulkEnrollPage() {
                       <BookOpenIcon className="w-3.5 h-3.5 text-primary" />
                       Filter by Programme
                       {programId && (
-                        <button 
-                          onClick={() => { setProgramId(''); setClassId(''); }} 
+                        <button
+                          onClick={() => { setProgramId(''); setClassId(''); }}
                           className="ml-auto text-[9px] text-primary hover:underline font-black uppercase tracking-widest flex items-center gap-0.5"
                         >
                           <XMarkIcon className="w-3 h-3" /> Clear
@@ -522,22 +535,20 @@ export default function BulkEnrollPage() {
                                         setEnrolledIds(new Set());
                                       }
                                     }}
-                                    className={`flex items-center gap-3 p-3.5 border rounded-2xl transition-all duration-200 ${
-                                      isFull 
-                                        ? 'bg-rose-950/[0.02] border-rose-500/10 opacity-60 cursor-not-allowed' 
-                                        : isSelected 
-                                        ? 'bg-primary/10 border-primary/30 shadow-lg shadow-primary/5' 
+                                    className={`flex items-center gap-3 p-3.5 border rounded-2xl transition-all duration-200 ${isFull
+                                      ? 'bg-rose-950/[0.02] border-rose-500/10 opacity-60 cursor-not-allowed'
+                                      : isSelected
+                                        ? 'bg-primary/10 border-primary/30 shadow-lg shadow-primary/5'
                                         : 'bg-[#080d19] border-white/5 hover:border-primary/20 hover:bg-white/[0.03] cursor-pointer'
-                                    }`}
+                                      }`}
                                   >
                                     {/* Selection dot */}
-                                    <div className={`w-4 h-4 rounded-full border-2 flex items-center justify-center shrink-0 transition-all ${
-                                      isFull 
-                                        ? 'border-rose-500/20 bg-rose-500/5' 
-                                        : isSelected 
-                                        ? 'border-primary bg-primary' 
+                                    <div className={`w-4 h-4 rounded-full border-2 flex items-center justify-center shrink-0 transition-all ${isFull
+                                      ? 'border-rose-500/20 bg-rose-500/5'
+                                      : isSelected
+                                        ? 'border-primary bg-primary'
                                         : 'border-white/10'
-                                    }`}>
+                                      }`}>
                                       {isSelected && !isFull && <div className="w-1.5 h-1.5 rounded-full bg-black" />}
                                       {isFull && <div className="w-1.5 h-1.5 rounded-full bg-rose-500" />}
                                     </div>
@@ -566,14 +577,13 @@ export default function BulkEnrollPage() {
                                       {/* Capacity Bar helper */}
                                       {maxStudents > 0 && (
                                         <div className="w-full bg-white/5 h-1 rounded-full overflow-hidden mt-2 border border-white/[0.02]">
-                                          <div 
-                                            className={`h-full rounded-full transition-all duration-300 ${
-                                              isFull 
-                                                ? 'bg-rose-500' 
-                                                : enrolledCount >= maxStudents * 0.8 
-                                                ? 'bg-amber-500' 
+                                          <div
+                                            className={`h-full rounded-full transition-all duration-300 ${isFull
+                                              ? 'bg-rose-500'
+                                              : enrolledCount >= maxStudents * 0.8
+                                                ? 'bg-amber-500'
                                                 : 'bg-primary'
-                                            }`} 
+                                              }`}
                                             style={{ width: `${Math.min(100, (enrolledCount / maxStudents) * 100)}%` }}
                                           />
                                         </div>
@@ -622,8 +632,8 @@ export default function BulkEnrollPage() {
                       Assign School <span className="text-muted-foreground/60 normal-case font-normal text-[10px]">(optional)</span>
                     </label>
                     <div className="relative">
-                      <select 
-                        value={schoolId} 
+                      <select
+                        value={schoolId}
                         onChange={e => setSchoolId(e.target.value)}
                         className="w-full px-4 py-3 bg-[#080d19] border border-white/5 rounded-xl text-sm text-foreground focus:outline-none focus:border-primary/50 transition-colors font-medium appearance-none cursor-pointer"
                       >
@@ -678,8 +688,8 @@ export default function BulkEnrollPage() {
                       Programme <span className="text-rose-600 dark:text-rose-400">*</span>
                     </label>
                     <div className="relative">
-                      <select 
-                        value={programId} 
+                      <select
+                        value={programId}
                         onChange={e => setProgramId(e.target.value)}
                         className="w-full px-4 py-3 bg-[#080d19] border border-white/5 rounded-xl text-sm text-foreground focus:outline-none focus:border-emerald-500/50 cursor-pointer transition-colors font-medium appearance-none"
                       >
@@ -724,8 +734,8 @@ export default function BulkEnrollPage() {
           <input aria-label="Search students"
             value={search}
             onChange={e => setSearch(e.target.value)}
-            placeholder="Search by name, email or school…"
-            className="w-full pl-10 pr-4 py-3 bg-[#080d19] border border-white/5 rounded-xl text-sm text-foreground placeholder:text-muted-foreground/40 focus:outline-none focus:border-primary/50 transition-colors font-medium"
+            placeholder="Search by name, email, grade or school…"
+            className="w-full pl-10 pr-4 py-3 bg-card border border-border rounded-xl text-sm text-foreground placeholder:text-muted-foreground/50 focus:outline-none focus:border-primary/50 transition-colors font-medium"
           />
         </div>
         <div className="flex gap-3 flex-wrap">
@@ -735,7 +745,7 @@ export default function BulkEnrollPage() {
                 aria-label="Filter by grade"
                 value={gradeFilter}
                 onChange={e => setGradeFilter(e.target.value)}
-                className="w-full sm:w-auto px-4 py-3 bg-[#080d19] border border-white/5 rounded-xl text-sm text-foreground focus:outline-none focus:border-primary/50 transition-colors font-medium appearance-none cursor-pointer pr-10"
+                className="w-full sm:w-auto px-4 py-3 bg-card border border-border rounded-xl text-sm text-foreground focus:outline-none focus:border-primary/50 transition-colors font-medium appearance-none cursor-pointer pr-10"
               >
                 <option value="">All grades</option>
                 {allGrades.map(g => <option key={g} value={g}>{g}</option>)}
@@ -747,11 +757,11 @@ export default function BulkEnrollPage() {
           )}
           {allClasses.length > 0 && (
             <div className="relative flex-1 sm:flex-none">
-              <select 
+              <select
                 aria-label="Filter by current class"
-                value={classFilter} 
+                value={classFilter}
                 onChange={e => setClassFilter(e.target.value)}
-                className="w-full sm:w-auto px-4 py-3 bg-[#080d19] border border-white/5 rounded-xl text-sm text-foreground focus:outline-none focus:border-primary/50 transition-colors font-medium appearance-none cursor-pointer pr-10"
+                className="w-full sm:w-auto px-4 py-3 bg-card border border-border rounded-xl text-sm text-foreground focus:outline-none focus:border-primary/50 transition-colors font-medium appearance-none cursor-pointer pr-10"
               >
                 <option value="">All classes</option>
                 {allClasses.map(c => <option key={c} value={c}>{c}</option>)}
@@ -761,10 +771,10 @@ export default function BulkEnrollPage() {
               </div>
             </div>
           )}
-          <button 
-            onClick={load} 
+          <button
+            onClick={load}
             disabled={loading}
-            className="flex items-center gap-2 px-5 py-3 bg-white/5 hover:bg-white/10 border border-white/5 rounded-xl text-xs font-black uppercase tracking-wider text-muted-foreground hover:text-foreground transition-all duration-200"
+            className="flex items-center gap-2 px-5 py-3 bg-card hover:bg-muted border border-border rounded-xl text-xs font-black uppercase tracking-wider text-muted-foreground hover:text-foreground transition-all duration-200"
           >
             <ArrowPathIcon className={`w-4 h-4 ${loading ? 'animate-spin' : ''}`} />
             <span>Refresh</span>
@@ -772,39 +782,53 @@ export default function BulkEnrollPage() {
         </div>
       </div>
 
-      {/* Placement status quick-filter pills */}
+      {/* Session & Placement quick-filter pills */}
       <div className="flex flex-wrap items-center gap-2 mb-4">
-        <span className="text-[10px] font-black uppercase tracking-widest text-muted-foreground/60 mr-1">Class Placement:</span>
+        <div className="inline-flex items-center rounded-xl border border-border bg-card p-0.5 mr-1">
+          <button
+            type="button"
+            onClick={() => setCurrentSessionOnly(true)}
+            className={`px-3 py-1 rounded-lg text-[11px] font-black uppercase tracking-wider transition-all ${currentSessionOnly ? 'bg-primary text-primary-foreground shadow-sm' : 'text-muted-foreground hover:text-foreground'
+              }`}
+          >
+            This Term
+          </button>
+          <button
+            type="button"
+            onClick={() => setCurrentSessionOnly(false)}
+            className={`px-3 py-1 rounded-lg text-[11px] font-black uppercase tracking-wider transition-all ${!currentSessionOnly ? 'bg-primary text-primary-foreground shadow-sm' : 'text-muted-foreground hover:text-foreground'
+              }`}
+          >
+            All ({students.length})
+          </button>
+        </div>
         <button
           type="button"
           onClick={() => setPlacementFilter('all')}
-          className={`px-3.5 py-1.5 rounded-xl text-[11px] font-black uppercase tracking-wider border transition-all ${
-            placementFilter === 'all'
-              ? 'bg-primary text-primary-foreground border-primary shadow-md shadow-primary/10'
-              : 'bg-white/5 text-muted-foreground border-white/10 hover:text-foreground hover:bg-white/10'
-          }`}
+          className={`px-3.5 py-1.5 rounded-xl text-[11px] font-black uppercase tracking-wider border transition-all ${placementFilter === 'all'
+            ? 'bg-primary text-primary-foreground border-primary shadow-md shadow-primary/10'
+            : 'bg-card text-muted-foreground border-border hover:text-foreground hover:bg-muted'
+            }`}
         >
-          All Students ({students.length})
+          All Shown ({unassignedCount + assignedCount})
         </button>
         <button
           type="button"
           onClick={() => setPlacementFilter(placementFilter === 'unassigned' ? 'all' : 'unassigned')}
-          className={`px-3.5 py-1.5 rounded-xl text-[11px] font-black uppercase tracking-wider border transition-all ${
-            placementFilter === 'unassigned'
-              ? 'bg-amber-500 text-black border-amber-500 shadow-md shadow-amber-500/20'
-              : 'bg-amber-500/10 text-amber-500 border-amber-500/30 hover:bg-amber-500/20'
-          }`}
+          className={`px-3.5 py-1.5 rounded-xl text-[11px] font-black uppercase tracking-wider border transition-all ${placementFilter === 'unassigned'
+            ? 'bg-amber-500 text-black border-amber-500 shadow-md shadow-amber-500/20'
+            : 'bg-amber-500/10 text-amber-700 dark:text-amber-400 border-amber-500/30 hover:bg-amber-500/20'
+            }`}
         >
-          Unassigned · No Class ({unassignedCount})
+          No Class ({unassignedCount})
         </button>
         <button
           type="button"
           onClick={() => setPlacementFilter(placementFilter === 'assigned' ? 'all' : 'assigned')}
-          className={`px-3.5 py-1.5 rounded-xl text-[11px] font-black uppercase tracking-wider border transition-all ${
-            placementFilter === 'assigned'
-              ? 'bg-emerald-500 text-black border-emerald-500 shadow-md shadow-emerald-500/20'
-              : 'bg-emerald-500/10 text-emerald-500 border-emerald-500/30 hover:bg-emerald-500/20'
-          }`}
+          className={`px-3.5 py-1.5 rounded-xl text-[11px] font-black uppercase tracking-wider border transition-all ${placementFilter === 'assigned'
+            ? 'bg-emerald-500 text-black border-emerald-500 shadow-md shadow-emerald-500/20'
+            : 'bg-emerald-500/10 text-emerald-500 border-emerald-500/30 hover:bg-emerald-500/20'
+            }`}
         >
           In a Class ({assignedCount})
         </button>
@@ -813,13 +837,12 @@ export default function BulkEnrollPage() {
       {/* School filter chips */}
       {schools.length > 0 && (
         <div className="flex flex-wrap gap-2 mb-6">
-          <button 
+          <button
             onClick={() => setSchoolFilter('')}
-            className={`px-4 py-2 rounded-xl text-xs font-black uppercase tracking-wider border transition-all duration-200 ${
-              !schoolFilter 
-                ? 'bg-primary text-primary-foreground border-primary shadow-lg shadow-primary/10' 
-                : 'bg-white/5 text-muted-foreground border-white/5 hover:text-foreground hover:bg-white/10'
-            }`}
+            className={`px-4 py-2 rounded-xl text-xs font-black uppercase tracking-wider border transition-all duration-200 ${!schoolFilter
+              ? 'bg-primary text-primary-foreground border-primary shadow-lg shadow-primary/10'
+              : 'bg-white/5 text-muted-foreground border-white/5 hover:text-foreground hover:bg-white/10'
+              }`}
           >
             All Schools
           </button>
@@ -827,20 +850,18 @@ export default function BulkEnrollPage() {
             const count = students.filter(s => s.school_name === sc.name).length;
             const active = schoolFilter === sc.name;
             return (
-              <button 
-                key={sc.id} 
+              <button
+                key={sc.id}
                 onClick={() => setSchoolFilter(active ? '' : sc.name)}
-                className={`flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-black uppercase tracking-wider border transition-all duration-200 ${
-                  active 
-                    ? 'bg-primary text-primary-foreground border-primary shadow-lg shadow-primary/10' 
-                    : 'bg-white/5 text-muted-foreground border-white/5 hover:text-foreground hover:bg-white/10'
-                }`}
+                className={`flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-black uppercase tracking-wider border transition-all duration-200 ${active
+                  ? 'bg-primary text-primary-foreground border-primary shadow-lg shadow-primary/10'
+                  : 'bg-white/5 text-muted-foreground border-white/5 hover:text-foreground hover:bg-white/10'
+                  }`}
               >
                 <BuildingOfficeIcon className="w-3.5 h-3.5 shrink-0" />
                 <span>{sc.name}</span>
-                <span className={`rounded-full px-2 py-0.5 text-[9px] font-black font-mono tracking-normal leading-none ${
-                  active ? 'bg-primary-foreground/20 text-primary-foreground' : 'bg-white/5 text-muted-foreground'
-                }`}>
+                <span className={`rounded-full px-2 py-0.5 text-[9px] font-black font-mono tracking-normal leading-none ${active ? 'bg-primary-foreground/20 text-primary-foreground' : 'bg-white/5 text-muted-foreground'
+                  }`}>
                   {count}
                 </span>
               </button>
@@ -860,15 +881,15 @@ export default function BulkEnrollPage() {
               <span className="text-primary font-black uppercase tracking-wider text-xs">
                 {selected.size} Student{selected.size !== 1 ? 's' : ''} Selected
               </span>
-              <button 
-                onClick={() => setSelected(new Set())} 
+              <button
+                onClick={() => setSelected(new Set())}
                 className="text-muted-foreground/60 hover:text-foreground text-xs underline font-semibold text-left"
               >
                 Clear Selection
               </button>
             </div>
           </div>
-          
+
           {/* Action validation warnings */}
           {classMode === 'pick' && !classId ? (
             <div className="flex items-center gap-2 text-amber-600 dark:text-amber-400 text-xs font-black uppercase tracking-wider bg-amber-500/10 border border-amber-500/20 px-3 py-2 rounded-xl">
@@ -924,11 +945,11 @@ export default function BulkEnrollPage() {
                   <tr className="border-b border-white/5 text-muted-foreground uppercase tracking-widest text-[9px] font-black">
                     <th className="px-3 py-4 w-12 text-center">
                       <label className="flex items-center justify-center w-8 h-8 cursor-pointer mx-auto rounded-lg hover:bg-white/5 transition-colors">
-                        <input 
-                          type="checkbox" 
-                          checked={allFilteredSelected} 
+                        <input
+                          type="checkbox"
+                          checked={allFilteredSelected}
                           onChange={toggleAll}
-                          className="w-4 h-4 rounded border-white/10 accent-primary cursor-pointer bg-black/40" 
+                          className="w-4 h-4 rounded border-white/10 accent-primary cursor-pointer bg-black/40"
                         />
                       </label>
                     </th>
@@ -949,8 +970,8 @@ export default function BulkEnrollPage() {
                         <tr className="bg-white/[0.01] sticky top-12 z-[5] backdrop-blur-sm border-y border-white/5">
                           <td className="px-3 py-2 text-center">
                             <label className="flex items-center justify-center w-8 h-8 cursor-pointer mx-auto rounded-lg hover:bg-white/5 transition-colors">
-                              <input 
-                                type="checkbox" 
+                              <input
+                                type="checkbox"
                                 checked={allSchoolSelected}
                                 ref={el => { if (el) el.indeterminate = someSchoolSelected && !allSchoolSelected; }}
                                 onChange={() => {
@@ -959,7 +980,7 @@ export default function BulkEnrollPage() {
                                   else enrollable.forEach(s => next.add(s.id));
                                   setSelected(next);
                                 }}
-                                className="w-4 h-4 rounded border-white/10 accent-primary cursor-pointer bg-black/40" 
+                                className="w-4 h-4 rounded border-white/10 accent-primary cursor-pointer bg-black/40"
                               />
                             </label>
                           </td>
@@ -990,23 +1011,22 @@ export default function BulkEnrollPage() {
                             </div>
                           </td>
                         </tr>
-                        
+
                         {/* Student Rows */}
                         {schoolStudents.map(s => {
                           const isSel = selected.has(s.id);
                           const isEnrolled = isAlreadyInSelectedClass(s);
                           const currentClsName = resolveStudentClassName(s);
                           return (
-                            <tr 
+                            <tr
                               key={s.id}
                               onClick={() => !isEnrolled && toggleOne(s.id)}
-                              className={`transition-all duration-150 ${
-                                isEnrolled 
-                                  ? 'opacity-40 cursor-not-allowed bg-black/10' 
-                                  : isSel 
-                                  ? 'bg-primary/[0.04] border-l-2 border-l-primary hover:bg-primary/[0.08] cursor-pointer' 
+                              className={`transition-all duration-150 ${isEnrolled
+                                ? 'opacity-40 cursor-not-allowed bg-black/10'
+                                : isSel
+                                  ? 'bg-primary/[0.04] border-l-2 border-l-primary hover:bg-primary/[0.08] cursor-pointer'
                                   : 'hover:bg-white/[0.02] cursor-pointer'
-                              }`}
+                                }`}
                             >
                               <td className="px-3 py-3 text-center" onClick={e => e.stopPropagation()}>
                                 {isEnrolled ? (
@@ -1015,21 +1035,20 @@ export default function BulkEnrollPage() {
                                   </div>
                                 ) : (
                                   <label className="flex items-center justify-center w-8 h-8 cursor-pointer mx-auto rounded-lg hover:bg-white/5 transition-colors">
-                                    <input 
-                                      type="checkbox" 
-                                      checked={isSel} 
+                                    <input
+                                      type="checkbox"
+                                      checked={isSel}
                                       onChange={() => toggleOne(s.id)}
-                                      className="w-4 h-4 rounded border-white/10 accent-primary cursor-pointer bg-black/40" 
+                                      className="w-4 h-4 rounded border-white/10 accent-primary cursor-pointer bg-black/40"
                                     />
                                   </label>
                                 )}
                               </td>
-                              
+
                               <td className="px-4 py-3.5">
                                 <div className="flex items-center gap-2 flex-wrap">
-                                  <span className={`font-semibold text-sm ${
-                                    isEnrolled ? 'text-muted-foreground/60 line-through' : isSel ? 'text-primary font-black' : 'text-foreground'
-                                  }`}>
+                                  <span className={`font-semibold text-sm ${isEnrolled ? 'text-muted-foreground/60 line-through' : isSel ? 'text-primary font-black' : 'text-foreground'
+                                    }`}>
                                     {s.full_name}
                                   </span>
                                   {s.grade && (
@@ -1045,9 +1064,9 @@ export default function BulkEnrollPage() {
                                 </div>
                                 <span className="block sm:hidden text-muted-foreground/50 font-mono text-[10px] mt-0.5 truncate max-w-[160px]">{s.email}</span>
                               </td>
-                              
+
                               <td className="px-4 py-3.5 text-muted-foreground font-mono hidden sm:table-cell text-xs">{s.email}</td>
-                              
+
                               <td className="px-4 py-3.5">
                                 {currentClsName ? (
                                   <span className="inline-block px-2.5 py-0.5 bg-cyan-500/10 text-cyan-600 dark:text-cyan-400 text-[9px] font-black uppercase tracking-wider rounded-full border border-cyan-500/20">
@@ -1068,7 +1087,7 @@ export default function BulkEnrollPage() {
                 </tbody>
               </table>
             </div>
-            
+
             {/* Table Footer Stats */}
             <div className="px-5 py-4 border-t border-white/5 bg-white/[0.01] flex items-center justify-between text-xs text-muted-foreground font-medium">
               <span>{filtered.length} shown · {students.length} total</span>

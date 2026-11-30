@@ -1,6 +1,8 @@
 import { NextResponse } from 'next/server';
 import { createClient } from '@supabase/supabase-js';
 import { createClient as createServerClient } from '@/lib/supabase/server';
+import { accessCardCodeForStudent } from '@/lib/access-card-code';
+import { resolveReportClassIdentity } from '@/lib/reports/class-identity';
 
 export const dynamic = 'force-dynamic';
 
@@ -39,7 +41,7 @@ export async function GET() {
 
     let q = admin
       .from('students')
-      .select('id, full_name, student_email, parent_email, school_name, school_id, status, enrollment_type, user_id, created_at')
+      .select('id, full_name, student_email, parent_email, parent_phone, grade_level, section_class, school_name, school_id, status, enrollment_type, user_id, created_at')
       .in('status', ['approved', 'paid', 'partially_paid'])
       .order('created_at', { ascending: false });
 
@@ -87,10 +89,34 @@ export async function GET() {
       }
     }
 
+    const portalUserIds = Array.from(new Set(
+      students.map((s: any) => s.user_id).filter(Boolean) as string[],
+    ));
+    const portalById: Record<string, { grade?: string | null; section_class?: string | null; class_id?: string | null }> = {};
+    for (let i = 0; i < portalUserIds.length; i += CHUNK) {
+      const batch = portalUserIds.slice(i, i + CHUNK);
+      const { data: pRows } = await admin
+        .from('portal_users')
+        .select('id, grade, section_class, class_id')
+        .in('id', batch);
+      for (const p of pRows ?? []) {
+        portalById[p.id] = { grade: p.grade ?? null, section_class: p.section_class ?? null, class_id: p.class_id ?? null };
+      }
+    }
+
     const enriched = students.map((s: any) => {
       const sKey = (s.student_email || '').trim().toLowerCase();
+      const portal = s.user_id ? portalById[s.user_id] : null;
+      const identity = resolveReportClassIdentity({
+        studentGrade: portal?.grade || s.grade_level || null,
+        sectionClass: portal?.section_class || s.section_class || null,
+      });
       return {
         ...s,
+        grade_level: identity.classLabel || s.grade_level || null,
+        section_class: identity.sectionLabel || s.section_class || null,
+        class_id: portal?.class_id || null,
+        rc_code: s.user_id ? accessCardCodeForStudent(s.user_id) : null,
         credEmail: sKey && latestByEmail[sKey] ? latestByEmail[sKey] : null,
       };
     });

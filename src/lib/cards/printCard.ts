@@ -5,6 +5,8 @@ import { accessCardCodeForStudent, formatAccessCardCodeDisplay } from '@/lib/acc
 import { compareClassNames, compareSectionNames } from '@/lib/cards/exportRoster';
 import { qrDataUrl, qrDataUrls } from '@/lib/cards/qr';
 import { HD_QR_PRINT_PX } from '@/lib/qr/hd-qr';
+import { resolveReportClassIdentity } from '@/lib/reports/class-identity';
+import { normalizeRillcodTempPassword } from '@/lib/utils/password';
 
 export interface CardFieldConfig {
   key: string;
@@ -120,14 +122,20 @@ export function holderCode(id: string): string {
 
 /** Canonical class/grade shown on cards (`className` field). */
 export function holderGradeLevel(h: CardHolder): string | null {
-  const g = (h.grade ?? '').trim();
-  return g || null;
+  const { classLabel } = resolveReportClassIdentity({
+    studentGrade: h.grade ?? null,
+    sectionClass: h.section_class ?? null,
+  });
+  return classLabel || null;
 }
 
-/** Section / cohort shown on cards (`section` field). */
+/** Section / cohort shown on cards (`section` field — omitted when identical to grade). */
 export function holderSection(h: CardHolder): string | null {
-  const s = (h.section_class ?? '').trim();
-  return s || null;
+  const { sectionLabel } = resolveReportClassIdentity({
+    studentGrade: h.grade ?? null,
+    sectionClass: h.section_class ?? null,
+  });
+  return sectionLabel || null;
 }
 
 const LEGACY_FOOTER_LEFT = 'rillcod.com/login';
@@ -212,12 +220,15 @@ export async function buildSingleCardHtml(
 
   const hdr = hs === 'band' ? hdrBand : hs === 'border' ? hdrBorder : hdrMin;
 
+  const displayPassword = holder.temp_password
+    ? normalizeRillcodTempPassword(holder.temp_password)
+    : 'Set on first login';
   const infoRows = [
     fv('school') && holder.school_name ? `<div class="field"><div class="lbl">${fl('school','School')}</div><div class="val-a" style="color:${acc}">${holder.school_name}</div></div>` : '',
-    fv('className') && gradeLevel && badgeMode !== 'class' ? `<div class="field"><div class="lbl">${fl('className','Class')}</div><div class="val">${gradeLevel}</div></div>` : '',
+    fv('className') && gradeLevel && badgeMode !== 'class' ? `<div class="field"><div class="lbl">${fl('className','Class')}</div><div class="val-pill">${gradeLevel}</div></div>` : '',
     fv('section') && section ? `<div class="field"><div class="lbl">${fl('section','Section')}</div><div class="val">${section}</div></div>` : '',
     fv('email') && holder.email ? `<div class="field"><div class="lbl">${fl('email','Login Email')}</div><div class="val">${holder.email}</div></div>` : '',
-    fv('password') ? `<div class="field"><div class="lbl">${fl('password','Temp Password')}</div><div class="val-a">${holder.temp_password || 'Set on first login'}</div></div>` : '',
+    fv('password') ? `<div class="field"><div class="lbl">${fl('password','Temp Password')}</div><div class="val-a">${displayPassword}</div></div>` : '',
     fv('studentId') ? `<div class="field"><div class="lbl">${fl('studentId','Card No.')}</div><div class="val-a">${code}</div></div>` : '',
     fv('expiry') ? `<div class="field"><div class="lbl">${fl('expiry','Expiry Date')}</div><div class="val-a">${expiryVal}</div></div>` : '',
   ].filter(Boolean).join('');
@@ -232,40 +243,41 @@ export async function buildSingleCardHtml(
   <style>
     @page { size: A4 portrait; margin: 20mm; }
     * { box-sizing: border-box; margin: 0; padding: 0; }
-    body { font-family:'Inter','Segoe UI',system-ui,sans-serif; color:#111827; background:#fff; display:flex; align-items:flex-start; justify-content:center; }
-    .card { border:1px solid #d1d5db; ${hs === 'border' ? `border-left:4px solid ${acc};` : ''} border-radius:${cardRadiusPx(cfg)}px; width:100%; max-width:480px; display:flex; flex-direction:column; overflow:hidden; background:${cfg.bgColor || '#fff'}; }
-    .chdr { background:${acc}; padding:${(12*headerScale).toFixed(1)}px 18px; display:flex; align-items:center; gap:10px; }
-    .bhdr { display:flex; align-items:center; gap:10px; padding:${(10*headerScale).toFixed(1)}px 16px; border-bottom:1px solid #f3f4f6; }
-    .mhdr { display:flex; align-items:center; gap:10px; padding:${(10*headerScale).toFixed(1)}px 16px; border-bottom:2px solid ${acc}; }
-    .logo { width:${(32*logoScale).toFixed(1)}px; height:${(32*logoScale).toFixed(1)}px; object-fit:contain; flex-shrink:0; }
+    body { font-family:'Inter','Segoe UI',system-ui,sans-serif; color:#0f172a; background:#fff; display:flex; align-items:flex-start; justify-content:center; }
+    .card { border:1.5px solid #cbd5e1; ${hs === 'border' ? `border-left:5px solid ${acc};` : ''} border-radius:${cardRadiusPx(cfg) || 12}px; width:100%; max-width:500px; display:flex; flex-direction:column; overflow:hidden; background:${cfg.bgColor || '#fff'}; box-shadow:0 8px 24px rgba(15,23,42,.08); }
+    .chdr { background:linear-gradient(135deg, ${acc}, ${acc}dd); padding:${(13*headerScale).toFixed(1)}px 18px; display:flex; align-items:center; gap:10px; }
+    .bhdr { display:flex; align-items:center; gap:10px; padding:${(11*headerScale).toFixed(1)}px 16px; border-bottom:1px solid #e2e8f0; background:#f8fafc; }
+    .mhdr { display:flex; align-items:center; gap:10px; padding:${(11*headerScale).toFixed(1)}px 16px; border-bottom:2.5px solid ${acc}; }
+    .logo { width:${(32*logoScale).toFixed(1)}px; height:${(32*logoScale).toFixed(1)}px; object-fit:contain; flex-shrink:0; border-radius:6px; background:rgba(255,255,255,.12); padding:2px; }
     .logo-m { width:${(28*logoScale).toFixed(1)}px; height:${(28*logoScale).toFixed(1)}px; object-fit:contain; flex-shrink:0; }
-    .org-name { font-size:14px; font-weight:900; color:#fff; text-transform:uppercase; line-height:1; }
-    .org-web  { font-size:9px; color:rgba(255,255,255,.8); font-weight:700; margin-top:3px; }
-    .org-name-b { font-size:13px; font-weight:900; color:#111; text-transform:uppercase; line-height:1; }
-    .org-web-b  { font-size:8px; color:${acc}; font-weight:700; margin-top:2px; }
-    .org-name-m { font-size:13px; font-weight:900; color:#111; text-transform:uppercase; }
-    .cbadge { margin-left:auto; background:rgba(0,0,0,.22); color:#fff; padding:5px 12px; font-size:9px; font-weight:900; text-transform:uppercase; flex-shrink:0; }
-    .bbadge { margin-left:auto; background:${acc}; color:#fff; padding:4px 10px; font-size:9px; font-weight:900; text-transform:uppercase; flex-shrink:0; }
+    .org-name { font-size:14px; font-weight:900; color:#fff; text-transform:uppercase; letter-spacing:.4px; line-height:1.05; }
+    .org-web  { font-size:9px; color:rgba(255,255,255,.85); font-weight:700; margin-top:3px; }
+    .org-name-b { font-size:13px; font-weight:900; color:#0f172a; text-transform:uppercase; letter-spacing:.3px; line-height:1.05; }
+    .org-web-b  { font-size:8.5px; color:${acc}; font-weight:700; margin-top:2px; }
+    .org-name-m { font-size:13px; font-weight:900; color:#0f172a; text-transform:uppercase; }
+    .cbadge { margin-left:auto; background:rgba(15,23,42,.26); color:#fff; padding:5px 11px; border-radius:999px; font-size:8.5px; font-weight:900; text-transform:uppercase; letter-spacing:.5px; flex-shrink:0; }
+    .bbadge { margin-left:auto; background:${acc}; color:#fff; padding:4px 10px; border-radius:999px; font-size:8.5px; font-weight:900; text-transform:uppercase; letter-spacing:.4px; flex-shrink:0; }
     .mbadge { margin-left:auto; font-size:9px; font-weight:900; color:${acc}; text-transform:uppercase; flex-shrink:0; }
-    .cbody { display:flex; min-height:160px; }
-    .info { flex:1; padding:18px 20px; display:flex; flex-direction:column; gap:10px; border-right:1px solid #f3f4f6; overflow:hidden; }
-    .sname { font-size:22px; font-weight:900; color:#111; text-transform:uppercase; line-height:1.15; }
-    .sep { height:1px; background:#f3f4f6; }
-    .field { display:flex; flex-direction:column; gap:3px; }
-    .srole { font-size:10px; font-weight:700; color:${acc}; text-transform:uppercase; letter-spacing:1px; margin-top:2px; }
-    .lbl { font-size:7.5px; font-weight:700; color:${tc('fieldLabel','#9ca3af')}; text-transform:uppercase; letter-spacing:1px; }
-    .val { font-size:13px; font-weight:700; font-family:monospace; color:${tc('fieldValue','#111')}; word-break:break-all; }
-    .val-a { font-size:13px; font-weight:800; font-family:monospace; color:${tc('accentValue', acc)}; word-break:break-all; }
-    .qrp { width:${qrpPx}px; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:8px; padding:18px 14px; background:#fafafa; flex-shrink:0; }
-    .qr  { width:${qrPx}px; height:${qrPx}px; border:1px solid #e5e7eb; display:block; }
-    .qrl { font-size:7px; color:#9ca3af; text-transform:uppercase; letter-spacing:1px; text-align:center; font-weight:600; }
-    .qrc { font-size:9px; font-weight:900; font-family:monospace; color:${acc}; text-align:center; word-break:break-all; }
-    .photo { width:64px; height:80px; object-fit:cover; border:1px solid #e5e7eb; border-radius:4px; flex-shrink:0; }
-    .photo-empty { display:flex; align-items:center; justify-content:center; background:#f3f4f6; color:#9ca3af; font-size:8px; font-weight:900; letter-spacing:1px; }
+    .cbody { display:flex; min-height:172px; }
+    .info { flex:1; padding:18px 20px; display:flex; flex-direction:column; gap:10px; border-right:1px solid #e2e8f0; overflow:hidden; }
+    .sname { font-size:21px; font-weight:900; color:#0f172a; text-transform:uppercase; letter-spacing:-.2px; line-height:1.15; }
+    .sep { height:1px; background:#e2e8f0; }
+    .field { display:flex; flex-direction:column; gap:2.5px; }
+    .srole { font-size:9.5px; font-weight:800; color:${acc}; text-transform:uppercase; letter-spacing:1px; margin-top:3px; }
+    .lbl { font-size:7.5px; font-weight:800; color:${tc('fieldLabel','#64748b')}; text-transform:uppercase; letter-spacing:.9px; }
+    .val { font-size:12.5px; font-weight:700; font-family:ui-monospace,SFMono-Regular,Menlo,monospace; color:${tc('fieldValue','#0f172a')}; word-break:break-all; }
+    .val-pill { display:inline-block; align-self:flex-start; font-size:11.5px; font-weight:900; color:${acc}; background:${acc}14; border:1px solid ${acc}38; padding:2px 8px; border-radius:6px; letter-spacing:.3px; }
+    .val-a { font-size:12.5px; font-weight:800; font-family:ui-monospace,SFMono-Regular,Menlo,monospace; color:${tc('accentValue', acc)}; word-break:break-all; }
+    .qrp { width:${qrpPx}px; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:8px; padding:18px 14px; background:#f8fafc; flex-shrink:0; }
+    .qr  { width:${qrPx}px; height:${qrPx}px; border:1.5px solid #cbd5e1; border-radius:8px; background:#fff; padding:4px; display:block; }
+    .qrl { font-size:7px; color:#64748b; text-transform:uppercase; letter-spacing:.8px; text-align:center; font-weight:700; }
+    .qrc { font-size:9.5px; font-weight:900; font-family:ui-monospace,SFMono-Regular,Menlo,monospace; color:${acc}; background:${acc}12; border:1px solid ${acc}33; padding:3px 8px; border-radius:6px; text-align:center; word-break:break-all; }
+    .photo { width:64px; height:80px; object-fit:cover; border:1.5px solid #cbd5e1; border-radius:8px; flex-shrink:0; }
+    .photo-empty { display:flex; align-items:center; justify-content:center; background:#f1f5f9; color:#94a3b8; font-size:8px; font-weight:900; letter-spacing:1px; }
     .name-row { display:flex; align-items:flex-start; gap:12px; }
-    .cftr { display:flex; justify-content:space-between; align-items:center; padding:8px 18px; border-top:1px solid #f3f4f6; font-size:7.5px; color:#9ca3af; font-weight:600; background:#fafafa; }
-    .cftr-id { font-family:monospace; color:#374151; font-weight:900; font-size:8px; }
-    @media print { body { -webkit-print-color-adjust:exact; print-color-adjust:exact; } }
+    .cftr { display:flex; justify-content:space-between; align-items:center; padding:8px 18px; border-top:1px solid #e2e8f0; font-size:7.5px; color:#64748b; font-weight:700; background:#f8fafc; }
+    .cftr-id { font-family:ui-monospace,SFMono-Regular,Menlo,monospace; color:#334155; font-weight:900; font-size:8px; }
+    @media print { body { -webkit-print-color-adjust:exact; print-color-adjust:exact; } .card { box-shadow:none; } }
   </style>
   </head><body>
   <div class="card">
@@ -397,12 +409,15 @@ export async function buildBulkPrintHtml(
     const section = holderSection(h);
     const badgeVal = badgeMode === 'class' ? (gradeLevel || '') : badgeMode === 'custom' ? (cfg.badgeText || '') : cfg.cardLabel;
     const showBadge = cfg.showCardLabel !== false && !!badgeVal;
+    const displayPassword = h.temp_password
+      ? normalizeRillcodTempPassword(h.temp_password)
+      : 'Set on first login';
     const rows = [
       fv('school') && h.school_name ? `<div class="row"><div class="lbl">${fl('school','School')}</div><div class="val-a">${h.school_name}</div></div>` : '',
-      fv('className') && gradeLevel && badgeMode !== 'class' ? `<div class="row"><div class="lbl">${fl('className','Class')}</div><div class="val">${gradeLevel}</div></div>` : '',
+      fv('className') && gradeLevel && badgeMode !== 'class' ? `<div class="row"><div class="lbl">${fl('className','Class')}</div><div class="val-pill">${gradeLevel}</div></div>` : '',
       fv('section') && section ? `<div class="row"><div class="lbl">${fl('section','Section')}</div><div class="val">${section}</div></div>` : '',
       fv('email') && h.email ? `<div class="row"><div class="lbl">${fl('email','Email')}</div><div class="val">${h.email}</div></div>` : '',
-      fv('password') ? `<div class="row"><div class="lbl">${fl('password','Password')}</div><div class="val-a">${h.temp_password || 'Set on first login'}</div></div>` : '',
+      fv('password') ? `<div class="row"><div class="lbl">${fl('password','Password')}</div><div class="val-a">${displayPassword}</div></div>` : '',
       fv('studentId') ? `<div class="row"><div class="lbl">${fl('studentId','Card No.')}</div><div class="val-a">${code}</div></div>` : '',
       fv('expiry') && h.expires_at ? `<div class="row"><div class="lbl">${fl('expiry','Expiry')}</div><div class="val-a">${new Date(h.expires_at).toLocaleDateString('en-GB',{day:'2-digit',month:'short',year:'numeric'})}</div></div>` : '',
     ].filter(Boolean).join('');
@@ -463,29 +478,30 @@ export async function buildBulkPrintHtml(
     .group-title { font-size:3.2mm; font-weight:900; text-transform:uppercase; letter-spacing:.2mm; color:#111; }
     .group-count { font-size:2.4mm; font-weight:700; color:#6b7280; }
     .grid { ${gridCss} }
-    .card { ${cardSizeCss} border:1px solid #e5e7eb; ${hs === 'border' ? `border-left:3mm solid ${acc};` : ''} border-radius:${cardRadiusPx(cfg)}px; display:flex; flex-direction:column; overflow:hidden; background:${cfg.bgColor || '#fff'}; page-break-inside:avoid; margin-bottom:8mm; }
-    .hdr-band   { background:${acc}; color:#fff; padding:${hdrPadMm}mm 3mm; display:flex; align-items:center; gap:2mm; }
-    .hdr-border { padding:${hdrPadMm}mm 3mm; display:flex; align-items:center; gap:2mm; border-bottom:1px solid #f3f4f6; }
+    .card { ${cardSizeCss} border:1px solid #cbd5e1; ${hs === 'border' ? `border-left:3.5mm solid ${acc};` : ''} border-radius:${cardRadiusPx(cfg) || 8}px; display:flex; flex-direction:column; overflow:hidden; background:${cfg.bgColor || '#fff'}; page-break-inside:avoid; margin-bottom:8mm; }
+    .hdr-band   { background:linear-gradient(135deg, ${acc}, ${acc}dd); color:#fff; padding:${hdrPadMm}mm 3mm; display:flex; align-items:center; gap:2mm; }
+    .hdr-border { padding:${hdrPadMm}mm 3mm; display:flex; align-items:center; gap:2mm; border-bottom:1px solid #e2e8f0; background:#f8fafc; }
     .hdr-min    { border-bottom:2px solid ${acc}; padding:${hdrPadMm}mm 3mm; display:flex; align-items:center; gap:2mm; }
-    .logo { width:${logoMm}mm; height:${logoMm}mm; object-fit:contain; }
-    .org  { font-weight:900; font-size:2.5mm; text-transform:uppercase; line-height:1; }
-    .web  { font-size:1.8mm; opacity:.8; margin-top:.5mm; }
-    .cbadge { margin-left:auto; background:rgba(0,0,0,.22); color:#fff; padding:.5mm 1.5mm; font-size:1.6mm; font-weight:900; text-transform:uppercase; }
+    .logo { width:${logoMm}mm; height:${logoMm}mm; object-fit:contain; border-radius:1mm; }
+    .org  { font-weight:900; font-size:2.5mm; text-transform:uppercase; letter-spacing:.15mm; line-height:1.05; }
+    .web  { font-size:1.75mm; opacity:.85; margin-top:.4mm; }
+    .cbadge { margin-left:auto; background:rgba(15,23,42,.26); color:#fff; padding:.6mm 1.8mm; border-radius:999px; font-size:1.55mm; font-weight:900; text-transform:uppercase; letter-spacing:.15mm; }
     .body { display:flex; flex:1; overflow:hidden; }
-    .left { flex:1; padding:2.5mm 3mm; border-right:1px solid #f3f4f6; overflow:hidden; }
-    .name { font-size:3.5mm; font-weight:900; text-transform:uppercase; line-height:1.2; margin-bottom:.5mm; }
+    .left { flex:1; padding:2.5mm 3mm; border-right:1px solid #e2e8f0; overflow:hidden; }
+    .name { font-size:3.5mm; font-weight:900; color:#0f172a; text-transform:uppercase; line-height:1.18; margin-bottom:.5mm; }
     .role { font-size:1.8mm; font-weight:800; color:${acc}; text-transform:uppercase; letter-spacing:.2mm; margin-bottom:1mm; }
-    .sep  { height:.3mm; background:#f3f4f6; margin-bottom:1.5mm; }
-    .row  { margin:.6mm 0; }
-    .lbl  { color:${tc('fieldLabel','#9ca3af')}; font-size:1.5mm; text-transform:uppercase; }
-    .val  { font-size:2mm; font-weight:700; color:${tc('fieldValue','#111827')}; word-break:break-word; }
-    .val-a { font-size:2mm; font-weight:800; font-family:monospace; color:${tc('accentValue', acc)}; word-break:break-word; }
-    .hbadge { display:inline-block; background:${acc}15; border:1px solid ${acc}40; color:${acc}; font-size:1.7mm; font-weight:800; padding:.6mm 1.4mm; margin-top:1mm; }
-    .right { width:${rightMm}mm; background:#fafafa; padding:2mm; display:flex; flex-direction:column; justify-content:center; align-items:center; gap:1mm; }
-    .qr   { width:${qrMm}mm; height:${qrMm}mm; border:1px solid #e5e7eb; }
-    .qrhint { font-size:1.4mm; color:#6b7280; text-transform:uppercase; font-weight:900; text-align:center; line-height:1.2; }
-    .code { color:${acc}; font-size:1.5mm; font-family:monospace; font-weight:900; text-align:center; word-break:break-all; }
-    .ftr  { border-top:1px solid #f3f4f6; background:#fafafa; color:#6b7280; display:flex; justify-content:space-between; padding:1.2mm 3mm; font-size:1.5mm; }
+    .sep  { height:.3mm; background:#e2e8f0; margin-bottom:1.5mm; }
+    .row  { margin:.65mm 0; }
+    .lbl  { color:${tc('fieldLabel','#64748b')}; font-size:1.45mm; font-weight:800; text-transform:uppercase; letter-spacing:.15mm; }
+    .val  { font-size:2mm; font-weight:700; color:${tc('fieldValue','#0f172a')}; word-break:break-word; }
+    .val-pill { display:inline-block; margin-top:.3mm; font-size:1.85mm; font-weight:900; color:${acc}; background:${acc}14; border:.25mm solid ${acc}38; padding:.35mm 1.3mm; border-radius:1mm; }
+    .val-a { font-size:2mm; font-weight:800; font-family:ui-monospace,SFMono-Regular,Menlo,monospace; color:${tc('accentValue', acc)}; word-break:break-word; }
+    .hbadge { display:inline-block; background:${acc}15; border:1px solid ${acc}40; color:${acc}; font-size:1.7mm; font-weight:800; padding:.6mm 1.4mm; border-radius:1mm; margin-top:1mm; }
+    .right { width:${rightMm}mm; background:#f8fafc; padding:2mm; display:flex; flex-direction:column; justify-content:center; align-items:center; gap:1mm; }
+    .qr   { width:${qrMm}mm; height:${qrMm}mm; border:.35mm solid #cbd5e1; border-radius:1.4mm; background:#fff; padding:.7mm; }
+    .qrhint { font-size:1.35mm; color:#64748b; text-transform:uppercase; font-weight:900; text-align:center; line-height:1.2; }
+    .code { color:${acc}; background:${acc}12; border:.25mm solid ${acc}33; padding:.35mm 1.2mm; border-radius:1mm; font-size:1.5mm; font-family:ui-monospace,SFMono-Regular,Menlo,monospace; font-weight:900; text-align:center; word-break:break-all; }
+    .ftr  { border-top:1px solid #e2e8f0; background:#f8fafc; color:#64748b; display:flex; justify-content:space-between; padding:1.2mm 3mm; font-size:1.5mm; font-weight:700; }
     @media print { body { -webkit-print-color-adjust:exact; print-color-adjust:exact; } .print-group-break { break-before:page; page-break-before:always; } }
   </style></head><body>
   ${opts.title ? `<h1 class="doc-title">${docTitle}</h1>` : ''}

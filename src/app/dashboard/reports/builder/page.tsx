@@ -2005,8 +2005,8 @@ function ReportBuilderInner() {
                 // Never attach a class term_id that belongs to a different session identity.
                 // Labels drive identity; the sync effect resolves the matching term_id.
                 term_id: sameAsClassTerm
-                    ? (matchingClass.term_id || term?.id || current.term_id || '')
-                    : (current.term_id || ''),
+                    ? (matchingClass.term_id || term?.id || '')
+                    : '',
                 section_class: matchingClass.name,
                 school_id: matchingClass.school_id || current.school_id,
                 school_name: matchingSchool?.name || current.school_name,
@@ -2030,6 +2030,25 @@ function ReportBuilderInner() {
         } else {
             setCourseConfirmationKey('');
         }
+    }
+
+    async function switchClassSmart(nextClassId: string) {
+        if (!nextClassId || nextClassId === sessionConfig.class_id) return;
+        if (step === 'edit' && selectedStudent && isDirty) {
+            const saved = await handleSave(false);
+            if (!saved) return;
+        }
+        selectReportSection(nextClassId);
+        sessionStudents.current = [];
+        skipAutoPickRef.current = true;
+        setSelectedStudent(null);
+        setExistingReport(null);
+        setCurrentStudentIdx(-1);
+        setEditSearch('');
+        setDuplicateWarning(null);
+        setCourseSyncNotice(null);
+        setSessionDone(true);
+        setStep('pick');
     }
     const appliedUrlScope = useRef(false);
     useEffect(() => {
@@ -4368,11 +4387,7 @@ function ReportBuilderInner() {
                                             value={sessionConfig.class_id || ''}
                                             onChange={(e) => {
                                                 if (!e.target.value) return;
-                                                selectReportSection(e.target.value);
-                                                sessionStudents.current = [];
-                                                setSelectedStudent(null);
-                                                setSessionDone(true);
-                                                setStep('pick');
+                                                void switchClassSmart(e.target.value);
                                             }}
                                             className="min-h-10 rounded-xl border border-border bg-background px-3 py-2 text-xs font-bold text-foreground"
                                         >
@@ -4979,10 +4994,18 @@ function ReportBuilderInner() {
                             </div>
                         )}
                         {duplicateWarning === 'published' && !existingReport?.is_published && (
-                            <div className="flex items-start gap-2 rounded-lg border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-[11px] text-muted-foreground">
-                                <p className="min-w-0 flex-1">
-                                    This published report is read-only. To correct it, open Publish &amp; Share, choose <strong className="text-foreground">Unpublish to edit</strong>, then return here. The same report record is reused.
+                            <div className="flex flex-wrap items-center gap-2 rounded-lg border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-[11px] text-amber-950 dark:text-amber-200">
+                                <p className="min-w-0 flex-1 font-semibold">
+                                    This report is already published. Unlock it here to make changes, or open Publish &amp; Share.
                                 </p>
+                                <button
+                                    type="button"
+                                    disabled={unlockingPublished}
+                                    onClick={() => void unlockPublishedReportInline()}
+                                    className="flex-shrink-0 rounded-lg bg-primary px-2.5 py-1.5 font-black text-primary-foreground hover:opacity-90 disabled:opacity-50"
+                                >
+                                    {unlockingPublished ? 'Unlocking…' : 'Unlock to Edit'}
+                                </button>
                                 <Link href={returnToResultsHref} className="flex-shrink-0 rounded-lg bg-amber-600 px-2.5 py-1.5 font-black text-black">Open Publish</Link>
                             </div>
                         )}
@@ -5007,7 +5030,7 @@ function ReportBuilderInner() {
                             </div>
                         )}
 
-                        {/* ── Compact Learner Utility Strip (identity & save status live in BuilderContextStrip above) ── */}
+                        {/* ── Smart Switcher & Learner Utility Strip ── */}
                         <div className="rounded-xl border border-border bg-card p-2.5 sm:p-3 shadow-sm space-y-2">
                             <div className="flex flex-wrap items-center justify-between gap-2">
                                 <div className="flex flex-wrap items-center gap-1.5">
@@ -5025,6 +5048,74 @@ function ReportBuilderInner() {
                                         <UserGroupIcon className="h-3.5 w-3.5 text-primary" />
                                         <span>Class List ({classRoster.length || activeNavList.length})</span>
                                     </button>
+                                    {activeNavList.length > 1 && (
+                                        <select
+                                            aria-label="Jump to student in this class"
+                                            disabled={saving || publishing}
+                                            value={selectedStudent?.id || ''}
+                                            onChange={(e) => {
+                                                const targetId = e.target.value;
+                                                const idx = activeNavList.findIndex((stu) => stu.id === targetId);
+                                                if (idx < 0) return;
+                                                void (async () => {
+                                                    if (isDirty && !(await handleSave(false))) return;
+                                                    await selectStudent(activeNavList[idx] as PortalUser, idx);
+                                                    setEditSearch('');
+                                                })();
+                                            }}
+                                            className="min-h-10 sm:min-h-9 max-w-[210px] rounded-xl border border-border bg-background px-2.5 py-1.5 text-xs font-bold text-foreground cursor-pointer disabled:opacity-50"
+                                        >
+                                            {activeNavList.map((stu) => {
+                                                const mark = reportedIds.has(stu.id) ? '✓' : draftedIds.has(stu.id) ? '✎' : '○';
+                                                return (
+                                                    <option key={stu.id} value={stu.id}>
+                                                        {mark} {stu.full_name}
+                                                    </option>
+                                                );
+                                            })}
+                                        </select>
+                                    )}
+                                    {(() => {
+                                        const nextUngradedIdx = activeNavList.findIndex(
+                                            (stu, idx) => idx !== currentStudentIdx && !reportedIds.has(stu.id),
+                                        );
+                                        if (nextUngradedIdx < 0) return null;
+                                        return (
+                                            <button
+                                                type="button"
+                                                disabled={saving || publishing}
+                                                onClick={() => {
+                                                    void (async () => {
+                                                        if (isDirty && !(await handleSave(false))) return;
+                                                        await selectStudent(activeNavList[nextUngradedIdx] as PortalUser, nextUngradedIdx);
+                                                        if (typeof window !== 'undefined') window.scrollTo({ top: 0, behavior: 'smooth' });
+                                                        setEditSearch('');
+                                                    })();
+                                                }}
+                                                className="inline-flex items-center justify-center gap-1 px-3 py-1.5 min-h-10 sm:min-h-9 rounded-xl bg-primary/10 border border-primary/30 text-xs font-black text-primary hover:bg-primary/20 transition-colors disabled:opacity-50"
+                                                title={`Jump to next ungraded student: ${activeNavList[nextUngradedIdx]?.full_name || ''}`}
+                                            >
+                                                <span>Next Ungraded →</span>
+                                            </button>
+                                        );
+                                    })()}
+                                    {teacherClasses.length > 1 && (
+                                        <select
+                                            aria-label="Switch class while editing"
+                                            disabled={saving || publishing}
+                                            value={sessionConfig.class_id || ''}
+                                            onChange={(e) => {
+                                                if (!e.target.value) return;
+                                                void switchClassSmart(e.target.value);
+                                            }}
+                                            className="min-h-10 sm:min-h-9 max-w-[180px] rounded-xl border border-border bg-background px-2.5 py-1.5 text-xs font-bold text-foreground cursor-pointer disabled:opacity-50"
+                                        >
+                                            <option value="" disabled>Switch class…</option>
+                                            {teacherClasses.map((c: any) => (
+                                                <option key={c.id} value={c.id}>{c.name}</option>
+                                            ))}
+                                        </select>
+                                    )}
                                     <button
                                         type="button"
                                         disabled={saving || publishing}

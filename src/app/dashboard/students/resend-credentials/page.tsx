@@ -10,9 +10,11 @@ import {
   ClockIcon, BuildingOfficeIcon, ExclamationTriangleIcon,
   ChevronLeftIcon, FunnelIcon, ShieldCheckIcon, BanknotesIcon,
   DocumentTextIcon, EyeIcon, XMarkIcon, PaperAirplaneIcon, ChatBubbleLeftRightIcon,
+  PrinterIcon, ClipboardIcon,
 } from '@/lib/icons';
 import { isSpecialEnrollment, normalizeEnrollmentType } from '@/lib/registration/enrollment-types';
 import { fetchActionJson } from '@/lib/async-timeout';
+import { fetchCardConfig, buildSingleCardHtml, openPrintWindow, type CardHolder } from '@/lib/cards/printCard';
 import { useSearchParams } from 'next/navigation';
 
 interface CredentialStatus {
@@ -25,6 +27,11 @@ interface StudentRow {
   full_name: string | null;
   student_email: string | null;
   parent_email: string | null;
+  parent_phone?: string | null;
+  grade_level?: string | null;
+  section_class?: string | null;
+  class_id?: string | null;
+  rc_code?: string | null;
   school_name: string | null;
   status: string | null;
   enrollment_type: string | null;
@@ -65,6 +72,10 @@ export default function ResendCredentialsPage() {
       : 'all',
   );
   const [enrollType, setEnrollType] = useState<string>('all');
+  const [schoolFilter, setSchoolFilter] = useState<string>('all');
+  const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
+  const [bulkResending, setBulkResending] = useState(false);
+  const [showAdminTools, setShowAdminTools] = useState(false);
   const [sending, setSending] = useState<Record<string, boolean>>({});
   const [done, setDone] = useState<Record<string, boolean>>({});
   const [bulkRunning, setBulkRunning] = useState(false);
@@ -85,12 +96,83 @@ export default function ResendCredentialsPage() {
         body: JSON.stringify({ studentId: s.id }),
       });
       const j = await res.json();
-      if (!res.ok) { alert(j.error || 'Failed to send'); return; }
+      if (!res.ok) { toast.error(j.error || 'Failed to send credentials'); return; }
       const via = [j.whatsapp ? 'WhatsApp' : null, j.email ? 'Email' : null].filter(Boolean).join(' + ');
-      alert(via ? `Login sent securely via ${via}.` : 'Login sent securely.');
-    } catch { alert('Failed to send'); } finally {
+      toast.success(via ? `Login sent via ${via}.` : 'Login sent.');
+      setDone(p => ({ ...p, [s.id]: true }));
+    } catch { toast.error('Failed to send credentials'); } finally {
       setSendingWa(p => ({ ...p, [s.id]: false }));
     }
+  };
+
+  const handlePrintCard = async (s: StudentRow) => {
+    if (!s.user_id) {
+      toast.error('Activate this student first before printing their access card.');
+      return;
+    }
+    const win = window.open('', '_blank');
+    if (!win) {
+      toast.error('Pop-up blocked — allow pop-ups to print access cards.');
+      return;
+    }
+    try {
+      const cfg = await fetchCardConfig('student');
+      const holder: CardHolder = {
+        id: s.user_id,
+        full_name: s.full_name || 'Student',
+        email: s.student_email || null,
+        school_name: s.school_name || null,
+        grade: s.grade_level || null,
+        section_class: s.section_class || null,
+        card_code: s.rc_code || null,
+      };
+      openPrintWindow(await buildSingleCardHtml(holder, cfg, window.location.origin), win);
+    } catch {
+      win.close();
+      toast.error('Could not build access card.');
+    }
+  };
+
+  const handleCopyQuick = (s: StudentRow) => {
+    const lines = [
+      `Rillcod Login — ${s.full_name || 'Student'}`,
+      s.rc_code ? `RC Code: ${s.rc_code}` : null,
+      s.student_email ? `Student Email: ${s.student_email}` : null,
+      s.parent_email ? `Parent Email: ${s.parent_email}` : null,
+      `Portal: ${typeof window !== 'undefined' ? window.location.origin : 'https://www.rillcod.com'}/login`,
+    ].filter(Boolean).join('\n');
+    navigator.clipboard.writeText(lines);
+    toast.success(`Copied login info for ${s.full_name || 'student'}`);
+  };
+
+  const handleBulkResendSelected = async () => {
+    const targets = students.filter(s => selectedIds.has(s.id));
+    if (targets.length === 0) return;
+    setBulkResending(true);
+    let ok = 0;
+    let fail = 0;
+    for (const s of targets) {
+      try {
+        const res = await fetch('/api/students/activate', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ studentId: s.id, forceResend: !!s.user_id }),
+        });
+        if (res.ok) {
+          ok++;
+          setDone(p => ({ ...p, [s.id]: true }));
+        } else {
+          fail++;
+        }
+      } catch {
+        fail++;
+      }
+    }
+    setBulkResending(false);
+    setSelectedIds(new Set());
+    if (ok > 0) toast.success(`Sent credentials to ${ok} student${ok === 1 ? '' : 's'}${fail > 0 ? ` (${fail} failed)` : ''}.`);
+    else toast.error('Could not send credentials to selected students.');
+    await load();
   };
   const [lastCreatedCredentials, setLastCreatedCredentials] = useState<{
     studentId?: string;
@@ -150,13 +232,21 @@ export default function ResendCredentialsPage() {
     if (!authLoading && isAdmin) loadHealth();
   }, [authLoading, isStaff, isAdmin, load, loadHealth]);
 
+  const distinctSchools = Array.from(
+    new Set(students.map(s => (s.school_name ?? '').trim()).filter(Boolean)),
+  ).sort((a, b) => a.localeCompare(b));
+
   const visibleStudents = students.filter(s => {
-    const q = search.toLowerCase();
+    const q = search.trim().toLowerCase();
     const matchesSearch =
       !q ||
       (s.full_name ?? '').toLowerCase().includes(q) ||
       (s.student_email ?? '').toLowerCase().includes(q) ||
       (s.parent_email ?? '').toLowerCase().includes(q) ||
+      (s.parent_phone ?? '').toLowerCase().includes(q) ||
+      (s.rc_code ?? '').toLowerCase().includes(q) ||
+      (s.grade_level ?? '').toLowerCase().includes(q) ||
+      (s.section_class ?? '').toLowerCase().includes(q) ||
       (s.school_name ?? '').toLowerCase().includes(q);
     const matchesFilter =
       filter === 'all' ||
@@ -165,8 +255,14 @@ export default function ResendCredentialsPage() {
     const matchesEnroll =
       enrollType === 'all' ||
       normalizeEnrollmentType(s.enrollment_type) === enrollType;
-    return matchesSearch && matchesFilter && matchesEnroll;
+    const matchesSchool =
+      schoolFilter === 'all' ||
+      (s.school_name ?? '').trim() === schoolFilter;
+    return matchesSearch && matchesFilter && matchesEnroll && matchesSchool;
   });
+
+  const allVisibleSelected = visibleStudents.length > 0 && visibleStudents.every(s => selectedIds.has(s.id));
+  const healthIssueCount = health ? Object.values(health).reduce((a, b) => a + b, 0) : 0;
 
   const notActivatedCount = students.filter(s => !s.user_id).length;
   const activatedCount = students.filter(s => !!s.user_id).length;
@@ -531,48 +627,30 @@ export default function ResendCredentialsPage() {
             <Link href="/dashboard/students" className="hidden md:inline-flex text-muted-foreground hover:text-foreground transition-colors">
               <ChevronLeftIcon className="w-5 h-5" />
             </Link>
-            <h1 className="text-2xl font-bold text-foreground">Resend Login Credentials</h1>
+            <h1 className="text-2xl font-bold text-foreground">Login Credentials &amp; Cards</h1>
           </div>
           <p className="text-muted-foreground text-sm">
-            Activate unactivated students or resend login credentials to those who didn't receive them.
+            Activate students, resend logins by Email or WhatsApp, copy login slips, or print access cards.
           </p>
         </div>
         <div className="flex items-center gap-2 flex-wrap">
           {isAdmin && (
             <button
-              onClick={handleRepair}
-              disabled={repairing}
-              title="Merge duplicate online schools, attach school-less students, and enrol students with no learning path"
-              className="flex items-center gap-2 px-4 py-2 bg-muted hover:bg-muted/80 border border-border disabled:opacity-50 text-foreground rounded-xl text-sm font-semibold transition-colors"
+              type="button"
+              onClick={() => setShowAdminTools(v => !v)}
+              className={`flex items-center gap-2 px-3.5 py-2 border rounded-xl text-xs font-bold transition-colors ${
+                showAdminTools
+                  ? 'bg-primary/10 border-primary/40 text-primary'
+                  : 'bg-card hover:bg-muted border-border text-foreground'
+              }`}
             >
-              {repairing ? (
-                <ArrowPathIcon className="w-4 h-4 animate-spin" />
-              ) : (
-                <ShieldCheckIcon className="w-4 h-4" />
+              <ShieldCheckIcon className="w-4 h-4" />
+              <span>Admin Tools</span>
+              {healthIssueCount > 0 && (
+                <span className="px-1.5 py-0.5 rounded-full text-[10px] font-black bg-amber-500/20 text-amber-700 dark:text-amber-300">
+                  {healthIssueCount}
+                </span>
               )}
-              Repair Onboarding
-            </button>
-          )}
-          {isAdmin && (
-            <button
-              onClick={handleMigrateParents}
-              disabled={migratingParents}
-              title="Split legacy single-account records (login was the parent's email) into separate parent + student accounts and link them"
-              className="flex items-center gap-2 px-4 py-2 bg-muted hover:bg-muted/80 border border-border disabled:opacity-50 text-foreground rounded-xl text-sm font-semibold transition-colors"
-            >
-              {migratingParents ? <ArrowPathIcon className="w-4 h-4 animate-spin" /> : <UserGroupIcon className="w-4 h-4" />}
-              Fix Legacy Parents
-            </button>
-          )}
-          {isAdmin && (
-            <button
-              onClick={handleMergeDuplicates}
-              disabled={mergingDupes}
-              title="Merge duplicate student records (same child appearing twice) into one, repointing all their data"
-              className="flex items-center gap-2 px-4 py-2 bg-muted hover:bg-muted/80 border border-border disabled:opacity-50 text-foreground rounded-xl text-sm font-semibold transition-colors"
-            >
-              {mergingDupes ? <ArrowPathIcon className="w-4 h-4 animate-spin" /> : <UserGroupIcon className="w-4 h-4" />}
-              Merge Duplicates
             </button>
           )}
           <button
@@ -585,51 +663,80 @@ export default function ResendCredentialsPage() {
             ) : (
               <BoltIcon className="w-4 h-4" />
             )}
-            Activate All Unactivated ({notActivatedCount})
+            Activate All ({notActivatedCount})
           </button>
         </div>
       </div>
 
-      {/* Onboarding Health worklist (admin) */}
-      {isAdmin && health && (
-        <div className="bg-card/90 backdrop-blur-2xl border border-border/80 rounded-3xl p-4 sm:p-6 shadow-xl">
-          <div className="flex items-center gap-2 mb-3">
-            <ShieldCheckIcon className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
-            <h2 className="text-xs font-black uppercase tracking-widest text-muted-foreground">Onboarding Health</h2>
-            {Object.values(health).reduce((a, b) => a + b, 0) === 0 && (
-              <span className="inline-flex items-center gap-1 text-emerald-600 dark:text-emerald-400 text-[11px] font-bold"><CheckCircleIcon className="w-3.5 h-3.5" /> All clear</span>
-            )}
+      {/* Collapsible Admin Maintenance & Onboarding Health Drawer */}
+      {isAdmin && showAdminTools && (
+        <div className="bg-card border border-border rounded-2xl p-4 sm:p-5 space-y-4 shadow-sm">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border pb-3">
+            <div className="flex items-center gap-2">
+              <ShieldCheckIcon className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
+              <h2 className="text-xs font-black uppercase tracking-widest text-foreground">Admin Maintenance &amp; Health</h2>
+              {health && healthIssueCount === 0 && (
+                <span className="inline-flex items-center gap-1 text-emerald-600 dark:text-emerald-400 text-[11px] font-bold"><CheckCircleIcon className="w-3.5 h-3.5" /> All clear</span>
+              )}
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                onClick={handleRepair}
+                disabled={repairing}
+                className="flex items-center gap-1.5 px-3 py-1.5 bg-muted hover:bg-muted/80 border border-border disabled:opacity-50 text-foreground rounded-lg text-xs font-semibold transition-colors"
+              >
+                {repairing ? <ArrowPathIcon className="w-3.5 h-3.5 animate-spin" /> : <ShieldCheckIcon className="w-3.5 h-3.5" />}
+                Repair Onboarding
+              </button>
+              <button
+                onClick={handleMigrateParents}
+                disabled={migratingParents}
+                className="flex items-center gap-1.5 px-3 py-1.5 bg-muted hover:bg-muted/80 border border-border disabled:opacity-50 text-foreground rounded-lg text-xs font-semibold transition-colors"
+              >
+                {migratingParents ? <ArrowPathIcon className="w-3.5 h-3.5 animate-spin" /> : <UserGroupIcon className="w-3.5 h-3.5" />}
+                Fix Legacy Parents
+              </button>
+              <button
+                onClick={handleMergeDuplicates}
+                disabled={mergingDupes}
+                className="flex items-center gap-1.5 px-3 py-1.5 bg-muted hover:bg-muted/80 border border-border disabled:opacity-50 text-foreground rounded-lg text-xs font-semibold transition-colors"
+              >
+                {mergingDupes ? <ArrowPathIcon className="w-3.5 h-3.5 animate-spin" /> : <UserGroupIcon className="w-3.5 h-3.5" />}
+                Merge Duplicates
+              </button>
+            </div>
           </div>
-          <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-6 gap-2">
-            {([
-              ['awaitingVerification', 'Awaiting verify', '/dashboard/prospective-students'],
-              ['unonboardedPaid', 'Paid, not onboarded', '/dashboard/students/resend-credentials?filter=not_activated'],
-              ['termPaidNotOnboarded', 'Term paid, pending', '/dashboard/students/resend-credentials?filter=not_activated'],
-              ['failedEmails', 'Failed emails', '/dashboard/students/resend-credentials?filter=not_activated'],
-              ['studentsNoClass', 'No class', '/dashboard/students'],
-              ['consentPendingReview', 'Consent review', '/dashboard/consent-forms?view=needs_review'],
-              ['claimDeliveryFailures24h', 'Code failed (24h)', '/dashboard/parent-claims?tab=audit&action=code_delivery_failed'],
-              ['claimCompletionFailures24h', 'Claim failed (24h)', '/dashboard/parent-claims?tab=audit&action=completion_failed'],
-              ['parentsZeroChildren', 'Parents 0 kids', '/dashboard/parent-claims?tab=unlinked'],
-              ['legacyCollisions', 'Legacy accounts', '/dashboard/parent-claims?tab=links'],
-              ['paymentsNoReceipt', 'No receipt', '/dashboard/finance?workspace=collections&ops=approvals'],
-              ['duplicatePaymentInvoices', 'Duplicate invoices', '/dashboard/finance?workspace=invoices&ops=invoices'],
-            ] as [string, string, string][]).map(([key, label, href]) => {
-              const v = health[key] ?? 0;
-              return (
-                <Link
-                  key={key}
-                  href={href}
-                  aria-label={`${label}: ${v}. Open worklist`}
-                  className={`rounded-xl border p-3 text-center transition-colors hover:border-primary/40 hover:bg-primary/5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary ${v > 0 ? 'border-amber-500/30 bg-amber-500/10' : 'border-border bg-muted/20'}`}
-                >
-                  <div className={`text-xl font-black ${v > 0 ? 'text-amber-600 dark:text-amber-400' : 'text-muted-foreground'}`}>{v}</div>
-                  <div className="text-[9px] text-muted-foreground mt-0.5 leading-tight">{label}</div>
-                </Link>
-              );
-            })}
-          </div>
-          <p className="text-[11px] text-muted-foreground mt-2">Paid onboarding and credential gaps are retried by the scheduled sweep. Consent reviews and recent claim failures remain visible for staff action instead of silently blocking families.</p>
+          {health && (
+            <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-6 gap-2">
+              {([
+                ['awaitingVerification', 'Awaiting verify', '/dashboard/prospective-students'],
+                ['unonboardedPaid', 'Paid, not onboarded', '/dashboard/students/resend-credentials?filter=not_activated'],
+                ['termPaidNotOnboarded', 'Term paid, pending', '/dashboard/students/resend-credentials?filter=not_activated'],
+                ['failedEmails', 'Failed emails', '/dashboard/students/resend-credentials?filter=not_activated'],
+                ['studentsNoClass', 'No class', '/dashboard/students'],
+                ['consentPendingReview', 'Consent review', '/dashboard/consent-forms?view=needs_review'],
+                ['claimDeliveryFailures24h', 'Code failed (24h)', '/dashboard/parent-claims?tab=audit&action=code_delivery_failed'],
+                ['claimCompletionFailures24h', 'Claim failed (24h)', '/dashboard/parent-claims?tab=audit&action=completion_failed'],
+                ['parentsZeroChildren', 'Parents 0 kids', '/dashboard/parent-claims?tab=unlinked'],
+                ['legacyCollisions', 'Legacy accounts', '/dashboard/parent-claims?tab=links'],
+                ['paymentsNoReceipt', 'No receipt', '/dashboard/finance?workspace=collections&ops=approvals'],
+                ['duplicatePaymentInvoices', 'Duplicate invoices', '/dashboard/finance?workspace=invoices&ops=invoices'],
+              ] as [string, string, string][]).map(([key, label, href]) => {
+                const v = health[key] ?? 0;
+                return (
+                  <Link
+                    key={key}
+                    href={href}
+                    aria-label={`${label}: ${v}. Open worklist`}
+                    className={`rounded-xl border p-3 text-center transition-colors hover:border-primary/40 hover:bg-primary/5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary ${v > 0 ? 'border-amber-500/30 bg-amber-500/10' : 'border-border bg-muted/20'}`}
+                  >
+                    <div className={`text-xl font-black ${v > 0 ? 'text-amber-600 dark:text-amber-400' : 'text-muted-foreground'}`}>{v}</div>
+                    <div className="text-[9px] text-muted-foreground mt-0.5 leading-tight">{label}</div>
+                  </Link>
+                );
+              })}
+            </div>
+          )}
         </div>
       )}
 
@@ -657,15 +764,15 @@ export default function ResendCredentialsPage() {
       </div>
 
       {/* Filters */}
-      <div className="bg-card/90 backdrop-blur-2xl border border-border/80 rounded-3xl p-4 sm:p-6 shadow-xl flex flex-wrap gap-3 items-center">
-        <div className="relative flex-1 min-w-48">
+      <div className="bg-card border border-border rounded-2xl p-4 shadow-sm flex flex-wrap gap-3 items-center">
+        <div className="relative flex-1 min-w-52">
           <MagnifyingGlassIcon className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
           <input aria-label="Search students"
             type="text"
-            placeholder="Search name, email, school…"
+            placeholder="Search name, RC code, email, phone, class, school…"
             value={search}
             onChange={e => setSearch(e.target.value)}
-            className="w-full pl-9 pr-4 py-2 bg-card border border-border rounded-xl text-sm text-foreground placeholder:text-muted-foreground focus:outline-none focus:border-violet-500"
+            className="w-full pl-9 pr-4 py-2 bg-background border border-border rounded-xl text-sm text-foreground placeholder:text-muted-foreground focus:outline-none focus:border-violet-500"
           />
         </div>
         <div className="flex items-center gap-1 flex-wrap">
@@ -683,10 +790,22 @@ export default function ResendCredentialsPage() {
             </button>
           ))}
         </div>
+        {distinctSchools.length > 1 && (
+          <select
+            aria-label="Filter by school"
+            value={schoolFilter}
+            onChange={e => setSchoolFilter(e.target.value)}
+            className="px-3 py-1.5 bg-background border border-border rounded-xl text-xs text-foreground focus:outline-none focus:border-violet-500 max-w-[200px]"
+          >
+            <option value="all">All Schools</option>
+            {distinctSchools.map(sc => <option key={sc} value={sc}>{sc}</option>)}
+          </select>
+        )}
         <select
+          aria-label="Filter by enrolment type"
           value={enrollType}
           onChange={e => setEnrollType(e.target.value)}
-          className="px-3 py-1.5 bg-card border border-border rounded-xl text-xs text-foreground focus:outline-none focus:border-violet-500"
+          className="px-3 py-1.5 bg-background border border-border rounded-xl text-xs text-foreground focus:outline-none focus:border-violet-500"
         >
           <option value="all">All Types</option>
           <option value="school">Partner School</option>
@@ -695,6 +814,33 @@ export default function ResendCredentialsPage() {
           <option value="special">Special Programme</option>
         </select>
       </div>
+
+      {/* Bulk action bar when rows are selected */}
+      {selectedIds.size > 0 && (
+        <div className="bg-violet-600/10 border border-violet-500/30 rounded-2xl px-4 py-3 flex flex-wrap items-center justify-between gap-3">
+          <span className="text-xs font-bold text-foreground">
+            {selectedIds.size} student{selectedIds.size === 1 ? '' : 's'} selected
+          </span>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => setSelectedIds(new Set())}
+              className="px-3 py-1.5 rounded-lg border border-border bg-card text-xs font-semibold text-muted-foreground hover:text-foreground"
+            >
+              Clear
+            </button>
+            <button
+              type="button"
+              disabled={bulkResending}
+              onClick={() => void handleBulkResendSelected()}
+              className="inline-flex items-center gap-1.5 px-4 py-1.5 rounded-lg bg-violet-600 hover:bg-violet-700 disabled:opacity-50 text-white text-xs font-bold transition-colors"
+            >
+              {bulkResending ? <ArrowPathIcon className="w-3.5 h-3.5 animate-spin" /> : <EnvelopeIcon className="w-3.5 h-3.5" />}
+              {bulkResending ? 'Sending…' : `Send / Resend Selected (${selectedIds.size})`}
+            </button>
+          </div>
+        </div>
+      )}
 
       {/* Table */}
       {loading ? (
@@ -712,47 +858,69 @@ export default function ResendCredentialsPage() {
             <table className="w-full text-sm">
               <thead>
                 <tr className="border-b border-border bg-muted/30">
+                  <th className="w-10 px-3 py-3 text-center">
+                    <input
+                      type="checkbox"
+                      aria-label="Select all visible students"
+                      checked={allVisibleSelected}
+                      onChange={() => {
+                        setSelectedIds(prev => {
+                          const next = new Set(prev);
+                          if (allVisibleSelected) visibleStudents.forEach(s => next.delete(s.id));
+                          else visibleStudents.forEach(s => next.add(s.id));
+                          return next;
+                        });
+                      }}
+                      className="h-4 w-4 accent-violet-600 cursor-pointer"
+                    />
+                  </th>
                   <th className="text-left px-4 py-3 text-xs font-semibold text-muted-foreground uppercase tracking-wider">Student</th>
-                  <th className="text-left px-4 py-3 text-xs font-semibold text-muted-foreground uppercase tracking-wider">Parent Email (recipient)</th>
-                  <th className="text-left px-4 py-3 text-xs font-semibold text-muted-foreground uppercase tracking-wider">School</th>
-                  <th className="text-left px-4 py-3 text-xs font-semibold text-muted-foreground uppercase tracking-wider">Type</th>
+                  <th className="text-left px-4 py-3 text-xs font-semibold text-muted-foreground uppercase tracking-wider">Logins</th>
+                  <th className="text-left px-4 py-3 text-xs font-semibold text-muted-foreground uppercase tracking-wider">School &amp; Class</th>
                   <th className="text-left px-4 py-3 text-xs font-semibold text-muted-foreground uppercase tracking-wider">Portal</th>
-                  <th className="text-left px-4 py-3 text-xs font-semibold text-muted-foreground uppercase tracking-wider">Email Delivery</th>
+                  <th className="text-left px-4 py-3 text-xs font-semibold text-muted-foreground uppercase tracking-wider">Delivery</th>
                   <th className="text-right px-4 py-3 text-xs font-semibold text-muted-foreground uppercase tracking-wider">Action</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-border">
                 {visibleStudents.map(s => {
-                  const contactEmail = s.parent_email || s.student_email || '—';
                   const isActivated = !!s.user_id;
-                  const isSending = sending[s.id];
                   const isDone = done[s.id];
-                  const enrollLabel: Record<string, string> = {
-                    school: 'Partner School',
-                    in_person: 'In-Person',
-                    online: 'Online',
-                    special: 'Special Programme',
-                    summer_school: 'Special Programme',
-                    bootcamp: 'Special Programme',
-                  };
+                  const isChecked = selectedIds.has(s.id);
                   return (
-                    <tr key={s.id} className="hover:bg-muted/40 transition-colors">
+                    <tr key={s.id} className={`hover:bg-muted/40 transition-colors ${isChecked ? 'bg-violet-500/5' : ''}`}>
+                      <td className="px-3 py-3 text-center">
+                        <input
+                          type="checkbox"
+                          aria-label={`Select ${s.full_name || 'student'}`}
+                          checked={isChecked}
+                          onChange={() => {
+                            setSelectedIds(prev => {
+                              const next = new Set(prev);
+                              if (next.has(s.id)) next.delete(s.id);
+                              else next.add(s.id);
+                              return next;
+                            });
+                          }}
+                          className="h-4 w-4 accent-violet-600 cursor-pointer"
+                        />
+                      </td>
                       <td className="px-4 py-3">
                         <div className="font-semibold text-foreground flex items-center gap-1.5 flex-wrap">
                           <span>{s.full_name}</span>
+                          {s.rc_code && (
+                            <span className="px-1.5 py-0.5 text-[10px] font-black font-mono bg-primary/10 text-primary border border-primary/20 rounded select-all">
+                              {s.rc_code}
+                            </span>
+                          )}
                           {s.status === 'paid' && (
-                            <span className="px-1.5 py-0.5 text-[9px] font-black uppercase tracking-wider bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-500/20 rounded">
-                              Full Paid
+                            <span className="px-1.5 py-0.5 text-[9px] font-black uppercase tracking-wider bg-emerald-500/10 text-emerald-700 dark:text-emerald-400 border border-emerald-500/20 rounded">
+                              Paid
                             </span>
                           )}
                           {s.status === 'partially_paid' && (
-                            <span className="px-1.5 py-0.5 text-[9px] font-black uppercase tracking-wider bg-amber-500/10 text-amber-600 dark:text-amber-400 border border-amber-500/20 rounded">
+                            <span className="px-1.5 py-0.5 text-[9px] font-black uppercase tracking-wider bg-amber-500/10 text-amber-700 dark:text-amber-400 border border-amber-500/20 rounded">
                               Installment
-                            </span>
-                          )}
-                          {s.status === 'approved' && (
-                            <span className="px-1.5 py-0.5 text-[9px] font-black uppercase tracking-wider bg-sky-500/10 text-sky-600 dark:text-sky-400 border border-sky-500/20 rounded">
-                              Approved
                             </span>
                           )}
                         </div>
@@ -761,15 +929,15 @@ export default function ResendCredentialsPage() {
                         </div>
                       </td>
                       <td className="px-4 py-3">
-                        <div className="space-y-2">
+                        <div className="space-y-1.5">
                           <div>
-                            <div className="text-[9px] uppercase font-bold text-muted-foreground/60 tracking-wider">Student Login</div>
+                            <div className="text-[9px] uppercase font-bold text-muted-foreground/60 tracking-wider">Student</div>
                             <div className="text-xs font-semibold text-foreground truncate max-w-[200px]">{s.student_email || '—'}</div>
                           </div>
                           {s.parent_email && (
                             <div>
-                              <div className="text-[9px] uppercase font-bold text-muted-foreground/60 tracking-wider">Parent Login</div>
-                              <div className="text-xs font-semibold text-foreground truncate max-w-[200px]">{s.parent_email || '—'}</div>
+                              <div className="text-[9px] uppercase font-bold text-muted-foreground/60 tracking-wider">Parent</div>
+                              <div className="text-xs font-semibold text-foreground truncate max-w-[200px]">{s.parent_email}</div>
                             </div>
                           )}
                         </div>
@@ -777,44 +945,47 @@ export default function ResendCredentialsPage() {
                       <td className="px-4 py-3">
                         <div className="flex items-center gap-1.5 text-muted-foreground text-xs">
                           <BuildingOfficeIcon className="w-3.5 h-3.5 flex-shrink-0" />
-                          {s.school_name || 'Unassigned'}
+                          <span className="truncate max-w-[170px]">{s.school_name || 'Unassigned'}</span>
                         </div>
-                      </td>
-                      <td className="px-4 py-3">
-                        <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wide border ${
-                          isSpecialEnrollment(s.enrollment_type)
-                            ? 'bg-amber-500/15 text-amber-600 dark:text-amber-400 border-amber-500/30'
-                            : s.enrollment_type === 'online'
-                            ? 'bg-sky-500/15 text-sky-600 dark:text-sky-400 border-sky-500/30'
-                            : 'bg-violet-500/15 text-violet-600 dark:text-violet-400 border-violet-500/30'
-                        }`}>
-                          {enrollLabel[s.enrollment_type ?? 'in_person'] ?? (s.enrollment_type || 'In-Person')}
-                        </span>
+                        {(s.grade_level || s.section_class) && (
+                          <div className="mt-1 flex items-center gap-1 flex-wrap">
+                            {s.grade_level && (
+                              <span className="px-1.5 py-0.5 rounded bg-muted text-foreground text-[10px] font-bold border border-border">
+                                {s.grade_level}
+                              </span>
+                            )}
+                            {s.section_class && s.section_class !== s.grade_level && (
+                              <span className="text-[10px] text-muted-foreground truncate max-w-[140px]">
+                                {s.section_class}
+                              </span>
+                            )}
+                          </div>
+                        )}
                       </td>
                       <td className="px-4 py-3">
                         {isActivated ? (
-                          <span className="inline-flex items-center gap-1 text-emerald-600 dark:text-emerald-400 text-xs font-semibold">
+                          <span className="inline-flex items-center gap-1 text-emerald-700 dark:text-emerald-400 text-xs font-semibold">
                             <CheckCircleIcon className="w-4 h-4" /> Active
                           </span>
                         ) : (
-                          <span className="inline-flex items-center gap-1 text-amber-600 dark:text-amber-400 text-xs font-semibold">
-                            <ClockIcon className="w-4 h-4" /> Not activated
+                          <span className="inline-flex items-center gap-1 text-amber-700 dark:text-amber-400 text-xs font-semibold">
+                            <ClockIcon className="w-4 h-4" /> Pending
                           </span>
                         )}
                       </td>
                       <td className="px-4 py-3">
                         {s.credEmail ? (
                           s.credEmail.status === 'sent' ? (
-                            <span className="inline-flex items-center gap-1 text-emerald-600 dark:text-emerald-400 text-xs font-semibold">
-                              <CheckCircleIcon className="w-3.5 h-3.5" /> Delivered
+                            <span className="inline-flex items-center gap-1 text-emerald-700 dark:text-emerald-400 text-xs font-semibold">
+                              <CheckCircleIcon className="w-3.5 h-3.5" /> Sent
                             </span>
                           ) : s.credEmail.status === 'failed' ? (
-                            <span className="inline-flex items-center gap-1 text-rose-600 dark:text-rose-400 text-xs font-semibold" title="Email delivery failed — resend below">
+                            <span className="inline-flex items-center gap-1 text-rose-600 dark:text-rose-400 text-xs font-semibold">
                               <XCircleIcon className="w-3.5 h-3.5" /> Failed
                             </span>
                           ) : (
-                            <span className="inline-flex items-center gap-1 text-amber-600 dark:text-amber-400 text-xs font-semibold">
-                              <ClockIcon className="w-3.5 h-3.5" /> Pending
+                            <span className="inline-flex items-center gap-1 text-amber-700 dark:text-amber-400 text-xs font-semibold">
+                              <ClockIcon className="w-3.5 h-3.5" /> Queued
                             </span>
                           )
                         ) : (
@@ -822,66 +993,79 @@ export default function ResendCredentialsPage() {
                         )}
                       </td>
                       <td className="px-4 py-3 text-right">
-                        <div className="flex items-center justify-end gap-2">
-                          {/* Receipt Resend Button */}
+                        <div className="flex items-center justify-end gap-1.5">
                           {isSpecialEnrollment(s.enrollment_type) && (
-                            <button
-                              type="button"
-                              onClick={() => setDispatchModal({ isOpen: true, action: 'receipt', student: s, result: null })}
-                              title="Preview and send payment receipt email"
-                              className="inline-flex items-center justify-center p-1.5 bg-muted hover:bg-emerald-600/20 border border-border hover:border-emerald-500/40 text-muted-foreground hover:text-emerald-600 dark:hover:text-emerald-400 rounded-lg transition-colors disabled:opacity-50"
-                            >
-                              <DocumentTextIcon className="w-4.5 h-4.5" />
-                            </button>
+                            <>
+                              <button
+                                type="button"
+                                onClick={() => setDispatchModal({ isOpen: true, action: 'receipt', student: s, result: null })}
+                                title="Send payment receipt"
+                                className="inline-flex items-center justify-center p-1.5 bg-muted hover:bg-emerald-600/20 border border-border hover:border-emerald-500/40 text-muted-foreground hover:text-emerald-700 dark:hover:text-emerald-400 rounded-lg transition-colors"
+                              >
+                                <DocumentTextIcon className="w-4 h-4" />
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => setDispatchModal({ isOpen: true, action: 'balance', student: s, result: null })}
+                                title="Send balance reminder"
+                                className="inline-flex items-center justify-center p-1.5 bg-muted hover:bg-amber-600/20 border border-border hover:border-amber-500/40 text-muted-foreground hover:text-amber-700 dark:hover:text-amber-400 rounded-lg transition-colors"
+                              >
+                                <BanknotesIcon className="w-4 h-4" />
+                              </button>
+                            </>
                           )}
-
-                          {/* Outstanding Tuition Reminder Button */}
-                          {isSpecialEnrollment(s.enrollment_type) && (
-                            <button
-                              type="button"
-                              onClick={() => setDispatchModal({ isOpen: true, action: 'balance', student: s, result: null })}
-                              title="Preview and send tuition balance reminder email"
-                              className="inline-flex items-center justify-center p-1.5 bg-muted hover:bg-amber-600/20 border border-border hover:border-amber-500/40 text-muted-foreground hover:text-amber-600 dark:hover:text-amber-400 rounded-lg transition-colors disabled:opacity-50"
-                            >
-                              <BanknotesIcon className="w-4.5 h-4.5" />
-                            </button>
-                          )}
-
-                          {/* Credentials View Button */}
                           {isActivated && (
-                            <button
-                              type="button"
-                              onClick={() => setLastCreatedCredentials({
-                                studentId: s.id,
-                                studentName: s.full_name || 'Student',
-                                studentEmail: s.student_email || '',
-                                parentEmail: s.parent_email || undefined,
-                              })}
-                              title="View parent and student account details"
-                              className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-muted hover:bg-muted/80 border border-border text-foreground rounded-lg text-xs font-semibold transition-colors"
-                            >
-                              <EyeIcon className="w-3.5 h-3.5" /> View
-                            </button>
+                            <>
+                              <button
+                                type="button"
+                                onClick={() => handleCopyQuick(s)}
+                                title="Copy login details & RC code"
+                                className="inline-flex items-center justify-center p-1.5 bg-muted hover:bg-muted/80 border border-border text-muted-foreground hover:text-foreground rounded-lg transition-colors"
+                              >
+                                <ClipboardIcon className="w-4 h-4" />
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => void handlePrintCard(s)}
+                                title="Print student access card"
+                                className="inline-flex items-center justify-center p-1.5 bg-emerald-500/10 hover:bg-emerald-500/20 border border-emerald-500/25 text-emerald-700 dark:text-emerald-400 rounded-lg transition-colors"
+                              >
+                                <PrinterIcon className="w-4 h-4" />
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => setLastCreatedCredentials({
+                                  studentId: s.id,
+                                  studentName: s.full_name || 'Student',
+                                  studentEmail: s.student_email || '',
+                                  parentEmail: s.parent_email || undefined,
+                                })}
+                                title="View login details"
+                                className="inline-flex items-center gap-1 px-2.5 py-1.5 bg-muted hover:bg-muted/80 border border-border text-foreground rounded-lg text-xs font-semibold transition-colors"
+                              >
+                                <EyeIcon className="w-3.5 h-3.5" /> View
+                              </button>
+                            </>
                           )}
-                          {isActivated && !!s.parent_email && (
+                          {isActivated && !!(s.parent_email || s.parent_phone) && (
                             <button
                               type="button"
                               onClick={() => setDispatchModal({ isOpen: true, action: 'whatsapp', student: s, result: null })}
-                              title="Preview and securely send login by WhatsApp and email"
-                              className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-muted hover:bg-emerald-600/20 border border-border hover:border-emerald-500/40 text-foreground rounded-lg text-xs font-semibold transition-colors disabled:opacity-50"
+                              title="Send login via WhatsApp & Email"
+                              className="inline-flex items-center gap-1 px-2.5 py-1.5 bg-muted hover:bg-emerald-600/20 border border-border hover:border-emerald-500/40 text-foreground rounded-lg text-xs font-semibold transition-colors"
                             >
                               <ChatBubbleLeftRightIcon className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
-                              <span>WhatsApp</span>
+                              <span className="hidden sm:inline">WhatsApp</span>
                             </button>
                           )}
                           {isDone ? (
-                            <span className="text-xs text-emerald-600 dark:text-emerald-400 font-semibold px-2">Sent</span>
+                            <span className="text-xs text-emerald-700 dark:text-emerald-400 font-semibold px-2">Sent</span>
                           ) : isActivated ? (
                             <button
                               type="button"
                               onClick={() => setDispatchModal({ isOpen: true, action: 'resend', student: s, result: null })}
-                              title="Preview, reset password and resend credentials email"
-                              className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-muted hover:bg-violet-600/20 border border-border hover:border-violet-500/40 text-foreground rounded-lg text-xs font-semibold transition-colors disabled:opacity-50"
+                              title="Reset password and resend credentials email"
+                              className="inline-flex items-center gap-1 px-2.5 py-1.5 bg-muted hover:bg-violet-600/20 border border-border hover:border-violet-500/40 text-foreground rounded-lg text-xs font-semibold transition-colors"
                             >
                               <EnvelopeIcon className="w-3.5 h-3.5" />
                               <span>Resend</span>
@@ -890,8 +1074,8 @@ export default function ResendCredentialsPage() {
                             <button
                               type="button"
                               onClick={() => setDispatchModal({ isOpen: true, action: 'activate', student: s, result: null })}
-                              title="Preview, create portal account and send login credentials"
-                              className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-emerald-600/20 hover:bg-emerald-600/40 border border-emerald-500/30 text-emerald-600 dark:text-emerald-400 rounded-lg text-xs font-semibold transition-colors disabled:opacity-50"
+                              title="Create portal account and send login credentials"
+                              className="inline-flex items-center gap-1 px-3 py-1.5 bg-emerald-700 hover:bg-emerald-800 text-white rounded-lg text-xs font-semibold transition-colors"
                             >
                               <KeyIcon className="w-3.5 h-3.5" />
                               <span>Activate</span>
@@ -910,18 +1094,6 @@ export default function ResendCredentialsPage() {
           </div>
         </div>
       )}
-
-      {/* Help note */}
-      <div className="bg-blue-500/10 border border-blue-500/20 rounded-2xl p-4 text-sm text-blue-700 dark:text-blue-300">
-        <strong className="text-blue-800 dark:text-blue-200">Which button shows depends on the student's state:</strong>{' '}
-        <span className="text-muted-foreground">
-          <strong className="text-emerald-600 dark:text-emerald-400">Activate</strong> appears only for students with <em>no portal account yet</em> — it creates the <span className="text-foreground font-mono">@rillcod.com</span> login + temp password and emails it.{' '}
-          Once a student is activated you'll instead see <strong className="text-foreground">View</strong> (see account usernames without exposing passwords) and <strong className="text-foreground">Resend</strong> (reset the password &amp; re-email both logins).{' '}
-          So if you don't see "Activate", that student is <strong className="text-blue-800 dark:text-blue-200">already activated</strong> — nothing is lacking; use View or Resend.{' '}
-          The emailed credentials include <strong className="text-blue-800 dark:text-blue-200">both parent and student logins</strong>. Students are auto-assigned to a school + class if none is on record.{' '}
-          "Activate All Unactivated" ({notActivatedCount}) processes every not-yet-activated student in one go.
-        </span>
-      </div>
 
       {/* Copyable Credentials Modal */}
       {lastCreatedCredentials && (
