@@ -33,6 +33,7 @@ type Rec = {
   siblingCount?: number;
   siblingNames?: string[];
   familyChildren?: string[];
+  sessionStatus?: 'confirmed_current' | 'carryover_unconfirmed' | 'withdrawn' | null;
 };
 
 type Reg = {
@@ -53,7 +54,7 @@ type Reg = {
 };
 
 type SortKey = 'registered' | 'name' | 'school' | 'klass' | 'type' | 'status' | 'source' | 'account' | 'batch';
-type FamilyFilter = 'all' | 'linked' | 'unlinked' | 'siblings' | 'qr_claim' | 'consent_form';
+type FamilyFilter = 'all' | 'current_term' | 'old_term' | 'linked' | 'unlinked' | 'siblings' | 'qr_claim' | 'consent_form';
 
 const INPUT = 'px-3 py-2 bg-background border border-border rounded-xl text-sm text-foreground focus:outline-none focus:border-primary';
 const TYPE_COLOR: Record<string, string> = {
@@ -229,6 +230,8 @@ export default function RecordsPage() {
   }, [regs]);
 
   const familyStats = useMemo(() => {
+    let currentTermStudents = 0;
+    let oldTermStudents = 0;
     let linkedStudents = 0;
     let unlinkedStudents = 0;
     let siblingRecords = 0;
@@ -236,6 +239,8 @@ export default function RecordsPage() {
     let consentForms = 0;
     for (const r of rows) {
       if (r.type === 'Student') {
+        if (r.sessionStatus === 'confirmed_current') currentTermStudents++;
+        else if (r.sessionStatus === 'carryover_unconfirmed') oldTermStudents++;
         if (r.parentLinked) linkedStudents++;
         else unlinkedStudents++;
         if ((r.siblingCount ?? 0) >= 1) siblingRecords++;
@@ -245,7 +250,7 @@ export default function RecordsPage() {
       if (r.source === 'QR Claim') qrClaims++;
       if (r.source === 'Consent form') consentForms++;
     }
-    return { linkedStudents, unlinkedStudents, siblingRecords, qrClaims, consentForms };
+    return { currentTermStudents, oldTermStudents, linkedStudents, unlinkedStudents, siblingRecords, qrClaims, consentForms };
   }, [rows]);
 
   const registrationBatches = useMemo(() => {
@@ -297,6 +302,8 @@ export default function RecordsPage() {
 
     const matchesFamily =
       fFamily === 'all' ? true
+      : fFamily === 'current_term' ? (r.type === 'Student' && r.sessionStatus === 'confirmed_current')
+      : fFamily === 'old_term' ? (r.type === 'Student' && r.sessionStatus === 'carryover_unconfirmed')
       : fFamily === 'linked' ? (r.type === 'Student' && Boolean(r.parentLinked))
       : fFamily === 'unlinked' ? (r.type === 'Student' && !r.parentLinked)
       : fFamily === 'siblings' ? (
@@ -669,6 +676,8 @@ export default function RecordsPage() {
         <div className="flex flex-wrap items-center gap-1.5">
           {([
             ['all', `All (${rows.length})`],
+            ['current_term', `This Term (${familyStats.currentTermStudents})`],
+            ...(familyStats.oldTermStudents > 0 ? [['old_term', `Old Term Unconfirmed (${familyStats.oldTermStudents})`] as [FamilyFilter, string]] : []),
             ['linked', `Parent Linked (${familyStats.linkedStudents})`],
             ['unlinked', `Needs Parent Claim (${familyStats.unlinkedStudents})`],
             ['siblings', `Siblings 2+ (${familyStats.siblingRecords})`],
@@ -808,6 +817,16 @@ export default function RecordsPage() {
                         >
                           {rc}{copied === `${row.id}:rc` ? ' ✓' : ''}
                         </button>
+                      )}
+                      {tab === 'people' && row.type === 'Student' && row.sessionStatus === 'confirmed_current' && (
+                        <span className="inline-flex items-center rounded-md border border-sky-500/30 bg-sky-500/10 px-2 py-0.5 text-[10px] font-bold text-sky-800 dark:text-sky-200">
+                          This Term
+                        </span>
+                      )}
+                      {tab === 'people' && row.type === 'Student' && row.sessionStatus === 'carryover_unconfirmed' && (
+                        <span className="inline-flex items-center rounded-md border border-amber-500/30 bg-amber-500/10 px-2 py-0.5 text-[10px] font-bold text-amber-800 dark:text-amber-200">
+                          Old Term
+                        </span>
                       )}
                       {tab === 'people' && row.type === 'Student' && (
                         row.parentLinked ? (

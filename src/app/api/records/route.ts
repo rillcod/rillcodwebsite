@@ -10,6 +10,7 @@ import { roleHasCapability } from '@/lib/auth/capabilities';
 import { fetchAllSupabaseRows } from '@/lib/supabase/fetch-all-rows';
 import { accessCardCodeForStudent } from '@/lib/access-card-code';
 import { resolveReportClassIdentity } from '@/lib/reports/class-identity';
+import { classifyStudentSessionStatus, getSessionBoundary, shouldReplaceRosterRow } from '@/lib/academic/session-scope';
 
 export const dynamic = 'force-dynamic';
 
@@ -91,7 +92,7 @@ export async function GET() {
   // ── Pull the source tables ──
   let usersQuery = sb
     .from('portal_users')
-    .select('id, email, phone, full_name, role, school_id, school_name, section_class, grade, enrollment_type, is_active, created_at')
+    .select('id, email, phone, full_name, role, school_id, school_name, class_id, section_class, grade, enrollment_type, is_active, created_at, metadata')
     .neq('is_deleted', true);
   let leadsQuery = sb
     .from('form_leads')
@@ -107,7 +108,8 @@ export async function GET() {
     prospectsQuery = prospectsQuery.in('school_id', scopeSchoolIds);
   }
 
-  const [users, leads, prospects, regResults, childLinks, forms, studentRows, enrollments, parentStudentLinks] = await Promise.all([
+  const boundary = getSessionBoundary();
+  const [users, leads, prospects, regResults, childLinks, forms, studentRows, enrollments, parentStudentLinks, classTermRosters, canonicalTermRes] = await Promise.all([
     fetchAll(usersQuery),
     fetchAll(leadsQuery),
     fetchAll(prospectsQuery),
@@ -117,7 +119,19 @@ export async function GET() {
     fetchAll(sb.from('students').select('id, user_id, full_name, course_interest, school_id, school_name, parent_name, parent_email, parent_phone').not('user_id', 'is', null)),
     fetchAll(sb.from('enrollments').select('user_id, program_id, status').eq('status', 'active')),
     fetchAll(sb.from('parent_student_links').select('parent_id, student_id')),
+    fetchAll((sb as any).from('class_term_rosters').select('student_id, class_id, status, term_id, started_at, reinstated_at, ended_at')),
+    sb.from('academic_terms').select('id').eq('term_label', boundary.termLabel).eq('academic_year', boundary.periodLabel).maybeSingle(),
   ]);
+
+  const canonicalTermId = (canonicalTermRes?.data as { id?: string } | null)?.id ?? null;
+  const rosterByStudentId = new Map<string, any>();
+  for (const r of classTermRosters as any[]) {
+    if (!r?.student_id) continue;
+    const prev = rosterByStudentId.get(r.student_id);
+    if (shouldReplaceRosterRow(prev, r)) {
+      rosterByStudentId.set(r.student_id, r);
+    }
+  }
 
   // Build fast O(1) maps for students and family/parent links
   const studentByUserId = new Map<string, any>();
@@ -346,9 +360,28 @@ export async function GET() {
     let siblingCount = 0;
     let siblingNames: string[] = [];
     let familyChildren: string[] = [];
+    let sessionStatus: 'confirmed_current' | 'carryover_unconfirmed' | 'withdrawn' | null = null;
 
     if (role === 'student') {
       rcCode = accessCardCodeForStudent(u.id);
+      const ar = rosterByStudentId.get(u.id) ?? null;
+      sessionStatus = classifyStudentSessionStatus(
+        {
+          is_active: u.is_active,
+          created_at: u.created_at ?? null,
+          enrollment_type: u.enrollment_type ?? null,
+          metadata: u.metadata ?? null,
+        },
+        ar
+          ? {
+              status: ar.status ?? null,
+              term_id: ar.term_id ?? null,
+              started_at: ar.reinstated_at ?? ar.started_at ?? null,
+              reinstated_at: ar.reinstated_at ?? null,
+            }
+          : null,
+        { canonicalTermId, boundary },
+      );
       const linkedParentIds = studentRow?.id ? (parentIdsByStudentRowId.get(studentRow.id) ?? []) : [];
       const primaryParentId = linkedParentIds[0] ?? leadMeta?.parentId ?? null;
       const primaryParent = primaryParentId ? userById.get(primaryParentId) : null;
@@ -394,6 +427,7 @@ export async function GET() {
       siblingCount,
       siblingNames,
       familyChildren,
+      sessionStatus,
     });
   }
 

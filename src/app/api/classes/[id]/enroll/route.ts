@@ -200,14 +200,34 @@ async function upsertClassTermRoster(
   actorId: string,
 ) {
   if (studentIds.length === 0) return;
+  // Always resolve the live canonical term_id for active enrollments so older classes
+  // whose term_id was still pointing at Third Term never stamp stale term IDs onto new rosters.
+  let effectiveTermId = cls.term_id ?? null;
+  if (status === 'active') {
+    const { getSessionBoundary } = await import('@/lib/academic/session-scope');
+    const boundary = getSessionBoundary();
+    const { data: liveTerm } = await admin
+      .from('academic_terms')
+      .select('id')
+      .eq('term_label', boundary.termLabel)
+      .eq('academic_year', boundary.periodLabel)
+      .maybeSingle();
+    if (liveTerm?.id) {
+      effectiveTermId = liveTerm.id;
+      if (cls.term_id !== liveTerm.id) {
+        await admin.from('classes').update({ term_id: liveTerm.id }).eq('id', cls.id);
+      }
+    }
+  }
+  const effectiveCls = { ...cls, term_id: effectiveTermId };
   for (const studentId of studentIds) {
     let lookup = (admin as any)
       .from('class_term_rosters')
       .select('id')
-      .eq('class_id', cls.id)
+      .eq('class_id', effectiveCls.id)
       .eq('student_id', studentId)
       .limit(1);
-    lookup = cls.term_id ? lookup.eq('term_id', cls.term_id) : lookup.is('term_id', null);
+    lookup = effectiveCls.term_id ? lookup.eq('term_id', effectiveCls.term_id) : lookup.is('term_id', null);
     const { data: existing, error: lookupErr } = await lookup.maybeSingle();
     if (lookupErr?.code === '42P01') return;
     if (lookupErr) {
@@ -216,13 +236,13 @@ async function upsertClassTermRoster(
     }
 
     const active = status === 'active';
-    const billingPayload = active ? await defaultRosterBillingPayload(admin as any, cls) : {};
+    const billingPayload = active ? await defaultRosterBillingPayload(admin as any, effectiveCls) : {};
     const payload = {
-      class_id: cls.id,
+      class_id: effectiveCls.id,
       student_id: studentId,
-      term_id: cls.term_id ?? null,
-      school_id: cls.school_id ?? null,
-      program_id: cls.program_id ?? null,
+      term_id: effectiveCls.term_id ?? null,
+      school_id: effectiveCls.school_id ?? null,
+      program_id: effectiveCls.program_id ?? null,
       status,
       ended_at: active ? null : new Date().toISOString(),
       reinstated_at: active ? new Date().toISOString() : null,
@@ -249,13 +269,13 @@ async function upsertClassTermRoster(
         ended_at: new Date().toISOString(),
         updated_by: actorId,
       })
-      .eq('class_id', cls.id)
+      .eq('class_id', effectiveCls.id)
       .eq('student_id', studentId)
       .eq('status', 'active');
     if (existing?.id) {
       cleanupQuery = cleanupQuery.neq('id', existing.id);
-    } else if (cls.term_id) {
-      cleanupQuery = cleanupQuery.neq('term_id', cls.term_id);
+    } else if (effectiveCls.term_id) {
+      cleanupQuery = cleanupQuery.neq('term_id', effectiveCls.term_id);
     }
     await cleanupQuery;
   }

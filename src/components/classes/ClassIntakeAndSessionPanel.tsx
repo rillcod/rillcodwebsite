@@ -113,6 +113,30 @@ interface IssuedStudentLogin {
   rc_code: string;
 }
 
+interface CheckedInLogEntry {
+  key: string;
+  student_id?: string | null;
+  full_name: string;
+  grade: string;
+  parent_phone?: string | null;
+  email?: string | null;
+  password?: string | null;
+  rc_code?: string | null;
+  is_new: boolean;
+  checked_in_at: string;
+}
+
+interface PersistedIntakeUiState {
+  tab?: 'intake' | 'hygiene' | 'adopt';
+  lockGrade?: boolean;
+  selectedGrade?: string;
+  requirePhone?: boolean;
+  instantAccountMode?: boolean;
+  issuedLogins?: IssuedStudentLogin[];
+  checkedInLog?: CheckedInLogEntry[];
+  passAroundAddedCount?: number;
+}
+
 interface ParsedBulkLine {
   full_name: string;
   grade: string;
@@ -283,16 +307,45 @@ export function ClassIntakeAndSessionPanel({
   const isMultiGradeSection = sectionGrades.length > 1;
   const defaultGrade = sectionGrades[0] || canonicalGrade(classGradeKey || className) || SINGLE_GRADES[0];
 
-  const [tab, setTab] = useState<'intake' | 'hygiene' | 'adopt'>(initialTab);
+  const uiStateStorageKey = `rillcod:intake-state:${classId}`;
+  const persistedState = useMemo<PersistedIntakeUiState>(() => {
+    if (typeof window === 'undefined') return {};
+    try {
+      const raw = window.localStorage.getItem(uiStateStorageKey);
+      const parsed = raw ? JSON.parse(raw) : {};
+      return parsed && typeof parsed === 'object' ? (parsed as PersistedIntakeUiState) : {};
+    } catch {
+      return {};
+    }
+  }, [uiStateStorageKey]);
+
+  const [tab, setTab] = useState<'intake' | 'hygiene' | 'adopt'>(() =>
+    persistedState.tab && ['intake', 'hygiene', 'adopt'].includes(persistedState.tab)
+      ? persistedState.tab
+      : initialTab,
+  );
   // Multi-grade sections (e.g. Basic 1-3, JSS 1-3) default to student/teacher grade selection;
-  // single-grade classes (e.g. Basic 1) default to Grade Locked.
-  const [lockGrade, setLockGrade] = useState<boolean>(!isMultiGradeSection && Boolean(sectionGrades.length === 1 || canonicalGrade(classGradeKey || className)));
-  const [selectedGrade, setSelectedGrade] = useState<string>(defaultGrade);
-  const [requirePhone, setRequirePhone] = useState<boolean>(false);
+  // single-grade classes (e.g. Basic 1) default to Grade Locked. Teacher choice persists across exits!
+  const [lockGrade, setLockGrade] = useState<boolean>(() =>
+    typeof persistedState.lockGrade === 'boolean'
+      ? persistedState.lockGrade
+      : (!isMultiGradeSection && Boolean(sectionGrades.length === 1 || canonicalGrade(classGradeKey || className))),
+  );
+  const [selectedGrade, setSelectedGrade] = useState<string>(() =>
+    persistedState.selectedGrade && (SINGLE_GRADES as readonly string[]).includes(persistedState.selectedGrade)
+      ? persistedState.selectedGrade
+      : defaultGrade,
+  );
+  // In multi-grade Pass-Around Kiosk (!lockGrade), each student explicitly picks their own grade
+  // instead of silently inheriting the previous classmate's grade.
+  const [kioskPickedGrade, setKioskPickedGrade] = useState<string>('');
+  const [requirePhone, setRequirePhone] = useState<boolean>(() => Boolean(persistedState.requirePhone));
   const [gradeFilter, setGradeFilter] = useState<string>('all');
   // Kid-friendly Pass-Around Mode (full-screen zero-distraction classroom kiosk!)
   const [passAroundMode, setPassAroundMode] = useState(false);
-  const [passAroundAddedCount, setPassAroundAddedCount] = useState(0);
+  const [passAroundAddedCount, setPassAroundAddedCount] = useState<number>(() =>
+    typeof persistedState.passAroundAddedCount === 'number' ? persistedState.passAroundAddedCount : 0,
+  );
   const [lastAddedName, setLastAddedName] = useState<string | null>(null);
   const [kioskCelebration, setKioskCelebration] = useState<string | null>(null);
   const [acknowledgeCandidate, setAcknowledgeCandidate] = useState<DirectoryCandidate | null>(null);
@@ -303,13 +356,61 @@ export function ClassIntakeAndSessionPanel({
   const [showExportMenu, setShowExportMenu] = useState(false);
   const [showBulkPaste, setShowBulkPaste] = useState(false);
   const [bulkPasteText, setBulkPasteText] = useState('');
-  const [issuedLogins, setIssuedLogins] = useState<IssuedStudentLogin[]>([]);
+  const [issuedLogins, setIssuedLogins] = useState<IssuedStudentLogin[]>(() =>
+    Array.isArray(persistedState.issuedLogins) ? persistedState.issuedLogins : [],
+  );
+  const [checkedInLog, setCheckedInLog] = useState<CheckedInLogEntry[]>(() =>
+    Array.isArray(persistedState.checkedInLog) ? persistedState.checkedInLog : [],
+  );
   const [kioskNewLogin, setKioskNewLogin] = useState<IssuedStudentLogin | null>(null);
-  const [instantAccountMode, setInstantAccountMode] = useState<boolean>(true);
+  const [instantAccountMode, setInstantAccountMode] = useState<boolean>(() =>
+    typeof persistedState.instantAccountMode === 'boolean' ? persistedState.instantAccountMode : true,
+  );
   const [isNativeFullscreen, setIsNativeFullscreen] = useState(false);
   const [portalMounted, setPortalMounted] = useState(false);
   const kioskInputRef = useRef<HTMLInputElement>(null);
   const overlayRootRef = useRef<HTMLDivElement>(null);
+
+  // Persist all teacher settings, issued logins, and session check-in log per class so moving out
+  // and returning (or refreshing) never wipes what was selected or captured.
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    try {
+      const payload: PersistedIntakeUiState = {
+        tab,
+        lockGrade,
+        selectedGrade,
+        requirePhone,
+        instantAccountMode,
+        issuedLogins: issuedLogins.slice(0, 120),
+        checkedInLog: checkedInLog.slice(0, 200),
+        passAroundAddedCount,
+      };
+      window.localStorage.setItem(uiStateStorageKey, JSON.stringify(payload));
+    } catch {
+      /* ignore storage quota errors */
+    }
+  }, [
+    uiStateStorageKey,
+    tab,
+    lockGrade,
+    selectedGrade,
+    requirePhone,
+    instantAccountMode,
+    issuedLogins,
+    checkedInLog,
+    passAroundAddedCount,
+  ]);
+
+  const recordCheckedInStudent = (entry: Omit<CheckedInLogEntry, 'key' | 'checked_in_at'>) => {
+    const dedupeKey = entry.student_id || entry.full_name.trim().toLowerCase();
+    const record: CheckedInLogEntry = {
+      ...entry,
+      key: dedupeKey,
+      checked_in_at: new Date().toISOString(),
+    };
+    setCheckedInLog((prev) => [record, ...prev.filter((item) => item.key !== dedupeKey)]);
+  };
 
   useEffect(() => {
     setPortalMounted(true);
@@ -352,8 +453,9 @@ export function ClassIntakeAndSessionPanel({
   };
 
   const enterPassAroundMode = () => {
-    setInstantAccountMode(true);
+    // Respect whatever Instant Logins / Queue First setting the teacher selected!
     setPassAroundMode(true);
+    setKioskPickedGrade('');
     setLastAddedName(null);
     // Automatically request true browser fullscreen on user gesture for distraction-free classroom pass-around
     if (typeof document !== 'undefined' && !document.fullscreenElement) {
@@ -368,6 +470,7 @@ export function ClassIntakeAndSessionPanel({
     setKioskCelebration(null);
     setAcknowledgeCandidate(null);
     setKioskNewLogin(null);
+    setKioskPickedGrade('');
     if (typeof document !== 'undefined' && document.fullscreenElement) {
       document.exitFullscreen?.().catch(() => {});
     }
@@ -423,7 +526,9 @@ export function ClassIntakeAndSessionPanel({
             action: 'intake_add',
             full_name: cand.full_name,
             grade: finalGrade,
+            parent_name: cand.parent_name || undefined,
             parent_phone: finalPhone || undefined,
+            matched_student_id: cand.id,
           }),
         });
         const json = await res.json().catch(() => ({}));
@@ -442,10 +547,21 @@ export function ClassIntakeAndSessionPanel({
         if (cred) {
           setIssuedLogins((prev) => [cred, ...prev.filter((p) => p.student_id !== cred.student_id)]);
         }
+        recordCheckedInStudent({
+          student_id: st?.id ?? cand.id,
+          full_name: st?.full_name || cand.full_name,
+          grade: st?.grade || finalGrade,
+          parent_phone: finalPhone || st?.parent_phone || null,
+          email: cred?.email ?? null,
+          password: cred?.password ?? null,
+          rc_code: cred?.rc_code ?? null,
+          is_new: Boolean(json.created),
+        });
         setAcknowledgeCandidate(null);
         setEditingAckPhone(false);
         setAckPhoneOverride('');
         setAckGradeOverride('');
+        setKioskPickedGrade('');
         setFullName('');
         setParentPhone('');
         setSelectedCandidate(null);
@@ -490,11 +606,19 @@ export function ClassIntakeAndSessionPanel({
       };
       setPendingQueue((prev) => [entry, ...prev]);
       setPassAroundAddedCount((c) => c + 1);
+      recordCheckedInStudent({
+        student_id: cand.id,
+        full_name: cand.full_name,
+        grade: finalGrade,
+        parent_phone: finalPhone || null,
+        is_new: false,
+      });
     }
     setAcknowledgeCandidate(null);
     setEditingAckPhone(false);
     setAckPhoneOverride('');
     setAckGradeOverride('');
+    setKioskPickedGrade('');
     setFullName('');
     setParentPhone('');
     setSelectedCandidate(null);
@@ -783,8 +907,14 @@ export function ClassIntakeAndSessionPanel({
     window.addEventListener('popstate', onPopState);
     return () => {
       window.removeEventListener('popstate', onPopState);
+      // Never call window.history.back() in unmount cleanup — it fires asynchronously
+      // and can accidentally undo navigation when the teacher moves out of the class page!
       if (!closedByPopstateRef.current && window.history.state?.rillcodIntakeModal) {
-        window.history.back();
+        try {
+          window.history.replaceState(null, '');
+        } catch {
+          /* ignore */
+        }
       }
     };
   }, []);
@@ -923,6 +1053,14 @@ export function ClassIntakeAndSessionPanel({
       return;
     }
 
+    const effectiveGrade = passAroundMode && !lockGrade
+      ? (kioskPickedGrade || selectedCandidate?.grade || '')
+      : selectedGrade;
+    if (!effectiveGrade) {
+      toast.error('Please tap your Grade / Class first.');
+      return;
+    }
+
     const effectivePhone = parentPhone.trim() || selectedCandidate?.parent_phone || '';
     if (requirePhone && !selectedCandidate?.parent_verified && !selectedCandidate?.consent_signed && !formatWhatsAppDigits(effectivePhone)) {
       toast.error('Please enter a valid 10+ digit parent WhatsApp phone number.');
@@ -949,8 +1087,10 @@ export function ClassIntakeAndSessionPanel({
           body: JSON.stringify({
             action: 'intake_add',
             full_name: matched?.full_name || trimmed,
-            grade: selectedGrade,
+            grade: effectiveGrade,
+            parent_name: matched?.parent_name || undefined,
             parent_phone: effectivePhone || undefined,
+            matched_student_id: matched?.id || undefined,
           }),
         });
         const json = await res.json().catch(() => ({}));
@@ -960,7 +1100,7 @@ export function ClassIntakeAndSessionPanel({
           ? {
               student_id: st.id,
               full_name: st.full_name || matched?.full_name || trimmed,
-              grade: st.grade || selectedGrade,
+              grade: st.grade || effectiveGrade,
               email: st.email,
               password: st.password ?? null,
               rc_code: st.rc_code || formatAccessCardCodeDisplay(accessCardCodeForStudent(st.id)),
@@ -969,8 +1109,19 @@ export function ClassIntakeAndSessionPanel({
         if (cred) {
           setIssuedLogins((prev) => [cred, ...prev.filter((p) => p.student_id !== cred.student_id)]);
         }
+        recordCheckedInStudent({
+          student_id: st?.id ?? matched?.id ?? null,
+          full_name: st?.full_name || matched?.full_name || trimmed,
+          grade: st?.grade || effectiveGrade,
+          parent_phone: effectivePhone || st?.parent_phone || null,
+          email: cred?.email ?? null,
+          password: cred?.password ?? null,
+          rc_code: cred?.rc_code ?? null,
+          is_new: Boolean(json.created),
+        });
         setFullName('');
         setParentPhone('');
+        setKioskPickedGrade('');
         setSelectedCandidate(null);
         setShowSuggestions(false);
         setLastAddedName(st?.full_name || trimmed);
@@ -1006,6 +1157,7 @@ export function ClassIntakeAndSessionPanel({
       toast.info(`${trimmed} is already in the verification queue below.`);
       setFullName('');
       setParentPhone('');
+      setKioskPickedGrade('');
       setSelectedCandidate(null);
       setTimeout(() => (passAroundMode ? kioskInputRef : nameInputRef).current?.focus(), 20);
       return;
@@ -1014,7 +1166,7 @@ export function ClassIntakeAndSessionPanel({
     const entry: PendingIntakeEntry = {
       localId: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
       full_name: matched?.full_name || trimmed,
-      grade: selectedGrade,
+      grade: effectiveGrade,
       parent_name: matched?.parent_name || undefined,
       parent_phone: effectivePhone,
       matched_student_id: matched?.id ?? null,
@@ -1026,8 +1178,16 @@ export function ClassIntakeAndSessionPanel({
     };
 
     setPendingQueue((prev) => [entry, ...prev]);
+    recordCheckedInStudent({
+      student_id: matched?.id ?? null,
+      full_name: entry.full_name,
+      grade: effectiveGrade,
+      parent_phone: effectivePhone || null,
+      is_new: !matched,
+    });
     setFullName('');
     setParentPhone('');
+    setKioskPickedGrade('');
     setSelectedCandidate(null);
     setShowSuggestions(false);
     setLastAddedName(entry.full_name);
@@ -1333,7 +1493,7 @@ export function ClassIntakeAndSessionPanel({
                 }`}
               >
                 <ClipboardDocumentListIcon className="w-4 h-4" />
-                <span>{showKioskState ? 'Resume' : `State (${pendingQueue.length + issuedLogins.length})`}</span>
+                <span>{showKioskState ? 'Resume' : `State (${Math.max(checkedInLog.length, pendingQueue.length + issuedLogins.length)})`}</span>
               </button>
             </div>
           </div>
@@ -1419,7 +1579,77 @@ export function ClassIntakeAndSessionPanel({
                     </button>
                   </div>
 
-                  {issuedLogins.length > 0 && (
+                  {checkedInLog.length > 0 && (
+                    <div className="space-y-1.5">
+                      <div className="flex items-center justify-between gap-2">
+                        <p className="text-[10px] font-black uppercase tracking-wider text-emerald-800 dark:text-emerald-300">
+                          Checked In This Session ({checkedInLog.length})
+                        </p>
+                        <div className="flex items-center gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() =>
+                              void copyTextQuick(
+                                checkedInLog
+                                  .map(
+                                    (c, idx) =>
+                                      `${idx + 1}. ${c.full_name} (${c.grade})${c.email ? ` | User: ${c.email}` : ''}${c.password ? ` | Pass: ${c.password}` : ''}${c.rc_code ? ` | RC: ${c.rc_code}` : ''}`,
+                                  )
+                                  .join('\n'),
+                                'All Checked-In Students',
+                              )
+                            }
+                            className="px-2 py-1 rounded-lg bg-emerald-700 text-white text-[10px] font-black uppercase"
+                          >
+                            Copy All
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              if (confirm('Clear the local check-in log? (All saved students remain safely on the class roster.)')) {
+                                setCheckedInLog([]);
+                                setPassAroundAddedCount(0);
+                              }
+                            }}
+                            className="px-2 py-1 rounded-lg border border-border text-[10px] font-bold text-muted-foreground hover:text-foreground"
+                          >
+                            Clear Log
+                          </button>
+                        </div>
+                      </div>
+                      <div className="max-h-44 overflow-y-auto rounded-xl border border-emerald-500/30 divide-y divide-border">
+                        {checkedInLog.map((c, idx) => (
+                          <div key={c.key} className="px-3 py-2 flex items-center justify-between gap-2 bg-emerald-500/[0.04]">
+                            <div className="min-w-0">
+                              <p className="text-xs font-black text-foreground truncate">
+                                {idx + 1}. {c.full_name} <span className="font-semibold text-muted-foreground">· {c.grade}</span>
+                              </p>
+                              <p className="text-[10px] font-mono text-muted-foreground truncate">
+                                {c.email ? `${c.email}${c.password ? ` · ${c.password}` : ''}` : c.parent_phone || 'Queued for review'}
+                                {c.rc_code ? ` · ${c.rc_code}` : ''}
+                              </p>
+                            </div>
+                            {c.email && (
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  void copyTextQuick(
+                                    `${c.full_name}\nUsername: ${c.email}\nPassword: ${c.password || ''}\nRC Code: ${c.rc_code || ''}`,
+                                    c.full_name,
+                                  )
+                                }
+                                className="shrink-0 px-2 py-1 rounded-lg bg-emerald-700 text-white text-[10px] font-black uppercase"
+                              >
+                                Copy
+                              </button>
+                            )}
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+
+                  {issuedLogins.length > 0 && checkedInLog.length === 0 && (
                     <div className="space-y-1.5">
                       <p className="text-[10px] font-black uppercase tracking-wider text-emerald-800 dark:text-emerald-300">
                         New Student Logins Created ({issuedLogins.length})
@@ -1687,8 +1917,10 @@ export function ClassIntakeAndSessionPanel({
                     )}
                     <div className="space-y-1.5 pt-1 border-t border-border/60">
                       <div className="flex items-center justify-between gap-2">
-                        <span className="text-muted-foreground font-semibold">Parent WhatsApp</span>
-                        {!editingAckPhone && (
+                        <span className="text-muted-foreground font-semibold">
+                          Parent WhatsApp{requirePhone ? ' *' : ' (optional)'}
+                        </span>
+                        {!editingAckPhone && acknowledgeCandidate.parent_phone && (
                           <button
                             type="button"
                             onClick={() => {
@@ -1701,19 +1933,22 @@ export function ClassIntakeAndSessionPanel({
                           </button>
                         )}
                       </div>
-                      {editingAckPhone ? (
+                      {editingAckPhone || !acknowledgeCandidate.parent_phone ? (
                         <input
                           type="tel"
                           aria-label="Update parent WhatsApp number"
-                          value={ackPhoneOverride}
-                          onChange={(e) => setAckPhoneOverride(e.target.value)}
+                          value={editingAckPhone ? ackPhoneOverride : ackPhoneOverride}
+                          onChange={(e) => {
+                            if (!editingAckPhone) setEditingAckPhone(true);
+                            setAckPhoneOverride(e.target.value);
+                          }}
                           placeholder="0801 234 5678"
-                          autoFocus
-                          className="w-full h-12 rounded-xl border-2 border-primary bg-background px-3.5 text-base font-mono font-bold text-foreground"
+                          autoFocus={editingAckPhone}
+                          className="w-full h-12 rounded-xl border-2 border-primary/50 bg-background px-3.5 text-base font-mono font-bold text-foreground focus:border-primary focus:outline-none"
                         />
                       ) : (
                         <p className="text-base sm:text-xl font-mono font-black text-emerald-700 dark:text-emerald-400 tracking-wide">
-                          {acknowledgeCandidate.parent_phone || 'Not added yet'}
+                          {acknowledgeCandidate.parent_phone}
                         </p>
                       )}
                     </div>
@@ -1722,16 +1957,17 @@ export function ClassIntakeAndSessionPanel({
                   <div className="space-y-2 pt-1">
                     <button
                       type="button"
+                      disabled={submitting}
                       onClick={() =>
                         queueCandidateDirect(
                           acknowledgeCandidate,
-                          editingAckPhone ? ackPhoneOverride : undefined,
+                          (editingAckPhone || !acknowledgeCandidate.parent_phone) ? ackPhoneOverride : undefined,
                           ackGradeOverride || undefined,
                         )
                       }
-                      className="w-full h-14 sm:h-16 rounded-2xl bg-emerald-700 hover:bg-emerald-800 text-white text-base sm:text-lg font-black uppercase tracking-wider shadow-lg transition-all active:scale-[0.99]"
+                      className="w-full h-14 sm:h-16 rounded-2xl bg-emerald-700 hover:bg-emerald-800 disabled:opacity-50 text-white text-base sm:text-lg font-black uppercase tracking-wider shadow-lg transition-all active:scale-[0.99]"
                     >
-                      Yes, This Is My Record — Confirm ✓
+                      {submitting ? 'Saving Record…' : 'Yes, This Is My Record — Confirm ✓'}
                     </button>
                     <button
                       type="button"
@@ -1814,12 +2050,12 @@ export function ClassIntakeAndSessionPanel({
                                 key={cand.id}
                                 type="button"
                                 onClick={() => {
-                                  // Existing / Consent record with contact on file → Child Acknowledge screen (zero duplicates!)
-                                  if (hasPhoneOrConsent) {
-                                    setAcknowledgeCandidate(cand);
-                                  } else {
-                                    handleSelectCandidate(cand);
-                                  }
+                                  // Always open the clear Confirmation Card so every returning/consent student
+                                  // confirms their identity, grade, and optional parent phone with zero silent resets!
+                                  setAckPhoneOverride(cand.parent_phone || '');
+                                  setEditingAckPhone(false);
+                                  setAckGradeOverride(cand.grade && (SINGLE_GRADES as readonly string[]).includes(cand.grade) ? cand.grade : '');
+                                  setAcknowledgeCandidate(cand);
                                 }}
                                 className="w-full min-h-13 rounded-2xl border-2 border-emerald-500/40 bg-emerald-500/[0.08] hover:bg-emerald-500/15 px-3.5 py-2.5 text-left flex items-center justify-between gap-2.5 transition-all active:scale-[0.99]"
                               >
@@ -1833,11 +2069,11 @@ export function ClassIntakeAndSessionPanel({
                                       ? ' · Consent form on file ✓'
                                       : hasPhoneOrConsent
                                       ? ' · Already in system ✓'
-                                      : ' · Tap to select'}
+                                      : ' · Existing student'}
                                   </p>
                                 </div>
                                 <span className="shrink-0 rounded-xl bg-emerald-700 px-3 py-1.5 text-[11px] font-black uppercase tracking-wider text-white shadow-sm">
-                                  {hasPhoneOrConsent ? "That's Me ✓" : 'Select'}
+                                  That&apos;s Me ✓
                                 </span>
                               </button>
                             );
@@ -1854,7 +2090,7 @@ export function ClassIntakeAndSessionPanel({
                       {!lockGrade && (
                         <div className="space-y-1.5">
                           <label className="block text-[11px] font-black uppercase tracking-wider text-muted-foreground">
-                            Tap Your Grade / Class *
+                            Tap Your Grade / Class *{!kioskPickedGrade && <span className="ml-1 text-amber-600 dark:text-amber-400">(Choose yours)</span>}
                           </label>
                           {sectionGrades.length > 1 && (
                             <div className="grid grid-cols-3 gap-1.5 sm:gap-2">
@@ -1862,9 +2098,12 @@ export function ClassIntakeAndSessionPanel({
                                 <button
                                   key={g}
                                   type="button"
-                                  onClick={() => setSelectedGrade(g)}
+                                  onClick={() => {
+                                    setKioskPickedGrade(g);
+                                    setSelectedGrade(g);
+                                  }}
                                   className={`min-h-11 rounded-xl sm:rounded-2xl border-2 text-xs sm:text-base font-black transition-all ${
-                                    selectedGrade === g
+                                    kioskPickedGrade === g
                                       ? 'border-primary bg-primary text-primary-foreground shadow-sm'
                                       : 'border-border bg-background text-foreground hover:border-primary/50'
                                   }`}
@@ -1876,12 +2115,16 @@ export function ClassIntakeAndSessionPanel({
                           )}
                           <select
                             aria-label="Your grade"
-                            value={selectedGrade}
-                            onChange={(e) => setSelectedGrade(e.target.value)}
+                            value={kioskPickedGrade}
+                            onChange={(e) => {
+                              setKioskPickedGrade(e.target.value);
+                              if (e.target.value) setSelectedGrade(e.target.value);
+                            }}
                             className={`w-full rounded-xl sm:rounded-2xl border-2 border-border bg-background px-3.5 font-bold text-foreground ${
                               sectionGrades.length > 1 ? 'h-10 text-xs text-muted-foreground' : 'h-12 sm:h-14 text-base sm:text-lg'
                             }`}
                           >
+                            <option value="">{sectionGrades.length > 1 ? 'Or pick another grade…' : 'Select your Grade / Class *'}</option>
                             {SINGLE_GRADES.map((g) => (
                               <option key={g} value={g}>{sectionGrades.length > 1 ? `Other grade: ${g}` : g}</option>
                             ))}
@@ -2481,76 +2724,6 @@ export function ClassIntakeAndSessionPanel({
               </div>
             </div>
             </form>
-
-          {!passAroundMode && issuedLogins.length > 0 && (
-            <div className="rounded-2xl border-2 border-emerald-500/40 bg-emerald-500/[0.05] p-4 space-y-2.5 shadow-sm">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <div>
-                  <p className="text-xs font-black uppercase tracking-widest text-emerald-800 dark:text-emerald-300">
-                    Newly Added Student Login Details ({issuedLogins.length})
-                  </p>
-                  <p className="text-xs text-muted-foreground">
-                    Ready to sign in immediately at <code className="font-mono">/login</code> — no password reset required.
-                  </p>
-                </div>
-                <div className="flex items-center gap-2">
-                  <button
-                    type="button"
-                    onClick={() =>
-                      void copyTextQuick(
-                        issuedLogins
-                          .map(
-                            (c, i) =>
-                              `${i + 1}. ${c.full_name}${c.grade ? ` (${c.grade})` : ''} | Username: ${c.email} | Password: ${c.password || 'Saved'} | RC: ${c.rc_code}`,
-                          )
-                          .join('\n'),
-                        'All New Student Logins',
-                      )
-                    }
-                    className="min-h-9 rounded-xl bg-emerald-700 hover:bg-emerald-800 px-3 py-1.5 text-xs font-black text-white"
-                  >
-                    Copy All ({issuedLogins.length})
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setIssuedLogins([])}
-                    className="min-h-9 rounded-xl border border-border bg-card px-2.5 py-1.5 text-xs font-bold text-muted-foreground hover:text-foreground"
-                  >
-                    Dismiss
-                  </button>
-                </div>
-              </div>
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-2 max-h-60 overflow-y-auto">
-                {issuedLogins.map((c) => (
-                  <div key={`issued-${c.student_id}`} className="rounded-xl border border-border bg-card p-3 flex items-center justify-between gap-2">
-                    <div className="min-w-0">
-                      <p className="text-xs font-black text-foreground truncate">
-                        {c.full_name}{c.grade ? ` · ${c.grade}` : ''}
-                      </p>
-                      <p className="text-[11px] font-mono text-foreground truncate">
-                        User: <strong>{c.email}</strong>
-                      </p>
-                      <p className="text-[11px] font-mono text-emerald-800 dark:text-emerald-300 truncate">
-                        Pass: <strong>{c.password || 'Existing'}</strong> · RC: <strong>{c.rc_code}</strong>
-                      </p>
-                    </div>
-                    <button
-                      type="button"
-                      onClick={() =>
-                        void copyTextQuick(
-                          `${c.full_name}\nUsername: ${c.email}\nPassword: ${c.password || ''}\nRC Code: ${c.rc_code}`,
-                          c.full_name,
-                        )
-                      }
-                      className="shrink-0 min-h-9 px-3 py-1.5 rounded-lg border border-border bg-muted hover:bg-muted/80 text-xs font-black text-foreground"
-                    >
-                      Copy
-                    </button>
-                  </div>
-                ))}
-              </div>
-            </div>
-          )}
 
           {/* Teacher / Admin Post-Entry Smart Verification Queue (zero-lag collection → 1-click verify & save) */}
           {!passAroundMode && pendingQueue.length > 0 && (

@@ -287,9 +287,10 @@ export default function ClassDetailPage() {
   const isSchool = profile?.role === 'school';
   const canView = isStaff || isSchool;
 
-  const fetchData = async () => {
+  const fetchData = async (opts?: { silent?: boolean }) => {
     if (!id || !profile) return;
-    setLoading(true);
+    const silent = Boolean(opts?.silent) || (Boolean(cls) && showIntakePanel);
+    if (!silent) setLoading(true);
     setError(null);
     const supabase = createClient();
     let classLoaded = false;
@@ -615,7 +616,7 @@ export default function ClassDetailPage() {
         (row.exam_id && work.exams.has(row.exam_id));
       if (!mine) return;
       clearTimeout(pending);
-      pending = setTimeout(() => { void fetchData(); }, 1200);
+      pending = setTimeout(() => { void fetchData({ silent: true }); }, 1200);
     };
 
     const channel = supabase
@@ -2710,7 +2711,7 @@ export default function ClassDetailPage() {
                         destinationClasses={destinationClasses}
                         initialTab={intakePanelTab}
                         onClose={() => setShowIntakePanel(false)}
-                        onRefresh={fetchData}
+                        onRefresh={() => fetchData({ silent: true })}
                       />
                     )}
 

@@ -171,7 +171,7 @@ export async function GET(request: NextRequest) {
       ),
       admin
         .from('academic_terms')
-        .select('id')
+        .select('id, academic_year, term_label, term_number')
         .eq('term_label', boundary.termLabel)
         .eq('academic_year', boundary.periodLabel)
         .maybeSingle(),
@@ -223,13 +223,30 @@ export async function GET(request: NextRequest) {
       }
     });
 
-    const enriched = classData.map((c: any) => ({
-      ...c,
-      current_students: confirmedMap[c.id] ?? 0,
-      total_active_students: countMap[c.id] ?? 0,
-      confirmed_students: confirmedMap[c.id] ?? 0,
-      unconfirmed_students: unconfirmedMap[c.id] ?? 0,
-    }));
+    const canonicalTermObj = canonicalTerm as { id?: string; academic_year?: string; term_label?: string; term_number?: number } | null;
+    const enriched = classData.map((c: any) => {
+      const enrType = c.academic_offerings?.enrollment_type ?? null;
+      const isTermly = !enrType || enrType === 'school' || enrType === 'online';
+      const staleTerm = Boolean(
+        isTermly
+        && c.status !== 'completed'
+        && canonicalTermObj?.id
+        && (
+          !c.academic_terms
+          || c.academic_terms.academic_year !== boundary.periodLabel
+          || c.academic_terms.term_label !== boundary.termLabel
+        ),
+      );
+      return {
+        ...c,
+        academic_terms: staleTerm ? canonicalTermObj : c.academic_terms,
+        term_id: staleTerm && canonicalTermObj?.id ? canonicalTermObj.id : c.term_id,
+        current_students: confirmedMap[c.id] ?? 0,
+        total_active_students: countMap[c.id] ?? 0,
+        confirmed_students: confirmedMap[c.id] ?? 0,
+        unconfirmed_students: unconfirmedMap[c.id] ?? 0,
+      };
+    });
 
     return NextResponse.json({ data: enriched });
   } catch (err: any) {

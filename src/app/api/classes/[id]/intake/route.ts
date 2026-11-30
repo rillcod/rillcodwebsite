@@ -233,12 +233,20 @@ export async function GET(
         .limit(100);
       const formIds = (forms ?? []).map((f: any) => f.id).filter(Boolean);
       if (formIds.length > 0) {
-        const { data: responses } = await admin
-          .from('consent_responses')
-          .select('id, student_id, parent_id, response_data, signed_at')
-          .in('form_id', formIds)
-          .order('signed_at', { ascending: false })
-          .limit(600);
+        const [{ data: responses }, { data: leads }] = await Promise.all([
+          admin
+            .from('consent_responses')
+            .select('id, student_id, parent_id, response_data, signed_at')
+            .in('form_id', formIds)
+            .order('signed_at', { ascending: false })
+            .limit(600),
+          admin
+            .from('form_leads')
+            .select('id, matched_student_id, response_data, submitted_at')
+            .in('form_id', formIds)
+            .order('submitted_at', { ascending: false })
+            .limit(600),
+        ]);
 
         const knownPortalNames = new Set(
           rows.map((r: any) => String(r.full_name || '').trim().toLowerCase()).filter(Boolean),
@@ -268,6 +276,40 @@ export async function GET(
               parent_name: pName,
               parent_phone: pPhone,
             });
+          }
+        }
+
+        // Also merge public consent form leads (including multi-sibling children[])
+        for (const lead of leads ?? []) {
+          const rd = (lead.response_data && typeof lead.response_data === 'object'
+            ? lead.response_data
+            : {}) as Record<string, any>;
+          const pName = String(rd.parent_name || rd.guardian_name || '').trim() || null;
+          const pPhone = normalizePhoneInput(rd.parent_whatsapp || rd.parent_phone || rd.phone) || null;
+          if (lead.matched_student_id && !consentByStudentId.has(lead.matched_student_id)) {
+            consentByStudentId.set(lead.matched_student_id, {
+              parent_name: pName,
+              parent_phone: pPhone,
+              signed_at: lead.submitted_at,
+            });
+          }
+          const childrenList = Array.isArray(rd.children) && rd.children.length > 0
+            ? (rd.children as Array<Record<string, any>>)
+            : [{ name: rd.child_name, class: rd.child_class }];
+          for (let ci = 0; ci < childrenList.length; ci++) {
+            const entry = childrenList[ci];
+            const cName = cleanStudentName(String(entry?.name || ''));
+            const cGrade = cleanGrade(String(entry?.class || rd.child_class || '')) || null;
+            if (cName.length >= 2 && !knownPortalNames.has(cName.toLowerCase())) {
+              knownPortalNames.add(cName.toLowerCase());
+              unlinkedConsentEntries.push({
+                id: `consent:lead:${lead.id}:${ci}`,
+                full_name: cName,
+                grade: cGrade,
+                parent_name: pName,
+                parent_phone: pPhone,
+              });
+            }
           }
         }
       }
@@ -349,15 +391,36 @@ export async function POST(
       const rawGrade = String(body?.grade || cls.qa_grade_key || '').trim();
       const resolvedGrade = cleanGrade(rawGrade) || canonicalGrade(cls.qa_grade_key || cls.name) || rawGrade || null;
       const parentPhone = normalizePhoneInput(body?.parent_phone);
+      const parentName = String(body?.parent_name || '').trim() || null;
+      const rawMatchId = String(body?.matched_student_id || '').trim() || null;
+      const explicitMatchId = rawMatchId && !rawMatchId.startsWith('consent:') ? rawMatchId : null;
 
-      // Check if student with same normalized name already exists in this class
-      const { data: existingInClass } = await admin
-        .from('portal_users')
-        .select('id, full_name, email, grade, metadata')
-        .eq('class_id', classId)
-        .eq('role', 'student')
-        .ilike('full_name', cleanedName)
-        .maybeSingle();
+      // Resolve existing student cleanly:
+      // 1) Explicit matched_student_id picked in Pass-Around Kiosk / autocomplete
+      // 2) Exact name already in this class
+      // 3) Exact name anywhere in this school (even if still attached to last term's class_id)
+      let existingMatched: any = null;
+      if (explicitMatchId) {
+        const { data } = await admin
+          .from('portal_users')
+          .select('id, full_name, email, grade, class_id, metadata')
+          .eq('id', explicitMatchId)
+          .eq('role', 'student')
+          .neq('is_deleted', true)
+          .maybeSingle();
+        existingMatched = data;
+      }
+
+      const { data: existingInClass } = existingMatched?.class_id === classId
+        ? { data: existingMatched }
+        : await admin
+            .from('portal_users')
+            .select('id, full_name, email, grade, metadata')
+            .eq('class_id', classId)
+            .eq('role', 'student')
+            .neq('is_deleted', true)
+            .ilike('full_name', cleanedName)
+            .maybeSingle();
 
       let studentId: string;
       let studentEmail: string;
@@ -380,16 +443,18 @@ export async function POST(
           forceCrossTeacher: true,
         });
       } else {
-        // Also check if an unassigned/archived student with the same name exists in this school
-        let existingInSchool: any = null;
-        if (cls.school_id) {
+        // Also check if an existing student with the same name exists anywhere in this school
+        // (including prior-session classes like JSS 1 → JSS 2, or unassigned/archived rows)
+        let existingInSchool: any = existingMatched;
+        if (!existingInSchool && cls.school_id) {
           const { data } = await admin
             .from('portal_users')
             .select('id, full_name, email, grade, class_id, metadata')
             .eq('school_id', cls.school_id)
             .eq('role', 'student')
+            .neq('is_deleted', true)
             .ilike('full_name', cleanedName)
-            .is('class_id', null)
+            .limit(1)
             .maybeSingle();
           existingInSchool = data;
         }
@@ -485,6 +550,9 @@ export async function POST(
         nextMeta.parent_phone = parentPhone;
         nextMeta.parent_phone_source = 'class_intake';
       }
+      if (parentName && !nextMeta.parent_name) {
+        nextMeta.parent_name = parentName;
+      }
 
       const portalUpdate: Record<string, any> = {
         full_name: cleanedName,
@@ -517,6 +585,9 @@ export async function POST(
         if (parentPhone) {
           studentPatch.parent_phone = parentPhone;
         }
+        if (parentName) {
+          studentPatch.parent_name = parentName;
+        }
         await admin.from('students').update(studentPatch).eq('id', existingStudentRow.id);
       } else {
         await admin.from('students').insert({
@@ -529,6 +600,7 @@ export async function POST(
           current_class: cls.name,
           grade: resolvedGrade,
           grade_level: resolvedGrade,
+          parent_name: parentName,
           parent_phone: parentPhone || null,
           is_active: true,
           status: 'approved',

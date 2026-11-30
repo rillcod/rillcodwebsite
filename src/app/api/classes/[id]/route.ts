@@ -127,14 +127,35 @@ export async function GET(
       .eq('class_id', id),
     admin
       .from('academic_terms')
-      .select('id')
+      .select('id, academic_year, term_label, term_number')
       .eq('term_label', boundary.termLabel)
       .eq('academic_year', boundary.periodLabel)
       .maybeSingle(),
   ]);
 
-  const canonicalTermId = (termRes.data as { id?: string } | null)?.id ?? null;
+  const canonicalTerm = (termRes.data as { id?: string; academic_year?: string; term_label?: string; term_number?: number } | null) ?? null;
+  const canonicalTermId = canonicalTerm?.id ?? null;
   const classEnrollmentType = (data as any)?.academic_offerings?.enrollment_type ?? null;
+  const isTermlyClass = !classEnrollmentType || classEnrollmentType === 'school' || classEnrollmentType === 'online';
+  const existingTerm = (data as any)?.academic_terms as { id?: string; academic_year?: string; term_label?: string } | null;
+  const termIsStale = Boolean(
+    isTermlyClass
+    && (data as any)?.status !== 'completed'
+    && canonicalTermId
+    && (
+      !existingTerm
+      || existingTerm.academic_year !== boundary.periodLabel
+      || existingTerm.term_label !== boundary.termLabel
+    ),
+  );
+  if (termIsStale && canonicalTermId) {
+    // Self-heal stale Third Term term_id on active school classes so headers, rosters, and enrollments align to the live term.
+    void admin
+      .from('classes')
+      .update({ term_id: canonicalTermId })
+      .eq('id', id)
+      .then(() => {}, () => {});
+  }
   const rosterByStudent = new Map<string, any>();
   for (const r of (rosterRes.data ?? []) as any[]) {
     if (!r?.student_id) continue;
@@ -166,6 +187,8 @@ export async function GET(
   return NextResponse.json({
     data: {
       ...data,
+      academic_terms: termIsStale && canonicalTerm ? canonicalTerm : (data as any).academic_terms,
+      term_id: termIsStale && canonicalTermId ? canonicalTermId : (data as any).term_id,
       current_students: confirmedStudents,
       confirmed_students: confirmedStudents,
       unconfirmed_students: unconfirmedStudents,

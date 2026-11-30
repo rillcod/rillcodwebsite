@@ -48,6 +48,7 @@ import { automaticResultHasNoEvidence } from '@/lib/reports/score';
 import { formatHostMark, hostLearningEvidence, hostSchoolScoreboard } from '@/lib/academic/host-marks';
 import { printClassMasterBroadsheet } from '@/lib/reports/office-printables';
 import { resolveReportClassIdentity } from '@/lib/reports/class-identity';
+import { compareClassNames } from '@/lib/cards/exportRoster';
 import { accessCardCodeForStudent, formatAccessCardCodeDisplay } from '@/lib/access-card-code';
 import { escapeHtml } from '@/lib/cbt/print-utils';
 import { ScaledReportCard, generateReportPDF, shareReportCard } from '@/lib/pdf-utils';
@@ -209,7 +210,7 @@ function ResultsPageInner() {
     const [filterParentEmail, setFilterParentEmail] = useState<'all' | 'has' | 'missing'>('all');
     const [showAllSessionsRoster, setShowAllSessionsRoster] = useState(false);
     const currentSessionBoundary = getSessionBoundary();
-    const [sortBy, setSortBy] = useState<'name' | 'grade' | 'status' | 'school' | 'date'>('name');
+    const [sortBy, setSortBy] = useState<'name' | 'grade' | 'score' | 'status' | 'school' | 'date'>('name');
     const [sortDir, setSortDir] = useState<'asc' | 'desc'>('asc'); // asc = A→Z / oldest first; desc = Z→A / newest first
     const [filterTeacher, setFilterTeacher] = useState(''); // admin: filter by class teacher (lms-isolation specificity)
     // Report date/time range — filters students by when their report was last created/updated.
@@ -960,7 +961,13 @@ function ResultsPageInner() {
         // Report status rank: needs-attention first (no report → draft → published) when sorting by status.
         const statusRank = (s: any) => { const r = reportsMap[s.id]; return !r ? 0 : r.is_published ? 2 : 1; };
         const reportMs = (s: any) => { const r = reportsMap[s.id]; const v = dateBasis === 'system' ? r?.updated_at : (r?.report_date || r?.updated_at); return v ? new Date(v).getTime() : 0; };
-        if (sortBy === 'grade') return dir * (((a as any).grade_level ?? '').localeCompare((b as any).grade_level ?? '') || (a.full_name ?? '').localeCompare(b.full_name ?? ''));
+        const reportScore = (s: any) => { const r = reportsMap[s.id]; return typeof r?.overall_score === 'number' ? r.overall_score : -1; };
+        const gradeLabel = (s: any) => {
+            const id = resolveReportClassIdentity({ studentGrade: (s as any).grade ?? (s as any).grade_level, sectionClass: (s as any).section_class });
+            return id.classLabel || id.rawSection || '';
+        };
+        if (sortBy === 'grade') return dir * (compareClassNames(gradeLabel(a), gradeLabel(b)) || (a.full_name ?? '').localeCompare(b.full_name ?? ''));
+        if (sortBy === 'score') return dir * ((reportScore(b) - reportScore(a)) || (a.full_name ?? '').localeCompare(b.full_name ?? ''));
         if (sortBy === 'school') return dir * (studentSchoolName(a).localeCompare(studentSchoolName(b)) || (a.full_name ?? '').localeCompare(b.full_name ?? ''));
         if (sortBy === 'status') return dir * ((statusRank(a) - statusRank(b)) || (a.full_name ?? '').localeCompare(b.full_name ?? ''));
         if (sortBy === 'date') return dir * ((reportMs(a) - reportMs(b)) || (a.full_name ?? '').localeCompare(b.full_name ?? ''));
@@ -2046,9 +2053,10 @@ function ResultsPageInner() {
                                         </div>
                                         <div className="flex flex-col gap-1.5 sm:flex-row sm:items-center">
                                             <span className="text-[11px] font-black uppercase tracking-wider text-muted-foreground whitespace-nowrap">Sort by</span>
-                                            <select value={sortBy} onChange={e => setSortBy(e.target.value as 'name' | 'grade' | 'status' | 'school' | 'date')} title="Sort the student list" className={`${selectCls} flex-1`}>
+                                            <select value={sortBy} onChange={e => setSortBy(e.target.value as 'name' | 'grade' | 'score' | 'status' | 'school' | 'date')} title="Sort the student list" className={`${selectCls} flex-1`}>
                                                 <option value="name">Name</option>
-                                                <option value="grade">Grade</option>
+                                                <option value="grade">Class / Grade</option>
+                                                <option value="score">Score (High → Low)</option>
                                                 <option value="status">Report status (needs first)</option>
                                                 <option value="school">School</option>
                                                 <option value="date">Report date</option>
