@@ -30,8 +30,9 @@ import { deriveSchoolPricingFromInvoice } from '@/lib/billing/derive-school-pric
 import { liveSchoolTermRef, buildSchoolTermMetadata, schoolSessionDisplay } from '@/lib/finance/school-term';
 import { academicYearOptions, periodStartYear } from '@/lib/reports/academic-period';
 import { resolveReportClassIdentity } from '@/lib/reports/class-identity';
+import { ManualCollectionSheetPanel } from './ManualCollectionSheetPanel';
 
-type DocType = 'payment_register' | 'attendance_roster' | 'billing_statement' | 'fee_slips';
+type DocType = 'payment_register' | 'attendance_roster' | 'billing_statement' | 'fee_slips' | 'manual_sheet';
 const DOCS_STORAGE_KEY = 'rillcod_billing_docs_recent';
 const LIVE_SCHOOL_TERM = liveSchoolTermRef();
 const YEAR_OPTIONS = academicYearOptions().map((p) => periodStartYear(p)).filter(Boolean);
@@ -76,6 +77,14 @@ const DOC_META: Record<DocType, {
     subtitle: 'One printable fee slip per student for physical distribution',
     emoji: '🗂',
     uiTone: 'fuchsia',
+  },
+  manual_sheet: {
+    code: 'CS',
+    title: 'Blank / Manual Collection Sheet',
+    short: 'Blank / Manual Sheet',
+    subtitle: 'Phone-first entry for any student (on-system, old-term, or ex-student) + blank printable form',
+    emoji: '✍️',
+    uiTone: 'teal',
   },
 };
 
@@ -1450,7 +1459,7 @@ body{background:#fff;color:#111;-webkit-print-color-adjust:exact;print-color-adj
       {/* Step 1 — Document type */}
       <div>
         <p className="text-[10px] font-black uppercase tracking-widest text-primary mb-2">Step 1 — Choose Document Type</p>
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
           {([
             {
               id: 'billing_statement' as const,
@@ -1466,6 +1475,14 @@ body{background:#fff;color:#111;-webkit-print-color-adjust:exact;print-color-adj
               tone: 'border-emerald-500/30 bg-emerald-500/5',
               active: 'border-emerald-500 bg-emerald-500/10',
               codeCls: 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400',
+            },
+            {
+              id: 'manual_sheet' as const,
+              badge: 'Phone-First',
+              tip: 'Enter any student (on-system, old-term, or ex-student) + printable blank sheet.',
+              tone: 'border-teal-500/35 bg-teal-500/5',
+              active: 'border-teal-500 bg-teal-500/10',
+              codeCls: 'bg-teal-500/15 text-teal-700 dark:text-teal-300',
             },
             {
               id: 'attendance_roster' as const,
@@ -1552,7 +1569,7 @@ body{background:#fff;color:#111;-webkit-print-color-adjust:exact;print-color-adj
             </p>
           </div>
 
-          {docType === 'payment_register' && (
+          {(docType === 'payment_register' || docType === 'manual_sheet') && (
             <>
               <div>
                 <DocsLbl>Academic Year</DocsLbl>
@@ -1913,7 +1930,21 @@ body{background:#fff;color:#111;-webkit-print-color-adjust:exact;print-color-adj
         </div>
       )}
 
-      {/* Step 3 — Generate */}
+      {/* Step 3 — Generate (or Phone-First Manual Collection Sheet) */}
+      {docType === 'manual_sheet' ? (
+        <ManualCollectionSheetPanel
+          schoolId={schoolId}
+          schoolName={school?.name || ''}
+          termLabel={termLabel}
+          academicYear={academicYear}
+          termNumber={termNumber}
+          defaultRate={flatRate}
+          currency={currency}
+          preparedBy={profile?.full_name || 'Finance Officer'}
+          bankAccounts={bankAccounts}
+          logoSrc={logoSrc}
+        />
+      ) : (
       <div>
         <p className="text-[10px] font-black uppercase tracking-widest text-primary mb-2">Step 3 — Generate &amp; Print</p>
         <div className="flex items-center gap-3 flex-wrap">
@@ -1989,6 +2020,7 @@ body{background:#fff;color:#111;-webkit-print-color-adjust:exact;print-color-adj
           </div>
         )}
       </div>
+      )}
 
       {/* ── Inline preview pane (billing_statement preview mode) ───── */}
       {docType === 'billing_statement' && previewHtml && (
