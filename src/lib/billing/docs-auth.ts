@@ -19,7 +19,7 @@ export async function requireBillingDocsCaller(opts?: { adminOnly?: boolean }): 
     .maybeSingle();
   if (!data) return null;
   if (opts?.adminOnly && data.role !== 'admin') return null;
-  if (!opts?.adminOnly && !['admin', 'school'].includes(data.role)) return null;
+  if (!opts?.adminOnly && !['admin', 'school', 'teacher'].includes(data.role)) return null;
   return data as BillingDocsCaller;
 }
 

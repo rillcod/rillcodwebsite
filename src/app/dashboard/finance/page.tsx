@@ -2434,7 +2434,21 @@ export default function FinancePage() {
             </>
           )}
           {tab === 'invoices' && (
-            <OperationsHub embedded workspace="invoices" defaultTab={pickOpsTab(opsParam, 'invoices')} />
+            <div className="space-y-6">
+              <OperationsHub embedded workspace="invoices" defaultTab={pickOpsTab(opsParam, 'invoices')} />
+              {(profile.role === 'teacher' || profile.role === 'school') && (
+                <div className="space-y-3 pt-4 border-t border-border">
+                  <div>
+                    <p className="text-[10px] font-black uppercase tracking-[0.2em] text-muted-foreground">School Billing Registers</p>
+                    <h3 className="text-lg font-black text-foreground mt-0.5">Payment Registers &amp; Collection Sheets</h3>
+                    <p className="text-sm text-muted-foreground mt-1">
+                      Generate class-grouped payment registers, record manual receipt numbers, and print collection sheets for your school.
+                    </p>
+                  </div>
+                  <SchoolBillingDocsPanel />
+                </div>
+              )}
+            </div>
           )}
           {tab === 'collections' && (
             <OperationsHub embedded workspace="collections" defaultTab={pickOpsTab(opsParam, 'collections')} />

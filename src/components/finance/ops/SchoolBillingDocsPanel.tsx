@@ -30,6 +30,13 @@ import { deriveSchoolPricingFromInvoice } from '@/lib/billing/derive-school-pric
 import { liveSchoolTermRef, buildSchoolTermMetadata, schoolSessionDisplay } from '@/lib/finance/school-term';
 import { academicYearOptions, periodStartYear } from '@/lib/reports/academic-period';
 import { resolveReportClassIdentity } from '@/lib/reports/class-identity';
+import {
+  buildClassSummaryTableHtml,
+  groupBillingRowsByClass,
+  matchesClassFilter,
+  nextSequentialReceiptNo,
+  normalizeCollectionClass,
+} from '@/lib/billing/class-grouping';
 import { ManualCollectionSheetPanel } from './ManualCollectionSheetPanel';
 
 type DocType = 'payment_register' | 'attendance_roster' | 'billing_statement' | 'fee_slips' | 'manual_sheet';
@@ -93,7 +100,12 @@ function docTitleBand(type: DocType) {
   return `<div class="doc-title-band keep"><h1>${m.title}</h1></div>`;
 }
 
-interface School { id: string; name: string; }
+interface School {
+  id: string;
+  name: string;
+  rillcod_quota_percent?: number | null;
+  commission_rate?: number | null;
+}
 interface StudentRow {
   id: string;
   full_name: string;
@@ -361,6 +373,7 @@ interface LastStatement {
 
 export function SchoolBillingDocsPanel() {
   const { profile } = useAuth();
+  const isAdmin = profile?.role === 'admin';
 
   const [docType, setDocType] = useState<DocType>('payment_register');
   const [schools, setSchools] = useState<School[]>([]);
@@ -375,6 +388,11 @@ export function SchoolBillingDocsPanel() {
   const [dateTo, setDateTo] = useState('');
   /** Empty means every class level; otherwise the document covers one level. */
   const [gradeFilter, setGradeFilter] = useState('');
+  /** Default true: group printed registers/rosters/statements by class with per-class subtotals. */
+  const [groupPdfByClass, setGroupPdfByClass] = useState(true);
+  /** Show Rillcod % vs School % remittance split on Payment Register & Billing Statement. */
+  const [showDocSplit, setShowDocSplit] = useState(true);
+  const [docRillcodPct, setDocRillcodPct] = useState('70');
   /** Default true: exclude unconfirmed 3rd-term carryover students unless they already have a receipt/invoice. */
   const [currentSessionOnly, setCurrentSessionOnly] = useState(true);
   const [loading, setLoading] = useState(false);
@@ -402,6 +420,8 @@ export function SchoolBillingDocsPanel() {
   const [editorStudents, setEditorStudents] = useState<StudentRow[]>([]);
   const [loadingEditorStudents, setLoadingEditorStudents] = useState(false);
   const [editorSearch, setEditorSearch] = useState('');
+  const [editorClassFilter, setEditorClassFilter] = useState('');
+  const [seqReceiptStart, setSeqReceiptStart] = useState('');
   const [showPasteReceipts, setShowPasteReceipts] = useState(false);
   const [pasteReceiptsText, setPasteReceiptsText] = useState('');
   const receiptInputRefs = useRef<Record<string, HTMLInputElement | null>>({});
@@ -546,9 +566,16 @@ export function SchoolBillingDocsPanel() {
       try {
         const r = await fetch('/api/billing/docs/data?bootstrap=1', { cache: 'no-store' });
         const j = r.ok ? await r.json() : { data: {} };
-        setSchools(j.data?.schools ?? []);
+        const loadedSchools = (j.data?.schools ?? []) as School[];
+        setSchools(loadedSchools);
         setBankAccounts((j.data?.bankAccounts ?? []).filter((a: any) => a.is_active !== false));
         setOverdueSchools(j.data?.overdueSchools ?? []);
+        // Auto-select school for teachers / school partners (or single-school lists)
+        if (loadedSchools.length === 1) {
+          setSchoolId(loadedSchools[0].id);
+        } else if (profile?.school_id && loadedSchools.some((s) => s.id === profile.school_id)) {
+          setSchoolId(profile.school_id);
+        }
       } catch { /* ignore */ }
 
       try {
@@ -583,6 +610,48 @@ export function SchoolBillingDocsPanel() {
     };
     init();
   }, []); // eslint-disable-line
+
+  // Auto-sync agreed Rillcod share % when partner school changes
+  useEffect(() => {
+    if (!schoolId) return;
+    const selected = schools.find((s) => s.id === schoolId);
+    const rate =
+      (selected?.rillcod_quota_percent && selected.rillcod_quota_percent > 0 ? selected.rillcod_quota_percent : null) ??
+      (selected?.commission_rate && selected.commission_rate > 0 ? selected.commission_rate : null);
+    if (rate != null) {
+      setDocRillcodPct(String(rate));
+    }
+  }, [schoolId, schools]);
+
+  // Helper: fill sequential receipt numbers (e.g. WOF-001, WOF-002...) for visible students without one
+  const fillSequentialReceipts = (visibleList: StudentRow[]) => {
+    const start = seqReceiptStart.trim();
+    if (!start) {
+      toast.error('Enter a starting receipt number first (e.g. WOF-001).');
+      return;
+    }
+    let current = start;
+    let filled = 0;
+    const next = { ...manualReceipts };
+    for (const stu of visibleList) {
+      if (next[stu.id]?.receiptNo?.trim()) continue;
+      next[stu.id] = { ...(next[stu.id] ?? { receiptNo: '' }), receiptNo: current };
+      filled++;
+      const nxt = nextSequentialReceiptNo(current);
+      if (!nxt) break;
+      current = nxt;
+    }
+    if (filled === 0) {
+      toast.info('All visible students already have a receipt number.');
+      return;
+    }
+    setManualReceipts(next);
+    if (manualReceiptStorageKey && typeof window !== 'undefined') {
+      try { localStorage.setItem(manualReceiptStorageKey, JSON.stringify(next)); } catch { /* ignore */ }
+    }
+    setSeqReceiptStart(current);
+    toast.success(`Filled ${filled} sequential receipt number${filled === 1 ? '' : 's'}.`);
+  };
 
   // Auto-lookup matching school invoice when school + term + year changes
   useEffect(() => {
@@ -822,7 +891,21 @@ export function SchoolBillingDocsPanel() {
       let paidCount = 0;
       let totalCollected = 0;
 
-      const rows = students.map((s, i) => {
+      type RegisterRenderRow = {
+        full_name: string;
+        grade: string;
+        cls: string;
+        amount: number;
+        isPaid: boolean;
+        hasReceipt: boolean;
+        receiptNoHtml: string;
+        receiptBold: boolean;
+        datePaid: string;
+        status: string;
+        statusColor: string;
+      };
+
+      const computedRows: RegisterRenderRow[] = students.map((s) => {
         const inv = invMap[s.id];
         const rec = recMap[s.id];
         const manual = manualReceipts[s.id];
@@ -838,26 +921,98 @@ export function SchoolBillingDocsPanel() {
         const status = isPaid ? 'PAID' : inv ? inv.status.toUpperCase() : (blankFillLines ? '' : 'PENDING');
         const statusColor = isPaid
           ? '#059669' : inv?.status === 'sent' ? '#d97706' : '#6b7280';
-        const receiptNo = manualNo || rec?.receipt_number || (blankFillLines ? writeLine : '—');
+        const receiptNoHtml = manualNo || rec?.receipt_number || (blankFillLines ? writeLine : '—');
         const datePaid = manual?.datePaid
           ? fmtDate(manual.datePaid)
           : rec?.issued_at
             ? fmtDate(rec.issued_at)
             : (blankFillLines ? writeLine : '—');
         const identity = resolveReportClassIdentity({ studentGrade: s.grade, sectionClass: s.section_class });
-        const grade = identity.classLabel || '—';
+        const grade = normalizeCollectionClass(identity.classLabel || '') || identity.classLabel || 'Unassigned';
         const cls = identity.sectionLabel || '—';
-        return `<tr>
-          <td style="text-align:center;color:#9ca3af">${i + 1}</td>
-          <td style="font-weight:700">${s.full_name}</td>
-          <td style="text-align:center;font-weight:700">${grade}</td>
-          <td style="text-align:center;font-size:10px">${cls}</td>
-          <td style="text-align:right;font-weight:700">${amount ? fmt(amount, currency) : (blankFillLines ? writeLine : '—')}</td>
-          <td style="text-align:center;font-family:monospace;font-size:10px;font-weight:${manualNo || rec?.receipt_number ? '800' : '400'}">${receiptNo}</td>
-          <td style="text-align:center">${datePaid}</td>
-          <td style="text-align:center;font-weight:900;color:${statusColor}">${status || writeLine}</td>
+        return {
+          full_name: s.full_name,
+          grade,
+          cls,
+          amount,
+          isPaid,
+          hasReceipt: Boolean(manualNo || rec?.receipt_number),
+          receiptNoHtml,
+          receiptBold: Boolean(manualNo || rec?.receipt_number),
+          datePaid,
+          status,
+          statusColor,
+        };
+      });
+
+      const renderRegRow = (r: RegisterRenderRow, num: number) => `<tr>
+          <td style="text-align:center;color:#9ca3af">${num}</td>
+          <td style="font-weight:700">${r.full_name}</td>
+          <td style="text-align:center;font-weight:700">${r.grade}</td>
+          <td style="text-align:center;font-size:10px">${r.cls}</td>
+          <td style="text-align:right;font-weight:700">${r.amount ? fmt(r.amount, currency) : (blankFillLines ? writeLine : '—')}</td>
+          <td style="text-align:center;font-family:monospace;font-size:10px;font-weight:${r.receiptBold ? '800' : '400'}">${r.receiptNoHtml}</td>
+          <td style="text-align:center">${r.datePaid}</td>
+          <td style="text-align:center;font-weight:900;color:${r.statusColor}">${r.status || writeLine}</td>
         </tr>`;
-      }).join('');
+
+      const regGroups = groupBillingRowsByClass(computedRows, {
+        getClass: (r) => r.grade,
+        getName: (r) => r.full_name,
+        getAmount: (r) => (r.isPaid ? r.amount : 0),
+        isPaid: (r) => r.isPaid,
+        hasReceipt: (r) => r.hasReceipt,
+        groupByParentGrade: true,
+      });
+
+      const rows = groupPdfByClass && regGroups.length > 1
+        ? regGroups.map((grp) => `
+            <tr>
+              <td colspan="8" style="background:#d1fae5;color:#065f46;font-weight:900;font-size:10px;text-transform:uppercase;letter-spacing:.5px;padding:6px 10px;border-top:2px solid #059669">
+                <span>${grp.classLabel}</span>
+                <span style="float:right;font-weight:800;color:#047857">${grp.studentCount} Student${grp.studentCount === 1 ? '' : 's'} · ${grp.paidCount} Paid · ${grp.studentCount - grp.paidCount} Pending · Collected: ${fmt(grp.totalAmount, currency)}</span>
+              </td>
+            </tr>
+            ${grp.rows.map((r, idx) => renderRegRow(r, idx + 1)).join('')}
+          `).join('')
+        : computedRows.map((r, i) => renderRegRow(r, i + 1)).join('');
+
+      const rPct = Math.min(100, Math.max(0, parseFloat(docRillcodPct) || 0));
+      const sPct = Math.max(0, Math.round((100 - rPct) * 100) / 100);
+      const rillcodDue = Math.round((totalCollected * rPct) / 100);
+      const schoolRetained = Math.max(0, totalCollected - rillcodDue);
+
+      const regClassSummaryHtml = groupPdfByClass && regGroups.length > 1
+        ? buildClassSummaryTableHtml(regGroups, {
+            accentHex: '059669',
+            fmtMoney: (n) => fmt(n, currency),
+            mode: 'register',
+            showSplit: showDocSplit,
+            rillcodPct: rPct,
+          })
+        : '';
+
+      const regSplitHtml = showDocSplit && totalCollected > 0
+        ? `<div class="keep" style="margin-top:10px;border:1.5px solid #059669;border-radius:8px;overflow:hidden">
+            <div style="background:#059669;color:#fff;padding:5px 12px;font-size:8.5px;font-weight:900;text-transform:uppercase;letter-spacing:.6px">
+              Revenue Share &amp; Remittance Breakdown (${rPct}% Rillcod · ${sPct}% School)
+            </div>
+            <div style="display:grid;grid-template-columns:1fr 1fr 1fr;background:#f0fdf4">
+              <div style="padding:9px 12px;border-right:1px solid #d1fae5;text-align:center">
+                <div style="font-size:7.5px;font-weight:800;color:#4b5563;text-transform:uppercase">Gross Collected</div>
+                <div style="font-size:15px;font-weight:900;color:#111;margin-top:2px">${fmt(totalCollected, currency)}</div>
+              </div>
+              <div style="padding:9px 12px;border-right:1px solid #d1fae5;text-align:center">
+                <div style="font-size:7.5px;font-weight:800;color:#4b5563;text-transform:uppercase">School Share (${sPct}%)</div>
+                <div style="font-size:15px;font-weight:900;color:#374151;margin-top:2px">${fmt(schoolRetained, currency)}</div>
+              </div>
+              <div style="padding:9px 12px;background:#d1fae5;text-align:center">
+                <div style="font-size:7.5px;font-weight:900;color:#065f46;text-transform:uppercase">Net Remittance to Rillcod (${rPct}%)</div>
+                <div style="font-size:17px;font-weight:900;color:#064e3b;margin-top:2px">${fmt(rillcodDue, currency)}</div>
+              </div>
+            </div>
+          </div>`
+        : '';
 
       const html = `<!DOCTYPE html><html><head><meta charset="UTF-8"/>
 <title>${DOC_META.payment_register.code} · ${DOC_META.payment_register.title} — ${school?.name}</title>
@@ -903,12 +1058,14 @@ ${docTitleBand('payment_register')}
 </table>
 
 <div class="after-table">
+${regClassSummaryHtml}
 <div class="summary keep">
   <div class="sum-box"><div class="sum-lbl">Total Students</div><div class="sum-val">${students.length}</div></div>
   <div class="sum-box" style="border-color:#059669;"><div class="sum-lbl" style="color:#059669">Paid</div><div class="sum-val" style="color:#059669">${paidCount}</div></div>
   <div class="sum-box" style="border-color:#d97706;"><div class="sum-lbl" style="color:#d97706">Outstanding</div><div class="sum-val" style="color:#d97706">${students.length - paidCount}</div></div>
   <div class="sum-box" style="border-color:#059669;background:#f0fdf4"><div class="sum-lbl" style="color:#059669">Total Collected</div><div class="sum-val" style="color:#059669">${fmt(totalCollected, currency)}</div></div>
 </div>
+${regSplitHtml}
 
 ${brandSigFooter(`Prepared by: ${profile?.full_name ?? 'Staff'}${profile?.role ? ` · ${profile.role}` : ''}`)}
 ${brandFooterContact(docRef)}
@@ -968,11 +1125,19 @@ ${brandFooterContact(docRef)}
       const today = new Date().toLocaleDateString('en-GB', { day: '2-digit', month: 'long', year: 'numeric' });
       const docRef = `${DOC_META.attendance_roster.code}-${Date.now().toString(36).toUpperCase().slice(-6)}`;
 
-      const rows = students.map((s, i) => {
+      const attGroups = groupBillingRowsByClass(students, {
+        getClass: (s) => normalizeCollectionClass(s.grade) || s.grade || 'Unassigned',
+        getName: (s) => s.full_name,
+        getAmount: (s) => (rate ? rate * s.sessions.size : 0),
+        getSessions: (s) => s.sessions.size,
+        groupByParentGrade: true,
+      });
+
+      const renderAttRow = (s: (typeof students)[number], num: number) => {
         const sessions = s.sessions.size;
         const amount = rate ? fmt(rate * sessions, currency) : `${sessions} sessions`;
         return `<tr>
-          <td style="text-align:center;color:#9ca3af">${i + 1}</td>
+          <td style="text-align:center;color:#9ca3af">${num}</td>
           <td style="font-weight:700">${s.full_name}</td>
           <td style="text-align:center;font-weight:700">${s.grade}</td>
           <td style="text-align:center;font-size:10px">${s.section_class}</td>
@@ -980,7 +1145,27 @@ ${brandFooterContact(docRef)}
           <td style="text-align:right;font-weight:700">${amount}</td>
           <td style="text-align:center"></td>
         </tr>`;
-      }).join('');
+      };
+
+      const rows = groupPdfByClass && attGroups.length > 1
+        ? attGroups.map((grp) => `
+            <tr>
+              <td colspan="7" style="background:#e0f2fe;color:#075985;font-weight:900;font-size:10px;text-transform:uppercase;letter-spacing:.5px;padding:6px 10px;border-top:2px solid #0369a1">
+                <span>${grp.classLabel}</span>
+                <span style="float:right;font-weight:800;color:#0369a1">${grp.studentCount} Student${grp.studentCount === 1 ? '' : 's'} · ${grp.totalSessions} Sessions${grp.totalAmount > 0 ? ` · ${fmt(grp.totalAmount, currency)}` : ''}</span>
+              </td>
+            </tr>
+            ${grp.rows.map((s, idx) => renderAttRow(s, idx + 1)).join('')}
+          `).join('')
+        : students.map((s, i) => renderAttRow(s, i + 1)).join('');
+
+      const attClassSummaryHtml = groupPdfByClass && attGroups.length > 1
+        ? buildClassSummaryTableHtml(attGroups, {
+            accentHex: '0369a1',
+            fmtMoney: (n) => fmt(n, currency),
+            mode: 'attendance',
+          })
+        : '';
 
       const totalSessions = students.reduce((sum, s) => sum + s.sessions.size, 0);
       const totalOwed = rate ? students.reduce((sum, s) => sum + rate * s.sessions.size, 0) : null;
@@ -1033,6 +1218,7 @@ ${docTitleBand('attendance_roster')}
 </table>
 
 <div class="after-table">
+${attClassSummaryHtml}
 ${totalOwed ? `
 <div class="summary keep">
   <div class="sum-box"><div class="sum-lbl">Students</div><div class="sum-val">${students.length}</div></div>
@@ -1173,13 +1359,70 @@ ${brandFooterContact(docRef)}
 
       // ── HTML builder: combined table document ───────────────────────
       const buildCombinedHtml = (autoprint: boolean) => {
+        const colCount = billStyle === 'payment' ? 7 : 6;
         const colHeaders = billStyle === 'payment'
           ? '<th style="width:4%;text-align:center">#</th><th style="width:28%">Student Name</th><th style="width:10%;text-align:center">Class</th><th style="width:14%;text-align:center">Section</th><th style="width:14%;text-align:right">Amount</th><th style="width:14%;text-align:center">Receipt No.</th><th style="width:16%;text-align:center">Status</th>'
           : '<th style="width:4%;text-align:center">#</th><th style="width:28%">Student Name</th><th style="width:10%;text-align:center">Class</th><th style="width:16%;text-align:center">Section</th><th style="width:12%;text-align:center">Sessions</th><th style="width:20%;text-align:right">Amount</th>';
-        const rows = students.map((s, i) => billStyle === 'payment'
-          ? `<tr><td style="text-align:center;color:#9ca3af">${i + 1}</td><td style="font-weight:700">${s.name}</td><td style="text-align:center;font-weight:700">${s.grade}</td><td style="text-align:center;font-size:10px">${s.cls}</td><td style="text-align:right;font-weight:700">${s.amount ? fmt(s.amount, currency) : '—'}</td><td style="text-align:center;font-family:monospace;font-size:10px">${s.receiptNumber ?? '—'}</td><td style="text-align:center;font-weight:900;color:${s.statusColor}">${s.status}</td></tr>`
-          : `<tr><td style="text-align:center;color:#9ca3af">${i + 1}</td><td style="font-weight:700">${s.name}</td><td style="text-align:center;font-weight:700">${s.grade}</td><td style="text-align:center;font-size:10px">${s.cls}</td><td style="text-align:center;font-weight:700">${s.sessions ?? 0}</td><td style="text-align:right;font-weight:700">${s.amount ? fmt(s.amount, currency) : `${s.sessions ?? 0} sessions`}</td></tr>`
-        ).join('');
+        const renderStmtRow = (s: StudentBillingData, num: number) => billStyle === 'payment'
+          ? `<tr><td style="text-align:center;color:#9ca3af">${num}</td><td style="font-weight:700">${s.name}</td><td style="text-align:center;font-weight:700">${s.grade}</td><td style="text-align:center;font-size:10px">${s.cls}</td><td style="text-align:right;font-weight:700">${s.amount ? fmt(s.amount, currency) : '—'}</td><td style="text-align:center;font-family:monospace;font-size:10px">${s.receiptNumber ?? '—'}</td><td style="text-align:center;font-weight:900;color:${s.statusColor}">${s.status}</td></tr>`
+          : `<tr><td style="text-align:center;color:#9ca3af">${num}</td><td style="font-weight:700">${s.name}</td><td style="text-align:center;font-weight:700">${s.grade}</td><td style="text-align:center;font-size:10px">${s.cls}</td><td style="text-align:center;font-weight:700">${s.sessions ?? 0}</td><td style="text-align:right;font-weight:700">${s.amount ? fmt(s.amount, currency) : `${s.sessions ?? 0} sessions`}</td></tr>`;
+
+        const stmtGroups = groupBillingRowsByClass(students, {
+          getClass: (s) => normalizeCollectionClass(s.grade) || s.grade || 'Unassigned',
+          getName: (s) => s.name,
+          getAmount: (s) => Number(s.amount || 0),
+          isPaid: (s) => s.status === 'PAID',
+          hasReceipt: (s) => Boolean(s.receiptNumber && s.receiptNumber !== '—' && !s.receiptNumber.startsWith('___')),
+          getSessions: (s) => s.sessions ?? 0,
+          groupByParentGrade: true,
+        });
+
+        const rows = groupPdfByClass && stmtGroups.length > 1
+          ? stmtGroups.map((grp) => `
+              <tr>
+                <td colspan="${colCount}" style="background:#ede9fe;color:#4c1d95;font-weight:900;font-size:10px;text-transform:uppercase;letter-spacing:.5px;padding:6px 10px;border-top:2px solid #4c1d95">
+                  <span>${grp.classLabel}</span>
+                  <span style="float:right;font-weight:800;color:#5b21b6">${grp.studentCount} Student${grp.studentCount === 1 ? '' : 's'}${billStyle === 'payment' ? ` · ${grp.paidCount} Paid` : ` · ${grp.totalSessions} Sessions`} · Subtotal: ${fmt(grp.totalAmount, currency)}</span>
+                </td>
+              </tr>
+              ${grp.rows.map((s, idx) => renderStmtRow(s, idx + 1)).join('')}
+            `).join('')
+          : students.map((s, i) => renderStmtRow(s, i + 1)).join('');
+
+        const rPct = Math.min(100, Math.max(0, parseFloat(docRillcodPct) || 0));
+        const sPct = Math.max(0, Math.round((100 - rPct) * 100) / 100);
+        const stmtClassSummaryHtml = groupPdfByClass && stmtGroups.length > 1
+          ? buildClassSummaryTableHtml(stmtGroups, {
+              accentHex: '4c1d95',
+              fmtMoney: (n) => fmt(n, currency),
+              mode: billStyle === 'attendance' ? 'attendance' : 'register',
+              showSplit: billStyle === 'payment' && showDocSplit,
+              rillcodPct: rPct,
+            })
+          : '';
+        const stmtRillcodDue = Math.round((invoiceTotal * rPct) / 100);
+        const stmtSchoolShare = Math.max(0, invoiceTotal - stmtRillcodDue);
+        const stmtSplitHtml = billStyle === 'payment' && showDocSplit && invoiceTotal > 0
+          ? `<div class="keep" style="margin-top:10px;border:1.5px solid #4c1d95;border-radius:8px;overflow:hidden">
+              <div style="background:#4c1d95;color:#fff;padding:5px 12px;font-size:8.5px;font-weight:900;text-transform:uppercase;letter-spacing:.6px">
+                Revenue Share &amp; Settlement Breakdown (${rPct}% Rillcod · ${sPct}% School)
+              </div>
+              <div style="display:grid;grid-template-columns:1fr 1fr 1fr;background:#f5f3ff">
+                <div style="padding:9px 12px;border-right:1px solid #ddd6fe;text-align:center">
+                  <div style="font-size:7.5px;font-weight:800;color:#4b5563;text-transform:uppercase">Gross Billed</div>
+                  <div style="font-size:15px;font-weight:900;color:#111;margin-top:2px">${fmt(invoiceTotal, currency)}</div>
+                </div>
+                <div style="padding:9px 12px;border-right:1px solid #ddd6fe;text-align:center">
+                  <div style="font-size:7.5px;font-weight:800;color:#4b5563;text-transform:uppercase">School Share (${sPct}%)</div>
+                  <div style="font-size:15px;font-weight:900;color:#374151;margin-top:2px">${fmt(stmtSchoolShare, currency)}</div>
+                </div>
+                <div style="padding:9px 12px;background:#ede9fe;text-align:center">
+                  <div style="font-size:7.5px;font-weight:900;color:#4c1d95;text-transform:uppercase">Net Due to Rillcod (${rPct}%)</div>
+                  <div style="font-size:17px;font-weight:900;color:#3b0764;margin-top:2px">${fmt(stmtRillcodDue, currency)}</div>
+                </div>
+              </div>
+            </div>`
+          : '';
         const watermarkCss = autoprint ? '' : `body::before{content:'PREVIEW';position:fixed;top:50%;left:50%;transform:translate(-50%,-50%) rotate(-45deg);font-size:90px;font-weight:900;color:rgba(124,58,237,0.06);pointer-events:none;z-index:9999;letter-spacing:8px;white-space:nowrap;}`;
         return `<!DOCTYPE html><html><head><meta charset="UTF-8"/><title>${DOC_META.billing_statement.code} · ${DOC_META.billing_statement.title} — ${school?.name}</title>
 <style>
@@ -1228,6 +1471,8 @@ ${docTitleBand('billing_statement')}
 <p style="font-size:9px;font-weight:700;color:#7c3aed;text-transform:uppercase;letter-spacing:0.5px;margin-bottom:6px">${billStyle === 'payment' ? 'Student Payment Breakdown' : 'Student Attendance Breakdown'}</p>
 <table><thead><tr>${colHeaders}</tr></thead><tbody>${rows}</tbody></table>
 <div class="after-table">
+${stmtClassSummaryHtml}
+${stmtSplitHtml}
 <div class="total-bar keep">
   <div class="total-box">
     <div style="font-size:9px;font-weight:700;text-transform:uppercase;letter-spacing:0.5px;opacity:0.8">Total Amount Due</div>
@@ -1553,6 +1798,64 @@ body{background:#fff;color:#111;-webkit-print-color-adjust:exact;print-color-adj
             </p>
           </div>
 
+          {docType !== 'manual_sheet' && (
+            <div className="sm:col-span-2 lg:col-span-3 rounded-xl border border-emerald-500/25 bg-emerald-500/[0.04] p-3 flex flex-wrap items-center justify-between gap-3">
+              <div className="flex flex-wrap items-center gap-3">
+                <label className="inline-flex cursor-pointer items-center gap-1.5 text-xs font-bold text-foreground">
+                  <input
+                    type="checkbox"
+                    aria-label="Group printed PDF by class with subtotals"
+                    checked={groupPdfByClass}
+                    onChange={(e) => setGroupPdfByClass(e.target.checked)}
+                    className="h-3.5 w-3.5 accent-emerald-600"
+                  />
+                  <span>Group PDF by Class &amp; Subtotals</span>
+                </label>
+                {(docType === 'payment_register' || (docType === 'billing_statement' && billStyle === 'payment')) && (
+                  <>
+                    <label className="inline-flex cursor-pointer items-center gap-1.5 text-xs font-bold text-foreground">
+                      <input
+                        type="checkbox"
+                        aria-label="Show Rillcod and School revenue share split on PDF"
+                        checked={showDocSplit}
+                        onChange={(e) => setShowDocSplit(e.target.checked)}
+                        className="h-3.5 w-3.5 accent-emerald-600"
+                      />
+                      <span>Revenue Split</span>
+                    </label>
+                    {showDocSplit && (
+                      <div className="inline-flex items-center gap-1.5 text-[11px]">
+                        <span className="font-bold text-muted-foreground">Rillcod %:</span>
+                        <input
+                          type="number"
+                          aria-label="Rillcod share percentage for billing document"
+                          min={0}
+                          max={100}
+                          value={docRillcodPct}
+                          onChange={(e) => setDocRillcodPct(e.target.value)}
+                          className="w-16 px-2 py-1 rounded-lg border border-border bg-card text-xs font-black text-center text-foreground"
+                        />
+                      </div>
+                    )}
+                  </>
+                )}
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  setDocType('payment_register');
+                  setGroupPdfByClass(true);
+                  setShowDocSplit(true);
+                  setShowReceiptEditor(true);
+                  toast.success('School-Collects Register ready (Class-Grouped + Receipt Numbers + Settlement Split).');
+                }}
+                className="px-3 py-1.5 rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white text-[10px] font-black uppercase tracking-wider transition-colors"
+              >
+                School-Collects Preset (e.g. Word of Faith)
+              </button>
+            </div>
+          )}
+
           <div>
             <DocsLbl>Student Session Scope</DocsLbl>
             <DocsSelect
@@ -1858,76 +2161,145 @@ body{background:#fff;color:#111;-webkit-print-color-adjust:exact;print-color-adj
               ) : editorStudents.length === 0 ? (
                 <p className="py-4 text-center text-xs text-muted-foreground">No students found for this school &amp; filter.</p>
               ) : (() => {
+                const editorClassGroups = groupBillingRowsByClass(editorStudents, {
+                  getClass: (s) => resolveReportClassIdentity({ studentGrade: s.grade, sectionClass: s.section_class }).classLabel || 'Unassigned',
+                  getName: (s) => s.full_name,
+                  isPaid: (s) => Boolean(manualReceipts[s.id]?.receiptNo?.trim()),
+                  groupByParentGrade: true,
+                });
                 const eq = editorSearch.trim().toLowerCase();
-                const visibleEd = eq
-                  ? editorStudents.filter((s) =>
-                      s.full_name.toLowerCase().includes(eq) ||
-                      (s.grade || '').toLowerCase().includes(eq) ||
-                      (s.section_class || '').toLowerCase().includes(eq),
-                    )
-                  : editorStudents;
+                const visibleEd = editorStudents.filter((s) => {
+                  if (editorClassFilter) {
+                    const cls = resolveReportClassIdentity({ studentGrade: s.grade, sectionClass: s.section_class }).classLabel || 'Unassigned';
+                    if (!matchesClassFilter(cls, editorClassFilter) && cls !== editorClassFilter) return false;
+                  }
+                  if (!eq) return true;
+                  return (
+                    s.full_name.toLowerCase().includes(eq) ||
+                    (s.grade || '').toLowerCase().includes(eq) ||
+                    (s.section_class || '').toLowerCase().includes(eq)
+                  );
+                });
+                const visiblePaidCount = visibleEd.filter((s) => Boolean(manualReceipts[s.id]?.receiptNo?.trim())).length;
                 return (
-                  <div className="max-h-80 overflow-y-auto rounded-xl border border-border bg-card divide-y divide-border">
-                    {visibleEd.map((stu, idx) => {
-                      const entry = manualReceipts[stu.id] ?? { receiptNo: '', datePaid: '', amount: '' };
-                      const identity = resolveReportClassIdentity({ studentGrade: stu.grade, sectionClass: stu.section_class });
-                      return (
-                        <div key={stu.id} className="grid grid-cols-1 sm:grid-cols-12 gap-2 items-center px-3 py-2 text-xs">
-                          <div className="sm:col-span-5 min-w-0">
-                            <p className="font-bold text-foreground truncate">
-                              <span className="text-muted-foreground mr-1.5">{idx + 1}.</span>
-                              {stu.full_name}
-                            </p>
-                            <p className="text-[10px] text-muted-foreground truncate">
-                              {identity.combinedLabel || 'Unassigned'}
-                            </p>
+                  <div className="space-y-2.5">
+                    {editorClassGroups.length > 1 && (
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => setEditorClassFilter('')}
+                          className={`px-2.5 py-1 rounded-full text-[10px] font-black border transition-colors ${
+                            !editorClassFilter
+                              ? 'bg-emerald-700 text-white border-emerald-700'
+                              : 'bg-card text-muted-foreground border-border hover:text-foreground'
+                          }`}
+                        >
+                          All ({editorStudents.length})
+                        </button>
+                        {editorClassGroups.map((grp) => (
+                          <button
+                            key={grp.classLabel}
+                            type="button"
+                            onClick={() => setEditorClassFilter(editorClassFilter === grp.classLabel ? '' : grp.classLabel)}
+                            className={`px-2.5 py-1 rounded-full text-[10px] font-black border transition-colors ${
+                              editorClassFilter === grp.classLabel
+                                ? 'bg-emerald-700 text-white border-emerald-700'
+                                : 'bg-card text-foreground border-border hover:border-emerald-500/40'
+                            }`}
+                          >
+                            {grp.classLabel} ({grp.paidCount}/{grp.studentCount})
+                          </button>
+                        ))}
+                      </div>
+                    )}
+
+                    <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-border bg-muted/20 px-3 py-2">
+                      <span className="text-[11px] font-bold text-foreground">
+                        Showing {visibleEd.length} student{visibleEd.length === 1 ? '' : 's'} ·{' '}
+                        <span className="text-emerald-700 dark:text-emerald-400 font-black">{visiblePaidCount} with receipt</span> ·{' '}
+                        <span className="text-amber-700 dark:text-amber-400 font-black">{visibleEd.length - visiblePaidCount} pending</span>
+                      </span>
+                      <div className="flex items-center gap-1.5">
+                        <input
+                          type="text"
+                          aria-label="Starting sequential receipt number"
+                          value={seqReceiptStart}
+                          onChange={(e) => setSeqReceiptStart(e.target.value)}
+                          placeholder="Start e.g. WOF-001"
+                          className="w-36 px-2.5 py-1 rounded-lg border border-border bg-card font-mono text-xs font-bold text-foreground"
+                        />
+                        <button
+                          type="button"
+                          onClick={() => fillSequentialReceipts(visibleEd)}
+                          className="px-2.5 py-1 rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white text-[10px] font-black uppercase tracking-wider"
+                        >
+                          Auto-Number Missing
+                        </button>
+                      </div>
+                    </div>
+
+                    <div className="max-h-80 overflow-y-auto rounded-xl border border-border bg-card divide-y divide-border">
+                      {visibleEd.map((stu, idx) => {
+                        const entry = manualReceipts[stu.id] ?? { receiptNo: '', datePaid: '', amount: '' };
+                        const identity = resolveReportClassIdentity({ studentGrade: stu.grade, sectionClass: stu.section_class });
+                        return (
+                          <div key={stu.id} className="grid grid-cols-1 sm:grid-cols-12 gap-2 items-center px-3 py-2 text-xs">
+                            <div className="sm:col-span-5 min-w-0">
+                              <p className="font-bold text-foreground truncate">
+                                <span className="text-muted-foreground mr-1.5">{idx + 1}.</span>
+                                {stu.full_name}
+                              </p>
+                              <p className="text-[10px] text-muted-foreground truncate">
+                                {identity.combinedLabel || 'Unassigned'}
+                              </p>
+                            </div>
+                            <div className="sm:col-span-3">
+                              <input
+                                ref={(el) => { receiptInputRefs.current[stu.id] = el; }}
+                                type="text"
+                                aria-label={`Receipt number for ${stu.full_name}`}
+                                value={entry.receiptNo || ''}
+                                onChange={(e) => updateManualReceipt(stu.id, { receiptNo: e.target.value })}
+                                onKeyDown={(e) => {
+                                  if (e.key === 'Enter' || e.key === 'ArrowDown') {
+                                    e.preventDefault();
+                                    const nextStu = visibleEd[idx + 1];
+                                    if (nextStu) receiptInputRefs.current[nextStu.id]?.focus();
+                                  } else if (e.key === 'ArrowUp') {
+                                    e.preventDefault();
+                                    const prevStu = visibleEd[idx - 1];
+                                    if (prevStu) receiptInputRefs.current[prevStu.id]?.focus();
+                                  }
+                                }}
+                                placeholder="Receipt No."
+                                className="w-full px-2.5 py-1.5 rounded-lg border border-border bg-background font-mono text-xs font-bold text-foreground focus:outline-none focus:border-emerald-600"
+                              />
+                            </div>
+                            <div className="sm:col-span-2">
+                              <input
+                                type="date"
+                                aria-label={`Payment date for ${stu.full_name}`}
+                                value={entry.datePaid || ''}
+                                onChange={(e) => updateManualReceipt(stu.id, { datePaid: e.target.value })}
+                                title="Date paid (optional)"
+                                className="w-full px-2 py-1.5 rounded-lg border border-border bg-background text-[11px] text-foreground focus:outline-none focus:border-emerald-600"
+                              />
+                            </div>
+                            <div className="sm:col-span-2">
+                              <input
+                                type="number"
+                                aria-label={`Payment amount for ${stu.full_name}`}
+                                min={0}
+                                value={entry.amount || ''}
+                                onChange={(e) => updateManualReceipt(stu.id, { amount: e.target.value })}
+                                placeholder={flatRate ? `₦${flatRate}` : 'Amount ₦'}
+                                className="w-full px-2 py-1.5 rounded-lg border border-border bg-background text-xs text-foreground focus:outline-none focus:border-emerald-600"
+                              />
+                            </div>
                           </div>
-                          <div className="sm:col-span-3">
-                            <input
-                              ref={(el) => { receiptInputRefs.current[stu.id] = el; }}
-                              type="text"
-                              aria-label={`Receipt number for ${stu.full_name}`}
-                              value={entry.receiptNo || ''}
-                              onChange={(e) => updateManualReceipt(stu.id, { receiptNo: e.target.value })}
-                              onKeyDown={(e) => {
-                                if (e.key === 'Enter' || e.key === 'ArrowDown') {
-                                  e.preventDefault();
-                                  const nextStu = visibleEd[idx + 1];
-                                  if (nextStu) receiptInputRefs.current[nextStu.id]?.focus();
-                                } else if (e.key === 'ArrowUp') {
-                                  e.preventDefault();
-                                  const prevStu = visibleEd[idx - 1];
-                                  if (prevStu) receiptInputRefs.current[prevStu.id]?.focus();
-                                }
-                              }}
-                              placeholder="Receipt No."
-                              className="w-full px-2.5 py-1.5 rounded-lg border border-border bg-background font-mono text-xs font-bold text-foreground focus:outline-none focus:border-emerald-600"
-                            />
-                          </div>
-                          <div className="sm:col-span-2">
-                            <input
-                              type="date"
-                              aria-label={`Payment date for ${stu.full_name}`}
-                              value={entry.datePaid || ''}
-                              onChange={(e) => updateManualReceipt(stu.id, { datePaid: e.target.value })}
-                              title="Date paid (optional)"
-                              className="w-full px-2 py-1.5 rounded-lg border border-border bg-background text-[11px] text-foreground focus:outline-none focus:border-emerald-600"
-                            />
-                          </div>
-                          <div className="sm:col-span-2">
-                            <input
-                              type="number"
-                              aria-label={`Payment amount for ${stu.full_name}`}
-                              min={0}
-                              value={entry.amount || ''}
-                              onChange={(e) => updateManualReceipt(stu.id, { amount: e.target.value })}
-                              placeholder={flatRate ? `₦${flatRate}` : 'Amount ₦'}
-                              className="w-full px-2 py-1.5 rounded-lg border border-border bg-background text-xs text-foreground focus:outline-none focus:border-emerald-600"
-                            />
-                          </div>
-                        </div>
-                      );
-                    })}
+                        );
+                      })}
+                    </div>
                   </div>
                 );
               })()}
@@ -1949,6 +2321,7 @@ body{background:#fff;color:#111;-webkit-print-color-adjust:exact;print-color-adj
           preparedBy={profile?.full_name || 'Finance Officer'}
           bankAccounts={bankAccounts}
           logoSrc={logoSrc}
+          selectedGrade={gradeFilter}
         />
       ) : (
       <div>
@@ -1991,8 +2364,8 @@ body{background:#fff;color:#111;-webkit-print-color-adjust:exact;print-color-adj
           </p>
         )}
 
-        {/* Send to school email section */}
-        {lastStatement && docType === 'billing_statement' && (
+        {/* Send to school email section (admin only) */}
+        {isAdmin && lastStatement && docType === 'billing_statement' && (
           <div className="mt-4 pt-4 border-t border-border">
             <p className="text-[10px] font-black uppercase tracking-widest text-muted-foreground mb-2">Send Statement to School</p>
             <div className="flex items-center gap-2 flex-wrap">
@@ -2093,7 +2466,7 @@ body{background:#fff;color:#111;-webkit-print-color-adjust:exact;print-color-adj
               </p>
             </div>
           </div>
-          {rosterResult.total ? (
+          {isAdmin && rosterResult.total ? (
             <div className="flex items-center gap-3 pt-1">
               <button
                 onClick={createInvoiceFromRoster}

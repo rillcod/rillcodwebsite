@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { billingDocsDb, requireBillingDocsCaller } from '@/lib/billing/docs-auth';
+import { getCallerSchoolIds } from '@/lib/auth/school-scope';
 import { logAudit } from '@/lib/audit/log';
 
 /**
@@ -21,6 +22,7 @@ export async function GET(req: NextRequest) {
   const includeHtml = searchParams.get('includeHtml') === '1' || Boolean(docRef);
   const limit = Math.min(parseInt(searchParams.get('limit') || '20', 10) || 20, 100);
   const includeArchived = caller.role === 'admin' && searchParams.get('includeArchived') === '1';
+  const scope = await getCallerSchoolIds(caller);
   const db = billingDocsDb();
 
   const selectCols = includeHtml
@@ -29,13 +31,13 @@ export async function GET(req: NextRequest) {
 
   if (docRef) {
     let one = db.from('billing_document_archive').select('*').eq('doc_ref', docRef).maybeSingle();
-    if (caller.role === 'school') {
-      if (!caller.school_id) return NextResponse.json({ error: 'Not found' }, { status: 404 });
+    if (!scope.unrestricted) {
+      if (scope.schoolIds.length === 0) return NextResponse.json({ error: 'Not found' }, { status: 404 });
       one = db
         .from('billing_document_archive')
         .select('*')
         .eq('doc_ref', docRef)
-        .eq('school_id', caller.school_id)
+        .in('school_id', scope.schoolIds)
         .maybeSingle();
     }
     const { data, error } = await one;
@@ -58,9 +60,9 @@ export async function GET(req: NextRequest) {
     .order('created_at', { ascending: false })
     .limit(limit);
 
-  if (caller.role === 'school') {
-    if (!caller.school_id) return NextResponse.json({ data: [] });
-    q = q.eq('school_id', caller.school_id);
+  if (!scope.unrestricted) {
+    if (scope.schoolIds.length === 0) return NextResponse.json({ data: [] });
+    q = q.in('school_id', scope.schoolIds);
   } else if (schoolIdParam) {
     q = q.eq('school_id', schoolIdParam);
   }

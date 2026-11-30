@@ -41,7 +41,7 @@ export async function GET() {
 
     let q = admin
       .from('students')
-      .select('id, full_name, student_email, parent_email, parent_phone, grade_level, section_class, school_name, school_id, status, enrollment_type, user_id, created_at')
+      .select('id, full_name, student_email, parent_email, parent_phone, grade_level, school_name, school_id, status, enrollment_type, user_id, created_at')
       .in('status', ['approved', 'paid', 'partially_paid'])
       .order('created_at', { ascending: false });
 

@@ -417,20 +417,20 @@ export async function loadCollectionDirectoryData(
     db.from('schools').select('id, name').eq('id', schoolId).maybeSingle(),
     db
       .from('portal_users')
-      .select('id, full_name, grade, section_class, is_active, deleted_at')
+      .select('id, full_name, grade, section_class, is_active')
       .eq('role', 'student')
       .eq('school_id', schoolId)
       .order('full_name')
       .limit(2000),
     db
       .from('students')
-      .select('id, user_id, full_name, grade_level, section_class, status')
+      .select('id, user_id, full_name, grade_level, status')
       .eq('school_id', schoolId)
       .order('full_name')
       .limit(2000),
     db
       .from('receipts')
-      .select('id, receipt_number, amount, portal_user_id, issued_at')
+      .select('id, receipt_number, amount, student_id, issued_at')
       .eq('school_id', schoolId)
       .order('issued_at', { ascending: false })
       .limit(2000),
@@ -452,8 +452,9 @@ export async function loadCollectionDirectoryData(
 
   const receiptByPortalId = new Map<string, { receipt_number: string; amount: number }>();
   for (const r of (receiptsRes.data ?? []) as any[]) {
-    if (r.portal_user_id && !receiptByPortalId.has(r.portal_user_id)) {
-      receiptByPortalId.set(r.portal_user_id, {
+    const sid = r.student_id;
+    if (sid && !receiptByPortalId.has(sid)) {
+      receiptByPortalId.set(sid, {
         receipt_number: String(r.receipt_number || ''),
         amount: Number(r.amount) || 0,
       });
@@ -483,7 +484,7 @@ export async function loadCollectionDirectoryData(
   for (const p of (portalRes.data ?? []) as any[]) {
     const fullName = String(p.full_name || '').trim();
     if (!fullName) continue;
-    const isActive = p.is_active !== false && !p.deleted_at;
+    const isActive = p.is_active !== false;
     const rep = reportByPortalId.get(p.id);
     const rec = receiptByPortalId.get(p.id);
     const entry: CollectionDirectoryStudent = {

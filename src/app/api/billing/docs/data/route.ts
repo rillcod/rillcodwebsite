@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { requireBillingDocsCaller } from '@/lib/billing/docs-auth';
+import { getCallerSchoolIds } from '@/lib/auth/school-scope';
 import {
   loadAttendanceRosterData,
   loadBillingDocsBootstrap,
@@ -11,22 +12,36 @@ import {
 
 /**
  * GET /api/billing/docs/data
- * Admin-only billing document source data (service-role reads).
+ * Billing document source data (service-role reads).
+ * - Admin: unrestricted across all partner schools.
+ * - Teacher / School partner: strictly scoped to their assigned school(s).
  *
- * ?bootstrap=1 — schools (with quota), bank accounts, overdue school invoices
+ * ?bootstrap=1 — schools (with quota), bank accounts, overdue school invoices (admin only)
  * ?mode=register&schoolId= — students + invoices + receipts
  * ?mode=attendance&schoolId=&dateFrom=&dateTo=
  * ?mode=linked&schoolId=&academicYear=&termNumber=
  * ?mode=school-context&schoolId=&academicYear=&termNumber= — count + linked + pricing
+ * ?mode=collection_directory&schoolId=&academicYear=&termNumber= — active + old-term + alumni
  */
 export async function GET(req: NextRequest) {
-  const caller = await requireBillingDocsCaller({ adminOnly: true });
+  const caller = await requireBillingDocsCaller();
   if (!caller) return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
 
+  const scope = await getCallerSchoolIds(caller);
   const { searchParams } = new URL(req.url);
   try {
     if (searchParams.get('bootstrap') === '1') {
       const data = await loadBillingDocsBootstrap();
+      if (!scope.unrestricted) {
+        const allowed = new Set(scope.schoolIds);
+        return NextResponse.json({
+          data: {
+            schools: data.schools.filter((s) => allowed.has(s.id)),
+            bankAccounts: data.bankAccounts,
+            overdueSchools: [],
+          },
+        });
+      }
       return NextResponse.json({ data });
     }
 
@@ -34,6 +49,10 @@ export async function GET(req: NextRequest) {
     const schoolId = searchParams.get('schoolId');
     if (!mode || !schoolId) {
       return NextResponse.json({ error: 'mode and schoolId are required' }, { status: 400 });
+    }
+
+    if (!scope.unrestricted && !scope.schoolIds.includes(schoolId)) {
+      return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
     }
 
     if (mode === 'register') {
