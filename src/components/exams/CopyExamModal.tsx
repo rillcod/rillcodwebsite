@@ -6,8 +6,11 @@ import { toast } from 'sonner';
 import {
   ArrowPathIcon,
   CheckCircleIcon,
+  ClipboardIcon,
+  ClockIcon,
   DocumentDuplicateIcon,
   MagnifyingGlassIcon,
+  PrinterIcon,
   SparklesIcon,
   XMarkIcon,
 } from '@/lib/icons';
@@ -55,21 +58,37 @@ export function CopyExamModal({ kind, exam, onClose, onCopied }: CopyExamModalPr
   const [classes, setClasses] = useState<ClassOption[]>([]);
   const [loadingClasses, setLoadingClasses] = useState(false);
   const [search, setSearch] = useState('');
+  const [schoolFilter, setSchoolFilter] = useState('');
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
+  const [titleOverrides, setTitleOverrides] = useState<Record<string, string>>({});
   const [customTitle, setCustomTitle] = useState('');
+  const [showTiming, setShowTiming] = useState(false);
+  const [durationMins, setDurationMins] = useState('');
+  const [passingScore, setPassingScore] = useState('');
+  const [startDate, setStartDate] = useState('');
+  const [endDate, setEndDate] = useState('');
   const [shuffleQuestions, setShuffleQuestions] = useState(true);
   const [activateImmediately, setActivateImmediately] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [createdCopies, setCreatedCopies] = useState<CreatedCopy[] | null>(null);
+  const [copiedIds, setCopiedIds] = useState<Set<string>>(new Set());
 
   useEffect(() => {
     if (!exam) return;
     setSelectedIds([]);
+    setTitleOverrides({});
     setCustomTitle('');
     setSearch('');
+    setSchoolFilter('');
+    setShowTiming(false);
+    setDurationMins('');
+    setPassingScore('');
+    setStartDate('');
+    setEndDate('');
     setShuffleQuestions(true);
     setActivateImmediately(false);
     setCreatedCopies(null);
+    setCopiedIds(new Set());
     setLoadingClasses(true);
 
     fetch('/api/classes?limit=300', { cache: 'no-store' })
@@ -100,10 +119,26 @@ export function CopyExamModal({ kind, exam, onClose, onCopied }: CopyExamModalPr
     [sourceClass?.name, exam?.title],
   );
 
-  // Rank sibling classes (same school + same grade root) first for effortless teacher copying!
+  // Distinct schools for multi-school teacher filter pills
+  const schoolPills = useMemo(() => {
+    const map = new Map<string, { id: string; name: string; count: number }>();
+    for (const c of classes) {
+      if (c.id === exam?.class_id || !c.school_id || !c.school_name) continue;
+      const cur = map.get(c.school_id) ?? { id: c.school_id, name: c.school_name, count: 0 };
+      cur.count += 1;
+      map.set(c.school_id, cur);
+    }
+    return Array.from(map.values()).sort((a, b) => a.name.localeCompare(b.name));
+  }, [classes, exam?.class_id]);
+
+  // Rank sibling classes (same school + same grade root) first
   const rankedClasses = useMemo(() => {
     const q = search.trim().toLowerCase();
-    const eligible = classes.filter((c) => c.id !== exam?.class_id);
+    const eligible = classes.filter((c) => {
+      if (c.id === exam?.class_id) return false;
+      if (schoolFilter && c.school_id !== schoolFilter) return false;
+      return true;
+    });
     const filtered = q
       ? eligible.filter(
           (c) =>
@@ -126,17 +161,18 @@ export function CopyExamModal({ kind, exam, onClose, onCopied }: CopyExamModalPr
 
       return a.name.localeCompare(b.name);
     });
-  }, [classes, exam?.class_id, exam?.school_id, search, sourceClass?.school_id, sourceRoot]);
+  }, [classes, exam?.class_id, exam?.school_id, search, schoolFilter, sourceClass?.school_id, sourceRoot]);
 
   const suggestedSiblings = useMemo(() => {
     const sourceSchoolId = sourceClass?.school_id ?? exam?.school_id ?? null;
     if (!sourceRoot && !sourceSchoolId) return [];
     return rankedClasses.filter((c) => {
+      if (copiedIds.has(c.id)) return false;
       const sameSchool = !sourceSchoolId || c.school_id === sourceSchoolId;
       const sameGrade = Boolean(sourceRoot && gradeRoot(c.name) === sourceRoot);
       return sameSchool && sameGrade;
     });
-  }, [rankedClasses, sourceClass?.school_id, exam?.school_id, sourceRoot]);
+  }, [rankedClasses, sourceClass?.school_id, exam?.school_id, sourceRoot, copiedIds]);
 
   if (!exam) return null;
 
@@ -160,25 +196,40 @@ export function CopyExamModal({ kind, exam, onClose, onCopied }: CopyExamModalPr
     setSubmitting(true);
     try {
       const endpoint = kind === 'cbt' ? `/api/cbt/exams/${exam.id}/copy` : `/api/exams/${exam.id}/copy`;
+      const cleanOverrides: Record<string, string> = {};
+      for (const id of selectedIds) {
+        const ov = titleOverrides[id]?.trim();
+        if (ov && ov.length >= 3) cleanOverrides[id] = ov;
+      }
+      const payload: Record<string, unknown> = {
+        target_class_ids: selectedIds,
+        custom_title: customTitle.trim() || undefined,
+        title_overrides: Object.keys(cleanOverrides).length > 0 ? cleanOverrides : undefined,
+        shuffle_questions: shuffleQuestions,
+        activate_immediately: activateImmediately,
+      };
+      const dur = parseInt(durationMins, 10);
+      if (Number.isFinite(dur) && dur >= 1) payload.duration_minutes = dur;
+      const pass = parseFloat(passingScore);
+      if (Number.isFinite(pass) && pass >= 0 && pass <= 100) payload.passing_score = pass;
+      if (kind === 'cbt') {
+        if (startDate) payload.start_date = new Date(startDate).toISOString();
+        if (endDate) payload.end_date = new Date(endDate).toISOString();
+      }
+
       const res = await fetch(endpoint, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          target_class_ids: selectedIds,
-          custom_title: customTitle.trim() || undefined,
-          shuffle_questions: shuffleQuestions,
-          activate_immediately: activateImmediately,
-        }),
+        body: JSON.stringify(payload),
       });
       const json = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(json.error || 'Could not copy exam');
       const created = (json.created ?? []) as CreatedCopy[];
       setCreatedCopies(created);
+      setCopiedIds((prev) => new Set([...prev, ...created.map((c) => c.class_id)]));
       onCopied?.(created);
       toast.success(
-        `Copied exam to ${created.length} class${created.length === 1 ? '' : 'es'} (${
-          shuffleQuestions ? 'shuffled per class' : 'exact order'
-        }).`,
+        `Copied exam to ${created.length} class${created.length === 1 ? '' : 'es'}.`,
       );
     } catch (err: any) {
       toast.error(err?.message || 'Failed to copy exam');
@@ -188,6 +239,12 @@ export function CopyExamModal({ kind, exam, onClose, onCopied }: CopyExamModalPr
   };
 
   const detailBase = kind === 'cbt' ? '/dashboard/cbt' : '/dashboard/exams';
+
+  const copyStudentLink = (copyId: string, title: string) => {
+    const link = `${window.location.origin}${detailBase}/${copyId}/take`;
+    navigator.clipboard.writeText(link);
+    toast.success(`Student link copied for "${title}".`);
+  };
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm p-3 sm:p-4">
@@ -201,7 +258,7 @@ export function CopyExamModal({ kind, exam, onClose, onCopied }: CopyExamModalPr
             </div>
             <h2 className="text-base font-black text-foreground truncate mt-0.5">{exam.title}</h2>
             <p className="text-[11px] text-muted-foreground mt-0.5">
-              Clones all questions &amp; settings with fresh attempts, smart class titles, and optional anti-cheat shuffling.
+              Clone to 1 or multiple classes with smart titles, fresh attempts, and optional anti-cheat shuffling.
             </p>
           </div>
           <button
@@ -231,26 +288,77 @@ export function CopyExamModal({ kind, exam, onClose, onCopied }: CopyExamModalPr
               </div>
               <div className="divide-y divide-border rounded-xl border border-border overflow-hidden">
                 {createdCopies.map((c) => (
-                  <div key={c.id} className="flex items-center justify-between gap-3 px-4 py-3 bg-card">
-                    <div className="min-w-0">
+                  <div key={c.id} className="flex flex-wrap items-center justify-between gap-2 px-4 py-3 bg-card">
+                    <div className="min-w-0 flex-1">
                       <p className="text-xs font-black text-foreground truncate">{c.title}</p>
                       <p className="text-[10px] text-muted-foreground">
                         {c.class_name} · {c.question_count} questions · {c.is_active ? 'Published' : 'Draft'}
                       </p>
                     </div>
-                    <Link
-                      href={`${detailBase}/${c.id}`}
-                      onClick={onClose}
-                      className="shrink-0 px-3 py-1.5 rounded-lg bg-primary text-primary-foreground text-[10px] font-black uppercase tracking-wider"
-                    >
-                      Open →
-                    </Link>
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      <button
+                        type="button"
+                        onClick={() => copyStudentLink(c.id, c.title)}
+                        className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-border bg-muted/40 hover:bg-muted text-foreground text-[10px] font-bold"
+                        title="Copy student exam link"
+                      >
+                        <ClipboardIcon className="w-3.5 h-3.5" /> Link
+                      </button>
+                      {kind === 'cbt' && (
+                        <Link
+                          href={`${detailBase}/${c.id}?print=1`}
+                          onClick={onClose}
+                          className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-border bg-muted/40 hover:bg-muted text-foreground text-[10px] font-bold"
+                          title="Print 2-page PDF"
+                        >
+                          <PrinterIcon className="w-3.5 h-3.5" /> PDF
+                        </Link>
+                      )}
+                      <Link
+                        href={`${detailBase}/${c.id}`}
+                        onClick={onClose}
+                        className="px-3 py-1.5 rounded-lg bg-primary text-primary-foreground text-[10px] font-black uppercase tracking-wider"
+                      >
+                        Open →
+                      </Link>
+                    </div>
                   </div>
                 ))}
               </div>
             </div>
           ) : (
             <>
+              {/* Multi-School Filter Pills (when teacher has >1 school) */}
+              {schoolPills.length > 1 && (
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => setSchoolFilter('')}
+                    className={`px-2.5 py-1 rounded-full text-[10px] font-black border transition-colors ${
+                      !schoolFilter
+                        ? 'bg-primary text-primary-foreground border-primary'
+                        : 'bg-card text-muted-foreground border-border hover:text-foreground'
+                    }`}
+                  >
+                    All Schools ({classes.filter((c) => c.id !== exam.class_id).length})
+                  </button>
+                  {schoolPills.map((sp) => (
+                    <button
+                      key={sp.id}
+                      type="button"
+                      onClick={() => setSchoolFilter(schoolFilter === sp.id ? '' : sp.id)}
+                      className={`px-2.5 py-1 rounded-full text-[10px] font-black border transition-colors ${
+                        schoolFilter === sp.id
+                          ? 'bg-primary text-primary-foreground border-primary'
+                          : 'bg-card text-foreground border-border hover:border-primary/40'
+                      }`}
+                    >
+                      {sp.name} ({sp.count})
+                    </button>
+                  ))}
+                </div>
+              )}
+
               {/* Search + 1-Tap Sibling Arms */}
               <div className="flex flex-wrap items-center gap-2">
                 <div className="relative flex-1 min-w-[200px]">
@@ -274,98 +382,199 @@ export function CopyExamModal({ kind, exam, onClose, onCopied }: CopyExamModalPr
                     Select Sibling Arms ({suggestedSiblings.length})
                   </button>
                 )}
+                {selectedIds.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => setSelectedIds([])}
+                    className="px-2.5 py-2 rounded-xl border border-border text-[11px] font-bold text-muted-foreground hover:text-foreground"
+                  >
+                    Clear ({selectedIds.length})
+                  </button>
+                )}
               </div>
 
-              {/* Class Selection List */}
+              {/* Class Selection List with Inline Title Customization */}
               {loadingClasses ? (
                 <div className="py-8 flex items-center justify-center gap-2 text-xs text-muted-foreground">
                   <ArrowPathIcon className="w-4 h-4 animate-spin text-primary" /> Loading your classes…
                 </div>
               ) : rankedClasses.length === 0 ? (
                 <p className="py-6 text-center text-xs text-muted-foreground">
-                  No other classes found. Create another class or section first.
+                  No other classes match this filter.
                 </p>
               ) : (
-                <div className="max-h-56 overflow-y-auto rounded-xl border border-border divide-y divide-border">
+                <div className="max-h-60 overflow-y-auto rounded-xl border border-border divide-y divide-border">
                   {rankedClasses.map((cls) => {
                     const checked = selectedIds.includes(cls.id);
                     const isSuggested = suggestedSiblings.some((s) => s.id === cls.id);
-                    const previewTitle = smartRenameExamTitle(exam.title, sourceClass?.name, cls.name, customTitle);
+                    const alreadyCopied = copiedIds.has(cls.id);
+                    const autoTitle = smartRenameExamTitle(exam.title, sourceClass?.name, cls.name, customTitle);
                     return (
-                      <label
+                      <div
                         key={cls.id}
-                        className={`flex items-start gap-3 px-3.5 py-2.5 cursor-pointer transition-colors ${
-                          checked ? 'bg-primary/10' : 'hover:bg-muted/40'
-                        }`}
+                        className={`px-3.5 py-2.5 transition-colors ${checked ? 'bg-primary/8' : 'hover:bg-muted/40'}`}
                       >
-                        <input
-                          type="checkbox"
-                          aria-label={`Copy exam to ${cls.name}`}
-                          checked={checked}
-                          onChange={() => toggleClass(cls.id)}
-                          className="mt-0.5 h-4 w-4 accent-primary"
-                        />
-                        <div className="min-w-0 flex-1">
-                          <div className="flex items-center gap-2 flex-wrap">
-                            <span className="text-xs font-black text-foreground">{cls.name}</span>
-                            {isSuggested && (
-                              <span className="px-1.5 py-0.5 rounded bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 text-[9px] font-black uppercase">
-                                Suggested Arm
-                              </span>
-                            )}
-                            {cls.school_name && (
-                              <span className="text-[10px] text-muted-foreground">{cls.school_name}</span>
-                            )}
+                        <label className="flex items-start gap-3 cursor-pointer">
+                          <input
+                            type="checkbox"
+                            aria-label={`Copy exam to ${cls.name}`}
+                            checked={checked}
+                            onChange={() => toggleClass(cls.id)}
+                            className="mt-0.5 h-4 w-4 accent-primary"
+                          />
+                          <div className="min-w-0 flex-1">
+                            <div className="flex items-center gap-1.5 flex-wrap">
+                              <span className="text-xs font-black text-foreground">{cls.name}</span>
+                              {isSuggested && (
+                                <span className="px-1.5 py-0.5 rounded bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 text-[9px] font-black uppercase">
+                                  Sibling Arm
+                                </span>
+                              )}
+                              {alreadyCopied && (
+                                <span className="px-1.5 py-0.5 rounded bg-sky-500/15 text-sky-700 dark:text-sky-300 text-[9px] font-black uppercase">
+                                  Copied ✓
+                                </span>
+                              )}
+                              {cls.student_count ? (
+                                <span className="text-[10px] font-semibold text-muted-foreground">
+                                  · {cls.student_count} student{cls.student_count === 1 ? '' : 's'}
+                                </span>
+                              ) : null}
+                              {cls.school_name && !schoolFilter && (
+                                <span className="text-[10px] text-muted-foreground">· {cls.school_name}</span>
+                              )}
+                            </div>
                           </div>
-                          {checked && (
-                            <p className="text-[10px] text-primary font-semibold truncate mt-0.5">
-                              New title: &ldquo;{previewTitle}&rdquo;
-                            </p>
-                          )}
-                        </div>
-                      </label>
+                        </label>
+                        {checked && (
+                          <div className="mt-2 pl-7">
+                            <input
+                              type="text"
+                              aria-label={`Custom title for ${cls.name}`}
+                              value={titleOverrides[cls.id] ?? autoTitle}
+                              onChange={(e) =>
+                                setTitleOverrides((prev) => ({ ...prev, [cls.id]: e.target.value }))
+                              }
+                              className="w-full px-2.5 py-1 rounded-lg border border-primary/30 bg-background text-[11px] font-semibold text-foreground focus:outline-none focus:border-primary"
+                            />
+                          </div>
+                        )}
+                      </div>
                     );
                   })}
                 </div>
               )}
 
-              {/* Smart Options */}
+              {/* Smart Options + Collapsible Timing & Schedule */}
               <div className="rounded-xl border border-border bg-muted/20 p-3.5 space-y-3">
-                <div>
-                  <label className="block text-[10px] font-black uppercase tracking-widest text-muted-foreground mb-1">
-                    Custom Base Title (optional — auto-renamed per class if blank)
-                  </label>
-                  <input
-                    type="text"
-                    aria-label="Optional custom base title for copied exams"
-                    value={customTitle}
-                    onChange={(e) => setCustomTitle(e.target.value)}
-                    placeholder={`Auto: ${exam.title}`}
-                    className="w-full px-3 py-2 rounded-lg border border-border bg-background text-xs text-foreground"
-                  />
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex flex-wrap items-center gap-4">
+                    <label className="inline-flex cursor-pointer items-center gap-2 text-xs font-bold text-foreground">
+                      <input
+                        type="checkbox"
+                        aria-label="Shuffle question order for each copied class"
+                        checked={shuffleQuestions}
+                        onChange={(e) => setShuffleQuestions(e.target.checked)}
+                        className="h-3.5 w-3.5 accent-primary"
+                      />
+                      <span>Shuffle per class (anti-cheat)</span>
+                    </label>
+                    <label className="inline-flex cursor-pointer items-center gap-2 text-xs font-bold text-foreground">
+                      <input
+                        type="checkbox"
+                        aria-label="Publish copied exams immediately"
+                        checked={activateImmediately}
+                        onChange={(e) => setActivateImmediately(e.target.checked)}
+                        className="h-3.5 w-3.5 accent-primary"
+                      />
+                      <span>Publish immediately</span>
+                    </label>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setShowTiming((v) => !v)}
+                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-border bg-card hover:bg-muted text-[10px] font-black uppercase text-foreground"
+                  >
+                    <ClockIcon className="w-3.5 h-3.5 text-primary" />
+                    {showTiming ? 'Hide Timing' : 'Adjust Timing / Title'}
+                  </button>
                 </div>
-                <div className="flex flex-wrap items-center gap-4">
-                  <label className="inline-flex cursor-pointer items-center gap-2 text-xs font-bold text-foreground">
-                    <input
-                      type="checkbox"
-                      aria-label="Shuffle question order for each copied class"
-                      checked={shuffleQuestions}
-                      onChange={(e) => setShuffleQuestions(e.target.checked)}
-                      className="h-3.5 w-3.5 accent-primary"
-                    />
-                    <span>Shuffle question order per class (anti-cheat)</span>
-                  </label>
-                  <label className="inline-flex cursor-pointer items-center gap-2 text-xs font-bold text-foreground">
-                    <input
-                      type="checkbox"
-                      aria-label="Publish copied exams immediately"
-                      checked={activateImmediately}
-                      onChange={(e) => setActivateImmediately(e.target.checked)}
-                      className="h-3.5 w-3.5 accent-primary"
-                    />
-                    <span>Publish immediately (otherwise Draft)</span>
-                  </label>
-                </div>
+
+                {showTiming && (
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 pt-2 border-t border-border">
+                    <div className="sm:col-span-2">
+                      <label className="block text-[10px] font-black uppercase tracking-widest text-muted-foreground mb-1">
+                        Base Title Override (optional)
+                      </label>
+                      <input
+                        type="text"
+                        aria-label="Optional custom base title for copied exams"
+                        value={customTitle}
+                        onChange={(e) => setCustomTitle(e.target.value)}
+                        placeholder={`Auto: ${exam.title}`}
+                        className="w-full px-3 py-1.5 rounded-lg border border-border bg-background text-xs text-foreground"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[10px] font-black uppercase tracking-widest text-muted-foreground mb-1">
+                        Duration (mins, optional)
+                      </label>
+                      <input
+                        type="number"
+                        aria-label="Override duration in minutes"
+                        min={1}
+                        max={600}
+                        value={durationMins}
+                        onChange={(e) => setDurationMins(e.target.value)}
+                        placeholder="Keep source duration"
+                        className="w-full px-3 py-1.5 rounded-lg border border-border bg-background text-xs text-foreground"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[10px] font-black uppercase tracking-widest text-muted-foreground mb-1">
+                        Pass Score (%, optional)
+                      </label>
+                      <input
+                        type="number"
+                        aria-label="Override passing score percentage"
+                        min={0}
+                        max={100}
+                        value={passingScore}
+                        onChange={(e) => setPassingScore(e.target.value)}
+                        placeholder="Keep source pass %"
+                        className="w-full px-3 py-1.5 rounded-lg border border-border bg-background text-xs text-foreground"
+                      />
+                    </div>
+                    {kind === 'cbt' && (
+                      <>
+                        <div>
+                          <label className="block text-[10px] font-black uppercase tracking-widest text-muted-foreground mb-1">
+                            New Start Window (optional)
+                          </label>
+                          <input
+                            type="datetime-local"
+                            aria-label="Override CBT start date and time"
+                            value={startDate}
+                            onChange={(e) => setStartDate(e.target.value)}
+                            className="w-full px-2.5 py-1.5 rounded-lg border border-border bg-background text-xs text-foreground"
+                          />
+                        </div>
+                        <div>
+                          <label className="block text-[10px] font-black uppercase tracking-widest text-muted-foreground mb-1">
+                            New Close Window (optional)
+                          </label>
+                          <input
+                            type="datetime-local"
+                            aria-label="Override CBT end date and time"
+                            value={endDate}
+                            onChange={(e) => setEndDate(e.target.value)}
+                            className="w-full px-2.5 py-1.5 rounded-lg border border-border bg-background text-xs text-foreground"
+                          />
+                        </div>
+                      </>
+                    )}
+                  </div>
+                )}
               </div>
             </>
           )}
@@ -374,13 +583,25 @@ export function CopyExamModal({ kind, exam, onClose, onCopied }: CopyExamModalPr
         {/* Footer */}
         <div className="flex items-center justify-between gap-3 px-5 py-3.5 border-t border-border bg-muted/20">
           {createdCopies ? (
-            <button
-              type="button"
-              onClick={onClose}
-              className="ml-auto px-5 py-2 rounded-xl bg-primary text-primary-foreground text-xs font-black uppercase tracking-wider"
-            >
-              Done
-            </button>
+            <>
+              <button
+                type="button"
+                onClick={() => {
+                  setCreatedCopies(null);
+                  setSelectedIds([]);
+                }}
+                className="px-4 py-2 rounded-xl border border-border bg-card hover:bg-muted text-xs font-bold text-foreground"
+              >
+                Copy to More Classes
+              </button>
+              <button
+                type="button"
+                onClick={onClose}
+                className="px-5 py-2 rounded-xl bg-primary text-primary-foreground text-xs font-black uppercase tracking-wider"
+              >
+                Done
+              </button>
+            </>
           ) : (
             <>
               <span className="text-xs font-bold text-muted-foreground">

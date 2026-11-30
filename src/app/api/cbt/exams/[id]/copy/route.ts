@@ -11,6 +11,11 @@ export const dynamic = 'force-dynamic';
 const copyCbtSchema = z.object({
   target_class_ids: z.array(z.string().uuid()).min(1).max(12),
   custom_title: z.string().trim().max(200).optional(),
+  title_overrides: z.record(z.string().uuid(), z.string().trim().min(3).max(200)).optional(),
+  duration_minutes: z.number().int().min(1).max(600).optional(),
+  passing_score: z.number().min(0).max(100).optional(),
+  start_date: z.string().nullable().optional(),
+  end_date: z.string().nullable().optional(),
   shuffle_questions: z.boolean().default(false),
   activate_immediately: z.boolean().default(false),
 });
@@ -40,7 +45,17 @@ export async function POST(
     if (!parsed.success) {
       return NextResponse.json({ error: parsed.error.issues[0]?.message || 'Invalid copy payload' }, { status: 400 });
     }
-    const { target_class_ids, custom_title, shuffle_questions, activate_immediately } = parsed.data;
+    const {
+      target_class_ids,
+      custom_title,
+      title_overrides,
+      duration_minutes,
+      passing_score,
+      start_date,
+      end_date,
+      shuffle_questions,
+      activate_immediately,
+    } = parsed.data;
 
     const [sourceRes, questionsRes] = await Promise.all([
       db
@@ -119,7 +134,9 @@ export async function POST(
     }> = [];
 
     for (const tc of targetClasses) {
-      const nextTitle = smartRenameExamTitle(source.title, sourceClassName, tc.name, custom_title);
+      const nextTitle =
+        title_overrides?.[tc.id]?.trim() ||
+        smartRenameExamTitle(source.title, sourceClassName, tc.name, custom_title);
       const canActivate = Boolean(activate_immediately && sourceQuestions.length > 0);
       const nextMeta = {
         ...baseMeta,
@@ -143,11 +160,11 @@ export async function POST(
           term_id: tc.term_id ?? source.term_id ?? null,
           academic_offering_id: tc.academic_offering_id ?? source.academic_offering_id ?? null,
           offering_period_id: tc.offering_period_id ?? source.offering_period_id ?? null,
-          duration_minutes: source.duration_minutes ?? 30,
-          passing_score: source.passing_score ?? 70,
+          duration_minutes: duration_minutes ?? source.duration_minutes ?? 30,
+          passing_score: passing_score ?? source.passing_score ?? 70,
           total_questions: sourceQuestions.length || source.total_questions || 0,
-          start_date: source.start_date ?? null,
-          end_date: source.end_date ?? null,
+          start_date: start_date !== undefined ? start_date : (source.start_date ?? null),
+          end_date: end_date !== undefined ? end_date : (source.end_date ?? null),
           is_active: canActivate,
           metadata: nextMeta as any,
           created_by: caller.id,

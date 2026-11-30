@@ -11,6 +11,9 @@ export const dynamic = 'force-dynamic';
 const copySchema = z.object({
   target_class_ids: z.array(z.string().uuid()).min(1).max(12),
   custom_title: z.string().trim().max(200).optional(),
+  title_overrides: z.record(z.string().uuid(), z.string().trim().min(3).max(200)).optional(),
+  duration_minutes: z.number().int().min(1).max(600).optional(),
+  passing_score: z.number().min(0).max(100).optional(),
   shuffle_questions: z.boolean().default(false),
   activate_immediately: z.boolean().default(false),
 });
@@ -40,7 +43,15 @@ export async function POST(
     if (!parsed.success) {
       return NextResponse.json({ error: parsed.error.issues[0]?.message || 'Invalid copy payload' }, { status: 400 });
     }
-    const { target_class_ids, custom_title, shuffle_questions, activate_immediately } = parsed.data;
+    const {
+      target_class_ids,
+      custom_title,
+      title_overrides,
+      duration_minutes,
+      passing_score,
+      shuffle_questions,
+      activate_immediately,
+    } = parsed.data;
 
     // Load source exam + questions + source class name
     const [sourceRes, questionsRes] = await Promise.all([
@@ -131,7 +142,9 @@ export async function POST(
         if (matchedCourse?.id) resolvedCourseId = matchedCourse.id;
       }
 
-      const nextTitle = smartRenameExamTitle(source.title, sourceClassName, tc.name, custom_title);
+      const nextTitle =
+        title_overrides?.[tc.id]?.trim() ||
+        smartRenameExamTitle(source.title, sourceClassName, tc.name, custom_title);
       const canActivate = Boolean(activate_immediately && sourceQuestions.length > 0);
       const nextMeta = {
         ...baseMeta,
@@ -155,11 +168,11 @@ export async function POST(
           offering_period_id: tc.offering_period_id ?? source.offering_period_id ?? null,
           title: nextTitle,
           description: source.description ?? null,
-          duration_minutes: source.duration_minutes ?? 60,
+          duration_minutes: duration_minutes ?? source.duration_minutes ?? 60,
           total_points: source.total_points ?? 100,
-          passing_score: source.passing_score ?? 70,
-          randomize_questions: source.randomize_questions ?? true,
-          randomize_options: source.randomize_options ?? true,
+          passing_score: passing_score ?? source.passing_score ?? 70,
+          randomize_questions: shuffle_questions ? true : (source.randomize_questions ?? true),
+          randomize_options: shuffle_questions ? true : (source.randomize_options ?? true),
           max_attempts: source.max_attempts ?? 1,
           is_active: canActivate,
           metadata: nextMeta as any,
