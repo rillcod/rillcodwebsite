@@ -32,10 +32,17 @@ export interface SheetBankAccount {
 
 interface SystemStudent {
   id: string;
+  portal_user_id?: string | null;
   full_name: string;
   grade: string | null;
   section_class: string | null;
-  session_status?: string;
+  historical_grade?: string | null;
+  historical_section?: string | null;
+  source?: 'active_portal' | 'old_session_report' | 'inactive_alumni' | 'registration_only';
+  is_active?: boolean;
+  has_term_report?: boolean;
+  existing_receipt_no?: string | null;
+  existing_amount?: number | null;
 }
 
 export interface ManualSheetEntry {
@@ -193,31 +200,91 @@ export function ManualCollectionSheetPanel({
     [storageKey],
   );
 
-  // Load ALL students ever linked to this school (including old-term & ex-students) for smart autocomplete
+  const [termReportCount, setTermReportCount] = useState(0);
+  const [inactiveAlumniCount, setInactiveAlumniCount] = useState(0);
+
+  // Load ALL students ever linked to this school (active, old-session report holders, inactive alumni, registration-only)
   const loadSchoolDirectory = useCallback(async () => {
     if (!schoolId) {
       setSystemStudents([]);
+      setTermReportCount(0);
+      setInactiveAlumniCount(0);
       return;
     }
     setLoadingStudents(true);
     try {
-      const res = await fetch(`/api/billing/docs/data?mode=register&schoolId=${encodeURIComponent(schoolId)}`, {
+      const qs = new URLSearchParams({
+        mode: 'collection_directory',
+        schoolId,
+        academicYear,
+        termNumber,
+      });
+      const res = await fetch(`/api/billing/docs/data?${qs.toString()}`, {
         cache: 'no-store',
       });
       const json = await res.json().catch(() => ({}));
-      if (res.ok) {
-        setSystemStudents((json.data?.students ?? []) as SystemStudent[]);
+      if (res.ok && json.data) {
+        setSystemStudents((json.data.students ?? []) as SystemStudent[]);
+        setTermReportCount(Number(json.data.termReportCount ?? 0));
+        setInactiveAlumniCount(Number(json.data.inactiveCount ?? 0));
+        // Auto-apply school's agreed Rillcod % share if user hasn't saved a custom split yet
+        const agreedRate = json.data.billingRate?.rate;
+        if (typeof agreedRate === 'number' && agreedRate > 0 && typeof window !== 'undefined') {
+          const savedRaw = pricingStorageKey ? localStorage.getItem(pricingStorageKey) : null;
+          if (!savedRaw) {
+            setRillcodPct(String(agreedRate));
+          }
+        }
       }
     } catch {
       /* offline-tolerant: manual entry still works */
     } finally {
       setLoadingStudents(false);
     }
-  }, [schoolId]);
+  }, [schoolId, academicYear, termNumber, pricingStorageKey]);
 
   useEffect(() => {
     void loadSchoolDirectory();
   }, [loadSchoolDirectory]);
+
+  // 1-tap intelligent import from old term / school directory
+  const importFromDirectory = (mode: 'term_reports' | 'all_school') => {
+    const pool = mode === 'term_reports'
+      ? systemStudents.filter((s) => s.has_term_report)
+      : systemStudents;
+    if (pool.length === 0) {
+      toast.info('No matching students found to import.');
+      return;
+    }
+    const existingNames = new Set(entries.map((e) => e.full_name.trim().toLowerCase()));
+    const existingIds = new Set(entries.map((e) => e.student_id).filter(Boolean) as string[]);
+    const defaultAmt = Math.max(0, parseFloat((unitPrice || amountInput).replace(/,/g, '')) || parseFloat(defaultRate) || 0);
+
+    const additions: ManualSheetEntry[] = [];
+    for (const s of pool) {
+      const canonicalId = s.portal_user_id || s.id;
+      if (existingIds.has(canonicalId) || existingNames.has(s.full_name.trim().toLowerCase())) continue;
+      const idt = resolveReportClassIdentity({
+        studentGrade: s.historical_grade || s.grade,
+        sectionClass: s.historical_section || s.section_class,
+      });
+      additions.push({
+        uid: `row-${Date.now()}-${Math.random().toString(36).slice(2, 7)}-${additions.length}`,
+        student_id: s.portal_user_id ?? s.id,
+        full_name: s.full_name,
+        class_label: idt.classLabel || idt.rawSection || '—',
+        amount: s.existing_amount && s.existing_amount > 0 ? s.existing_amount : defaultAmt,
+        receipt_no: s.existing_receipt_no || '',
+        on_system: true,
+      });
+    }
+    if (additions.length === 0) {
+      toast.info('All matching students are already on your sheet.');
+      return;
+    }
+    persistEntries([...entries, ...additions]);
+    toast.success(`Imported ${additions.length} student${additions.length === 1 ? '' : 's'} with ${mode === 'term_reports' ? `${termLabel} historical classes` : 'school records'}.`);
+  };
 
   // Smart live autocomplete matches (excluding already-added system IDs)
   const addedStudentIds = useMemo(
@@ -230,9 +297,10 @@ export function ManualCollectionSheetPanel({
     if (q.length < 2) return [];
     return systemStudents
       .filter((s) => {
-        if (addedStudentIds.has(s.id)) return false;
+        if (addedStudentIds.has(s.id) || (s.portal_user_id && addedStudentIds.has(s.portal_user_id))) return false;
         return (
           s.full_name.toLowerCase().includes(q) ||
+          (s.historical_grade || '').toLowerCase().includes(q) ||
           (s.grade || '').toLowerCase().includes(q) ||
           (s.section_class || '').toLowerCase().includes(q)
         );
@@ -242,13 +310,19 @@ export function ManualCollectionSheetPanel({
 
   const selectSuggestion = (s: SystemStudent) => {
     const identity = resolveReportClassIdentity({
-      studentGrade: s.grade,
-      sectionClass: s.section_class,
+      studentGrade: s.historical_grade || s.grade,
+      sectionClass: s.historical_section || s.section_class,
     });
     setNameInput(s.full_name);
-    setMatchedStudentId(s.id);
+    setMatchedStudentId(s.portal_user_id || s.id);
     if (identity.classLabel || identity.rawSection) {
       setClassInput(identity.classLabel || identity.rawSection || '');
+    }
+    if (s.existing_receipt_no && !receiptInput) {
+      setReceiptInput(s.existing_receipt_no);
+    }
+    if (s.existing_amount && s.existing_amount > 0 && !unitPrice) {
+      setAmountInput(String(s.existing_amount));
     }
     setShowSuggestions(false);
   };
@@ -797,6 +871,38 @@ ${bankHtml}
           </div>
         )}
 
+        {/* Old-Session & School Directory Intelligence Bar */}
+        {schoolId && systemStudents.length > 0 && (
+          <div className="rounded-xl border border-violet-500/25 bg-violet-500/[0.06] px-3 py-2.5 flex flex-wrap items-center justify-between gap-2">
+            <div className="text-[11px] text-foreground">
+              <span className="font-black text-violet-800 dark:text-violet-300">Smart Directory: </span>
+              <span>
+                {systemStudents.length} total record{systemStudents.length === 1 ? '' : 's'} found
+                {termReportCount > 0 ? ` · ${termReportCount} with ${termLabel} reports` : ''}
+                {inactiveAlumniCount > 0 ? ` · ${inactiveAlumniCount} left/inactive` : ''}
+              </span>
+            </div>
+            <div className="flex flex-wrap items-center gap-1.5">
+              {termReportCount > 0 && (
+                <button
+                  type="button"
+                  onClick={() => importFromDirectory('term_reports')}
+                  className="px-2.5 py-1.5 rounded-lg bg-violet-700 hover:bg-violet-800 text-white text-[10px] font-black uppercase tracking-wider transition-colors"
+                >
+                  Load {termReportCount} from {termLabel}
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => importFromDirectory('all_school')}
+                className="px-2.5 py-1.5 rounded-lg border border-border bg-card hover:bg-muted text-foreground text-[10px] font-black uppercase tracking-wider transition-colors"
+              >
+                Load All ({systemStudents.length})
+              </button>
+            </div>
+          </div>
+        )}
+
         {/* Smart Student Name + Autocomplete */}
         <div className="relative">
           <label className="block text-[10px] font-black uppercase tracking-widest text-muted-foreground mb-1">
@@ -823,13 +929,16 @@ ${bankHtml}
                 handleAddEntry();
               }
             }}
-            placeholder="Start typing student name (works for current, old-term, or new)…"
+            placeholder="Start typing student name (matches active, old-term, & ex-students)…"
             className="w-full min-h-12 px-3.5 py-2.5 bg-card border border-border rounded-xl text-sm font-semibold text-foreground placeholder:text-muted-foreground focus:outline-none focus:border-teal-600"
           />
           {showSuggestions && suggestions.length > 0 && (
             <div className="absolute left-0 right-0 top-full mt-1 z-30 rounded-xl border border-border bg-card shadow-xl overflow-hidden divide-y divide-border">
               {suggestions.map((s) => {
-                const idt = resolveReportClassIdentity({ studentGrade: s.grade, sectionClass: s.section_class });
+                const idt = resolveReportClassIdentity({
+                  studentGrade: s.historical_grade || s.grade,
+                  sectionClass: s.historical_section || s.section_class,
+                });
                 return (
                   <button
                     key={s.id}
@@ -839,9 +948,31 @@ ${bankHtml}
                   >
                     <div className="min-w-0">
                       <p className="text-sm font-bold text-foreground truncate">{s.full_name}</p>
-                      <p className="text-[11px] text-muted-foreground truncate">
-                        {idt.combinedLabel || 'No class on file'}
-                      </p>
+                      <div className="flex flex-wrap items-center gap-1.5 mt-0.5 text-[10px]">
+                        <span className="text-muted-foreground font-semibold">
+                          {idt.combinedLabel || 'No class on file'}
+                        </span>
+                        {s.has_term_report && (
+                          <span className="px-1.5 py-0.5 rounded bg-violet-500/15 text-violet-800 dark:text-violet-300 font-black">
+                            ✓ {termLabel} Report
+                          </span>
+                        )}
+                        {s.is_active === false && (
+                          <span className="px-1.5 py-0.5 rounded bg-amber-500/15 text-amber-800 dark:text-amber-300 font-black">
+                            Left / Inactive
+                          </span>
+                        )}
+                        {s.source === 'registration_only' && (
+                          <span className="px-1.5 py-0.5 rounded bg-sky-500/15 text-sky-800 dark:text-sky-300 font-black">
+                            Registered Only
+                          </span>
+                        )}
+                        {s.existing_receipt_no && (
+                          <span className="px-1.5 py-0.5 rounded bg-emerald-500/15 text-emerald-800 dark:text-emerald-300 font-mono font-black">
+                            Rcpt: {s.existing_receipt_no}
+                          </span>
+                        )}
+                      </div>
                     </div>
                     <span className="shrink-0 px-2 py-0.5 rounded-full text-[10px] font-black bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border border-emerald-500/25">
                       Select

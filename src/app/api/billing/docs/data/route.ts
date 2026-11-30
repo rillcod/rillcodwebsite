@@ -3,6 +3,7 @@ import { requireBillingDocsCaller } from '@/lib/billing/docs-auth';
 import {
   loadAttendanceRosterData,
   loadBillingDocsBootstrap,
+  loadCollectionDirectoryData,
   loadLinkedSchoolInvoice,
   loadPaymentRegisterData,
   loadSchoolInvoiceContext,
@@ -64,6 +65,13 @@ export async function GET(req: NextRequest) {
       const academicYear = searchParams.get('academicYear');
       const termNumber = searchParams.get('termNumber');
       const data = await loadSchoolInvoiceContext(schoolId, academicYear, termNumber);
+      return NextResponse.json({ data });
+    }
+
+    if (mode === 'collection_directory') {
+      const academicYear = searchParams.get('academicYear');
+      const termNumber = searchParams.get('termNumber');
+      const data = await loadCollectionDirectoryData(schoolId, academicYear, termNumber);
       return NextResponse.json({ data });
     }
 

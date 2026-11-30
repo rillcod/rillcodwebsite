@@ -217,6 +217,7 @@ export default function RecordsPage() {
     return () => window.clearTimeout(timer);
   }, [tab, regsLoaded, loadRegistrations]);
 
+  const [inspectRow, setInspectRow] = useState<any | null>(null);
   const uniq = (arr: any[], key: string) => [...new Set(arr.map(r => r[key]).filter(Boolean) as string[])].sort();
   const typeCounts = useMemo(() => {
     const c: Record<string, number> = {};
@@ -881,7 +882,10 @@ export default function RecordsPage() {
                 <div className="flex flex-wrap gap-1.5 mt-4 pt-3 border-t border-border/60">
                   {tab === 'people' ? (
                     <>
-                      <button onClick={() => router.push(row.href)} className="min-h-10 px-3 py-1.5 rounded-lg bg-primary hover:bg-primary/90 text-primary-foreground text-[10px] font-black uppercase tracking-widest">
+                      <button type="button" onClick={() => setInspectRow(row)} className="min-h-10 px-3 py-1.5 rounded-lg bg-primary hover:bg-primary/90 text-primary-foreground text-[10px] font-black uppercase tracking-widest">
+                        Details
+                      </button>
+                      <button type="button" onClick={() => router.push(row.href)} className="min-h-10 px-2.5 py-1.5 rounded-lg border border-border bg-background hover:bg-muted text-foreground text-[10px] font-black uppercase tracking-widest">
                         Open
                       </button>
                       {row.type === 'Student' && (
@@ -973,9 +977,10 @@ export default function RecordsPage() {
                       <td className="px-3 py-2.5 whitespace-nowrap"><span className="text-[10px] font-bold text-muted-foreground">{r.source}</span></td>
                       <td className="px-3 py-2.5 whitespace-nowrap" onClick={(e) => e.stopPropagation()}>
                         <div className="flex items-center gap-2">
-                          <button type="button" onClick={() => router.push(r.href)} className="text-[10px] font-black uppercase tracking-wider text-primary hover:underline">Open</button>
+                          <button type="button" onClick={() => setInspectRow(r)} className="text-[10px] font-black uppercase tracking-wider text-primary hover:underline">Details</button>
+                          <button type="button" onClick={() => router.push(r.href)} className="text-[10px] font-black uppercase tracking-wider text-foreground hover:underline">Open</button>
                           {r.type === 'Student' && (
-                            <button type="button" onClick={() => router.push(`/dashboard/reports/builder?student=${encodeURIComponent(r.id)}`)} className="text-[10px] font-black uppercase tracking-wider text-foreground hover:underline">Report</button>
+                            <button type="button" onClick={() => router.push(`/dashboard/reports/builder?student=${encodeURIComponent(r.id)}`)} className="text-[10px] font-black uppercase tracking-wider text-emerald-700 dark:text-emerald-400 hover:underline">Report</button>
                           )}
                         </div>
                       </td>
@@ -1053,6 +1058,187 @@ export default function RecordsPage() {
         Showing <span className="text-foreground font-bold">{visibleRows.length}</span> of {activeCount} filtered ({totalCount} total) {tab === 'people' ? 'records' : 'registrations'} ·
         {tab === 'people' ? ' tap any RC code to copy ·' : canViewCredentials ? ' reveal credentials before copying ·' : ' credential secrets are restricted ·'} live data, no stale copies.
       </p>
+
+      {/* Quick-Inspect Record Detail Drawer */}
+      {inspectRow && (() => {
+        const rc = inspectRow.rcCode || (inspectRow.portalUserId ? accessCardCodeForStudent(inspectRow.portalUserId) : null);
+        const waDigits = String(inspectRow.phone || '').replace(/[^\d]/g, '');
+        const waHref = waDigits ? `https://wa.me/${waDigits.startsWith('0') ? `234${waDigits.slice(1)}` : waDigits}` : null;
+        const copySummary = () => {
+          const lines = [
+            `${inspectRow.name || 'Record'} (${inspectRow.type || 'Student'})`,
+            rc ? `RC Code: ${rc}` : null,
+            inspectRow.school ? `School: ${inspectRow.school}` : null,
+            inspectRow.klass ? `Class / Grade: ${inspectRow.klass}` : null,
+            inspectRow.email ? `Email: ${inspectRow.email}` : null,
+            inspectRow.phone ? `Phone: ${inspectRow.phone}` : null,
+            inspectRow.parentName ? `Parent: ${inspectRow.parentName}` : null,
+          ].filter(Boolean).join('\n');
+          void copy(lines, `${inspectRow.id}:summary`, 'Record summary copied');
+        };
+        return (
+          <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm flex items-end sm:items-center justify-center p-3 sm:p-4" onClick={() => setInspectRow(null)}>
+            <div
+              role="dialog"
+              aria-modal="true"
+              onClick={(e) => e.stopPropagation()}
+              className="w-full max-w-lg rounded-2xl border border-border bg-card shadow-2xl overflow-hidden max-h-[90vh] flex flex-col"
+            >
+              <div className="flex items-start justify-between gap-3 px-5 py-4 border-b border-border bg-muted/20">
+                <div className="min-w-0">
+                  <div className="flex items-center gap-2 flex-wrap">
+                    <h3 className="text-base font-black text-foreground truncate">{inspectRow.name || 'Unnamed'}</h3>
+                    {inspectRow.type && (
+                      <span className={`text-[9px] font-black px-2 py-0.5 rounded-full border ${TYPE_COLOR[inspectRow.type] ?? 'bg-muted text-foreground border-border'}`}>
+                        {inspectRow.type}
+                      </span>
+                    )}
+                    {inspectRow.sessionStatus === 'confirmed_current' && (
+                      <span className="text-[9px] font-black px-2 py-0.5 rounded-full border border-sky-500/30 bg-sky-500/10 text-sky-800 dark:text-sky-200">
+                        This Term
+                      </span>
+                    )}
+                    {inspectRow.sessionStatus === 'carryover_unconfirmed' && (
+                      <span className="text-[9px] font-black px-2 py-0.5 rounded-full border border-amber-500/30 bg-amber-500/10 text-amber-800 dark:text-amber-200">
+                        Old Term
+                      </span>
+                    )}
+                  </div>
+                  <p className="text-xs text-muted-foreground mt-0.5">
+                    {inspectRow.school || 'No school'} · {inspectRow.klass || 'No class'}
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setInspectRow(null)}
+                  aria-label="Close record details"
+                  className="p-1.5 rounded-lg text-muted-foreground hover:text-foreground hover:bg-muted"
+                >
+                  ✕
+                </button>
+              </div>
+
+              <div className="p-5 space-y-4 overflow-y-auto text-xs">
+                {/* Identity & Contact Grid */}
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div className="rounded-xl border border-border bg-background p-3 space-y-1">
+                    <p className="text-[9px] font-black uppercase tracking-widest text-muted-foreground">RC Access Code</p>
+                    {rc ? (
+                      <button
+                        type="button"
+                        onClick={() => void copy(rc, `${inspectRow.id}:drc`, `Copied ${rc}`)}
+                        className="font-mono text-sm font-black text-primary hover:underline"
+                      >
+                        {rc} {copied === `${inspectRow.id}:drc` ? '✓' : '· Tap to copy'}
+                      </button>
+                    ) : <p className="text-muted-foreground">—</p>}
+                  </div>
+                  <div className="rounded-xl border border-border bg-background p-3 space-y-1">
+                    <p className="text-[9px] font-black uppercase tracking-widest text-muted-foreground">Status &amp; Source</p>
+                    <p className="font-bold text-foreground capitalize">
+                      {inspectRow.status || 'Active'} · <span className="text-muted-foreground font-semibold">{inspectRow.source || 'Portal'}</span>
+                    </p>
+                    <p className="text-[10px] text-muted-foreground">Registered: {fmtDate(inspectRow.registered)}</p>
+                  </div>
+                  <div className="rounded-xl border border-border bg-background p-3 space-y-1">
+                    <p className="text-[9px] font-black uppercase tracking-widest text-muted-foreground">Email</p>
+                    {inspectRow.email ? (
+                      <button
+                        type="button"
+                        onClick={() => void copy(inspectRow.email, `${inspectRow.id}:dem`, 'Email copied')}
+                        className="font-semibold text-foreground hover:text-primary break-all text-left"
+                      >
+                        {inspectRow.email} {copied === `${inspectRow.id}:dem` ? '✓' : ''}
+                      </button>
+                    ) : <p className="text-muted-foreground">—</p>}
+                  </div>
+                  <div className="rounded-xl border border-border bg-background p-3 space-y-1">
+                    <p className="text-[9px] font-black uppercase tracking-widest text-muted-foreground">Phone / WhatsApp</p>
+                    {inspectRow.phone ? (
+                      <div className="flex items-center gap-2 flex-wrap">
+                        <a href={`tel:${inspectRow.phone}`} className="font-bold text-foreground hover:text-primary">{inspectRow.phone}</a>
+                        {waHref && (
+                          <a href={waHref} target="_blank" rel="noopener noreferrer" className="px-2 py-0.5 rounded-md bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 font-black text-[10px] hover:bg-emerald-500/25">
+                            WhatsApp
+                          </a>
+                        )}
+                      </div>
+                    ) : <p className="text-muted-foreground">—</p>}
+                  </div>
+                </div>
+
+                {/* Family / Sibling Section */}
+                {(inspectRow.type === 'Student' || (inspectRow.type === 'Parent' && inspectRow.familyChildren?.length > 0)) && (
+                  <div className="rounded-xl border border-border bg-muted/20 p-3.5 space-y-1.5">
+                    <p className="text-[9px] font-black uppercase tracking-widest text-muted-foreground">Family &amp; Parent Link</p>
+                    {inspectRow.type === 'Student' ? (
+                      inspectRow.parentLinked ? (
+                        <p className="text-emerald-700 dark:text-emerald-300 font-bold">
+                          ✓ Linked to {inspectRow.parentName || 'Parent'}
+                          {inspectRow.siblingCount > 0 ? ` · ${inspectRow.siblingCount} linked sibling${inspectRow.siblingCount === 1 ? '' : 's'}` : ''}
+                        </p>
+                      ) : (
+                        <p className="text-amber-800 dark:text-amber-300 font-bold">
+                          Not yet linked to a parent portal — share the Parent Claim link below.
+                        </p>
+                      )
+                    ) : (
+                      <p className="text-foreground font-bold">
+                        Linked children ({inspectRow.familyChildren.length}): {inspectRow.familyChildren.join(', ')}
+                      </p>
+                    )}
+                  </div>
+                )}
+              </div>
+
+              {/* Action Footer */}
+              <div className="px-5 py-3.5 border-t border-border bg-muted/20 flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => { const h = inspectRow.href; setInspectRow(null); router.push(h); }}
+                  className="px-3.5 py-2 rounded-xl bg-primary hover:bg-primary/90 text-primary-foreground text-[11px] font-black uppercase tracking-wider"
+                >
+                  Open Profile
+                </button>
+                {inspectRow.type === 'Student' && (
+                  <button
+                    type="button"
+                    onClick={() => { const sid = inspectRow.id; setInspectRow(null); router.push(`/dashboard/reports/builder?student=${encodeURIComponent(sid)}`); }}
+                    className="px-3 py-2 rounded-xl border border-border bg-card hover:bg-muted text-foreground text-[11px] font-black uppercase tracking-wider"
+                  >
+                    Write Report
+                  </button>
+                )}
+                {rc && (
+                  <button
+                    type="button"
+                    onClick={() => window.open(`/result-check/${encodeURIComponent(rc)}?via=qr`, '_blank', 'noopener,noreferrer')}
+                    className="px-3 py-2 rounded-xl border border-primary/30 bg-primary/10 text-primary text-[11px] font-black uppercase tracking-wider"
+                  >
+                    Result Card
+                  </button>
+                )}
+                {rc && inspectRow.type === 'Student' && !inspectRow.parentLinked && (
+                  <button
+                    type="button"
+                    onClick={() => void copy(`${window.location.origin}/parent-claim?code=${encodeURIComponent(rc)}`, `${inspectRow.id}:dclaim`, 'Copied parent claim link')}
+                    className="px-3 py-2 rounded-xl border border-amber-500/30 bg-amber-500/10 text-amber-800 dark:text-amber-200 text-[11px] font-black uppercase tracking-wider"
+                  >
+                    Copy Claim Link
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={copySummary}
+                  className="ml-auto px-3 py-2 rounded-xl border border-border bg-card hover:bg-muted text-muted-foreground hover:text-foreground text-[11px] font-bold"
+                >
+                  Copy Details
+                </button>
+              </div>
+            </div>
+          </div>
+        );
+      })()}
     </div>
   );
 }

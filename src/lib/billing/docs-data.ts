@@ -376,3 +376,212 @@ async function loadResolvedBillingRate(schoolId: string): Promise<ResolvedRateFo
     return null;
   }
 }
+
+export interface CollectionDirectoryStudent {
+  id: string;
+  portal_user_id: string | null;
+  full_name: string;
+  grade: string | null;
+  section_class: string | null;
+  historical_grade: string | null;
+  historical_section: string | null;
+  source: 'active_portal' | 'old_session_report' | 'inactive_alumni' | 'registration_only';
+  is_active: boolean;
+  has_term_report: boolean;
+  existing_receipt_no: string | null;
+  existing_amount: number | null;
+}
+
+/**
+ * Intelligent school collection directory — spans active students, inactive/left-school
+ * alumni, historical progress-report learners for the chosen term/session, and
+ * registration-only records, plus any existing receipts & agreed Rillcod % rate.
+ */
+export async function loadCollectionDirectoryData(
+  schoolId: string,
+  academicYear?: string | null,
+  termNumber?: string | null,
+) {
+  const db = billingDocsDb();
+  const termMap: Record<string, string> = {
+    '1': 'First Term',
+    '2': 'Second Term',
+    '3': 'Third Term',
+  };
+  const targetTermLabel = termNumber ? (termMap[String(termNumber)] || '') : '';
+  const targetPeriod = academicYear
+    ? (String(academicYear).includes('/') ? String(academicYear) : `${academicYear}/${Number(academicYear) + 1}`)
+    : '';
+
+  const [schoolRes, portalRes, regStudentsRes, receiptsRes, reportsRes, billingRate] = await Promise.all([
+    db.from('schools').select('id, name').eq('id', schoolId).maybeSingle(),
+    db
+      .from('portal_users')
+      .select('id, full_name, grade, section_class, is_active, deleted_at')
+      .eq('role', 'student')
+      .eq('school_id', schoolId)
+      .order('full_name')
+      .limit(2000),
+    db
+      .from('students')
+      .select('id, user_id, full_name, grade_level, section_class, status')
+      .eq('school_id', schoolId)
+      .order('full_name')
+      .limit(2000),
+    db
+      .from('receipts')
+      .select('id, receipt_number, amount, portal_user_id, issued_at')
+      .eq('school_id', schoolId)
+      .order('issued_at', { ascending: false })
+      .limit(2000),
+    targetTermLabel || targetPeriod
+      ? (() => {
+          let q = db
+            .from('student_progress_reports')
+            .select('student_id, student_name, student_grade, section_class, report_term, report_period')
+            .eq('school_id', schoolId)
+            .order('updated_at', { ascending: false })
+            .limit(2000);
+          if (targetTermLabel) q = q.eq('report_term', targetTermLabel);
+          if (targetPeriod) q = q.eq('report_period', targetPeriod);
+          return q;
+        })()
+      : Promise.resolve({ data: [] as any[], error: null }),
+    loadResolvedBillingRate(schoolId),
+  ]);
+
+  const receiptByPortalId = new Map<string, { receipt_number: string; amount: number }>();
+  for (const r of (receiptsRes.data ?? []) as any[]) {
+    if (r.portal_user_id && !receiptByPortalId.has(r.portal_user_id)) {
+      receiptByPortalId.set(r.portal_user_id, {
+        receipt_number: String(r.receipt_number || ''),
+        amount: Number(r.amount) || 0,
+      });
+    }
+  }
+
+  const reportByPortalId = new Map<string, { student_name?: string | null; student_grade?: string | null; section_class?: string | null }>();
+  const orphanReportRows: any[] = [];
+  for (const rep of (reportsRes.data ?? []) as any[]) {
+    if (rep.student_id) {
+      if (!reportByPortalId.has(rep.student_id)) {
+        reportByPortalId.set(rep.student_id, {
+          student_name: rep.student_name ?? null,
+          student_grade: rep.student_grade ?? null,
+          section_class: rep.section_class ?? null,
+        });
+      }
+    } else if (rep.student_name) {
+      orphanReportRows.push(rep);
+    }
+  }
+
+  const byKey = new Map<string, CollectionDirectoryStudent>();
+  const seenNames = new Set<string>();
+
+  // 1. All portal_users (active AND inactive/left-school alumni!)
+  for (const p of (portalRes.data ?? []) as any[]) {
+    const fullName = String(p.full_name || '').trim();
+    if (!fullName) continue;
+    const isActive = p.is_active !== false && !p.deleted_at;
+    const rep = reportByPortalId.get(p.id);
+    const rec = receiptByPortalId.get(p.id);
+    const entry: CollectionDirectoryStudent = {
+      id: p.id,
+      portal_user_id: p.id,
+      full_name: fullName,
+      grade: p.grade ?? null,
+      section_class: p.section_class ?? null,
+      historical_grade: rep?.student_grade ?? null,
+      historical_section: rep?.section_class ?? null,
+      source: rep ? (isActive ? 'old_session_report' : 'inactive_alumni') : (isActive ? 'active_portal' : 'inactive_alumni'),
+      is_active: isActive,
+      has_term_report: Boolean(rep),
+      existing_receipt_no: rec?.receipt_number || null,
+      existing_amount: rec?.amount || null,
+    };
+    byKey.set(p.id, entry);
+    seenNames.add(fullName.toLowerCase());
+  }
+
+  // 2. Any students who had a progress report in this school & term but aren't in portal_users for this school anymore (e.g. transferred / left!)
+  for (const [sid, rep] of reportByPortalId.entries()) {
+    if (byKey.has(sid)) continue;
+    const fullName = String(rep.student_name || '').trim();
+    if (!fullName) continue;
+    const rec = receiptByPortalId.get(sid);
+    byKey.set(sid, {
+      id: sid,
+      portal_user_id: sid,
+      full_name: fullName,
+      grade: rep.student_grade ?? null,
+      section_class: rep.section_class ?? null,
+      historical_grade: rep.student_grade ?? null,
+      historical_section: rep.section_class ?? null,
+      source: 'old_session_report',
+      is_active: false,
+      has_term_report: true,
+      existing_receipt_no: rec?.receipt_number || null,
+      existing_amount: rec?.amount || null,
+    });
+    seenNames.add(fullName.toLowerCase());
+  }
+
+  for (const rep of orphanReportRows) {
+    const fullName = String(rep.student_name || '').trim();
+    if (!fullName || seenNames.has(fullName.toLowerCase())) continue;
+    const syntheticId = `rep-${fullName.toLowerCase().replace(/[^a-z0-9]/g, '')}`;
+    byKey.set(syntheticId, {
+      id: syntheticId,
+      portal_user_id: null,
+      full_name: fullName,
+      grade: rep.student_grade ?? null,
+      section_class: rep.section_class ?? null,
+      historical_grade: rep.student_grade ?? null,
+      historical_section: rep.section_class ?? null,
+      source: 'old_session_report',
+      is_active: false,
+      has_term_report: true,
+      existing_receipt_no: null,
+      existing_amount: null,
+    });
+    seenNames.add(fullName.toLowerCase());
+  }
+
+  // 3. Registration-only students (never activated a portal login yet)
+  for (const s of (regStudentsRes.data ?? []) as any[]) {
+    const fullName = String(s.full_name || '').trim();
+    if (!fullName) continue;
+    if (s.user_id && byKey.has(s.user_id)) continue;
+    if (seenNames.has(fullName.toLowerCase())) continue;
+    byKey.set(`reg-${s.id}`, {
+      id: `reg-${s.id}`,
+      portal_user_id: s.user_id ?? null,
+      full_name: fullName,
+      grade: s.grade_level ?? null,
+      section_class: s.section_class ?? null,
+      historical_grade: null,
+      historical_section: null,
+      source: 'registration_only',
+      is_active: s.status === 'approved' || s.status === 'paid',
+      has_term_report: false,
+      existing_receipt_no: null,
+      existing_amount: null,
+    });
+    seenNames.add(fullName.toLowerCase());
+  }
+
+  const students = Array.from(byKey.values()).sort((a, b) => {
+    if (a.has_term_report !== b.has_term_report) return a.has_term_report ? -1 : 1;
+    return a.full_name.localeCompare(b.full_name);
+  });
+
+  return {
+    schoolName: schoolRes.data?.name ?? null,
+    termLabel: [targetTermLabel, targetPeriod].filter(Boolean).join(' · '),
+    students,
+    termReportCount: students.filter((s) => s.has_term_report).length,
+    inactiveCount: students.filter((s) => !s.is_active).length,
+    billingRate,
+  };
+}
