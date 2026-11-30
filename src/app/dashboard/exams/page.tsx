@@ -364,7 +364,7 @@ export default function ExamsPage() {
                       className="inline-flex items-center gap-1 px-2.5 py-2 border border-primary/25 bg-primary/10 hover:bg-primary/20 text-primary text-xs font-bold rounded-xl transition-all"
                     >
                       <DocumentDuplicateIcon className="w-4 h-4" />
-                      <span className="hidden sm:inline">Copy</span>
+                      <span>Copy</span>
                     </button>
                     <Link href={`/dashboard/exams/${exam.id}/edit`}
                       aria-label={`Edit exam ${exam.title}`}

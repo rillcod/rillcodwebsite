@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useMemo, useState } from 'react';
+import { createPortal } from 'react-dom';
 import Link from 'next/link';
 import { toast } from 'sonner';
 import {
@@ -246,33 +247,35 @@ export function CopyExamModal({ kind, exam, onClose, onCopied }: CopyExamModalPr
     toast.success(`Student link copied for "${title}".`);
   };
 
-  return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm p-3 sm:p-4">
-      <div className="w-full max-w-2xl max-h-[90vh] flex flex-col rounded-2xl border border-border bg-card shadow-2xl overflow-hidden">
+  const modalContent = (
+    <div
+      className="fixed inset-0 z-[130] flex items-end sm:items-center justify-center bg-black/60 backdrop-blur-sm sm:p-4"
+      role="dialog"
+      aria-modal="true"
+      aria-label="Copy exam to another class or section"
+    >
+      <div className="w-full max-w-2xl max-h-[92dvh] sm:max-h-[88dvh] flex flex-col rounded-t-3xl sm:rounded-2xl border border-border bg-card shadow-2xl overflow-hidden pb-[env(safe-area-inset-bottom)]">
         {/* Header */}
-        <div className="flex items-start justify-between gap-3 px-5 py-4 border-b border-border bg-muted/20">
+        <div className="flex shrink-0 items-start justify-between gap-3 px-4 sm:px-5 py-3.5 border-b border-border bg-muted/20">
           <div className="min-w-0">
             <div className="inline-flex items-center gap-1.5 text-[10px] font-black uppercase tracking-widest text-primary">
               <DocumentDuplicateIcon className="w-3.5 h-3.5" />
-              Smart Copy to Another Class / Section
+              Copy to Another Class / Section
             </div>
-            <h2 className="text-base font-black text-foreground truncate mt-0.5">{exam.title}</h2>
-            <p className="text-[11px] text-muted-foreground mt-0.5">
-              Clone to 1 or multiple classes with smart titles, fresh attempts, and optional anti-cheat shuffling.
-            </p>
+            <h2 className="text-sm sm:text-base font-black text-foreground truncate mt-0.5">{exam.title}</h2>
           </div>
           <button
             type="button"
             onClick={onClose}
             aria-label="Close copy exam modal"
-            className="p-1.5 rounded-lg border border-border bg-card hover:bg-muted text-muted-foreground hover:text-foreground"
+            className="p-2 rounded-xl border border-border bg-card hover:bg-muted text-muted-foreground hover:text-foreground shrink-0"
           >
             <XMarkIcon className="w-4 h-4" />
           </button>
         </div>
 
-        {/* Body */}
-        <div className="flex-1 overflow-y-auto p-5 space-y-4">
+        {/* Body (single smooth scroll area so nothing is ever clipped on mobile) */}
+        <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain p-4 sm:p-5 space-y-4">
           {createdCopies ? (
             <div className="space-y-3">
               <div className="rounded-xl border border-emerald-500/30 bg-emerald-500/10 p-4 flex items-start gap-3">
@@ -403,7 +406,7 @@ export function CopyExamModal({ kind, exam, onClose, onCopied }: CopyExamModalPr
                   No other classes match this filter.
                 </p>
               ) : (
-                <div className="max-h-60 overflow-y-auto rounded-xl border border-border divide-y divide-border">
+                <div className="rounded-xl border border-border divide-y divide-border">
                   {rankedClasses.map((cls) => {
                     const checked = selectedIds.includes(cls.id);
                     const isSuggested = suggestedSiblings.some((s) => s.id === cls.id);
@@ -580,8 +583,8 @@ export function CopyExamModal({ kind, exam, onClose, onCopied }: CopyExamModalPr
           )}
         </div>
 
-        {/* Footer */}
-        <div className="flex items-center justify-between gap-3 px-5 py-3.5 border-t border-border bg-muted/20">
+        {/* Footer — always visible above mobile safe area */}
+        <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 px-4 sm:px-5 py-3 border-t border-border bg-card">
           {createdCopies ? (
             <>
               <button
@@ -590,14 +593,14 @@ export function CopyExamModal({ kind, exam, onClose, onCopied }: CopyExamModalPr
                   setCreatedCopies(null);
                   setSelectedIds([]);
                 }}
-                className="px-4 py-2 rounded-xl border border-border bg-card hover:bg-muted text-xs font-bold text-foreground"
+                className="px-4 py-2.5 rounded-xl border border-border bg-card hover:bg-muted text-xs font-bold text-foreground"
               >
-                Copy to More Classes
+                Copy to More
               </button>
               <button
                 type="button"
                 onClick={onClose}
-                className="px-5 py-2 rounded-xl bg-primary text-primary-foreground text-xs font-black uppercase tracking-wider"
+                className="px-5 py-2.5 rounded-xl bg-primary text-primary-foreground text-xs font-black uppercase tracking-wider"
               >
                 Done
               </button>
@@ -605,13 +608,13 @@ export function CopyExamModal({ kind, exam, onClose, onCopied }: CopyExamModalPr
           ) : (
             <>
               <span className="text-xs font-bold text-muted-foreground">
-                {selectedIds.length} target class{selectedIds.length === 1 ? '' : 'es'} selected
+                {selectedIds.length} class{selectedIds.length === 1 ? '' : 'es'} selected
               </span>
-              <div className="flex items-center gap-2">
+              <div className="flex items-center gap-2 ml-auto">
                 <button
                   type="button"
                   onClick={onClose}
-                  className="px-4 py-2 rounded-xl border border-border bg-card hover:bg-muted text-xs font-bold text-foreground"
+                  className="px-3.5 py-2.5 rounded-xl border border-border bg-card hover:bg-muted text-xs font-bold text-foreground"
                 >
                   Cancel
                 </button>
@@ -619,10 +622,10 @@ export function CopyExamModal({ kind, exam, onClose, onCopied }: CopyExamModalPr
                   type="button"
                   onClick={handleCopy}
                   disabled={submitting || selectedIds.length === 0}
-                  className="inline-flex items-center gap-2 px-5 py-2 rounded-xl bg-primary hover:bg-primary/90 disabled:opacity-40 text-primary-foreground text-xs font-black uppercase tracking-wider"
+                  className="inline-flex items-center gap-2 px-4 sm:px-5 py-2.5 rounded-xl bg-primary hover:bg-primary/90 disabled:opacity-40 text-primary-foreground text-xs font-black uppercase tracking-wider"
                 >
                   {submitting ? <ArrowPathIcon className="w-3.5 h-3.5 animate-spin" /> : <DocumentDuplicateIcon className="w-3.5 h-3.5" />}
-                  {submitting ? 'Copying…' : `Copy to ${selectedIds.length || 1} Class${selectedIds.length === 1 ? '' : 'es'}`}
+                  {submitting ? 'Copying…' : `Copy (${selectedIds.length || 0})`}
                 </button>
               </div>
             </>
@@ -631,4 +634,6 @@ export function CopyExamModal({ kind, exam, onClose, onCopied }: CopyExamModalPr
       </div>
     </div>
   );
+
+  return typeof document !== 'undefined' ? createPortal(modalContent, document.body) : modalContent;
 }

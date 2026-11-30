@@ -527,7 +527,7 @@ export default function CBTPage() {
                                   title="Copy exam to another class or section"
                                 >
                                   <DocumentDuplicateIcon className="w-4 h-4" />
-                                  <span className="hidden sm:inline">Copy</span>
+                                  <span>Copy</span>
                                 </button>
                                 <Link
                                   href={`/dashboard/cbt/${exam.id}/edit`}
