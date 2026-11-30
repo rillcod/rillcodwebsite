@@ -2030,7 +2030,7 @@ export default function ClassDetailPage() {
           if (typeof cls?.confirmed_students === 'number') {
             const unconf = typeof cls?.unconfirmed_students === 'number' ? cls.unconfirmed_students : 0;
             return unconf > 0
-              ? `${cls.confirmed_students} confirmed · ${unconf} 3rd-term`
+              ? `${cls.confirmed_students} confirmed · ${unconf} from last term`
               : `${cls.confirmed_students} confirmed`;
           }
           return 'Open to load students';
@@ -2038,7 +2038,7 @@ export default function ClassDetailPage() {
         const unconfirmedCnt = currentTermStudents.filter((s: any) => s.session_status === 'carryover_unconfirmed').length;
         const confirmedCnt = Math.max(0, currentTermStudents.length - unconfirmedCnt);
         return unconfirmedCnt > 0
-          ? `${confirmedCnt} confirmed · ${unconfirmedCnt} 3rd-term`
+          ? `${confirmedCnt} confirmed · ${unconfirmedCnt} from last term`
           : `${confirmedCnt} confirmed${inactiveTermStudents.length > 0 ? ` · ${inactiveTermStudents.length} archived` : ''}`;
       })(),
       progress: null as number | null,
@@ -2096,7 +2096,45 @@ export default function ClassDetailPage() {
               </div>
 
               {canView && isStaff && (
-                <div className="flex items-center gap-2 shrink-0">
+                <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+                  {profile?.role !== 'school' && (
+                    <Link
+                      href={learnerReportHref('write', {
+                        classId: id,
+                        schoolId: cls?.school_id ?? undefined,
+                        courseId: cls?.current_course_id ?? undefined,
+                      })}
+                      className="inline-flex h-9 items-center justify-center gap-1.5 rounded-xl bg-emerald-600 px-3 text-xs font-bold text-white shadow-sm transition-colors hover:bg-emerald-700"
+                    >
+                      <PencilSquareIconOutline className="h-3.5 w-3.5" />
+                      Write Reports
+                    </Link>
+                  )}
+                  <Link
+                    href={learnerReportHref('publish', {
+                      classId: id,
+                      schoolId: cls?.school_id ?? undefined,
+                      courseId: cls?.current_course_id ?? undefined,
+                    })}
+                    className="inline-flex h-9 items-center justify-center gap-1.5 rounded-xl border border-border bg-background px-3 text-xs font-bold text-foreground transition-colors hover:border-primary/40 hover:bg-muted"
+                  >
+                    <ChartBarIcon className="h-3.5 w-3.5 text-primary" />
+                    Results
+                  </Link>
+                  <Link
+                    href={`/dashboard/classes/${id}/cards`}
+                    className="inline-flex h-9 items-center justify-center gap-1.5 rounded-xl border border-border bg-background px-3 text-xs font-bold text-foreground transition-colors hover:border-primary/40 hover:bg-muted"
+                  >
+                    <PrinterIcon className="h-3.5 w-3.5 text-indigo-600 dark:text-indigo-400" />
+                    ID Cards
+                  </Link>
+                  <Link
+                    href={`/dashboard/attendance?class_id=${id}`}
+                    className="inline-flex h-9 items-center justify-center gap-1.5 rounded-xl border border-border bg-background px-3 text-xs font-bold text-foreground transition-colors hover:border-primary/40 hover:bg-muted"
+                  >
+                    <ClipboardDocumentCheckIcon className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400" />
+                    Attendance
+                  </Link>
                   <Link
                     href={`/dashboard/classes/${id}/edit`}
                     className="inline-flex h-9 items-center justify-center gap-1.5 rounded-xl border border-border bg-background px-3 text-xs font-bold text-foreground transition-colors hover:bg-muted"
@@ -2154,7 +2192,7 @@ export default function ClassDetailPage() {
                         }}
                         className="rounded-full border border-amber-500/40 bg-amber-500/15 px-2.5 py-1 text-amber-900 dark:text-amber-200 hover:bg-amber-500/25 transition-colors tabular-nums"
                       >
-                        {unconfirmedCnt} unconfirmed (3rd term) →
+                        {unconfirmedCnt} from last term — confirm →
                       </button>
                     )}
                   </div>
@@ -3435,10 +3473,10 @@ export default function ClassDetailPage() {
                             <>
                               <div className="mx-auto max-w-lg space-y-1">
                                 <p className="text-sm font-black text-amber-800 dark:text-amber-200">
-                                  0 students confirmed for {currentSessionLabel} yet · {unconfirmedCarryoverStudents.length} student{unconfirmedCarryoverStudents.length === 1 ? '' : 's'} carried over from 3rd Term
+                                  No students confirmed for {currentSessionLabel} yet · {unconfirmedCarryoverStudents.length} student{unconfirmedCarryoverStudents.length === 1 ? '' : 's'} from last term
                                 </p>
                                 <p className="text-xs text-muted-foreground">
-                                  These {unconfirmedCarryoverStudents.length} learners are from last session (3rd Term) and have not been confirmed or promoted for {currentSessionLabel} yet.
+                                  These {unconfirmedCarryoverStudents.length} learners are from last term and just need to be confirmed or promoted for {currentSessionLabel}.
                                 </p>
                               </div>
                               {isStaff && (
@@ -3460,14 +3498,14 @@ export default function ClassDetailPage() {
                                     className="inline-flex items-center gap-1.5 rounded-xl border border-primary/40 bg-primary/10 hover:bg-primary/20 px-3.5 py-2 text-xs font-black text-primary transition-colors"
                                   >
                                     <CheckCircleIcon className="h-3.5 w-3.5" />
-                                    Confirm Grades Inline ({unconfirmedCarryoverStudents.length})
+                                    Confirm Grades Here ({unconfirmedCarryoverStudents.length})
                                   </button>
                                   <button
                                     type="button"
                                     onClick={() => setRosterFilter('prior_session')}
                                     className="inline-flex items-center gap-1.5 rounded-xl border border-border bg-card hover:border-primary/40 px-3.5 py-2 text-xs font-bold text-foreground transition-colors"
                                   >
-                                    View 3rd-Term Carryover List ({unconfirmedCarryoverStudents.length})
+                                    View Last-Term Students ({unconfirmedCarryoverStudents.length})
                                   </button>
                                 </div>
                               )}

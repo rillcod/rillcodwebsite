@@ -228,8 +228,8 @@ export default function ClassesPage() {
             </button>
             {showMoreMenu && (
               <>
-                <div className="fixed inset-0 z-[110] bg-black/50 backdrop-blur-[1px] sm:bg-transparent sm:backdrop-blur-none" onClick={() => setShowMoreMenu(false)} />
-                <div className="fixed inset-x-3 bottom-3 z-[120] max-h-[75vh] overflow-y-auto rounded-2xl border border-border bg-card p-2 shadow-2xl space-y-1 sm:absolute sm:inset-auto sm:right-0 sm:top-full sm:mt-1.5 sm:w-56 sm:rounded-xl sm:p-1.5 sm:space-y-0.5">
+                <div className="fixed inset-0 z-[125] bg-black/50 backdrop-blur-[1px] sm:bg-transparent sm:backdrop-blur-none" onClick={() => setShowMoreMenu(false)} />
+                <div className="fixed inset-x-3 bottom-3 z-[130] max-h-[75vh] overflow-y-auto rounded-2xl border border-border bg-card p-2 pb-[calc(env(safe-area-inset-bottom)+0.75rem)] shadow-2xl space-y-1 sm:absolute sm:inset-auto sm:right-0 sm:top-full sm:mt-1.5 sm:w-56 sm:rounded-xl sm:p-1.5 sm:space-y-0.5">
                   <div className="flex items-center justify-between border-b border-border px-3 py-2 sm:hidden">
                     <span className="text-xs font-black uppercase tracking-wider text-muted-foreground">Class Actions</span>
                     <button type="button" onClick={() => setShowMoreMenu(false)} className="rounded-lg px-2 py-1 text-xs font-black text-muted-foreground hover:bg-muted">Close</button>
@@ -316,8 +316,8 @@ export default function ClassesPage() {
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
         {[
           { label: 'Total Classes',      value: classes.length,         sub: null, icon: AcademicCapIcon, bg: 'bg-primary/10',     border: 'border-primary/10 hover:border-primary/20',     color: 'text-primary',                             mobile: true },
-          { label: 'Confirmed Students', value: totalConfirmedStudents, sub: totalUnconfirmedStudents > 0 ? `${totalUnconfirmedStudents} 3rd-term unconfirmed` : null, icon: UserGroupIcon,   bg: 'bg-primary/10',     border: 'border-primary/10 hover:border-primary/20',     color: 'text-primary',                             mobile: false },
-          { label: 'Active Classes',     value: activeCount,            sub: needsCleanSlateCount > 0 ? `${needsCleanSlateCount} need clean slate` : null, icon: BookOpenIcon,    bg: 'bg-emerald-500/10', border: 'border-emerald-500/10 hover:border-emerald-500/20', color: 'text-emerald-600 dark:text-emerald-400', mobile: true },
+          { label: 'Confirmed Students', value: totalConfirmedStudents, sub: totalUnconfirmedStudents > 0 ? `${totalUnconfirmedStudents} from last term` : null, icon: UserGroupIcon,   bg: 'bg-primary/10',     border: 'border-primary/10 hover:border-primary/20',     color: 'text-primary',                             mobile: false },
+          { label: 'Active Classes',     value: activeCount,            sub: needsCleanSlateCount > 0 ? `${needsCleanSlateCount} need confirmation` : null, icon: BookOpenIcon,    bg: 'bg-emerald-500/10', border: 'border-emerald-500/10 hover:border-emerald-500/20', color: 'text-emerald-600 dark:text-emerald-400', mobile: true },
           { label: 'Programmes',         value: programCount,           sub: null, icon: ChartBarIcon,    bg: 'bg-purple-500/10',  border: 'border-purple-500/10 hover:border-purple-500/20',   color: 'text-purple-600 dark:text-purple-400',   mobile: false },
         ].map(s => (
           <div key={s.label} className={`relative overflow-hidden bg-white/[0.01] backdrop-blur-md border ${s.border} rounded-2xl p-5 transition-all duration-300 hover:-translate-y-0.5 hover:shadow-xl ${!s.mobile ? 'hidden sm:block' : ''}`}>
@@ -343,12 +343,49 @@ export default function ClassesPage() {
 
       {/* Search & Filter */}
       <div className="space-y-3">
+        {schoolOptions.length > 1 && (
+          <div className="flex items-center gap-1.5 overflow-x-auto pb-1">
+            <button
+              type="button"
+              onClick={() => setFilterSchool('all')}
+              className={`shrink-0 inline-flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-bold transition-colors ${
+                filterSchool === 'all'
+                  ? 'border-primary bg-primary/10 text-primary'
+                  : 'border-border bg-card text-muted-foreground hover:text-foreground'
+              }`}
+            >
+              <BuildingOfficeIcon className="h-3.5 w-3.5" />
+              All Schools ({classes.length})
+            </button>
+            {schoolOptions.map((s) => {
+              const count = classes.filter(c => (c.schools?.name ?? 'Direct / Unassigned') === s).length;
+              const active = filterSchool === s;
+              return (
+                <button
+                  key={s}
+                  type="button"
+                  onClick={() => setFilterSchool(active ? 'all' : s)}
+                  className={`shrink-0 inline-flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-bold transition-colors ${
+                    active
+                      ? 'border-primary bg-primary text-primary-foreground shadow-sm'
+                      : 'border-border bg-card text-muted-foreground hover:border-primary/40 hover:text-foreground'
+                  }`}
+                >
+                  <span className="max-w-[180px] truncate">{s}</span>
+                  <span className={`rounded-full px-1.5 py-0.2 text-[10px] font-black ${active ? 'bg-white/20' : 'bg-muted'}`}>
+                    {count}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+        )}
         <div className="flex flex-wrap items-center gap-1.5">
           {[
             { key: 'all', label: 'All Classes', count: classes.length },
             { key: 'active', label: 'Active', count: activeCount },
             ...(needsCleanSlateCount > 0
-              ? [{ key: 'needs_clean_slate', label: 'Needs Clean Slate', count: needsCleanSlateCount }]
+              ? [{ key: 'needs_clean_slate', label: 'Needs Confirmation', count: needsCleanSlateCount }]
               : []),
             { key: 'scheduled', label: 'Scheduled', count: scheduledCount },
             { key: 'completed', label: 'Completed', count: completedCount },
@@ -501,7 +538,7 @@ export default function ClassesPage() {
                         </span>
                         {typeof cls.unconfirmed_students === 'number' && cls.unconfirmed_students > 0 && (
                           <span className="rounded-full bg-amber-500/15 border border-amber-500/35 px-1.5 py-0.5 text-[9px] font-black text-amber-800 dark:text-amber-300">
-                            {cls.unconfirmed_students} 3rd-term
+                            {cls.unconfirmed_students} from last term
                           </span>
                         )}
                       </Link>
@@ -545,7 +582,7 @@ export default function ClassesPage() {
                       className="flex items-center gap-2 rounded-xl border border-border bg-background px-3 py-2.5 text-xs font-bold text-foreground hover:border-primary/50 hover:bg-primary/5 transition-colors"
                     >
                       <UserGroupIcon className="h-4 w-4 shrink-0 text-primary" />
-                      <span className="truncate">Roster &amp; Grades</span>
+                      <span className="truncate">Students &amp; Roster</span>
                     </Link>
                     <Link
                       href={`/dashboard/classes/${cls.id}/cards`}
@@ -553,14 +590,14 @@ export default function ClassesPage() {
                       className="flex items-center gap-2 rounded-xl border border-border bg-background px-3 py-2.5 text-xs font-bold text-foreground hover:border-primary/50 hover:bg-primary/5 transition-colors"
                     >
                       <ClipboardDocumentCheckIcon className="h-4 w-4 shrink-0 text-indigo-600 dark:text-indigo-400" />
-                      <span className="truncate">ID &amp; Login PDF</span>
+                      <span className="truncate">ID &amp; Login Cards</span>
                     </Link>
                     <Link
                       href={`/dashboard/classes/${cls.id}?operation=assessment`}
                       className="flex items-center gap-2 rounded-xl border border-border bg-background px-3 py-2.5 text-xs font-bold text-foreground hover:border-primary/50 hover:bg-primary/5 transition-colors"
                     >
                       <AcademicCapIcon className="h-4 w-4 shrink-0 text-emerald-600 dark:text-emerald-400" />
-                      <span className="truncate">CBT &amp; Exams</span>
+                      <span className="truncate">Exams &amp; Tests</span>
                     </Link>
                     {profile?.role !== 'school' ? (
                       <Link
@@ -568,7 +605,7 @@ export default function ClassesPage() {
                         className="flex items-center gap-2 rounded-xl border border-emerald-500/35 bg-emerald-500/10 px-3 py-2.5 text-xs font-bold text-emerald-800 dark:text-emerald-200 hover:bg-emerald-500/20 transition-colors"
                       >
                         <DocumentTextIcon className="h-4 w-4 shrink-0" />
-                        <span className="truncate">Result Builder</span>
+                        <span className="truncate">Write Reports</span>
                       </Link>
                     ) : (
                       <Link
@@ -576,7 +613,7 @@ export default function ClassesPage() {
                         className="flex items-center gap-2 rounded-xl border border-border bg-background px-3 py-2.5 text-xs font-bold text-foreground hover:border-primary/50 hover:bg-primary/5 transition-colors"
                       >
                         <EyeIcon className="h-4 w-4 shrink-0 text-primary" />
-                        <span className="truncate">Report View</span>
+                        <span className="truncate">View Results</span>
                       </Link>
                     )}
                   </div>
@@ -587,7 +624,7 @@ export default function ClassesPage() {
                       href={`/dashboard/classes/${cls.id}?operation=teaching`}
                       className="rounded-lg border border-border/70 bg-muted/30 px-2.5 py-1 text-muted-foreground hover:text-foreground hover:bg-muted transition-colors"
                     >
-                      Teach
+                      Lessons
                     </Link>
                     <Link
                       href={`/dashboard/attendance?class_id=${cls.id}`}
@@ -600,7 +637,7 @@ export default function ClassesPage() {
                         href={`/dashboard/results?class_id=${cls.id}${cls.school_id ? `&school_id=${cls.school_id}` : ''}`}
                         className="rounded-lg border border-border/70 bg-muted/30 px-2.5 py-1 text-muted-foreground hover:text-foreground hover:bg-muted transition-colors"
                       >
-                        Reports
+                        Get Results
                       </Link>
                     )}
                   </div>
@@ -647,8 +684,8 @@ export default function ClassesPage() {
 
       {/* Delete confirmation modal */}
       {deleteTarget && (
-        <div className="mobile-native-dialog fixed inset-0 z-50 bg-foreground/35 backdrop-blur-sm flex items-center justify-center p-4" onClick={() => setDeleteTarget(null)}>
-          <div role="dialog" aria-modal="true" className="bg-card border border-border w-full max-w-sm shadow-2xl max-h-[85dvh] overflow-y-auto overscroll-contain" onClick={e => e.stopPropagation()}>
+        <div className="mobile-native-dialog fixed inset-0 z-[130] bg-foreground/35 backdrop-blur-sm flex items-center justify-center p-4 pb-[calc(env(safe-area-inset-bottom)+1rem)]" onClick={() => setDeleteTarget(null)}>
+          <div role="dialog" aria-modal="true" className="bg-card border border-border rounded-2xl overflow-hidden w-full max-w-sm shadow-2xl max-h-[85dvh] overflow-y-auto overscroll-contain" onClick={e => e.stopPropagation()}>
             <div className="h-1 w-full bg-rose-600" />
             <div className="p-6 space-y-4">
               <div className="flex items-start gap-3">
