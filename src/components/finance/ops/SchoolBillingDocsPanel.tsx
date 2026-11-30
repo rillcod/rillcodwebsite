@@ -95,11 +95,6 @@ const DOC_META: Record<DocType, {
   },
 };
 
-function docTitleBand(type: DocType) {
-  const m = DOC_META[type];
-  return `<div class="doc-title-band keep"><h1>${m.title}</h1></div>`;
-}
-
 interface School {
   id: string;
   name: string;
@@ -131,8 +126,8 @@ interface ReceiptRow {
 }
 
 /**
- * Shared print CSS for school billing docs — aligned with school-invoice / receipt HTML
- * (logo weight, brand hierarchy, meta chips, signature grid). Accent tints header/thead.
+ * Shared print CSS for school billing docs — clean, focused, executive layout.
+ * Compact single header, 1-line meta strip, breathable table, unified totals.
  */
 function printDocCss(opts: {
   accent: string;
@@ -141,60 +136,57 @@ function printDocCss(opts: {
   watermark?: string;
 }) {
   const accent = opts.accent.replace(/^#/, '');
-  const soft = (opts.accentSoft || `${accent}22`).replace(/^#/, '');
+  const soft = (opts.accentSoft || `${accent}14`).replace(/^#/, '');
   const pageSize = opts.pageSize || 'A4 portrait';
   return `
 *{box-sizing:border-box;margin:0;padding:0}
 html,body{height:auto}
-body{font-family:'Segoe UI',Arial,sans-serif;background:#fff;color:#111;padding:16px 18px;font-size:11.5px;line-height:1.35;-webkit-print-color-adjust:exact;print-color-adjust:exact}
+body{font-family:'Segoe UI',Arial,sans-serif;background:#fff;color:#0f172a;padding:14px 16px;font-size:11px;line-height:1.35;-webkit-print-color-adjust:exact;print-color-adjust:exact}
 @page{size:${pageSize};margin:10mm 11mm}
 @media print{
   body{padding:0 !important}
   .no-print{display:none !important}
-  /* Small blocks stay whole; never glue summary+pay+sigs into one mega-block (that orphans page 1). */
   .keep{break-inside:avoid !important;page-break-inside:avoid !important}
-  .header,.meta,.inv-block,.summary,.footer,.note,.pay-section,.total-bar,.total-box,.brand-foot,.doc-title-band{break-inside:avoid !important;page-break-inside:avoid !important}
+  .header,.meta-strip,.inv-block,.summary,.footer,.note,.pay-section,.total-bar,.total-box,.brand-foot{break-inside:avoid !important;page-break-inside:avoid !important}
   thead{display:table-header-group}
   tfoot{display:table-footer-group}
   tr{break-inside:avoid !important;page-break-inside:avoid !important}
-  td,th{break-inside:avoid !important;page-break-inside:avoid !important}
   table{break-inside:auto;page-break-inside:auto;border-collapse:collapse}
-  /* Let trailing sections pack into leftover page-1 space; each child keeps itself intact. */
   .after-table{break-before:auto;page-break-before:auto;break-inside:auto;page-break-inside:auto}
-  tbody td{padding:6px 8px !important}
-  thead th{padding:8px 10px !important}
+  tbody td{padding:5.5px 8px !important}
+  thead th{padding:7px 8px !important}
 }
-.header{display:flex;align-items:flex-start;justify-content:space-between;gap:12px;border-bottom:4px solid #${accent};padding-bottom:10px;margin-bottom:10px}
-.logo-block{display:flex;align-items:center;gap:12px;min-width:0}
-.logo{width:64px;height:64px;object-fit:contain;flex-shrink:0}
-.org-name{font-size:18px;font-weight:900;color:#${accent};letter-spacing:-0.3px;line-height:1.1}
-.org-sub{font-size:9px;color:#6b7280;font-weight:600;margin-top:1px}
-.org-contact{font-size:8.5px;color:#${accent};font-weight:700;margin-top:2px;line-height:1.35}
+.header{display:flex;align-items:center;justify-content:space-between;gap:12px;border-bottom:2.5px solid #${accent};padding-bottom:8px;margin-bottom:8px}
+.logo-block{display:flex;align-items:center;gap:10px;min-width:0}
+.logo{width:46px;height:46px;object-fit:contain;flex-shrink:0}
+.org-name{font-size:15px;font-weight:900;color:#${accent};letter-spacing:-0.2px;line-height:1.1}
+.org-sub{font-size:8.5px;color:#64748b;font-weight:600;margin-top:2px}
 .doc-badge{text-align:right;flex-shrink:0}
-.doc-type,.badge-lbl{font-size:9px;font-weight:700;color:#9ca3af;text-transform:uppercase;letter-spacing:0.8px}
-.doc-ref{font-size:18px;font-weight:900;color:#${accent};letter-spacing:-0.4px;margin-top:1px}
-.doc-title-band{text-align:center;margin:0 0 10px;padding:6px 10px;background:#${soft};border:1px solid #${accent}22;border-radius:6px}
-.doc-title-band h1{font-size:14px;font-weight:950;color:#111;letter-spacing:0.3px;text-transform:uppercase;margin:0;line-height:1.15}
-.meta{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:12px}
-.meta-item{flex:1;min-width:100px;display:flex;flex-direction:column;gap:2px;padding:7px 10px;background:#${soft};border-radius:6px;border:1px solid #${accent}22;text-align:center}
-.meta-lbl{font-size:7.5px;font-weight:700;color:#${accent};text-transform:uppercase;letter-spacing:0.5px}
-.meta-val{font-size:12px;font-weight:900;color:#111}
-table{width:100%;border-collapse:collapse;font-size:10.5px;table-layout:fixed;border-radius:6px;overflow:hidden;margin-bottom:2px}
+.doc-title{font-size:13px;font-weight:900;color:#0f172a;text-transform:uppercase;letter-spacing:0.3px}
+.doc-meta-line{font-size:9px;color:#475569;margin-top:2px}
+.doc-ref{font-family:monospace;font-weight:900;color:#${accent}}
+.meta-strip{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:6px 14px;padding:6px 10px;margin-bottom:10px;background:#${soft};border:1px solid #${accent}26;border-radius:6px;font-size:10px;color:#334155}
+.meta-strip strong{color:#0f172a;font-weight:800}
+table{width:100%;border-collapse:collapse;font-size:10.5px;table-layout:fixed;margin-bottom:4px}
 thead tr{background:#${accent};color:#fff}
-thead th{padding:7px 8px;text-align:left;font-size:8.5px;font-weight:700;text-transform:uppercase;letter-spacing:0.4px;vertical-align:middle}
-tbody tr{border-bottom:1px solid #e5e7eb}
-tbody tr:nth-child(even){background:#f9fafb}
-tbody td{padding:6px 8px;color:#374151;vertical-align:middle;word-wrap:break-word;overflow-wrap:anywhere}
-.summary{margin-top:12px;display:flex;flex-wrap:wrap;gap:8px}
-.sum-box{flex:1;min-width:110px;padding:9px 11px;border-radius:6px;border:1px solid #e5e7eb;background:#f9fafb;text-align:center}
-.sum-lbl{font-size:7.5px;font-weight:700;color:#9ca3af;text-transform:uppercase;letter-spacing:0.5px;margin-bottom:3px}
-.sum-val{font-size:16px;font-weight:900;color:#111}
-.footer{margin-top:14px;border-top:1px solid #e5e7eb;padding-top:10px;display:grid;grid-template-columns:1fr 1fr 1fr;gap:12px;font-size:9px;color:#9ca3af}
+thead th{padding:6.5px 8px;text-align:left;font-size:8.5px;font-weight:800;text-transform:uppercase;letter-spacing:0.35px;vertical-align:middle}
+tbody tr{border-bottom:1px solid #e2e8f0}
+tbody tr:nth-child(even){background:#f8fafc}
+tbody td{padding:5.5px 8px;color:#1e293b;vertical-align:middle;word-wrap:break-word;overflow-wrap:anywhere}
+.summary-bar{margin-top:10px;display:flex;flex-wrap:wrap;align-items:stretch;border:1.5px solid #${accent};border-radius:6px;overflow:hidden;background:#${soft}}
+.sum-cell{flex:1;min-width:105px;padding:7px 10px;text-align:center;border-right:1px solid #${accent}26}
+.sum-cell:last-child{border-right:none}
+.sum-cell.highlight{background:#${accent};color:#fff}
+.sum-lbl{font-size:7.5px;font-weight:800;text-transform:uppercase;letter-spacing:0.4px;color:#64748b}
+.sum-cell.highlight .sum-lbl{color:rgba(255,255,255,0.85)}
+.sum-val{font-size:14px;font-weight:900;color:#0f172a;margin-top:2px}
+.sum-cell.highlight .sum-val{color:#fff}
+.footer{margin-top:12px;border-top:1px solid #cbd5e1;padding-top:8px;display:grid;grid-template-columns:1fr 1fr 1fr;gap:14px;font-size:8.5px;color:#64748b}
 .sig-box{text-align:center}
-.sig-line{border-bottom:1px solid #374151;height:28px;margin-bottom:4px}
-.sig-label{font-size:7.5px;color:#6b7280;text-transform:uppercase;letter-spacing:0.5px}
-.note{margin-top:10px;background:#fef3c7;border:1px solid #fbbf24;border-radius:6px;padding:8px 11px;font-size:10px;color:#92400e}
-.brand-foot{margin-top:10px;padding-top:8px;border-top:1px solid #${accent}22;font-size:8px;color:#9ca3af;line-height:1.45;text-align:center}
+.sig-line{border-bottom:1px solid #475569;height:24px;margin-bottom:3px}
+.sig-label{font-size:7.5px;color:#475569;text-transform:uppercase;font-weight:700;letter-spacing:0.4px}
+.note{margin-top:8px;background:#fffbeb;border:1px solid #fde68a;border-radius:6px;padding:7px 10px;font-size:9.5px;color:#92400e}
+.brand-foot{margin-top:8px;font-size:8px;color:#94a3b8;text-align:center}
 ${opts.watermark || ''}
 `.trim();
 }
@@ -211,21 +203,13 @@ const BRAND = {
   siteUrl: brandContact.siteUrl,
 } as const;
 
-function brandOrgBlock(accentHex?: string) {
-  const accent = (accentHex || '4c1d95').replace(/^#/, '');
+function brandOrgBlock() {
   return `<div class="org-name">${BRAND.name}</div>
-    <div class="org-sub">${BRAND.tagline}</div>
-    <div class="org-contact" style="color:#${accent}">
-      ${BRAND.web} &nbsp;·&nbsp; ${BRAND.email} &nbsp;·&nbsp; ${BRAND.phone}<br/>
-      <span style="font-weight:600;color:#6b7280">${BRAND.address}</span>
-    </div>`;
+    <div class="org-sub">${BRAND.web} &nbsp;·&nbsp; ${BRAND.email} &nbsp;·&nbsp; ${BRAND.phone}</div>`;
 }
 
 function brandFooterContact(docRef: string) {
-  return `<div class="brand-foot keep">
-  ${BRAND.name} &nbsp;·&nbsp; ${BRAND.web} &nbsp;·&nbsp; ${BRAND.email} &nbsp;·&nbsp; ${BRAND.phone}<br/>
-  ${BRAND.address} &nbsp;·&nbsp; Ref: ${docRef} &nbsp;·&nbsp; Confidential — For official use only
-</div>`;
+  return `<div class="brand-foot keep">${BRAND.name} · Ref: ${docRef} · ${BRAND.address}</div>`;
 }
 
 /** 3-column signature strip matching invoice/receipt HTML. */
@@ -992,28 +976,6 @@ export function SchoolBillingDocsPanel() {
           })
         : '';
 
-      const regSplitHtml = showDocSplit && totalCollected > 0
-        ? `<div class="keep" style="margin-top:10px;border:1.5px solid #059669;border-radius:8px;overflow:hidden">
-            <div style="background:#059669;color:#fff;padding:5px 12px;font-size:8.5px;font-weight:900;text-transform:uppercase;letter-spacing:.6px">
-              Revenue Share &amp; Remittance Breakdown (${rPct}% Rillcod · ${sPct}% School)
-            </div>
-            <div style="display:grid;grid-template-columns:1fr 1fr 1fr;background:#f0fdf4">
-              <div style="padding:9px 12px;border-right:1px solid #d1fae5;text-align:center">
-                <div style="font-size:7.5px;font-weight:800;color:#4b5563;text-transform:uppercase">Gross Collected</div>
-                <div style="font-size:15px;font-weight:900;color:#111;margin-top:2px">${fmt(totalCollected, currency)}</div>
-              </div>
-              <div style="padding:9px 12px;border-right:1px solid #d1fae5;text-align:center">
-                <div style="font-size:7.5px;font-weight:800;color:#4b5563;text-transform:uppercase">School Share (${sPct}%)</div>
-                <div style="font-size:15px;font-weight:900;color:#374151;margin-top:2px">${fmt(schoolRetained, currency)}</div>
-              </div>
-              <div style="padding:9px 12px;background:#d1fae5;text-align:center">
-                <div style="font-size:7.5px;font-weight:900;color:#065f46;text-transform:uppercase">Net Remittance to Rillcod (${rPct}%)</div>
-                <div style="font-size:17px;font-weight:900;color:#064e3b;margin-top:2px">${fmt(rillcodDue, currency)}</div>
-              </div>
-            </div>
-          </div>`
-        : '';
-
       const html = `<!DOCTYPE html><html><head><meta charset="UTF-8"/>
 <title>${DOC_META.payment_register.code} · ${DOC_META.payment_register.title} — ${school?.name}</title>
 <style>
@@ -1022,25 +984,20 @@ ${printDocCss({ accent: '059669', accentSoft: 'f0fdf4', pageSize: 'A4 landscape'
 <div class="header keep">
   <div class="logo-block">
     <img src="${logoSrc}" class="logo" onerror="this.style.display='none'" />
-    <div>${brandOrgBlock('059669')}</div>
+    <div>${brandOrgBlock()}</div>
   </div>
   <div class="doc-badge">
-    <div class="doc-type">${DOC_META.payment_register.title}</div>
-    <div class="doc-ref">${docRef}</div>
-    <div style="font-size:10px;color:#6b7280;margin-top:4px"><b>Printed:</b> ${today}</div>
+    <div class="doc-title">${DOC_META.payment_register.title}</div>
+    <div class="doc-meta-line">Ref: <span class="doc-ref">${docRef}</span> &nbsp;·&nbsp; ${today}</div>
   </div>
 </div>
-${docTitleBand('payment_register')}
 
-<div class="meta keep">
-  <div class="meta-item"><div class="meta-lbl">Partner School</div><div class="meta-val">${school?.name}</div></div>
-  ${gradeFilter ? `<div class="meta-item"><div class="meta-lbl">Class Level</div><div class="meta-val">${gradeFilter} only</div></div>` : ``}
-  <div class="meta-item"><div class="meta-lbl">Term / Period</div><div class="meta-val">${termLabel}</div></div>
-  ${invRef ? `<div class="meta-item"><div class="meta-lbl">School Invoice Ref</div><div class="meta-val" style="font-size:11px;font-family:monospace">${invRef}</div></div>` : ''}
-  ${rate ? `<div class="meta-item"><div class="meta-lbl">Fee Per Student</div><div class="meta-val">${fmt(rate, currency)}</div></div>` : ''}
-  <div class="meta-item"><div class="meta-lbl">Total Students</div><div class="meta-val">${students.length}</div></div>
-  <div class="meta-item"><div class="meta-lbl">Paid</div><div class="meta-val" style="color:#059669">${paidCount}</div></div>
-  <div class="meta-item"><div class="meta-lbl">Outstanding</div><div class="meta-val" style="color:#d97706">${students.length - paidCount}</div></div>
+<div class="meta-strip keep">
+  <div><strong>School:</strong> ${school?.name}${gradeFilter ? ` (${gradeFilter})` : ''}</div>
+  <div><strong>Period:</strong> ${termLabel}</div>
+  ${invRef ? `<div><strong>Invoice:</strong> ${invRef}</div>` : ''}
+  ${rate ? `<div><strong>Rate:</strong> ${fmt(rate, currency)}/student</div>` : ''}
+  <div><strong>Status:</strong> ${paidCount}/${students.length} Paid</div>
 </div>
 
 <table>
@@ -1059,13 +1016,15 @@ ${docTitleBand('payment_register')}
 
 <div class="after-table">
 ${regClassSummaryHtml}
-<div class="summary keep">
-  <div class="sum-box"><div class="sum-lbl">Total Students</div><div class="sum-val">${students.length}</div></div>
-  <div class="sum-box" style="border-color:#059669;"><div class="sum-lbl" style="color:#059669">Paid</div><div class="sum-val" style="color:#059669">${paidCount}</div></div>
-  <div class="sum-box" style="border-color:#d97706;"><div class="sum-lbl" style="color:#d97706">Outstanding</div><div class="sum-val" style="color:#d97706">${students.length - paidCount}</div></div>
-  <div class="sum-box" style="border-color:#059669;background:#f0fdf4"><div class="sum-lbl" style="color:#059669">Total Collected</div><div class="sum-val" style="color:#059669">${fmt(totalCollected, currency)}</div></div>
+<div class="summary-bar keep">
+  <div class="sum-cell"><div class="sum-lbl">Students</div><div class="sum-val">${students.length}</div></div>
+  <div class="sum-cell"><div class="sum-lbl">Paid / Pending</div><div class="sum-val">${paidCount} / ${students.length - paidCount}</div></div>
+  <div class="sum-cell"><div class="sum-lbl">Gross Collected</div><div class="sum-val">${fmt(totalCollected, currency)}</div></div>
+  ${showDocSplit && totalCollected > 0 ? `
+    <div class="sum-cell"><div class="sum-lbl">School (${sPct}%)</div><div class="sum-val">${fmt(schoolRetained, currency)}</div></div>
+    <div class="sum-cell highlight"><div class="sum-lbl">Net to Rillcod (${rPct}%)</div><div class="sum-val">${fmt(rillcodDue, currency)}</div></div>
+  ` : ''}
 </div>
-${regSplitHtml}
 
 ${brandSigFooter(`Prepared by: ${profile?.full_name ?? 'Staff'}${profile?.role ? ` · ${profile.role}` : ''}`)}
 ${brandFooterContact(docRef)}
@@ -1184,24 +1143,18 @@ ${printDocCss({ accent: '0369a1', accentSoft: 'f0f9ff', pageSize: 'A4 portrait' 
 <div class="header keep">
   <div class="logo-block">
     <img src="${logoSrc}" class="logo" onerror="this.style.display='none'" />
-    <div>${brandOrgBlock('0369a1')}</div>
+    <div>${brandOrgBlock()}</div>
   </div>
   <div class="doc-badge">
-    <div class="doc-type">${DOC_META.attendance_roster.title}</div>
-    <div class="doc-ref">${docRef}</div>
-    <div style="font-size:10px;color:#6b7280;margin-top:4px"><b>Printed:</b> ${today}</div>
+    <div class="doc-title">${DOC_META.attendance_roster.title}</div>
+    <div class="doc-meta-line">Ref: <span class="doc-ref">${docRef}</span> &nbsp;·&nbsp; ${today}</div>
   </div>
 </div>
-${docTitleBand('attendance_roster')}
 
-<div class="meta keep">
-  <div class="meta-item"><div class="meta-lbl">Partner School</div><div class="meta-val">${school?.name}</div></div>
-  ${gradeFilter ? `<div class="meta-item"><div class="meta-lbl">Class Level</div><div class="meta-val">${gradeFilter} only</div></div>` : ``}
-  <div class="meta-item"><div class="meta-lbl">Period</div><div class="meta-val">${fmtDate(dateFrom)} – ${fmtDate(dateTo)}</div></div>
-  <div class="meta-item"><div class="meta-lbl">Students Present</div><div class="meta-val">${students.length}</div></div>
-  <div class="meta-item"><div class="meta-lbl">Total Sessions</div><div class="meta-val">${totalSessions}</div></div>
-  ${rate ? `<div class="meta-item"><div class="meta-lbl">Rate / Session</div><div class="meta-val">${fmt(rate, currency)}</div></div>` : ''}
-  ${totalOwed ? `<div class="meta-item" style="background:#0c4a6e;border-color:#0369a1"><div class="meta-lbl" style="color:#bae6fd">Amount Due</div><div class="meta-val" style="color:#fff">${fmt(totalOwed, currency)}</div></div>` : ''}
+<div class="meta-strip keep">
+  <div><strong>School:</strong> ${school?.name}${gradeFilter ? ` (${gradeFilter})` : ''}</div>
+  <div><strong>Period:</strong> ${fmtDate(dateFrom)} – ${fmtDate(dateTo)}</div>
+  ${rate ? `<div><strong>Rate:</strong> ${fmt(rate, currency)}/session</div>` : ''}
 </div>
 
 <table>
@@ -1210,26 +1163,23 @@ ${docTitleBand('attendance_roster')}
   <th style="width:28%">Student Full Name</th>
   <th style="width:12%;text-align:center">Class</th>
   <th style="width:16%;text-align:center">Section</th>
-  <th style="width:12%;text-align:center">Sessions Attended</th>
-  <th style="width:14%;text-align:right">Amount</th>
-  <th style="width:8%;text-align:center">Verified ✓</th>
+  <th style="width:12%;text-align:center">Sessions</th>
+  <th style="width:17%;text-align:right">Amount</th>
+  <th style="width:10%;text-align:center">Verified</th>
 </tr></thead>
 <tbody>${rows}</tbody>
 </table>
 
 <div class="after-table">
 ${attClassSummaryHtml}
-${totalOwed ? `
-<div class="summary keep">
-  <div class="sum-box"><div class="sum-lbl">Students</div><div class="sum-val">${students.length}</div></div>
-  <div class="sum-box"><div class="sum-lbl">Sessions</div><div class="sum-val">${totalSessions}</div></div>
-  <div class="sum-box" style="border-color:#0369a1;background:#f0f9ff"><div class="sum-lbl" style="color:#0369a1">Total Due</div><div class="sum-val" style="color:#0369a1">${fmt(totalOwed, currency)}</div></div>
-</div>` : ''}
+<div class="summary-bar keep">
+  <div class="sum-cell"><div class="sum-lbl">Students Present</div><div class="sum-val">${students.length}</div></div>
+  <div class="sum-cell"><div class="sum-lbl">Total Sessions</div><div class="sum-val">${totalSessions}</div></div>
+  ${totalOwed ? `<div class="sum-cell highlight"><div class="sum-lbl">Total Amount Due</div><div class="sum-val">${fmt(totalOwed, currency)}</div></div>` : ''}
+</div>
 
 <div class="note keep">
-  <strong>Note to ${school?.name}:</strong> This document confirms students who attended Rillcod STEM sessions during the stated period.
-  Payment should be remitted to Rillcod Technologies within 14 days of receipt. Please sign and return one copy.
-  Contact ${BRAND.email} · ${BRAND.phone} · ${BRAND.web}
+  <strong>Note:</strong> Confirms students who attended Rillcod STEM sessions during the stated period. Remittance due within 14 days.
 </div>
 
 ${brandSigFooter(`Prepared by: ${profile?.full_name ?? 'Staff'} · Rillcod Technologies`)}
@@ -1402,27 +1352,6 @@ ${brandFooterContact(docRef)}
           : '';
         const stmtRillcodDue = Math.round((invoiceTotal * rPct) / 100);
         const stmtSchoolShare = Math.max(0, invoiceTotal - stmtRillcodDue);
-        const stmtSplitHtml = billStyle === 'payment' && showDocSplit && invoiceTotal > 0
-          ? `<div class="keep" style="margin-top:10px;border:1.5px solid #4c1d95;border-radius:8px;overflow:hidden">
-              <div style="background:#4c1d95;color:#fff;padding:5px 12px;font-size:8.5px;font-weight:900;text-transform:uppercase;letter-spacing:.6px">
-                Revenue Share &amp; Settlement Breakdown (${rPct}% Rillcod · ${sPct}% School)
-              </div>
-              <div style="display:grid;grid-template-columns:1fr 1fr 1fr;background:#f5f3ff">
-                <div style="padding:9px 12px;border-right:1px solid #ddd6fe;text-align:center">
-                  <div style="font-size:7.5px;font-weight:800;color:#4b5563;text-transform:uppercase">Gross Billed</div>
-                  <div style="font-size:15px;font-weight:900;color:#111;margin-top:2px">${fmt(invoiceTotal, currency)}</div>
-                </div>
-                <div style="padding:9px 12px;border-right:1px solid #ddd6fe;text-align:center">
-                  <div style="font-size:7.5px;font-weight:800;color:#4b5563;text-transform:uppercase">School Share (${sPct}%)</div>
-                  <div style="font-size:15px;font-weight:900;color:#374151;margin-top:2px">${fmt(stmtSchoolShare, currency)}</div>
-                </div>
-                <div style="padding:9px 12px;background:#ede9fe;text-align:center">
-                  <div style="font-size:7.5px;font-weight:900;color:#4c1d95;text-transform:uppercase">Net Due to Rillcod (${rPct}%)</div>
-                  <div style="font-size:17px;font-weight:900;color:#3b0764;margin-top:2px">${fmt(stmtRillcodDue, currency)}</div>
-                </div>
-              </div>
-            </div>`
-          : '';
         const watermarkCss = autoprint ? '' : `body::before{content:'PREVIEW';position:fixed;top:50%;left:50%;transform:translate(-50%,-50%) rotate(-45deg);font-size:90px;font-weight:900;color:rgba(124,58,237,0.06);pointer-events:none;z-index:9999;letter-spacing:8px;white-space:nowrap;}`;
         return `<!DOCTYPE html><html><head><meta charset="UTF-8"/><title>${DOC_META.billing_statement.code} · ${DOC_META.billing_statement.title} — ${school?.name}</title>
 <style>
@@ -1445,46 +1374,34 @@ ${printDocCss({
 <div class="header keep">
   <div class="logo-block">
     <img src="${logoSrc}" class="logo" onerror="this.style.display='none'" />
-    <div>${brandOrgBlock('4c1d95')}</div>
+    <div>${brandOrgBlock()}</div>
   </div>
   <div class="doc-badge">
-    <div class="doc-type">${DOC_META.billing_statement.title}</div>
-    <div class="doc-ref">${invoiceRef}</div>
-    <div style="font-size:10px;color:#6b7280;margin-top:4px"><b>Issued:</b> ${today}</div>
-    <div style="font-size:10px;color:#6b7280"><b>Due:</b> ${fmtDate(dueDate)}</div>
-    ${schoolInv ? `<div style="margin-top:6px"><span class="status-pill" style="color:${schoolInv.status === 'paid' ? '#059669' : '#d97706'};background:${schoolInv.status === 'paid' ? '#d1fae5' : '#fef3c7'}">${schoolInv.status === 'paid' ? 'Fully Paid' : 'Awaiting Payment'}</span></div>` : ''}
+    <div class="doc-title">${DOC_META.billing_statement.title}</div>
+    <div class="doc-meta-line">Ref: <span class="doc-ref">${invoiceRef}</span> · Issued ${today} · Due ${fmtDate(dueDate)}</div>
+    ${schoolInv ? `<div style="margin-top:4px"><span class="status-pill" style="color:${schoolInv.status === 'paid' ? '#059669' : '#d97706'};background:${schoolInv.status === 'paid' ? '#d1fae5' : '#fef3c7'}">${schoolInv.status === 'paid' ? 'Fully Paid' : 'Awaiting Payment'}</span></div>` : ''}
   </div>
 </div>
-${docTitleBand('billing_statement')}
-<div class="inv-block keep">
-  <div class="party-box">
-    <div class="party-label">From (Billed By)</div>
-    <div class="party-name">${BRAND.name}</div>
-    <div class="party-sub">${BRAND.tagline}<br/>${BRAND.web} · ${BRAND.email}</div>
-  </div>
-  <div class="party-box">
-    <div class="party-label">To (Bill To)</div>
-    <div class="party-name">${school?.name}</div>
-    <div class="party-sub">School Partner — ${periodLabel}<br/>Payment due by ${fmtDate(dueDate)}</div>
-  </div>
+<div class="meta-strip keep">
+  <div><strong>Bill To:</strong> ${school?.name}${gradeFilter ? ` (${gradeFilter})` : ''}</div>
+  <div><strong>Period:</strong> ${periodLabel}</div>
+  <div><strong>Students:</strong> ${students.length}</div>
 </div>
-<p style="font-size:9px;font-weight:700;color:#7c3aed;text-transform:uppercase;letter-spacing:0.5px;margin-bottom:6px">${billStyle === 'payment' ? 'Student Payment Breakdown' : 'Student Attendance Breakdown'}</p>
 <table><thead><tr>${colHeaders}</tr></thead><tbody>${rows}</tbody></table>
 <div class="after-table">
 ${stmtClassSummaryHtml}
-${stmtSplitHtml}
-<div class="total-bar keep">
-  <div class="total-box">
-    <div style="font-size:9px;font-weight:700;text-transform:uppercase;letter-spacing:0.5px;opacity:0.8">Total Amount Due</div>
-    <div style="font-size:24px;font-weight:900;margin-top:2px">${fmt(invoiceTotal, currency)}</div>
-    <div style="font-size:9px;opacity:0.75;margin-top:2px">${students.length} students · ${periodLabel}</div>
-  </div>
+<div class="summary-bar keep">
+  <div class="sum-cell"><div class="sum-lbl">Students</div><div class="sum-val">${students.length}</div></div>
+  <div class="sum-cell"><div class="sum-lbl">Gross Billed</div><div class="sum-val">${fmt(invoiceTotal, currency)}</div></div>
+  ${billStyle === 'payment' && showDocSplit && invoiceTotal > 0 ? `
+    <div class="sum-cell"><div class="sum-lbl">School (${sPct}%)</div><div class="sum-val">${fmt(stmtSchoolShare, currency)}</div></div>
+    <div class="sum-cell highlight"><div class="sum-lbl">Net Due to Rillcod (${rPct}%)</div><div class="sum-val">${fmt(stmtRillcodDue, currency)}</div></div>
+  ` : `<div class="sum-cell highlight"><div class="sum-lbl">Total Amount Due</div><div class="sum-val">${fmt(invoiceTotal, currency)}</div></div>`}
 </div>
 <div class="pay-section keep">
-  <div style="font-size:10px;font-weight:800;color:#64748b;text-transform:uppercase;letter-spacing:1px;margin-bottom:8px">Payment Instructions — Remit to Rillcod Technologies</div>
+  <div style="font-size:9px;font-weight:800;color:#475569;text-transform:uppercase;letter-spacing:0.8px;margin-bottom:6px">Payment Instructions — Quote Ref: ${invoiceRef}</div>
   ${bankHtml}
   ${payLinkHtml}
-  <div style="font-size:10px;color:#6b7280;margin-top:10px">Please quote invoice reference <strong>${invoiceRef}</strong> in all payments. Contact ${BRAND.email} · ${BRAND.phone} · ${BRAND.web}</div>
 </div>
 ${brandSigFooter(`Prepared by: ${profile?.full_name ?? 'Staff'} · Rillcod Technologies`, 'School Authorised Signatory &amp; Stamp')}
 ${brandFooterContact(docRef)}
@@ -1856,21 +1773,18 @@ body{background:#fff;color:#111;-webkit-print-color-adjust:exact;print-color-adj
             </div>
           )}
 
-          <div>
-            <DocsLbl>Student Session Scope</DocsLbl>
-            <DocsSelect
-              value={currentSessionOnly ? 'current' : 'all'}
-              onChange={(e) => setCurrentSessionOnly(e.target.value === 'current')}
-            >
-              <option value="current">Current Session Only (Confirmed)</option>
-              <option value="all">Include Unconfirmed 3rd-Term Carryover</option>
-            </DocsSelect>
-            <p className="mt-1 text-[10px] text-muted-foreground">
-              {currentSessionOnly
-                ? 'Excludes unconfirmed 3rd-term carryovers from registers & fee slips.'
-                : 'Includes all active records from previous terms.'}
-            </p>
-          </div>
+          {docType !== 'manual_sheet' && (
+            <div>
+              <DocsLbl>Student Session Scope</DocsLbl>
+              <DocsSelect
+                value={currentSessionOnly ? 'current' : 'all'}
+                onChange={(e) => setCurrentSessionOnly(e.target.value === 'current')}
+              >
+                <option value="current">Current Session Only (Confirmed)</option>
+                <option value="all">Include Unconfirmed 3rd-Term Carryover</option>
+              </DocsSelect>
+            </div>
+          )}
 
           {(docType === 'payment_register' || docType === 'manual_sheet') && (
             <>
@@ -1890,10 +1804,12 @@ body{background:#fff;color:#111;-webkit-print-color-adjust:exact;print-color-adj
                   <option value="3">Third Term</option>
                 </DocsSelect>
               </div>
-              <div>
-                <DocsLbl>Flat Fee Per Student <span className="text-muted-foreground/60 normal-case font-normal">(optional — auto-filled from invoice)</span></DocsLbl>
-                <DocsInput type="number" min={0} placeholder="e.g. 15000" value={flatRate} onChange={e => setFlatRate(e.target.value)} />
-              </div>
+              {docType === 'payment_register' && (
+                <div>
+                  <DocsLbl>Flat Fee Per Student <span className="text-muted-foreground/60 normal-case font-normal">(optional)</span></DocsLbl>
+                  <DocsInput type="number" min={0} placeholder="e.g. 15000" value={flatRate} onChange={e => setFlatRate(e.target.value)} />
+                </div>
+              )}
             </>
           )}
 
