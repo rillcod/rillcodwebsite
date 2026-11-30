@@ -4,6 +4,7 @@ import { createClient as createServerClient } from '@/lib/supabase/server';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { getTeacherSchoolIds } from '@/lib/auth-utils';
 import { logAudit } from '@/lib/audit/log';
+import { resolveAssignmentTermId } from '@/lib/assignments/session';
 import { shuffleCopyItems, smartRenameExamTitle } from '@/lib/exams/copy-helpers';
 
 export const dynamic = 'force-dynamic';
@@ -129,31 +130,74 @@ export async function POST(
       class_name: string;
       question_count: number;
       is_active: boolean;
+      enrolled_students: number;
     }> = [];
 
     for (const tc of targetClasses) {
-      // Resolve course_id compatible with target class
+      // Resolve course_id compatible with BOTH target class school AND programme
+      // (GET /api/exams scopes students by their programme's courseIds!)
       let resolvedCourseId = source.course_id as string;
       const sourceCourseSchool = source.courses?.school_id ?? null;
-      if (tc.school_id && sourceCourseSchool && tc.school_id !== sourceCourseSchool) {
-        let courseQ = db.from('courses').select('id').eq('school_id', tc.school_id);
-        if (tc.program_id) courseQ = courseQ.eq('program_id', tc.program_id);
-        const { data: matchedCourse } = await courseQ.limit(1).maybeSingle();
+      const sourceCourseProgram = source.courses?.program_id ?? source.program_id ?? null;
+      const needsCourseMatch =
+        (tc.school_id && sourceCourseSchool && tc.school_id !== sourceCourseSchool) ||
+        (tc.program_id && sourceCourseProgram && tc.program_id !== sourceCourseProgram);
+
+      if (needsCourseMatch) {
+        let matchedCourse: { id: string } | null = null;
+        if (tc.school_id && tc.program_id) {
+          const { data } = await db
+            .from('courses')
+            .select('id')
+            .eq('school_id', tc.school_id)
+            .eq('program_id', tc.program_id)
+            .limit(1)
+            .maybeSingle();
+          matchedCourse = data;
+        }
+        if (!matchedCourse && tc.program_id) {
+          const { data } = await db
+            .from('courses')
+            .select('id')
+            .eq('program_id', tc.program_id)
+            .limit(1)
+            .maybeSingle();
+          matchedCourse = data;
+        }
+        if (!matchedCourse && tc.school_id) {
+          const { data } = await db
+            .from('courses')
+            .select('id')
+            .eq('school_id', tc.school_id)
+            .limit(1)
+            .maybeSingle();
+          matchedCourse = data;
+        }
         if (matchedCourse?.id) resolvedCourseId = matchedCourse.id;
       }
+
+      const resolvedTermId = await resolveAssignmentTermId(db as any, {
+        termId: tc.term_id ?? null,
+        classId: tc.id,
+      });
 
       const nextTitle =
         title_overrides?.[tc.id]?.trim() ||
         smartRenameExamTitle(source.title, sourceClassName, tc.name, custom_title);
       const canActivate = Boolean(activate_immediately && sourceQuestions.length > 0);
+      const cleanBaseMeta = { ...baseMeta };
+      delete cleanBaseMeta.class_id;
+      delete cleanBaseMeta.paper_only;
       const nextMeta = {
-        ...baseMeta,
+        ...cleanBaseMeta,
         copied_from_exam_id: source.id,
         copied_at: new Date().toISOString(),
         assessment_scope: assessmentScope,
         result_eligible: assessmentScope === 'class_result',
         target_class_id: tc.id,
+        target_class_name: tc.name,
         visibility: 'class',
+        ...(resolvedTermId ? { term_id: resolvedTermId } : {}),
       };
 
       const { data: insertedExam, error: insErr } = await db
@@ -163,7 +207,7 @@ export async function POST(
           class_id: tc.id,
           school_id: tc.school_id ?? source.school_id ?? null,
           program_id: tc.program_id ?? source.program_id ?? null,
-          term_id: tc.term_id ?? source.term_id ?? null,
+          term_id: resolvedTermId ?? tc.term_id ?? null,
           academic_offering_id: tc.academic_offering_id ?? source.academic_offering_id ?? null,
           offering_period_id: tc.offering_period_id ?? source.offering_period_id ?? null,
           title: nextTitle,
@@ -204,6 +248,14 @@ export async function POST(
         }
       }
 
+      // Count active students currently placed in this target class so teacher gets live visibility proof
+      const { count: studentCount } = await db
+        .from('portal_users')
+        .select('id', { count: 'exact', head: true })
+        .eq('role', 'student')
+        .eq('class_id', tc.id)
+        .eq('is_active', true);
+
       await logAudit(db as any, {
         action: 'copy_written_exam',
         actorId: caller.id,
@@ -227,6 +279,7 @@ export async function POST(
         class_name: tc.name,
         question_count: sourceQuestions.length,
         is_active: Boolean(insertedExam.is_active),
+        enrolled_students: studentCount ?? 0,
       });
     }
 

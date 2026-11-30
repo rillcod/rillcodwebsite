@@ -4,6 +4,7 @@ import { createClient as createServerClient } from '@/lib/supabase/server';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { getTeacherSchoolIds } from '@/lib/auth-utils';
 import { logAudit } from '@/lib/audit/log';
+import { resolveAssignmentTermId } from '@/lib/assignments/session';
 import { shuffleCopyItems, smartRenameExamTitle } from '@/lib/exams/copy-helpers';
 
 export const dynamic = 'force-dynamic';
@@ -131,21 +132,70 @@ export async function POST(
       class_name: string;
       question_count: number;
       is_active: boolean;
+      enrolled_students: number;
     }> = [];
 
+    // Prevent inheriting expired exam windows (which would hide the copied exam from students!)
+    const sourceEndMs = source.end_date ? new Date(source.end_date).getTime() : null;
+    const sourceExpired = sourceEndMs !== null && Number.isFinite(sourceEndMs) && sourceEndMs < Date.now();
+    const resolvedStartDate =
+      start_date !== undefined ? start_date : (sourceExpired ? null : (source.start_date ?? null));
+    const resolvedEndDate =
+      end_date !== undefined ? end_date : (sourceExpired ? null : (source.end_date ?? null));
+
     for (const tc of targetClasses) {
+      // Match course_id to target class's school & programme when crossing schools/programmes
+      let resolvedCourseId = source.course_id ?? null;
+      if (
+        (tc.school_id && source.school_id && tc.school_id !== source.school_id) ||
+        (tc.program_id && source.program_id && tc.program_id !== source.program_id)
+      ) {
+        let matchedCourse: { id: string } | null = null;
+        if (tc.school_id && tc.program_id) {
+          const { data } = await db
+            .from('courses')
+            .select('id')
+            .eq('school_id', tc.school_id)
+            .eq('program_id', tc.program_id)
+            .limit(1)
+            .maybeSingle();
+          matchedCourse = data;
+        }
+        if (!matchedCourse && tc.program_id) {
+          const { data } = await db
+            .from('courses')
+            .select('id')
+            .eq('program_id', tc.program_id)
+            .limit(1)
+            .maybeSingle();
+          matchedCourse = data;
+        }
+        if (matchedCourse?.id) resolvedCourseId = matchedCourse.id;
+      }
+
+      // Always tag with the live academic term so filterCbtExamsByAcademicTerm never hides it!
+      const resolvedTermId = await resolveAssignmentTermId(db as any, {
+        termId: tc.term_id ?? null,
+        classId: tc.id,
+      });
+
       const nextTitle =
         title_overrides?.[tc.id]?.trim() ||
         smartRenameExamTitle(source.title, sourceClassName, tc.name, custom_title);
       const canActivate = Boolean(activate_immediately && sourceQuestions.length > 0);
+      const cleanBaseMeta = { ...baseMeta };
+      delete cleanBaseMeta.class_id;
+      delete cleanBaseMeta.paper_only;
       const nextMeta = {
-        ...baseMeta,
+        ...cleanBaseMeta,
         copied_from_exam_id: source.id,
         copied_at: new Date().toISOString(),
         assessment_scope: assessmentScope,
         result_eligible: assessmentScope === 'class_result',
         target_class_id: tc.id,
+        target_class_name: tc.name,
         visibility: 'class',
+        ...(resolvedTermId ? { term_id: resolvedTermId } : {}),
       };
 
       const { data: insertedExam, error: insErr } = await db
@@ -154,17 +204,17 @@ export async function POST(
           title: nextTitle,
           description: source.description ?? null,
           program_id: tc.program_id ?? source.program_id ?? null,
-          course_id: source.course_id ?? null,
+          course_id: resolvedCourseId,
           school_id: tc.school_id ?? source.school_id ?? null,
           class_id: tc.id,
-          term_id: tc.term_id ?? source.term_id ?? null,
+          term_id: resolvedTermId ?? tc.term_id ?? null,
           academic_offering_id: tc.academic_offering_id ?? source.academic_offering_id ?? null,
           offering_period_id: tc.offering_period_id ?? source.offering_period_id ?? null,
           duration_minutes: duration_minutes ?? source.duration_minutes ?? 30,
           passing_score: passing_score ?? source.passing_score ?? 70,
           total_questions: sourceQuestions.length || source.total_questions || 0,
-          start_date: start_date !== undefined ? start_date : (source.start_date ?? null),
-          end_date: end_date !== undefined ? end_date : (source.end_date ?? null),
+          start_date: resolvedStartDate,
+          end_date: resolvedEndDate,
           is_active: canActivate,
           metadata: nextMeta as any,
           created_by: caller.id,
@@ -196,6 +246,13 @@ export async function POST(
         }
       }
 
+      const { count: studentCount } = await db
+        .from('portal_users')
+        .select('id', { count: 'exact', head: true })
+        .eq('role', 'student')
+        .eq('class_id', tc.id)
+        .eq('is_active', true);
+
       await logAudit(db as any, {
         action: 'copy_cbt_exam',
         actorId: caller.id,
@@ -218,6 +275,7 @@ export async function POST(
         class_name: tc.name,
         question_count: sourceQuestions.length,
         is_active: Boolean(insertedExam.is_active),
+        enrolled_students: studentCount ?? 0,
       });
     }
 

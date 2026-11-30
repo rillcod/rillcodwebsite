@@ -41,6 +41,7 @@ interface CreatedCopy {
   class_name: string;
   question_count: number;
   is_active: boolean;
+  enrolled_students?: number;
 }
 
 interface CopyExamModalProps {
@@ -71,6 +72,7 @@ export function CopyExamModal({ kind, exam, onClose, onCopied }: CopyExamModalPr
   const [shuffleQuestions, setShuffleQuestions] = useState(true);
   const [activateImmediately, setActivateImmediately] = useState(false);
   const [submitting, setSubmitting] = useState(false);
+  const [publishingId, setPublishingId] = useState<string | null>(null);
   const [createdCopies, setCreatedCopies] = useState<CreatedCopy[] | null>(null);
   const [copiedIds, setCopiedIds] = useState<Set<string>>(new Set());
 
@@ -247,6 +249,30 @@ export function CopyExamModal({ kind, exam, onClose, onCopied }: CopyExamModalPr
     toast.success(`Student link copied for "${title}".`);
   };
 
+  const publishCopyNow = async (copy: CreatedCopy) => {
+    setPublishingId(copy.id);
+    try {
+      const res = await fetch(
+        kind === 'cbt' ? `/api/cbt/exams/${copy.id}` : `/api/exams/${copy.id}`,
+        {
+          method: kind === 'cbt' ? 'PATCH' : 'PUT',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ is_active: true }),
+        },
+      );
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(json.error || 'Could not publish exam');
+      setCreatedCopies((prev) =>
+        prev ? prev.map((c) => (c.id === copy.id ? { ...c, is_active: true } : c)) : prev,
+      );
+      toast.success(`Published "${copy.title}" — students can see it now!`);
+    } catch (err: any) {
+      toast.error(err?.message || 'Could not publish exam');
+    } finally {
+      setPublishingId(null);
+    }
+  };
+
   const modalContent = (
     <div
       className="fixed inset-0 z-[130] flex items-end sm:items-center justify-center bg-black/60 backdrop-blur-sm sm:p-4"
@@ -290,43 +316,69 @@ export function CopyExamModal({ kind, exam, onClose, onCopied }: CopyExamModalPr
                 </div>
               </div>
               <div className="divide-y divide-border rounded-xl border border-border overflow-hidden">
-                {createdCopies.map((c) => (
-                  <div key={c.id} className="flex flex-wrap items-center justify-between gap-2 px-4 py-3 bg-card">
-                    <div className="min-w-0 flex-1">
-                      <p className="text-xs font-black text-foreground truncate">{c.title}</p>
-                      <p className="text-[10px] text-muted-foreground">
-                        {c.class_name} · {c.question_count} questions · {c.is_active ? 'Published' : 'Draft'}
-                      </p>
-                    </div>
-                    <div className="flex items-center gap-1.5 shrink-0">
-                      <button
-                        type="button"
-                        onClick={() => copyStudentLink(c.id, c.title)}
-                        className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-border bg-muted/40 hover:bg-muted text-foreground text-[10px] font-bold"
-                        title="Copy student exam link"
-                      >
-                        <ClipboardIcon className="w-3.5 h-3.5" /> Link
-                      </button>
-                      {kind === 'cbt' && (
-                        <Link
-                          href={`${detailBase}/${c.id}?print=1`}
-                          onClick={onClose}
+                {createdCopies.map((c) => {
+                  const stuCount = c.enrolled_students ?? 0;
+                  return (
+                    <div key={c.id} className="flex flex-wrap items-center justify-between gap-2 px-4 py-3 bg-card">
+                      <div className="min-w-0 flex-1 space-y-0.5">
+                        <p className="text-xs font-black text-foreground truncate">{c.title}</p>
+                        <p className="text-[10px] text-muted-foreground">
+                          {c.class_name} · {c.question_count} questions
+                        </p>
+                        <p className={`text-[10px] font-bold ${
+                          c.is_active
+                            ? stuCount > 0
+                              ? 'text-emerald-700 dark:text-emerald-400'
+                              : 'text-amber-700 dark:text-amber-400'
+                            : 'text-amber-700 dark:text-amber-400'
+                        }`}>
+                          {c.is_active
+                            ? stuCount > 0
+                              ? `✓ Live — visible to ${stuCount} student${stuCount === 1 ? '' : 's'} in this class`
+                              : '⚠ Live, but 0 active students are placed in this class yet'
+                            : `Draft (hidden from ${stuCount} student${stuCount === 1 ? '' : 's'} until published)`}
+                        </p>
+                      </div>
+                      <div className="flex items-center gap-1.5 shrink-0 flex-wrap">
+                        {!c.is_active && c.question_count > 0 && (
+                          <button
+                            type="button"
+                            disabled={publishingId === c.id}
+                            onClick={() => void publishCopyNow(c)}
+                            className="px-2.5 py-1.5 rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white text-[10px] font-black uppercase tracking-wider disabled:opacity-50"
+                          >
+                            {publishingId === c.id ? 'Publishing…' : 'Publish Now'}
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          onClick={() => copyStudentLink(c.id, c.title)}
                           className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-border bg-muted/40 hover:bg-muted text-foreground text-[10px] font-bold"
-                          title="Print 2-page PDF"
+                          title="Copy student exam link"
                         >
-                          <PrinterIcon className="w-3.5 h-3.5" /> PDF
+                          <ClipboardIcon className="w-3.5 h-3.5" /> Link
+                        </button>
+                        {kind === 'cbt' && (
+                          <Link
+                            href={`${detailBase}/${c.id}?print=1`}
+                            onClick={onClose}
+                            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-border bg-muted/40 hover:bg-muted text-foreground text-[10px] font-bold"
+                            title="Print 2-page PDF"
+                          >
+                            <PrinterIcon className="w-3.5 h-3.5" /> PDF
+                          </Link>
+                        )}
+                        <Link
+                          href={`${detailBase}/${c.id}`}
+                          onClick={onClose}
+                          className="px-3 py-1.5 rounded-lg bg-primary text-primary-foreground text-[10px] font-black uppercase tracking-wider"
+                        >
+                          Open →
                         </Link>
-                      )}
-                      <Link
-                        href={`${detailBase}/${c.id}`}
-                        onClick={onClose}
-                        className="px-3 py-1.5 rounded-lg bg-primary text-primary-foreground text-[10px] font-black uppercase tracking-wider"
-                      >
-                        Open →
-                      </Link>
+                      </div>
                     </div>
-                  </div>
-                ))}
+                  );
+                })}
               </div>
             </div>
           ) : (
