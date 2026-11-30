@@ -1,5 +1,14 @@
 /** Shared helpers for CBT exam print sheets (create page + exam detail). */
 
+import {
+  analyzeExamPaperLayout,
+  buildSmartAdvisoryBarHtml,
+  buildSmartPaperLayoutCss,
+  buildSmartToolbarControlsHtml,
+  chooseMcqOptionAlignment,
+  type ExamPaperLayoutOptions,
+} from '@/lib/exams/paper-layout-engine';
+
 export function escapeHtml(s: string): string {
   return (s ?? '')
     .replace(/&/g, '&amp;')
@@ -347,18 +356,25 @@ export const OPT_LABELS = ['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H'];
 
 export function renderPrintOptions(
   options: unknown,
-  opts?: { staffMode?: boolean; correctAnswer?: string | null; questionType?: string | null },
+  opts?: {
+    staffMode?: boolean;
+    correctAnswer?: string | null;
+    questionType?: string | null;
+    inTwoColumns?: boolean;
+    forceInline?: boolean;
+  },
 ): string {
   const list = normalizeCbtOptions(options, opts?.questionType);
   if (!list.length) return '';
 
   const correct = (opts?.correctAnswer ?? '').trim().toLowerCase();
-  const useTwoCol = list.every((o) => o.length < 72 && !o.includes('```') && !o.includes('\n'));
-  const layout = useTwoCol
-    ? 'display:grid;grid-template-columns:1fr 1fr;gap:2.5pt 10pt;margin:3pt 0 0 22pt'
-    : 'display:flex;flex-direction:column;gap:2.5pt;margin:3pt 0 0 22pt';
+  const align = chooseMcqOptionAlignment(list, {
+    inTwoColumns: opts?.inTwoColumns,
+    forceInline: opts?.forceInline,
+  });
+  const alignClass = align === 'inline4' ? 'opt-inline4' : align === 'grid2' ? 'opt-grid2' : 'opt-stack';
 
-  return `<div class="options" style="${layout}">
+  return `<div class="options ${alignClass}">
     ${list
       .map((opt, oi) => {
         const label = OPT_LABELS[oi] ?? String(oi + 1);
@@ -366,10 +382,10 @@ export function renderPrintOptions(
           opt.trim().toLowerCase() === correct
           || label.toLowerCase() === correct
         );
-        return `<div class="opt" style="display:flex;align-items:flex-start;gap:4pt;font-size:9.15pt;line-height:1.34;break-inside:avoid;${isCorrect ? 'font-weight:700' : ''}">
-          <span style="display:inline-flex;align-items:center;justify-content:center;min-width:12.5pt;height:12.5pt;border:0.9pt solid #111;border-radius:50%;font-size:7.2pt;font-weight:900;flex-shrink:0;background:#fff">${label}</span>
+        return `<div class="opt" style="display:flex;align-items:flex-start;gap:3.5pt;font-size:var(--paper-opt-pt,9pt);line-height:var(--paper-lh,1.3);break-inside:avoid;${isCorrect ? 'font-weight:700' : ''}">
+          <span style="display:inline-flex;align-items:center;justify-content:center;min-width:11.5pt;height:11.5pt;border:0.85pt solid #111;border-radius:50%;font-size:6.8pt;font-weight:900;flex-shrink:0;background:#fff;margin-top:0.5pt">${label}</span>
           <span style="flex:1;min-width:0">${mdToPrintHtml(opt, true)}</span>
-          ${isCorrect ? '<span style="font-weight:900;font-size:8pt">✓</span>' : ''}
+          ${isCorrect ? '<span style="font-weight:900;font-size:7.5pt">✓</span>' : ''}
         </div>`;
       })
       .join('')}
@@ -401,6 +417,8 @@ export type CbtPrintSheetConfig = {
   theoryQuestions: CbtPrintQuestion[];
   mode: 'student' | 'staff';
   examTypeLabel?: string;
+  /** Smart layout preferences. Defaults to max 2 pages with automatic WAEC column & option alignment. */
+  layout?: ExamPaperLayoutOptions;
 };
 
 function theoryLineCount(q: CbtPrintQuestion): number {
@@ -462,23 +480,35 @@ function canUsePrintColumns(questions: CbtPrintQuestion[]): boolean {
   });
 }
 
-function renderPrintQuestionBlock(q: CbtPrintQuestion, num: number, mode: 'student' | 'staff'): string {
+function renderPrintQuestionBlock(
+  q: CbtPrintQuestion,
+  num: number,
+  mode: 'student' | 'staff',
+  layoutOpts?: { inTwoColumns?: boolean; forceInline?: boolean; compactTheory?: boolean },
+): string {
   const opts = normalizeCbtOptions(q.options, q.question_type);
   const isMCQ = isObjectiveQuestion(q) && opts.length > 0;
   const pts = q.points ?? 1;
   const type = (q.question_type ?? '').trim().toLowerCase();
   const isCodeType = type === 'coding' || type === 'coding_blocks';
   const widthClass = needsFullWidthPrintBlock(q) ? ' q-wide' : '';
+  const lineCount = Math.max(2, theoryLineCount(q) - (layoutOpts?.compactTheory ? 1 : 0));
   const responseArea = isMCQ
-    ? renderPrintOptions(opts, { staffMode: mode === 'staff', correctAnswer: q.correct_answer, questionType: q.question_type })
+    ? renderPrintOptions(opts, {
+        staffMode: mode === 'staff',
+        correctAnswer: q.correct_answer,
+        questionType: q.question_type,
+        inTwoColumns: layoutOpts?.inTwoColumns && !widthClass,
+        forceInline: layoutOpts?.forceInline,
+      })
     : isCodeType
-      ? `<div class="code-ans-box"><span class="code-ans-lbl">Write your code / algorithm below:</span>${Array.from({ length: theoryLineCount(q) }).map(() => '<div class="ans-line"></div>').join('')}</div>`
-      : `<div class="ans-lines">${Array.from({ length: theoryLineCount(q) }).map(() => '<div class="ans-line"></div>').join('')}</div>`;
+      ? `<div class="code-ans-box"><span class="code-ans-lbl">Write your code / algorithm below:</span>${Array.from({ length: lineCount }).map(() => '<div class="ans-line"></div>').join('')}</div>`
+      : `<div class="ans-lines">${Array.from({ length: lineCount }).map(() => '<div class="ans-line"></div>').join('')}</div>`;
   return `<div class="q-block${widthClass}">
     <div class="q-row">
       <span class="q-num">${num}.</span>
       <div class="q-body">
-        <div class="q-text">${mdToPrintHtml(q.question_text ?? '')}</div>
+        <div class="q-text">${mdToPrintHtml(q.question_text ?? '', true)}</div>
         ${responseArea}
       </div>
       <span class="q-pts">[${pts}]</span>
@@ -498,7 +528,7 @@ function formalInstructionsHtml(cfg: CbtPrintSheetConfig, hasMcq: boolean, hasTh
   </div>`;
 }
 
-/** Compact A4 examination paper + optional staff marking guide. */
+/** Compact A4 examination paper + optional staff marking guide (Smart 2-Page Default). */
 export function buildCbtPrintHtml(cfg: CbtPrintSheetConfig): string {
   // Re-classify robustly so essay / subjective / coding / objective always land in the right aligned section
   const combinedInput = [...cfg.mcqQuestions, ...cfg.theoryQuestions];
@@ -507,23 +537,46 @@ export function buildCbtPrintHtml(cfg: CbtPrintSheetConfig): string {
   const essay = combinedInput.filter((q) => classifyQuestionSection(q) === 'essay');
   const hasAllThree = mcq.length > 0 && subjective.length > 0 && essay.length > 0;
 
-  const totalQ = mcq.length + subjective.length + essay.length;
+  const layoutPlan = analyzeExamPaperLayout(
+    [
+      ...mcq.map((q) => ({
+        question_text: q.question_text,
+        options: normalizeCbtOptions(q.options, q.question_type),
+        tier: 'objective' as const,
+      })),
+      ...subjective.map((q) => ({
+        question_text: q.question_text,
+        options: [],
+        tier: 'subjective' as const,
+        theoryLines: theoryLineCount(q),
+      })),
+      ...essay.map((q) => ({
+        question_text: q.question_text,
+        options: [],
+        tier: 'essay' as const,
+        theoryLines: theoryLineCount(q),
+      })),
+    ],
+    { targetPages: 2, mcqLayout: 'auto', ...cfg.layout },
+  );
+
   const mcqPts = mcq.reduce((s, q) => s + (q.points ?? 0), 0);
   const subPts = subjective.reduce((s, q) => s + (q.points ?? 0), 0);
   const essayPts = essay.reduce((s, q) => s + (q.points ?? 0), 0);
   const totalMarks = mcqPts + subPts + essayPts;
   const examLabel = cfg.examTypeLabel ?? 'EXAMINATION';
 
-  const mcqColumns = canUsePrintColumns(mcq);
+  const mcqColumns = layoutPlan.useTwoColumns && canUsePrintColumns(mcq);
+  const compactTheory = layoutPlan.densityTier === 'dense' || layoutPlan.densityTier === 'ultra';
   const mcqHtml = mcq.length
-    ? `<div class="section-hdr"><span class="s-title">Section A — Objective</span><span class="s-pts">${mcqPts} marks</span></div>
-       <div class="${mcqColumns ? 'q-columns' : 'q-list'}">${mcq.map((q, i) => renderPrintQuestionBlock(q, i + 1, cfg.mode)).join('')}</div>`
+    ? `<div class="section-hdr"><span class="s-title">Section A — Objective</span><span class="s-pts">${mcq.length} Q · ${mcqPts} marks</span></div>
+       <div class="${mcqColumns ? 'q-columns' : 'q-list q-list-mcq'}">${mcq.map((q, i) => renderPrintQuestionBlock(q, i + 1, cfg.mode, { inTwoColumns: mcqColumns, forceInline: layoutPlan.forceInlineOptions })).join('')}</div>`
     : '';
 
   const subSectionLetter = mcq.length > 0 ? 'Section B' : 'Section A';
   const subjectiveHtml = subjective.length
     ? `<div class="section-hdr"><span class="s-title">${subSectionLetter} — Short Answer</span><span class="s-pts">${subPts} marks</span></div>
-       <div class="q-list">${subjective.map((q, i) => renderPrintQuestionBlock(q, mcq.length + i + 1, cfg.mode)).join('')}</div>`
+       <div class="q-list">${subjective.map((q, i) => renderPrintQuestionBlock(q, mcq.length + i + 1, cfg.mode, { compactTheory })).join('')}</div>`
     : '';
 
   const essaySectionLetter = hasAllThree
@@ -533,7 +586,7 @@ export function buildCbtPrintHtml(cfg: CbtPrintSheetConfig): string {
       : 'Section A';
   const essayHtml = essay.length
     ? `<div class="section-hdr"><span class="s-title">${essaySectionLetter} — Theory</span><span class="s-pts">${essayPts} marks</span></div>
-       <div class="q-list">${essay.map((q, i) => renderPrintQuestionBlock(q, mcq.length + subjective.length + i + 1, cfg.mode)).join('')}</div>`
+       <div class="q-list">${essay.map((q, i) => renderPrintQuestionBlock(q, mcq.length + subjective.length + i + 1, cfg.mode, { compactTheory })).join('')}</div>`
     : '';
 
   const allQuestions = [...mcq, ...subjective, ...essay];
@@ -589,64 +642,66 @@ export function buildCbtPrintHtml(cfg: CbtPrintSheetConfig): string {
 
   return `<!DOCTYPE html><html lang="en"><head><meta charset="UTF-8"/><title>${escapeHtml(cfg.title)}</title>
 <style>
+${buildSmartPaperLayoutCss(layoutPlan)}
 *,*::before,*::after{box-sizing:border-box;margin:0;padding:0}
-body{font-family:'Times New Roman',Georgia,serif;font-size:10.5pt;color:#000;background:#f1f5f9;padding:0}
-.screen-toolbar{position:sticky;top:0;z-index:50;display:flex;align-items:center;justify-content:space-between;gap:12px;padding:10px 20px;background:#111827;color:#fff;font-family:'Segoe UI',Arial,sans-serif;border-bottom:2.5px solid #f97316}
-.screen-toolbar-title{font-size:13px;font-weight:800}
-.screen-toolbar-actions{display:flex;gap:8px}
-.screen-btn-print{padding:7px 16px;border:none;border-radius:6px;background:#f97316;color:#fff;font-size:12px;font-weight:800;cursor:pointer}
-.screen-btn-close{padding:7px 12px;border:1px solid #374151;border-radius:6px;background:#1f2937;color:#d1d5db;font-size:11px;font-weight:700;cursor:pointer}
-.paper-sheet{max-width:210mm;margin:14px auto 28px;background:#fff;padding:12mm 12mm;box-shadow:0 10px 28px rgba(0,0,0,0.12)}
-@page{size:A4 portrait;margin:12mm 11mm}
+body{font-family:'Times New Roman',Georgia,serif;font-size:var(--paper-body-pt,10pt);color:#000;background:#f1f5f9;padding:0}
+.screen-toolbar{position:sticky;top:0;z-index:50;display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px;padding:9px 18px;background:#111827;color:#fff;font-family:'Segoe UI',Arial,sans-serif;border-bottom:2.5px solid #f97316}
+.screen-toolbar-title{font-size:12.5px;font-weight:800}
+.screen-toolbar-actions{display:flex;flex-wrap:wrap;align-items:center;gap:7px}
+.screen-btn-print{padding:6px 14px;border:none;border-radius:6px;background:#f97316;color:#fff;font-size:11.5px;font-weight:800;cursor:pointer}
+.screen-btn-close{padding:6px 11px;border:1px solid #374151;border-radius:6px;background:#1f2937;color:#d1d5db;font-size:11px;font-weight:700;cursor:pointer}
+.paper-sheet{max-width:210mm;margin:14px auto 28px;background:#fff;padding:var(--paper-margin-v,9.5mm) var(--paper-margin-h,10mm);box-shadow:0 10px 28px rgba(0,0,0,0.12)}
+@page{size:A4 portrait;margin:var(--paper-margin-v,9.5mm) var(--paper-margin-h,10mm)}
 @media print{
   body{background:#fff;-webkit-print-color-adjust:exact;print-color-adjust:exact}
   .screen-toolbar{display:none!important}
   .paper-sheet{max-width:none;margin:0;padding:0;box-shadow:none}
 }
-.official-hdr{display:flex;align-items:center;gap:10pt;padding:6pt 2pt 7pt;border-top:2.5pt solid #f97316;border-bottom:1.5pt solid #111827;margin-bottom:6pt;break-inside:avoid;page-break-inside:avoid}
-.compact-hdr{margin-bottom:5pt}
-.hdr-logo{width:34pt;height:34pt;object-fit:contain;flex-shrink:0}
+.official-hdr{display:flex;align-items:center;gap:9pt;padding:4.5pt 2pt 5.5pt;border-top:2.5pt solid #f97316;border-bottom:1.5pt solid #111827;margin-bottom:4.5pt;break-inside:avoid;page-break-inside:avoid}
+.compact-hdr{margin-bottom:4pt}
+.hdr-logo{width:30pt;height:30pt;object-fit:contain;flex-shrink:0}
 .hdr-org{flex:1;text-align:center;font-family:'Segoe UI',Arial,sans-serif}
-.hdr-school{font-size:12.5pt;font-weight:900;text-transform:uppercase;letter-spacing:0.9px;line-height:1.15;color:#111827}
-.hdr-brand{font-size:7pt;font-weight:700;text-transform:uppercase;letter-spacing:1.4px;color:#6b7280;margin-top:2pt}
-.hdr-type{border:1pt solid #111827;color:#111827;padding:3pt 8pt;border-radius:3pt;font-family:'Segoe UI',Arial,sans-serif;font-size:7pt;font-weight:900;text-transform:uppercase;letter-spacing:1.2px;flex-shrink:0}
-.title-band{text-align:center;margin:4pt 0 6pt;break-inside:avoid;page-break-inside:avoid}
-.exam-title{font-family:'Segoe UI',Arial,sans-serif;font-size:12.5pt;font-weight:900;text-transform:uppercase;letter-spacing:0.4px;color:#111827}
-.exam-meta-line{font-family:'Segoe UI',Arial,sans-serif;font-size:8.4pt;color:#374151;margin-top:3pt;font-weight:600}
-.stu-box{display:grid;grid-template-columns:2.4fr 1.2fr;border:0.9pt solid #111827;margin:5pt 0 6pt;font-family:'Segoe UI',Arial,sans-serif;break-inside:avoid;page-break-inside:avoid}
-.stu-field{padding:4pt 7pt 3.5pt;border-right:0.8pt solid #cbd5e1}
+.hdr-school{font-size:11.5pt;font-weight:900;text-transform:uppercase;letter-spacing:0.8px;line-height:1.12;color:#111827}
+.hdr-brand{font-size:6.6pt;font-weight:700;text-transform:uppercase;letter-spacing:1.3px;color:#6b7280;margin-top:1.5pt}
+.hdr-type{border:1pt solid #111827;color:#111827;padding:2.5pt 7pt;border-radius:3pt;font-family:'Segoe UI',Arial,sans-serif;font-size:6.8pt;font-weight:900;text-transform:uppercase;letter-spacing:1.1px;flex-shrink:0}
+.title-band{text-align:center;margin:3pt 0 4.5pt;break-inside:avoid;page-break-inside:avoid}
+.exam-title{font-family:'Segoe UI',Arial,sans-serif;font-size:11.5pt;font-weight:900;text-transform:uppercase;letter-spacing:0.4px;color:#111827}
+.exam-meta-line{font-family:'Segoe UI',Arial,sans-serif;font-size:8pt;color:#374151;margin-top:2pt;font-weight:600}
+.stu-box{display:grid;grid-template-columns:2.4fr 1.2fr;border:0.9pt solid #111827;margin:4pt 0 4.5pt;font-family:'Segoe UI',Arial,sans-serif;break-inside:avoid;page-break-inside:avoid}
+.stu-field{padding:3.5pt 6.5pt 3pt;border-right:0.8pt solid #cbd5e1}
 .stu-field:last-child{border-right:none}
-.stu-label{font-size:6.2pt;font-weight:800;text-transform:uppercase;color:#4b5563;display:block;margin-bottom:2.5pt;letter-spacing:0.5px}
-.stu-line{border-bottom:0.8pt solid #4b5563;height:11pt}
-.instructions{border-left:2.5pt solid #111827;background:#f9fafb;padding:4pt 8pt;margin:4pt 0 7pt;font-family:'Segoe UI',Arial,sans-serif;font-size:8.2pt;line-height:1.4;color:#1f2937;break-inside:avoid;page-break-inside:avoid}
+.stu-label{font-size:6pt;font-weight:800;text-transform:uppercase;color:#4b5563;display:block;margin-bottom:2pt;letter-spacing:0.5px}
+.stu-line{border-bottom:0.8pt solid #4b5563;height:10pt}
+.instructions{border-left:2.5pt solid #111827;background:#f9fafb;padding:3.5pt 7.5pt;margin:3.5pt 0 5.5pt;font-family:'Segoe UI',Arial,sans-serif;font-size:7.8pt;line-height:1.35;color:#1f2937;break-inside:avoid;page-break-inside:avoid}
 .instructions p{margin:0}
-.instr-extra{margin-top:2pt!important;font-style:italic;color:#4b5563}
-.section-hdr{display:flex;align-items:center;gap:6pt;margin:9pt 0 5pt;padding:3.5pt 7pt;background:#f3f4f6;border-left:2.5pt solid #111827;border-bottom:0.6pt solid #d1d5db;font-family:'Segoe UI',Arial,sans-serif;break-after:avoid;page-break-after:avoid}
-.s-title{font-size:8.6pt;font-weight:900;text-transform:uppercase;letter-spacing:0.8px;color:#0f172a}
-.s-pts{font-size:7.8pt;font-weight:700;color:#334155;margin-left:auto}
+.instr-extra{margin-top:1.5pt!important;font-style:italic;color:#4b5563}
+.section-hdr{display:flex;align-items:center;gap:6pt;margin:6.5pt 0 4pt;padding:3pt 6.5pt;background:#f3f4f6;border-left:2.5pt solid #111827;border-bottom:0.6pt solid #d1d5db;font-family:'Segoe UI',Arial,sans-serif;break-after:avoid;page-break-after:avoid}
+.s-title{font-size:8.2pt;font-weight:900;text-transform:uppercase;letter-spacing:0.75px;color:#0f172a}
+.s-pts{font-size:7.5pt;font-weight:700;color:#334155;margin-left:auto}
 .q-list{display:block}
-.q-columns{position:relative;display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);align-items:start;gap:5pt 15pt}
-.q-columns::before{content:"";position:absolute;top:0;bottom:0;left:50%;border-left:0.85pt solid #999;box-shadow:1.5pt 0 0 #f2f2f2;transform:translateX(-50%)}
+.q-columns{position:relative;display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);align-items:start;gap:var(--paper-q-gap,4pt) var(--paper-col-gap,13pt)}
+.q-columns::before{content:"";position:absolute;top:0;bottom:0;left:50%;border-left:0.75pt solid #b5b5b5;transform:translateX(-50%)}
 .q-columns .q-block{position:relative;z-index:1;break-inside:avoid;page-break-inside:avoid;margin-bottom:0;background:#fff}
-.q-columns .q-wide{grid-column:1 / -1;padding:3pt 0 4pt;border-top:0.6pt solid #d7d7d7;border-bottom:0.6pt solid #e5e5e5}
-.q-block{margin-bottom:6pt;break-inside:avoid;page-break-inside:avoid}
-.q-row{display:flex;gap:5pt;align-items:flex-start}
-.q-num{font-weight:900;min-width:16pt;font-size:10.2pt;line-height:1.25;flex-shrink:0;color:#111}
+.q-columns .q-wide{grid-column:1 / -1;padding:2.5pt 0 3.5pt;border-top:0.6pt solid #d7d7d7;border-bottom:0.6pt solid #e5e5e5}
+.q-block{margin-bottom:var(--paper-q-gap,5pt);break-inside:avoid;page-break-inside:avoid}
+.q-row{display:flex;gap:4pt;align-items:flex-start}
+.q-num{font-weight:900;min-width:14pt;font-size:var(--paper-q-pt,9.4pt);line-height:var(--paper-lh,1.3);flex-shrink:0;color:#111}
 .q-body{flex:1;min-width:0}
-.q-text{font-size:10pt;line-height:1.42;color:#111;font-weight:500}
+.q-text{font-size:var(--paper-q-pt,9.4pt);line-height:var(--paper-lh,1.32);color:#111;font-weight:500}
+.q-text div{font-size:var(--paper-q-pt,9.4pt)!important;line-height:var(--paper-lh,1.32)!important}
 .q-text strong{font-weight:900}
-.q-pts{font-size:7pt;color:#555;font-style:italic;flex-shrink:0;padding-top:2pt}
-.ans-lines{margin:3pt 0 0 20pt}
-.ans-line{border-bottom:0.6pt solid #bbb;height:15pt;margin-bottom:0}
-.code-ans-box{margin:4pt 0 0 20pt;border:0.8pt dashed #666;background:#fafafa;padding:4pt 8pt 6pt;border-radius:3px}
-.code-ans-lbl{display:block;font-size:6.5pt;font-weight:700;text-transform:uppercase;color:#555;letter-spacing:0.6px;margin-bottom:2pt}
+.q-pts{font-size:6.6pt;color:#555;font-style:italic;flex-shrink:0;padding-top:1.5pt}
+.ans-lines{margin:2.5pt 0 0 18pt}
+.ans-line{border-bottom:0.6pt solid #bbb;height:var(--paper-ans-pt,13.5pt);margin-bottom:0}
+.code-ans-box{margin:3.5pt 0 0 18pt;border:0.8pt dashed #666;background:#fafafa;padding:3.5pt 7pt 5pt;border-radius:3px}
+.code-ans-lbl{display:block;font-size:6.2pt;font-weight:700;text-transform:uppercase;color:#555;letter-spacing:0.6px;margin-bottom:2pt}
 .cbt-code-block{max-width:100%}
-.page-footer{margin-top:8pt;border-top:0.5pt solid #ccc;padding-top:3pt;display:flex;justify-content:space-between;font-size:7pt;color:#666}
-.score-box{border:1pt solid #000;display:flex;margin-top:10pt;break-inside:avoid;page-break-inside:avoid}
-.score-cell{flex:1;padding:4pt 6pt;border-right:1pt solid #aaa;text-align:center}
+.page-footer{margin-top:6pt;border-top:0.5pt solid #ccc;padding-top:2.5pt;display:flex;justify-content:space-between;font-size:6.8pt;color:#666}
+.score-box{border:1pt solid #000;display:flex;margin-top:7pt;break-inside:avoid;page-break-inside:avoid}
+.score-cell{flex:1;padding:3.5pt 6pt;border-right:1pt solid #aaa;text-align:center}
 .score-cell:last-child{border-right:none}
-.score-label{font-size:6pt;font-weight:900;text-transform:uppercase;color:#666;display:block;margin-bottom:5pt}
-.score-space{height:12pt;border-bottom:1pt solid #333}
+.score-label{font-size:5.8pt;font-weight:900;text-transform:uppercase;color:#666;display:block;margin-bottom:4pt}
+.score-space{height:10pt;border-bottom:1pt solid #333}
 .page-break{page-break-before:always}
 .ak-warn{background:#fef2f2;border:1pt solid #fca5a5;padding:5pt 8pt;font-size:8pt;color:#7f1d1d;margin-bottom:8pt}
 .ak-tbl{width:100%;border-collapse:collapse;font-size:8.5pt;margin-bottom:10pt}
@@ -658,14 +713,16 @@ body{font-family:'Times New Roman',Georgia,serif;font-size:10.5pt;color:#000;bac
 .sig-row{display:flex;gap:16pt;margin-top:12pt}
 .sig-block{flex:1;border-top:1pt solid #333;padding-top:3pt}
 .sig-label{font-size:7pt;font-weight:900;text-transform:uppercase;color:#555}
-</style></head><body>
+</style></head><body data-density="${layoutPlan.densityTier}" data-mcq-layout="${layoutPlan.mcqLayout}">
 <div class="screen-toolbar">
   <div class="screen-toolbar-title">${escapeHtml(cfg.title)} — Official Exam Paper (${cfg.mode === 'staff' ? 'Teacher Key' : 'Student Copy'})</div>
   <div class="screen-toolbar-actions">
+    ${buildSmartToolbarControlsHtml(layoutPlan)}
     <button type="button" class="screen-btn-print" onclick="window.print()">🖨 Print / Save PDF</button>
     <button type="button" class="screen-btn-close" onclick="window.close()">✕ Close</button>
   </div>
 </div>
+${buildSmartAdvisoryBarHtml(layoutPlan)}
 <div class="paper-sheet">
 <div class="official-hdr">
   <img src="${cfg.logoUrl}" class="hdr-logo" onerror="this.style.display='none'"/>

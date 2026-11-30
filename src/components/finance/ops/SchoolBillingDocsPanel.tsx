@@ -1741,6 +1741,7 @@ body{background:#fff;color:#111;-webkit-print-color-adjust:exact;print-color-adj
               <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-border bg-card px-2.5 py-1.5 text-[11px] font-bold text-foreground">
                 <input
                   type="checkbox"
+                  aria-label="Print blank writing lines for pen"
                   checked={blankFillLines}
                   onChange={(e) => setBlankFillLines(e.target.checked)}
                   className="h-3.5 w-3.5 accent-emerald-600"
@@ -1799,6 +1800,7 @@ body{background:#fff;color:#111;-webkit-print-color-adjust:exact;print-color-adj
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <input
                   type="search"
+                  aria-label="Find student in payment register"
                   value={editorSearch}
                   onChange={(e) => setEditorSearch(e.target.value)}
                   placeholder="Find student in register…"
@@ -1831,6 +1833,7 @@ body{background:#fff;color:#111;-webkit-print-color-adjust:exact;print-color-adj
                   </p>
                   <textarea
                     rows={4}
+                    aria-label="Paste student receipt numbers"
                     value={pasteReceiptsText}
                     onChange={(e) => setPasteReceiptsText(e.target.value)}
                     placeholder={'Adaeze Okafor, WOF-001\nChidi Eze, WOF-002'}
@@ -1883,6 +1886,7 @@ body{background:#fff;color:#111;-webkit-print-color-adjust:exact;print-color-adj
                             <input
                               ref={(el) => { receiptInputRefs.current[stu.id] = el; }}
                               type="text"
+                              aria-label={`Receipt number for ${stu.full_name}`}
                               value={entry.receiptNo || ''}
                               onChange={(e) => updateManualReceipt(stu.id, { receiptNo: e.target.value })}
                               onKeyDown={(e) => {
@@ -1903,6 +1907,7 @@ body{background:#fff;color:#111;-webkit-print-color-adjust:exact;print-color-adj
                           <div className="sm:col-span-2">
                             <input
                               type="date"
+                              aria-label={`Payment date for ${stu.full_name}`}
                               value={entry.datePaid || ''}
                               onChange={(e) => updateManualReceipt(stu.id, { datePaid: e.target.value })}
                               title="Date paid (optional)"
@@ -1912,6 +1917,7 @@ body{background:#fff;color:#111;-webkit-print-color-adjust:exact;print-color-adj
                           <div className="sm:col-span-2">
                             <input
                               type="number"
+                              aria-label={`Payment amount for ${stu.full_name}`}
                               min={0}
                               value={entry.amount || ''}
                               onChange={(e) => updateManualReceipt(stu.id, { amount: e.target.value })}

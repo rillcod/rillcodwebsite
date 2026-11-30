@@ -721,6 +721,7 @@ ${bankHtml}
           <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-border bg-muted/30 px-2.5 py-1.5 text-[11px] font-bold text-foreground">
             <input
               type="checkbox"
+              aria-label="Show Rillcod and School revenue share split"
               checked={showSplit}
               onChange={(e) => {
                 setShowSplit(e.target.checked);
@@ -740,6 +741,7 @@ ${bankHtml}
             <div className="flex gap-1.5">
               <input
                 type="number"
+                aria-label="Default fee per student"
                 inputMode="numeric"
                 min={0}
                 value={unitPrice}
@@ -772,6 +774,7 @@ ${bankHtml}
                 <div className="flex items-center gap-1.5">
                   <input
                     type="number"
+                    aria-label="Rillcod share percentage"
                     inputMode="numeric"
                     min={0}
                     max={100}
@@ -854,6 +857,7 @@ ${bankHtml}
             </p>
             <textarea
               rows={4}
+              aria-label="Paste students and receipt numbers"
               value={pasteText}
               onChange={(e) => setPasteText(e.target.value)}
               placeholder={'Adaeze Okafor, JSS 2, 15000, WOF-041\nChidi Eze, Basic 5, 15000, WOF-042'}
@@ -916,6 +920,7 @@ ${bankHtml}
           <input
             ref={nameRef}
             type="text"
+            aria-label="Student name"
             value={nameInput}
             onFocus={() => setShowSuggestions(true)}
             onChange={(e) => {
@@ -1009,6 +1014,7 @@ ${bankHtml}
               </label>
               <input
                 type="text"
+                aria-label="Student class or section"
                 value={classInput}
                 onChange={(e) => setClassInput(e.target.value)}
                 placeholder="e.g. JSS 2"
@@ -1021,6 +1027,7 @@ ${bankHtml}
               </label>
               <input
                 type="number"
+                aria-label="Fee amount"
                 inputMode="numeric"
                 min={0}
                 value={amountInput}
@@ -1035,6 +1042,7 @@ ${bankHtml}
               </label>
               <input
                 type="text"
+                aria-label="Student receipt number"
                 value={receiptInput}
                 onChange={(e) => setReceiptInput(e.target.value)}
                 onKeyDown={(e) => {
@@ -1168,6 +1176,7 @@ ${bankHtml}
           </label>
           <input
             type="text"
+            aria-label="Document reference number"
             value={docRefInput}
             onChange={(e) => setDocRefInput(e.target.value)}
             placeholder="Auto-generated if blank"
@@ -1180,6 +1189,7 @@ ${bankHtml}
           </label>
           <input
             type="text"
+            aria-label="Note on printed collection sheet"
             value={sheetNote}
             onChange={(e) => setSheetNote(e.target.value)}
             placeholder="e.g. Old-term arrears settlement"
@@ -1191,6 +1201,7 @@ ${bankHtml}
             Blank Paper Rows
           </label>
           <select
+            aria-label="Blank paper row count"
             value={blankRowCount}
             onChange={(e) => setBlankRowCount(Number(e.target.value))}
             className="w-full px-3 py-2 rounded-lg border border-border bg-background text-xs font-bold text-foreground"

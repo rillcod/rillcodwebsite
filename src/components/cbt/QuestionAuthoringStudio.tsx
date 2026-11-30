@@ -35,6 +35,7 @@ import {
   type PremadeQuestionItem,
 } from '@/lib/cbt/question-bank-catalog';
 import { enforceExactQuestionMix } from '@/lib/cbt/examiner-presets';
+import { buildCbtPrintHtml, isObjectiveQuestion, isTheoryQuestion, openCbtPrintWindow } from '@/lib/cbt/print-utils';
 import { createClient } from '@/lib/supabase/client';
 import { compressStudentImage } from '@/lib/files/compress-student-image';
 import { toast } from 'sonner';
@@ -2892,6 +2893,40 @@ export default function QuestionAuthoringStudio({
               </div>
 
               <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    const printable = detectedPremadeFromSource.map((item) => ({
+                      question_text: item.question_text,
+                      question_type: item.question_type,
+                      options: item.options,
+                      correct_answer: item.correct_answer,
+                      marking_guide: item.marking_guide,
+                      explanation: item.explanation || item.marking_guide,
+                      points: item.points,
+                    }));
+                    const html = buildCbtPrintHtml({
+                      title: aiTopic.trim() || courseTitle || 'Examination Question Paper',
+                      schoolName: 'RILLCOD TECHNOLOGIES',
+                      subtitle: [className, courseTitle].filter(Boolean).join(' · ') || undefined,
+                      durationMinutes: 60,
+                      passingScore: 50,
+                      dateStr: new Date().toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' }),
+                      docRef: `PAPER-${Date.now().toString(36).toUpperCase().slice(-5)}`,
+                      logoUrl: `${window.location.origin}/logo.png`,
+                      mcqQuestions: printable.filter((q) => isObjectiveQuestion(q)),
+                      theoryQuestions: printable.filter((q) => isTheoryQuestion(q)),
+                      mode: 'student',
+                      layout: { targetPages: 2, mcqLayout: 'auto' },
+                    });
+                    openCbtPrintWindow(html);
+                  }}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-primary/40 bg-primary/10 hover:bg-primary/20 text-primary text-xs font-black transition-colors"
+                  title="Convert uploaded questions straight into a formatted 2-page A4 exam paper PDF"
+                >
+                  <DocumentTextIcon className="w-3.5 h-3.5" />
+                  Convert to 2-Page Paper PDF
+                </button>
                 <button
                   type="button"
                   onClick={() => {

@@ -467,6 +467,7 @@ export default function ExamDetailPage() {
               <div className="flex flex-wrap items-center gap-2">
                 <input
                   type="search"
+                  aria-label="Find student in exam attempts"
                   value={attemptSearch}
                   onChange={e => setAttemptSearch(e.target.value)}
                   placeholder="Find student in attempts…"

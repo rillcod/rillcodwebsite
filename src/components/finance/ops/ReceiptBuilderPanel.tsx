@@ -287,6 +287,7 @@ export function ReceiptBuilderPanel() {
               <Lbl>Manual Receipt Number (leave blank to auto-generate)</Lbl>
               <input
                 type="text"
+                aria-label="Manual receipt number"
                 value={form.reference}
                 onChange={(e) => setForm((f) => ({ ...f, reference: e.target.value }))}
                 placeholder="e.g. RCT-2026-041 or school booklet no."
@@ -567,6 +568,7 @@ function Field({
       <Lbl>{label}</Lbl>
       <input
         type="text"
+        aria-label={label}
         value={value}
         onChange={(e) => onChange(e.target.value)}
         placeholder={placeholder}
