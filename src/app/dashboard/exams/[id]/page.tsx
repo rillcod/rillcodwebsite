@@ -9,11 +9,12 @@ import {
   AcademicCapIcon, ArrowLeftIcon, PlusIcon, PencilIcon, TrashIcon,
   CheckCircleIcon, XMarkIcon, ClockIcon, ChartBarIcon, ArrowPathIcon,
   CheckBadgeIcon, DocumentTextIcon, ArrowsUpDownIcon, LockOpenIcon, LockClosedIcon,
-  ChevronDownIcon, ChevronUpIcon,
+  ChevronDownIcon, ChevronUpIcon, DocumentDuplicateIcon,
 } from '@/lib/icons';
 import { toast } from 'sonner';
 import { buildWrittenPaperHtml, openWrittenPaperPrint, type WrittenPaperCopy } from '@/lib/exams/written-paper-print';
 import QuestionAuthoringStudio, { type StudioGeneratedQuestion } from '@/components/cbt/QuestionAuthoringStudio';
+import { CopyExamModal } from '@/components/exams/CopyExamModal';
 
 interface Exam {
   id: string;
@@ -94,6 +95,7 @@ export default function ExamDetailPage() {
   const [attemptFilter, setAttemptFilter] = useState<'all' | 'in_progress' | 'needs_review' | 'graded' | 'flagged'>('all');
   const [attemptSearch, setAttemptSearch] = useState('');
   const [lastMonitorAt, setLastMonitorAt] = useState<string | null>(null);
+  const [copyOpen, setCopyOpen] = useState(false);
 
   const [qForm, setQForm] = useState({
     question_text: '',
@@ -315,6 +317,15 @@ export default function ExamDetailPage() {
                 </Link>
               </>
             )}
+            <button
+              type="button"
+              onClick={() => setCopyOpen(true)}
+              className="flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-bold border border-primary/30 bg-primary/10 hover:bg-primary/20 text-primary transition-all"
+              title="Copy this exam to another class or section"
+            >
+              <DocumentDuplicateIcon className="w-3.5 h-3.5" />
+              Copy to Class
+            </button>
             <button onClick={toggleActive}
               className={`flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-bold border transition-all ${exam.is_active ? 'bg-amber-200 border-amber-400 text-amber-950 hover:bg-amber-300 dark:bg-amber-500/20 dark:border-amber-500/30 dark:text-amber-300' : 'bg-emerald-200 border-emerald-400 text-emerald-950 hover:bg-emerald-300 dark:bg-emerald-500/20 dark:border-emerald-500/30 dark:text-emerald-300'}`}>
               {exam.is_active ? <><LockClosedIcon className="w-3.5 h-3.5" /> Deactivate</> : <><LockOpenIcon className="w-3.5 h-3.5" /> Activate</>}
@@ -755,6 +766,11 @@ export default function ExamDetailPage() {
           </div>
         </div>
       )}
+      <CopyExamModal
+        kind="written"
+        exam={copyOpen ? { id: exam.id, title: exam.title, class_id: exam.class_id, questionCount: questions.length } : null}
+        onClose={() => setCopyOpen(false)}
+      />
     </div>
   );
 }

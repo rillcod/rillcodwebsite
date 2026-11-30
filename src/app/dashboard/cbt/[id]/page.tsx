@@ -9,8 +9,9 @@ import {
   ArrowLeftIcon, AcademicCapIcon, ClockIcon, CheckCircleIcon,
   XCircleIcon, UserGroupIcon, ChartBarIcon, PencilIcon, PrinterIcon,
   CheckIcon, XMarkIcon, TrashIcon, ChevronDownIcon, LockOpenIcon, LockClosedIcon, ClipboardIcon,
-  ArrowPathIcon, ExclamationTriangleIcon,
+  ArrowPathIcon, ExclamationTriangleIcon, DocumentDuplicateIcon,
 } from '@/lib/icons';
+import { CopyExamModal } from '@/components/exams/CopyExamModal';
 import { MOBILE_PAGE_BOTTOM } from '@/components/mobile/mobile-styles';
 import { parseEssayAnswer } from '@/lib/cbt/essay-attachments';
 import {
@@ -57,6 +58,7 @@ export default function ExamDetailPage() {
   const [togglingActive, setTogglingActive] = useState(false);
   const [deletingExam, setDeletingExam] = useState(false);
   const [copiedExamLink, setCopiedExamLink] = useState(false);
+  const [copyOpen, setCopyOpen] = useState(false);
   const [printFilter, setPrintFilter] = useState<'all' | 'mcq' | 'theory'>('all');
   const [printMcqCount, setPrintMcqCount] = useState<string>('');      // '' = all
   const [printTheoryCount, setPrintTheoryCount] = useState<string>(''); // '' = all
@@ -693,6 +695,15 @@ export default function ExamDetailPage() {
               </button>
               {canManageExam && (
                 <>
+                  <button
+                    type="button"
+                    onClick={() => setCopyOpen(true)}
+                    className="w-full sm:w-auto inline-flex items-center justify-center gap-1.5 min-h-[40px] sm:min-h-[36px] px-3 py-2 bg-primary/10 hover:bg-primary/20 border border-primary/30 text-primary text-xs font-bold rounded-xl transition-colors whitespace-nowrap"
+                    title="Copy this CBT exam to another class or section"
+                  >
+                    <DocumentDuplicateIcon className="w-3.5 h-3.5 shrink-0" />
+                    <span>Copy to Class</span>
+                  </button>
                   <button
                     type="button"
                     disabled={togglingActive}
@@ -2154,6 +2165,11 @@ export default function ExamDetailPage() {
           </div>
         )}
       </div>
+      <CopyExamModal
+        kind="cbt"
+        exam={copyOpen && exam ? { id: exam.id, title: exam.title, class_id: exam.class_id, school_id: exam.school_id, questionCount: questions.length } : null}
+        onClose={() => setCopyOpen(false)}
+      />
     </div>
   );
 }

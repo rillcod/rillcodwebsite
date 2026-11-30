@@ -8,10 +8,11 @@ import {
   AcademicCapIcon, PlusIcon, ClockIcon, CheckCircleIcon,
   ExclamationTriangleIcon, EyeIcon, TrashIcon, PlayIcon,
   MagnifyingGlassIcon, DocumentCheckIcon, ChartBarIcon, PencilIcon,
-  BookOpenIcon, CommandLineIcon, ClipboardDocumentListIcon, RocketLaunchIcon, PrinterIcon,
+  BookOpenIcon, CommandLineIcon, ClipboardDocumentListIcon, RocketLaunchIcon, PrinterIcon, DocumentDuplicateIcon,
 } from '@/lib/icons';
 import { MOBILE_PAGE_BOTTOM } from '@/components/mobile/mobile-styles';
 import MobileScrollStrip from '@/components/mobile/MobileScrollStrip';
+import { CopyExamModal, type CopyExamTarget } from '@/components/exams/CopyExamModal';
 
 export default function CBTPage() {
   const { profile, loading: authLoading, profileLoading } = useAuth();
@@ -21,6 +22,7 @@ export default function CBTPage() {
   const [search, setSearch] = useState('');
   const [deleting, setDeleting] = useState<string | null>(null);
   const [typeFilter, setTypeFilter] = useState<'all' | 'examination' | 'evaluation'>('all');
+  const [copyTarget, setCopyTarget] = useState<CopyExamTarget | null>(null);
 
   const isStaff = profile?.role === 'admin' || profile?.role === 'teacher' || profile?.role === 'school';
   const canManageExams = profile?.role === 'admin' || profile?.role === 'teacher';
@@ -509,6 +511,24 @@ export default function CBTPage() {
                             </Link>
                             {canManageExams && (
                               <>
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    setCopyTarget({
+                                      id: exam.id,
+                                      title: exam.title,
+                                      class_id: exam.class_id,
+                                      school_id: exam.school_id,
+                                      questionCount: exam.total_questions,
+                                    })
+                                  }
+                                  aria-label={`Copy exam ${exam.title} to another class`}
+                                  className="inline-flex items-center gap-1.5 rounded-xl px-3 py-2 text-[10px] font-black uppercase tracking-wider text-primary bg-primary/10 hover:bg-primary/20 border border-primary/25 transition-colors"
+                                  title="Copy exam to another class or section"
+                                >
+                                  <DocumentDuplicateIcon className="w-4 h-4" />
+                                  <span className="hidden sm:inline">Copy</span>
+                                </button>
                                 <Link
                                   href={`/dashboard/cbt/${exam.id}/edit`}
                                   className="inline-flex items-center gap-1.5 rounded-xl px-3 py-2 text-[10px] font-black uppercase tracking-wider text-emerald-800 dark:text-emerald-300 bg-emerald-500/10 hover:bg-emerald-500/20 border border-emerald-500/25 transition-colors"
@@ -586,6 +606,17 @@ export default function CBTPage() {
         )}
 
       </div>
+      <CopyExamModal
+        kind="cbt"
+        exam={copyTarget}
+        onClose={() => setCopyTarget(null)}
+        onCopied={() => {
+          fetch('/api/cbt/exams', { cache: 'no-store' })
+            .then((r) => r.json())
+            .then((json) => setExams(json.data ?? []))
+            .catch(() => {});
+        }}
+      />
     </div>
   );
 }

@@ -9,9 +9,10 @@ import {
   ClockIcon, CheckCircleIcon, MagnifyingGlassIcon, ArrowPathIcon,
   DocumentTextIcon, ChartBarIcon, LockClosedIcon,
   LockOpenIcon, InformationCircleIcon, DocumentCheckIcon,
-  CommandLineIcon, ClipboardDocumentListIcon, RocketLaunchIcon,
+  CommandLineIcon, ClipboardDocumentListIcon, RocketLaunchIcon, DocumentDuplicateIcon,
 } from '@/lib/icons';
 import { toast } from 'sonner';
+import { CopyExamModal, type CopyExamTarget } from '@/components/exams/CopyExamModal';
 
 interface Exam {
   id: string;
@@ -69,6 +70,7 @@ export default function ExamsPage() {
   const [courseFilter, setCourseFilter] = useState('');
   const [statusFilter, setStatusFilter] = useState<'all' | 'active' | 'draft'>('all');
   const [courses, setCourses] = useState<{ id: string; title: string }[]>([]);
+  const [copyTarget, setCopyTarget] = useState<CopyExamTarget | null>(null);
 
   const isAdmin = profile?.role === 'admin';
   const isTeacher = profile?.role === 'teacher';
@@ -354,6 +356,16 @@ export default function ExamsPage() {
                 )}
                 {canManage && (
                   <>
+                    <button
+                      type="button"
+                      onClick={() => setCopyTarget({ id: exam.id, title: exam.title, class_id: exam.class_id })}
+                      aria-label={`Copy exam ${exam.title} to another class`}
+                      title="Copy to another class or section"
+                      className="inline-flex items-center gap-1 px-2.5 py-2 border border-primary/25 bg-primary/10 hover:bg-primary/20 text-primary text-xs font-bold rounded-xl transition-all"
+                    >
+                      <DocumentDuplicateIcon className="w-4 h-4" />
+                      <span className="hidden sm:inline">Copy</span>
+                    </button>
                     <Link href={`/dashboard/exams/${exam.id}/edit`}
                       aria-label={`Edit exam ${exam.title}`}
                       title="Edit exam"
@@ -379,6 +391,12 @@ export default function ExamsPage() {
           ))}
         </div>
       )}
+      <CopyExamModal
+        kind="written"
+        exam={copyTarget}
+        onClose={() => setCopyTarget(null)}
+        onCopied={() => { void load(); }}
+      />
     </div>
   );
 }
