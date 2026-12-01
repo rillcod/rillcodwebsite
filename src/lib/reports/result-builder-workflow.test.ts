@@ -44,11 +44,10 @@ describe('result builder operational workflow', () => {
     expect(results).toContain('Open another report for this student');
   });
 
-  it('presents one 3-step Grading-to-Results workflow with Pull Scores as a shortcut', () => {
+  it('presents one focused 3-step Grading-to-Results workflow without extra shortcuts', () => {
     expect(flow).toContain("label: 'Mark & Grade'");
     expect(flow).toContain("label: 'Write Reports'");
     expect(flow).toContain("label: 'Get & Print Results'");
-    expect(flow).toContain('Shortcut');
     expect(flow).toContain("filter((step) => step.key !== 'prepare')");
   });
 

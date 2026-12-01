@@ -132,65 +132,44 @@ function LearnerReportFlowStripInner({
   const active = current ?? stepFromPath(pathname);
   const context = contextFromSearch(searchParams ?? new URLSearchParams(), extra, pathname);
   const primarySteps = LEARNER_REPORT_STEPS.filter((step) => step.key !== 'prepare');
-  const prepareStep = LEARNER_REPORT_STEPS.find((step) => step.key === 'prepare')!;
-  const prepareHref = learnerReportHref('prepare', context);
 
   return (
-    <nav aria-label="Grading and results steps" className="rounded-2xl border border-border bg-card px-3 py-2.5 sm:px-4">
-      <div className="flex flex-col gap-2 lg:flex-row lg:items-center">
-        <ol className="grid min-w-0 flex-1 grid-cols-1 gap-1.5 sm:grid-cols-3">
-          {primarySteps.map((step, index) => {
-            const isCurrent = step.key === active;
-            const href = learnerReportHref(step.key, context);
-            return (
-              <li key={step.key}>
-                <Link
-                  href={href}
-                  aria-current={isCurrent ? 'page' : undefined}
-                  className={`flex min-h-11 items-center gap-2.5 rounded-xl px-2.5 py-2 transition-colors ${
+    <nav aria-label="Grading and results steps" className="rounded-2xl border border-border bg-card px-2.5 py-2 sm:px-3.5">
+      <ol className="grid min-w-0 grid-cols-1 gap-1.5 sm:grid-cols-3">
+        {primarySteps.map((step, index) => {
+          const isCurrent = step.key === active;
+          const href = learnerReportHref(step.key, context);
+          return (
+            <li key={step.key}>
+              <Link
+                href={href}
+                aria-current={isCurrent ? 'page' : undefined}
+                className={`flex min-h-11 items-center gap-2.5 rounded-xl px-2.5 py-2 transition-colors ${
+                  isCurrent
+                    ? 'bg-primary/10 text-foreground ring-1 ring-primary/25'
+                    : 'text-muted-foreground hover:bg-muted/60 hover:text-foreground'
+                }`}
+              >
+                <span
+                  className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-[11px] font-black ${
                     isCurrent
-                      ? 'bg-primary/10 text-foreground ring-1 ring-primary/25'
-                      : 'text-muted-foreground hover:bg-muted/60 hover:text-foreground'
+                      ? 'bg-primary text-primary-foreground'
+                      : 'bg-muted text-muted-foreground'
                   }`}
                 >
-                  <span
-                    className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-[11px] font-black ${
-                      isCurrent
-                        ? 'bg-primary text-primary-foreground'
-                        : 'bg-muted text-muted-foreground'
-                    }`}
-                  >
-                    {index + 1}
-                  </span>
-                  <span className="min-w-0">
-                    <span className="block truncate text-sm font-black text-foreground">{step.label}</span>
-                    {!compact ? (
-                      <span className="block truncate text-[11px] text-muted-foreground">{step.detail}</span>
-                    ) : null}
-                  </span>
-                </Link>
-              </li>
-            );
-          })}
-        </ol>
-        <Link
-          href={prepareHref}
-          aria-current={active === 'prepare' ? 'page' : undefined}
-          className={`flex min-h-10 shrink-0 items-center justify-center gap-2 rounded-xl border px-3 py-2 text-xs font-bold transition-colors lg:justify-start ${
-            active === 'prepare'
-              ? 'border-sky-500/40 bg-sky-500/10 text-sky-800 dark:text-sky-200'
-              : 'border-border bg-background text-muted-foreground hover:bg-muted/60 hover:text-foreground'
-          }`}
-        >
-          <span className="rounded-md bg-sky-500/10 px-1.5 py-0.5 text-[10px] font-black uppercase text-sky-700 dark:text-sky-300">
-            Shortcut
-          </span>
-          <span>{prepareStep.label}</span>
-          {!compact ? (
-            <span className="hidden text-[11px] font-normal text-muted-foreground xl:inline">· {prepareStep.detail}</span>
-          ) : null}
-        </Link>
-      </div>
+                  {index + 1}
+                </span>
+                <span className="min-w-0">
+                  <span className="block truncate text-sm font-black text-foreground">{step.label}</span>
+                  {!compact ? (
+                    <span className="block truncate text-[11px] text-muted-foreground">{step.detail}</span>
+                  ) : null}
+                </span>
+              </Link>
+            </li>
+          );
+        })}
+      </ol>
     </nav>
   );
 }

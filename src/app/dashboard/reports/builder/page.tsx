@@ -1320,31 +1320,16 @@ function ReportBuilderInner() {
             }));
             const brandingData = brandingRes.data;
 
-            // Grade source: portal_users.grade is now the canonical specific grade. Fall back to
-            // the students shadow (grade_level) only for the rare account with no grade yet.
-            const portalIds = (portalJson.data ?? []).map((u: any) => u.id).filter(Boolean) as string[];
-            const needShadow = (portalJson.data ?? []).some((u: any) => !u.grade);
-            const { data: gradeRowsBR } = needShadow && portalIds.length > 0
-                ? await withTimeout(
-                    db.from('students').select('user_id, grade_level').in('user_id', portalIds),
-                    { data: [], error: null },
-                    'student grade lookup',
-                )
-                : { data: [] };
-            const gradeByUserId: Record<string, string | null> = {};
-            (gradeRowsBR ?? []).forEach((r: any) => { if (r.user_id) gradeByUserId[r.user_id] = r.grade_level ?? null; });
-
-            // Normalize portal_users results — prefer the canonical grade.
+            // Normalize portal_users results immediately so the page renders without waiting
+            // on optional background lookups (shadow grades or recent report cards).
             const portalStudents = (portalJson.data ?? []).map((u: any) => ({
                 ...u,
                 section_class: u.section_class || '',
                 class_id: u.class_id || null,
-                grade_level: u.grade ?? gradeByUserId[u.id] ?? null,
+                grade_level: u.grade ?? null,
                 _source: 'portal',
             }));
 
-            // Reports require a real portal user foreign key. Unlinked rows from
-            // `students` are intentionally excluded until they have portal accounts.
             const processed = [...portalStudents];
             setStudents(processed as any);
             const loadedCourses = coursesJson.data ?? [];
@@ -1353,6 +1338,29 @@ function ReportBuilderInner() {
             setSchools(schoolsList);
             setTeacherClasses(classesJson.data ?? []);
             setGradingSchemes(schemesJson.data ?? []);
+
+            // Background backfill: only look up shadow grades if any student is missing canonical grade.
+            const missingGradeIds = (portalJson.data ?? [])
+                .filter((u: any) => !u.grade && u.id)
+                .map((u: any) => u.id as string);
+            if (missingGradeIds.length > 0) {
+                void withTimeout(
+                    db.from('students').select('user_id, grade_level').in('user_id', missingGradeIds),
+                    { data: [], error: null },
+                    'student grade lookup',
+                ).then(({ data: gradeRowsBR }) => {
+                    if (!gradeRowsBR || gradeRowsBR.length === 0) return;
+                    const gradeByUserId: Record<string, string | null> = {};
+                    gradeRowsBR.forEach((r: any) => { if (r.user_id) gradeByUserId[r.user_id] = r.grade_level ?? null; });
+                    setStudents((prev) =>
+                        prev.map((st: any) =>
+                            !st.grade_level && gradeByUserId[st.id]
+                                ? { ...st, grade_level: gradeByUserId[st.id] }
+                                : st,
+                        ),
+                    );
+                });
+            }
             
             // Do not silently choose the first course in the catalogue. A class
             // selection below supplies its programme/course focus; standalone
@@ -1449,17 +1457,17 @@ function ReportBuilderInner() {
                     }
                     return;
                 }
-                // A small, RLS-scoped return index. This points to the canonical
-                // rows; it never copies report content or creates another ledger.
-                const { data: recentRows } = await withTimeout(
+                // Load lightweight recent reports in the background so the setup screen opens immediately.
+                void withTimeout(
                     db.from('student_progress_reports')
-                        .select('*')
+                        .select('id, student_id, student_name, section_class, course_name, school_name, report_term, report_period, class_id, course_id, school_id, is_published, overall_score, updated_at')
                         .order('updated_at', { ascending: false })
                         .limit(8),
                     { data: [], error: null },
                     'recent report lookup',
-                );
-                setRecentReports((recentRows as StudentReport[]) ?? []);
+                ).then(({ data: recentRows }) => {
+                    setRecentReports((recentRows as StudentReport[]) ?? []);
+                });
                 // Restore pending student (from localStorage navigation state)
                 const restoreId = pendingRestoreStudentId.current;
                 if (restoreId) {
@@ -3906,280 +3914,330 @@ function ReportBuilderInner() {
                     />
                 ) : null}
 
-                {/* Session setup — shown until grading starts */}
+                {/* Session setup — focused 1-step class picker first; secondary tools stay folded */}
                 {!sessionDone && (
                     <div className="space-y-3 pb-[calc(var(--app-sticky-actions-height)+0.75rem)] md:pb-0">
-                        <section className="rounded-2xl border border-border bg-card p-3 shadow-sm sm:p-4 space-y-3" aria-labelledby="recent-report-work-heading">
-                            <div className="flex flex-wrap items-center justify-between gap-2">
-                                <div>
-                                    <h2 id="recent-report-work-heading" className="text-sm font-black text-foreground">Continue recent work &amp; quick search</h2>
-                                    <p className="mt-0.5 text-xs text-muted-foreground">Jump straight to any student or saved report across any term.</p>
-                                </div>
-                                <Link href="/dashboard/results" className="inline-flex min-h-9 items-center rounded-lg border border-border px-3 text-xs font-bold text-primary hover:bg-muted">Find an older report</Link>
-                            </div>
 
-                            <div className="relative">
-                                <MagnifyingGlassIcon className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
-                                <input
-                                    type="search"
-                                    aria-label="Find any student or saved report"
-                                    value={globalRecordQuery}
-                                    onChange={(e) => setGlobalRecordQuery(e.target.value)}
-                                    placeholder="Search student name, class, course, or term to open immediately…"
-                                    className="min-h-11 w-full rounded-xl border border-border bg-background pl-9 pr-9 text-sm text-foreground placeholder:text-muted-foreground focus:border-primary focus:outline-none"
-                                />
-                                {globalRecordQuery && (
-                                    <button
-                                        type="button"
-                                        onClick={() => setGlobalRecordQuery('')}
-                                        aria-label="Clear quick search"
-                                        className="absolute right-2.5 top-1/2 -translate-y-1/2 rounded p-1 text-muted-foreground hover:text-foreground"
-                                    >
-                                        <XMarkIcon className="h-4 w-4" />
-                                    </button>
-                                )}
-                            </div>
-
-                            {globalRecordQuery.trim().length >= 2 ? (
-                                <div className="space-y-2.5 rounded-xl border border-border bg-muted/15 p-2.5">
-                                    {searchingGlobalRecords ? (
-                                        <p className="py-3 text-center text-xs text-muted-foreground">Searching saved reports…</p>
-                                    ) : (() => {
-                                        const qLower = globalRecordQuery.trim().toLowerCase();
-                                        const matchedStudentsQuick = students
-                                            .filter((s: any) =>
-                                                s.full_name?.toLowerCase().includes(qLower) ||
-                                                s.email?.toLowerCase().includes(qLower) ||
-                                                String(s.section_class || '').toLowerCase().includes(qLower) ||
-                                                String(s.grade_level || s.grade || '').toLowerCase().includes(qLower),
-                                            )
-                                            .slice(0, 8);
-                                        if (globalRecordMatches.length === 0 && matchedStudentsQuick.length === 0) {
-                                            return <p className="py-3 text-center text-xs text-muted-foreground">No matching reports or students found.</p>;
-                                        }
-                                        return (
-                                            <div className="space-y-3">
-                                                {globalRecordMatches.length > 0 && (
-                                                    <div className="space-y-1.5">
-                                                        <p className="text-[10px] font-black uppercase tracking-wider text-muted-foreground">
-                                                            Saved Reports ({globalRecordMatches.length})
-                                                        </p>
-                                                        <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
-                                                            {globalRecordMatches.slice(0, 9).map((report) => (
-                                                                <button
-                                                                    key={report.id}
-                                                                    type="button"
-                                                                    onClick={() => void openSavedReportDirectly(report)}
-                                                                    className="flex flex-col justify-between rounded-xl border border-border bg-card p-2.5 text-left transition-colors hover:border-primary/50 hover:bg-primary/5"
-                                                                >
-                                                                    <div>
-                                                                        <p className="truncate text-xs font-black text-foreground">{report.student_name || 'Student'}</p>
-                                                                        <p className="mt-0.5 truncate text-[11px] text-muted-foreground">
-                                                                            {[report.section_class, report.course_name].filter(Boolean).join(' · ') || 'Report'}
-                                                                        </p>
-                                                                        <p className="mt-0.5 truncate text-[10px] font-semibold text-primary">
-                                                                            {[report.report_term, report.report_period].filter(Boolean).join(' · ')}
-                                                                        </p>
-                                                                    </div>
-                                                                    <div className="mt-2 flex items-center justify-between gap-2">
-                                                                        <span className={`rounded-full border px-2 py-0.5 text-[9px] font-black uppercase ${report.is_published ? 'border-emerald-500/30 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300' : 'border-amber-500/30 bg-amber-500/10 text-amber-800 dark:text-amber-300'}`}>
-                                                                            {report.is_published ? 'Published' : 'Draft'}
-                                                                            {report.overall_score != null ? ` · ${Math.round(Number(report.overall_score))}%` : ''}
-                                                                        </span>
-                                                                        <span className="text-[11px] font-black text-primary">Open →</span>
-                                                                    </div>
-                                                                </button>
-                                                            ))}
-                                                        </div>
-                                                    </div>
-                                                )}
-                                                {matchedStudentsQuick.length > 0 && (
-                                                    <div className="space-y-1.5">
-                                                        <p className="text-[10px] font-black uppercase tracking-wider text-muted-foreground">
-                                                            Students ({matchedStudentsQuick.length})
-                                                        </p>
-                                                        <div className="flex flex-wrap gap-1.5">
-                                                            {matchedStudentsQuick.map((stu: any) => (
-                                                                <button
-                                                                    key={stu.id}
-                                                                    type="button"
-                                                                    onClick={() => void openStudentDirectly(stu as PortalUser)}
-                                                                    className="inline-flex min-h-9 items-center gap-2 rounded-xl border border-border bg-card px-3 py-1.5 text-left text-xs font-bold text-foreground hover:border-primary/40 hover:bg-primary/5"
-                                                                >
-                                                                    <span>{stu.full_name}</span>
-                                                                    <span className="text-[10px] text-muted-foreground">
-                                                                        {[stu.grade_level || stu.grade, stu.section_class].filter(Boolean).join(' · ')}
-                                                                    </span>
-                                                                    <span className="text-[10px] font-black text-primary">Grade →</span>
-                                                                </button>
-                                                            ))}
-                                                        </div>
-                                                    </div>
-                                                )}
-                                            </div>
-                                        );
-                                    })()}
-                                </div>
-                            ) : recentReports.length > 0 && !prefStudentId && !prefReportId ? (
-                                <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
-                                    {recentReports.slice(0, 8).map((report) => {
-                                        const destination = learnerReportHref(report.is_published ? 'publish' : 'write', {
-                                            studentId: report.student_id,
-                                            reportId: report.id,
-                                            classId: report.class_id,
-                                            courseId: report.course_id,
-                                            schoolId: report.school_id,
-                                            term: report.report_term,
-                                            period: report.report_period,
-                                            from: 'results',
-                                        });
-                                        return (
-                                            <Link
-                                                key={report.id}
-                                                href={destination}
-                                                onClick={(e) => {
-                                                    e.preventDefault();
-                                                    void openSavedReportDirectly(report);
-                                                }}
-                                                className="group flex min-h-20 flex-col justify-between rounded-xl border border-border bg-background p-3 transition-colors hover:border-primary/40 hover:bg-primary/5"
-                                            >
-                                                <span className="min-w-0">
-                                                    <span className="block truncate text-sm font-black text-foreground">{report.student_name || 'Student report'}</span>
-                                                    <span className="mt-0.5 block truncate text-xs text-muted-foreground">{[report.section_class, report.course_name].filter(Boolean).join(' · ') || report.school_name || 'Progress report'}</span>
-                                                    <span className="mt-0.5 block truncate text-[11px] font-semibold text-primary/80">{[report.report_term, report.report_period].filter(Boolean).join(' · ')}</span>
-                                                </span>
-                                                <span className="mt-2 flex items-center justify-between gap-2">
-                                                    <span className={`rounded-full border px-2 py-0.5 text-[10px] font-black uppercase ${report.is_published ? 'border-emerald-500/30 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300' : 'border-amber-500/30 bg-amber-500/10 text-amber-800 dark:text-amber-300'}`}>
-                                                        {report.is_published ? 'Published' : 'Draft'}
-                                                    </span>
-                                                    <span className="inline-flex items-center gap-1 text-xs font-black text-primary">
-                                                        Open <ChevronRightIcon className="h-3.5 w-3.5" />
-                                                    </span>
-                                                </span>
-                                            </Link>
-                                        );
-                                    })}
-                                </div>
-                            ) : null}
-                        </section>
-
-                        {/* School & Class — first, largest controls */}
-                        <div className="bg-card shadow-sm border-2 border-primary/25 rounded-xl p-4 sm:p-5 space-y-4">
-                            <div className="flex items-center gap-2 border-b border-border pb-2.5">
-                                <h3 className="text-sm font-black text-foreground">1. School, Class &amp; Course</h3>
-                            </div>
-                            {teacherClasses.length > 0 && (
-                                <div className="space-y-1.5">
-                                    <p className="text-[10px] font-black uppercase tracking-widest text-muted-foreground">Your classes</p>
-                                    <div className="flex flex-wrap gap-1.5">
-                                        {teacherClasses.slice(0, 10).map((c: any) => {
-                                            const active = sessionConfig.class_id === c.id;
-                                            const confirmedCnt = Number(c.confirmed_students ?? 0);
-                                            const unconfirmedCnt = Number(c.unconfirmed_students ?? 0);
-                                            return (
-                                                <button
-                                                    key={c.id}
-                                                    type="button"
-                                                    onClick={() => selectReportSection(c.id)}
-                                                    className={`px-3 py-1.5 rounded-xl text-xs font-bold border transition-all ${
-                                                        active
-                                                            ? 'bg-primary text-primary-foreground border-primary shadow-sm'
-                                                            : 'bg-background text-muted-foreground border-border hover:text-foreground hover:border-primary/40'
-                                                    }`}
-                                                >
-                                                    {c.name}
-                                                    <span className="ml-1.5 opacity-80">
-                                                        ({confirmedCnt > 0 ? confirmedCnt : unconfirmedCnt > 0 ? `${unconfirmedCnt}*` : '0'})
-                                                    </span>
-                                                </button>
-                                            );
-                                        })}
-                                    </div>
-                                </div>
-                            )}
-                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                                <Field label="School">
-                                    <ReportSchoolPicker schools={schools} value={sessionConfig.school_id} selectedName={sessionConfig.school_name}
-                                        onChange={school => {
-                                            if (school.id === sessionConfig.school_id) return;
-                                            setClassFilter('');
-                                            setGradeFilter('');
-                                            setSessionProgramId('');
-                                            setCourseConfirmationKey('');
-                                            setSessionConfig(s => ({ ...s, school_name: school.name, school_id: school.id, class_id: '', term_id: '', section_class: '', course_id: '', course_name: '', current_module: '', next_module: '', learning_milestones: [] }));
-                                        }}
-                                    />
-                                </Field>
-                                <Field label="Class / section">
-                                    <select
-                                        value={sessionConfig.class_id || ''}
-                                        onChange={e => selectReportSection(e.target.value)}
-                                        disabled={!sessionConfig.school_name && teacherClasses.filter(c => !sessionConfig.school_id || c.school_id === sessionConfig.school_id).length === 0}
-                                        className={`${INPUT} min-h-12 text-base`}>
-                                        <option value="">— Select class / section —</option>
-                                        {teacherClasses
-                                            .filter(c => !sessionConfig.school_id || c.school_id === sessionConfig.school_id)
-                                            .map(c => (
-                                                <option key={c.id} value={c.id}>
-                                                    {formatClassRowOptionLabel(c)}
-                                                </option>
-                                            ))}
-                                    </select>
-                                </Field>
-                            </div>
-                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 border-t border-border pt-3">
-                                <ProgramCourseFields programs={programs} courses={courses} programId={sessionProgramId} setProgramId={setSessionProgramId} courseId={sessionConfig.course_id} set={setSessionConfig} prominent programLocked={!!sessionConfig.class_id} />
-                            </div>
-                        </div>
-
-                        {/* ── Reporting Period & Instructor (compact single card) ── */}
-                        <div className="bg-card border border-border rounded-xl p-4 sm:p-5 space-y-4 shadow-sm">
+                        {/* 1. Pick Your Class — primary, uncluttered */}
+                        <div className="bg-card shadow-sm border-2 border-primary/25 rounded-2xl p-4 sm:p-5 space-y-4">
                             <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border pb-2.5">
-                                <h3 className="text-sm font-black text-foreground">2. Term &amp; Instructor</h3>
+                                <div>
+                                    <h2 className="text-sm font-black text-foreground">Choose Your Class</h2>
+                                    <p className="text-xs text-muted-foreground mt-0.5">
+                                        Tap a class below to load its students and start writing reports.
+                                    </p>
+                                </div>
                                 {sessionConfig.school_id ? (
                                     <span className="rounded-full border border-primary/25 bg-primary/10 px-2.5 py-0.5 text-[10px] font-black text-primary">{reportPathwayLabel}</span>
                                 ) : null}
                             </div>
 
-                            <div className="grid grid-cols-2 gap-2">
-                                {([
-                                    { value: 'school', label: 'School term' },
-                                    { value: 'bootcamp', label: 'Course / cohort' },
-                                ] as const).map(option => (
-                                    <button key={option.value} type="button"
-                                        onClick={() => setSessionConfig(s => ({
-                                            ...s,
-                                            school_section: option.value,
-                                            ...(isSchoolSection(option.value)
-                                                ? { report_term: s.report_term || getCurrentTermLabel(), report_period: s.report_period || getCurrentAcademicYear() }
-                                                : {}),
-                                        }))}
-                                        className={`min-h-11 rounded-xl border px-3 py-2 text-xs font-black transition-colors ${sessionConfig.school_section === option.value || (option.value === 'school' && isSchoolSection(sessionConfig.school_section)) ? 'border-primary bg-primary text-primary-foreground shadow-sm' : 'border-border bg-background text-muted-foreground hover:bg-muted'}`}>
-                                        {option.label}
-                                    </button>
-                                ))}
-                            </div>
-
-                            {!sessionConfig.school_section ? null : isSchoolSection(sessionConfig.school_section) ? (
-                                <ReportingPeriodLock term={sessionConfig.report_term} period={sessionConfig.report_period}
-                                    set={setSessionConfig} unlocked={periodUnlocked} setUnlocked={setPeriodUnlocked} />
-                            ) : (
-                                <DurationField value={sessionConfig.course_duration} set={setSessionConfig} prominent placeholder alsoSetTerm />
+                            {teacherClasses.length > 0 && (
+                                <div className="flex flex-wrap gap-2">
+                                    {teacherClasses.slice(0, 14).map((c: any) => {
+                                        const active = sessionConfig.class_id === c.id;
+                                        const confirmedCnt = Number(c.confirmed_students ?? 0);
+                                        const unconfirmedCnt = Number(c.unconfirmed_students ?? 0);
+                                        return (
+                                            <button
+                                                key={c.id}
+                                                type="button"
+                                                onClick={() => selectReportSection(c.id)}
+                                                className={`px-3.5 py-2 rounded-xl text-xs font-bold border transition-all ${
+                                                    active
+                                                        ? 'bg-primary text-primary-foreground border-primary shadow-sm'
+                                                        : 'bg-background text-foreground border-border hover:border-primary/50 hover:bg-primary/5'
+                                                }`}
+                                            >
+                                                {c.name}
+                                                <span className="ml-1.5 opacity-80">
+                                                    ({confirmedCnt > 0 ? confirmedCnt : unconfirmedCnt > 0 ? `${unconfirmedCnt}*` : '0'})
+                                                </span>
+                                            </button>
+                                        );
+                                    })}
+                                </div>
                             )}
 
-                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 border-t border-border pt-3">
-                                <Field label="Instructor Name *">
-                                    <input value={sessionConfig.instructor_name}
-                                        onChange={e => setSessionConfig(s => ({ ...s, instructor_name: e.target.value }))}
-                                        className={`${INPUT} min-h-11`} placeholder="Your full name" />
-                                </Field>
-                                <Field label="Report Date *">
-                                    <input type="date" value={sessionConfig.report_date}
-                                        onChange={e => setSessionConfig(s => ({ ...s, report_date: e.target.value }))}
-                                        className={`${INPUT} min-h-11`} />
-                                </Field>
-                            </div>
+                            {/* Manual School / Class / Subject selectors fold away once a class + course are selected */}
+                            <details
+                                className="group rounded-xl border border-border bg-muted/15"
+                                open={!sessionConfig.class_id || !sessionConfig.course_id}
+                            >
+                                <summary className="flex min-h-10 cursor-pointer list-none items-center justify-between gap-2 px-3.5 py-2 text-xs font-bold text-muted-foreground hover:text-foreground marker:content-none">
+                                    <span className="truncate">
+                                        {sessionConfig.class_id && sessionConfig.course_id
+                                            ? `${sessionConfig.school_name || 'School'} · ${sessionConfig.section_class || 'Class'} · ${sessionConfig.course_name || 'Subject'}`
+                                            : 'Select school, class & subject'}
+                                    </span>
+                                    <span className="inline-flex items-center gap-1 text-[11px] font-bold text-primary shrink-0">
+                                        Change <ChevronDownIcon className="h-3.5 w-3.5 transition-transform group-open:rotate-180" />
+                                    </span>
+                                </summary>
+                                <div className="space-y-3 border-t border-border p-3.5">
+                                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                                        <Field label="School">
+                                            <ReportSchoolPicker schools={schools} value={sessionConfig.school_id} selectedName={sessionConfig.school_name}
+                                                onChange={school => {
+                                                    if (school.id === sessionConfig.school_id) return;
+                                                    setClassFilter('');
+                                                    setGradeFilter('');
+                                                    setSessionProgramId('');
+                                                    setCourseConfirmationKey('');
+                                                    setSessionConfig(s => ({ ...s, school_name: school.name, school_id: school.id, class_id: '', term_id: '', section_class: '', course_id: '', course_name: '', current_module: '', next_module: '', learning_milestones: [] }));
+                                                }}
+                                            />
+                                        </Field>
+                                        <Field label="Class / section">
+                                            <select
+                                                aria-label="Select class or section"
+                                                value={sessionConfig.class_id || ''}
+                                                onChange={e => selectReportSection(e.target.value)}
+                                                disabled={!sessionConfig.school_name && teacherClasses.filter(c => !sessionConfig.school_id || c.school_id === sessionConfig.school_id).length === 0}
+                                                className={`${INPUT} min-h-11 text-sm`}>
+                                                <option value="">— Select class / section —</option>
+                                                {teacherClasses
+                                                    .filter(c => !sessionConfig.school_id || c.school_id === sessionConfig.school_id)
+                                                    .map(c => (
+                                                        <option key={c.id} value={c.id}>
+                                                            {formatClassRowOptionLabel(c)}
+                                                        </option>
+                                                    ))}
+                                            </select>
+                                        </Field>
+                                    </div>
+                                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 border-t border-border pt-3">
+                                        <ProgramCourseFields programs={programs} courses={courses} programId={sessionProgramId} setProgramId={setSessionProgramId} courseId={sessionConfig.course_id} set={setSessionConfig} prominent programLocked={!!sessionConfig.class_id} />
+                                    </div>
+                                </div>
+                            </details>
                         </div>
+
+                        {/* Term & Instructor — compact 1-line summary (auto-filled; expand only if changing) */}
+                        <details
+                            className="group overflow-hidden rounded-xl border border-border bg-card shadow-sm"
+                            open={!sessionConfig.instructor_name.trim() || (!sessionConfig.report_term && isSchoolSection(sessionConfig.school_section))}
+                        >
+                            <summary className="flex min-h-11 cursor-pointer list-none items-center justify-between gap-2 px-4 py-2.5 marker:content-none">
+                                <div className="min-w-0 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs">
+                                    <span className="font-black text-foreground">Term &amp; Teacher:</span>
+                                    <span className="text-muted-foreground font-semibold">
+                                        {[
+                                            sessionConfig.report_term || sessionConfig.course_duration || 'Current Term',
+                                            sessionConfig.report_period,
+                                            sessionConfig.instructor_name || 'Enter teacher name',
+                                        ].filter(Boolean).join(' · ')}
+                                    </span>
+                                </div>
+                                <span className="inline-flex items-center gap-1 text-[11px] font-bold text-primary shrink-0">
+                                    Edit <ChevronDownIcon className="h-3.5 w-3.5 transition-transform group-open:rotate-180" />
+                                </span>
+                            </summary>
+                            <div className="border-t border-border p-4 sm:p-5 space-y-4">
+                                <div className="grid grid-cols-2 gap-2">
+                                    {([
+                                        { value: 'school', label: 'School term' },
+                                        { value: 'bootcamp', label: 'Course / cohort' },
+                                    ] as const).map(option => (
+                                        <button key={option.value} type="button"
+                                            onClick={() => setSessionConfig(s => ({
+                                                ...s,
+                                                school_section: option.value,
+                                                ...(isSchoolSection(option.value)
+                                                    ? { report_term: s.report_term || getCurrentTermLabel(), report_period: s.report_period || getCurrentAcademicYear() }
+                                                    : {}),
+                                            }))}
+                                            className={`min-h-10 rounded-xl border px-3 py-2 text-xs font-black transition-colors ${sessionConfig.school_section === option.value || (option.value === 'school' && isSchoolSection(sessionConfig.school_section)) ? 'border-primary bg-primary text-primary-foreground shadow-sm' : 'border-border bg-background text-muted-foreground hover:bg-muted'}`}>
+                                            {option.label}
+                                        </button>
+                                    ))}
+                                </div>
+
+                                {!sessionConfig.school_section ? null : isSchoolSection(sessionConfig.school_section) ? (
+                                    <ReportingPeriodLock term={sessionConfig.report_term} period={sessionConfig.report_period}
+                                        set={setSessionConfig} unlocked={periodUnlocked} setUnlocked={setPeriodUnlocked} />
+                                ) : (
+                                    <DurationField value={sessionConfig.course_duration} set={setSessionConfig} prominent placeholder alsoSetTerm />
+                                )}
+
+                                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 border-t border-border pt-3">
+                                    <Field label="Instructor Name *">
+                                        <input
+                                            aria-label="Instructor name"
+                                            value={sessionConfig.instructor_name}
+                                            onChange={e => setSessionConfig(s => ({ ...s, instructor_name: e.target.value }))}
+                                            className={`${INPUT} min-h-11`} placeholder="Your full name" />
+                                    </Field>
+                                    <Field label="Report Date *">
+                                        <input
+                                            type="date"
+                                            aria-label="Report date"
+                                            value={sessionConfig.report_date}
+                                            onChange={e => setSessionConfig(s => ({ ...s, report_date: e.target.value }))}
+                                            className={`${INPUT} min-h-11`} />
+                                    </Field>
+                                </div>
+                            </div>
+                        </details>
+
+                        {/* Continue recent work & quick search — folded out of the way so selection stays calm */}
+                        <details className="group overflow-hidden rounded-xl border border-border bg-card">
+                            <summary className="flex min-h-11 cursor-pointer list-none items-center justify-between gap-2 bg-muted/15 px-4 py-2.5 marker:content-none">
+                                <span id="recent-report-work-heading" className="text-xs font-bold text-muted-foreground">
+                                    Continue recent work {recentReports.length > 0 ? `(${recentReports.length})` : ''}
+                                </span>
+                                <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-muted-foreground">
+                                    Optional <ChevronDownIcon className="h-4 w-4 transition-transform group-open:rotate-180" />
+                                </span>
+                            </summary>
+                            <div className="border-t border-border p-3.5 sm:p-4 space-y-3">
+                                <div className="relative">
+                                    <MagnifyingGlassIcon className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
+                                    <input
+                                        type="search"
+                                        aria-label="Find any student or saved report"
+                                        value={globalRecordQuery}
+                                        onChange={(e) => setGlobalRecordQuery(e.target.value)}
+                                        placeholder="Search any student or saved report…"
+                                        className="min-h-10 w-full rounded-xl border border-border bg-background pl-9 pr-9 text-sm text-foreground placeholder:text-muted-foreground focus:border-primary focus:outline-none"
+                                    />
+                                    {globalRecordQuery && (
+                                        <button
+                                            type="button"
+                                            onClick={() => setGlobalRecordQuery('')}
+                                            aria-label="Clear quick search"
+                                            className="absolute right-2.5 top-1/2 -translate-y-1/2 rounded p-1 text-muted-foreground hover:text-foreground"
+                                        >
+                                            <XMarkIcon className="h-4 w-4" />
+                                        </button>
+                                    )}
+                                </div>
+
+                                {globalRecordQuery.trim().length >= 2 ? (
+                                    <div className="space-y-2.5 rounded-xl border border-border bg-muted/15 p-2.5">
+                                        {searchingGlobalRecords ? (
+                                            <p className="py-3 text-center text-xs text-muted-foreground">Searching saved reports…</p>
+                                        ) : (() => {
+                                            const qLower = globalRecordQuery.trim().toLowerCase();
+                                            const matchedStudentsQuick = students
+                                                .filter((s: any) =>
+                                                    s.full_name?.toLowerCase().includes(qLower) ||
+                                                    s.email?.toLowerCase().includes(qLower) ||
+                                                    String(s.section_class || '').toLowerCase().includes(qLower) ||
+                                                    String(s.grade_level || s.grade || '').toLowerCase().includes(qLower),
+                                                )
+                                                .slice(0, 8);
+                                            if (globalRecordMatches.length === 0 && matchedStudentsQuick.length === 0) {
+                                                return <p className="py-3 text-center text-xs text-muted-foreground">No matching reports or students found.</p>;
+                                            }
+                                            return (
+                                                <div className="space-y-3">
+                                                    {globalRecordMatches.length > 0 && (
+                                                        <div className="space-y-1.5">
+                                                            <p className="text-[10px] font-black uppercase tracking-wider text-muted-foreground">
+                                                                Saved Reports ({globalRecordMatches.length})
+                                                            </p>
+                                                            <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
+                                                                {globalRecordMatches.slice(0, 9).map((report) => (
+                                                                    <button
+                                                                        key={report.id}
+                                                                        type="button"
+                                                                        onClick={() => void openSavedReportDirectly(report)}
+                                                                        className="flex flex-col justify-between rounded-xl border border-border bg-card p-2.5 text-left transition-colors hover:border-primary/50 hover:bg-primary/5"
+                                                                    >
+                                                                        <div>
+                                                                            <p className="truncate text-xs font-black text-foreground">{report.student_name || 'Student'}</p>
+                                                                            <p className="mt-0.5 truncate text-[11px] text-muted-foreground">
+                                                                                {[report.section_class, report.course_name].filter(Boolean).join(' · ') || 'Report'}
+                                                                            </p>
+                                                                            <p className="mt-0.5 truncate text-[10px] font-semibold text-primary">
+                                                                                {[report.report_term, report.report_period].filter(Boolean).join(' · ')}
+                                                                            </p>
+                                                                        </div>
+                                                                        <div className="mt-2 flex items-center justify-between gap-2">
+                                                                            <span className={`rounded-full border px-2 py-0.5 text-[9px] font-black uppercase ${report.is_published ? 'border-emerald-500/30 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300' : 'border-amber-500/30 bg-amber-500/10 text-amber-800 dark:text-amber-300'}`}>
+                                                                                {report.is_published ? 'Published' : 'Draft'}
+                                                                                {report.overall_score != null ? ` · ${Math.round(Number(report.overall_score))}%` : ''}
+                                                                            </span>
+                                                                            <span className="text-[11px] font-black text-primary">Open →</span>
+                                                                        </div>
+                                                                    </button>
+                                                                ))}
+                                                            </div>
+                                                        </div>
+                                                    )}
+                                                    {matchedStudentsQuick.length > 0 && (
+                                                        <div className="space-y-1.5">
+                                                            <p className="text-[10px] font-black uppercase tracking-wider text-muted-foreground">
+                                                                Students ({matchedStudentsQuick.length})
+                                                            </p>
+                                                            <div className="flex flex-wrap gap-1.5">
+                                                                {matchedStudentsQuick.map((stu: any) => (
+                                                                    <button
+                                                                        key={stu.id}
+                                                                        type="button"
+                                                                        onClick={() => void openStudentDirectly(stu as PortalUser)}
+                                                                        className="inline-flex min-h-9 items-center gap-2 rounded-xl border border-border bg-card px-3 py-1.5 text-left text-xs font-bold text-foreground hover:border-primary/40 hover:bg-primary/5"
+                                                                    >
+                                                                        <span>{stu.full_name}</span>
+                                                                        <span className="text-[10px] text-muted-foreground">
+                                                                            {[stu.grade_level || stu.grade, stu.section_class].filter(Boolean).join(' · ')}
+                                                                        </span>
+                                                                        <span className="text-[10px] font-black text-primary">Open →</span>
+                                                                    </button>
+                                                                ))}
+                                                            </div>
+                                                        </div>
+                                                    )}
+                                                </div>
+                                            );
+                                        })()}
+                                    </div>
+                                ) : recentReports.length > 0 && !prefStudentId && !prefReportId ? (
+                                    <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
+                                        {recentReports.slice(0, 8).map((report) => {
+                                            const destination = learnerReportHref(report.is_published ? 'publish' : 'write', {
+                                                studentId: report.student_id,
+                                                reportId: report.id,
+                                                classId: report.class_id,
+                                                courseId: report.course_id,
+                                                schoolId: report.school_id,
+                                                term: report.report_term,
+                                                period: report.report_period,
+                                                from: 'results',
+                                            });
+                                            return (
+                                                <Link
+                                                    key={report.id}
+                                                    href={destination}
+                                                    onClick={(e) => {
+                                                        e.preventDefault();
+                                                        void openSavedReportDirectly(report);
+                                                    }}
+                                                    className="group flex min-h-20 flex-col justify-between rounded-xl border border-border bg-background p-3 transition-colors hover:border-primary/40 hover:bg-primary/5"
+                                                >
+                                                    <span className="min-w-0">
+                                                        <span className="block truncate text-sm font-black text-foreground">{report.student_name || 'Student report'}</span>
+                                                        <span className="mt-0.5 block truncate text-xs text-muted-foreground">{[report.section_class, report.course_name].filter(Boolean).join(' · ') || report.school_name || 'Progress report'}</span>
+                                                        <span className="mt-0.5 block truncate text-[11px] font-semibold text-primary/80">{[report.report_term, report.report_period].filter(Boolean).join(' · ')}</span>
+                                                    </span>
+                                                    <span className="mt-2 flex items-center justify-between gap-2">
+                                                        <span className={`rounded-full border px-2 py-0.5 text-[10px] font-black uppercase ${report.is_published ? 'border-emerald-500/30 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300' : 'border-amber-500/30 bg-amber-500/10 text-amber-800 dark:text-amber-300'}`}>
+                                                            {report.is_published ? 'Published' : 'Draft'}
+                                                        </span>
+                                                        <span className="inline-flex items-center gap-1 text-xs font-black text-primary">
+                                                            Open <ChevronRightIcon className="h-3.5 w-3.5" />
+                                                        </span>
+                                                    </span>
+                                                </Link>
+                                            );
+                                        })}
+                                    </div>
+                                ) : (
+                                    <p className="text-xs text-muted-foreground">No recent drafts yet — pick your class above to start.</p>
+                                )}
+                            </div>
+                        </details>
 
                         {/* Payment / Fee Section — optional, won't appear on report if left blank */}
                         <details className="group overflow-hidden rounded-xl border border-border bg-card">
