@@ -423,12 +423,12 @@ export default function ReportCard({ report, orgSettings }: {
                                 <div style={{ borderBottom: '1px solid #e5e7eb', paddingBottom: 6, display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 4, WebkitPrintColorAdjust: 'exact', printColorAdjust: 'exact' } as React.CSSProperties}>
                                     <span style={{ fontSize: 8, fontWeight: 900, color: '#9ca3af', textTransform: 'uppercase', letterSpacing: '0.15em', marginRight: 4 }}>Key</span>
                                     {[
-                                        { label: 'Theory', pts: weight('theory'), color: '#6366f1' },
+                                        { label: 'Exam', pts: weight('theory'), color: '#6366f1' },
                                         { label: 'Practical', pts: weight('practical'), color: '#06b6d4' },
                                         { label: 'Assign', pts: weight('assignments'), color: '#10b981' },
                                         { label: 'Attend', pts: weight('attendance'), color: '#8b5cf6' },
                                         { label: 'Class', pts: weight('classwork'), color: '#f97316' },
-                                        { label: 'Assess', pts: weight('assessment'), color: '#f59e0b' },
+                                        { label: 'Test', pts: weight('assessment'), color: '#f59e0b' },
                                     ].map((item, i) => (
                                         <span key={item.label} style={{ display: 'inline-flex', alignItems: 'center' }}>
                                             {i > 0 && <span style={{ color: '#d1d5db', marginRight: 4, fontSize: 8 }}>·</span>}

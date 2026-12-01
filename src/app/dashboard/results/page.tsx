@@ -38,6 +38,12 @@ import { LearnerReportFlowStrip, learnerReportHref } from '@/components/reports/
 import { AutoFillStatusBanner, NoScoresYetNotice, ResultStatusBadges } from '@/components/reports/ResultStatusBadges';
 import { ReportSessionContextBanner, SessionCalendarRollNotice } from '@/components/reports/ReportSessionContextBanner';
 import { liveSessionLike, sessionFromReport, sessionLabel, sessionsMatch } from '@/lib/reports/session-scope';
+import {
+    resolveEffectiveReportClassName,
+    resolveEffectiveReportGrade,
+    resolveEffectiveReportSchoolName,
+    shouldIncludeStudentInSessionResultsView,
+} from '@/lib/reports/session-class-isolation';
 import { getSessionBoundary, isStudentInCurrentSession } from '@/lib/academic/session-scope';
 import { isTermlySchoolCalendar, canonicalizeEnrollmentType } from '@/lib/academic/enrollment-type';
 import {
@@ -480,12 +486,15 @@ function ResultsPageInner() {
                     const ownedIds: string[] = [];
                     {
                         const pageSize = 1000;
+                        const reportOwnerFilter = teacherClassIds.length > 0
+                            ? `teacher_id.eq.${profile!.id},class_id.in.(${teacherClassIds.join(',')})`
+                            : `teacher_id.eq.${profile!.id}`;
                         for (let from = 0; from < 50_000; from += pageSize) {
                             const { data: ownedPage, error: ownedErr } = await withTimeout(
                                 db
                                     .from('student_progress_reports')
                                     .select('student_id')
-                                    .eq('teacher_id', profile!.id)
+                                    .or(reportOwnerFilter)
                                     .not('student_id', 'is', null)
                                     .range(from, from + pageSize - 1),
                                 { data: [], error: null },
@@ -861,9 +870,19 @@ function ResultsPageInner() {
     };
 
     // ── Derived data ───────────────────────────────────────────────────────────
-    // Helpers: prefer joined FK name over legacy text fields
-    const studentClassName = (s: any): string => s.classes?.name ?? s.section_class ?? '';
-    const studentSchoolName = (s: any): string => s.schools?.name ?? s.school_name ?? '';
+    const isViewingLiveSession = Boolean(
+        confirmedPeriod && sessionsMatch(
+            { term: confirmedPeriod.term, period: confirmedPeriod.year },
+            liveSessionLike(),
+        ),
+    );
+    // Term-aware class/section & grade resolution (shared source of truth):
+    const studentClassName = (s: any): string =>
+        resolveEffectiveReportClassName(s, reportsMap[s.id], isViewingLiveSession);
+    const studentEffectiveGrade = (s: any): string =>
+        resolveEffectiveReportGrade(s, reportsMap[s.id], isViewingLiveSession);
+    const studentSchoolName = (s: any): string =>
+        resolveEffectiveReportSchoolName(s, reportsMap[s.id], isViewingLiveSession);
 
     // Resolve incoming ?school_id=<uuid> or ?class_id=<uuid> query params into display names once roster loads
     useEffect(() => {
@@ -918,27 +937,32 @@ function ResultsPageInner() {
     )].sort() as string[];
 
     const distinctGrades = [...new Set(
-        [...schoolScoped.map(s => (s as any).grade_level), filterGrade].filter(Boolean)
+        [...schoolScoped.map(s => studentEffectiveGrade(s)), filterGrade].filter(Boolean)
     )].sort() as string[];
 
-    const isViewingLiveSession = Boolean(
-        confirmedPeriod && sessionsMatch(
-            { term: confirmedPeriod.term, period: confirmedPeriod.year },
-            liveSessionLike(),
-        ),
-    );
     const filtered = students.filter(s => {
         const r = reportsMap[s.id];
-        if (isViewingLiveSession && !showAllSessionsRoster) {
-            const classEnrollmentType = (s as any).classes?.academic_offerings?.enrollment_type ?? null;
-            if (!r && !isStudentInCurrentSession(s as any, currentSessionBoundary, { classEnrollmentType })) return false;
+        const classEnrollmentType = (s as any).classes?.academic_offerings?.enrollment_type ?? null;
+        const confirmedNow = isStudentInCurrentSession(s as any, currentSessionBoundary, { classEnrollmentType });
+        if (!shouldIncludeStudentInSessionResultsView({
+            student: s,
+            report: r,
+            isLiveSession: isViewingLiveSession,
+            showAllSessionsRoster,
+            viewerRole: profile?.role,
+            viewerId: profile?.id,
+            isConfirmedInCurrentSession: confirmedNow,
+        })) {
+            return false;
         }
         const matchSearch = !search
             || (s.full_name ?? '').toLowerCase().includes(search.toLowerCase())
             || (s.email ?? '').toLowerCase().includes(search.toLowerCase());
-        const matchSchool = !filterSchool || studentSchoolName(s) === filterSchool || s.school_id === filterSchool;
-        const matchClass = !filterClass || studentClassName(s) === filterClass || s.class_id === filterClass;
-        const matchGrade = !filterGrade || ((s as any).grade_level ?? '') === filterGrade;
+        const matchSchool = !filterSchool || studentSchoolName(s) === filterSchool || s.school_id === filterSchool || r?.school_id === filterSchool;
+        const matchClass = !filterClass
+            || studentClassName(s) === filterClass
+            || (isViewingLiveSession ? s.class_id === filterClass : (r?.class_id === filterClass || s.class_id === filterClass));
+        const matchGrade = !filterGrade || studentEffectiveGrade(s) === filterGrade;
         const matchStatus =
             filterStatus === 'all' ? true :
                 filterStatus === 'has' ? !!r :
@@ -964,7 +988,7 @@ function ResultsPageInner() {
         const reportMs = (s: any) => { const r = reportsMap[s.id]; const v = dateBasis === 'system' ? r?.updated_at : (r?.report_date || r?.updated_at); return v ? new Date(v).getTime() : 0; };
         const reportScore = (s: any) => { const r = reportsMap[s.id]; return typeof r?.overall_score === 'number' ? r.overall_score : -1; };
         const gradeLabel = (s: any) => {
-            const id = resolveReportClassIdentity({ studentGrade: (s as any).grade ?? (s as any).grade_level, sectionClass: (s as any).section_class });
+            const id = resolveReportClassIdentity({ studentGrade: studentEffectiveGrade(s), sectionClass: studentClassName(s) });
             return id.classLabel || id.rawSection || '';
         };
         if (sortBy === 'grade') return dir * (compareClassNames(gradeLabel(a), gradeLabel(b)) || (a.full_name ?? '').localeCompare(b.full_name ?? ''));
@@ -3005,8 +3029,8 @@ function ResultsPageInner() {
                                       const r = reportsMap[s.id];
                                       const hb = hostSchoolScoreboard(r?.engagement_metrics);
                                       const clsIdentity = resolveReportClassIdentity({
-                                          studentGrade: (s as any).grade || r?.student_grade,
-                                          sectionClass: s.section_class || r?.section_class,
+                                          studentGrade: studentEffectiveGrade(s),
+                                          sectionClass: studentClassName(s),
                                       });
                                       const grade = hb && !hb.complete ? null : (r?.overall_grade ?? null);
                                       const scoreDisplay = hb
