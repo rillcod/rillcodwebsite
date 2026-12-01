@@ -1,18 +1,62 @@
 // @refresh reset
 'use client';
 
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useMemo, useCallback } from 'react';
 import Link from 'next/link';
 import { useAuth } from '@/contexts/auth-context';
 import {
   AcademicCapIcon, PlusIcon, ClockIcon, CheckCircleIcon,
   ExclamationTriangleIcon, EyeIcon, TrashIcon, PlayIcon,
   MagnifyingGlassIcon, DocumentCheckIcon, ChartBarIcon, PencilIcon,
-  BookOpenIcon, CommandLineIcon, ClipboardDocumentListIcon, RocketLaunchIcon, PrinterIcon, DocumentDuplicateIcon,
+  BookOpenIcon, CommandLineIcon, ClipboardDocumentListIcon, RocketLaunchIcon,
+  PrinterIcon, DocumentDuplicateIcon, BuildingOfficeIcon, UserGroupIcon,
+  ArrowPathIcon, LockOpenIcon, LockClosedIcon,
 } from '@/lib/icons';
 import { MOBILE_PAGE_BOTTOM } from '@/components/mobile/mobile-styles';
-import MobileScrollStrip from '@/components/mobile/MobileScrollStrip';
 import { CopyExamModal, type CopyExamTarget } from '@/components/exams/CopyExamModal';
+import {
+  analyzeCbtExamRow,
+  groupExamsBySchool,
+  type CbtExamIntelligence,
+  type ExamLifecycleState,
+} from '@/lib/exams/exam-intelligence';
+
+type StatusFilterKey =
+  | 'all'
+  | 'live_now'
+  | 'needs_attention'
+  | 'needs_grading'
+  | 'active'
+  | 'draft'
+  | 'expired';
+
+const LIFECYCLE_BADGE: Record<ExamLifecycleState, { label: string; cls: string; bar: string }> = {
+  live_now: {
+    label: 'Live Now',
+    cls: 'bg-emerald-500/20 text-emerald-800 dark:text-emerald-300 border-emerald-500/40',
+    bar: 'bg-emerald-500',
+  },
+  active: {
+    label: 'Active',
+    cls: 'bg-emerald-500/15 text-emerald-800 dark:text-emerald-300 border-emerald-500/30',
+    bar: 'bg-emerald-600 dark:bg-emerald-500',
+  },
+  scheduled: {
+    label: 'Scheduled',
+    cls: 'bg-sky-500/15 text-sky-800 dark:text-sky-300 border-sky-500/30',
+    bar: 'bg-sky-500',
+  },
+  expired: {
+    label: 'Expired',
+    cls: 'bg-amber-500/15 text-amber-800 dark:text-amber-300 border-amber-500/35',
+    bar: 'bg-amber-500',
+  },
+  draft: {
+    label: 'Draft',
+    cls: 'bg-muted text-muted-foreground border-border',
+    bar: 'bg-muted-foreground/30',
+  },
+};
 
 export default function CBTPage() {
   const { profile, loading: authLoading, profileLoading } = useAuth();
@@ -21,600 +65,861 @@ export default function CBTPage() {
   const [loading, setLoading] = useState(false);
   const [search, setSearch] = useState('');
   const [deleting, setDeleting] = useState<string | null>(null);
+  const [togglingId, setTogglingId] = useState<string | null>(null);
   const [typeFilter, setTypeFilter] = useState<'all' | 'examination' | 'evaluation'>('all');
+  const [statusFilter, setStatusFilter] = useState<StatusFilterKey>('all');
+  const [schoolFilter, setSchoolFilter] = useState<string>('all');
+  const [groupBySchool, setGroupBySchool] = useState<boolean>(true);
+  const [showAllTerms, setShowAllTerms] = useState<boolean>(false);
   const [copyTarget, setCopyTarget] = useState<CopyExamTarget | null>(null);
 
   const isStaff = profile?.role === 'admin' || profile?.role === 'teacher' || profile?.role === 'school';
   const canManageExams = profile?.role === 'admin' || profile?.role === 'teacher';
 
-  useEffect(() => {
-    if (authLoading || profileLoading || !profile) return;
+  const loadExams = useCallback(async () => {
+    if (!profile) return;
     setLoading(true);
-    if (isStaff) {
-      fetch('/api/cbt/exams', { cache: 'no-store' })
-        .then(r => r.json())
-        .then(json => { setExams(json.data ?? []); setLoading(false); })
-        .catch(() => setLoading(false));
-    } else {
-      Promise.all([
-        fetch('/api/cbt/exams', { cache: 'no-store' }).then(r => r.json()),
-        fetch('/api/cbt/sessions', { cache: 'no-store' }).then(r => r.json()),
-      ]).then(([exmJson, sesJson]) => {
+    try {
+      const url = isStaff && showAllTerms ? '/api/cbt/exams?all_sessions=1' : '/api/cbt/exams';
+      if (isStaff) {
+        const res = await fetch(url, { cache: 'no-store' });
+        const json = await res.json().catch(() => ({}));
+        setExams(json.data ?? []);
+      } else {
+        const [exmRes, sesRes] = await Promise.all([
+          fetch('/api/cbt/exams', { cache: 'no-store' }),
+          fetch('/api/cbt/sessions', { cache: 'no-store' }),
+        ]);
+        const [exmJson, sesJson] = await Promise.all([
+          exmRes.json().catch(() => ({})),
+          sesRes.json().catch(() => ({})),
+        ]);
         setExams(exmJson.data ?? []);
         setSessions(sesJson.data ?? []);
-        setLoading(false);
-      }).catch(() => setLoading(false));
+      }
+    } finally {
+      setLoading(false);
     }
-  }, [profile?.id, authLoading, profileLoading]); // eslint-disable-line
+  }, [profile, isStaff, showAllTerms]);
+
+  useEffect(() => {
+    if (authLoading || profileLoading || !profile) return;
+    void loadExams();
+  }, [authLoading, profileLoading, profile, loadExams]);
 
   const handleDelete = async (id: string, title: string) => {
-    if (!confirm(`Delete exam "${title}"? All sessions and questions will also be deleted.`)) return;
+    if (!confirm(`Delete exam "${title}"? All student sessions and questions will also be removed.`)) return;
     setDeleting(id);
-    const res = await fetch(`/api/cbt/exams/${id}`, { method: 'DELETE' });
-    if (!res.ok) { const j = await res.json(); alert(j.error || 'Delete failed'); }
-    else { setExams(prev => prev.filter(e => e.id !== id)); }
-    setDeleting(null);
+    try {
+      const res = await fetch(`/api/cbt/exams/${id}`, { method: 'DELETE' });
+      if (!res.ok) {
+        const j = await res.json().catch(() => ({}));
+        alert(j.error || 'Delete failed');
+      } else {
+        setExams((prev) => prev.filter((e) => e.id !== id));
+      }
+    } finally {
+      setDeleting(null);
+    }
   };
 
-  const getExamType = (e: any) => e.metadata?.exam_type ?? 'examination';
+  const handleToggleActive = async (exam: any) => {
+    setTogglingId(exam.id);
+    try {
+      const nextActive = !exam.is_active;
+      const res = await fetch(`/api/cbt/exams/${exam.id}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ is_active: nextActive }),
+      });
+      if (!res.ok) {
+        const j = await res.json().catch(() => ({}));
+        alert(j.error || 'Could not update exam status.');
+      } else {
+        setExams((prev) => prev.map((item) => (item.id === exam.id ? { ...item, is_active: nextActive } : item)));
+      }
+    } finally {
+      setTogglingId(null);
+    }
+  };
 
-  const liveOps = isStaff
-    ? (() => {
-        let inProgressCount = 0;
-        let pendingGradingCount = 0;
-        let busiestLiveExam: any = null;
-        let busiestLiveCount = 0;
-        let nextGradeExam: any = null;
-        let nextGradeCount = 0;
-        let activeCount = 0;
+  // Enrich every exam once with smart health & recognition metadata
+  const analyzedExams = useMemo(() => {
+    const nowMs = Date.now();
+    return exams.map((exam) => ({
+      exam,
+      intel: analyzeCbtExamRow(exam, nowMs),
+    }));
+  }, [exams]);
 
-        for (const e of exams) {
-          if (e.is_active) activeCount += 1;
-          const examSessions = Array.isArray(e.cbt_sessions) ? e.cbt_sessions : [];
-          let live = 0;
-          let pending = 0;
-          for (const s of examSessions) {
-            if (s.status === 'in_progress') live += 1;
-            else if (s.status === 'pending_grading') pending += 1;
-          }
-          inProgressCount += live;
-          pendingGradingCount += pending;
-          if (live > busiestLiveCount) {
-            busiestLiveCount = live;
-            busiestLiveExam = e;
-          }
-          if (pending > nextGradeCount) {
-            nextGradeCount = pending;
-            nextGradeExam = e;
-          }
+  const schoolOptions = useMemo(() => {
+    const counts = new Map<string, number>();
+    for (const { intel } of analyzedExams) {
+      counts.set(intel.schoolName, (counts.get(intel.schoolName) ?? 0) + 1);
+    }
+    return Array.from(counts.entries())
+      .sort(([a], [b]) => {
+        if (a === 'Unassigned School') return 1;
+        if (b === 'Unassigned School') return -1;
+        return a.localeCompare(b);
+      })
+      .map(([name, count]) => ({ name, count }));
+  }, [analyzedExams]);
+
+  const stats = useMemo(() => {
+    let activeCount = 0;
+    let liveExamsCount = 0;
+    let liveSittingsCount = 0;
+    let pendingGradingExams = 0;
+    let pendingGradingCount = 0;
+    let needsAttentionCount = 0;
+    let draftCount = 0;
+    let expiredCount = 0;
+    let totalSessions = 0;
+    let busiestLiveExam: any = null;
+    let busiestLiveCount = 0;
+    let nextGradeExam: any = null;
+    let nextGradeCount = 0;
+
+    for (const { exam, intel } of analyzedExams) {
+      totalSessions += intel.attemptCount;
+      if (exam.is_active) activeCount += 1;
+      if (intel.lifecycle === 'draft') draftCount += 1;
+      if (intel.lifecycle === 'expired') expiredCount += 1;
+      if (intel.liveCount > 0) {
+        liveExamsCount += 1;
+        liveSittingsCount += intel.liveCount;
+        if (intel.liveCount > busiestLiveCount) {
+          busiestLiveCount = intel.liveCount;
+          busiestLiveExam = exam;
         }
-        if (!busiestLiveExam) {
-          busiestLiveExam = exams.find((e) => e.is_active) ?? null;
+      }
+      if (intel.pendingGradingCount > 0) {
+        pendingGradingExams += 1;
+        pendingGradingCount += intel.pendingGradingCount;
+        if (intel.pendingGradingCount > nextGradeCount) {
+          nextGradeCount = intel.pendingGradingCount;
+          nextGradeExam = exam;
         }
-        return {
-          activeCount,
-          inProgressCount,
-          pendingGradingCount,
-          busiestLiveExam,
-          nextGradeExam,
-        };
-      })()
-    : null;
+      }
+      if (intel.needsAttention) needsAttentionCount += 1;
+    }
 
-  const filtered = exams.filter(e => {
-    const matchesSearch = (e.title ?? '').toLowerCase().includes(search.toLowerCase()) ||
-      (e.programs?.name ?? '').toLowerCase().includes(search.toLowerCase());
-    const matchesType = typeFilter === 'all' || getExamType(e) === typeFilter;
-    return matchesSearch && matchesType;
-  });
+    if (!busiestLiveExam) {
+      busiestLiveExam = analyzedExams.find(({ exam }) => exam.is_active)?.exam ?? null;
+    }
 
-  const getStudentSession = (examId: string) => sessions.find(s => s.exam_id === examId);
+    return {
+      total: analyzedExams.length,
+      activeCount,
+      liveExamsCount,
+      liveSittingsCount,
+      pendingGradingExams,
+      pendingGradingCount,
+      needsAttentionCount,
+      draftCount,
+      expiredCount,
+      totalSessions,
+      busiestLiveExam,
+      nextGradeExam,
+    };
+  }, [analyzedExams]);
 
-  // ── LOADING ──────────────────────────────────────────────────
-  if (authLoading || profileLoading || loading) return (
-    <div className="min-h-screen bg-background text-foreground mobile-page-root">
-      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8 space-y-8">
-        {/* Hero skeleton */}
-        <div className="relative overflow-hidden bg-card border border-border p-6 sm:p-8 animate-pulse">
-          <div className="flex items-start justify-between gap-6">
-            <div className="flex items-start gap-5">
-              <div className="w-14 h-14 bg-primary/30" />
-              <div className="space-y-2 pt-1">
-                <div className="h-9 bg-muted w-64" />
-                <div className="h-3 bg-muted w-40" />
-                <div className="h-4 bg-muted w-52 mt-2" />
+  const filtered = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    return analyzedExams.filter(({ exam, intel }) => {
+      const matchesSearch =
+        !q ||
+        (exam.title ?? '').toLowerCase().includes(q) ||
+        intel.schoolName.toLowerCase().includes(q) ||
+        (intel.className ?? '').toLowerCase().includes(q) ||
+        (intel.subjectName ?? '').toLowerCase().includes(q) ||
+        (intel.teacherName ?? '').toLowerCase().includes(q);
+
+      const matchesType = typeFilter === 'all' || intel.examType === typeFilter;
+      const matchesSchool = schoolFilter === 'all' || intel.schoolName === schoolFilter;
+
+      const matchesStatus =
+        statusFilter === 'all'
+          ? true
+          : statusFilter === 'live_now'
+            ? intel.liveCount > 0
+            : statusFilter === 'needs_attention'
+              ? intel.needsAttention
+              : statusFilter === 'needs_grading'
+                ? intel.pendingGradingCount > 0
+                : statusFilter === 'active'
+                  ? intel.lifecycle === 'active' || intel.lifecycle === 'live_now' || intel.lifecycle === 'scheduled'
+                  : statusFilter === 'draft'
+                    ? intel.lifecycle === 'draft'
+                    : intel.lifecycle === 'expired';
+
+      return matchesSearch && matchesType && matchesSchool && matchesStatus;
+    });
+  }, [analyzedExams, search, typeFilter, schoolFilter, statusFilter]);
+
+  const groupedBySchool = useMemo(
+    () => groupExamsBySchool(filtered, (row) => row.intel.schoolName),
+    [filtered],
+  );
+
+  const shouldShowSchoolGroups = isStaff && groupBySchool && schoolFilter === 'all' && schoolOptions.length > 1;
+  const getStudentSession = (examId: string) => sessions.find((s) => s.exam_id === examId);
+
+  const renderExamCard = (exam: any, intel: CbtExamIntelligence) => {
+    const badge = LIFECYCLE_BADGE[intel.lifecycle];
+    const studentSession = !isStaff ? getStudentSession(exam.id) : null;
+    const available = intel.lifecycle === 'active' || intel.lifecycle === 'live_now';
+    const hasLowAvgAlert = intel.alerts.some((a) => a.code === 'low_avg_check_keys');
+
+    const primaryCtaLabel =
+      intel.liveCount > 0
+        ? `Monitor Live (${intel.liveCount})`
+        : intel.pendingGradingCount > 0
+          ? `Mark Essays (${intel.pendingGradingCount})`
+          : hasLowAvgAlert
+            ? 'Check Keys & Scores'
+            : 'Open & Results';
+
+    return (
+      <div
+        key={exam.id}
+        className="group relative rounded-2xl bg-card border border-border hover:border-primary/40 transition-all overflow-hidden shadow-sm hover:shadow-md"
+      >
+        {/* Left status bar */}
+        <div className={`absolute left-0 top-0 bottom-0 w-1.5 ${badge.bar}`} />
+
+        <div className="p-4 pl-5 sm:p-5 sm:pl-6 space-y-3">
+          {/* Top row: School / Class / Teacher recognition + Lifecycle */}
+          <div className="flex flex-col lg:flex-row lg:items-start justify-between gap-3">
+            <div className="flex-1 min-w-0 space-y-1.5">
+              {isStaff && (
+                <div className="flex flex-wrap items-center gap-1.5 text-[11px] font-bold">
+                  <span className="inline-flex items-center gap-1 rounded-md bg-muted/70 border border-border px-2 py-0.5 text-foreground">
+                    <BuildingOfficeIcon className="w-3 h-3 text-primary shrink-0" />
+                    <span className="truncate max-w-[200px]">{intel.schoolName}</span>
+                  </span>
+                  {intel.className ? (
+                    <span className="inline-flex items-center gap-1 rounded-md bg-primary/10 border border-primary/25 px-2 py-0.5 text-primary">
+                      <UserGroupIcon className="w-3 h-3 shrink-0" />
+                      <span>{intel.className}</span>
+                    </span>
+                  ) : (
+                    <span className="inline-flex items-center gap-1 rounded-md bg-amber-500/10 border border-amber-500/30 px-2 py-0.5 text-amber-800 dark:text-amber-300">
+                      No class linked
+                    </span>
+                  )}
+                  {intel.teacherName && (
+                    <span className="text-muted-foreground font-semibold">
+                      · By {intel.teacherName}
+                    </span>
+                  )}
+                </div>
+              )}
+
+              <div className="flex flex-wrap items-center gap-2">
+                <Link
+                  href={`/dashboard/cbt/${exam.id}`}
+                  className="font-black text-foreground hover:text-primary text-base leading-snug transition-colors"
+                >
+                  {exam.title}
+                </Link>
+                <span className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-black uppercase border ${badge.cls}`}>
+                  {intel.lifecycle === 'live_now' && <span className="h-1.5 w-1.5 rounded-full bg-emerald-500 animate-pulse" />}
+                  {badge.label}
+                </span>
+                <span className={`px-2 py-0.5 rounded-full text-[10px] font-black uppercase border ${
+                  intel.examType === 'evaluation'
+                    ? 'bg-sky-500/10 text-sky-800 dark:text-sky-300 border-sky-500/30'
+                    : 'bg-indigo-500/10 text-indigo-800 dark:text-indigo-300 border-indigo-500/30'
+                }`}>
+                  {intel.examType === 'evaluation' ? 'Quiz / Test' : 'Exam'}
+                </span>
+                {isStaff && exam.metadata?.result_eligible === false && (
+                  <span className="px-2 py-0.5 rounded-full text-[10px] font-bold border border-border bg-muted/50 text-muted-foreground">
+                    Practice only
+                  </span>
+                )}
+                {!isStaff && studentSession && (
+                  <span className={`px-2.5 py-0.5 rounded-full text-[10px] font-black uppercase border ${
+                    studentSession.status === 'in_progress'
+                      ? 'bg-amber-500/15 text-amber-700 dark:text-amber-300 border-amber-500/35'
+                      : studentSession.status === 'passed'
+                        ? 'bg-emerald-500/20 text-emerald-700 dark:text-emerald-400 border-emerald-500/30'
+                        : studentSession.status === 'failed'
+                          ? 'bg-rose-500/20 text-rose-700 dark:text-rose-400 border-rose-500/30'
+                          : studentSession.status === 'pending_grading'
+                            ? 'bg-amber-500/20 text-amber-700 dark:text-amber-400 border-amber-500/30'
+                            : 'bg-primary/20 text-primary border-primary/30'
+                  }`}>
+                    {studentSession.status === 'in_progress'
+                      ? 'In Progress'
+                      : studentSession.status === 'passed'
+                        ? `Passed · ${studentSession.score}%`
+                        : studentSession.status === 'failed'
+                          ? `Failed · ${studentSession.score}%`
+                          : studentSession.status === 'pending_grading'
+                            ? 'Pending Review'
+                            : 'Submitted'}
+                  </span>
+                )}
+              </div>
+
+              {/* Clean metadata line */}
+              <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-muted-foreground">
+                {intel.subjectName && (
+                  <span className="inline-flex items-center gap-1 font-bold text-foreground/80">
+                    <BookOpenIcon className="w-3.5 h-3.5 text-primary" />
+                    {intel.subjectName}
+                  </span>
+                )}
+                <span className="inline-flex items-center gap-1">
+                  <ClockIcon className="w-3.5 h-3.5" />
+                  {exam.duration_minutes ?? 30} min
+                </span>
+                <span>{intel.questionCount} question{intel.questionCount === 1 ? '' : 's'}</span>
+                <span>Pass: {exam.passing_score ?? 70}%</span>
+                {isStaff && (
+                  <span className="font-bold text-foreground tabular-nums">
+                    {intel.attemptCount} attempt{intel.attemptCount === 1 ? '' : 's'}
+                    {intel.avgScore !== null ? ` · Avg ${intel.avgScore}%` : ''}
+                    {intel.passRate !== null ? ` · ${intel.passRate}% passed` : ''}
+                  </span>
+                )}
               </div>
             </div>
-            <div className="hidden sm:flex gap-3">
-              {[1, 2, 3, 4].map(i => <div key={i} className="w-24 h-16 bg-muted" />)}
+
+            {/* Right: Clean Action Controls */}
+            <div className="flex flex-wrap items-center gap-1.5 flex-shrink-0">
+              {isStaff ? (
+                <>
+                  <Link
+                    href={`/dashboard/cbt/${exam.id}`}
+                    className={`inline-flex min-h-9 items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-black transition-colors shadow-sm ${
+                      hasLowAvgAlert
+                        ? 'bg-amber-600 hover:bg-amber-700 text-white'
+                        : intel.liveCount > 0
+                          ? 'bg-emerald-700 hover:bg-emerald-800 text-white'
+                          : 'bg-primary hover:opacity-95 text-primary-foreground'
+                    }`}
+                  >
+                    <EyeIcon className="w-3.5 h-3.5" />
+                    <span>{primaryCtaLabel}</span>
+                  </Link>
+
+                  {canManageExams && (
+                    <button
+                      type="button"
+                      disabled={togglingId === exam.id}
+                      onClick={() => void handleToggleActive(exam)}
+                      title={exam.is_active ? 'Pause exam (hide from students)' : 'Publish exam (make live for students)'}
+                      className={`inline-flex min-h-9 items-center gap-1 rounded-xl border px-2.5 py-1.5 text-xs font-bold transition-colors disabled:opacity-50 ${
+                        exam.is_active
+                          ? 'border-border bg-background text-muted-foreground hover:border-amber-500/40 hover:text-amber-700 dark:hover:text-amber-300'
+                          : 'border-emerald-500/40 bg-emerald-500/10 text-emerald-800 dark:text-emerald-300 hover:bg-emerald-500/20'
+                      }`}
+                    >
+                      {exam.is_active ? <LockClosedIcon className="w-3.5 h-3.5" /> : <LockOpenIcon className="w-3.5 h-3.5" />}
+                      <span>{exam.is_active ? 'Pause' : 'Publish'}</span>
+                    </button>
+                  )}
+
+                  {canManageExams && (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setCopyTarget({
+                          id: exam.id,
+                          title: exam.title,
+                          class_id: exam.class_id,
+                          school_id: exam.school_id,
+                          questionCount: exam.total_questions,
+                        })
+                      }
+                      aria-label={`Copy exam ${exam.title} to another class`}
+                      title="Copy exam to another class or section"
+                      className="inline-flex min-h-9 items-center gap-1 rounded-xl border border-border bg-background px-2.5 py-1.5 text-xs font-bold text-foreground hover:border-primary/40 hover:bg-muted transition-colors"
+                    >
+                      <DocumentDuplicateIcon className="w-3.5 h-3.5 text-primary" />
+                      <span>Copy</span>
+                    </button>
+                  )}
+
+                  <Link
+                    href={`/dashboard/cbt/${exam.id}?print=1`}
+                    title="Print paper or answer key"
+                    aria-label={`Print ${exam.title}`}
+                    className="inline-flex h-9 w-9 items-center justify-center rounded-xl border border-border bg-background text-muted-foreground hover:text-foreground hover:bg-muted transition-colors"
+                  >
+                    <PrinterIcon className="w-4 h-4" />
+                  </Link>
+
+                  {canManageExams && (
+                    <>
+                      <Link
+                        href={`/dashboard/cbt/${exam.id}/edit`}
+                        title="Edit exam questions & settings"
+                        aria-label={`Edit ${exam.title}`}
+                        className="inline-flex h-9 w-9 items-center justify-center rounded-xl border border-border bg-background text-muted-foreground hover:text-foreground hover:bg-muted transition-colors"
+                      >
+                        <PencilIcon className="w-4 h-4" />
+                      </Link>
+                      <button
+                        type="button"
+                        onClick={() => void handleDelete(exam.id, exam.title)}
+                        disabled={deleting === exam.id}
+                        aria-label={`Delete exam ${exam.title}`}
+                        title="Delete exam"
+                        className="inline-flex h-9 w-9 items-center justify-center rounded-xl border border-border bg-background text-rose-600 dark:text-rose-400 hover:border-rose-500/40 hover:bg-rose-500/10 transition-colors disabled:opacity-40"
+                      >
+                        <TrashIcon className="w-4 h-4" />
+                      </button>
+                    </>
+                  )}
+                </>
+              ) : studentSession && studentSession.status === 'in_progress' ? (
+                <Link
+                  href={`/dashboard/cbt/${exam.id}/take`}
+                  className="w-full sm:w-auto flex items-center justify-center gap-2 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white font-black text-xs uppercase tracking-wider px-5 py-3 min-h-[44px] sm:py-2.5 sm:min-h-0 shadow-sm transition-colors"
+                >
+                  <PlayIcon className="w-4 h-4" /> Resume Exam
+                </Link>
+              ) : studentSession ? (
+                <Link
+                  href={`/dashboard/cbt/${exam.id}`}
+                  className="w-full sm:w-auto flex items-center justify-center gap-2 rounded-xl bg-card hover:bg-muted text-foreground font-black text-xs uppercase tracking-wider px-5 py-3 min-h-[44px] sm:py-2.5 sm:min-h-0 border border-border transition-colors"
+                >
+                  <EyeIcon className="w-4 h-4" /> View Results
+                </Link>
+              ) : available ? (
+                <Link
+                  href={`/dashboard/cbt/${exam.id}/take`}
+                  className="w-full sm:w-auto flex items-center justify-center gap-2 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white font-black text-xs uppercase tracking-wider px-5 py-3 min-h-[44px] sm:py-2.5 sm:min-h-0 shadow-sm transition-colors"
+                >
+                  <PlayIcon className="w-4 h-4" /> Start Exam
+                </Link>
+              ) : (
+                <span className="w-full sm:w-auto flex items-center justify-center gap-2 rounded-xl text-muted-foreground font-black text-xs uppercase tracking-wider px-5 py-3 min-h-[44px] sm:py-2.5 sm:min-h-0 border border-border bg-muted/40">
+                  <ExclamationTriangleIcon className="w-4 h-4" />
+                  {intel.lifecycle === 'expired' ? 'Expired' : 'Scheduled'}
+                </span>
+              )}
             </div>
           </div>
-        </div>
-        {/* Search skeleton */}
-        <div className="h-12 bg-card border border-border animate-pulse max-w-md" />
-        {/* Cards skeleton */}
-        <div className="space-y-3">
-          {[1, 2, 3].map(i => (
-            <div key={i} className="relative bg-card border border-border overflow-hidden animate-pulse">
-              <div className="absolute left-0 top-0 bottom-0 w-1 bg-primary/30" />
-              <div className="pl-7 pr-6 py-5 space-y-3">
-                <div className="h-5 bg-muted w-1/2" />
-                <div className="h-4 bg-muted w-1/3" />
-                <div className="h-3 bg-muted w-2/3" />
+
+          {/* Smart Health Alerts (only shown when something needs attention) */}
+          {isStaff && intel.alerts.length > 0 && (
+            <div className="space-y-1.5 pt-1">
+              {intel.alerts.map((alert) => (
+                <div
+                  key={alert.code}
+                  className={`flex flex-wrap items-center justify-between gap-2 rounded-xl border px-3 py-2 text-xs ${
+                    alert.tone === 'danger'
+                      ? 'border-rose-500/35 bg-rose-500/10 text-rose-900 dark:text-rose-200'
+                      : alert.tone === 'warning'
+                        ? 'border-amber-500/35 bg-amber-500/10 text-amber-950 dark:text-amber-200'
+                        : 'border-sky-500/35 bg-sky-500/10 text-sky-900 dark:text-sky-200'
+                  }`}
+                >
+                  <span className="font-semibold flex items-center gap-1.5">
+                    <ExclamationTriangleIcon className="w-3.5 h-3.5 shrink-0" />
+                    {alert.label}
+                  </span>
+                  {alert.actionHref && alert.actionLabel && (
+                    <Link
+                      href={alert.actionHref}
+                      className="shrink-0 rounded-lg bg-background/80 border border-current/25 px-2.5 py-1 text-[11px] font-black hover:bg-background transition-colors"
+                    >
+                      {alert.actionLabel} →
+                    </Link>
+                  )}
+                </div>
+              ))}
+            </div>
+          )}
+
+          {/* Student score bar */}
+          {!isStaff && studentSession?.score != null && (
+            <div className="border-t border-border pt-3">
+              <div className="flex items-center justify-between mb-1.5">
+                <span className="text-[10px] font-black uppercase tracking-wider text-muted-foreground">Your Score</span>
+                <span className="text-xs font-bold text-muted-foreground">
+                  {studentSession.score}% (Pass mark: {exam.passing_score ?? 70}%)
+                </span>
+              </div>
+              <div className="w-full h-2 rounded-full bg-muted overflow-hidden">
+                <div
+                  className={`h-full rounded-full transition-all ${studentSession.score >= (exam.passing_score ?? 70) ? 'bg-emerald-600' : 'bg-rose-600'}`}
+                  style={{ width: `${Math.min(studentSession.score, 100)}%` }}
+                />
               </div>
             </div>
-          ))}
+          )}
         </div>
       </div>
-    </div>
-  );
+    );
+  };
+
+  if (authLoading || profileLoading || loading) {
+    return (
+      <div className="min-h-screen bg-background text-foreground mobile-page-root">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8 space-y-6">
+          <div className="h-32 rounded-3xl bg-card border border-border animate-pulse" />
+          <div className="h-14 rounded-2xl bg-card border border-border animate-pulse" />
+          <div className="space-y-3">
+            {[1, 2, 3].map((i) => (
+              <div key={i} className="h-28 rounded-2xl bg-card border border-border animate-pulse" />
+            ))}
+          </div>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className={`min-h-screen bg-background text-foreground ${MOBILE_PAGE_BOTTOM}`}>
-      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8 space-y-8">
+      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6 sm:py-8 space-y-5">
 
         {/* ── ASSESSMENT & EXAM HUB TAB BAR ── */}
         <div className="flex flex-wrap items-center gap-1 bg-card border border-border rounded-xl p-1 w-full sm:w-fit">
-          <Link href="/dashboard/assignments"
-            className="flex items-center gap-2 px-3 sm:px-4 py-2 rounded-lg text-muted-foreground hover:text-foreground hover:bg-muted/50 text-xs sm:text-sm font-bold transition-all">
+          <Link
+            href="/dashboard/assignments"
+            className="flex items-center gap-2 px-3 sm:px-4 py-2 rounded-lg text-muted-foreground hover:text-foreground hover:bg-muted/50 text-xs sm:text-sm font-bold transition-all"
+          >
             <ClipboardDocumentListIcon className="w-4 h-4" /> Assignments
           </Link>
-          <Link href="/dashboard/projects"
-            className="flex items-center gap-2 px-3 sm:px-4 py-2 rounded-lg text-muted-foreground hover:text-foreground hover:bg-muted/50 text-xs sm:text-sm font-bold transition-all">
+          <Link
+            href="/dashboard/projects"
+            className="flex items-center gap-2 px-3 sm:px-4 py-2 rounded-lg text-muted-foreground hover:text-foreground hover:bg-muted/50 text-xs sm:text-sm font-bold transition-all"
+          >
             <RocketLaunchIcon className="w-4 h-4" /> Projects
           </Link>
           <span className="flex items-center gap-2 px-3 sm:px-4 py-2 rounded-lg bg-primary text-white text-xs sm:text-sm font-black">
             <CommandLineIcon className="w-4 h-4" /> CBT Exams
           </span>
-          <Link href="/dashboard/exams"
-            className="flex items-center gap-2 px-3 sm:px-4 py-2 rounded-lg text-muted-foreground hover:text-foreground hover:bg-muted/50 text-xs sm:text-sm font-bold transition-all">
+          <Link
+            href="/dashboard/exams"
+            className="flex items-center gap-2 px-3 sm:px-4 py-2 rounded-lg text-muted-foreground hover:text-foreground hover:bg-muted/50 text-xs sm:text-sm font-bold transition-all"
+          >
             <DocumentCheckIcon className="w-4 h-4" /> Written Exams
           </Link>
           {isStaff && (
             <>
-              <Link href="/dashboard/grades"
-                className="flex items-center gap-2 px-3 sm:px-4 py-2 rounded-lg text-primary hover:bg-primary/10 text-xs sm:text-sm font-black transition-all">
-                <AcademicCapIcon className="w-4 h-4" /> Mark Work &amp; Gradebook
+              <Link
+                href="/dashboard/grading"
+                className="flex items-center gap-2 px-3 sm:px-4 py-2 rounded-lg text-primary hover:bg-primary/10 text-xs sm:text-sm font-black transition-all"
+              >
+                <AcademicCapIcon className="w-4 h-4" /> Mark &amp; Grade
               </Link>
-              <Link href="/dashboard/reports/builder"
-                className="flex items-center gap-2 px-3 sm:px-4 py-2 rounded-lg text-emerald-700 dark:text-emerald-300 hover:bg-emerald-500/10 text-xs sm:text-sm font-black transition-all">
-                <ChartBarIcon className="w-4 h-4" /> Result Builder
+              <Link
+                href="/dashboard/reports/builder"
+                className="flex items-center gap-2 px-3 sm:px-4 py-2 rounded-lg text-emerald-700 dark:text-emerald-300 hover:bg-emerald-500/10 text-xs sm:text-sm font-black transition-all"
+              >
+                <ChartBarIcon className="w-4 h-4" /> Write Reports
               </Link>
             </>
           )}
         </div>
 
         {/* ── HERO HEADER ── */}
-        <div className="relative overflow-hidden border border-border/80 bg-card/90 backdrop-blur-2xl rounded-3xl p-6 sm:p-8 shadow-xl">
-          {/* Ambient glow */}
-          <div className="absolute -right-32 -top-32 w-96 h-96 bg-primary/10 rounded-full blur-[120px] pointer-events-none" />
-
-          <div className="relative flex flex-col sm:flex-row items-start justify-between gap-6">
-            {/* Left: icon + title */}
-            <div className="flex items-start gap-5">
-              <div className="w-14 h-14 rounded-2xl bg-gradient-to-br from-primary to-indigo-600 flex items-center justify-center shadow-xl shadow-primary/30 border border-primary/30 flex-shrink-0">
-                <AcademicCapIcon className="w-7 h-7 text-white" />
+        <div className="relative overflow-hidden border border-border/80 bg-card rounded-3xl p-5 sm:p-7 shadow-sm">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+            <div className="flex items-start gap-4">
+              <div className="w-12 h-12 sm:w-14 sm:h-14 rounded-2xl bg-gradient-to-br from-primary to-indigo-600 flex items-center justify-center shadow-lg shadow-primary/25 flex-shrink-0">
+                <AcademicCapIcon className="w-6 h-6 sm:w-7 sm:h-7 text-white" />
               </div>
               <div>
-                <span className="inline-block px-3 py-1 bg-brand-red-accent text-white text-[9px] font-black uppercase tracking-widest rounded-full shadow-sm mb-2">
-                  Examinations &amp; Evaluations
+                <span className="inline-block px-2.5 py-0.5 bg-primary/10 text-primary border border-primary/20 text-[10px] font-black uppercase tracking-widest rounded-full mb-1">
+                  {isStaff ? 'CBT Exam Command Center' : 'Computer-Based Exams'}
                 </span>
-                <h1 className="text-2xl sm:text-3xl lg:text-4xl font-black uppercase tracking-tight text-foreground leading-none">
-                  CBT Section
+                <h1 className="text-2xl sm:text-3xl font-black tracking-tight text-foreground leading-tight">
+                  CBT Exams
                 </h1>
-                <p className="text-sm text-muted-foreground mt-1.5 font-medium">
-                  {isStaff ? 'Create and manage exams and quizzes' : 'View and take your scheduled exams'}
+                <p className="text-xs sm:text-sm text-muted-foreground mt-0.5">
+                  {isStaff
+                    ? 'Create, monitor, copy, and repair CBT exams across schools and classes.'
+                    : 'View and take your scheduled exams and check your results.'}
                 </p>
               </div>
             </div>
 
-            {/* Right: stats + create button (staff only) */}
-            {isStaff && (
-              <div className="flex flex-col items-end gap-3 flex-shrink-0 w-full sm:w-auto">
-                <div className="grid grid-cols-2 sm:flex border border-border rounded-2xl overflow-hidden bg-background/80 w-full sm:w-auto">
-                  {[
-                    { label: 'Total Exams', value: exams.length, color: 'text-primary' },
-                    { label: 'Active', value: exams.filter(e => e.is_active).length, color: 'text-emerald-600 dark:text-emerald-400' },
-                    { label: 'Sessions', value: exams.reduce((s, e) => s + (e.cbt_sessions?.length ?? 0), 0), color: 'text-primary' },
-                    { label: 'Programmes', value: new Set(exams.map(e => e.program_id)).size, color: 'text-amber-600 dark:text-amber-400' },
-                  ].map((stat, idx) => (
-                    <div key={stat.label} className={`px-4 sm:px-5 py-3 text-center min-w-[78px] ${idx > 0 ? 'sm:border-l border-border' : ''} ${idx >= 2 ? 'border-t sm:border-t-0 border-border' : ''} ${idx % 2 === 1 ? 'border-l sm:border-l border-border' : ''}`}>
-                      <p className="text-[9px] font-black uppercase tracking-wider text-muted-foreground mb-0.5">{stat.label}</p>
-                      <p className={`text-xl sm:text-2xl font-black ${stat.color}`}>{stat.value}</p>
-                    </div>
-                  ))}
-                </div>
-                {canManageExams && (
+            {canManageExams && (
+              <div className="flex flex-wrap items-center gap-2">
+                {stats.busiestLiveExam && stats.liveSittingsCount > 0 && (
                   <Link
-                    href="/dashboard/cbt/new"
-                    className="w-full sm:w-auto inline-flex items-center justify-center gap-2 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white font-black text-xs uppercase tracking-wider px-5 py-3 min-h-[44px] sm:min-h-0 sm:py-2.5 shadow-md transition-colors"
+                    href={`/dashboard/cbt/${stats.busiestLiveExam.id}`}
+                    className="inline-flex min-h-10 items-center gap-1.5 rounded-xl bg-primary px-4 py-2 text-xs font-black text-primary-foreground shadow-sm hover:opacity-95"
                   >
-                    <PlusIcon className="w-4 h-4" /> Create Exam
+                    <EyeIcon className="w-4 h-4" />
+                    Monitor Live ({stats.liveSittingsCount})
                   </Link>
                 )}
+                <Link
+                  href="/dashboard/cbt/new"
+                  className="inline-flex min-h-10 items-center justify-center gap-2 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white font-black text-xs uppercase tracking-wider px-5 py-2.5 shadow-sm transition-colors"
+                >
+                  <PlusIcon className="w-4 h-4" /> Create Exam
+                </Link>
               </div>
             )}
           </div>
-        </div>
 
-        {/* ── STAFF LIVE EXAM OPERATIONS CONTROL STRIP ── */}
-        {isStaff && liveOps && exams.length > 0 && (
-          <div className="rounded-2xl border border-border bg-card/90 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 shadow-sm">
-            <div className="flex flex-wrap items-center gap-3 sm:gap-5">
-              <div className="flex items-center gap-2">
-                <span
-                  className={`inline-flex h-2.5 w-2.5 rounded-full ${
-                    liveOps.inProgressCount > 0 ? 'bg-emerald-500 animate-pulse' : 'bg-muted-foreground/40'
-                  }`}
-                />
-                <span className="text-xs font-black uppercase tracking-wider text-foreground">
-                  Live Exam Ops
-                </span>
+          {/* Clean Staff Summary Bar */}
+          {isStaff && (
+            <div className="mt-5 grid grid-cols-2 sm:grid-cols-4 gap-2.5 pt-4 border-t border-border">
+              <div className="rounded-xl border border-border bg-background/60 px-3.5 py-2.5">
+                <p className="text-[10px] font-black uppercase tracking-wider text-muted-foreground">Total Exams</p>
+                <p className="text-xl font-black text-foreground tabular-nums">{stats.total}</p>
               </div>
-              <div className="flex flex-wrap items-center gap-2 text-xs font-bold">
-                <span className="rounded-lg border border-emerald-500/30 bg-emerald-500/10 px-2.5 py-1 text-emerald-800 dark:text-emerald-300 tabular-nums">
-                  {liveOps.inProgressCount} live sitting{liveOps.inProgressCount === 1 ? '' : 's'}
-                </span>
-                <span className="rounded-lg border border-amber-500/30 bg-amber-500/10 px-2.5 py-1 text-amber-800 dark:text-amber-300 tabular-nums">
-                  {liveOps.pendingGradingCount} pending grading
-                </span>
-                <span className="rounded-lg border border-border bg-muted/50 px-2.5 py-1 text-muted-foreground tabular-nums">
-                  {liveOps.activeCount} open exam{liveOps.activeCount === 1 ? '' : 's'}
-                </span>
+              <div className="rounded-xl border border-emerald-500/25 bg-emerald-500/5 px-3.5 py-2.5">
+                <p className="text-[10px] font-black uppercase tracking-wider text-emerald-800 dark:text-emerald-300">Active / Live</p>
+                <p className="text-xl font-black text-emerald-700 dark:text-emerald-400 tabular-nums">
+                  {stats.activeCount}
+                  {stats.liveSittingsCount > 0 && (
+                    <span className="ml-1.5 text-xs font-bold">({stats.liveSittingsCount} sitting now)</span>
+                  )}
+                </p>
               </div>
-            </div>
-            <div className="flex flex-wrap items-center gap-2">
-              {liveOps.busiestLiveExam && (
-                <Link
-                  href={`/dashboard/cbt/${liveOps.busiestLiveExam.id}`}
-                  className="inline-flex min-h-9 items-center gap-1.5 rounded-xl bg-primary px-3.5 py-1.5 text-xs font-black uppercase tracking-wider text-primary-foreground shadow-sm hover:opacity-95 transition-opacity"
-                >
-                  <EyeIcon className="w-3.5 h-3.5" />
-                  {liveOps.inProgressCount > 0 ? 'Monitor Live →' : 'Open Exam Monitor →'}
-                </Link>
-              )}
-              {liveOps.nextGradeExam && liveOps.pendingGradingCount > 0 && (
-                <Link
-                  href={`/dashboard/cbt/${liveOps.nextGradeExam.id}`}
-                  className="inline-flex min-h-9 items-center gap-1.5 rounded-xl bg-amber-800 hover:bg-amber-900 px-3.5 py-1.5 text-xs font-black uppercase tracking-wider text-white shadow-sm transition-colors"
-                >
-                  <PencilIcon className="w-3.5 h-3.5" />
-                  Grade Queue ({liveOps.pendingGradingCount}) →
-                </Link>
-              )}
-            </div>
-          </div>
-        )}
-
-        {/* ── TYPE FILTER TABS ── */}
-        <MobileScrollStrip
-          label="Exam type"
-          ariaLabel="Filter exams by type"
-          items={([
-            { key: 'all', label: 'All', count: exams.length },
-            { key: 'examination', label: 'Examination', count: exams.filter(e => getExamType(e) === 'examination').length },
-            { key: 'evaluation', label: 'Evaluation', count: exams.filter(e => getExamType(e) === 'evaluation').length },
-          ] as const).map((tab) => ({
-            id: tab.key,
-            label: tab.label,
-            hint: String(tab.count),
-            selected: typeFilter === tab.key,
-            onClick: () => setTypeFilter(tab.key),
-          }))}
-        />
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-          <div className="hidden md:inline-flex items-center gap-1 rounded-2xl border border-border bg-card p-1 shadow-sm">
-            {([
-              { key: 'all', label: 'All', count: exams.length },
-              { key: 'examination', label: 'Examination', count: exams.filter(e => getExamType(e) === 'examination').length },
-              { key: 'evaluation', label: 'Evaluation', count: exams.filter(e => getExamType(e) === 'evaluation').length },
-            ] as const).map((tab) => (
+              <div className="rounded-xl border border-border bg-background/60 px-3.5 py-2.5">
+                <p className="text-[10px] font-black uppercase tracking-wider text-muted-foreground">Student Attempts</p>
+                <p className="text-xl font-black text-primary tabular-nums">{stats.totalSessions}</p>
+              </div>
               <button
-                key={tab.key}
                 type="button"
-                onClick={() => setTypeFilter(tab.key)}
-                className={`flex items-center justify-center gap-2 rounded-xl px-4 py-2 text-xs font-black uppercase tracking-wider transition-colors ${
-                  typeFilter === tab.key
-                    ? 'bg-primary text-primary-foreground shadow-sm'
-                    : 'text-muted-foreground hover:text-foreground hover:bg-muted/70'
+                onClick={() => setStatusFilter(stats.needsAttentionCount > 0 ? 'needs_attention' : 'all')}
+                className={`text-left rounded-xl border px-3.5 py-2.5 transition-colors ${
+                  stats.needsAttentionCount > 0
+                    ? 'border-amber-500/40 bg-amber-500/10 hover:bg-amber-500/15'
+                    : 'border-border bg-background/60'
                 }`}
               >
-                {tab.label}
-                <span className={`text-[10px] px-1.5 py-0.5 rounded-full font-black ${typeFilter === tab.key ? 'bg-primary-foreground/20 text-primary-foreground' : 'bg-muted text-foreground'}`}>
-                  {tab.count}
-                </span>
+                <p className={`text-[10px] font-black uppercase tracking-wider ${
+                  stats.needsAttentionCount > 0 ? 'text-amber-900 dark:text-amber-200' : 'text-muted-foreground'
+                }`}>
+                  Needs Attention
+                </p>
+                <p className={`text-xl font-black tabular-nums ${
+                  stats.needsAttentionCount > 0 ? 'text-amber-700 dark:text-amber-300' : 'text-emerald-600 dark:text-emerald-400'
+                }`}>
+                  {stats.needsAttentionCount > 0 ? `${stats.needsAttentionCount} exam${stats.needsAttentionCount === 1 ? '' : 's'}` : 'All clear ✓'}
+                </p>
               </button>
-            ))}
-          </div>
+            </div>
+          )}
+        </div>
 
-          {/* ── SEARCH BAR ── */}
-          <div className="relative w-full sm:max-w-md">
-            <MagnifyingGlassIcon className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
-            <input aria-label="Search exams or programmes"
-              type="text"
-              placeholder="Search exams or programmes…"
-              value={search}
-              onChange={e => setSearch(e.target.value)}
-              className="w-full rounded-xl pl-10 pr-4 py-2.5 bg-card border border-border text-sm text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-primary/25 focus:border-primary transition-colors shadow-sm"
-            />
+        {/* ── SMART FILTER & SCHOOL RECOGNITION BAR ── */}
+        <div className="space-y-3">
+          {/* 1-tap School Filter Pills (Staff with 2+ schools) */}
+          {isStaff && schoolOptions.length > 1 && (
+            <div className="flex items-center gap-1.5 overflow-x-auto pb-1">
+              <button
+                type="button"
+                onClick={() => setSchoolFilter('all')}
+                className={`shrink-0 inline-flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-bold transition-colors ${
+                  schoolFilter === 'all'
+                    ? 'border-primary bg-primary/10 text-primary'
+                    : 'border-border bg-card text-muted-foreground hover:text-foreground'
+                }`}
+              >
+                <BuildingOfficeIcon className="h-3.5 w-3.5" />
+                All Schools ({stats.total})
+              </button>
+              {schoolOptions.map((s) => {
+                const active = schoolFilter === s.name;
+                return (
+                  <button
+                    key={s.name}
+                    type="button"
+                    onClick={() => setSchoolFilter(active ? 'all' : s.name)}
+                    className={`shrink-0 inline-flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-bold transition-colors ${
+                      active
+                        ? 'border-primary bg-primary text-primary-foreground shadow-sm'
+                        : 'border-border bg-card text-muted-foreground hover:border-primary/40 hover:text-foreground'
+                    }`}
+                  >
+                    <span className="max-w-[180px] truncate">{s.name}</span>
+                    <span className={`rounded-full px-1.5 py-0.2 text-[10px] font-black ${active ? 'bg-white/20' : 'bg-muted'}`}>
+                      {s.count}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+          )}
+
+          {/* Status Filter Pills (Staff) */}
+          {isStaff && (
+            <div className="flex flex-wrap items-center gap-1.5">
+              {([
+                { key: 'all', label: 'All', count: stats.total },
+                ...(stats.liveExamsCount > 0 ? [{ key: 'live_now' as const, label: 'Live Now', count: stats.liveExamsCount }] : []),
+                ...(stats.needsAttentionCount > 0 ? [{ key: 'needs_attention' as const, label: 'Needs Attention', count: stats.needsAttentionCount }] : []),
+                ...(stats.pendingGradingExams > 0 ? [{ key: 'needs_grading' as const, label: 'Needs Grading', count: stats.pendingGradingExams }] : []),
+                { key: 'active', label: 'Active', count: stats.activeCount },
+                { key: 'draft', label: 'Drafts', count: stats.draftCount },
+                ...(stats.expiredCount > 0 ? [{ key: 'expired' as const, label: 'Expired', count: stats.expiredCount }] : []),
+              ] as Array<{ key: StatusFilterKey; label: string; count: number }>).map((pill) => {
+                const active = statusFilter === pill.key;
+                const isAlertPill = pill.key === 'needs_attention';
+                return (
+                  <button
+                    key={pill.key}
+                    type="button"
+                    onClick={() => setStatusFilter(pill.key)}
+                    className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-black transition-colors ${
+                      active
+                        ? isAlertPill
+                          ? 'border-amber-600 bg-amber-600 text-white'
+                          : 'border-primary bg-primary text-primary-foreground'
+                        : isAlertPill
+                          ? 'border-amber-500/40 bg-amber-500/10 text-amber-900 dark:text-amber-200 hover:bg-amber-500/20'
+                          : 'border-border bg-card text-muted-foreground hover:text-foreground'
+                    }`}
+                  >
+                    <span>{pill.label}</span>
+                    <span className={`rounded-full px-1.5 py-0.5 text-[10px] font-black ${active ? 'bg-white/20' : 'bg-muted'}`}>
+                      {pill.count}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+          )}
+
+          {/* Search + Controls Row */}
+          <div className="flex flex-col sm:flex-row gap-2.5">
+            <div className="relative flex-1">
+              <MagnifyingGlassIcon className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
+              <input
+                type="text"
+                aria-label="Search exams by title, school, class, subject, or teacher"
+                placeholder={isStaff ? 'Search by exam title, school, class, subject, or teacher…' : 'Search exams or subjects…'}
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+                className="w-full rounded-xl pl-10 pr-4 py-2.5 bg-card border border-border text-sm text-foreground placeholder:text-muted-foreground focus:outline-none focus:border-primary transition-colors shadow-sm"
+              />
+            </div>
+
+            <select
+              aria-label="Filter by exam type"
+              value={typeFilter}
+              onChange={(e) => setTypeFilter(e.target.value as 'all' | 'examination' | 'evaluation')}
+              className="rounded-xl border border-border bg-card px-3.5 py-2.5 text-xs font-bold text-foreground focus:outline-none focus:border-primary shadow-sm"
+            >
+              <option value="all">All Types</option>
+              <option value="examination">Exams</option>
+              <option value="evaluation">Quizzes / Tests</option>
+            </select>
+
+            {isStaff && schoolOptions.length > 1 && schoolFilter === 'all' && (
+              <button
+                type="button"
+                onClick={() => setGroupBySchool((v) => !v)}
+                className={`inline-flex items-center justify-center gap-1.5 rounded-xl border px-3.5 py-2.5 text-xs font-bold transition-colors shadow-sm ${
+                  groupBySchool
+                    ? 'border-primary/40 bg-primary/10 text-primary'
+                    : 'border-border bg-card text-muted-foreground hover:text-foreground'
+                }`}
+              >
+                <BuildingOfficeIcon className="w-4 h-4" />
+                {groupBySchool ? 'Grouped by School' : 'Group by School'}
+              </button>
+            )}
+
+            {isStaff && (
+              <button
+                type="button"
+                onClick={() => setShowAllTerms((v) => !v)}
+                className={`inline-flex items-center justify-center gap-1.5 rounded-xl border px-3.5 py-2.5 text-xs font-bold transition-colors shadow-sm ${
+                  showAllTerms
+                    ? 'border-amber-500/40 bg-amber-500/10 text-amber-800 dark:text-amber-200'
+                    : 'border-border bg-card text-muted-foreground hover:text-foreground'
+                }`}
+              >
+                {showAllTerms ? 'All Terms' : 'Current Term'}
+              </button>
+            )}
+
+            <button
+              type="button"
+              onClick={() => void loadExams()}
+              aria-label="Refresh CBT exams"
+              title="Refresh exams"
+              className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-border bg-card px-3.5 py-2.5 text-xs font-bold text-muted-foreground hover:text-foreground transition-colors shadow-sm"
+            >
+              <ArrowPathIcon className="w-4 h-4" />
+              <span className="sm:hidden">Refresh</span>
+            </button>
           </div>
         </div>
 
-        {/* ── EXAM LIST ── */}
+        {/* ── EXAM LIST (Grouped by School for clarity, or flat when filtered) ── */}
         {filtered.length === 0 ? (
-          <div className="text-center py-20 px-4 rounded-3xl bg-card border border-dashed border-border shadow-sm">
-            <AcademicCapIcon className="w-14 h-14 mx-auto text-muted-foreground/70 mb-4" />
-            <p className="text-lg font-black uppercase tracking-tight text-foreground">No Exams Found</p>
+          <div className="text-center py-16 px-4 rounded-3xl bg-card border border-dashed border-border shadow-sm">
+            <AcademicCapIcon className="w-12 h-12 mx-auto text-muted-foreground/60 mb-3" />
+            <p className="text-base font-black text-foreground">No Matching CBT Exams</p>
             <p className="text-sm text-muted-foreground mt-1">
-              {isStaff ? 'Get started by creating your first exam.' : 'No exams have been scheduled yet.'}
+              {search || statusFilter !== 'all' || schoolFilter !== 'all' || typeFilter !== 'all'
+                ? 'Try clearing one of your filters or switching to All Terms.'
+                : isStaff
+                  ? 'Get started by creating your first CBT exam.'
+                  : 'No exams are open for you right now.'}
             </p>
-            {canManageExams && (
-              <Link
-                href="/dashboard/cbt/new"
-                className="inline-flex items-center gap-2 mt-6 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white font-black text-xs uppercase tracking-wider px-5 py-2.5 shadow-sm transition-colors"
+            {(search || statusFilter !== 'all' || schoolFilter !== 'all' || typeFilter !== 'all') && (
+              <button
+                type="button"
+                onClick={() => {
+                  setSearch('');
+                  setStatusFilter('all');
+                  setSchoolFilter('all');
+                  setTypeFilter('all');
+                }}
+                className="mt-4 inline-flex items-center gap-1.5 rounded-xl border border-border bg-background px-4 py-2 text-xs font-bold text-foreground hover:bg-muted"
               >
-                <PlusIcon className="w-4 h-4" /> Create First Exam
-              </Link>
+                Clear All Filters
+              </button>
             )}
           </div>
-        ) : (
-          <div className="space-y-3">
-            {filtered.map((exam: any) => {
-              const examSessions = exam.cbt_sessions ?? [];
-              const passed = examSessions.filter((s: any) => s.status === 'passed').length;
-              const pendingGrading = examSessions.filter((s: any) => s.status === 'pending_grading').length;
-              const studentSession = !isStaff ? getStudentSession(exam.id) : null;
-              const now = new Date();
-              const started = exam.start_date ? new Date(exam.start_date) <= now : true;
-              const ended = exam.end_date ? new Date(exam.end_date) < now : false;
-              const available = started && !ended && exam.is_active;
-
-              return (
-                <div
-                  key={exam.id}
-                  className="group relative rounded-2xl bg-card border border-border hover:border-primary/35 transition-all overflow-hidden shadow-sm hover:shadow-md"
-                >
-                  {/* Left accent bar */}
-                  <div className={`absolute left-0 top-0 bottom-0 w-1.5 ${exam.is_active ? 'bg-emerald-600 dark:bg-emerald-500' : 'bg-muted-foreground/30'}`} />
-
-                  <div className="p-4 pl-5 sm:pl-6 sm:pr-6 sm:py-5">
-                    <div className="flex flex-col lg:flex-row lg:items-start justify-between gap-3 sm:gap-4">
-                      {/* Left content */}
-                      <div className="flex-1 min-w-0">
-                        <div className="flex flex-wrap items-center gap-1.5 sm:gap-2 mb-1.5">
-                          <h3 className="font-black text-foreground text-base leading-snug">{exam.title}</h3>
-                          <span className={`px-2.5 py-0.5 rounded-full text-[10px] font-black uppercase border ${exam.is_active ? 'bg-emerald-500/15 text-emerald-800 dark:text-emerald-300 border-emerald-500/30' : 'bg-muted text-muted-foreground border-border'}`}>
-                            {exam.is_active ? 'Active' : 'Draft'}
-                          </span>
-                          <span className={`px-2.5 py-0.5 rounded-full text-[10px] font-black uppercase border ${getExamType(exam) === 'evaluation' ? 'bg-sky-500/15 text-sky-800 dark:text-sky-300 border-sky-500/30' : 'bg-indigo-500/15 text-indigo-800 dark:text-indigo-300 border-indigo-500/30'}`}>
-                            {getExamType(exam) === 'evaluation' ? 'Evaluation' : 'Examination'}
-                          </span>
-                          {isStaff && exam.metadata?.result_eligible === false && (
-                            <span className="px-2.5 py-0.5 rounded-full text-[10px] font-black uppercase border border-sky-500/30 bg-sky-500/10 text-sky-800 dark:text-sky-300">
-                              Practice only
-                            </span>
-                          )}
-                          {isStaff && exam.metadata?.result_eligible !== false && !exam.class_id && (
-                            <Link
-                              href={`/dashboard/cbt/${exam.id}/edit`}
-                              className="px-2.5 py-0.5 rounded-full text-[10px] font-black uppercase border border-amber-500/40 bg-amber-500/15 text-amber-900 hover:bg-amber-500/25 dark:text-amber-200 transition-colors"
-                              title="Choose whether this belongs to class results or practice"
-                            >
-                              Resolve result use
-                            </Link>
-                          )}
-                          {isStaff && exam.metadata?.result_eligible !== false && exam.class_id && (
-                            <span className="px-2.5 py-0.5 rounded-full text-[10px] font-black uppercase border border-emerald-500/30 bg-emerald-500/10 text-emerald-800 dark:text-emerald-300">
-                              Class result
-                            </span>
-                          )}
-                          {!isStaff && studentSession && (
-                            <span className={`px-2.5 py-0.5 rounded-full text-[9px] font-black uppercase border ${
-                              studentSession.status === 'in_progress' ? 'bg-amber-500/15 text-amber-700 dark:text-amber-300 border-amber-500/35' :
-                              studentSession.status === 'passed' ? 'bg-emerald-500/20 text-emerald-600 dark:text-emerald-400 border-emerald-500/30' :
-                              studentSession.status === 'failed' ? 'bg-rose-500/20 text-rose-600 dark:text-rose-400 border-rose-500/30' :
-                              studentSession.status === 'pending_grading' ? 'bg-amber-500/20 text-amber-600 dark:text-amber-400 border-amber-500/30' :
-                              'bg-primary/20 text-primary border-primary/30'
-                            }`}>
-                              {studentSession.status === 'in_progress' ? 'In Progress' :
-                               studentSession.status === 'passed' ? `Passed · ${studentSession.score}%` :
-                               studentSession.status === 'failed' ? `Failed · ${studentSession.score}%` :
-                               studentSession.status === 'pending_grading' ? 'Pending Review' :
-                               'Submitted'}
-                            </span>
-                          )}
-                        </div>
-
-                        {exam.description && (
-                          <p className="text-sm text-muted-foreground mt-0.5 mb-2">{exam.description}</p>
-                        )}
-
-                        {/* Meta chips */}
-                        <div className="flex flex-wrap gap-x-5 gap-y-1 mt-2">
-                          {(exam.courses?.title || exam.programs?.name) && (
-                            <span className="flex items-center gap-1 text-[11px] text-primary font-bold">
-                              <BookOpenIcon className="w-3.5 h-3.5" />
-                              {exam.courses?.title ?? exam.programs?.name}
-                            </span>
-                          )}
-                          {exam.duration_minutes && (
-                            <span className="flex items-center gap-1 text-[11px] text-muted-foreground">
-                              <ClockIcon className="w-3.5 h-3.5" />
-                              {exam.duration_minutes} min
-                            </span>
-                          )}
-                          {exam.total_questions && (
-                            <span className="text-[11px] text-muted-foreground">{exam.total_questions} questions</span>
-                          )}
-                          {exam.passing_score && (
-                            <span className="flex items-center gap-1 text-[11px] text-muted-foreground">
-                              <CheckCircleIcon className="w-3.5 h-3.5" />
-                              Pass: {exam.passing_score}%
-                            </span>
-                          )}
-                          {exam.start_date && (
-                            <span className="text-[11px] text-muted-foreground">
-                              Starts {new Date(exam.start_date).toLocaleDateString()}
-                            </span>
-                          )}
-                          {exam.end_date && (
-                            <span className="text-[11px] text-muted-foreground">
-                              Ends {new Date(exam.end_date).toLocaleDateString()}
-                            </span>
-                          )}
-                           {isStaff && (
-                            <span className="text-[11px] text-primary">
-                              {examSessions.length} attempts · {passed} passed
-                              {pendingGrading > 0 ? ` · ${pendingGrading} awaiting review` : ''}
-                            </span>
-                          )}
-                        </div>
-                      </div>
-
-                      {/* Right: actions */}
-                      <div className="flex flex-wrap items-center gap-1.5 flex-shrink-0">
-                        {isStaff ? (
-                          <>
-                            <Link
-                              href={`/dashboard/cbt/${exam.id}`}
-                              className="inline-flex items-center gap-1.5 rounded-xl px-3 py-2 text-[10px] font-black uppercase tracking-wider text-primary bg-primary/10 hover:bg-primary/20 border border-primary/25 transition-colors"
-                              title="Open exam questions and student sessions"
-                            >
-                              <EyeIcon className="w-4 h-4" />
-                              <span>{pendingGrading > 0 ? `Grade (${pendingGrading})` : 'Manage & Results'}</span>
-                            </Link>
-                            {exam.class_id && (
-                              <>
-                                <Link
-                                  href={`/dashboard/classes/${exam.class_id}?operation=assessment`}
-                                  className="inline-flex items-center gap-1.5 rounded-xl px-3 py-2 text-[10px] font-black uppercase tracking-wider text-foreground bg-muted/50 hover:bg-muted border border-border transition-colors"
-                                  title="Open linked class workspace"
-                                >
-                                  <span>Class</span>
-                                </Link>
-                                <Link
-                                  href={`/dashboard/reports/builder?class_id=${exam.class_id}${exam.course_id ? `&course_id=${exam.course_id}` : ''}${exam.school_id ? `&school_id=${exam.school_id}` : ''}`}
-                                  className="inline-flex items-center gap-1.5 rounded-xl px-3 py-2 text-[10px] font-black uppercase tracking-wider text-emerald-800 dark:text-emerald-300 bg-emerald-500/10 hover:bg-emerald-500/20 border border-emerald-500/25 transition-colors"
-                                  title="Open Result Builder for this class"
-                                >
-                                  <span>Result Builder</span>
-                                </Link>
-                              </>
-                            )}
-                            <Link
-                              href={`/dashboard/cbt/${exam.id}?print=1`}
-                              className="inline-flex items-center gap-1.5 rounded-xl px-3 py-2 text-[10px] font-black uppercase tracking-wider text-foreground bg-muted/50 hover:bg-muted border border-border transition-colors"
-                              title="Print Student Paper or Teacher Answer Key"
-                            >
-                              <PrinterIcon className="w-4 h-4 text-primary" />
-                              <span>Print</span>
-                            </Link>
-                            {canManageExams && (
-                              <>
-                                <button
-                                  type="button"
-                                  onClick={() =>
-                                    setCopyTarget({
-                                      id: exam.id,
-                                      title: exam.title,
-                                      class_id: exam.class_id,
-                                      school_id: exam.school_id,
-                                      questionCount: exam.total_questions,
-                                    })
-                                  }
-                                  aria-label={`Copy exam ${exam.title} to another class`}
-                                  className="inline-flex items-center gap-1.5 rounded-xl px-3 py-2 text-[10px] font-black uppercase tracking-wider text-primary bg-primary/10 hover:bg-primary/20 border border-primary/25 transition-colors"
-                                  title="Copy exam to another class or section"
-                                >
-                                  <DocumentDuplicateIcon className="w-4 h-4" />
-                                  <span>Copy</span>
-                                </button>
-                                <Link
-                                  href={`/dashboard/cbt/${exam.id}/edit`}
-                                  className="inline-flex items-center gap-1.5 rounded-xl px-3 py-2 text-[10px] font-black uppercase tracking-wider text-emerald-800 dark:text-emerald-300 bg-emerald-500/10 hover:bg-emerald-500/20 border border-emerald-500/25 transition-colors"
-                                  title="Edit exam settings and questions"
-                                >
-                                  <PencilIcon className="w-4 h-4" />
-                                  <span className="hidden sm:inline">Edit</span>
-                                </Link>
-                                <button
-                                  onClick={() => handleDelete(exam.id, exam.title)}
-                                  disabled={deleting === exam.id}
-                                  aria-label={`Delete exam ${exam.title}`}
-                                  className="rounded-xl p-2 text-rose-700 dark:text-rose-400 bg-rose-500/10 hover:bg-rose-500/20 border border-rose-500/25 transition-colors disabled:opacity-40"
-                                  title="Delete"
-                                >
-                                  <TrashIcon className="w-4 h-4" />
-                                </button>
-                              </>
-                            )}
-                          </>
-                        ) : (
-                          studentSession && studentSession.status === 'in_progress' ? (
-                            <Link
-                              href={`/dashboard/cbt/${exam.id}/take`}
-                              className="w-full sm:w-auto flex items-center justify-center gap-2 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white font-black text-xs uppercase tracking-wider px-5 py-3 min-h-[44px] sm:py-2.5 sm:min-h-0 shadow-sm transition-colors"
-                            >
-                              <PlayIcon className="w-4 h-4" /> Resume Exam
-                            </Link>
-                          ) : studentSession ? (
-                            <Link
-                              href={`/dashboard/cbt/${exam.id}`}
-                              className="w-full sm:w-auto flex items-center justify-center gap-2 rounded-xl bg-card hover:bg-muted text-foreground font-black text-xs uppercase tracking-wider px-5 py-3 min-h-[44px] sm:py-2.5 sm:min-h-0 border border-border transition-colors"
-                            >
-                              <EyeIcon className="w-4 h-4" /> View Results
-                            </Link>
-                          ) : available ? (
-                            <Link
-                              href={`/dashboard/cbt/${exam.id}/take`}
-                              className="w-full sm:w-auto flex items-center justify-center gap-2 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white font-black text-xs uppercase tracking-wider px-5 py-3 min-h-[44px] sm:py-2.5 sm:min-h-0 shadow-sm transition-colors"
-                            >
-                              <PlayIcon className="w-4 h-4" /> Start Exam
-                            </Link>
-                          ) : (
-                            <span className="w-full sm:w-auto flex items-center justify-center gap-2 rounded-xl text-muted-foreground font-black text-xs uppercase tracking-wider px-5 py-3 min-h-[44px] sm:py-2.5 sm:min-h-0 border border-border bg-muted/40">
-                              <ExclamationTriangleIcon className="w-4 h-4" />
-                              {ended ? 'Expired' : 'Scheduled'}
-                            </span>
-                          )
-                        )}
-                      </div>
-                    </div>
-
-                    {/* Student score bar */}
-                    {!isStaff && studentSession?.score != null && (
-                      <div className="border-t border-border mt-4 pt-4">
-                        <div className="flex items-center justify-between mb-1.5">
-                          <span className="text-[9px] font-black uppercase tracking-[0.3em] text-muted-foreground">Your Score</span>
-                          <span className="text-[11px] text-muted-foreground">
-                            {studentSession.score}% / {exam.passing_score}% to pass
-                          </span>
-                        </div>
-                        <div className="w-full h-2 rounded-full bg-muted overflow-hidden">
-                          <div
-                            className={`h-full rounded-full transition-all ${studentSession.score >= (exam.passing_score ?? 70) ? 'bg-emerald-600' : 'bg-rose-600'}`}
-                            style={{ width: `${Math.min(studentSession.score, 100)}%` }}
-                          />
-                        </div>
-                      </div>
-                    )}
+        ) : shouldShowSchoolGroups ? (
+          <div className="space-y-6">
+            {groupedBySchool.map((group) => (
+              <section key={group.schoolName} className="space-y-2.5">
+                <div className="flex items-center justify-between gap-2 px-1">
+                  <div className="flex items-center gap-2 min-w-0">
+                    <BuildingOfficeIcon className="w-4 h-4 text-primary shrink-0" />
+                    <h2 className="text-sm font-black text-foreground truncate">{group.schoolName}</h2>
+                    <span className="rounded-full bg-muted px-2 py-0.5 text-[10px] font-black text-muted-foreground">
+                      {group.items.length} exam{group.items.length === 1 ? '' : 's'}
+                    </span>
                   </div>
+                  <button
+                    type="button"
+                    onClick={() => setSchoolFilter(group.schoolName)}
+                    className="text-[11px] font-bold text-primary hover:underline shrink-0"
+                  >
+                    Filter to school →
+                  </button>
                 </div>
-              );
-            })}
+                <div className="space-y-2.5">
+                  {group.items.map(({ exam, intel }) => renderExamCard(exam, intel))}
+                </div>
+              </section>
+            ))}
+          </div>
+        ) : (
+          <div className="space-y-2.5">
+            {filtered.map(({ exam, intel }) => renderExamCard(exam, intel))}
           </div>
         )}
-
       </div>
+
       <CopyExamModal
         kind="cbt"
         exam={copyTarget}
         onClose={() => setCopyTarget(null)}
         onCopied={() => {
-          fetch('/api/cbt/exams', { cache: 'no-store' })
-            .then((r) => r.json())
-            .then((json) => setExams(json.data ?? []))
-            .catch(() => {});
+          void loadExams();
         }}
       />
     </div>

@@ -51,7 +51,7 @@ export async function GET(_request: NextRequest) {
     if (isStaff) {
       let query = admin
         .from('cbt_exams')
-        .select('*, programs(name), courses(title), cbt_sessions(id, score, status)')
+        .select('*, programs(name), courses(title), schools(name), classes(name), cbt_sessions(id, score, status)')
         .order('created_at', { ascending: false });
 
       if (caller.role === 'admin') {
@@ -81,9 +81,29 @@ export async function GET(_request: NextRequest) {
       const { data, error } = await query;
       if (error) return NextResponse.json({ error: error.message }, { status: 500 });
 
+      const enrichCreators = async (rows: any[]) => {
+        const creatorIds = Array.from(
+          new Set(rows.map((r) => r.created_by).filter((id): id is string => typeof id === 'string' && id.length > 0)),
+        );
+        if (creatorIds.length === 0) return rows;
+        const { data: creators } = await admin
+          .from('portal_users')
+          .select('id, full_name')
+          .in('id', creatorIds);
+        const nameMap = new Map<string, string>(
+          (creators ?? []).map((u: any) => [String(u.id), String(u.full_name ?? '').trim()]),
+        );
+        return rows.map((r) => ({
+          ...r,
+          creator_name: r.created_by ? nameMap.get(String(r.created_by)) || null : null,
+        }));
+      };
+
       // Default: live academic session. Pass all_sessions=1 for history.
       const allSessions = searchParams.get('all_sessions') === '1';
-      if (allSessions) return NextResponse.json({ data: data ?? [] });
+      if (allSessions) {
+        return NextResponse.json({ data: await enrichCreators((data ?? []) as any[]) });
+      }
 
       const { resolveAssignmentTermId } = await import('@/lib/assignments/session');
       const { loadAcademicTermBounds, filterCbtExamsByAcademicTerm } = await import('@/lib/cbt/session');
@@ -92,7 +112,7 @@ export async function GET(_request: NextRequest) {
       const scoped = filterCbtExamsByAcademicTerm((data ?? []) as any[], liveTermId, bounds, {
         includeUntagged: true,
       });
-      return NextResponse.json({ data: scoped });
+      return NextResponse.json({ data: await enrichCreators(scoped) });
     }
 
     // ── Student: active exams within date window, scoped by class + programme ──
