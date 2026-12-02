@@ -2799,25 +2799,20 @@ function ReportBuilderInner() {
                         termBounds,
                         { includeUntagged: true },
                     ),
-                    pickHostPaperExamIds(
-                        filterCbtExamsByAcademicTerm(
-                            (examRes.data || []) as any[],
-                            targetTermId,
-                            termBounds,
-                            { includeUntagged: true },
-                        ),
-                        pickHostPaperExamIds(
-                            scopedCbt.map((row: any) => ({
-                                id: row?.cbt_exams?.id,
-                                title: row?.cbt_exams?.title,
-                                metadata: row?.cbt_exams?.metadata,
-                                class_id: row?.cbt_exams?.class_id,
-                                course_id: row?.cbt_exams?.course_id,
-                                end_time: row?.end_time,
-                            })),
-                            { classId: targetClassId, courseId: evidenceCourseId },
-                        ),
-                    );
+                    { classId: targetClassId, courseId: evidenceCourseId },
+                ),
+                pickHostPaperExamIds(
+                    scopedCbt.map((row: any) => ({
+                        id: row?.cbt_exams?.id,
+                        title: row?.cbt_exams?.title,
+                        metadata: row?.cbt_exams?.metadata,
+                        class_id: row?.cbt_exams?.class_id,
+                        course_id: row?.cbt_exams?.course_id,
+                        end_time: row?.end_time,
+                    })),
+                    { classId: targetClassId, courseId: evidenceCourseId },
+                ),
+            );
                 const writtenExamPcts = ((writtenExamRes?.data ?? []) as any[])
                     .filter((w: any) => {
                         const ex = Array.isArray(w.exams) ? w.exams[0] : w.exams;
