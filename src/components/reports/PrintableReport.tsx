@@ -11,7 +11,7 @@ import {
 
 import { StudentReport, OrgSettings, parseEngagementMetrics } from '@/types/reports';
 import { scoreWeightPercent, scoreWeightsFromReportMetrics } from '@/lib/grading-scheme';
-import { reportHasDisplayableScores } from '@/lib/reports/score';
+import { deriveProgressReportResult, reportHasDisplayableScores } from '@/lib/reports/score';
 import { brandContact } from '@/config/brand';
 import { parseScoreAuthority, progressReportComplement } from '@/lib/reports/complement';
 import { formatHostMark, hostLearningEvidence, hostSchoolScoreboard } from '@/lib/academic/host-marks';
@@ -75,10 +75,16 @@ export default function PrintableReport({ report, orgSettings }: PrintableReport
     const board = hostSchoolScoreboard(em);
     const learning = hostLearningEvidence(report);
 
-    const computed = Math.round(
-        theory * weights.theory + practical * weights.practical + assignments * weights.assignments +
-        attendance * weights.attendance + classwork * weights.classwork + assessment * weights.assessment
-    );
+    const derived = deriveProgressReportResult(report, weights);
+    const computed = derived.overallScore;
+    const activeSet = new Set(derived.activeComponents);
+    const showOnlyActive = derived.activeComponents.length > 0 && derived.activeComponents.length < 6;
+    const activeLearningRows = [
+        { label: copy.assignments, value: learning.assignments },
+        { label: copy.practical, value: learning.practical },
+        { label: copy.classwork, value: learning.classwork },
+        { label: copy.attendance, value: learning.attendance },
+    ].filter((row) => row.value != null);
     const overall = board
         ? (board.total?.percent ?? 0)
         : (report.overall_score != null && Number.isFinite(Number(report.overall_score))
@@ -103,14 +109,15 @@ export default function PrintableReport({ report, orgSettings }: PrintableReport
         { label: 'School', value: report.school_name || '—' },
     ];
 
-    const metrics = [
-        { label: `${copy.theory} (${weight('theory')}%)`, value: theory, bar: C.black },
-        { label: `${copy.practical} (${weight('practical')}%)`, value: practical, bar: C.accent },
-        { label: `${copy.assignments} (${weight('assignments')}%)`, value: assignments, bar: C.black },
-        { label: `${copy.attendance} (${weight('attendance')}%)`, value: attendance, bar: C.accent },
-        { label: `${copy.classwork} (${weight('classwork')}%)`, value: classwork, bar: C.black },
-        { label: `${copy.assessment} (${weight('assessment')}%)`, value: assessment, bar: C.accent },
+    const allMetrics = [
+        { key: 'theory' as const, label: showOnlyActive ? copy.theory : `${copy.theory} (${weight('theory')}%)`, value: theory, bar: C.black },
+        { key: 'practical' as const, label: showOnlyActive ? copy.practical : `${copy.practical} (${weight('practical')}%)`, value: practical, bar: C.accent },
+        { key: 'assignments' as const, label: showOnlyActive ? copy.assignments : `${copy.assignments} (${weight('assignments')}%)`, value: assignments, bar: C.black },
+        { key: 'attendance' as const, label: showOnlyActive ? copy.attendance : `${copy.attendance} (${weight('attendance')}%)`, value: attendance, bar: C.accent },
+        { key: 'classwork' as const, label: showOnlyActive ? copy.classwork : `${copy.classwork} (${weight('classwork')}%)`, value: classwork, bar: C.black },
+        { key: 'assessment' as const, label: showOnlyActive ? copy.assessment : `${copy.assessment} (${weight('assessment')}%)`, value: assessment, bar: C.accent },
     ];
+    const metrics = showOnlyActive ? allMetrics.filter((m) => activeSet.has(m.key)) : allMetrics;
 
     const hasPayment = report.fee_status && report.fee_status !== 'none';
     const getFeeStyle = (status: string) => {
@@ -257,10 +264,12 @@ export default function PrintableReport({ report, orgSettings }: PrintableReport
                             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
                                 <p style={{ fontSize: '9px', fontWeight: 900, color: C.slate600, textTransform: 'uppercase', letterSpacing: '0.15em' }}>{copy.schoolTestsCaption}</p>
                                 <span style={{ fontSize: '8px', fontWeight: 900, color: board.complete ? '#065f46' : '#92400e', textTransform: 'uppercase', letterSpacing: '0.12em' }}>
-                                    {board.complete ? 'Official 3-Paper Score' : 'Papers In Progress'}
+                                    {board.complete
+                                        ? (board.papers.length === 3 ? 'Official 3-Paper Score' : `Official ${board.papers.length}-Paper Score`)
+                                        : 'Papers In Progress'}
                                 </span>
                             </div>
-                            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: '8px' }}>
+                            <div style={{ display: 'grid', gridTemplateColumns: `repeat(${Math.max(1, board.papers.length)}, 1fr)`, gap: '8px' }}>
                                 {board.papers.map((row) => {
                                     const pct = row.mark?.percent ?? null;
                                     return (
@@ -283,28 +292,27 @@ export default function PrintableReport({ report, orgSettings }: PrintableReport
                                     {formatHostMark(board.total)}{board.complete && board.total ? ` (${board.total.percent}%)` : ''}
                                 </span>
                             </div>
-                            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', marginTop: 4, gap: 8 }}>
-                                <p style={{ fontSize: '9px', fontWeight: 900, color: C.slate600, textTransform: 'uppercase', letterSpacing: '0.15em', flexShrink: 0 }}>{copy.learningCaption}</p>
-                                {copy.learningNote ? <p style={{ fontSize: '7.5px', color: C.slate400, lineHeight: 1.25, textAlign: 'right' }}>{copy.learningNote}</p> : null}
-                            </div>
-                            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', columnGap: '16px', rowGap: '8px' }}>
-                                {[
-                                    { label: copy.assignments, value: learning.assignments },
-                                    { label: copy.practical, value: learning.practical },
-                                    { label: copy.classwork, value: learning.classwork },
-                                    { label: copy.attendance, value: learning.attendance },
-                                ].map((row) => (
-                                    <div key={row.label}>
-                                        <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 2 }}>
-                                            <span style={{ fontSize: '8.5px', fontWeight: 900, color: C.slate600, textTransform: 'uppercase' }}>{row.label}</span>
-                                            <span style={{ fontSize: '12px', fontWeight: 900, color: C.black }}>{row.value != null ? `${row.value}%` : '—'}</span>
-                                        </div>
-                                        <div style={{ height: '6px', width: '100%', background: C.slate50, border: `1px solid ${C.slate200}` }}>
-                                            <div style={{ height: '100%', width: `${row.value ?? 0}%`, background: C.black }} />
-                                        </div>
+                            {activeLearningRows.length > 0 && (
+                                <>
+                                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', marginTop: 4, gap: 8 }}>
+                                        <p style={{ fontSize: '9px', fontWeight: 900, color: C.slate600, textTransform: 'uppercase', letterSpacing: '0.15em', flexShrink: 0 }}>{copy.learningCaption}</p>
+                                        {copy.learningNote ? <p style={{ fontSize: '7.5px', color: C.slate400, lineHeight: 1.25, textAlign: 'right' }}>{copy.learningNote}</p> : null}
                                     </div>
-                                ))}
-                            </div>
+                                    <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', columnGap: '16px', rowGap: '8px' }}>
+                                        {activeLearningRows.map((row) => (
+                                            <div key={row.label}>
+                                                <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 2 }}>
+                                                    <span style={{ fontSize: '8.5px', fontWeight: 900, color: C.slate600, textTransform: 'uppercase' }}>{row.label}</span>
+                                                    <span style={{ fontSize: '12px', fontWeight: 900, color: C.black }}>{row.value != null ? `${row.value}%` : '—'}</span>
+                                                </div>
+                                                <div style={{ height: '6px', width: '100%', background: C.slate50, border: `1px solid ${C.slate200}` }}>
+                                                    <div style={{ height: '100%', width: `${row.value ?? 0}%`, background: C.black }} />
+                                                </div>
+                                            </div>
+                                        ))}
+                                    </div>
+                                </>
+                            )}
                         </>
                     ) : (
                         <>

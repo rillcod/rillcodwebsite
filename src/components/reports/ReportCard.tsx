@@ -4,7 +4,7 @@ import React from 'react';
 import { HdQrCode } from '@/components/qr/HdQrCode';
 import { brandContact } from '@/config/brand';
 import { scoreWeightPercent, scoreWeightsFromReportMetrics } from '@/lib/grading-scheme';
-import { reportHasDisplayableScores } from '@/lib/reports/score';
+import { deriveProgressReportResult, reportHasDisplayableScores } from '@/lib/reports/score';
 import { parseScoreAuthority, progressReportComplement } from '@/lib/reports/complement';
 import { formatHostMark, hostLearningEvidence, hostSchoolScoreboard } from '@/lib/academic/host-marks';
 import { resolveReportClassIdentity } from '@/lib/reports/class-identity';
@@ -166,10 +166,27 @@ export default function ReportCard({ report, orgSettings }: {
     const copy = progressReportComplement(parseScoreAuthority(em));
     const board = hostSchoolScoreboard(em);
     const learning = hostLearningEvidence(report);
-    const computed = Math.round(
-        theory * weights.theory + practical * weights.practical + assignments * weights.assignments +
-        attendance * weights.attendance + classwork * weights.classwork + assessment * weights.assessment
-    );
+    const derived = deriveProgressReportResult(report, weights);
+    const computed = derived.overallScore;
+    const activeSet = new Set(derived.activeComponents);
+    const showOnlyActive = derived.activeComponents.length > 0 && derived.activeComponents.length < 6;
+    const activeLearningItems = [
+        { label: copy.assignments, value: learning.assignments, color: '#10b981' },
+        { label: copy.practical, value: learning.practical, color: '#06b6d4' },
+        { label: copy.classwork, value: learning.classwork, color: '#f97316' },
+        { label: copy.attendance, value: learning.attendance, color: '#8b5cf6' },
+    ].filter((item): item is { label: string; value: number; color: string } => item.value != null);
+    const standardMetrics = [
+        { key: 'theory' as const, short: 'Exam', label: copy.theory, pts: weight('theory'), value: theory, color: '#6366f1' },
+        { key: 'practical' as const, short: 'Practical', label: copy.practical, pts: weight('practical'), value: practical, color: '#06b6d4' },
+        { key: 'assignments' as const, short: 'Assign', label: copy.assignments, pts: weight('assignments'), value: assignments, color: '#10b981' },
+        { key: 'attendance' as const, short: 'Attend', label: copy.attendance, pts: weight('attendance'), value: attendance, color: '#8b5cf6' },
+        { key: 'classwork' as const, short: 'Class', label: copy.classwork, pts: weight('classwork'), value: classwork, color: '#f97316' },
+        { key: 'assessment' as const, short: 'Test', label: copy.assessment, pts: weight('assessment'), value: assessment, color: '#f59e0b' },
+    ];
+    const visibleStandardMetrics = showOnlyActive
+        ? standardMetrics.filter((item) => activeSet.has(item.key))
+        : standardMetrics;
     const overall = board
         ? (board.total?.percent ?? 0)
         : (report.overall_score != null && Number.isFinite(Number(report.overall_score))
@@ -381,10 +398,12 @@ export default function ReportCard({ report, orgSettings }: {
                                         <div className="flex items-center justify-between gap-2">
                                             <p className="text-[10px] font-black text-muted-foreground uppercase tracking-widest">{copy.schoolTestsCaption}</p>
                                             <span className="text-[9px] font-black uppercase tracking-wider text-primary">
-                                                {board.complete ? '3 Papers Complete' : 'In Progress'}
+                                                {board.complete
+                                                    ? (board.papers.length === 3 ? '3 Papers Complete' : `${board.papers.length} Paper${board.papers.length === 1 ? '' : 's'} Recorded`)
+                                                    : 'In Progress'}
                                             </span>
                                         </div>
-                                        <div className="grid grid-cols-3 gap-2">
+                                        <div className={`grid gap-2 ${board.papers.length === 1 ? 'grid-cols-1' : board.papers.length === 2 ? 'grid-cols-2' : 'grid-cols-3'}`}>
                                             {board.papers.map((row) => {
                                                 const pct = row.mark?.percent ?? null;
                                                 return (
@@ -407,44 +426,44 @@ export default function ReportCard({ report, orgSettings }: {
                                                 {formatHostMark(board.total)}{board.complete && board.total ? ` (${board.total.percent}%)` : ''}
                                             </span>
                                         </div>
-                                        <div className="pt-1">
-                                            <p className="text-[10px] font-black text-muted-foreground uppercase tracking-widest">{copy.learningCaption}</p>
-                                            {copy.learningNote ? <p className="text-[9px] text-muted-foreground leading-tight mt-0.5">{copy.learningNote}</p> : null}
-                                        </div>
-                                        <div className="grid grid-cols-2 gap-x-4 gap-y-2">
-                                            <MetricBar label={copy.assignments} value={learning.assignments ?? 0} color="#10b981" />
-                                            <MetricBar label={copy.practical} value={learning.practical ?? 0} color="#06b6d4" />
-                                            <MetricBar label={copy.classwork} value={learning.classwork ?? 0} color="#f97316" />
-                                            <MetricBar label={copy.attendance} value={learning.attendance ?? 0} color="#8b5cf6" />
-                                        </div>
+                                        {activeLearningItems.length > 0 && (
+                                            <>
+                                                <div className="pt-1">
+                                                    <p className="text-[10px] font-black text-muted-foreground uppercase tracking-widest">{copy.learningCaption}</p>
+                                                    {copy.learningNote ? <p className="text-[9px] text-muted-foreground leading-tight mt-0.5">{copy.learningNote}</p> : null}
+                                                </div>
+                                                <div className="grid grid-cols-2 gap-x-4 gap-y-2">
+                                                    {activeLearningItems.map((item) => (
+                                                        <MetricBar key={item.label} label={item.label} value={item.value} color={item.color} />
+                                                    ))}
+                                                </div>
+                                            </>
+                                        )}
                                     </>
                                 ) : (
                                     <>
                                 <div style={{ borderBottom: '1px solid #e5e7eb', paddingBottom: 6, display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 4, WebkitPrintColorAdjust: 'exact', printColorAdjust: 'exact' } as React.CSSProperties}>
                                     <span style={{ fontSize: 8, fontWeight: 900, color: '#9ca3af', textTransform: 'uppercase', letterSpacing: '0.15em', marginRight: 4 }}>Key</span>
-                                    {[
-                                        { label: 'Exam', pts: weight('theory'), color: '#6366f1' },
-                                        { label: 'Practical', pts: weight('practical'), color: '#06b6d4' },
-                                        { label: 'Assign', pts: weight('assignments'), color: '#10b981' },
-                                        { label: 'Attend', pts: weight('attendance'), color: '#8b5cf6' },
-                                        { label: 'Class', pts: weight('classwork'), color: '#f97316' },
-                                        { label: 'Test', pts: weight('assessment'), color: '#f59e0b' },
-                                    ].map((item, i) => (
-                                        <span key={item.label} style={{ display: 'inline-flex', alignItems: 'center' }}>
+                                    {visibleStandardMetrics.map((item, i) => (
+                                        <span key={item.key} style={{ display: 'inline-flex', alignItems: 'center' }}>
                                             {i > 0 && <span style={{ color: '#d1d5db', marginRight: 4, fontSize: 8 }}>·</span>}
                                             <span style={{ width: 6, height: 6, borderRadius: '50%', backgroundColor: item.color, display: 'inline-block', marginRight: 3, flexShrink: 0 }} />
-                                            <span style={{ fontSize: 8, fontWeight: 800, color: item.color }}>{item.label}</span>
-                                            <span style={{ fontSize: 8, fontWeight: 600, color: '#9ca3af', marginLeft: 1 }}>/{item.pts}%</span>
+                                            <span style={{ fontSize: 8, fontWeight: 800, color: item.color }}>{item.short}</span>
+                                            {!showOnlyActive && <span style={{ fontSize: 8, fontWeight: 600, color: '#9ca3af', marginLeft: 1 }}>/{item.pts}%</span>}
                                         </span>
                                     ))}
-                                    <span style={{ fontSize: 8, fontWeight: 700, color: '#6b7280', marginLeft: 4 }}>= 100%</span>
+                                    <span style={{ fontSize: 8, fontWeight: 700, color: '#6b7280', marginLeft: 4 }}>
+                                        {showOnlyActive ? '· Recorded Basis' : '= 100%'}
+                                    </span>
                                 </div>
-                                <MetricBar label={`${copy.theory} (${weight('theory')}%)`} value={theory} color="#6366f1" />
-                                <MetricBar label={`${copy.practical} (${weight('practical')}%)`} value={practical} color="#06b6d4" />
-                                <MetricBar label={`${copy.assignments} (${weight('assignments')}%)`} value={assignments} color="#10b981" />
-                                <MetricBar label={`${copy.attendance} (${weight('attendance')}%)`} value={attendance} color="#8b5cf6" />
-                                <MetricBar label={`${copy.classwork} (${weight('classwork')}%)`} value={classwork} color="#f97316" />
-                                <MetricBar label={`${copy.assessment} (${weight('assessment')}%)`} value={assessment} color="#f59e0b" />
+                                {visibleStandardMetrics.map((item) => (
+                                    <MetricBar
+                                        key={item.key}
+                                        label={showOnlyActive ? item.label : `${item.label} (${item.pts}%)`}
+                                        value={item.value}
+                                        color={item.color}
+                                    />
+                                ))}
                                     </>
                                 )}
                             </div>

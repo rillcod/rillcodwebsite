@@ -14,7 +14,7 @@ import {
 import { cn } from '@/lib/utils';
 import { brandContact } from '@/config/brand';
 import { scoreWeightPercent, scoreWeightsFromReportMetrics } from '@/lib/grading-scheme';
-import { reportHasDisplayableScores } from '@/lib/reports/score';
+import { deriveProgressReportResult, reportHasDisplayableScores } from '@/lib/reports/score';
 import { parseScoreAuthority, progressReportComplement } from '@/lib/reports/complement';
 import {
     formatHostMark,
@@ -132,10 +132,16 @@ export default function ModernReportCard({ report, orgSettings }: {
     const copy = progressReportComplement(parseScoreAuthority(report.engagement_metrics));
     const board = hostSchoolScoreboard(em);
     const learning = hostLearningEvidence(report);
-    const computed = Math.round(
-        theory * weights.theory + classwork * weights.classwork + practical * weights.practical +
-        assignments * weights.assignments + attendance * weights.attendance + assessment * weights.assessment
-    );
+    const derived = deriveProgressReportResult(report, weights);
+    const computed = derived.overallScore;
+    const activeSet = new Set(derived.activeComponents);
+    const showOnlyActive = derived.activeComponents.length > 0 && derived.activeComponents.length < 6;
+    const activeLearningRows = [
+        { label: copy.assignments, value: learning.assignments },
+        { label: copy.practical, value: learning.practical },
+        { label: copy.classwork, value: learning.classwork },
+        { label: copy.attendance, value: learning.attendance },
+    ].filter((row) => row.value != null);
     const overall = board
         ? (board.total?.percent ?? 0)
         : (report.overall_score != null && Number.isFinite(Number(report.overall_score))
@@ -171,14 +177,15 @@ export default function ModernReportCard({ report, orgSettings }: {
     const M_INDUST = '#000000';
     const M_EXEC = ['#C5A059', '#1A1A2E', '#C5A059', '#1A1A2E', '#C5A059', '#1A1A2E'];
     const M_FUT = ['#4f46e5', '#06b6d4', '#10b981', '#f97316', '#f59e0b', '#8b5cf6'];
-    const metrics = [
-        { label: copy.theory, weight: weight('theory'), value: theory, color: isIndustrial ? M_INDUST : isExecutive ? M_EXEC[0] : M_FUT[0] },
-        { label: copy.classwork, weight: weight('classwork'), value: classwork, color: isIndustrial ? M_INDUST : isExecutive ? M_EXEC[1] : M_FUT[1] },
-        { label: copy.practical, weight: weight('practical'), value: practical, color: isIndustrial ? M_INDUST : isExecutive ? M_EXEC[2] : M_FUT[2] },
-        { label: copy.assignments, weight: weight('assignments'), value: assignments, color: isIndustrial ? M_INDUST : isExecutive ? M_EXEC[3] : M_FUT[3] },
-        { label: copy.attendance, weight: weight('attendance'), value: attendance, color: isIndustrial ? M_INDUST : isExecutive ? M_EXEC[4] : M_FUT[4] },
-        { label: copy.assessment, weight: weight('assessment'), value: assessment, color: isIndustrial ? M_INDUST : isExecutive ? M_EXEC[5] : M_FUT[5] },
+    const allMetrics = [
+        { key: 'theory' as const, label: copy.theory, weight: weight('theory'), value: theory, color: isIndustrial ? M_INDUST : isExecutive ? M_EXEC[0] : M_FUT[0] },
+        { key: 'classwork' as const, label: copy.classwork, weight: weight('classwork'), value: classwork, color: isIndustrial ? M_INDUST : isExecutive ? M_EXEC[1] : M_FUT[1] },
+        { key: 'practical' as const, label: copy.practical, weight: weight('practical'), value: practical, color: isIndustrial ? M_INDUST : isExecutive ? M_EXEC[2] : M_FUT[2] },
+        { key: 'assignments' as const, label: copy.assignments, weight: weight('assignments'), value: assignments, color: isIndustrial ? M_INDUST : isExecutive ? M_EXEC[3] : M_FUT[3] },
+        { key: 'attendance' as const, label: copy.attendance, weight: weight('attendance'), value: attendance, color: isIndustrial ? M_INDUST : isExecutive ? M_EXEC[4] : M_FUT[4] },
+        { key: 'assessment' as const, label: copy.assessment, weight: weight('assessment'), value: assessment, color: isIndustrial ? M_INDUST : isExecutive ? M_EXEC[5] : M_FUT[5] },
     ];
+    const metrics = showOnlyActive ? allMetrics.filter((m) => activeSet.has(m.key)) : allMetrics;
 
     return (
         <div
@@ -377,10 +384,12 @@ export default function ModernReportCard({ report, orgSettings }: {
                                         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 6 }}>
                                             <p style={{ fontSize: 8, fontWeight: 900, textTransform: 'uppercase', letterSpacing: '0.2em', color: '#475569' }}>{copy.schoolTestsCaption}</p>
                                             <span style={{ fontSize: 7.5, fontWeight: 800, textTransform: 'uppercase', letterSpacing: '0.12em', color: board.complete ? '#047857' : '#b45309' }}>
-                                                {board.complete ? 'Official 3-Paper Record' : 'Papers In Progress'}
+                                                {board.complete
+                                                    ? (board.papers.length === 3 ? 'Official 3-Paper Record' : `Official ${board.papers.length}-Paper Record`)
+                                                    : 'Papers In Progress'}
                                             </span>
                                         </div>
-                                        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 6, marginBottom: 8 }}>
+                                        <div style={{ display: 'grid', gridTemplateColumns: `repeat(${Math.max(1, board.papers.length)}, 1fr)`, gap: 6, marginBottom: 8 }}>
                                             {board.papers.map((row) => {
                                                 const pct = row.mark?.percent ?? null;
                                                 return (
@@ -428,30 +437,29 @@ export default function ModernReportCard({ report, orgSettings }: {
                                                 {formatHostMark(board.total)}{board.complete && board.total ? ` (${board.total.percent}%)` : ''}
                                             </span>
                                         </div>
-                                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', marginTop: 9, marginBottom: 5, gap: 8 }}>
-                                            <p style={{ fontSize: 8, fontWeight: 900, textTransform: 'uppercase', letterSpacing: '0.18em', color: '#475569', flexShrink: 0 }}>{copy.learningCaption}</p>
-                                            {copy.learningNote ? (
-                                                <p style={{ fontSize: 7.5, lineHeight: 1.25, color: '#6b7280', textAlign: 'right' }}>{copy.learningNote}</p>
-                                            ) : null}
-                                        </div>
-                                        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '7px 12px' }}>
-                                            {[
-                                                { label: copy.assignments, value: learning.assignments },
-                                                { label: copy.practical, value: learning.practical },
-                                                { label: copy.classwork, value: learning.classwork },
-                                                { label: copy.attendance, value: learning.attendance },
-                                            ].map((row) => (
-                                                <div key={row.label}>
-                                                    <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 2 }}>
-                                                        <span style={{ fontSize: 7.5, fontWeight: 900, textTransform: 'uppercase', letterSpacing: '0.08em', color: '#64748b' }}>{row.label}</span>
-                                                        <span style={{ fontSize: 11, fontWeight: 900, color: '#1f2937' }}>{row.value != null ? `${row.value}%` : '—'}</span>
-                                                    </div>
-                                                    <div style={{ height: 4.5, width: '100%', background: isIndustrial ? '#f5f5f5' : '#f1f5f9', border: isIndustrial ? '1px solid #000' : '1px solid #e2e8f0', borderRadius: isIndustrial ? 0 : 999, overflow: 'hidden' }}>
-                                                        <div style={{ height: '100%', width: `${row.value ?? 0}%`, background: accent, borderRadius: isIndustrial ? 0 : 999 }} />
-                                                    </div>
+                                        {activeLearningRows.length > 0 && (
+                                            <>
+                                                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', marginTop: 9, marginBottom: 5, gap: 8 }}>
+                                                    <p style={{ fontSize: 8, fontWeight: 900, textTransform: 'uppercase', letterSpacing: '0.18em', color: '#475569', flexShrink: 0 }}>{copy.learningCaption}</p>
+                                                    {copy.learningNote ? (
+                                                        <p style={{ fontSize: 7.5, lineHeight: 1.25, color: '#6b7280', textAlign: 'right' }}>{copy.learningNote}</p>
+                                                    ) : null}
                                                 </div>
-                                            ))}
-                                        </div>
+                                                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '7px 12px' }}>
+                                                    {activeLearningRows.map((row) => (
+                                                        <div key={row.label}>
+                                                            <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 2 }}>
+                                                                <span style={{ fontSize: 7.5, fontWeight: 900, textTransform: 'uppercase', letterSpacing: '0.08em', color: '#64748b' }}>{row.label}</span>
+                                                                <span style={{ fontSize: 11, fontWeight: 900, color: '#1f2937' }}>{row.value != null ? `${row.value}%` : '—'}</span>
+                                                            </div>
+                                                            <div style={{ height: 4.5, width: '100%', background: isIndustrial ? '#f5f5f5' : '#f1f5f9', border: isIndustrial ? '1px solid #000' : '1px solid #e2e8f0', borderRadius: isIndustrial ? 0 : 999, overflow: 'hidden' }}>
+                                                                <div style={{ height: '100%', width: `${row.value ?? 0}%`, background: accent, borderRadius: isIndustrial ? 0 : 999 }} />
+                                                            </div>
+                                                        </div>
+                                                    ))}
+                                                </div>
+                                            </>
+                                        )}
                                     </>
                                 ) : (
                                     <>
