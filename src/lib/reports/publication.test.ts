@@ -50,6 +50,49 @@ describe('progressReportPublishIssues', () => {
     section_class: 'Abundant Grace · Teen Dev · JSS 1 - SS 3',
     course_name: 'Creative Coding with Scratch',
   })).toContain('course_name does not match the learner\'s class programme — choose the course that matches their class before publishing'));
+
+  it('allows publishing an exam-only or single-test report in Standard Format', () => {
+    expect(progressReportPublishIssues({
+      ...validReport,
+      theory_score: 80,
+      practical_score: null,
+      attendance_score: null,
+      participation_score: null,
+      overall_score: 80,
+      overall_grade: 'A1',
+      engagement_metrics: { classwork_score: null, assessment_score: null },
+    })).toEqual([]);
+  });
+
+  it('allows publishing a scoped Exam-only or 1-Test+Exam compulsory school report', () => {
+    expect(progressReportPublishIssues({
+      ...validReport,
+      theory_score: null,
+      practical_score: null,
+      attendance_score: null,
+      participation_score: null,
+      overall_score: 80,
+      overall_grade: 'A1',
+      engagement_metrics: {
+        score_authority: 'host_school',
+        programme_standing: 'compulsory',
+        active_papers: ['examination'],
+        examination_earned: 48,
+        examination_max: 60,
+      },
+    })).toEqual([]);
+  });
+
+  it('rejects a Standard Format report with no recorded scores at all', () => {
+    expect(progressReportPublishIssues({
+      ...validReport,
+      theory_score: null,
+      practical_score: null,
+      attendance_score: null,
+      participation_score: null,
+      engagement_metrics: { classwork_score: null, assessment_score: null },
+    })).toContain('Record at least one test, examination, or coursework score before publishing');
+  });
 });
 
 describe('publishedProgressReportEditIssue', () => {

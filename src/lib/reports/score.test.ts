@@ -45,6 +45,33 @@ describe('progress report score adapter', () => {
     })).toMatchObject({ overallScore: 66, overallGrade: 'B3' });
   });
 
+  it('scores single-test and exam-only records fairly without counting blank boxes as zero', () => {
+    expect(deriveProgressReportResult({
+      theory_score: 80,
+      practical_score: null,
+      attendance_score: null,
+      participation_score: null,
+      engagement_metrics: { classwork_score: null, assessment_score: null },
+    })).toMatchObject({ overallScore: 80, overallGrade: 'A1', activeComponents: ['theory'] });
+
+    expect(deriveProgressReportResult({
+      theory_score: null,
+      practical_score: null,
+      attendance_score: null,
+      participation_score: null,
+      engagement_metrics: { classwork_score: null, assessment_score: 75 },
+    })).toMatchObject({ overallScore: 75, overallGrade: 'A1', activeComponents: ['assessment'] });
+
+    // Typed 0 is an actual score and counts; null boxes remain skipped
+    expect(deriveProgressReportResult({
+      theory_score: 80,
+      practical_score: null,
+      attendance_score: null,
+      participation_score: null,
+      engagement_metrics: { classwork_score: null, assessment_score: 0 },
+    })).toMatchObject({ overallScore: 46, overallGrade: 'D7', activeComponents: ['theory', 'assessment'] });
+  });
+
   it('derives the compulsory overall from added papers, not the 6-box weights', () => {
     expect(deriveHostSchoolReportResult({
       score_authority: 'host_school',

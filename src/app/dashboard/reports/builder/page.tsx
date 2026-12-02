@@ -5075,18 +5075,6 @@ function ReportBuilderInner() {
                                                                     title="Permanently wipe — removes auth login and all records"
                                                                     disabled={wipingStudentId === s.id}
                                                                     onClick={(e) => { e.stopPropagation(); void wipeStudentFromBuilder(s as PortalUser); }}
-                                                                    className="absolute right-2 top-2 flex min-h-9 min-w-9 items-center justify-center rounded-lg border border-rose-600/40 bg-rose-600/10 p-2 text-rose-600 dark:text-rose-400 opacity-0 transition-all hover:bg-rose-600/20 disabled:opacity-50 group-hover:opacity-100"
-                                                                >
-                                                                    {wipingStudentId === s.id
-                                                                        ? <span className="inline-block h-3.5 w-3.5 animate-spin rounded-full border-2 border-rose-500 border-t-transparent" />
-                                                                        : <TrashIcon className="h-3.5 w-3.5" />}
-                                                                </button>
-                                                            {canWipeStudents && (
-                                                                <button
-                                                                    type="button"
-                                                                    title="Permanently wipe — removes auth login and all records"
-                                                                    disabled={wipingStudentId === s.id}
-                                                                    onClick={(e) => { e.stopPropagation(); void wipeStudentFromBuilder(s as PortalUser); }}
                                                                     className="absolute right-2 top-2 flex min-h-10 min-w-10 items-center justify-center rounded-lg border border-rose-600/40 bg-rose-600/10 p-2.5 text-rose-600 dark:text-rose-400 opacity-100 transition-all hover:bg-rose-600/20 disabled:opacity-50 sm:opacity-0 sm:group-hover:opacity-100"
                                                                 >
                                                                     {wipingStudentId === s.id
