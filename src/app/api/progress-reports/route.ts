@@ -14,11 +14,11 @@ import { reconcileReportCourseFromClassContext } from '@/lib/reports/class-cours
 import { getTeacherSchoolIds } from '@/lib/auth-utils';
 import { logAudit } from '@/lib/audit/log';
 import {
-  allProgressReportScoresPresent,
   applyOptionalScoresToPayload,
   deriveHostSchoolReportResult,
   deriveProgressReportResult,
-  PROGRESS_REPORT_SCORE_FIELDS,
+  hasAnyProgressReportScore,
+  touchesProgressReportScores,
 } from '@/lib/reports/score';
 import { findCanonicalProgressReport } from '@/lib/reports/canonical-report';
 import { loadEffectiveScoreWeights } from '@/lib/grading-scheme';
@@ -317,8 +317,8 @@ export async function POST(request: NextRequest) {
       insertPayload.overall_score = null;
       insertPayload.overall_grade = null;
     }
-  } else if (PROGRESS_REPORT_SCORE_FIELDS.every((field) => field in body)
-    && allProgressReportScoresPresent(updatePayload as Record<string, unknown>)) {
+  } else if (touchesProgressReportScores(body)
+    && hasAnyProgressReportScore(updatePayload as Record<string, unknown>)) {
     try {
       const weighting = await loadEffectiveScoreWeights(admin as any, {
         schoolId: String(updatePayload.school_id ?? insertPayload.school_id ?? '') || null,
@@ -332,6 +332,7 @@ export async function POST(request: NextRequest) {
       insertPayload.overall_grade = result.overallGrade;
       const weightingSnapshot = {
         score_weights: weighting.weights,
+        active_components: result.activeComponents,
         grading_scheme_id: weighting.scheme?.id ?? null,
         grading_scheme_name: weighting.scheme?.name ?? 'Rillcod balanced evidence model',
       };

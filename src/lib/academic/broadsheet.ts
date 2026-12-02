@@ -2,6 +2,7 @@ import {
   hostPapersFromMetrics,
   hostSchoolTotal,
   hostPapersComplete,
+  parseActiveHostPapers,
   type HostAssessmentKind,
   type HostMark,
   type HostPaperMarks,
@@ -60,10 +61,6 @@ export type BroadsheetSummary = {
   lowestPercent: number | null;
 };
 
-function missingPapers(papers: HostPaperMarks): HostAssessmentKind[] {
-  return BROADSHEET_PAPERS.filter((kind) => !papers[kind]);
-}
-
 /**
  * Ranks by total percent, highest first. Equal totals share a position and the next
  * position skips accordingly — two learners on 1st means the next is 3rd, which is
@@ -91,10 +88,11 @@ function assignPositions(rows: BroadsheetRow[]): void {
 export function buildBroadsheet(sources: BroadsheetSource[]): BroadsheetSummary {
   const rows: BroadsheetRow[] = (sources ?? []).map((source) => {
     const papers = hostPapersFromMetrics(source.metrics);
-    const complete = hostPapersComplete(papers);
-    // A total is only meaningful once every paper is in; a part-total read as a
+    const activeKinds = parseActiveHostPapers(source.metrics);
+    const complete = hostPapersComplete(papers, activeKinds);
+    // A total is only meaningful once every required paper is in; a part-total read as a
     // final mark is how a learner ends up looking like a failure mid-term.
-    const total = complete ? hostSchoolTotal(papers) : null;
+    const total = complete ? hostSchoolTotal(papers, activeKinds) : null;
     return {
       studentId: source.studentId,
       studentName: source.studentName,
@@ -103,7 +101,7 @@ export function buildBroadsheet(sources: BroadsheetSource[]): BroadsheetSummary 
       grade: total ? getWAECGrade(total.percent).code : null,
       position: null,
       complete,
-      missing: missingPapers(papers),
+      missing: activeKinds.filter((kind) => !papers[kind]),
     };
   });
 

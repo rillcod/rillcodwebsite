@@ -11,10 +11,39 @@ import { parseScoreAuthority } from "@/lib/reports/complement";
 
 export type HostAssessmentKind = "first_test" | "second_test" | "examination";
 
+export const ALL_HOST_ASSESSMENT_KINDS: readonly HostAssessmentKind[] = [
+  "first_test",
+  "second_test",
+  "examination",
+] as const;
+
 export function parseHostAssessmentKind(value: unknown): HostAssessmentKind | null {
   return value === "first_test" || value === "second_test" || value === "examination"
     ? value
     : null;
+}
+
+/**
+ * Resolve which school papers were conducted for this record (e.g. all 3 papers,
+ * 1st Test + Exam, Exam only, or 1st Test only). Defaults to all 3 when unset.
+ */
+export function parseActiveHostPapers(value: unknown): HostAssessmentKind[] {
+  const rawList = Array.isArray(value)
+    ? value
+    : value && typeof value === "object" && !Array.isArray(value) && Array.isArray((value as Record<string, unknown>).active_papers)
+      ? ((value as Record<string, unknown>).active_papers as unknown[])
+      : null;
+  if (!rawList) return [...ALL_HOST_ASSESSMENT_KINDS];
+  const valid = new Set(
+    rawList.map(parseHostAssessmentKind).filter((k): k is HostAssessmentKind => k !== null),
+  );
+  if (valid.size === 0) return [...ALL_HOST_ASSESSMENT_KINDS];
+  return ALL_HOST_ASSESSMENT_KINDS.filter((kind) => valid.has(kind));
+}
+
+/** Infer which papers were actually recorded when at least one mark is entered. */
+export function inferRecordedHostPapers(papers: HostPaperMarks): HostAssessmentKind[] {
+  return ALL_HOST_ASSESSMENT_KINDS.filter((kind) => !!papers[kind]);
 }
 
 export function hostAssessmentKindFromExam(exam: {
@@ -233,8 +262,12 @@ export function mergeHostPaperExamIds(
   };
 }
 
-export function hostPapersComplete(papers: HostPaperMarks): boolean {
-  return Boolean(papers.first_test && papers.second_test && papers.examination);
+export function hostPapersComplete(
+  papers: HostPaperMarks,
+  activePapers?: readonly HostAssessmentKind[] | null,
+): boolean {
+  const required = activePapers && activePapers.length > 0 ? activePapers : ALL_HOST_ASSESSMENT_KINDS;
+  return required.length > 0 && required.every((kind) => Boolean(papers[kind]));
 }
 
 export function hostMarksFromCbtSessions(
@@ -273,8 +306,12 @@ export function hostMarksFromCbtSessions(
   return picked;
 }
 
-export function hostSchoolTotal(papers: HostPaperMarks): HostMark | null {
-  const present = (["first_test", "second_test", "examination"] as const)
+export function hostSchoolTotal(
+  papers: HostPaperMarks,
+  activePapers?: readonly HostAssessmentKind[] | null,
+): HostMark | null {
+  const kinds = activePapers && activePapers.length > 0 ? activePapers : ALL_HOST_ASSESSMENT_KINDS;
+  const present = kinds
     .map((kind) => papers[kind])
     .filter((mark): mark is HostMark => !!mark);
   if (present.length === 0) return null;
@@ -291,18 +328,32 @@ export function hostTestsCombined(papers: HostPaperMarks): HostMark | null {
   });
 }
 
-export function hostAssessmentMetricFields(papers: HostPaperMarks) {
-  const total = hostSchoolTotal(papers);
+export function hostAssessmentMetricFields(
+  papers: HostPaperMarks,
+  activePapers?: readonly HostAssessmentKind[] | null,
+) {
+  const scopedKinds = activePapers && activePapers.length > 0
+    ? ALL_HOST_ASSESSMENT_KINDS.filter((kind) => activePapers.includes(kind))
+    : null;
+  const effectivePapers: HostPaperMarks = scopedKinds
+    ? {
+        first_test: scopedKinds.includes("first_test") ? papers.first_test : null,
+        second_test: scopedKinds.includes("second_test") ? papers.second_test : null,
+        examination: scopedKinds.includes("examination") ? papers.examination : null,
+      }
+    : papers;
+  const total = hostSchoolTotal(effectivePapers, scopedKinds);
   return {
-    first_test_score: papers.first_test?.percent ?? null,
-    second_test_score: papers.second_test?.percent ?? null,
-    examination_score: papers.examination?.percent ?? null,
-    first_test_earned: papers.first_test?.earned ?? null,
-    second_test_earned: papers.second_test?.earned ?? null,
-    examination_earned: papers.examination?.earned ?? null,
-    first_test_max: papers.first_test?.max ?? null,
-    second_test_max: papers.second_test?.max ?? null,
-    examination_max: papers.examination?.max ?? null,
+    ...(scopedKinds ? { active_papers: scopedKinds } : {}),
+    first_test_score: effectivePapers.first_test?.percent ?? null,
+    second_test_score: effectivePapers.second_test?.percent ?? null,
+    examination_score: effectivePapers.examination?.percent ?? null,
+    first_test_earned: effectivePapers.first_test?.earned ?? null,
+    second_test_earned: effectivePapers.second_test?.earned ?? null,
+    examination_earned: effectivePapers.examination?.earned ?? null,
+    first_test_max: effectivePapers.first_test?.max ?? null,
+    second_test_max: effectivePapers.second_test?.max ?? null,
+    examination_max: effectivePapers.examination?.max ?? null,
     host_total_earned: total?.earned ?? null,
     host_total_max: total?.max ?? null,
     host_total_percent: total?.percent ?? null,
@@ -359,11 +410,20 @@ export function mergeHostSchoolMetrics(stored: unknown, incoming: unknown): Reco
   const merged = { ...storedRec, ...incomingRec };
   if (parseScoreAuthority(merged) !== 'host_school') return merged;
 
+  const hasIncomingScope = Array.isArray(incomingRec.active_papers) && incomingRec.active_papers.length > 0;
+  const hasStoredScope = Array.isArray(storedRec.active_papers) && storedRec.active_papers.length > 0;
+  const activeKinds = hasIncomingScope
+    ? parseActiveHostPapers(incomingRec)
+    : hasStoredScope
+      ? parseActiveHostPapers(storedRec)
+      : undefined;
+
   const papers = mergeHostPaperMarks(hostPapersFromMetrics(storedRec), hostPapersFromMetrics(incomingRec));
   for (const key of HOST_PAPER_METRIC_KEYS) {
     delete merged[key];
   }
-  return { ...merged, ...hostAssessmentMetricFields(papers) };
+  delete merged.active_papers;
+  return { ...merged, ...hostAssessmentMetricFields(papers, activeKinds) };
 }
 
 function markFromStored(
@@ -396,6 +456,7 @@ function markFromStored(
 
 export type HostSchoolScoreboard = {
   papers: Array<{ kind: HostAssessmentKind; label: string; mark: HostMark | null }>;
+  activeKinds: HostAssessmentKind[];
   total: HostMark | null;
   complete: boolean;
 };
@@ -406,16 +467,22 @@ export function hostSchoolScoreboard(metrics: unknown): HostSchoolScoreboard | n
     metrics && typeof metrics === "object" && !Array.isArray(metrics)
       ? (metrics as Record<string, unknown>)
       : {};
-  const papers = (["first_test", "second_test", "examination"] as const)
-    .map((kind) => {
-      const mark = markFromStored(rec, kind);
-      return { kind, label: hostPaperLabel(kind), mark };
-    });
-  const derivedTotal = hostSchoolTotal({
-      first_test: papers.find((row) => row.kind === "first_test")?.mark ?? null,
-      second_test: papers.find((row) => row.kind === "second_test")?.mark ?? null,
-      examination: papers.find((row) => row.kind === "examination")?.mark ?? null,
-    });
+  const hasExplicitScope = Array.isArray(rec.active_papers) && rec.active_papers.length > 0;
+  const activeKinds = parseActiveHostPapers(rec);
+  const allMarks: HostPaperMarks = {
+    first_test: markFromStored(rec, "first_test"),
+    second_test: markFromStored(rec, "second_test"),
+    examination: markFromStored(rec, "examination"),
+  };
+  const displayKinds = hasExplicitScope && activeKinds.length < 3
+    ? activeKinds
+    : [...ALL_HOST_ASSESSMENT_KINDS];
+  const papers = displayKinds.map((kind) => ({
+    kind,
+    label: hostPaperLabel(kind),
+    mark: allMarks[kind],
+  }));
+  const derivedTotal = hostSchoolTotal(allMarks, activeKinds);
   const storedTotal =
     markFromEarned(rec.host_total_earned, rec.host_total_max) ||
     markFromPercent(rec.host_total_percent, rec.host_total_max);
@@ -424,8 +491,9 @@ export function hostSchoolScoreboard(metrics: unknown): HostSchoolScoreboard | n
   const total = derivedTotal || storedTotal;
   return {
     papers,
+    activeKinds,
     total,
-    complete: papers.every((paper) => !!paper.mark),
+    complete: hostPapersComplete(allMarks, activeKinds),
   };
 }
 

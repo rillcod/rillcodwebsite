@@ -2104,7 +2104,7 @@ export default function ClassDetailPage() {
                         schoolId: cls?.school_id ?? undefined,
                         courseId: cls?.current_course_id ?? undefined,
                       })}
-                      className="inline-flex h-9 items-center justify-center gap-1.5 rounded-xl bg-emerald-600 px-3 text-xs font-bold text-white shadow-sm transition-colors hover:bg-emerald-700"
+                      className="inline-flex h-9 items-center justify-center gap-1.5 rounded-xl bg-emerald-700 px-3 text-xs font-bold text-white shadow-sm transition-colors hover:bg-emerald-800"
                     >
                       <PencilSquareIconOutline className="h-3.5 w-3.5" />
                       Write Reports

@@ -2144,7 +2144,7 @@ export default function ExamDetailPage() {
                     setQuestionsOpen(true);
                     setRegradeNotice(null);
                   }}
-                  className="shrink-0 inline-flex items-center justify-center gap-1.5 rounded-xl bg-amber-600 hover:bg-amber-700 px-3.5 py-2 text-xs font-black text-white shadow-sm transition-colors"
+                  className="shrink-0 inline-flex items-center justify-center gap-1.5 rounded-xl bg-amber-800 hover:bg-amber-900 px-3.5 py-2 text-xs font-black text-white shadow-sm transition-colors"
                 >
                   Review &amp; Fix Now →
                 </button>
@@ -2401,7 +2401,7 @@ export default function ExamDetailPage() {
                                 setKeyEdits((prev) => ({ ...prev, [q.id]: auditItem.suggestedOption! }));
                                 setPolicyEdits((prev) => ({ ...prev, [q.id]: { mode: 'single' } }));
                               }}
-                              className="shrink-0 rounded-lg bg-amber-600 hover:bg-amber-700 px-2.5 py-1 text-[11px] font-black text-white"
+                              className="shrink-0 rounded-lg bg-amber-800 hover:bg-amber-900 px-2.5 py-1 text-[11px] font-black text-white"
                             >
                               Switch Key to Option {auditItem.suggestedOptionLabel}
                             </button>

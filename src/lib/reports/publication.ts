@@ -47,8 +47,10 @@ export function publishedProgressReportEditIssue(
 export function progressReportPublishIssues(report: ReportLike): string[] {
   const issues: string[] = [];
   const text = (value: unknown) => String(value ?? '').trim();
+  const isUnset = (value: unknown) => value === null || value === undefined || value === '';
   const score = (value: unknown) => typeof value === 'number' ? value : Number.parseFloat(String(value ?? ''));
-  const scoreReady = (value: unknown) => Number.isFinite(score(value)) && score(value) >= 0 && score(value) <= 100;
+  const scoreReady = (value: unknown) => !isUnset(value) && Number.isFinite(score(value)) && score(value) >= 0 && score(value) <= 100;
+  const optionalScoreInvalid = (value: unknown) => !isUnset(value) && !scoreReady(value);
   const metrics = report.engagement_metrics && typeof report.engagement_metrics === 'object' && !Array.isArray(report.engagement_metrics)
     ? report.engagement_metrics as Record<string, unknown>
     : {};
@@ -60,7 +62,12 @@ export function progressReportPublishIssues(report: ReportLike): string[] {
   const hostSchool = parseScoreAuthority(metrics) === 'host_school';
   const hostBoard = hostSchoolScoreboard(metrics);
   if (hostSchool && !hostBoard?.complete) {
-    issues.push('First Test, Second Test and Examination marks are all required for this compulsory school report');
+    const customScope = Array.isArray(metrics.active_papers) && hostBoard && hostBoard.activeKinds.length < 3;
+    issues.push(
+      customScope
+        ? `${hostBoard.papers.map((p) => p.label).join(' and ')} mark${hostBoard.papers.length === 1 ? ' is' : 's are'} required before publishing`
+        : 'First Test, Second Test and Examination marks are all required for this compulsory school report',
+    );
   }
 
   if (!text(report.student_id)) issues.push('student_id is required before publishing');
@@ -83,15 +90,28 @@ export function progressReportPublishIssues(report: ReportLike): string[] {
   if (!text(report.report_date)) issues.push('report_date is required before publishing');
   if (!text(report.instructor_name)) issues.push('instructor_name is required before publishing');
   if (!hostSchool) {
-    if (!scoreReady(report.theory_score)) issues.push('theory_score must be between 0 and 100 before publishing');
-    if (!scoreReady(metrics.assessment_score)) issues.push('assessment_score must be between 0 and 100 before publishing');
+    if (optionalScoreInvalid(report.theory_score)) issues.push('theory_score must be between 0 and 100 before publishing');
+    if (optionalScoreInvalid(metrics.assessment_score)) issues.push('assessment_score must be between 0 and 100 before publishing');
   }
-  if (!scoreReady(metrics.classwork_score)) issues.push('classwork_score must be between 0 and 100 before publishing');
-  if (!scoreReady(report.practical_score)) issues.push('practical_score must be between 0 and 100 before publishing');
-  if (!scoreReady(report.attendance_score)) issues.push('attendance_score must be between 0 and 100 before publishing');
+  if (optionalScoreInvalid(metrics.classwork_score)) issues.push('classwork_score must be between 0 and 100 before publishing');
+  if (optionalScoreInvalid(report.practical_score)) issues.push('practical_score must be between 0 and 100 before publishing');
+  if (optionalScoreInvalid(report.attendance_score)) issues.push('attendance_score must be between 0 and 100 before publishing');
   if (!hostSchool && metrics.assignment_evidence_missing === true) issues.push('assignment evidence is missing; review and enter the real assignment score before publishing');
   if (!hostSchool && metrics.attendance_evidence_missing === true) issues.push('attendance evidence is missing; review and enter the real attendance score before publishing');
-  if (!scoreReady(report.participation_score)) issues.push('participation_score must be between 0 and 100 before publishing');
+  if (optionalScoreInvalid(report.participation_score)) issues.push('participation_score must be between 0 and 100 before publishing');
+  if (!hostSchool) {
+    const hasAtLeastOneComponent = [
+      report.theory_score,
+      metrics.assessment_score,
+      metrics.classwork_score,
+      report.practical_score,
+      report.attendance_score,
+      report.participation_score,
+    ].some((val) => scoreReady(val));
+    if (!hasAtLeastOneComponent) {
+      issues.push('Record at least one test, examination, or coursework score before publishing');
+    }
+  }
   if (!scoreReady(report.overall_score)) issues.push('overall_score must be between 0 and 100 before publishing');
   if (!text(report.overall_grade)) issues.push('overall_grade is required before publishing');
   if (!text(report.key_strengths)) issues.push('key_strengths is required before publishing');

@@ -75,10 +75,10 @@ import {
     writerSessionStorageKey,
 } from '@/lib/reports/writer-start';
 import { LearnerReportFlowStrip, learnerReportHref } from '@/components/reports/LearnerReportFlowStrip';
-import { automaticResultHasNoEvidence, isUnsetScore, parseOptionalScore, parseScoreForDisplay, scoreFieldToFormValue } from '@/lib/reports/score';
+import { automaticResultHasNoEvidence, deriveProgressReportResult, isUnsetScore, parseOptionalScore, parseScoreForDisplay, scoreFieldToFormValue } from '@/lib/reports/score';
 import { scoreAuthorityFromStanding } from '@/lib/reports/complement';
 import { applyHostAssessmentToReportScores, hostAssessmentMetricFields } from '@/lib/academic/taught-assessment';
-import { emptyHostPaperExamIds, emptyHostPaperMarks, formatHostMark, hostPaperLabel, hostPapersComplete, hostPapersFromMetrics, hostSchoolTotal, markFromEarned, mergeHostPaperExamIds, mergeHostPaperMarks, pickHostPaperExamIds, SUGGESTED_HOST_PAPER_MAX, type HostAssessmentKind, type HostMark, type HostPaperExamIds, type HostPaperMarks } from '@/lib/academic/host-marks';
+import { ALL_HOST_ASSESSMENT_KINDS, emptyHostPaperExamIds, emptyHostPaperMarks, formatHostMark, hostPaperLabel, hostPapersComplete, hostPapersFromMetrics, hostSchoolTotal, inferRecordedHostPapers, markFromEarned, mergeHostPaperExamIds, mergeHostPaperMarks, parseActiveHostPapers, pickHostPaperExamIds, SUGGESTED_HOST_PAPER_MAX, type HostAssessmentKind, type HostMark, type HostPaperExamIds, type HostPaperMarks } from '@/lib/academic/host-marks';
 import { hostPaperDatasheetHref, hostPaperEntryHref, hostPaperEntryLabel } from '@/lib/curriculum/href';
 import { resolveReportClassIdentity } from '@/lib/reports/class-identity';
 import {
@@ -1722,6 +1722,7 @@ function ReportBuilderInner() {
     const classRemainingCount = Math.max(0, classRoster.length - classPublishedCount - classDraftCount);
 
     const [showMoveTermModal, setShowMoveTermModal] = useState(false);
+    const [hostPaperScope, setHostPaperScope] = useState<'auto' | 'three_papers' | 'one_test_exam' | 'exam_only' | 'one_test_only'>('auto');
     const [globalRecordQuery, setGlobalRecordQuery] = useState('');
     const [globalRecordMatches, setGlobalRecordMatches] = useState<StudentReport[]>([]);
     const [searchingGlobalRecords, setSearchingGlobalRecords] = useState(false);
@@ -2777,7 +2778,19 @@ function ReportBuilderInner() {
             const hostPapers = hydratedReport?.calculation_mode === 'manual'
                 ? mergeHostPaperMarks(hostApplied.papers, savedHostPapers)
                 : mergeHostPaperMarks(savedHostPapers, hostApplied.papers);
-            const hostTotal = hostSchoolTotal(hostPapers);
+            const savedActiveList = Array.isArray((existingMetrics as any)?.active_papers)
+                ? parseActiveHostPapers(existingMetrics)
+                : null;
+            if (savedActiveList && savedActiveList.length === 1 && savedActiveList[0] === 'examination') {
+                setHostPaperScope('exam_only');
+            } else if (savedActiveList && savedActiveList.length === 1) {
+                setHostPaperScope('one_test_only');
+            } else if (savedActiveList && savedActiveList.length === 2 && savedActiveList.includes('examination')) {
+                setHostPaperScope('one_test_exam');
+            } else {
+                setHostPaperScope('auto');
+            }
+            const hostTotal = hostSchoolTotal(hostPapers, savedActiveList ?? inferRecordedHostPapers(hostPapers));
             const hostPaperExamIds = mergeHostPaperExamIds(
                 pickHostPaperExamIds(
                     filterCbtExamsByAcademicTerm(
@@ -2787,17 +2800,24 @@ function ReportBuilderInner() {
                         { includeUntagged: true },
                     ),
                     pickHostPaperExamIds(
-                        scopedCbt.map((row: any) => ({
-                            id: row?.cbt_exams?.id,
-                            title: row?.cbt_exams?.title,
-                            metadata: row?.cbt_exams?.metadata,
-                            class_id: row?.cbt_exams?.class_id,
-                            course_id: row?.cbt_exams?.course_id,
-                            end_time: row?.end_time,
-                        })),
-                        { classId: targetClassId, courseId: evidenceCourseId },
-                    ),
-                );
+                        filterCbtExamsByAcademicTerm(
+                            (examRes.data || []) as any[],
+                            targetTermId,
+                            termBounds,
+                            { includeUntagged: true },
+                        ),
+                        pickHostPaperExamIds(
+                            scopedCbt.map((row: any) => ({
+                                id: row?.cbt_exams?.id,
+                                title: row?.cbt_exams?.title,
+                                metadata: row?.cbt_exams?.metadata,
+                                class_id: row?.cbt_exams?.class_id,
+                                course_id: row?.cbt_exams?.course_id,
+                                end_time: row?.end_time,
+                            })),
+                            { classId: targetClassId, courseId: evidenceCourseId },
+                        ),
+                    );
                 const writtenExamPcts = ((writtenExamRes?.data ?? []) as any[])
                     .filter((w: any) => {
                         const ex = Array.isArray(w.exams) ? w.exams[0] : w.exams;
@@ -2937,17 +2957,44 @@ function ReportBuilderInner() {
         pendingScoreEditRef.current = null;
     }, []);
 
-    // One Academic Office weighting policy drives preview, bulk entry and API saves.
-    const rawOverallScore = computeWeightedScore({
-        theory: parseScoreForDisplay(form.theory_score),
-        classwork: parseScoreForDisplay(form.classwork_score),
-        practical: parseScoreForDisplay(form.practical_score),
-        assignments: parseScoreForDisplay(form.attendance_score),
-        attendance: parseScoreForDisplay(form.participation_score),
-        assessment: parseScoreForDisplay(form.assessment_score),
+    // Smart proportional weighting: blank boxes are skipped (not counted as zero), while typed 0 counts in full.
+    const derivedStandardResult = deriveProgressReportResult({
+        theory_score: parseOptionalScore(form.theory_score),
+        practical_score: parseOptionalScore(form.practical_score),
+        attendance_score: parseOptionalScore(form.attendance_score),
+        participation_score: parseOptionalScore(form.participation_score),
+        engagement_metrics: {
+            classwork_score: parseOptionalScore(form.classwork_score),
+            assessment_score: parseOptionalScore(form.assessment_score),
+        },
     }, effectiveWeighting.weights);
-    const overallScore = reportScoreAuthority === 'host_school' && studentStats.hostTotal != null
-        ? studentStats.hostTotal
+    const rawOverallScore = derivedStandardResult.overallScore;
+
+    const effectiveActiveHostPapers: HostAssessmentKind[] = (() => {
+        if (hostPaperScope === 'exam_only') return ['examination'];
+        if (hostPaperScope === 'one_test_only') {
+            return studentStats.hostPapers.second_test && !studentStats.hostPapers.first_test
+                ? ['second_test']
+                : ['first_test'];
+        }
+        if (hostPaperScope === 'one_test_exam') {
+            return studentStats.hostPapers.second_test && !studentStats.hostPapers.first_test
+                ? ['second_test', 'examination']
+                : ['first_test', 'examination'];
+        }
+        if (hostPaperScope === 'three_papers') return [...ALL_HOST_ASSESSMENT_KINDS];
+        const recorded = inferRecordedHostPapers(studentStats.hostPapers);
+        return recorded.length > 0 ? recorded : [...ALL_HOST_ASSESSMENT_KINDS];
+    })();
+    const visibleHostPaperKinds: HostAssessmentKind[] =
+        hostPaperScope === 'auto' || hostPaperScope === 'three_papers'
+            ? [...ALL_HOST_ASSESSMENT_KINDS]
+            : effectiveActiveHostPapers;
+    const effectiveHostTotalMark = hostSchoolTotal(studentStats.hostPapers, effectiveActiveHostPapers);
+    const effectiveHostTotalPct = effectiveHostTotalMark?.percent ?? null;
+
+    const overallScore = reportScoreAuthority === 'host_school'
+        ? (effectiveHostTotalPct ?? 0)
         : rawOverallScore;
 
     const standardScoreKeys = [
@@ -2960,16 +3007,18 @@ function ReportBuilderInner() {
     ] as const;
 
     const filledScoresCount = reportScoreAuthority === 'host_school'
-        ? Object.values(studentStats.hostPapers).filter((v) => v != null).length
+        ? effectiveActiveHostPapers.filter((k) => studentStats.hostPapers[k] != null).length
         : standardScoreKeys.filter((k) => !isUnsetScore(form[k])).length;
 
-    const totalScoresCount = reportScoreAuthority === 'host_school' ? 3 : 6;
+    const totalScoresCount = reportScoreAuthority === 'host_school'
+        ? effectiveActiveHostPapers.length
+        : Math.max(1, filledScoresCount || 6);
     const isAllScoresFilled = reportScoreAuthority === 'host_school'
-        ? hostPapersComplete(studentStats.hostPapers)
-        : filledScoresCount === totalScoresCount;
+        ? hostPapersComplete(studentStats.hostPapers, effectiveActiveHostPapers)
+        : filledScoresCount > 0;
     const isPartiallyFilled = filledScoresCount > 0 && !isAllScoresFilled;
     const hostPaperRows = reportScoreAuthority === 'host_school'
-        ? (['first_test', 'second_test', 'examination'] as HostAssessmentKind[]).map((kind) => {
+        ? visibleHostPaperKinds.map((kind) => {
             const examId = studentStats.hostPaperExamIds[kind];
             return {
                 kind,
@@ -3063,8 +3112,8 @@ function ReportBuilderInner() {
 
         if (!needsStrengths && !needsGrowth) return;
 
-        // Ensure overall score and relevant scores are ready before generating
-        const hasScores = (parseOptionalScore(form.theory_score) ?? 0) > 0 || (parseOptionalScore(form.practical_score) ?? 0) > 0;
+        // Ensure at least one valid score is present before drafting feedback
+        const hasScores = filledScoresCount > 0 && overallScore > 0;
         if (!hasScores) return;
 
         const triggerPreemptiveAI = async () => {
@@ -3157,11 +3206,13 @@ function ReportBuilderInner() {
     }, [selectedStudent?.id, prefStudentId, sessionConfig.class_id, prefClassId, sessionConfig.course_id]);
 
     const scoreValue = (value: string) => Number.parseFloat(value);
-    const scoreReady = (value: string) => Number.isFinite(scoreValue(value)) && scoreValue(value) >= 0 && scoreValue(value) <= 100;
+    const scoreReady = (value: string) => !isUnsetScore(value) && Number.isFinite(scoreValue(value)) && scoreValue(value) >= 0 && scoreValue(value) <= 100;
+    const optionalScoreBad = (value: string) => !isUnsetScore(value) && !scoreReady(value);
     const publishQualityIssues = (() => {
         const issues: string[] = [];
-        if (reportScoreAuthority === 'host_school' && !hostPapersComplete(studentStats.hostPapers)) {
-            issues.push('Record First Test, Second Test and Examination marks before publishing this compulsory school report.');
+        if (reportScoreAuthority === 'host_school' && !hostPapersComplete(studentStats.hostPapers, effectiveActiveHostPapers)) {
+            const labelList = effectiveActiveHostPapers.map((k) => hostPaperLabel(k)).join(' and ');
+            issues.push(`Enter ${labelList} mark${effectiveActiveHostPapers.length === 1 ? '' : 's'} before publishing.`);
         }
         const isManual = selectedStudent?.id?.startsWith('manual-') || selectedStudent?.id?.startsWith('students-');
         const hasSchoolPeriod = isSchoolSection(sessionConfig.school_section)
@@ -3183,12 +3234,15 @@ function ReportBuilderInner() {
         if (!sessionConfig.course_id || !sessionConfig.course_name.trim()) issues.push('Course is required.');
         if (!sessionConfig.instructor_name.trim()) issues.push('Instructor name is required.');
         if (!sessionConfig.report_date) issues.push('Report date is required.');
-        if (reportScoreAuthority !== 'host_school' && !scoreReady(form.theory_score)) issues.push('Examination score must be 0-100.');
-        if (!scoreReady(form.classwork_score)) issues.push('Classwork score must be 0-100.');
-        if (!scoreReady(form.practical_score)) issues.push('Practical score must be 0-100.');
-        if (!scoreReady(form.attendance_score)) issues.push('Assignment score must be 0-100.');
-        if (!scoreReady(form.participation_score)) issues.push('Attendance score must be 0-100.');
-        if (reportScoreAuthority !== 'host_school' && !scoreReady(form.assessment_score)) issues.push('Test / CA score must be 0-100.');
+        if (reportScoreAuthority !== 'host_school' && optionalScoreBad(form.theory_score)) issues.push('Examination score must be 0-100.');
+        if (optionalScoreBad(form.classwork_score)) issues.push('Classwork score must be 0-100.');
+        if (optionalScoreBad(form.practical_score)) issues.push('Practical score must be 0-100.');
+        if (optionalScoreBad(form.attendance_score)) issues.push('Assignment score must be 0-100.');
+        if (optionalScoreBad(form.participation_score)) issues.push('Attendance score must be 0-100.');
+        if (reportScoreAuthority !== 'host_school' && optionalScoreBad(form.assessment_score)) issues.push('Test / CA score must be 0-100.');
+        if (reportScoreAuthority !== 'host_school' && filledScoresCount === 0) {
+            issues.push('Enter at least one Test, Examination, or Coursework score before publishing.');
+        }
         if (!form.key_strengths.trim()) issues.push('Key strengths comment is required.');
         if (!form.areas_for_growth.trim()) issues.push('Areas for growth comment is required.');
         return issues;
@@ -3279,7 +3333,9 @@ function ReportBuilderInner() {
                     testAvg: studentStats.assignmentAvg,
                     assignmentCompletion: studentStats.assignmentPct,
                     projectsCompleted: studentStats.projects,
-                    ...(reportScoreAuthority === 'host_school' ? hostAssessmentMetricFields(studentStats.hostPapers) : {}),
+                    ...(reportScoreAuthority === 'host_school'
+                        ? hostAssessmentMetricFields(studentStats.hostPapers, effectiveActiveHostPapers)
+                        : { active_components: derivedStandardResult.activeComponents }),
                 },
             };
 
@@ -3662,7 +3718,7 @@ function ReportBuilderInner() {
     }
 
     const noAutoFillEvidence = existingReport ? automaticResultHasNoEvidence(existingReport) : false;
-    const formHasAnyScore = [
+        const formHasAnyScore = [
         form.theory_score,
         form.classwork_score,
         form.practical_score,
@@ -3670,7 +3726,7 @@ function ReportBuilderInner() {
         form.participation_score,
         form.assessment_score,
     ].some((value) => !isUnsetScore(value))
-        || (reportScoreAuthority === 'host_school' && studentStats.hostTotal != null);
+        || (reportScoreAuthority === 'host_school' && effectiveHostTotalPct != null);
     const previewShowsScores = !noAutoFillEvidence || formHasAnyScore;
 
     const previewData: any = {
@@ -3681,21 +3737,22 @@ function ReportBuilderInner() {
         template_id: modernTemplateId,
         calculation_mode: existingReport?.calculation_mode ?? null,
         calculation_snapshot: existingReport?.calculation_snapshot ?? null,
-        theory_score: reportScoreAuthority === 'host_school' ? null : (previewShowsScores ? parseScoreForDisplay(form.theory_score) : null),
-        practical_score: previewShowsScores ? parseScoreForDisplay(form.practical_score) : null,
-        attendance_score: previewShowsScores ? parseScoreForDisplay(form.attendance_score) : null,
-        participation_score: previewShowsScores ? parseScoreForDisplay(form.participation_score) : null,
+        theory_score: reportScoreAuthority === 'host_school' ? null : (previewShowsScores ? parseOptionalScore(form.theory_score) : null),
+        practical_score: previewShowsScores ? parseOptionalScore(form.practical_score) : null,
+        attendance_score: previewShowsScores ? parseOptionalScore(form.attendance_score) : null,
+        participation_score: previewShowsScores ? parseOptionalScore(form.participation_score) : null,
         overall_score: previewShowsScores ? overallScore : null,
         overall_grade: previewShowsScores ? waecCode : null,
         engagement_metrics: {
-            classwork_score: previewShowsScores ? parseScoreForDisplay(form.classwork_score) : null,
-            assessment_score: reportScoreAuthority === 'host_school' ? null : (previewShowsScores ? parseScoreForDisplay(form.assessment_score) : null),
+            classwork_score: previewShowsScores ? parseOptionalScore(form.classwork_score) : null,
+            assessment_score: reportScoreAuthority === 'host_school' ? null : (previewShowsScores ? parseOptionalScore(form.assessment_score) : null),
             score_authority: reportScoreAuthority,
             programme_standing: reportScoreAuthority === 'host_school' ? 'compulsory' : 'optional',
             score_weights: effectiveWeighting.weights,
+            active_components: derivedStandardResult.activeComponents,
             grading_scheme_id: effectiveWeighting.scheme?.id ?? null,
             grading_scheme_name: effectiveWeighting.scheme?.name ?? 'Rillcod balanced evidence model',
-            ...(reportScoreAuthority === 'host_school' ? hostAssessmentMetricFields(studentStats.hostPapers) : {}),
+            ...(reportScoreAuthority === 'host_school' ? hostAssessmentMetricFields(studentStats.hostPapers, effectiveActiveHostPapers) : {}),
         },
         has_certificate: forceCertificate || overallScore >= 45,
         certificate_text: (forceCertificate || overallScore >= 45)
@@ -4915,11 +4972,10 @@ function ReportBuilderInner() {
                                                 key={tab.id}
                                                 type="button"
                                                 onClick={() => setPickReportFilter(tab.id)}
-                                                className={`min-h-9 rounded-lg px-3 py-1.5 text-xs font-bold transition-all ${
-                                                    pickReportFilter === tab.id
-                                                        ? 'bg-primary text-primary-foreground shadow-sm'
-                                                        : 'text-muted-foreground hover:text-foreground'
-                                                }`}
+                                                className={`min-h-9 rounded-lg px-3 py-1.5 text-xs font-bold transition-all ${pickReportFilter === tab.id
+                                                    ? 'bg-primary text-primary-foreground shadow-sm'
+                                                    : 'text-muted-foreground hover:text-foreground'
+                                                    }`}
                                             >
                                                 {tab.label}
                                             </button>
@@ -4928,11 +4984,10 @@ function ReportBuilderInner() {
                                     <button
                                         type="button"
                                         onClick={() => { setOverrideFilters(v => !v); if (!overrideFilters) setClassFilter(''); else setClassFilter(sessionConfig.section_class); setSearch(''); }}
-                                        className={`min-h-9 rounded-xl border px-3 py-1.5 text-xs font-bold transition-colors ${
-                                            overrideFilters
-                                                ? 'border-amber-500/40 bg-amber-500/15 text-amber-800 dark:text-amber-300'
-                                                : 'border-border bg-background text-muted-foreground hover:bg-muted hover:text-foreground'
-                                        }`}
+                                        className={`min-h-9 rounded-xl border px-3 py-1.5 text-xs font-bold transition-colors ${overrideFilters
+                                            ? 'border-amber-500/40 bg-amber-500/15 text-amber-800 dark:text-amber-300'
+                                            : 'border-border bg-background text-muted-foreground hover:bg-muted hover:text-foreground'
+                                            }`}
                                     >
                                         {overrideFilters ? '✓ Showing All School Students' : 'Search All School'}
                                     </button>
@@ -4992,45 +5047,45 @@ function ReportBuilderInner() {
                                                 <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-3">
                                                     {items.map(({ s, idx }) => (
                                                         <div key={s.id} className="group relative">
-                                                        <button onClick={() => selectStudent(s as PortalUser, idx)}
-                                                            className="w-full rounded-xl border border-border bg-card p-3 text-left shadow-sm transition-all hover:border-primary/50 hover:bg-primary/5 sm:p-3.5">
-                                                            <div className="flex items-center gap-3">
-                                                                <div className="flex h-9 w-9 flex-shrink-0 items-center justify-center rounded-full bg-primary/15 text-sm font-black text-primary">
-                                                                    {s.full_name ? s.full_name[0] : '?'}
-                                                                </div>
-                                                                <div className="min-w-0 flex-1">
-                                                                    <div className="flex flex-wrap items-center gap-1.5">
-                                                                        <p className="truncate text-sm font-bold text-foreground">{s.full_name ?? 'Unnamed'}</p>
-                                                                        {((s as any).grade || (s as any).grade_level) && (
-                                                                            <span className="shrink-0 rounded border border-sky-500/30 bg-sky-500/10 px-1.5 py-0.5 text-[10px] font-black uppercase text-sky-700 dark:text-sky-300">
-                                                                                {(s as any).grade || (s as any).grade_level}
-                                                                            </span>
-                                                                        )}
-                                                                        {reportedIds.has(s.id) ? (
-                                                                            <span className="shrink-0 rounded border border-emerald-500/30 bg-emerald-500/15 px-1.5 py-0.5 text-[10px] font-black uppercase text-emerald-700 dark:text-emerald-400">Published</span>
-                                                                        ) : draftedIds.has(s.id) ? (
-                                                                            <span className="shrink-0 rounded border border-amber-500/30 bg-amber-500/15 px-1.5 py-0.5 text-[10px] font-black uppercase text-amber-800 dark:text-amber-400">Draft</span>
-                                                                        ) : (
-                                                                            <span className="shrink-0 rounded border border-border bg-muted/40 px-1.5 py-0.5 text-[10px] font-bold uppercase text-muted-foreground">Pending</span>
-                                                                        )}
+                                                            <button onClick={() => selectStudent(s as PortalUser, idx)}
+                                                                className="w-full rounded-xl border border-border bg-card p-3 text-left shadow-sm transition-all hover:border-primary/50 hover:bg-primary/5 sm:p-3.5">
+                                                                <div className="flex items-center gap-3">
+                                                                    <div className="flex h-9 w-9 flex-shrink-0 items-center justify-center rounded-full bg-primary/15 text-sm font-black text-primary">
+                                                                        {s.full_name ? s.full_name[0] : '?'}
                                                                     </div>
-                                                                    <p className="truncate text-xs text-muted-foreground">{s.email || s.school_name}</p>
+                                                                    <div className="min-w-0 flex-1">
+                                                                        <div className="flex flex-wrap items-center gap-1.5">
+                                                                            <p className="truncate text-sm font-bold text-foreground">{s.full_name ?? 'Unnamed'}</p>
+                                                                            {((s as any).grade || (s as any).grade_level) && (
+                                                                                <span className="shrink-0 rounded border border-sky-500/30 bg-sky-500/10 px-1.5 py-0.5 text-[10px] font-black uppercase text-sky-700 dark:text-sky-300">
+                                                                                    {(s as any).grade || (s as any).grade_level}
+                                                                                </span>
+                                                                            )}
+                                                                            {reportedIds.has(s.id) ? (
+                                                                                <span className="shrink-0 rounded border border-emerald-500/30 bg-emerald-500/15 px-1.5 py-0.5 text-[10px] font-black uppercase text-emerald-700 dark:text-emerald-400">Published</span>
+                                                                            ) : draftedIds.has(s.id) ? (
+                                                                                <span className="shrink-0 rounded border border-amber-500/30 bg-amber-500/15 px-1.5 py-0.5 text-[10px] font-black uppercase text-amber-800 dark:text-amber-400">Draft</span>
+                                                                            ) : (
+                                                                                <span className="shrink-0 rounded border border-border bg-muted/40 px-1.5 py-0.5 text-[10px] font-bold uppercase text-muted-foreground">Pending</span>
+                                                                            )}
+                                                                        </div>
+                                                                        <p className="truncate text-xs text-muted-foreground">{s.email || s.school_name}</p>
+                                                                    </div>
+                                                                    <span className="ml-auto flex-shrink-0 font-mono text-[10px] text-muted-foreground">#{idx + 1}</span>
                                                                 </div>
-                                                                <span className="ml-auto flex-shrink-0 font-mono text-[10px] text-muted-foreground">#{idx + 1}</span>
-                                                            </div>
-                                                        </button>
-                                                        {canWipeStudents && (
-                                                            <button
-                                                                type="button"
-                                                                title="Permanently wipe — removes auth login and all records"
-                                                                disabled={wipingStudentId === s.id}
-                                                                onClick={(e) => { e.stopPropagation(); void wipeStudentFromBuilder(s as PortalUser); }}
-                                                                className="absolute right-2 top-2 flex min-h-9 min-w-9 items-center justify-center rounded-lg border border-rose-600/40 bg-rose-600/10 p-2 text-rose-600 dark:text-rose-400 opacity-0 transition-all hover:bg-rose-600/20 disabled:opacity-50 group-hover:opacity-100"
-                                                            >
-                                                                {wipingStudentId === s.id
-                                                                    ? <span className="inline-block h-3.5 w-3.5 animate-spin rounded-full border-2 border-rose-500 border-t-transparent"/>
-                                                                    : <TrashIcon className="h-3.5 w-3.5"/>}
                                                             </button>
+                                                            {canWipeStudents && (
+                                                                <button
+                                                                    type="button"
+                                                                    title="Permanently wipe — removes auth login and all records"
+                                                                    disabled={wipingStudentId === s.id}
+                                                                    onClick={(e) => { e.stopPropagation(); void wipeStudentFromBuilder(s as PortalUser); }}
+                                                                    className="absolute right-2 top-2 flex min-h-9 min-w-9 items-center justify-center rounded-lg border border-rose-600/40 bg-rose-600/10 p-2 text-rose-600 dark:text-rose-400 opacity-0 transition-all hover:bg-rose-600/20 disabled:opacity-50 group-hover:opacity-100"
+                                                                >
+                                                                    {wipingStudentId === s.id
+                                                                        ? <span className="inline-block h-3.5 w-3.5 animate-spin rounded-full border-2 border-rose-500 border-t-transparent" />
+                                                                        : <TrashIcon className="h-3.5 w-3.5" />}
+                                                                </button>
                                                             {canWipeStudents && (
                                                                 <button
                                                                     type="button"
@@ -5701,83 +5756,83 @@ function ReportBuilderInner() {
                                     {fetchingStats ? (
                                         <ScorePanelSkeleton />
                                     ) : (
-                                    <div className="space-y-2">
-                                        {/* Honest Pull Recorded Class Scores + Universal 1st/2nd Test + Exam Converter */}
-                                        <div className="rounded-xl border border-primary/25 bg-primary/5 p-2.5 space-y-2">
-                                            <div className="flex flex-wrap items-center justify-between gap-2">
-                                                <span className="text-xs font-bold text-foreground">
-                                                    {reportScoreAuthority === 'host_school'
-                                                        ? 'School Format: Enter 1st Test, 2nd Test & Exam below (adds to 100).'
-                                                        : 'Enter 1st/2nd Test & Exam marks or 0–100% directly below.'}
-                                                </span>
-                                                <button
-                                                    type="button"
-                                                    onClick={() => {
-                                                        guardAutomaticScoreEdit(() => {
-                                                            let filledAny = false;
-                                                            if (reportScoreAuthority === 'host_school') {
-                                                                setStudentStats((prev) => {
-                                                                    const nextPapers: HostPaperMarks = { ...prev.hostPapers };
-                                                                    if (!nextPapers.first_test && prev.evalScore > 0) {
-                                                                        nextPapers.first_test = markFromEarned(Math.round((prev.evalScore * 20) / 100), 20);
+                                        <div className="space-y-2">
+                                            {/* Honest Pull Recorded Class Scores + Universal 1st/2nd Test + Exam Converter */}
+                                            <div className="rounded-xl border border-primary/25 bg-primary/5 p-2.5 space-y-2">
+                                                <div className="flex flex-wrap items-center justify-between gap-2">
+                                                    <span className="text-xs font-bold text-foreground">
+                                                        {reportScoreAuthority === 'host_school'
+                                                            ? 'School Format: Enter 1st Test, 2nd Test & Exam below (adds to 100).'
+                                                            : 'Enter 1st/2nd Test & Exam marks or 0–100% directly below.'}
+                                                    </span>
+                                                    <button
+                                                        type="button"
+                                                        onClick={() => {
+                                                            guardAutomaticScoreEdit(() => {
+                                                                let filledAny = false;
+                                                                if (reportScoreAuthority === 'host_school') {
+                                                                    setStudentStats((prev) => {
+                                                                        const nextPapers: HostPaperMarks = { ...prev.hostPapers };
+                                                                        if (!nextPapers.first_test && prev.evalScore > 0) {
+                                                                            nextPapers.first_test = markFromEarned(Math.round((prev.evalScore * 20) / 100), 20);
+                                                                            filledAny = true;
+                                                                        }
+                                                                        if (!nextPapers.examination && prev.cbtScore > 0) {
+                                                                            nextPapers.examination = markFromEarned(Math.round((prev.cbtScore * 60) / 100), 60);
+                                                                            filledAny = true;
+                                                                        }
+                                                                        const nextTotal = hostSchoolTotal(nextPapers);
+                                                                        return {
+                                                                            ...prev,
+                                                                            hostPapers: nextPapers,
+                                                                            firstTest: nextPapers.first_test?.percent ?? null,
+                                                                            secondTest: nextPapers.second_test?.percent ?? null,
+                                                                            examination: nextPapers.examination?.percent ?? null,
+                                                                            hostTotal: nextTotal?.percent ?? null,
+                                                                            hostTotalMark: nextTotal,
+                                                                        };
+                                                                    });
+                                                                }
+                                                                // Pull ONLY real recorded marks — never invent fake fallback scores!
+                                                                const autoExam = smartExamScore != null ? String(smartExamScore) : '';
+                                                                const autoTest = combinedTestAvg != null ? String(combinedTestAvg) : '';
+                                                                const autoClasswork = studentStats.assignmentAvg > 0 ? String(studentStats.assignmentAvg) : '';
+                                                                const autoAssign = studentStats.totalAssignments > 0 ? String(studentStats.assignmentPct) : '';
+                                                                const autoAttend = studentStats.totalSessions > 0 ? String(Math.round((studentStats.attendance / studentStats.totalSessions) * 100)) : '';
+                                                                setForm((f) => {
+                                                                    const nextExam = isUnsetScore(f.theory_score) && autoExam ? autoExam : f.theory_score;
+                                                                    const nextTest = isUnsetScore(f.assessment_score) && autoTest ? autoTest : f.assessment_score;
+                                                                    const nextClasswork = isUnsetScore(f.classwork_score) && autoClasswork ? autoClasswork : f.classwork_score;
+                                                                    const nextAssign = isUnsetScore(f.attendance_score) && autoAssign ? autoAssign : f.attendance_score;
+                                                                    const nextAttend = isUnsetScore(f.participation_score) && autoAttend ? autoAttend : f.participation_score;
+                                                                    if (nextExam !== f.theory_score || nextTest !== f.assessment_score || nextClasswork !== f.classwork_score || nextAssign !== f.attendance_score || nextAttend !== f.participation_score) {
                                                                         filledAny = true;
                                                                     }
-                                                                    if (!nextPapers.examination && prev.cbtScore > 0) {
-                                                                        nextPapers.examination = markFromEarned(Math.round((prev.cbtScore * 60) / 100), 60);
-                                                                        filledAny = true;
-                                                                    }
-                                                                    const nextTotal = hostSchoolTotal(nextPapers);
                                                                     return {
-                                                                        ...prev,
-                                                                        hostPapers: nextPapers,
-                                                                        firstTest: nextPapers.first_test?.percent ?? null,
-                                                                        secondTest: nextPapers.second_test?.percent ?? null,
-                                                                        examination: nextPapers.examination?.percent ?? null,
-                                                                        hostTotal: nextTotal?.percent ?? null,
-                                                                        hostTotalMark: nextTotal,
+                                                                        ...f,
+                                                                        ...(reportScoreAuthority !== 'host_school' ? {
+                                                                            theory_score: nextExam,
+                                                                            assessment_score: nextTest,
+                                                                        } : {}),
+                                                                        classwork_score: nextClasswork,
+                                                                        attendance_score: nextAssign,
+                                                                        participation_score: nextAttend,
                                                                     };
                                                                 });
-                                                            }
-                                                            // Pull ONLY real recorded marks — never invent fake fallback scores!
-                                                            const autoExam = smartExamScore != null ? String(smartExamScore) : '';
-                                                            const autoTest = combinedTestAvg != null ? String(combinedTestAvg) : '';
-                                                            const autoClasswork = studentStats.assignmentAvg > 0 ? String(studentStats.assignmentAvg) : '';
-                                                            const autoAssign = studentStats.totalAssignments > 0 ? String(studentStats.assignmentPct) : '';
-                                                            const autoAttend = studentStats.totalSessions > 0 ? String(Math.round((studentStats.attendance / studentStats.totalSessions) * 100)) : '';
-                                                            setForm((f) => {
-                                                                const nextExam = isUnsetScore(f.theory_score) && autoExam ? autoExam : f.theory_score;
-                                                                const nextTest = isUnsetScore(f.assessment_score) && autoTest ? autoTest : f.assessment_score;
-                                                                const nextClasswork = isUnsetScore(f.classwork_score) && autoClasswork ? autoClasswork : f.classwork_score;
-                                                                const nextAssign = isUnsetScore(f.attendance_score) && autoAssign ? autoAssign : f.attendance_score;
-                                                                const nextAttend = isUnsetScore(f.participation_score) && autoAttend ? autoAttend : f.participation_score;
-                                                                if (nextExam !== f.theory_score || nextTest !== f.assessment_score || nextClasswork !== f.classwork_score || nextAssign !== f.attendance_score || nextAttend !== f.participation_score) {
-                                                                    filledAny = true;
+                                                                if (filledAny) {
+                                                                    setIsDirty(true);
+                                                                    setSuccessMsg('Pulled recorded exam, test, classwork & attendance marks!');
+                                                                } else {
+                                                                    setSuccessMsg('No new recorded CBT, exam, or assignment marks found for this term — enter scores directly below.');
                                                                 }
-                                                                return {
-                                                                    ...f,
-                                                                    ...(reportScoreAuthority !== 'host_school' ? {
-                                                                        theory_score: nextExam,
-                                                                        assessment_score: nextTest,
-                                                                    } : {}),
-                                                                    classwork_score: nextClasswork,
-                                                                    attendance_score: nextAssign,
-                                                                    participation_score: nextAttend,
-                                                                };
                                                             });
-                                                            if (filledAny) {
-                                                                setIsDirty(true);
-                                                                setSuccessMsg('Pulled recorded exam, test, classwork & attendance marks!');
-                                                            } else {
-                                                                setSuccessMsg('No new recorded CBT, exam, or assignment marks found for this term — enter scores directly below.');
-                                                            }
-                                                        });
-                                                    }}
-                                                    className="inline-flex min-h-8 shrink-0 items-center gap-1.5 rounded-lg bg-primary px-3 py-1.5 text-xs font-black text-primary-foreground shadow-sm hover:opacity-95"
-                                                >
-                                                    <SparklesIcon className="h-3.5 w-3.5" />
-                                                    Pull Recorded Marks
-                                                </button>
-                                            </div>
+                                                        }}
+                                                        className="inline-flex min-h-8 shrink-0 items-center gap-1.5 rounded-lg bg-primary px-3 py-1.5 text-xs font-black text-primary-foreground shadow-sm hover:opacity-95"
+                                                    >
+                                                        <SparklesIcon className="h-3.5 w-3.5" />
+                                                        Pull Recorded Marks
+                                                    </button>
+                                                </div>
 
                                             {/* In Standard Format, let teachers type raw 1st Test (/20), 2nd Test (/20), Exam (/60) and auto-compute Test/CA % & Exam %! */}
                                             {reportScoreAuthority !== 'host_school' && (
@@ -5817,7 +5872,7 @@ function ReportBuilderInner() {
                                                                             if (p.kind === 'examination') {
                                                                                 setForm((f) => ({
                                                                                     ...f,
-                                                                                    theory_score: nextMark ? String(nextMark.percent) : f.theory_score,
+                                                                                    theory_score: nextMark ? String(nextMark.percent) : '',
                                                                                 }));
                                                                             } else {
                                                                                 const t1 = nextPapers.first_test;
@@ -5825,12 +5880,10 @@ function ReportBuilderInner() {
                                                                                 const earnedSum = (t1?.earned ?? 0) + (t2?.earned ?? 0);
                                                                                 const maxSum = (t1 ? t1.max : 0) + (t2 ? t2.max : 0);
                                                                                 const testPct = maxSum > 0 ? Math.round((earnedSum / maxSum) * 100) : null;
-                                                                                if (testPct !== null) {
-                                                                                    setForm((f) => ({
-                                                                                        ...f,
-                                                                                        assessment_score: String(testPct),
-                                                                                    }));
-                                                                                }
+                                                                                setForm((f) => ({
+                                                                                    ...f,
+                                                                                    assessment_score: testPct !== null ? String(testPct) : '',
+                                                                                }));
                                                                             }
                                                                             setIsDirty(true);
                                                                         });
@@ -5842,12 +5895,20 @@ function ReportBuilderInner() {
                                                     })}
                                                 </div>
                                             )}
+                                            {reportScoreAuthority !== 'host_school' && filledScoresCount > 0 && filledScoresCount < 6 && (
+                                                <p className="text-[11px] font-semibold text-emerald-700 dark:text-emerald-300 pt-0.5">
+                                                    ✓ Smart Scoring: Calculated fairly from your {filledScoresCount} entered item{filledScoresCount === 1 ? '' : 's'} ({overallScore}% · {waecCode}) — blank boxes are skipped, never counted as zero.
+                                                </p>
+                                            )}
                                         </div>
 
                                             {reportScoreAuthority === 'host_school' ? (
                                                 <div className="overflow-hidden rounded-xl border border-border bg-card">
                                                     <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border px-3 py-2">
-                                                        <p className="text-[11px] font-black uppercase tracking-widest text-foreground">First Test · Second Test · Examination</p>
+                                                        <div>
+                                                            <p className="text-[11px] font-black uppercase tracking-widest text-foreground">School Assessment Papers</p>
+                                                            <p className="text-[10px] text-muted-foreground">Enter all 3 papers, 1 Test + Exam, Exam only, or 1 Test only — totals adjust automatically.</p>
+                                                        </div>
                                                         <div className="flex items-center gap-1.5">
                                                             {(studentStats.cbtScore > 0 || studentStats.evalScore > 0) && (
                                                                 <button
@@ -5879,7 +5940,7 @@ function ReportBuilderInner() {
                                                                             setSuccessMsg('Pulled CBT Test & Exam marks into school papers!');
                                                                         });
                                                                     }}
-                                                                    className="inline-flex min-h-8 items-center gap-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 px-2.5 py-1 text-[10px] font-black text-white"
+                                                                    className="inline-flex min-h-8 items-center gap-1 rounded-lg bg-emerald-700 hover:bg-emerald-800 px-2.5 py-1 text-[10px] font-black text-white"
                                                                 >
                                                                     <SparklesIcon className="h-3 w-3" /> Pull CBT Marks
                                                                 </button>
@@ -5896,7 +5957,32 @@ function ReportBuilderInner() {
                                                             )}
                                                         </div>
                                                     </div>
-                                                    <div className="grid grid-cols-1 gap-2 p-2.5 sm:grid-cols-3">
+                                                    <div className="flex flex-wrap items-center gap-1 border-b border-border/60 bg-muted/15 px-3 py-1.5">
+                                                        {([
+                                                            { id: 'auto' as const, label: 'Smart Auto' },
+                                                            { id: 'three_papers' as const, label: '1st + 2nd + Exam' },
+                                                            { id: 'one_test_exam' as const, label: '1 Test + Exam' },
+                                                            { id: 'exam_only' as const, label: 'Exam Only' },
+                                                            { id: 'one_test_only' as const, label: '1 Test Only' },
+                                                        ]).map((opt) => (
+                                                            <button
+                                                                key={opt.id}
+                                                                type="button"
+                                                                onClick={() => {
+                                                                    setHostPaperScope(opt.id);
+                                                                    setIsDirty(true);
+                                                                }}
+                                                                className={`rounded-lg px-2.5 py-1 text-[10px] font-black transition-colors ${
+                                                                    hostPaperScope === opt.id
+                                                                        ? 'bg-primary text-primary-foreground shadow-sm'
+                                                                        : 'border border-border bg-card text-muted-foreground hover:text-foreground'
+                                                                }`}
+                                                            >
+                                                                {opt.label}
+                                                            </button>
+                                                        ))}
+                                                    </div>
+                                                    <div className={`grid grid-cols-1 gap-2 p-2.5 ${hostPaperRows.length === 1 ? 'sm:grid-cols-1' : hostPaperRows.length === 2 ? 'sm:grid-cols-2' : 'sm:grid-cols-3'}`}>
                                                         {hostPaperRows.map((row) => {
                                                             const pct = row.mark?.percent ?? null;
                                                             const currentMax = row.mark?.max ?? row.suggestedMax;
@@ -5956,12 +6042,14 @@ function ReportBuilderInner() {
                                                         })}
                                                     </div>
                                                     <div className="flex items-center justify-between border-t border-border bg-muted/30 px-3 py-2">
-                                                        <span className="text-[11px] font-black uppercase tracking-widest text-foreground">1st Test + 2nd Test + Exam Total</span>
+                                                        <span className="text-[11px] font-black uppercase tracking-widest text-foreground">
+                                                            {effectiveActiveHostPapers.map((k) => hostPaperLabel(k)).join(' + ')} Total
+                                                        </span>
                                                         <span className="text-base font-black tabular-nums text-foreground">
-                                                            {formatHostMark(studentStats.hostTotalMark)}
-                                                            {studentStats.hostTotal != null && isAllScoresFilled ? (
+                                                            {formatHostMark(effectiveHostTotalMark)}
+                                                            {effectiveHostTotalPct != null && isAllScoresFilled ? (
                                                                 <span className="ml-1.5 rounded bg-primary/15 px-1.5 py-0.5 text-xs font-black text-primary">
-                                                                    {waecCode}
+                                                                    {effectiveHostTotalPct}% · {waecCode}
                                                                 </span>
                                                             ) : null}
                                                         </span>

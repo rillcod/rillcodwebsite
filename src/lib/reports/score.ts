@@ -1,4 +1,4 @@
-import { computeWeightedScore, getWAECGrade, type ScoreComponents, type ScoreWeights } from '@/lib/grading';
+import { computeWeightedScore, getWAECGrade, SCORE_WEIGHTS, type ScoreComponents, type ScoreWeights } from '@/lib/grading';
 import { hostSchoolScoreboard } from '@/lib/academic/host-marks';
 import { parseScoreAuthority } from '@/lib/reports/complement';
 
@@ -39,17 +39,65 @@ export function progressReportScoreComponents(report: ProgressReportScoreSource)
   };
 }
 
-export function deriveProgressReportResult(report: ProgressReportScoreSource, weights?: ScoreWeights): {
+/**
+ * Return the subset of the six component keys that actually carry a recorded
+ * numeric score (`0` counts as recorded; `null`, `undefined`, and `''` are unassessed).
+ */
+export function activeProgressReportComponentKeys(
+  report: ProgressReportScoreSource,
+): Array<keyof ScoreComponents> {
+  const engagement = metrics(report.engagement_metrics);
+  const rawByKey: Record<keyof ScoreComponents, unknown> = {
+    theory: report.theory_score,
+    classwork: engagement.classwork_score,
+    practical: report.practical_score,
+    assignments: report.attendance_score,
+    attendance: report.participation_score,
+    assessment: engagement.assessment_score,
+  };
+  return (Object.keys(rawByKey) as Array<keyof ScoreComponents>).filter((key) => {
+    const val = rawByKey[key];
+    if (val === null || val === undefined || val === '') return false;
+    const parsed = typeof val === 'number' ? val : Number(val);
+    return Number.isFinite(parsed);
+  });
+}
+
+export function hasAnyProgressReportScore(report: ProgressReportScoreSource): boolean {
+  return activeProgressReportComponentKeys(report).length > 0;
+}
+
+export function deriveProgressReportResult(
+  report: ProgressReportScoreSource,
+  weights: ScoreWeights = SCORE_WEIGHTS,
+): {
   overallScore: number;
   overallGrade: string;
   components: ScoreComponents;
+  activeComponents: Array<keyof ScoreComponents>;
 } {
   const components = progressReportScoreComponents(report);
-  const overallScore = computeWeightedScore(components, weights);
+  const activeComponents = activeProgressReportComponentKeys(report);
+  let overallScore = 0;
+  if (activeComponents.length === 6) {
+    overallScore = computeWeightedScore(components, weights);
+  } else if (activeComponents.length > 0) {
+    let weightedSum = 0;
+    let activeWeightSum = 0;
+    for (const key of activeComponents) {
+      const w = weights[key] ?? 0;
+      weightedSum += components[key] * w;
+      activeWeightSum += w;
+    }
+    overallScore = activeWeightSum > 0
+      ? Math.round(weightedSum / activeWeightSum)
+      : Math.round(activeComponents.reduce((sum, key) => sum + components[key], 0) / activeComponents.length);
+  }
   return {
     overallScore,
     overallGrade: getWAECGrade(overallScore).code,
     components,
+    activeComponents,
   };
 }
 
