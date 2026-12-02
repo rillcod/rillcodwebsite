@@ -81,6 +81,7 @@ import { applyHostAssessmentToReportScores, hostAssessmentMetricFields } from '@
 import { ALL_HOST_ASSESSMENT_KINDS, emptyHostPaperExamIds, emptyHostPaperMarks, formatHostMark, hostPaperLabel, hostPapersComplete, hostPapersFromMetrics, hostSchoolTotal, inferRecordedHostPapers, markFromEarned, mergeHostPaperExamIds, mergeHostPaperMarks, parseActiveHostPapers, pickHostPaperExamIds, SUGGESTED_HOST_PAPER_MAX, type HostAssessmentKind, type HostMark, type HostPaperExamIds, type HostPaperMarks } from '@/lib/academic/host-marks';
 import { hostPaperDatasheetHref, hostPaperEntryHref, hostPaperEntryLabel } from '@/lib/curriculum/href';
 import { resolveReportClassIdentity } from '@/lib/reports/class-identity';
+import { buildSmartStudentRemarks } from '@/lib/reports/smart-remarks';
 import {
     printClassMasterBroadsheet,
     printBlankClassMarkSheet,
@@ -2879,9 +2880,43 @@ function ReportBuilderInner() {
                     hostPaperExamIds,
                 });
 
-                // Statistics assist the teacher, but Write never converts activity
-                // counts into marks. Academic Auto-fill owns evidence calculation;
-                // a new typed report deliberately starts blank.
+                // Academic Auto-fill owns evidence calculation for automated runs; Write never converts
+                // raw activity counts into marks. When opening a student with NO saved report yet,
+                // we only pre-fill real recorded Exam, Test, Assignment, and Attendance scores for this term.
+                if (!hydratedReport && statsAuthority !== 'host_school') {
+                    const realExam = hostPapers.examination?.percent ?? (cbtScore > 0 ? cbtScore : null);
+                    const t1 = hostPapers.first_test?.percent ?? null;
+                    const t2 = hostPapers.second_test?.percent ?? null;
+                    const realTest = t1 != null && t2 != null
+                        ? Math.round((t1 + t2) / 2)
+                        : t1 != null
+                            ? t1
+                            : t2 != null
+                                ? t2
+                                : (evalScore > 0 ? evalScore : null);
+                    const realClasswork = assignmentAvg > 0 ? assignmentAvg : null;
+                    const realAssign = totalAsgn > 0 ? assignmentPct : null;
+                    const realAttend = sessionIds.length > 0
+                        ? Math.round(((attRes.data?.length || 0) / sessionIds.length) * 100)
+                        : null;
+                    const loadedLabels: string[] = [];
+                    if (realExam != null) loadedLabels.push('Exam');
+                    if (realTest != null) loadedLabels.push('Test');
+                    if (realClasswork != null) loadedLabels.push('Classwork');
+                    if (realAssign != null) loadedLabels.push('Assignments');
+                    if (realAttend != null) loadedLabels.push('Attendance');
+                    if (loadedLabels.length > 0) {
+                        setForm((prev) => ({
+                            ...prev,
+                            theory_score: isUnsetScore(prev.theory_score) && realExam != null ? String(realExam) : prev.theory_score,
+                            assessment_score: isUnsetScore(prev.assessment_score) && realTest != null ? String(realTest) : prev.assessment_score,
+                            classwork_score: isUnsetScore(prev.classwork_score) && realClasswork != null ? String(realClasswork) : prev.classwork_score,
+                            attendance_score: isUnsetScore(prev.attendance_score) && realAssign != null ? String(realAssign) : prev.attendance_score,
+                            participation_score: isUnsetScore(prev.participation_score) && realAttend != null ? String(realAttend) : prev.participation_score,
+                        }));
+                        setSuccessMsg(`Auto-loaded real recorded marks (${loadedLabels.join(', ')}) for this term.`);
+                    }
+                }
             } catch { /* silent fail */ } finally {
                 setFetchingStats(false);
             }
@@ -3200,6 +3235,28 @@ function ReportBuilderInner() {
         return qs ? `/dashboard/academic/results?${qs}` : '/dashboard/academic/results';
     }, [selectedStudent?.id, prefStudentId, sessionConfig.class_id, prefClassId, sessionConfig.course_id]);
 
+    const composeSmartRemarksForStudent = () => {
+        const standardLabels: Record<string, string> = {
+            theory: 'Examination',
+            assessment: 'Test / CA',
+            classwork: 'Classwork',
+            practical: 'Practical / Projects',
+            assignments: 'Assignments',
+            attendance: 'Attendance',
+        };
+        const recordedLabels = reportScoreAuthority === 'host_school'
+            ? effectiveActiveHostPapers.map((k) => hostPaperLabel(k))
+            : derivedStandardResult.activeComponents.map((k) => standardLabels[k] || k);
+        return buildSmartStudentRemarks({
+            studentName: form.student_name || selectedStudent?.full_name,
+            courseName: sessionConfig.course_name,
+            currentModule: form.student_current_module || sessionConfig.current_module,
+            nextModule: form.student_next_module || sessionConfig.next_module,
+            overallScore,
+            recordedLabels,
+        });
+    };
+
     const scoreValue = (value: string) => Number.parseFloat(value);
     const scoreReady = (value: string) => !isUnsetScore(value) && Number.isFinite(scoreValue(value)) && scoreValue(value) >= 0 && scoreValue(value) <= 100;
     const optionalScoreBad = (value: string) => !isUnsetScore(value) && !scoreReady(value);
@@ -3238,8 +3295,6 @@ function ReportBuilderInner() {
         if (reportScoreAuthority !== 'host_school' && filledScoresCount === 0) {
             issues.push('Enter at least one Test, Examination, or Coursework score before publishing.');
         }
-        if (!form.key_strengths.trim()) issues.push('Key strengths comment is required.');
-        if (!form.areas_for_growth.trim()) issues.push('Areas for growth comment is required.');
         return issues;
     })();
     const reportIsPublished = Boolean(existingReport?.is_published);
@@ -3268,6 +3323,21 @@ function ReportBuilderInner() {
             setSaving(false);
             setPublishing(false);
             return false;
+        }
+
+        // Smart One-Click Publish: if remarks are still blank when publishing, auto-draft honest,
+        // score-aware remarks immediately so the teacher is never stalled by empty text boxes.
+        let resolvedStrengths = form.key_strengths;
+        let resolvedGrowth = form.areas_for_growth;
+        if (publish && (!resolvedStrengths.trim() || !resolvedGrowth.trim())) {
+            const smart = composeSmartRemarksForStudent();
+            if (!resolvedStrengths.trim()) resolvedStrengths = smart.keyStrengths;
+            if (!resolvedGrowth.trim()) resolvedGrowth = smart.areasForGrowth;
+            setForm((prev) => ({
+                ...prev,
+                key_strengths: resolvedStrengths,
+                areas_for_growth: resolvedGrowth,
+            }));
         }
 
         try {
@@ -3303,8 +3373,8 @@ function ReportBuilderInner() {
                 homework_grade: form.homework_grade,
                 overall_grade: waecCode,
                 overall_score: overallScore,
-                key_strengths: compactStrengthText(limitStudentNameMentions(form.key_strengths, form.student_name)) || null,
-                areas_for_growth: compactGrowthText(limitStudentNameMentions(form.areas_for_growth, form.student_name)) || null,
+                key_strengths: compactStrengthText(limitStudentNameMentions(resolvedStrengths, form.student_name)) || null,
+                areas_for_growth: compactGrowthText(limitStudentNameMentions(resolvedGrowth, form.student_name)) || null,
                 has_certificate: forceCertificate || overallScore >= 45,
                 certificate_text: overallScore >= 45
                     ? `This document officially recognizes that ${form.student_name} has successfully completed the intensive study programme in ${sessionConfig.course_name || 'the enrolled course'}.`
@@ -4948,8 +5018,41 @@ function ReportBuilderInner() {
                             )}
                         </div>
 
-                        {/* Student grid — clean, focused, no duplicate bars */}
+                        {/* Student grid — clean, focused, with smart class progress & 1-tap Next Ungraded */}
                         <div className="rounded-xl border border-border bg-card p-3 shadow-sm sm:p-5">
+                            {sessionConfig.class_id && !overrideFilters && classRoster.length > 0 && (
+                                <div className="mb-3 rounded-xl border border-primary/20 bg-primary/5 p-3">
+                                    <div className="flex flex-wrap items-center justify-between gap-2">
+                                        <div>
+                                            <p className="text-xs font-black text-foreground">
+                                                Class Progress: {classPublishedCount} of {classRoster.length} Published
+                                                {classDraftCount > 0 ? ` · ${classDraftCount} Draft${classDraftCount === 1 ? '' : 's'}` : ''}
+                                                {classRemainingCount > 0 ? ` · ${classRemainingCount} Remaining` : ' · All Done!'}
+                                            </p>
+                                            <div className="mt-1.5 h-1.5 w-48 sm:w-64 overflow-hidden rounded-full bg-muted">
+                                                <div
+                                                    className="h-full rounded-full bg-primary transition-all"
+                                                    style={{ width: `${Math.round((classPublishedCount / Math.max(1, classRoster.length)) * 100)}%` }}
+                                                />
+                                            </div>
+                                        </div>
+                                        {(() => {
+                                            const nextPending = classRoster.find((stu) => !reportedIds.has(stu.id));
+                                            if (!nextPending) return null;
+                                            const nextIdx = filteredStudents.findIndex((stu) => stu.id === nextPending.id);
+                                            return (
+                                                <button
+                                                    type="button"
+                                                    onClick={() => void selectStudent(nextPending as PortalUser, nextIdx >= 0 ? nextIdx : 0)}
+                                                    className="inline-flex min-h-9 items-center gap-1.5 rounded-xl bg-primary px-3.5 py-1.5 text-xs font-black text-primary-foreground shadow-sm hover:opacity-95 transition-opacity"
+                                                >
+                                                    <span>{classPublishedCount === 0 ? 'Start Grading Class' : `Next Ungraded (${classRoster.length - classPublishedCount} left)`} →</span>
+                                                </button>
+                                            );
+                                        })()}
+                                    </div>
+                                </div>
+                            )}
                             <div className="mb-3 flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center justify-between">
                                 <div className="flex items-center gap-2">
                                     <h2 className="flex items-center gap-2 font-bold text-foreground">
@@ -4959,9 +5062,9 @@ function ReportBuilderInner() {
                                 <div className="flex flex-wrap items-center gap-2">
                                     <div className="flex rounded-xl border border-border bg-muted/40 p-0.5">
                                         {([
-                                            { id: 'all', label: 'All' },
-                                            { id: 'none', label: 'Pending' },
-                                            { id: 'has', label: 'Published' },
+                                            { id: 'all', label: `All (${classRoster.length || filteredStudents.length})` },
+                                            { id: 'none', label: `Pending (${Math.max(0, (classRoster.length || filteredStudents.length) - classPublishedCount)})` },
+                                            { id: 'has', label: `Published (${classPublishedCount})` },
                                         ] as const).map(tab => (
                                             <button
                                                 key={tab.id}
@@ -6321,9 +6424,9 @@ function ReportBuilderInner() {
                                                     const rows: { key: 'participation_grade' | 'projects_grade' | 'homework_grade'; score: number; picks: string[] }[] = [
                                                         {
                                                             key: 'participation_grade',
-                                                            score: parseFloat(String(f.classwork_score)) || 0,
+                                                            score: isUnsetScore(f.classwork_score) ? overallScore : (parseFloat(String(f.classwork_score)) || 0),
                                                             picks: (() => {
-                                                                const s = parseFloat(String(f.classwork_score)) || 0;
+                                                                const s = isUnsetScore(f.classwork_score) ? overallScore : (parseFloat(String(f.classwork_score)) || 0);
                                                                 if (s >= 85) return ['Active Learner', 'Consistently Attentive', 'Shows Initiative'];
                                                                 if (s >= 70) return ['Improving Steadily', 'Asks Good Questions'];
                                                                 if (s >= 50) return ['Needs Encouragement', 'Helps Peers'];
@@ -6332,9 +6435,9 @@ function ReportBuilderInner() {
                                                         },
                                                         {
                                                             key: 'projects_grade',
-                                                            score: parseFloat(String(f.practical_score)) || 0,
+                                                            score: isUnsetScore(f.practical_score) ? overallScore : (parseFloat(String(f.practical_score)) || 0),
                                                             picks: (() => {
-                                                                const s = parseFloat(String(f.practical_score)) || 0;
+                                                                const s = isUnsetScore(f.practical_score) ? overallScore : (parseFloat(String(f.practical_score)) || 0);
                                                                 if (s >= 85) return ['Strong Deliverables', 'Built & Deployed', 'Creative Solutions'];
                                                                 if (s >= 70) return ['Projects Complete', 'Mostly Complete', 'Creative Solutions'];
                                                                 if (s >= 50) return ['Partially Submitted', 'Requires Rework'];
@@ -6343,9 +6446,9 @@ function ReportBuilderInner() {
                                                         },
                                                         {
                                                             key: 'homework_grade',
-                                                            score: parseFloat(String(f.attendance_score)) || 0,
+                                                            score: isUnsetScore(f.attendance_score) ? overallScore : (parseFloat(String(f.attendance_score)) || 0),
                                                             picks: (() => {
-                                                                const s = parseFloat(String(f.attendance_score)) || 0;
+                                                                const s = isUnsetScore(f.attendance_score) ? overallScore : (parseFloat(String(f.attendance_score)) || 0);
                                                                 if (s >= 85) return ['Always Submitted', 'Consistently On-time', 'Improving Pattern'];
                                                                 if (s >= 70) return ['Above Average', 'Needs Catch-up'];
                                                                 if (s >= 50) return ['Partially Complete', 'Improving Pattern', 'Inconsistent Effort'];
@@ -6373,7 +6476,7 @@ function ReportBuilderInner() {
                                             { key: 'homework_grade' as const, short: 'Homework', scoreKey: 'attendance_score' as const, picks: HOMEWORK_PICKS, placeholder: 'e.g. Always Submitted' },
                                         ]).map(({ key, short, scoreKey, picks, placeholder }) => {
                                             const val = String(form[key] ?? '');
-                                            const score = parseFloat(String(form[scoreKey])) || 0;
+                                            const score = isUnsetScore(form[scoreKey]) ? overallScore : (parseFloat(String(form[scoreKey])) || 0);
                                             let suggestions: string[] = [];
                                             if (key === 'participation_grade') {
                                                 if (score >= 85) suggestions = ['Active Learner', 'Consistently Attentive', 'Shows Initiative'];
@@ -6571,6 +6674,17 @@ function ReportBuilderInner() {
                                                                 </div>
                                                             </div>
                                                             <div className="flex items-center gap-1.5">
+                                                                <button
+                                                                    type="button"
+                                                                    onClick={() => {
+                                                                        const smart = composeSmartRemarksForStudent();
+                                                                        applyComment(isStrength ? smart.keyStrengths : smart.areasForGrowth);
+                                                                    }}
+                                                                    title="Instantly draft score-aware remark"
+                                                                    className="rounded-lg border border-primary/30 bg-primary/10 px-2 py-1 text-[10px] font-black text-primary hover:bg-primary/20"
+                                                                >
+                                                                    Instant Draft
+                                                                </button>
                                                                 {hasText && (
                                                                     <button
                                                                         type="button"
