@@ -223,7 +223,7 @@ export async function POST(
   // 2. Fetch all submitted sessions + student names for clear impact table
   const { data: sessions, error: sessErr } = await admin
     .from('cbt_sessions')
-    .select('id, user_id, status, score, answers, manual_scores, grading_notes, portal_users(full_name)')
+    .select('id, user_id, status, score, answers, manual_scores, grading_notes, portal_users!cbt_sessions_user_id_fkey(full_name)')
     .eq('exam_id', examId);
 
   if (sessErr) return NextResponse.json({ error: sessErr.message }, { status: 500 });

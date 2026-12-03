@@ -51,7 +51,7 @@ export async function GET(_request: NextRequest) {
     if (isStaff) {
       let query = admin
         .from('cbt_exams')
-        .select('*, programs(name), courses(title), schools(name), classes(name), cbt_sessions(id, score, status)')
+        .select('*, programs(name), courses(title), schools(name), classes!cbt_exams_class_id_fkey(name), cbt_sessions(id, score, status)')
         .order('created_at', { ascending: false });
 
       if (caller.role === 'admin') {
