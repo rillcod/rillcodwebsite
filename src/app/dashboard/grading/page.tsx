@@ -24,7 +24,7 @@ import {
 } from '@/lib/icons';
 import { GradingAssessmentView } from '@/components/grading/GradingAssessmentView';
 import { AcademicSessionScopeStrip } from '@/components/reports/ReportSessionContextBanner';
-import { LearnerReportFlowStrip } from '@/components/reports/LearnerReportFlowStrip';
+import { LearnerReportFlowStrip, learnerReportHref } from '@/components/reports/LearnerReportFlowStrip';
 import { gradingEvidenceSession } from '@/lib/reports/session-workflows';
 import Link from 'next/link';
 import { fetchJsonWithTimeout } from '@/lib/async-timeout';
@@ -572,6 +572,64 @@ export default function GradingQueuePage() {
           workingSession={evidenceSession}
           hint="Assignments, CBT tests, and written exams marked here belong to this term and can be pulled directly into report cards."
         />
+
+        {/* ── Needs Your Marking Today — unified summary & 1-tap handoff to Write Reports ── */}
+        {!loading && (() => {
+          const totalWaiting = submissions.length + writtenAttempts.length + cbtSessions.length;
+          return (
+            <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-primary/25 bg-card p-3.5 sm:p-4 shadow-sm">
+              <div className="min-w-0 space-y-1">
+                <p className="text-xs font-black uppercase tracking-wider text-foreground">
+                  {totalWaiting > 0
+                    ? `Needs Your Marking Today · ${totalWaiting} Item${totalWaiting === 1 ? '' : 's'} Waiting`
+                    : 'All Caught Up — Nothing Left to Mark!'}
+                </p>
+                <div className="flex flex-wrap items-center gap-1.5 text-[11px] font-bold">
+                  {submissions.length > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => setTab('assignments')}
+                      className="rounded-lg border border-amber-500/35 bg-amber-500/10 px-2.5 py-1 text-amber-900 dark:text-amber-200 hover:bg-amber-500/20"
+                    >
+                      {submissions.length} Assignment{submissions.length === 1 ? '' : 's'}
+                    </button>
+                  )}
+                  {writtenAttempts.length > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => setTab('written')}
+                      className="rounded-lg border border-blue-500/35 bg-blue-500/10 px-2.5 py-1 text-blue-800 dark:text-blue-200 hover:bg-blue-500/20"
+                    >
+                      {writtenAttempts.length} Written Exam{writtenAttempts.length === 1 ? '' : 's'}
+                    </button>
+                  )}
+                  {cbtSessions.length > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => setTab('cbt')}
+                      className="rounded-lg border border-violet-500/35 bg-violet-500/10 px-2.5 py-1 text-violet-800 dark:text-violet-200 hover:bg-violet-500/20"
+                    >
+                      {cbtSessions.length} CBT Script{cbtSessions.length === 1 ? '' : 's'}
+                    </button>
+                  )}
+                  {totalWaiting === 0 && (
+                    <span className="text-emerald-700 dark:text-emerald-300">
+                      Every submitted assignment, written exam, and CBT theory script has been marked.
+                    </span>
+                  )}
+                </div>
+              </div>
+              <Link
+                href={learnerReportHref('write', {
+                  classId: scope?.class_id ?? undefined,
+                })}
+                className="inline-flex min-h-10 shrink-0 items-center gap-1.5 rounded-xl bg-primary px-4 py-2 text-xs font-black text-primary-foreground shadow-sm hover:opacity-95 transition-opacity"
+              >
+                <span>Done Marking → Write Reports</span>
+              </Link>
+            </div>
+          );
+        })()}
 
         {/* ── Tab bar ─────────────────────────────────────────────────────── */}
         <div className="flex flex-wrap items-center gap-1 bg-card border border-border rounded-xl p-1">

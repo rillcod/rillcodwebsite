@@ -53,6 +53,8 @@ import {
 import { automaticResultHasNoEvidence } from '@/lib/reports/score';
 import { formatHostMark, hostLearningEvidence, hostSchoolScoreboard } from '@/lib/academic/host-marks';
 import { printClassMasterBroadsheet } from '@/lib/reports/office-printables';
+import { buildSchoolTermReadiness } from '@/lib/reports/term-readiness';
+import { AdminTermReadinessBoard } from '@/components/reports/AdminTermReadinessBoard';
 import { resolveReportClassIdentity } from '@/lib/reports/class-identity';
 import { compareClassNames } from '@/lib/cards/exportRoster';
 import { accessCardCodeForStudent, formatAccessCardCodeDisplay } from '@/lib/access-card-code';
@@ -1990,6 +1992,25 @@ function ResultsPageInner() {
                             Select the exact academic year and term above. The centre will then load only matching reports, so reports from other terms cannot mix into printing, export, or parent email workflows.
                         </p>
                     </div>
+                )}
+
+                {/* ── Admin Partner School Term Readiness Board ── */}
+                {profile?.role === 'admin' && staffPeriodReady && !mobileReportFocus && students.length > 0 && (
+                    <AdminTermReadinessBoard
+                        summary={buildSchoolTermReadiness({
+                            students,
+                            reportsMap,
+                            resolveSchoolName: (stu) => studentSchoolName(stu),
+                            resolveTeacherName: (stu: any) => stu.classes?.teacher?.full_name ?? null,
+                        })}
+                        activeSchoolFilter={filterSchool}
+                        term={confirmedPeriod?.term}
+                        period={confirmedPeriod?.year}
+                        onSelectSchool={(schoolName) => {
+                            setFilterSchool(schoolName);
+                            setFilterClass('');
+                        }}
+                    />
                 )}
 
                 {/* ── Instant Result Finder (staff only) ── */}

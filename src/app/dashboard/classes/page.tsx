@@ -15,6 +15,7 @@ import {
 import { MOBILE_PAGE_BOTTOM } from '@/components/mobile/mobile-styles';
 import MobileScrollStrip from '@/components/mobile/MobileScrollStrip';
 import { SessionPromotionModal } from '@/components/classes/SessionPromotionModal';
+import { SessionRolloverModal } from '@/components/classes/SessionRolloverModal';
 
 const STATUS_BADGE: Record<string, string> = {
   active:    'bg-emerald-500/20 text-emerald-600 dark:text-emerald-400 border-emerald-500/30',
@@ -43,6 +44,7 @@ export default function ClassesPage() {
   const [deleteTarget, setDeleteTarget] = useState<{ id: string; name: string } | null>(null);
   const [showMoreMenu, setShowMoreMenu] = useState(false);
   const [graduationModalOpen, setGraduationModalOpen] = useState(false);
+  const [rolloverModalOpen, setRolloverModalOpen] = useState(false);
   const [promotionDue, setPromotionDue] = useState<{
     show_menu: boolean;
     total_due: number;
@@ -219,6 +221,16 @@ export default function ClassesPage() {
           </div>
         </div>
         <div className="flex w-full flex-wrap items-center gap-2 sm:w-auto sm:justify-end">
+          {needsCleanSlateCount > 0 && profile?.role !== 'school' && (
+            <button
+              type="button"
+              onClick={() => setRolloverModalOpen(true)}
+              className="inline-flex items-center gap-2 rounded-xl bg-emerald-700 hover:bg-emerald-800 px-4 py-2.5 text-sm font-black text-white shadow-sm transition-colors"
+            >
+              <AcademicCapIcon className="h-4 w-4" />
+              New Session Rollover ({needsCleanSlateCount})
+            </button>
+          )}
           <div className="relative">
             <button
               onClick={() => setShowMoreMenu(!showMoreMenu)}
@@ -681,6 +693,22 @@ export default function ClassesPage() {
           })}
         </div>
       )}
+
+      {/* New Session Rollover Wizard */}
+      <SessionRolloverModal
+        open={rolloverModalOpen}
+        classes={classes
+          .filter((c) => (c.unconfirmed_students ?? 0) > 0)
+          .map((c) => ({
+            id: c.id,
+            name: c.name || 'Class',
+            school_name: c.schools?.name ?? null,
+            confirmed_students: typeof c.confirmed_students === 'number' ? c.confirmed_students : 0,
+            unconfirmed_students: typeof c.unconfirmed_students === 'number' ? c.unconfirmed_students : 0,
+          }))}
+        onClose={() => setRolloverModalOpen(false)}
+        onCompleted={reloadClasses}
+      />
 
       {/* Delete confirmation modal */}
       {deleteTarget && (
