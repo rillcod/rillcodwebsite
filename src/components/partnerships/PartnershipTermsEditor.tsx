@@ -34,6 +34,13 @@ import {
   type SettlementTrigger,
   type WithdrawalPolicy,
 } from "@/lib/partnerships/terms";
+import {
+  analyzeTermWindow,
+  buildMidTermNote,
+  resolveActiveAndNextTerms,
+  suggestProRataAmount,
+  toIsoDay,
+} from "@/lib/partnerships/mid-term";
 import { termDisplay, useAcademicTerms } from "./useAcademicTerms";
 import type { BillingModel, SchoolRow, TermsRow } from "./types";
 import { PartnershipConfirm } from "./PartnershipConfirm";
@@ -239,6 +246,49 @@ export function PartnershipTermsEditor({
   const [askEnd, setAskEnd] = useState(false);
   const [ending, setEnding] = useState(false);
   const { terms: academicTerms } = useAcademicTerms();
+  const { active: activeAcademicTerm, next: nextAcademicTerm } = useMemo(
+    () => resolveActiveAndNextTerms(academicTerms),
+    [academicTerms],
+  );
+  const matchedEffectiveTerm = useMemo(() => {
+    if (!academicTerms.length) return null;
+    if (draft.effective_to) {
+      const byEnd = academicTerms.find((t) => t.end_date && t.end_date.slice(0, 10) === draft.effective_to.slice(0, 10));
+      if (byEnd) return byEnd;
+    }
+    if (draft.effective_from) {
+      const byRange = academicTerms.find(
+        (t) =>
+          t.start_date &&
+          t.end_date &&
+          draft.effective_from >= t.start_date.slice(0, 10) &&
+          draft.effective_from <= t.end_date.slice(0, 10),
+      );
+      if (byRange) return byRange;
+    }
+    return activeAcademicTerm;
+  }, [academicTerms, draft.effective_from, draft.effective_to, activeAcademicTerm]);
+
+  const midTermAnalysis = useMemo(() => {
+    if (!matchedEffectiveTerm || !draft.effective_from) return null;
+    return analyzeTermWindow(matchedEffectiveTerm, draft.effective_from);
+  }, [matchedEffectiveTerm, draft.effective_from]);
+
+  const currentBaseRate =
+    draft.billing_model === "per_student"
+      ? num(draft.amount_per_student)
+      : draft.billing_model === "fixed_package"
+        ? num(draft.fixed_package_price)
+        : 0;
+
+  const suggestedProRata = useMemo(() => {
+    if (!midTermAnalysis?.isMidTerm || currentBaseRate <= 0) return 0;
+    return suggestProRataAmount(
+      currentBaseRate,
+      midTermAnalysis.remainingWeeks,
+      midTermAnalysis.totalWeeks,
+    );
+  }, [midTermAnalysis, currentBaseRate]);
 
   // Switching school (or superseding) reopens the form on the new deal in force.
   useEffect(() => {
@@ -496,6 +546,36 @@ export function PartnershipTermsEditor({
       {/* The editor */}
       {open && canWrite && (
         <div className="space-y-5 pt-1">
+          {/* Live Deal Preview Strip */}
+          <div className="rounded-xl border border-primary/25 bg-primary/5 px-4 py-3 flex flex-wrap items-center justify-between gap-2 text-xs">
+            <div className="min-w-0">
+              <span className="text-[10px] font-black uppercase tracking-wider text-primary block">
+                Live Deal Preview
+              </span>
+              <p className="font-bold text-foreground mt-0.5">
+                {draft.billing_model === "per_student"
+                  ? `${draft.currency === "NGN" ? "₦" : `${draft.currency} `}${num(draft.amount_per_student) > 0 ? num(draft.amount_per_student).toLocaleString("en-NG") : "0"} / student / ${draft.billing_cycle}`
+                  : draft.billing_model === "fixed_package"
+                    ? `${draft.currency === "NGN" ? "₦" : `${draft.currency} `}${num(draft.fixed_package_price) > 0 ? num(draft.fixed_package_price).toLocaleString("en-NG") : "0"} package / ${draft.billing_cycle}`
+                    : `Banded pricing (${draft.tiers.filter((t) => num(t.count) > 0 && num(t.rate) > 0).length} bands) / ${draft.billing_cycle}`}
+                {draft.revenueShare
+                  ? ` · Split ${Number.isFinite(rillcodShare) ? rillcodShare : 0}% Rillcod / ${Number.isFinite(schoolShare) ? schoolShare : 0}% School`
+                  : " · 100% Rillcod (Flat Fee)"}
+              </p>
+            </div>
+            {midTermAnalysis && (
+              <span
+                className={`rounded-full px-2.5 py-1 text-[10px] font-black ${
+                  midTermAnalysis.isMidTerm
+                    ? "bg-amber-500/15 text-amber-900 dark:text-amber-200 border border-amber-500/35"
+                    : "bg-emerald-500/15 text-emerald-800 dark:text-emerald-200 border border-emerald-500/30"
+                }`}
+              >
+                {midTermAnalysis.summaryLabel}
+              </span>
+            )}
+          </div>
+
           <div>
             <span className={LABEL}>How it is billed</span>
             <div className="grid sm:grid-cols-3 gap-3">
@@ -850,84 +930,228 @@ export function PartnershipTermsEditor({
             )}
           </div>
 
-          {academicTerms.length > 0 && (
-            <div>
-              <label className={LABEL} htmlFor="effective-session">
-                Align the effective window to a session
-              </label>
-              <select
-                id="effective-session"
-                className={INPUT}
-                defaultValue=""
-                onChange={(e) => {
-                  // The academic calendar owns these dates. Reading them across
-                  // beats typing two dates that drift from the term they mean.
-                  const picked = academicTerms.find((t) => t.id === e.target.value);
-                  if (!picked) return;
-                  setDraft((d) => ({
-                    ...d,
-                    effective_from: picked.start_date ?? d.effective_from,
-                    effective_to: picked.end_date ?? d.effective_to,
-                  }));
-                }}
-              >
-                <option value="">Set the dates myself</option>
-                {academicTerms
-                  .filter((t) => t.start_date || t.end_date)
-                  .map((t) => (
-                    <option key={t.id} value={t.id}>
-                      {termDisplay(t)}
-                      {t.is_current ? " — current" : ""}
-                    </option>
-                  ))}
-              </select>
+          {/* Smart Term Window — supports full-term, mid-term joiners, and next term */}
+          <div className="rounded-2xl border border-border bg-muted/30 p-4 space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <span className="block text-sm font-bold text-foreground">When does this deal run?</span>
+                <p className="text-[11px] text-muted-foreground mt-0.5">
+                  Pick full term, a mid-term joiner starting today, or next term — dates fill automatically.
+                </p>
+              </div>
+              {midTermAnalysis && (
+                <span className="rounded-full bg-primary/10 px-2.5 py-1 text-[10px] font-black text-primary">
+                  {midTermAnalysis.summaryLabel}
+                </span>
+              )}
             </div>
-          )}
 
-          <div className="grid sm:grid-cols-2 gap-4">
-            <div>
-              <label className={LABEL} htmlFor="effective-from">
-                Effective from (optional)
-              </label>
-              <input
-                id="effective-from"
-                type="date"
-                className={INPUT}
-                value={draft.effective_from}
-                onChange={(e) => set("effective_from", e.target.value)}
-              />
-            </div>
-            <div>
-              <label className={LABEL} htmlFor="effective-to">
-                Effective to (optional)
-              </label>
-              <input
-                id="effective-to"
-                type="date"
-                className={INPUT}
-                value={draft.effective_to}
-                onChange={(e) => set("effective_to", e.target.value)}
-              />
+            {academicTerms.length > 0 && (
+              <div className="flex flex-wrap gap-2">
+                {activeAcademicTerm?.start_date && activeAcademicTerm?.end_date && (
+                  <>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setDraft((d) => ({
+                          ...d,
+                          effective_from: activeAcademicTerm.start_date!.slice(0, 10),
+                          effective_to: activeAcademicTerm.end_date!.slice(0, 10),
+                        }))
+                      }
+                      className={`min-h-9 rounded-xl border px-3 py-1.5 text-xs font-bold transition-colors ${
+                        draft.effective_from === activeAcademicTerm.start_date.slice(0, 10) &&
+                        draft.effective_to === activeAcademicTerm.end_date.slice(0, 10)
+                          ? "border-primary bg-primary text-primary-foreground shadow-sm"
+                          : "border-border bg-card text-foreground hover:bg-muted"
+                      }`}
+                    >
+                      Full Term ({activeAcademicTerm.term_label})
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const today = toIsoDay();
+                        const termStart = activeAcademicTerm.start_date!.slice(0, 10);
+                        const termEnd = activeAcademicTerm.end_date!.slice(0, 10);
+                        const start = today >= termStart && today <= termEnd ? today : termStart;
+                        setDraft((d) => ({
+                          ...d,
+                          effective_from: start,
+                          effective_to: termEnd,
+                        }));
+                      }}
+                      className={`min-h-9 rounded-xl border px-3 py-1.5 text-xs font-bold transition-colors ${
+                        midTermAnalysis?.isMidTerm && draft.effective_to === activeAcademicTerm.end_date.slice(0, 10)
+                          ? "border-amber-500 bg-amber-500/15 text-amber-900 dark:text-amber-200 shadow-sm"
+                          : "border-amber-500/40 bg-amber-500/10 text-amber-900 dark:text-amber-200 hover:bg-amber-500/20"
+                      }`}
+                    >
+                      Mid-Term Joiner (Start Today)
+                    </button>
+                  </>
+                )}
+                {nextAcademicTerm?.start_date && nextAcademicTerm?.end_date && (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setDraft((d) => ({
+                        ...d,
+                        effective_from: nextAcademicTerm.start_date!.slice(0, 10),
+                        effective_to: nextAcademicTerm.end_date!.slice(0, 10),
+                      }))
+                    }
+                    className={`min-h-9 rounded-xl border px-3 py-1.5 text-xs font-bold transition-colors ${
+                      draft.effective_from === nextAcademicTerm.start_date.slice(0, 10) &&
+                      draft.effective_to === nextAcademicTerm.end_date.slice(0, 10)
+                        ? "border-primary bg-primary text-primary-foreground shadow-sm"
+                        : "border-border bg-card text-foreground hover:bg-muted"
+                    }`}
+                  >
+                    Next Term ({nextAcademicTerm.term_label})
+                  </button>
+                )}
+              </div>
+            )}
+
+            {/* Mid-Term Pro-Rata Helper Banner */}
+            {midTermAnalysis?.isMidTerm && matchedEffectiveTerm && (
+              <div className="rounded-xl border border-amber-500/35 bg-amber-500/10 p-3 flex flex-wrap items-center justify-between gap-2 text-xs">
+                <div className="min-w-0">
+                  <p className="font-bold text-amber-900 dark:text-amber-200">
+                    Mid-term onboarding · Week {midTermAnalysis.currentWeek} of {midTermAnalysis.totalWeeks} ({midTermAnalysis.remainingWeeks} week{midTermAnalysis.remainingWeeks === 1 ? "" : "s"} left)
+                  </p>
+                  {suggestedProRata > 0 && suggestedProRata !== currentBaseRate && (
+                    <p className="text-[11px] text-muted-foreground mt-0.5">
+                      Suggested pro-rata rate:{" "}
+                      <strong className="text-foreground">
+                        {draft.currency === "NGN" ? "₦" : `${draft.currency} `}
+                        {suggestedProRata.toLocaleString("en-NG")}
+                      </strong>{" "}
+                      ({midTermAnalysis.remainingWeeks}/{midTermAnalysis.totalWeeks} weeks)
+                    </p>
+                  )}
+                </div>
+                <div className="flex flex-wrap items-center gap-1.5">
+                  {suggestedProRata > 0 && suggestedProRata !== currentBaseRate && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        if (draft.billing_model === "per_student") {
+                          set("amount_per_student", String(suggestedProRata));
+                        } else if (draft.billing_model === "fixed_package") {
+                          set("fixed_package_price", String(suggestedProRata));
+                        }
+                      }}
+                      className="min-h-8 rounded-lg bg-amber-800 px-3 py-1 text-[11px] font-black text-white hover:bg-amber-900"
+                    >
+                      Apply Pro-Rata Rate
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const note = buildMidTermNote(matchedEffectiveTerm, midTermAnalysis);
+                      setDraft((d) => ({
+                        ...d,
+                        notes: d.notes.trim()
+                          ? d.notes.includes("Mid-term onboarding:")
+                            ? d.notes
+                            : `${d.notes.trim()} ${note}`
+                          : note,
+                      }));
+                    }}
+                    className="min-h-8 rounded-lg border border-border bg-card px-2.5 py-1 text-[11px] font-bold text-foreground hover:bg-muted"
+                  >
+                    + Add Mid-Term Note
+                  </button>
+                </div>
+              </div>
+            )}
+
+            <div className="grid sm:grid-cols-3 gap-3">
+              {academicTerms.length > 0 && (
+                <div>
+                  <label className={LABEL} htmlFor="effective-session">
+                    Academic term
+                  </label>
+                  <select
+                    id="effective-session"
+                    aria-label="Align the effective window to a session"
+                    className={INPUT}
+                    defaultValue=""
+                    onChange={(e) => {
+                      const picked = academicTerms.find((t) => t.id === e.target.value);
+                      if (!picked) return;
+                      setDraft((d) => ({
+                        ...d,
+                        effective_from: picked.start_date ? picked.start_date.slice(0, 10) : d.effective_from,
+                        effective_to: picked.end_date ? picked.end_date.slice(0, 10) : d.effective_to,
+                      }));
+                    }}
+                  >
+                    <option value="">Custom dates…</option>
+                    {academicTerms
+                      .filter((t) => t.start_date || t.end_date)
+                      .map((t) => (
+                        <option key={t.id} value={t.id}>
+                          {termDisplay(t)}
+                          {t.is_current ? " — current" : ""}
+                        </option>
+                      ))}
+                  </select>
+                </div>
+              )}
+              <div>
+                <label className={LABEL} htmlFor="effective-from">
+                  Start date (optional)
+                </label>
+                <input
+                  id="effective-from"
+                  aria-label="Effective start date"
+                  type="date"
+                  className={INPUT}
+                  value={draft.effective_from}
+                  onChange={(e) => set("effective_from", e.target.value)}
+                />
+              </div>
+              <div>
+                <label className={LABEL} htmlFor="effective-to">
+                  End date (optional)
+                </label>
+                <input
+                  id="effective-to"
+                  aria-label="Effective end date"
+                  type="date"
+                  className={INPUT}
+                  value={draft.effective_to}
+                  onChange={(e) => set("effective_to", e.target.value)}
+                />
+              </div>
             </div>
           </div>
 
-          {/*
-            Settlement: the three questions the proposal's money page raises.
-
-            Pre-filled with what we recommend rather than left blank, because
-            four empty fields are the same work as writing the clause and would
-            simply stay empty — which is how the proposal ended up silent on
-            when a school actually gets paid. Whatever is set here prints on the
-            proposal; nothing prints until it is saved.
-          */}
-          <div className="rounded-2xl border border-border bg-muted/30 p-4 space-y-4">
-            <div>
-              <h4 className="text-sm font-semibold text-foreground">How and when the school is paid</h4>
-              <p className="text-[11px] text-muted-foreground mt-1">
-                Pre-filled with what we recommend. Change anything that is not what you agreed —
-                these sentences print on the proposal exactly as set here.
-              </p>
-            </div>
+          {/* Settlement rules — folded cleanly on recommended defaults to keep the form calm */}
+          <details className="group rounded-2xl border border-border bg-muted/30 overflow-hidden">
+            <summary className="flex min-h-12 cursor-pointer list-none items-center justify-between gap-2 px-4 py-3 marker:content-none">
+              <div className="min-w-0">
+                <h4 className="text-sm font-semibold text-foreground">Settlement &amp; withdrawal rules</h4>
+                <p className="text-[11px] text-muted-foreground truncate mt-0.5">
+                  {draft.settlement_trigger === "term_end" ? "Paid at term end" : "Paid as fees are collected"}
+                  {draft.settlement_days ? ` · ${draft.settlement_days} days` : ""}
+                  {draft.withdrawal_policy === "pro_rata"
+                    ? " · Pro-rata withdrawal"
+                    : draft.withdrawal_policy === "credit_next_term"
+                      ? " · Credit next term"
+                      : draft.withdrawal_policy === "no_refund"
+                        ? " · Full term charged"
+                        : ""}
+                  {draft.minimum_students ? ` · Min ${draft.minimum_students} students` : ""}
+                </p>
+              </div>
+              <span className="text-[11px] font-bold text-primary shrink-0">Edit ▾</span>
+            </summary>
+            <div className="border-t border-border p-4 space-y-4">
 
             <div>
               <span className={LABEL}>When their share is released</span>
@@ -1009,7 +1233,8 @@ export function PartnershipTermsEditor({
                 })}
               </div>
             </div>
-          </div>
+            </div>
+          </details>
 
           <div>
             <label className={LABEL} htmlFor="terms-notes">

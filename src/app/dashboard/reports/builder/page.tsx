@@ -4010,28 +4010,16 @@ function ReportBuilderInner() {
                     </div>
                 )}
 
-                {/* ── Page header (desktop) — shown on Step 0/1 ── */}
+                {/* ── Page header (desktop) — compact, no duplicate back link when 3-step strip is visible ── */}
                 {!selectedStudent && (
                     <div className="hidden md:flex items-center justify-between gap-2">
-                        <div className="min-w-0">
-                            <div className="flex items-center gap-2">
-                                <Link
-                                    href={fromPrepare ? returnToPrepareHref : returnToResultsHref}
-                                    className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-border bg-card px-2.5 text-[11px] font-black text-foreground hover:bg-muted shadow-sm transition-colors"
-                                    title={fromPrepare ? "Back to Auto-fill" : "Back to Results & Roster"}
-                                >
-                                    <ArrowLeftIcon className="h-3.5 w-3.5 text-primary" />
-                                    <span>{fromPrepare ? "Back to Auto-fill" : "Back to Results Roster"}</span>
-                                </Link>
-                                <h1 className="truncate text-base font-extrabold sm:text-lg">
-                                    {sessionDone ? 'Pick a student' : 'Write'}
-                                </h1>
-                            </div>
-                        </div>
+                        <h1 className="truncate text-base font-extrabold sm:text-lg">
+                            {sessionDone ? `${sessionConfig.section_class || 'Class'} · Write Reports` : 'Write Reports'}
+                        </h1>
                         <button type="button" onClick={() => setShowSettings(true)}
-                            className="inline-flex h-8 items-center gap-1 rounded-lg border border-border bg-card px-2 text-[11px] font-bold text-muted-foreground hover:bg-muted">
+                            className="inline-flex h-8 items-center gap-1 rounded-lg border border-border bg-card px-2.5 text-[11px] font-bold text-muted-foreground hover:bg-muted">
                             <Cog6ToothIcon className="h-3.5 w-3.5" />
-                            <span className="hidden sm:inline">Branding</span>
+                            <span>Branding</span>
                         </button>
                     </div>
                 )}
@@ -4088,7 +4076,7 @@ function ReportBuilderInner() {
                         </div>
                     </div>
                 ) : null}
-                {!sessionDone && (sessionConfig.report_term || sessionConfig.class_id) ? (
+                {!sessionDone && isStaleAcademicSession(sessionConfig.report_term, sessionConfig.report_period) ? (
                     <ReportSessionContextBanner
                         context="write"
                         workingSession={{
@@ -4647,39 +4635,26 @@ function ReportBuilderInner() {
                                 </div>
                             </div>
 
-                            {/* Inline Term & Academic Year Quick Retrieval Bar (switch term without losing class!) */}
-                            {isSchoolSection(sessionConfig.school_section) && (
-                                <div className="mt-3 flex flex-wrap items-center gap-2 rounded-xl border border-primary/20 bg-primary/5 p-2.5">
-                                    <span className="inline-flex items-center gap-1 text-[10px] font-black uppercase tracking-wider text-primary">
-                                        <ClockIcon className="h-3.5 w-3.5" />
-                                        Active term:
-                                    </span>
-                                    {builderQuickSessions.slice(0, 2).map((qs) => {
-                                        const isActiveQs =
-                                            qs.termLabel === sessionConfig.report_term &&
-                                            qs.periodLabel === sessionConfig.report_period;
-                                        return (
-                                            <button
-                                                key={`${qs.periodLabel}-${qs.termLabel}`}
-                                                type="button"
-                                                onClick={() => void switchWorkingSessionInline(qs.termLabel, qs.periodLabel)}
-                                                className={`min-h-9 rounded-lg px-2.5 py-1 text-xs font-black transition-all ${isActiveQs
-                                                    ? 'bg-primary text-primary-foreground shadow-sm'
-                                                    : qs.isPrevious
-                                                        ? 'border border-amber-500/40 bg-amber-500/10 text-amber-900 hover:bg-amber-500/20 dark:text-amber-200'
-                                                        : 'border border-border bg-card text-foreground hover:bg-muted'
-                                                    }`}
-                                            >
-                                                {qs.isPrevious ? `← Previous (${qs.label})` : `Current (${qs.label})`}
-                                            </button>
-                                        );
-                                    })}
-                                    <div className="ml-auto flex flex-wrap items-center gap-1.5">
+                            {/* Compact Smart Term Bar — one clean selector + 1-tap toggle to previous/current term */}
+                            {isSchoolSection(sessionConfig.school_section) && (() => {
+                                const liveSession = builderQuickSessions[0];
+                                const prevSession = builderQuickSessions[1];
+                                const onLive = Boolean(
+                                    liveSession &&
+                                    liveSession.termLabel === sessionConfig.report_term &&
+                                    liveSession.periodLabel === sessionConfig.report_period,
+                                );
+                                return (
+                                    <div className="mt-3 flex flex-wrap items-center gap-2 rounded-xl border border-border bg-muted/25 px-3 py-2">
+                                        <span className="inline-flex items-center gap-1 text-[11px] font-black text-muted-foreground">
+                                            <ClockIcon className="h-3.5 w-3.5 text-primary" />
+                                            Term:
+                                        </span>
                                         <select
                                             aria-label="Switch reporting term in Result Builder"
                                             value={sessionConfig.report_term}
                                             onChange={(e) => void switchWorkingSessionInline(e.target.value, sessionConfig.report_period)}
-                                            className="min-h-9 rounded-lg border border-border bg-card px-2.5 py-1 text-xs font-bold text-foreground"
+                                            className="min-h-8 rounded-lg border border-border bg-card px-2.5 py-1 text-xs font-bold text-foreground"
                                         >
                                             {TERM_OPTIONS.map((t) => (
                                                 <option key={t} value={t}>{t}</option>
@@ -4689,7 +4664,7 @@ function ReportBuilderInner() {
                                             aria-label="Switch academic year in Result Builder"
                                             value={sessionConfig.report_period}
                                             onChange={(e) => void switchWorkingSessionInline(sessionConfig.report_term, e.target.value)}
-                                            className="min-h-9 rounded-lg border border-border bg-card px-2.5 py-1 text-xs font-bold text-foreground"
+                                            className="min-h-8 rounded-lg border border-border bg-card px-2.5 py-1 text-xs font-bold text-foreground"
                                         >
                                             {sessionConfig.report_period && !ACADEMIC_YEAR_OPTIONS.includes(sessionConfig.report_period) ? (
                                                 <option value={sessionConfig.report_period}>{sessionConfig.report_period}</option>
@@ -4698,9 +4673,31 @@ function ReportBuilderInner() {
                                                 <option key={y} value={y}>{y}</option>
                                             ))}
                                         </select>
+                                        {onLive && prevSession ? (
+                                            <button
+                                                type="button"
+                                                onClick={() => void switchWorkingSessionInline(prevSession.termLabel, prevSession.periodLabel)}
+                                                className="min-h-8 rounded-lg border border-border bg-card px-2.5 py-1 text-[11px] font-bold text-muted-foreground hover:bg-muted hover:text-foreground"
+                                            >
+                                                ← {prevSession.termLabel}
+                                            </button>
+                                        ) : !onLive && liveSession ? (
+                                            <button
+                                                type="button"
+                                                onClick={() => void switchWorkingSessionInline(liveSession.termLabel, liveSession.periodLabel)}
+                                                className="min-h-8 rounded-lg bg-primary px-2.5 py-1 text-[11px] font-black text-primary-foreground hover:opacity-90"
+                                            >
+                                                Current ({liveSession.termLabel})
+                                            </button>
+                                        ) : null}
+                                        {onLive && (
+                                            <span className="ml-auto hidden sm:inline-flex items-center rounded-full bg-emerald-500/10 px-2.5 py-0.5 text-[10px] font-bold text-emerald-700 dark:text-emerald-300">
+                                                Mid-term joiners scored on completed papers only
+                                            </span>
+                                        )}
                                     </div>
-                                </div>
-                            )}
+                                );
+                            })()}
 
                             {profile?.role === 'admin' && sessionConfig.school_id && (
                                 <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-border bg-muted/20 px-3 py-2 text-xs">
@@ -4901,11 +4898,10 @@ function ReportBuilderInner() {
                                             <button
                                                 type="button"
                                                 onClick={() => setQuickTableOpen((v) => !v)}
-                                                className={`inline-flex min-h-9 items-center gap-1.5 rounded-xl border px-3.5 py-1.5 text-xs font-black transition-colors ${
-                                                    quickTableOpen
-                                                        ? 'border-primary bg-primary text-primary-foreground shadow-sm'
-                                                        : 'border-primary/30 bg-card text-primary hover:bg-primary/10'
-                                                }`}
+                                                className={`inline-flex min-h-9 items-center gap-1.5 rounded-xl border px-3.5 py-1.5 text-xs font-black transition-colors ${quickTableOpen
+                                                    ? 'border-primary bg-primary text-primary-foreground shadow-sm'
+                                                    : 'border-primary/30 bg-card text-primary hover:bg-primary/10'
+                                                    }`}
                                             >
                                                 <span>{quickTableOpen ? '✓ Quick Class Table Open' : 'Quick Class Table'}</span>
                                             </button>

@@ -209,7 +209,6 @@ function ResultsPageInner() {
 
     // ── Filters ────────────────────────────────────────────────────────────────
     const [search, setSearch] = useState('');
-    const [quickFind, setQuickFind] = useState('');
     const [filterSchool, setFilterSchool] = useState(prefSchoolName);
     useEffect(() => { if (prefSchoolName) setFilterSchool(prefSchoolName); }, [prefSchoolName]);
     const [filterClass, setFilterClass] = useState(prefClassParam);
@@ -1001,35 +1000,6 @@ function ResultsPageInner() {
         return dir * (a.full_name ?? '').localeCompare(b.full_name ?? '');
     });
 
-    // Instant Result Finder: search across all loaded students by name, class, or school,
-    // prioritizing students who already have a report card for the selected term.
-    const quickFindQuery = quickFind.trim().toLowerCase();
-    const quickFindMatches = quickFindQuery
-        ? students
-            .filter((s) => {
-                const name = (s.full_name ?? '').toLowerCase();
-                const email = (s.email ?? '').toLowerCase();
-                const school = studentSchoolName(s).toLowerCase();
-                const cls = studentClassName(s).toLowerCase();
-                const grade = String((s as any).grade_level ?? '').toLowerCase();
-                return (
-                    name.includes(quickFindQuery) ||
-                    cls.includes(quickFindQuery) ||
-                    school.includes(quickFindQuery) ||
-                    grade.includes(quickFindQuery) ||
-                    email.includes(quickFindQuery)
-                );
-            })
-            .sort((a, b) => {
-                const ra = reportsMap[a.id];
-                const rb = reportsMap[b.id];
-                const rankA = ra?.is_published ? 0 : ra ? 1 : 2;
-                const rankB = rb?.is_published ? 0 : rb ? 1 : 2;
-                if (rankA !== rankB) return rankA - rankB;
-                return (a.full_name ?? '').localeCompare(b.full_name ?? '');
-            })
-        : [];
-
     // Filter controls — shared select style + clear-all, so the sidebar stays neat.
     const selectCls = 'w-full min-h-8 px-2.5 py-1.5 bg-card shadow-sm border border-border rounded-lg text-xs text-foreground focus:outline-none focus:border-primary transition-colors';
     const anyFilterActive = !!(search || filterSchool || filterClass || filterGrade || filterStatus !== 'all' || filterParentEmail !== 'all' || filterTeacher || filterDateFrom || filterDateTo);
@@ -1709,80 +1679,96 @@ function ResultsPageInner() {
                     </div>
                 )}
 
-                {/* ── Page header (hidden on mobile while a report is open) ── */}
+                {/* ── Unified Step 3 Operations Bar (hidden on mobile while a report is open) ── */}
                 <div className={cn(
-                    'flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between',
+                    'flex flex-col gap-2.5 rounded-2xl border border-border bg-card p-3 shadow-sm lg:flex-row lg:items-center lg:justify-between',
                     mobileReportFocus && 'hidden lg:flex',
                 )}>
-                    <div className="min-w-0 hidden md:block">
-                        {isStaff && staffPeriodReady ? (
-                            <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px]">
-                                <span className="text-muted-foreground">{stats.total} students</span>
-                                <span className="font-semibold text-emerald-700 dark:text-emerald-400">{stats.published} published</span>
-                                <span className="font-semibold text-amber-800 dark:text-amber-400">{stats.draft} drafts</span>
-                                <span className="text-muted-foreground">{stats.none} new</span>
-                                {isViewingLiveSession && (
-                                    <button
-                                        type="button"
-                                        onClick={() => setShowAllSessionsRoster(v => !v)}
-                                        className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 text-[10px] font-black transition-colors ${
-                                            showAllSessionsRoster
-                                                ? 'border-amber-500/40 bg-amber-500/15 text-amber-800 dark:text-amber-300'
-                                                : 'border-primary/30 bg-primary/10 text-primary hover:bg-primary/15'
-                                        }`}
-                                        title="Switch between confirmed current-session students and all historical students"
-                                    >
-                                        {showAllSessionsRoster ? `All Sessions (${students.length})` : `${currentSessionBoundary.periodLabel} Only`}
-                                    </button>
-                                )}
-                            </div>
-                        ) : !isStaff ? (
-                            <h1 className="truncate text-base font-extrabold tracking-tight sm:text-lg">My Report Card</h1>
-                        ) : null}
-                    </div>
-
-                    {/* Writing reports is the other half of this job, and it lives on
-                        another page. The only way through was a text-xs chip inside a
-                        horizontally scrolling row, which additionally did not render
-                        until a teacher had confirmed a period — so the first thing
-                        someone came here to do was the hardest thing to find. It is a
-                        primary action now, and it does not wait on the period picker:
-                        choosing what to write is part of the builder, not a
-                        precondition for opening it. */}
-                    {isEditor && (
+                    {!isStaff ? (
+                        <h1 className="truncate text-base font-extrabold tracking-tight sm:text-lg">My Report Card</h1>
+                    ) : (
                         <div className="flex flex-wrap items-center gap-2">
-                            <Link
-                                href={
-                                  confirmedPeriod?.term && confirmedPeriod?.year
-                                    ? learnerReportHref('write', {
-                                        term: confirmedPeriod.term,
-                                        period: confirmedPeriod.year,
-                                        classId: activeFilterClassId,
-                                        schoolId: activeFilterSchoolId,
-                                        from: 'results',
-                                      })
-                                    : learnerReportHref('write', {
-                                        classId: activeFilterClassId,
-                                        schoolId: activeFilterSchoolId,
-                                        term: confirmedPeriod?.term,
-                                        period: confirmedPeriod?.year,
-                                        from: 'results',
-                                      })
-                                }
-                                className="inline-flex min-h-11 shrink-0 items-center justify-center gap-2 rounded-xl bg-primary px-4 py-2.5 text-sm font-black text-primary-foreground shadow-sm hover:opacity-90"
+                            <span className="inline-flex items-center gap-1 text-[11px] font-black text-muted-foreground">
+                                <ClockIcon className="h-3.5 w-3.5 text-primary" />
+                                Term:
+                            </span>
+                            <select
+                                aria-label="Term"
+                                value={periodDraft.term}
+                                onChange={e => applyRosterPeriod({ year: periodDraft.year, term: e.target.value })}
+                                className="h-9 rounded-lg border border-border bg-background px-2.5 text-xs font-bold text-foreground focus:border-primary focus:outline-none"
                             >
-                                <PencilSquareIcon className="h-4 w-4" />
-                                <span>{filterClass ? `Result Builder · ${filterClass}` : stats.draft > 0 ? `Result Builder (${stats.draft} drafts)` : 'Result Builder'}</span>
-                            </Link>
-                            {(!isStaff || staffPeriodReady) && (profile?.role === 'admin' || profile?.role === 'teacher') && (
+                                <option value="">Term</option>
+                                {REPORT_TERMS.map(t => <option key={t} value={t}>{t}</option>)}
+                            </select>
+                            <select
+                                aria-label="Academic year"
+                                value={periodDraft.year}
+                                onChange={e => applyRosterPeriod({ year: e.target.value, term: periodDraft.term })}
+                                className="h-9 rounded-lg border border-border bg-background px-2.5 text-xs font-bold text-foreground focus:border-primary focus:outline-none"
+                            >
+                                <option value="">Academic year</option>
+                                {periodDraft.year && !academicYearOptions().includes(periodDraft.year) && (
+                                    <option value={periodDraft.year}>{periodDraft.year}</option>
+                                )}
+                                {academicYearOptions().map(y => <option key={y} value={y}>{y}</option>)}
+                            </select>
+                            {(() => {
+                                const liveQs = recentQuickSessions[0];
+                                const prevQs = recentQuickSessions[1];
+                                if (isViewingLiveSession && prevQs) {
+                                    return (
+                                        <button
+                                            type="button"
+                                            onClick={() => applyRosterPeriod({ year: prevQs.periodLabel, term: prevQs.termLabel })}
+                                            className="min-h-9 rounded-lg border border-border bg-background px-2.5 py-1 text-[11px] font-bold text-muted-foreground hover:bg-muted hover:text-foreground"
+                                        >
+                                            ← {prevQs.termLabel}
+                                        </button>
+                                    );
+                                }
+                                if (!isViewingLiveSession && liveQs) {
+                                    return (
+                                        <button
+                                            type="button"
+                                            onClick={() => applyRosterPeriod({ year: liveQs.periodLabel, term: liveQs.termLabel })}
+                                            className="min-h-9 rounded-lg bg-primary px-2.5 py-1 text-[11px] font-black text-primary-foreground hover:opacity-90"
+                                        >
+                                            Current ({liveQs.termLabel})
+                                        </button>
+                                    );
+                                }
+                                return null;
+                            })()}
+                            {isViewingLiveSession && staffPeriodReady && (
                                 <button
+                                    type="button"
+                                    onClick={() => setShowAllSessionsRoster(v => !v)}
+                                    className={`inline-flex min-h-8 items-center rounded-full border px-2.5 py-0.5 text-[10px] font-black transition-colors ${
+                                        showAllSessionsRoster
+                                            ? 'border-amber-500/40 bg-amber-500/15 text-amber-800 dark:text-amber-300'
+                                            : 'border-border bg-muted/40 text-muted-foreground hover:text-foreground'
+                                    }`}
+                                    title="Switch between confirmed current-session students and all historical students"
+                                >
+                                    {showAllSessionsRoster ? `All Sessions (${students.length})` : `${currentSessionBoundary.periodLabel} Only`}
+                                </button>
+                            )}
+                        </div>
+                    )}
+
+                    {isStaff && (
+                        <div className="flex flex-wrap items-center gap-2">
+                            {isEditor && staffPeriodReady && stats.draft > 0 && (
+                                <button
+                                    type="button"
                                     onClick={handleBulkPublish}
                                     disabled={bulkPublishing}
                                     title="Publish every draft report at once"
-                                    className="inline-flex min-h-11 shrink-0 items-center gap-1.5 rounded-xl border border-emerald-500/30 bg-emerald-600/15 px-3.5 py-2.5 text-xs font-bold text-emerald-700 transition-all hover:bg-emerald-600/25 disabled:opacity-50 dark:text-emerald-300"
+                                    className="inline-flex min-h-10 shrink-0 items-center gap-1.5 rounded-xl bg-emerald-700 px-3.5 py-2 text-xs font-black text-white shadow-sm transition-all hover:bg-emerald-800 disabled:opacity-50"
                                 >
                                     <CheckIcon className="h-4 w-4" />
-                                    <span className="whitespace-nowrap">{bulkPublishing ? 'Publishing…' : 'Publish drafts'}</span>
+                                    <span className="whitespace-nowrap">{bulkPublishing ? 'Publishing…' : `Publish Drafts (${stats.draft})`}</span>
                                 </button>
                             )}
                             {isStaff && selectedIds.size > 0 && (
@@ -1841,116 +1827,55 @@ function ResultsPageInner() {
                                         <PrinterIcon className="h-4 w-4 text-primary shrink-0" />
                                         <span className="whitespace-nowrap">{isBulkPrinting ? 'Preparing…' : `Print all (${filtered.length})`}</span>
                                     </button>
-                                    <button
-                                        type="button"
-                                        onClick={handlePrintPerformanceSheet}
-                                        className="inline-flex min-h-11 shrink-0 items-center gap-1.5 rounded-xl border border-border bg-card px-3.5 py-2.5 text-xs font-bold text-foreground hover:bg-muted"
-                                    >
-                                        <DocumentTextIcon className="h-4 w-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
-                                        <span className="whitespace-nowrap">Broadsheet</span>
-                                    </button>
-                                    <button
-                                        type="button"
-                                        onClick={handlePrintSummary}
-                                        className="inline-flex min-h-11 shrink-0 items-center gap-1.5 rounded-xl border border-border bg-card px-3 py-2.5 text-xs font-bold text-foreground hover:bg-muted"
-                                    >
-                                        <DocumentTextIcon className="h-4 w-4 text-sky-600 dark:text-sky-400 shrink-0" />
-                                        <span className="whitespace-nowrap">Summary</span>
-                                    </button>
                                 </>
                             )}
-                            <Link
-                                href={`/dashboard/card-studio?view=roster${filterClass ? `&class_id=${encodeURIComponent(filterClass)}` : ''}${filterSchool ? `&school=${encodeURIComponent(filterSchool)}` : ''}`}
-                                className="inline-flex min-h-11 shrink-0 items-center gap-1.5 rounded-xl border border-border bg-card px-3.5 py-2.5 text-xs font-bold text-foreground hover:bg-muted"
-                            >
-                                <DocumentTextIcon className="h-4 w-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
-                                <span className="whitespace-nowrap">RC Cards</span>
-                            </Link>
-                            <Link
-                                href="/dashboard/school-reports"
-                                className="inline-flex min-h-11 shrink-0 items-center gap-1.5 rounded-xl border border-border bg-card px-3.5 py-2.5 text-xs font-bold text-foreground hover:bg-muted"
-                            >
-                                <AcademicCapIcon className="h-4 w-4 text-primary shrink-0" />
-                                <span className="whitespace-nowrap">School Reports</span>
-                            </Link>
+                            {staffPeriodReady && (
+                                <details className="relative">
+                                    <summary className="inline-flex min-h-10 cursor-pointer list-none items-center gap-1.5 rounded-xl border border-border bg-background px-3 py-2 text-xs font-bold text-foreground hover:bg-muted marker:content-none">
+                                        <span>More Exports</span>
+                                        <span className="text-[10px] opacity-60">▾</span>
+                                    </summary>
+                                    <div className="absolute right-0 z-40 mt-1.5 w-48 rounded-xl border border-border bg-card p-1.5 shadow-xl space-y-1">
+                                        {students.length > 0 && (
+                                            <>
+                                                <button
+                                                    type="button"
+                                                    onClick={handlePrintPerformanceSheet}
+                                                    className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-xs font-bold text-foreground hover:bg-muted"
+                                                >
+                                                    <DocumentTextIcon className="h-4 w-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
+                                                    <span>Class Broadsheet</span>
+                                                </button>
+                                                <button
+                                                    type="button"
+                                                    onClick={handlePrintSummary}
+                                                    className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-xs font-bold text-foreground hover:bg-muted"
+                                                >
+                                                    <DocumentTextIcon className="h-4 w-4 text-sky-600 dark:text-sky-400 shrink-0" />
+                                                    <span>Summary Sheet</span>
+                                                </button>
+                                            </>
+                                        )}
+                                        <Link
+                                            href={`/dashboard/card-studio?view=roster${filterClass ? `&class_id=${encodeURIComponent(filterClass)}` : ''}${filterSchool ? `&school=${encodeURIComponent(filterSchool)}` : ''}`}
+                                            className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-xs font-bold text-foreground hover:bg-muted"
+                                        >
+                                            <DocumentTextIcon className="h-4 w-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
+                                            <span>RC Result Cards</span>
+                                        </Link>
+                                        <Link
+                                            href="/dashboard/school-reports"
+                                            className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-xs font-bold text-foreground hover:bg-muted"
+                                        >
+                                            <AcademicCapIcon className="h-4 w-4 text-primary shrink-0" />
+                                            <span>School Reports</span>
+                                        </Link>
+                                    </div>
+                                </details>
+                            )}
                         </div>
                     )}
 
-                    {isStaff && (
-                        <div className="w-full rounded-xl border border-border bg-card p-2.5 sm:w-auto sm:min-w-[310px] space-y-2">
-                            <div className="flex flex-wrap items-center justify-between gap-1.5">
-                                <p className="text-[10px] font-black uppercase tracking-widest text-primary">Roster filter — reports for</p>
-                                {!isViewingLiveSession && (stats.published + stats.draft) > 0 && (
-                                    <button
-                                        type="button"
-                                        onClick={() => setFilterStatus(s => s === 'has' ? 'all' : 'has')}
-                                        className={`rounded-full border px-2 py-0.5 text-[10px] font-black transition-colors ${
-                                            filterStatus === 'has'
-                                                ? 'border-primary bg-primary text-primary-foreground'
-                                                : 'border-primary/30 bg-primary/10 text-primary hover:bg-primary/20'
-                                        }`}
-                                    >
-                                        {filterStatus === 'has' ? 'Showing with report ✓' : `With report (${stats.published + stats.draft})`}
-                                    </button>
-                                )}
-                            </div>
-                            <div className="flex flex-wrap gap-1.5">
-                                {recentQuickSessions.slice(0, 2).map((qs) => {
-                                    const activeQs = Boolean(
-                                        confirmedPeriod && sessionsMatch(
-                                            { term: confirmedPeriod.term, period: confirmedPeriod.year },
-                                            { term: qs.termLabel, period: qs.periodLabel },
-                                        ),
-                                    );
-                                    return (
-                                        <button
-                                            key={`${qs.periodLabel}-${qs.termLabel}`}
-                                            type="button"
-                                            onClick={() => applyRosterPeriod({ year: qs.periodLabel, term: qs.termLabel })}
-                                            className={`min-h-8 flex-1 rounded-lg px-2.5 py-1 text-[11px] font-black transition-all ${
-                                                activeQs
-                                                    ? 'bg-primary text-primary-foreground shadow-sm'
-                                                    : qs.isPrevious
-                                                        ? 'border border-amber-500/40 bg-amber-500/10 text-amber-900 hover:bg-amber-500/20 dark:text-amber-200'
-                                                        : 'border border-border bg-background text-foreground hover:bg-muted'
-                                            }`}
-                                        >
-                                            {qs.isPrevious ? `← Prev: ${qs.termLabel}` : `Current: ${qs.termLabel}`}
-                                        </button>
-                                    );
-                                })}
-                            </div>
-                            <div className="grid grid-cols-2 gap-1.5">
-                                <select
-                                    value={periodDraft.year}
-                                    onChange={e => {
-                                        const year = e.target.value;
-                                        applyRosterPeriod({ year, term: periodDraft.term });
-                                    }}
-                                    className="h-9 rounded-lg border border-border bg-background px-2 text-xs font-semibold text-foreground focus:border-primary focus:outline-none"
-                                    aria-label="Academic year"
-                                >
-                                    <option value="">Academic year</option>
-                                    {periodDraft.year && !academicYearOptions().includes(periodDraft.year) && (
-                                        <option value={periodDraft.year}>{periodDraft.year}</option>
-                                    )}
-                                    {academicYearOptions().map(y => <option key={y} value={y}>{y}</option>)}
-                                </select>
-                                <select
-                                    value={periodDraft.term}
-                                    onChange={e => {
-                                        const term = e.target.value;
-                                        applyRosterPeriod({ year: periodDraft.year, term });
-                                    }}
-                                    className="h-9 rounded-lg border border-border bg-background px-2 text-xs font-semibold text-foreground focus:border-primary focus:outline-none"
-                                    aria-label="Term"
-                                >
-                                    <option value="">Term</option>
-                                    {REPORT_TERMS.map(t => <option key={t} value={t}>{t}</option>)}
-                                </select>
-                            </div>
-                        </div>
-                    )}
                 </div>
 
                 {/* ── Batch progress bar ── */}
@@ -2013,158 +1938,6 @@ function ResultsPageInner() {
                     />
                 )}
 
-                {/* ── Instant Result Finder (staff only) ── */}
-                {isStaff && staffPeriodReady && !mobileReportFocus && (
-                    <section
-                        aria-label="Instant Result Finder"
-                        className="rounded-2xl border border-border bg-card p-3 sm:p-4 shadow-sm space-y-2.5"
-                    >
-                        <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
-                            <div className="relative flex-1 min-w-0">
-                                <MagnifyingGlassIcon className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
-                                <input
-                                    type="text"
-                                    aria-label="Find any student result by name, class, or school"
-                                    placeholder="Quick find: type a student name, class, or school…"
-                                    value={quickFind}
-                                    onChange={(e) => setQuickFind(e.target.value)}
-                                    className="w-full min-h-10 rounded-xl border border-border bg-background pl-9 pr-9 py-2 text-sm text-foreground placeholder-muted-foreground focus:border-primary focus:outline-none transition-colors"
-                                />
-                                {quickFind ? (
-                                    <button
-                                        type="button"
-                                        aria-label="Clear quick find"
-                                        onClick={() => setQuickFind('')}
-                                        className="absolute right-2.5 top-1/2 -translate-y-1/2 rounded-md p-1 text-muted-foreground hover:bg-muted hover:text-foreground"
-                                    >
-                                        <XMarkIcon className="h-4 w-4" />
-                                    </button>
-                                ) : null}
-                            </div>
-                            <div className="flex flex-wrap items-center gap-1.5">
-                                {([
-                                    { key: 'all', label: `All (${students.length})` },
-                                    { key: 'published', label: `Published (${stats.published})` },
-                                    { key: 'draft', label: `Drafts (${stats.draft})` },
-                                    { key: 'none', label: `No Report (${stats.none})` },
-                                ] as const).map((pill) => {
-                                    const active = filterStatus === pill.key;
-                                    return (
-                                        <button
-                                            key={pill.key}
-                                            type="button"
-                                            onClick={() => setFilterStatus(pill.key)}
-                                            className={`min-h-8 rounded-lg border px-2.5 py-1 text-[11px] font-bold transition-colors ${
-                                                active
-                                                    ? 'border-primary bg-primary/10 text-primary'
-                                                    : 'border-border bg-background text-muted-foreground hover:bg-muted/60 hover:text-foreground'
-                                            }`}
-                                        >
-                                            {pill.label}
-                                        </button>
-                                    );
-                                })}
-                            </div>
-                        </div>
-
-                        {quickFindQuery ? (
-                            <div className="rounded-xl border border-border bg-background/80 divide-y divide-border overflow-hidden">
-                                {quickFindMatches.length === 0 ? (
-                                    <p className="px-3 py-3 text-xs text-muted-foreground">
-                                        No student matched &ldquo;{quickFind.trim()}&rdquo; in this term.
-                                    </p>
-                                ) : (
-                                    <>
-                                        {quickFindMatches.slice(0, 6).map((s) => {
-                                            const r = reportsMap[s.id];
-                                            const clsLabel = studentClassName(s);
-                                            const schLabel = studentSchoolName(s);
-                                            const scoreLabel =
-                                                typeof r?.overall_score === 'number'
-                                                    ? `${Math.round(r.overall_score)}%${r?.overall_grade ? ` · ${r.overall_grade}` : ''}`
-                                                    : r?.overall_grade || null;
-                                            return (
-                                                <div
-                                                    key={s.id}
-                                                    className="flex flex-col gap-2 px-3 py-2.5 sm:flex-row sm:items-center sm:justify-between hover:bg-muted/40 transition-colors"
-                                                >
-                                                    <div className="min-w-0">
-                                                        <div className="flex flex-wrap items-center gap-2">
-                                                            <span className="truncate text-sm font-black text-foreground">
-                                                                {s.full_name || 'Student'}
-                                                            </span>
-                                                            {r ? (
-                                                                <span
-                                                                    className={`rounded-full px-2 py-0.5 text-[10px] font-black uppercase ${
-                                                                        r.is_published
-                                                                            ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300'
-                                                                            : 'bg-amber-500/15 text-amber-800 dark:text-amber-300'
-                                                                    }`}
-                                                                >
-                                                                    {r.is_published ? 'Published' : 'Draft'}
-                                                                </span>
-                                                            ) : (
-                                                                <span className="rounded-full bg-muted px-2 py-0.5 text-[10px] font-bold text-muted-foreground">
-                                                                    No report yet
-                                                                </span>
-                                                            )}
-                                                            {scoreLabel ? (
-                                                                <span className="text-xs font-black text-primary">
-                                                                    {scoreLabel}
-                                                                </span>
-                                                            ) : null}
-                                                        </div>
-                                                        <p className="truncate text-[11px] text-muted-foreground">
-                                                            {[clsLabel, schLabel].filter(Boolean).join(' · ') || 'No class assigned'}
-                                                        </p>
-                                                    </div>
-                                                    <div className="flex shrink-0 items-center gap-1.5">
-                                                        <button
-                                                            type="button"
-                                                            onClick={() => {
-                                                                loadStudentReport(s);
-                                                                setQuickFind('');
-                                                            }}
-                                                            className="inline-flex min-h-8 items-center gap-1 rounded-lg bg-primary px-3 py-1 text-xs font-bold text-primary-foreground hover:opacity-90"
-                                                        >
-                                                            <PrinterIcon className="h-3.5 w-3.5" />
-                                                            <span>{r ? 'View / Print' : 'Open'}</span>
-                                                        </button>
-                                                        {isEditor ? (
-                                                            <Link
-                                                                href={reportBuilderEditHref(s.id, r, confirmedPeriod, activeFilterClassId, activeFilterSchoolId)}
-                                                                className="inline-flex min-h-8 items-center gap-1 rounded-lg border border-border bg-card px-2.5 py-1 text-xs font-bold text-foreground hover:bg-muted"
-                                                            >
-                                                                <PencilSquareIcon className="h-3.5 w-3.5" />
-                                                                <span>{r ? 'Edit' : 'Write'}</span>
-                                                            </Link>
-                                                        ) : null}
-                                                    </div>
-                                                </div>
-                                            );
-                                        })}
-                                        {quickFindMatches.length > 6 ? (
-                                            <div className="flex items-center justify-between bg-muted/30 px-3 py-2 text-[11px] text-muted-foreground">
-                                                <span>Showing top 6 of {quickFindMatches.length} matches</span>
-                                                <button
-                                                    type="button"
-                                                    onClick={() => {
-                                                        setSearch(quickFind.trim());
-                                                        setQuickFind('');
-                                                    }}
-                                                    className="font-bold text-primary hover:underline"
-                                                >
-                                                    Filter full list ({quickFindMatches.length})
-                                                </button>
-                                            </div>
-                                        ) : null}
-                                    </>
-                                )}
-                            </div>
-                        ) : null}
-                    </section>
-                )}
-
                 {/* ── Main layout ── */}
                 {staffPeriodReady && (
                 <div className={isStaff ? 'flex flex-col lg:flex-row gap-5 items-start' : ''}>
@@ -2173,25 +1946,57 @@ function ResultsPageInner() {
                     {isStaff && (
                         <div className={`w-full lg:w-[320px] flex-shrink-0 space-y-3 lg:sticky lg:top-6 ${showSidebar ? 'block' : 'hidden lg:block'}`}>
 
-                            {/* Search */}
-                            <div className="relative">
-                                <MagnifyingGlassIcon className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
-                                <input aria-label="Search students"
-                                    type="text"
-                                    placeholder="Search students…"
-                                    value={search}
-                                    onChange={e => setSearch(e.target.value)}
-                                    className="w-full pl-10 pr-4 py-2.5 bg-card shadow-sm border border-border rounded-xl text-sm text-foreground placeholder-muted-foreground focus:outline-none focus:border-primary transition-colors"
-                                />
+                            {/* Single unified search + status pills */}
+                            <div className="space-y-2">
+                                <div className="relative">
+                                    <MagnifyingGlassIcon className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
+                                    <input
+                                        aria-label="Search students"
+                                        type="text"
+                                        placeholder="Search name, class, or school…"
+                                        value={search}
+                                        onChange={e => setSearch(e.target.value)}
+                                        className="w-full pl-9 pr-8 py-2.5 bg-card shadow-sm border border-border rounded-xl text-sm text-foreground placeholder-muted-foreground focus:outline-none focus:border-primary transition-colors"
+                                    />
+                                    {search && (
+                                        <button
+                                            type="button"
+                                            aria-label="Clear search"
+                                            onClick={() => setSearch('')}
+                                            className="absolute right-2.5 top-1/2 -translate-y-1/2 rounded-md p-1 text-muted-foreground hover:bg-muted hover:text-foreground"
+                                        >
+                                            <XMarkIcon className="h-3.5 w-3.5" />
+                                        </button>
+                                    )}
+                                </div>
+                                <div className="grid grid-cols-4 gap-1">
+                                    {([
+                                        { key: 'all', label: `All (${students.length})` },
+                                        { key: 'published', label: `Pub (${stats.published})` },
+                                        { key: 'draft', label: `Draft (${stats.draft})` },
+                                        { key: 'none', label: `New (${stats.none})` },
+                                    ] as const).map((pill) => {
+                                        const active = filterStatus === pill.key;
+                                        return (
+                                            <button
+                                                key={pill.key}
+                                                type="button"
+                                                onClick={() => setFilterStatus(pill.key)}
+                                                className={`min-h-8 rounded-lg border px-1.5 py-1 text-[10px] font-black transition-colors truncate ${
+                                                    active
+                                                        ? 'border-primary bg-primary text-primary-foreground shadow-sm'
+                                                        : 'border-border bg-card text-muted-foreground hover:bg-muted hover:text-foreground'
+                                                }`}
+                                            >
+                                                {pill.label}
+                                            </button>
+                                        );
+                                    })}
+                                </div>
                             </div>
 
                             <div className="space-y-2">
-                              {/* Nine dropdowns — school, class, grade, status, parent
-                                  email, teacher, date basis, sort and direction — all
-                                  sat open above the student list. Most of the time a
-                                  teacher wants the list, not the controls, so they fold
-                                  away and announce themselves when any is in use. */}
-                              <details className="group rounded-xl border border-border bg-card/40" open={anyFilterActive}>
+                              <details className="group rounded-xl border border-border bg-card/40" open={Boolean(filterSchool || filterClass || filterGrade || filterParentEmail !== 'all' || filterTeacher || filterDateFrom || filterDateTo)}>
                                 <summary className="flex cursor-pointer list-none items-center justify-between px-3 py-2 text-xs font-black text-muted-foreground transition-colors hover:text-foreground">
                                   <span className="flex items-center gap-2">
                                     Filters &amp; sorting
@@ -2204,6 +2009,7 @@ function ResultsPageInner() {
                                 <div className="space-y-2 px-3 pb-3">
                                 <div className="grid grid-cols-1 gap-1.5 sm:grid-cols-2">
                                     <select
+                                        aria-label="Filter by school"
                                         value={filterSchool}
                                         onChange={e => { setFilterSchool(e.target.value); setFilterClass(''); setFilterGrade(''); }}
                                         title="School"
@@ -2212,37 +2018,26 @@ function ResultsPageInner() {
                                         <option value="">All schools</option>
                                         {distinctSchools.map(s => <option key={s} value={s}>{s}</option>)}
                                     </select>
-                                    <select value={filterClass} onChange={e => setFilterClass(e.target.value)} title="Section / cohort" className={selectCls}>
-                                        <option value="">All sections</option>
+                                    <select aria-label="Filter by class" value={filterClass} onChange={e => setFilterClass(e.target.value)} title="Section / cohort" className={selectCls}>
+                                        <option value="">All classes</option>
                                         {distinctClasses.map(c => <option key={c} value={c}>{c}</option>)}
                                     </select>
-                                    <select value={filterGrade} onChange={e => setFilterGrade(e.target.value)} title="Grade / class level" className={selectCls}>
+                                    <select aria-label="Filter by grade" value={filterGrade} onChange={e => setFilterGrade(e.target.value)} title="Grade / class level" className={selectCls}>
                                         <option value="">All grades</option>
                                         {distinctGrades.map(g => <option key={g} value={g}>{g}</option>)}
                                     </select>
-                                    <select
-                                        value={filterStatus}
-                                        onChange={e => setFilterStatus(e.target.value as 'all' | 'has' | 'published' | 'draft' | 'none')}
-                                        title="Report status"
-                                        className={selectCls}
-                                    >
-                                        <option value="all">All status</option>
-                                        <option value="has">✓ Has report</option>
-                                        <option value="published">✓ Published</option>
-                                        <option value="draft">Draft</option>
-                                        <option value="none">✗ No report</option>
-                                    </select>
-                                </div>
-                                <div className="grid grid-cols-1 gap-1.5 sm:grid-cols-2">
-                                    <select value={filterParentEmail} onChange={e => setFilterParentEmail(e.target.value as 'all' | 'has' | 'missing')} title="Parent email on file" className={selectCls}>
-                                        <option value="all">Parent email: all</option>
+                                    <select aria-label="Filter by parent email" value={filterParentEmail} onChange={e => setFilterParentEmail(e.target.value as 'all' | 'has' | 'missing')} title="Parent email on file" className={selectCls}>
+                                        <option value="all">Email: all</option>
                                         <option value="has">✓ Has email</option>
                                         <option value="missing">⚠ Missing email</option>
                                     </select>
+                                </div>
+                                <div className="flex items-center justify-end">
                                     <button
+                                        type="button"
                                         onClick={clearFilters}
                                         disabled={!anyFilterActive}
-                                        className="min-h-8 rounded-lg border border-border bg-card px-3 py-1.5 text-xs font-bold text-muted-foreground shadow-sm transition-colors hover:border-primary/50 hover:text-foreground disabled:opacity-40"
+                                        className="min-h-8 w-full rounded-lg border border-border bg-card px-3 py-1.5 text-xs font-bold text-muted-foreground shadow-sm transition-colors hover:border-primary/50 hover:text-foreground disabled:opacity-40"
                                     >
                                         Clear filters
                                     </button>
@@ -2602,51 +2397,60 @@ function ResultsPageInner() {
                                                         <svg className="h-3.5 w-3.5 text-sky-600 dark:text-sky-400 flex-shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M3 8l7.89 5.26a2 2 0 002.22 0L21 8M5 19h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v10a2 2 0 002 2z" strokeLinecap="round" strokeLinejoin="round"/></svg>
                                                         <span>Email</span>
                                                     </button>
-                                                    {selectedStudent?.id && (
-                                                        <button
-                                                            type="button"
-                                                            onClick={() => {
-                                                                const rcCode = formatAccessCardCodeDisplay(accessCardCodeForStudent(selectedStudent.id));
-                                                                void navigator.clipboard?.writeText(rcCode);
-                                                                alert(`Copied student RC Result Code: ${rcCode}`);
-                                                            }}
-                                                            title="Copy student RC Result Code"
-                                                            className="inline-flex min-h-11 items-center gap-1.5 rounded-xl border border-border bg-background px-3 py-2 text-xs font-bold text-foreground transition-all hover:bg-muted"
-                                                        >
-                                                            <span className="font-mono text-[11px] font-black text-primary">{formatAccessCardCodeDisplay(accessCardCodeForStudent(selectedStudent.id))}</span>
-                                                        </button>
-                                                    )}
-                                                    {isEditor && (
-                                                        <>
-                                                            <button
-                                                                type="button"
-                                                                onClick={() => { setMoveNotice(null); setShowEditModal(true); }}
-                                                                className="inline-flex min-h-11 items-center gap-1.5 rounded-xl border border-amber-500/35 bg-amber-500/10 px-3 py-2 text-xs font-black text-amber-900 hover:bg-amber-500/20 dark:text-amber-200"
-                                                                title="Move this report to another term/year or rename course"
-                                                            >
-                                                                <PencilSquareIcon className="h-3.5 w-3.5 text-amber-600 dark:text-amber-400 shrink-0" />
-                                                                <span>Move / Change Term</span>
-                                                            </button>
-                                                            <button
-                                                                type="button"
-                                                                onClick={handleInvoiceToggle}
-                                                                disabled={isTogglingInvoice}
-                                                                className="inline-flex min-h-11 items-center gap-1.5 rounded-xl border border-border bg-background px-3 py-2 text-xs font-bold text-foreground hover:bg-muted disabled:opacity-50"
-                                                            >
-                                                                <span>{(selectedReport as any).show_payment_notice ? 'Hide payment notice' : 'Show payment notice'}</span>
-                                                            </button>
-                                                            <button
-                                                                type="button"
-                                                                onClick={handleDeleteReport}
-                                                                disabled={isDeletingReport}
-                                                                title="Delete report"
-                                                                className="inline-flex min-h-11 items-center gap-1 rounded-xl border border-rose-500/30 bg-rose-500/10 px-3 py-2 text-xs font-bold text-rose-700 dark:text-rose-300 hover:bg-rose-500/20 disabled:opacity-50"
-                                                            >
-                                                                <TrashIcon className="h-3.5 w-3.5 shrink-0" />
-                                                                <span>Delete</span>
-                                                            </button>
-                                                        </>
-                                                    )}
+                                                    <details className="relative">
+                                                        <summary className="inline-flex min-h-11 cursor-pointer list-none items-center gap-1 rounded-xl border border-border bg-background px-3 py-2 text-xs font-bold text-foreground hover:bg-muted marker:content-none">
+                                                            <span>More</span>
+                                                            <span className="text-[10px] opacity-60">▾</span>
+                                                        </summary>
+                                                        <div className="absolute right-0 z-40 mt-1.5 w-56 rounded-xl border border-border bg-card p-1.5 shadow-xl space-y-1">
+                                                            {selectedStudent?.id && (
+                                                                <button
+                                                                    type="button"
+                                                                    onClick={() => {
+                                                                        const rcCode = formatAccessCardCodeDisplay(accessCardCodeForStudent(selectedStudent.id));
+                                                                        void navigator.clipboard?.writeText(rcCode);
+                                                                        alert(`Copied student RC Result Code: ${rcCode}`);
+                                                                    }}
+                                                                    title="Copy student RC Result Code"
+                                                                    className="flex w-full items-center justify-between gap-2 rounded-lg px-2.5 py-2 text-left text-xs font-bold text-foreground hover:bg-muted"
+                                                                >
+                                                                    <span>Copy RC Code</span>
+                                                                    <span className="font-mono text-[11px] font-black text-primary">{formatAccessCardCodeDisplay(accessCardCodeForStudent(selectedStudent.id))}</span>
+                                                                </button>
+                                                            )}
+                                                            {isEditor && (
+                                                                <>
+                                                                    <button
+                                                                        type="button"
+                                                                        onClick={() => { setMoveNotice(null); setShowEditModal(true); }}
+                                                                        className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-xs font-bold text-amber-900 hover:bg-amber-500/10 dark:text-amber-200"
+                                                                        title="Move this report to another term/year or rename course"
+                                                                    >
+                                                                        <PencilSquareIcon className="h-3.5 w-3.5 text-amber-600 dark:text-amber-400 shrink-0" />
+                                                                        <span>Move / Change Term</span>
+                                                                    </button>
+                                                                    <button
+                                                                        type="button"
+                                                                        onClick={handleInvoiceToggle}
+                                                                        disabled={isTogglingInvoice}
+                                                                        className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-xs font-bold text-foreground hover:bg-muted disabled:opacity-50"
+                                                                    >
+                                                                        <span>{(selectedReport as any).show_payment_notice ? 'Hide payment notice' : 'Show payment notice'}</span>
+                                                                    </button>
+                                                                    <button
+                                                                        type="button"
+                                                                        onClick={handleDeleteReport}
+                                                                        disabled={isDeletingReport}
+                                                                        title="Delete report"
+                                                                        className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-xs font-bold text-rose-700 dark:text-rose-300 hover:bg-rose-500/10 disabled:opacity-50"
+                                                                    >
+                                                                        <TrashIcon className="h-3.5 w-3.5 shrink-0" />
+                                                                        <span>Delete report</span>
+                                                                    </button>
+                                                                </>
+                                                            )}
+                                                        </div>
+                                                    </details>
                                                 </div>
                                             )}
                                         </div>

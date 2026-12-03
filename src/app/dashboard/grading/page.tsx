@@ -7,7 +7,6 @@ import {
   ClipboardDocumentListIcon,
   CheckCircleIcon,
   StarIcon,
-  ChartBarIcon,
   ClipboardDocumentCheckIcon,
   DocumentTextIcon,
   ExclamationTriangleIcon,
@@ -23,7 +22,6 @@ import {
   BookOpenIcon,
 } from '@/lib/icons';
 import { GradingAssessmentView } from '@/components/grading/GradingAssessmentView';
-import { AcademicSessionScopeStrip } from '@/components/reports/ReportSessionContextBanner';
 import { LearnerReportFlowStrip, learnerReportHref } from '@/components/reports/LearnerReportFlowStrip';
 import { gradingEvidenceSession } from '@/lib/reports/session-workflows';
 import Link from 'next/link';
@@ -541,154 +539,87 @@ export default function GradingQueuePage() {
   const aiReadyCount = submissions.filter((item) => item.ai_suggested_grade != null).length;
   const manualCount = submissions.length - aiReadyCount;
   const sub = reviewSubmissions[activeIdx] ?? null;
+  const totalWaiting = submissions.length + writtenAttempts.length + cbtSessions.length;
+  const termPillLabel = [evidenceSession?.term, evidenceSession?.period].filter(Boolean).join(' · ');
 
   return (
     <div className="min-h-screen bg-background text-foreground mobile-page-root">
-      <div className="max-w-7xl mx-auto px-4 py-8 space-y-5">
-
-        {/* ── Page header ─────────────────────────────────────────────────── */}
-        <div className="bg-card/90 backdrop-blur-2xl border border-border/80 rounded-3xl p-6 sm:p-8 shadow-xl relative overflow-hidden">
-          <div className="absolute top-0 right-0 w-48 h-48 bg-amber-500/10 rounded-full blur-3xl pointer-events-none" />
-          <div className="relative z-10 flex items-center gap-3.5">
-            <div className="w-12 h-12 rounded-2xl bg-gradient-to-br from-amber-700 to-orange-700 border border-amber-500/30 text-white shadow-xl shadow-amber-500/25 flex items-center justify-center shrink-0">
-              <ClipboardDocumentCheckIcon className="w-6 h-6 text-white" />
-            </div>
-            <div>
-              <span className="inline-block px-3 py-1 bg-brand-red-accent text-white text-[9px] font-black uppercase tracking-widest rounded-full shadow-sm mb-1">
-                Teacher Workspace
-              </span>
-              <h1 className="text-2xl sm:text-3xl font-black text-foreground uppercase tracking-tight">Mark &amp; Grade</h1>
-              <p className="text-xs sm:text-sm text-muted-foreground font-medium mt-0.5 max-w-2xl">
-                Mark assignments, written exams, and CBT tests here. Every score you save flows straight into student report cards.
-              </p>
-            </div>
-          </div>
-        </div>
+      <div className="max-w-7xl mx-auto px-3 sm:px-4 py-4 sm:py-6 space-y-4">
 
         <LearnerReportFlowStrip current="grade" />
 
-        <AcademicSessionScopeStrip
-          purpose="Current marking term"
-          workingSession={evidenceSession}
-          hint="Assignments, CBT tests, and written exams marked here belong to this term and can be pulled directly into report cards."
-        />
-
-        {/* ── Needs Your Marking Today — unified summary & 1-tap handoff to Write Reports ── */}
-        {!loading && (() => {
-          const totalWaiting = submissions.length + writtenAttempts.length + cbtSessions.length;
-          return (
-            <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-primary/25 bg-card p-3.5 sm:p-4 shadow-sm">
-              <div className="min-w-0 space-y-1">
-                <p className="text-xs font-black uppercase tracking-wider text-foreground">
-                  {totalWaiting > 0
-                    ? `Needs Your Marking Today · ${totalWaiting} Item${totalWaiting === 1 ? '' : 's'} Waiting`
-                    : 'All Caught Up — Nothing Left to Mark!'}
-                </p>
-                <div className="flex flex-wrap items-center gap-1.5 text-[11px] font-bold">
-                  {submissions.length > 0 && (
-                    <button
-                      type="button"
-                      onClick={() => setTab('assignments')}
-                      className="rounded-lg border border-amber-500/35 bg-amber-500/10 px-2.5 py-1 text-amber-900 dark:text-amber-200 hover:bg-amber-500/20"
-                    >
-                      {submissions.length} Assignment{submissions.length === 1 ? '' : 's'}
-                    </button>
-                  )}
-                  {writtenAttempts.length > 0 && (
-                    <button
-                      type="button"
-                      onClick={() => setTab('written')}
-                      className="rounded-lg border border-blue-500/35 bg-blue-500/10 px-2.5 py-1 text-blue-800 dark:text-blue-200 hover:bg-blue-500/20"
-                    >
-                      {writtenAttempts.length} Written Exam{writtenAttempts.length === 1 ? '' : 's'}
-                    </button>
-                  )}
-                  {cbtSessions.length > 0 && (
-                    <button
-                      type="button"
-                      onClick={() => setTab('cbt')}
-                      className="rounded-lg border border-violet-500/35 bg-violet-500/10 px-2.5 py-1 text-violet-800 dark:text-violet-200 hover:bg-violet-500/20"
-                    >
-                      {cbtSessions.length} CBT Script{cbtSessions.length === 1 ? '' : 's'}
-                    </button>
-                  )}
-                  {totalWaiting === 0 && (
-                    <span className="text-emerald-700 dark:text-emerald-300">
-                      Every submitted assignment, written exam, and CBT theory script has been marked.
-                    </span>
-                  )}
-                </div>
-              </div>
-              <Link
-                href={learnerReportHref('write', {
-                  classId: scope?.class_id ?? undefined,
-                })}
-                className="inline-flex min-h-10 shrink-0 items-center gap-1.5 rounded-xl bg-primary px-4 py-2 text-xs font-black text-primary-foreground shadow-sm hover:opacity-95 transition-opacity"
-              >
-                <span>Done Marking → Write Reports</span>
-              </Link>
-            </div>
-          );
-        })()}
-
-        {/* ── Tab bar ─────────────────────────────────────────────────────── */}
-        <div className="flex flex-wrap items-center gap-1 bg-card border border-border rounded-xl p-1">
-          {/* Assignments */}
-          <button
-            onClick={() => setTab('assignments')}
-            className={`flex items-center gap-2 px-4 py-2.5 rounded-lg text-xs font-black transition-all ${
-              tab === 'assignments' ? 'bg-amber-600 text-white shadow-sm' : 'text-muted-foreground hover:text-foreground hover:bg-muted/50'
-            }`}
-          >
-            <ClipboardDocumentCheckIcon className="w-4 h-4" />
-            Assignment Queue
-            {submissions.length > 0 && (
-              <span className={`rounded-full px-1.5 py-0.5 text-[9px] font-black ${tab === 'assignments' ? 'bg-white/25' : 'bg-amber-500/20 text-amber-600 dark:text-amber-400'}`}>
+        {/* ── Single unified marking bar — distinct queues + current term + direct next step ── */}
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-border bg-card p-2 shadow-sm">
+          <div className="flex flex-wrap items-center gap-1">
+            <button
+              type="button"
+              onClick={() => setTab('assignments')}
+              className={`inline-flex min-h-10 items-center gap-2 rounded-xl px-3.5 py-2 text-xs font-black transition-all ${
+                tab === 'assignments'
+                  ? 'bg-primary text-primary-foreground shadow-sm'
+                  : 'text-muted-foreground hover:bg-muted/60 hover:text-foreground'
+              }`}
+            >
+              <ClipboardDocumentCheckIcon className="h-4 w-4" />
+              <span>Assignments</span>
+              <span className={`rounded-full px-1.5 py-0.5 text-[10px] font-black ${tab === 'assignments' ? 'bg-primary-foreground/20 text-primary-foreground' : 'bg-muted text-foreground'}`}>
                 {submissions.length}
               </span>
-            )}
-          </button>
+            </button>
 
-          <button
-            onClick={() => setTab('written')}
-            className={`flex items-center gap-2 px-4 py-2.5 rounded-lg text-xs font-black transition-all ${
-              tab === 'written' ? 'bg-blue-600 text-white shadow-sm' : 'text-muted-foreground hover:text-foreground hover:bg-muted/50'
-            }`}
-          >
-            <DocumentTextIcon className="w-4 h-4" />
-            Written Exams
-            {writtenAttempts.length > 0 && (
-              <span className={`rounded-full px-1.5 py-0.5 text-[9px] font-black ${tab === 'written' ? 'bg-white/25' : 'bg-blue-500/20 text-blue-600 dark:text-blue-400'}`}>
+            <button
+              type="button"
+              onClick={() => setTab('written')}
+              className={`inline-flex min-h-10 items-center gap-2 rounded-xl px-3.5 py-2 text-xs font-black transition-all ${
+                tab === 'written'
+                  ? 'bg-primary text-primary-foreground shadow-sm'
+                  : 'text-muted-foreground hover:bg-muted/60 hover:text-foreground'
+              }`}
+            >
+              <DocumentTextIcon className="h-4 w-4" />
+              <span>Written Exams</span>
+              <span className={`rounded-full px-1.5 py-0.5 text-[10px] font-black ${tab === 'written' ? 'bg-primary-foreground/20 text-primary-foreground' : 'bg-muted text-foreground'}`}>
                 {writtenAttempts.length}
               </span>
-            )}
-          </button>
+            </button>
 
-          {/* CBT */}
-          <button
-            onClick={() => setTab('cbt')}
-            className={`flex items-center gap-2 px-4 py-2.5 rounded-lg text-xs font-black transition-all ${
-              tab === 'cbt' ? 'bg-violet-600 text-white shadow-sm' : 'text-muted-foreground hover:text-foreground hover:bg-muted/50'
-            }`}
-          >
-            <AcademicCapIcon className="w-4 h-4" />
-            CBT Evaluations
-            {cbtSessions.length > 0 && (
-              <span className={`rounded-full px-1.5 py-0.5 text-[9px] font-black ${tab === 'cbt' ? 'bg-white/25' : 'bg-violet-500/20 text-violet-600 dark:text-violet-400'}`}>
+            <button
+              type="button"
+              onClick={() => setTab('cbt')}
+              className={`inline-flex min-h-10 items-center gap-2 rounded-xl px-3.5 py-2 text-xs font-black transition-all ${
+                tab === 'cbt'
+                  ? 'bg-primary text-primary-foreground shadow-sm'
+                  : 'text-muted-foreground hover:bg-muted/60 hover:text-foreground'
+              }`}
+            >
+              <AcademicCapIcon className="h-4 w-4" />
+              <span>CBT Theory</span>
+              <span className={`rounded-full px-1.5 py-0.5 text-[10px] font-black ${tab === 'cbt' ? 'bg-primary-foreground/20 text-primary-foreground' : 'bg-muted text-foreground'}`}>
                 {cbtSessions.length}
               </span>
+            </button>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            {termPillLabel && (
+              <span className="inline-flex items-center gap-1.5 rounded-lg border border-border bg-muted/40 px-2.5 py-1.5 text-[11px] font-bold text-muted-foreground">
+                <ClockIcon className="h-3.5 w-3.5 text-primary" />
+                {termPillLabel}
+              </span>
             )}
-          </button>
-
-          <div className="h-5 w-px bg-border mx-1" />
-
-          {/* Gradebook link */}
-          <Link href="/dashboard/grades" className="flex items-center gap-2 px-4 py-2.5 rounded-lg text-muted-foreground hover:text-foreground hover:bg-muted/50 text-xs font-bold transition-all">
-            <ChartBarIcon className="w-4 h-4" /> Gradebook
-          </Link>
-          <Link href="/dashboard/grades/waec" className="flex items-center gap-2 px-4 py-2.5 rounded-lg text-muted-foreground hover:text-foreground hover:bg-muted/50 text-xs font-bold transition-all">
-            <DocumentTextIcon className="w-4 h-4" /> Grading Guide
-          </Link>
+            <Link
+              href={learnerReportHref('write', {
+                classId: scope?.class_id ?? undefined,
+              })}
+              className={`inline-flex min-h-10 shrink-0 items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-black shadow-sm transition-opacity hover:opacity-95 ${
+                totalWaiting === 0
+                  ? 'bg-emerald-700 text-white'
+                  : 'border border-primary/35 bg-primary/10 text-primary hover:bg-primary/20'
+              }`}
+            >
+              <span>{totalWaiting === 0 ? 'All Marked · Write Reports →' : 'Write Reports →'}</span>
+            </Link>
+          </div>
         </div>
 
         {/* ── Scope banner ────────────────────────────────────────────────── */}
@@ -737,31 +668,27 @@ export default function GradingQueuePage() {
                 <QueueUnavailable label="Assignment grading queue" onRetry={() => void loadAll()} />
               ) : submissions.length === 0 ? <EmptyQueue scoped={scoped} /> : (
                 <div className="space-y-4">
-                  <div className="flex flex-wrap items-center gap-2 rounded-2xl border border-border bg-card p-2">
-                    {([
-                      { value: 'priority', label: 'Priority review', count: submissions.length },
-                      { value: 'manual', label: 'Manual judgement', count: manualCount },
-                      { value: 'ai_ready', label: 'AI-ready', count: aiReadyCount },
-                    ] as const).map((option) => (
-                      <button
-                        key={option.value}
-                        type="button"
-                        onClick={() => { setAssignmentView(option.value); setActiveIdx(0); }}
-                        className={`inline-flex min-h-10 items-center gap-2 rounded-xl px-3 py-2 text-xs font-bold transition-colors ${assignmentView === option.value
-                          ? 'bg-primary text-primary-foreground'
-                          : 'text-muted-foreground hover:bg-muted hover:text-foreground'}`}
-                      >
-                        {option.value === 'ai_ready' && <SparklesIcon className="h-3.5 w-3.5" />}
-                        {option.label}
-                        <span className={`rounded-full px-1.5 py-0.5 text-[9px] font-black ${assignmentView === option.value ? 'bg-white/20' : 'bg-muted'}`}>
-                          {option.count}
-                        </span>
-                      </button>
-                    ))}
-                    <p className="ml-auto px-2 text-[10px] text-muted-foreground">
-                      Suggestions stay separate until you explicitly use or accept them.
-                    </p>
-                  </div>
+                  {aiReadyCount > 0 && (
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      {([
+                        { value: 'priority', label: 'All', count: submissions.length },
+                        { value: 'manual', label: 'Manual', count: manualCount },
+                        { value: 'ai_ready', label: 'AI Suggested', count: aiReadyCount },
+                      ] as const).map((option) => (
+                        <button
+                          key={option.value}
+                          type="button"
+                          onClick={() => { setAssignmentView(option.value); setActiveIdx(0); }}
+                          className={`inline-flex min-h-8 items-center gap-1.5 rounded-lg border px-2.5 py-1 text-[11px] font-bold transition-colors ${assignmentView === option.value
+                            ? 'border-primary bg-primary/10 text-primary'
+                            : 'border-border bg-card text-muted-foreground hover:bg-muted hover:text-foreground'}`}
+                        >
+                          {option.value === 'ai_ready' && <SparklesIcon className="h-3 w-3" />}
+                          {option.label} ({option.count})
+                        </button>
+                      ))}
+                    </div>
+                  )}
 
                   {reviewSubmissions.length === 0 ? (
                     <div className="rounded-2xl border border-dashed border-border bg-card py-16 text-center">
