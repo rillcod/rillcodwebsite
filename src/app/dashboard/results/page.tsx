@@ -1762,6 +1762,8 @@ function ResultsPageInner() {
                                     : learnerReportHref('write', {
                                         classId: activeFilterClassId,
                                         schoolId: activeFilterSchoolId,
+                                        term: confirmedPeriod?.term,
+                                        period: confirmedPeriod?.year,
                                         from: 'results',
                                       })
                                 }

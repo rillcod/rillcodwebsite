@@ -102,8 +102,8 @@ describe('progress report pathway rendering used by PDF capture', () => {
     const html = renderToStaticMarkup(render(rillcodReport));
 
     expect(html).toContain('Progress Report');
-    expect(html).toContain('Theory / Written');
-    expect(html).toContain('Mid-term Assessment');
+    expect(html).toContain('Examination');
+    expect(html).toContain('Test / CA');
     expect(html).not.toContain('14/20');
     expect(html).not.toContain('First Test + Second Test + Examination');
   });

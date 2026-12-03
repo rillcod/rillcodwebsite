@@ -94,15 +94,17 @@ function buildReportShareText(child: { full_name: string }, report: Report, copy
   const learning = hostLearningEvidence(report);
   const classworkScore = report.engagement_metrics?.classwork_score != null ? Number(report.engagement_metrics.classwork_score) : null;
   const assessmentScore = report.engagement_metrics?.assessment_score != null ? Number(report.engagement_metrics.assessment_score) : null;
+  const learningLines = [
+    learning.assignments != null ? `${copy.assignments}: ${learning.assignments}%` : null,
+    learning.practical != null ? `${copy.practical}: ${learning.practical}%` : null,
+    learning.classwork != null ? `${copy.classwork}: ${learning.classwork}%` : null,
+    learning.attendance != null ? `${copy.attendance}: ${learning.attendance}%` : null,
+  ].filter((line): line is string => line !== null);
   const schoolLines = board
     ? [
         ...board.papers.map((row) => `${row.label}: ${formatHostMark(row.mark)}`),
         `${copy.overallCaption}: ${formatHostMark(board.total)}`,
-        copy.learningCaption,
-        learning.assignments != null ? `${copy.assignments}: ${learning.assignments}%` : null,
-        learning.practical != null ? `${copy.practical}: ${learning.practical}%` : null,
-        learning.classwork != null ? `${copy.classwork}: ${learning.classwork}%` : null,
-        learning.attendance != null ? `${copy.attendance}: ${learning.attendance}%` : null,
+        ...(learningLines.length > 0 ? [copy.learningCaption, ...learningLines] : []),
       ]
     : [
         report.theory_score != null     ? `${copy.theory}: ${report.theory_score}%`      : null,
@@ -455,6 +457,15 @@ function ParentResultsContent() {
                         <div className="hidden sm:flex items-center gap-3">
                           {(() => {
                             const board = hostSchoolScoreboard(report.engagement_metrics);
+                            const rawStandardRings = [
+                              { label: 'Ex', value: report.theory_score, title: copy.theory, display: report.theory_score != null ? String(report.theory_score) : '—' },
+                              { label: 'Ts', value: report.engagement_metrics?.assessment_score != null ? Number(report.engagement_metrics.assessment_score) : null, title: copy.assessment, display: report.engagement_metrics?.assessment_score != null ? String(report.engagement_metrics.assessment_score) : '—' },
+                              { label: 'Cw', value: report.engagement_metrics?.classwork_score != null ? Number(report.engagement_metrics.classwork_score) : null, title: copy.classwork, display: report.engagement_metrics?.classwork_score != null ? String(report.engagement_metrics.classwork_score) : '—' },
+                              { label: 'Pr', value: report.practical_score, title: copy.practical, display: report.practical_score != null ? String(report.practical_score) : '—' },
+                              { label: 'As', value: report.attendance_score, title: copy.assignments, display: report.attendance_score != null ? String(report.attendance_score) : '—' },
+                              { label: 'At', value: report.participation_score, title: copy.attendance, display: report.participation_score != null ? String(report.participation_score) : '—' },
+                            ];
+                            const nonNullRings = rawStandardRings.filter((item) => item.value != null);
                             const rings = board
                               ? board.papers.map((row) => ({
                                   label: row.label,
@@ -462,14 +473,7 @@ function ParentResultsContent() {
                                   title: `${row.label}: ${formatHostMark(row.mark)}`,
                                   display: formatHostMark(row.mark),
                                 }))
-                              : [
-                                  { label: 'T', value: report.theory_score, title: copy.theory, display: report.theory_score != null ? String(report.theory_score) : '—' },
-                                  { label: 'Cw', value: report.engagement_metrics?.classwork_score != null ? Number(report.engagement_metrics.classwork_score) : null, title: copy.classwork, display: report.engagement_metrics?.classwork_score != null ? String(report.engagement_metrics.classwork_score) : '—' },
-                                  { label: 'P', value: report.practical_score, title: copy.practical, display: report.practical_score != null ? String(report.practical_score) : '—' },
-                                  { label: 'As', value: report.attendance_score, title: copy.assignments, display: report.attendance_score != null ? String(report.attendance_score) : '—' },
-                                  { label: 'At', value: report.participation_score, title: copy.attendance, display: report.participation_score != null ? String(report.participation_score) : '—' },
-                                  { label: 'Ex', value: report.engagement_metrics?.assessment_score != null ? Number(report.engagement_metrics.assessment_score) : null, title: copy.assessment, display: report.engagement_metrics?.assessment_score != null ? String(report.engagement_metrics.assessment_score) : '—' },
-                                ];
+                              : (nonNullRings.length > 0 ? nonNullRings : rawStandardRings);
                             return rings.map(({ label, value, title, display }) => board ? (
                               <div key={label} title={title} className="min-w-20 rounded-lg border border-border bg-muted/30 px-2 py-1.5 text-center">
                                 <span className="block text-[8px] font-black uppercase tracking-wide text-muted-foreground">{label}</span>
@@ -525,6 +529,12 @@ function ParentResultsContent() {
                               const board = hostSchoolScoreboard(report.engagement_metrics);
                               const learning = hostLearningEvidence(report);
                               if (board) {
+                                const presentLearning = [
+                                  { label: copy.assignments, value: learning.assignments },
+                                  { label: copy.practical, value: learning.practical },
+                                  { label: copy.classwork, value: learning.classwork },
+                                  { label: copy.attendance, value: learning.attendance },
+                                ].filter((item) => item.value != null);
                                 return (
                                   <>
                                     {board.papers.map((row) => (
@@ -537,28 +547,37 @@ function ParentResultsContent() {
                                       <span className="text-[10px] font-black uppercase tracking-widest">{copy.overallCaption}</span>
                                       <span className="font-black">{formatHostMark(board.total)}</span>
                                     </div>
-                                    <p className="text-[10px] font-black uppercase tracking-widest text-muted-foreground pt-2">{copy.learningCaption}</p>
-                                    {copy.learningNote ? <p className="text-xs text-muted-foreground">{copy.learningNote}</p> : null}
-                                    <ScoreBar label={copy.assignments} value={learning.assignments} />
-                                    <ScoreBar label={copy.practical} value={learning.practical} />
-                                    <ScoreBar label={copy.classwork} value={learning.classwork} />
-                                    <ScoreBar label={copy.attendance} value={learning.attendance} />
+                                    {presentLearning.length > 0 && (
+                                      <>
+                                        <p className="text-[10px] font-black uppercase tracking-widest text-muted-foreground pt-2">{copy.learningCaption}</p>
+                                        {copy.learningNote ? <p className="text-xs text-muted-foreground">{copy.learningNote}</p> : null}
+                                        {presentLearning.map((item) => (
+                                          <ScoreBar key={item.label} label={item.label} value={item.value} />
+                                        ))}
+                                      </>
+                                    )}
                                   </>
                                 );
                               }
                               return (
                                 <>
-                            <ScoreBar label={copy.theory} value={report.theory_score} />
-                            {report.engagement_metrics?.classwork_score != null && (
-                              <ScoreBar label={copy.classwork} value={Number(report.engagement_metrics.classwork_score)} />
-                            )}
-                            <ScoreBar label={copy.practical} value={report.practical_score} />
-                            <ScoreBar label={copy.assignments} value={report.attendance_score} />
-                            {report.participation_score != null && (
-                              <ScoreBar label={copy.attendance} value={report.participation_score} />
+                            {report.theory_score != null && (
+                              <ScoreBar label={copy.theory} value={report.theory_score} />
                             )}
                             {report.engagement_metrics?.assessment_score != null && (
                               <ScoreBar label={copy.assessment} value={Number(report.engagement_metrics.assessment_score)} />
+                            )}
+                            {report.engagement_metrics?.classwork_score != null && (
+                              <ScoreBar label={copy.classwork} value={Number(report.engagement_metrics.classwork_score)} />
+                            )}
+                            {report.practical_score != null && (
+                              <ScoreBar label={copy.practical} value={report.practical_score} />
+                            )}
+                            {report.attendance_score != null && (
+                              <ScoreBar label={copy.assignments} value={report.attendance_score} />
+                            )}
+                            {report.participation_score != null && (
+                              <ScoreBar label={copy.attendance} value={report.participation_score} />
                             )}
                                 </>
                               );

@@ -683,12 +683,12 @@ export function printClassMasterBroadsheet(params: {
       : [
           { label: '#', align: 'center', width: '30px' },
           { label: 'Student & Class' },
-          { label: 'Theory (20%)', align: 'center', width: '72px' },
+          { label: 'Examination (20%)', align: 'center', width: '78px' },
           { label: 'Classwork (10%)', align: 'center', width: '78px' },
           { label: 'Practical (25%)', align: 'center', width: '76px' },
           { label: 'Assign. (20%)', align: 'center', width: '74px' },
           { label: 'Attend. (10%)', align: 'center', width: '72px' },
-          { label: 'Mid-Term (15%)', align: 'center', width: '76px' },
+          { label: 'Test / CA (15%)', align: 'center', width: '76px' },
           { label: 'Overall %', align: 'center', width: '70px' },
           { label: 'WAEC', align: 'center', width: '58px' },
           { label: 'Rank', align: 'center', width: '52px' },
@@ -791,12 +791,12 @@ export function printBlankClassMarkSheet(params: {
           { label: '#', align: 'center', width: '32px' },
           { label: 'Student Full Name', width: '210px' },
           { label: 'Class', align: 'center', width: '64px' },
-          { label: 'Theory (0-100)', align: 'center', width: '78px' },
+          { label: 'Examination (0-100)', align: 'center', width: '84px' },
           { label: 'Classwork (0-100)', align: 'center', width: '82px' },
           { label: 'Practical (0-100)', align: 'center', width: '82px' },
           { label: 'Assign. (0-100)', align: 'center', width: '78px' },
           { label: 'Attend. (0-100)', align: 'center', width: '78px' },
-          { label: 'Mid-Term (0-100)', align: 'center', width: '82px' },
+          { label: 'Test / CA (0-100)', align: 'center', width: '82px' },
           { label: 'Total %', align: 'center', width: '68px' },
           { label: 'Key Strength / Observation' },
         ],
@@ -812,6 +812,9 @@ export function printBlankClassMarkSheet(params: {
 export interface ParsedMarkSheetEntry {
   studentId: string;
   studentName: string;
+  first_test_earned?: number;
+  second_test_earned?: number;
+  examination_earned?: number;
   theory_score?: number;
   classwork_score?: number;
   practical_score?: number;
@@ -900,23 +903,39 @@ export function parseMarkSheetTextForRoster(
       entry.attendance_score = numbers[4];
       entry.assessment_score = numbers[5];
     } else if (numbers.length === 4) {
-      // Theory, Practical, Assignments, Attendance
+      // Examination, Practical, Attendance, Assignments
       entry.theory_score = numbers[0];
       entry.practical_score = numbers[1];
       entry.participation_score = numbers[2];
       entry.attendance_score = numbers[3];
     } else if (numbers.length === 3) {
-      // 1st Test, 2nd Test, Exam OR Theory, Practical, Assignments
-      entry.classwork_score = numbers[0];
-      entry.assessment_score = numbers[1];
-      entry.theory_score = numbers[2];
-    } else if (numbers.length >= 1) {
-      const single = numbers[0];
-      entry.theory_score = single;
-      entry.classwork_score = single;
-      entry.practical_score = single;
-      entry.participation_score = single;
-      entry.assessment_score = single;
+      if (numbers[0] <= 20 && numbers[1] <= 20 && numbers[2] <= 60) {
+        // School paper format: 1st Test (/20) · 2nd Test (/20) · Exam (/60)
+        entry.first_test_earned = numbers[0];
+        entry.second_test_earned = numbers[1];
+        entry.examination_earned = numbers[2];
+        entry.assessment_score = Math.round(((numbers[0] + numbers[1]) / 40) * 100);
+        entry.theory_score = Math.round((numbers[2] / 60) * 100);
+      } else {
+        entry.classwork_score = numbers[0];
+        entry.assessment_score = numbers[1];
+        entry.theory_score = numbers[2];
+      }
+    } else if (numbers.length === 2) {
+      if (numbers[0] <= 20 && numbers[1] <= 60) {
+        // 1st Test (/20) + Exam (/60)
+        entry.first_test_earned = numbers[0];
+        entry.examination_earned = numbers[1];
+        entry.assessment_score = Math.round((numbers[0] / 20) * 100);
+        entry.theory_score = Math.round((numbers[1] / 60) * 100);
+      } else {
+        // Test % + Exam %
+        entry.assessment_score = numbers[0];
+        entry.theory_score = numbers[1];
+      }
+    } else if (numbers.length === 1) {
+      // Single score = Examination-only record (never invent fake Classwork/Practical/Attendance!)
+      entry.theory_score = numbers[0];
     }
 
     if (remarkText) {
