@@ -143,6 +143,23 @@ export function isTheoryQuestion(q: {
   return classifyQuestionSection(q) !== 'objective';
 }
 
+/** Inline markdown helper for compact MCQ options (no bloated block wrapper). */
+function mdToInlinePrintHtml(text: string): string {
+  const cleaned = (text ?? '').trim();
+  if (!cleaned) return '';
+  if (/\n|```|^#{1,3} |^[-*] |^\d+\. |^\|/m.test(cleaned)) {
+    return mdToPrintHtml(cleaned, true);
+  }
+  return escapeHtml(cleaned)
+    .replace(/`([^`\n]+)`/g, `<code style="font-family:'Courier New',Consolas,monospace;font-size:0.86em;background:#f2f2f2;color:#111;padding:0.5pt 3pt;border-radius:2px;border:0.5pt solid #cfcfcf">$1</code>`)
+    .replace(/\*\*\*(.+?)\*\*\*/g, '<strong><em>$1</em></strong>')
+    .replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>')
+    .replace(/__(.+?)__/g, '<strong>$1</strong>')
+    .replace(/\*(.+?)\*/g, '<em>$1</em>')
+    .replace(/_(.+?)_/g, '<em>$1</em>')
+    .replace(/~~(.+?)~~/g, '<s>$1</s>');
+}
+
 /** Convert markdown-ish question text to safe print HTML. */
 export function mdToPrintHtml(text: string, compact = false): string {
   return renderMarkdownHtml(text, compact ? SCREEN_STYLES.compact : SCREEN_STYLES.print, compact);
@@ -304,7 +321,7 @@ function renderMarkdownHtml(text: string, styles: MdStyles, compact = false): st
         its.push(lines[i].slice(2));
         i++;
       }
-      out.push(`<ul style="margin:6px 0 6px 18px;padding:0;list-style:disc">${its.map((it) => `<li style="font-size:${fs};line-height:1.6;margin-bottom:4px">${inl(it)}</li>`).join('')}</ul>`);
+      out.push(`<ul style="margin:${compact ? '2pt 0 2pt 13pt' : '5px 0 5px 16px'};padding:0;list-style:disc">${its.map((it) => `<li style="font-size:${fs};line-height:${compact ? '1.28' : '1.5'};margin-bottom:${compact ? '1pt' : '3px'}">${inl(it)}</li>`).join('')}</ul>`);
       continue;
     }
     if (/^\d+\. /.test(ln)) {
@@ -313,7 +330,25 @@ function renderMarkdownHtml(text: string, styles: MdStyles, compact = false): st
         its.push(lines[i].replace(/^\d+\. /, ''));
         i++;
       }
-      out.push(`<ol style="margin:6px 0 6px 18px;padding:0;list-style:decimal">${its.map((it) => `<li style="font-size:${fs};line-height:1.6;margin-bottom:4px">${inl(it)}</li>`).join('')}</ol>`);
+      out.push(`<ol style="margin:${compact ? '2pt 0 2pt 13pt' : '5px 0 5px 16px'};padding:0;list-style:decimal">${its.map((it) => `<li style="font-size:${fs};line-height:${compact ? '1.28' : '1.5'};margin-bottom:${compact ? '1pt' : '3px'}">${inl(it)}</li>`).join('')}</ol>`);
+      continue;
+    }
+    // Markdown tables: | Col A | Col B |
+    if (/^\|.+\|$/.test(ln.trim()) && i + 1 < lines.length && /^\|[\s:|-]+\|$/.test(lines[i + 1].trim())) {
+      const parseCells = (row: string) => row.trim().replace(/^\||\|$/g, '').split('|').map((c) => c.trim());
+      const headers = parseCells(ln);
+      i += 2;
+      const bodyRows: string[][] = [];
+      while (i < lines.length && /^\|.+\|$/.test(lines[i].trim())) {
+        bodyRows.push(parseCells(lines[i]));
+        i++;
+      }
+      out.push(
+        `<table style="width:100%;border-collapse:collapse;margin:${compact ? '3pt 0' : '6px 0'};font-size:${fs}">` +
+        `<thead><tr>${headers.map((h) => `<th style="border:0.6pt solid #94a3b8;background:#f1f5f9;padding:2pt 4pt;text-align:left;font-weight:800">${inl(h)}</th>`).join('')}</tr></thead>` +
+        `<tbody>${bodyRows.map((row) => `<tr>${row.map((c) => `<td style="border:0.6pt solid #cbd5e1;padding:2pt 4pt;text-align:left">${inl(c)}</td>`).join('')}</tr>`).join('')}</tbody>` +
+        `</table>`,
+      );
       continue;
     }
     if (/^\x00C\d+\x00$/.test(ln.trim())) {
@@ -323,8 +358,11 @@ function renderMarkdownHtml(text: string, styles: MdStyles, compact = false): st
       continue;
     }
     if (!ln.trim()) {
-      out.push(`<div style="height:${compact ? '2px' : '6px'}"></div>`);
-      i++;
+      // Collapse consecutive blank lines so questions never develop awkward vertical gaps
+      while (i < lines.length && !lines[i].trim()) i++;
+      if (!compact && out.length > 0 && i < lines.length) {
+        out.push('<div style="height:4px"></div>');
+      }
       continue;
     }
     const para: string[] = [];
@@ -336,16 +374,18 @@ function renderMarkdownHtml(text: string, styles: MdStyles, compact = false): st
       && !/^\d+\. /.test(lines[i])
       && !/^> /.test(lines[i])
       && !/^---+$/.test(lines[i].trim())
+      && !/^\|.+\|$/.test(lines[i].trim())
       && !/^\x00C\d+\x00$/.test(lines[i].trim())
     ) {
       para.push(lines[i]);
       i++;
     }
     const bodySize = compact ? styles.bodyCompact : styles.body;
+    const bodyLh = compact ? '1.3' : '1.5';
     if (para.length) {
-      out.push(`<div style="font-size:${bodySize};line-height:1.65;color:${styles.text}">${inl(para.join(' '))}</div>`);
+      out.push(`<div style="font-size:${bodySize};line-height:${bodyLh};color:${styles.text}">${inl(para.join(' '))}</div>`);
     } else if (i < lines.length) {
-      out.push(`<div style="font-size:${bodySize};line-height:1.65;color:${styles.text}">${inl(lines[i])}</div>`);
+      out.push(`<div style="font-size:${bodySize};line-height:${bodyLh};color:${styles.text}">${inl(lines[i])}</div>`);
       i++;
     }
   }
@@ -382,9 +422,9 @@ export function renderPrintOptions(
           opt.trim().toLowerCase() === correct
           || label.toLowerCase() === correct
         );
-        return `<div class="opt" style="display:flex;align-items:flex-start;gap:3.5pt;font-size:var(--paper-opt-pt,9pt);line-height:var(--paper-lh,1.3);break-inside:avoid;${isCorrect ? 'font-weight:700' : ''}">
-          <span style="display:inline-flex;align-items:center;justify-content:center;min-width:11.5pt;height:11.5pt;border:0.85pt solid #111;border-radius:50%;font-size:6.8pt;font-weight:900;flex-shrink:0;background:#fff;margin-top:0.5pt">${label}</span>
-          <span style="flex:1;min-width:0">${mdToPrintHtml(opt, true)}</span>
+        return `<div class="opt" style="display:flex;align-items:flex-start;gap:3pt;font-size:var(--paper-opt-pt,8.8pt);line-height:var(--paper-lh,1.26);break-inside:avoid;${isCorrect ? 'font-weight:700' : ''}">
+          <span style="display:inline-flex;align-items:center;justify-content:center;min-width:11pt;height:11pt;border:0.8pt solid #111;border-radius:50%;font-size:6.5pt;font-weight:900;flex-shrink:0;background:#fff;margin-top:0.5pt">${label}</span>
+          <span style="flex:1;min-width:0">${mdToInlinePrintHtml(opt)}</span>
           ${isCorrect ? '<span style="font-weight:900;font-size:7.5pt">✓</span>' : ''}
         </div>`;
       })
@@ -424,10 +464,10 @@ export type CbtPrintSheetConfig = {
 function theoryLineCount(q: CbtPrintQuestion): number {
   const tier = classifyQuestionSection(q);
   const type = (q.question_type ?? '').trim().toLowerCase();
-  if (tier === 'essay') return 8;
+  if (tier === 'essay') return 6;
   if (type === 'fill_blank' || type === 'fill_in_blank') return 2;
-  if (type === 'coding' || type === 'coding_blocks') return 6;
-  return 4;
+  if (type === 'coding' || type === 'coding_blocks') return 5;
+  return 3;
 }
 
 function questionTypeBadgeLabel(q: CbtPrintQuestion): string {
@@ -495,12 +535,12 @@ function renderPrintQuestionBlock(
   const lineCount = Math.max(2, theoryLineCount(q) - (layoutOpts?.compactTheory ? 1 : 0));
   const responseArea = isMCQ
     ? renderPrintOptions(opts, {
-        staffMode: mode === 'staff',
-        correctAnswer: q.correct_answer,
-        questionType: q.question_type,
-        inTwoColumns: layoutOpts?.inTwoColumns && !widthClass,
-        forceInline: layoutOpts?.forceInline,
-      })
+      staffMode: mode === 'staff',
+      correctAnswer: q.correct_answer,
+      questionType: q.question_type,
+      inTwoColumns: layoutOpts?.inTwoColumns && !widthClass,
+      forceInline: layoutOpts?.forceInline,
+    })
     : isCodeType
       ? `<div class="code-ans-box"><span class="code-ans-lbl">Write your code / algorithm below:</span>${Array.from({ length: lineCount }).map(() => '<div class="ans-line"></div>').join('')}</div>`
       : `<div class="ans-lines">${Array.from({ length: lineCount }).map(() => '<div class="ans-line"></div>').join('')}</div>`;
@@ -625,7 +665,7 @@ export function buildCbtPrintHtml(cfg: CbtPrintSheetConfig): string {
 <div class="page-break ak-page">
   <div class="official-hdr compact-hdr">
     <img src="${cfg.logoUrl}" class="hdr-logo" onerror="this.style.display='none'"/>
-    <div class="hdr-org"><div class="hdr-school">${escapeHtml(cfg.schoolName)}</div><div class="hdr-brand">Marking Scheme &amp; Rubric — Staff Only · Confidential</div></div>
+    <div class="hdr-org"><div class="hdr-school">RILLCOD TECHNOLOGIES</div><div class="hdr-brand">Marking Scheme &amp; Rubric — Staff Only · Confidential</div></div>
   </div>
   <div class="ak-warn">⚠ Do not distribute to candidates before or during the examination.</div>
   <table class="ak-tbl">
@@ -679,10 +719,9 @@ body{font-family:'Times New Roman',Georgia,serif;font-size:var(--paper-body-pt,1
 .s-title{font-size:8.2pt;font-weight:900;text-transform:uppercase;letter-spacing:0.75px;color:#0f172a}
 .s-pts{font-size:7.5pt;font-weight:700;color:#334155;margin-left:auto}
 .q-list{display:block}
-.q-columns{position:relative;display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);align-items:start;gap:var(--paper-q-gap,4pt) var(--paper-col-gap,13pt)}
-.q-columns::before{content:"";position:absolute;top:0;bottom:0;left:50%;border-left:0.75pt solid #b5b5b5;transform:translateX(-50%)}
-.q-columns .q-block{position:relative;z-index:1;break-inside:avoid;page-break-inside:avoid;margin-bottom:0;background:#fff}
-.q-columns .q-wide{grid-column:1 / -1;padding:2.5pt 0 3.5pt;border-top:0.6pt solid #d7d7d7;border-bottom:0.6pt solid #e5e5e5}
+.q-columns{column-count:2;column-gap:var(--paper-col-gap,13pt);column-rule:0.75pt solid #cbd5e1;column-fill:balance}
+.q-columns .q-block{display:inline-block;width:100%;break-inside:avoid;page-break-inside:avoid;margin-bottom:var(--paper-q-gap,4pt);background:#fff}
+.q-columns .q-wide{column-span:all;display:block;width:100%;padding:2pt 0 3pt;margin-bottom:var(--paper-q-gap,4pt);border-top:0.6pt solid #d7d7d7;border-bottom:0.6pt solid #e5e5e5}
 .q-block{margin-bottom:var(--paper-q-gap,5pt);break-inside:avoid;page-break-inside:avoid}
 .q-row{display:flex;gap:4pt;align-items:flex-start}
 .q-num{font-weight:900;min-width:14pt;font-size:var(--paper-q-pt,9.4pt);line-height:var(--paper-lh,1.3);flex-shrink:0;color:#111}
@@ -727,19 +766,19 @@ ${buildSmartAdvisoryBarHtml(layoutPlan)}
 <div class="official-hdr">
   <img src="${cfg.logoUrl}" class="hdr-logo" onerror="this.style.display='none'"/>
   <div class="hdr-org">
-    <div class="hdr-school">${escapeHtml(cfg.schoolName)}</div>
-    <div class="hdr-brand">Rillcod Technologies · Official Examination Paper</div>
+    <div class="hdr-school">RILLCOD TECHNOLOGIES</div>
+    <div class="hdr-brand">Coding, Robotics &amp; STEM Academy · Official Examination Paper</div>
   </div>
   <div class="hdr-type">${examLabel}</div>
 </div>
 <div class="title-band">
   <div class="exam-title">${escapeHtml(cfg.title)}</div>
   <div class="exam-meta-line">
-    ${cfg.subtitle ? `${escapeHtml(cfg.subtitle)} &nbsp;·&nbsp; ` : ''}Time Allowed: <strong>${cfg.durationMinutes} min</strong> &nbsp;·&nbsp; Total Marks: <strong>${totalMarks}</strong> &nbsp;·&nbsp; ${escapeHtml(cfg.dateStr)}
+    ${cfg.subtitle ? `${escapeHtml(cfg.subtitle)} &nbsp;·&nbsp; ` : ''}Time: <strong>${cfg.durationMinutes} min</strong> &nbsp;·&nbsp; Total: <strong>${totalMarks} marks</strong> &nbsp;·&nbsp; ${escapeHtml(cfg.dateStr)}
   </div>
 </div>
 <div class="stu-box">
-  <div class="stu-field"><span class="stu-label">Student Full Name</span><div class="stu-line"></div></div>
+  <div class="stu-field"><span class="stu-label">Candidate Full Name</span><div class="stu-line"></div></div>
   <div class="stu-field"><span class="stu-label">Class / Grade</span><div class="stu-line"></div></div>
 </div>
 ${formalInstructionsHtml(cfg, mcq.length > 0, subjective.length > 0 || essay.length > 0)}
@@ -750,7 +789,7 @@ ${essayHtml}
   <div class="score-cell"><span class="score-label">Total Score (/ ${totalMarks})</span><div class="score-space"></div></div>
   <div class="score-cell"><span class="score-label">Examiner Signature &amp; Date</span><div class="score-space"></div></div>
 </div>
-<div class="page-footer"><span>${escapeHtml(cfg.schoolName)} · Rillcod Technologies</span><span>${escapeHtml(cfg.dateStr)}</span></div>
+<div class="page-footer"><span>Rillcod Technologies · Official Examination Paper</span><span>${escapeHtml(cfg.dateStr)}</span></div>
 ${staffPage}
 </div>
 </body></html>`;

@@ -621,7 +621,7 @@ export default function ExamDetailPage() {
 
   const handlePrintExam = (mode: 'student' | 'staff' = 'student', filter: 'all' | 'mcq' | 'theory' = 'all') => {
     const today = new Date().toLocaleDateString('en-GB', { year: 'numeric', month: 'long', day: 'numeric' });
-    const schoolName = profile?.school_name || 'RILLCOD TECHNOLOGIES';
+    const schoolName = 'RILLCOD TECHNOLOGIES';
     const logoUrl = window.location.origin + '/logo.png';
 
     const sorted = [...questions].sort((a, b) => (a.order_index ?? 0) - (b.order_index ?? 0));
@@ -666,32 +666,14 @@ export default function ExamDetailPage() {
   return (
     <div className={`space-y-4 sm:space-y-6 ${MOBILE_PAGE_BOTTOM}`}>
       <div className="max-w-4xl mx-auto px-3 sm:px-6 lg:px-8 py-4 sm:py-8 space-y-4 sm:space-y-6">
-        <div className="flex flex-wrap items-center gap-4">
+        <div className="flex flex-wrap items-center justify-between gap-2">
           <Link href={hostClassId ? `/dashboard/classes/${hostClassId}?operation=assessment` : `/dashboard/cbt`} className="inline-flex items-center gap-2 text-sm font-bold text-muted-foreground hover:text-foreground transition-colors">
             <ArrowLeftIcon className="w-4 h-4" /> {hostClassId ? 'Back to Class Assessment' : 'Back to CBT'}
           </Link>
           {hostClassId && (
-            <>
-              <Link href="/dashboard/cbt" className="text-xs font-bold text-muted-foreground hover:text-foreground transition-colors">
-                All CBT Assessments →
-              </Link>
-              {isStaff && (
-                <>
-                  <Link
-                    href={`/dashboard/grades?class_id=${hostClassId}`}
-                    className="inline-flex items-center gap-1 rounded-lg border border-border bg-card px-2.5 py-1 text-xs font-bold text-foreground hover:border-primary/40 transition-colors"
-                  >
-                    Mark Class Work
-                  </Link>
-                  <Link
-                    href={`/dashboard/reports/builder?class_id=${hostClassId}${exam?.course_id ? `&course_id=${exam.course_id}` : ''}`}
-                    className="inline-flex items-center gap-1 rounded-lg border border-emerald-500/30 bg-emerald-500/10 px-2.5 py-1 text-xs font-black text-emerald-800 dark:text-emerald-300 hover:bg-emerald-500/20 transition-colors"
-                  >
-                    Result Builder
-                  </Link>
-                </>
-              )}
-            </>
+            <Link href="/dashboard/cbt" className="text-xs font-bold text-muted-foreground hover:text-foreground transition-colors">
+              All Assessments →
+            </Link>
           )}
         </div>
 
@@ -727,112 +709,132 @@ export default function ExamDetailPage() {
           {isStaff && (
             <div
               ref={printMenuRef}
-              className="relative z-10 pt-3.5 border-t border-border/70 grid grid-cols-2 sm:flex sm:flex-wrap sm:items-center gap-2"
+              className="relative z-10 pt-3.5 border-t border-border/70 flex flex-wrap items-center gap-2"
             >
               {canManageExam && (
                 <Link
                   href={`/dashboard/cbt/${exam.id}/edit`}
-                  className="w-full sm:w-auto inline-flex items-center justify-center gap-1.5 min-h-[40px] sm:min-h-[36px] px-3 py-2 bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-black rounded-xl transition-colors shadow-sm whitespace-nowrap"
+                  className="inline-flex items-center justify-center gap-1.5 min-h-[38px] px-3.5 py-2 bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-black rounded-xl transition-colors shadow-sm whitespace-nowrap"
                 >
                   <PencilIcon className="w-3.5 h-3.5 shrink-0" />
                   <span>Edit Exam</span>
                 </Link>
               )}
-              <button
-                type="button"
-                onClick={() => handlePrintExam('student', 'all')}
-                className="w-full sm:w-auto inline-flex items-center justify-center gap-1.5 min-h-[40px] sm:min-h-[36px] px-3 py-2 bg-primary text-primary-foreground hover:bg-primary/90 text-xs font-black rounded-xl transition-colors shadow-sm whitespace-nowrap"
-              >
-                <PrinterIcon className="w-3.5 h-3.5 shrink-0" />
-                <span>Student PDF</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => handlePrintExam('staff', 'all')}
-                className="w-full sm:w-auto inline-flex items-center justify-center gap-1.5 min-h-[40px] sm:min-h-[36px] px-3 py-2 bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/30 text-amber-800 dark:text-amber-200 text-xs font-bold rounded-xl transition-colors whitespace-nowrap"
-              >
-                <PrinterIcon className="w-3.5 h-3.5 shrink-0" />
-                <span>Teacher Key</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => setPrintMenuOpen(true)}
-                className="w-full sm:w-auto inline-flex items-center justify-center gap-1.5 min-h-[40px] sm:min-h-[36px] px-3 py-2 bg-background hover:bg-muted border border-border text-foreground text-xs font-bold rounded-xl transition-colors whitespace-nowrap"
-              >
-                <PrinterIcon className="w-3.5 h-3.5 text-primary shrink-0" />
-                <span>Print Options</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  const link = `${window.location.origin}/dashboard/cbt/${exam.id}/take`;
-                  void navigator.clipboard?.writeText(link);
-                  setCopiedExamLink(true);
-                  setTimeout(() => setCopiedExamLink(false), 2200);
-                }}
-                title="Copy direct student exam link"
-                className="w-full sm:w-auto inline-flex items-center justify-center gap-1.5 min-h-[40px] sm:min-h-[36px] px-3 py-2 bg-background hover:bg-muted border border-border text-foreground text-xs font-bold rounded-xl transition-colors whitespace-nowrap"
-              >
-                <ClipboardIcon className="w-3.5 h-3.5 text-primary shrink-0" />
-                <span>{copiedExamLink ? 'Copied!' : 'Copy Link'}</span>
-              </button>
+
+              <details className="relative">
+                <summary className="inline-flex min-h-[38px] cursor-pointer list-none items-center gap-1.5 rounded-xl bg-primary px-3.5 py-2 text-xs font-black text-primary-foreground shadow-sm hover:opacity-90 marker:content-none">
+                  <PrinterIcon className="w-3.5 h-3.5 shrink-0" />
+                  <span>Print / PDF</span>
+                  <span className="text-[10px] opacity-80">▾</span>
+                </summary>
+                <div className="absolute left-0 z-40 mt-1.5 w-52 rounded-xl border border-border bg-card p-1.5 shadow-xl space-y-1">
+                  <button
+                    type="button"
+                    onClick={() => handlePrintExam('student', 'all')}
+                    className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-xs font-bold text-foreground hover:bg-muted"
+                  >
+                    <PrinterIcon className="w-3.5 h-3.5 text-primary shrink-0" />
+                    <span>Student Exam Paper (PDF)</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handlePrintExam('staff', 'all')}
+                    className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-xs font-bold text-amber-800 dark:text-amber-200 hover:bg-amber-500/10"
+                  >
+                    <PrinterIcon className="w-3.5 h-3.5 shrink-0" />
+                    <span>Teacher Marking Key</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setPrintMenuOpen(true)}
+                    className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-xs font-bold text-muted-foreground hover:bg-muted hover:text-foreground"
+                  >
+                    <PrinterIcon className="w-3.5 h-3.5 shrink-0" />
+                    <span>Custom Print Options…</span>
+                  </button>
+                </div>
+              </details>
+
               {canManageExam && (
-                <>
-                  <button
-                    type="button"
-                    onClick={() => setCopyOpen(true)}
-                    className="w-full sm:w-auto inline-flex items-center justify-center gap-1.5 min-h-[40px] sm:min-h-[36px] px-3 py-2 bg-primary/10 hover:bg-primary/20 border border-primary/30 text-primary text-xs font-bold rounded-xl transition-colors whitespace-nowrap"
-                    title="Copy this CBT exam to another class or section"
-                  >
-                    <DocumentDuplicateIcon className="w-3.5 h-3.5 shrink-0" />
-                    <span>Copy to Class</span>
-                  </button>
-                  <button
-                    type="button"
-                    disabled={togglingActive}
-                    onClick={async () => {
-                      setTogglingActive(true);
-                      try {
-                        const res = await fetch(`/api/cbt/exams/${exam.id}`, {
-                          method: 'PATCH',
-                          headers: { 'Content-Type': 'application/json' },
-                          body: JSON.stringify({ is_active: !exam.is_active }),
-                        });
-                        if (res.ok) setExam((prev: any) => prev ? { ...prev, is_active: !prev.is_active } : prev);
-                      } finally {
-                        setTogglingActive(false);
-                      }
-                    }}
-                    className={`w-full sm:w-auto sm:ml-auto inline-flex items-center justify-center gap-1.5 min-h-[40px] sm:min-h-[36px] px-3 py-2 text-xs font-bold rounded-xl border transition-colors whitespace-nowrap ${exam.is_active ? 'bg-amber-100 border-amber-300 text-amber-950 hover:bg-amber-200 dark:bg-amber-500/20 dark:border-amber-500/30 dark:text-amber-200' : 'bg-emerald-100 border-emerald-300 text-emerald-950 hover:bg-emerald-200 dark:bg-emerald-500/20 dark:border-emerald-500/30 dark:text-emerald-200'}`}
-                  >
-                    {exam.is_active ? <><LockClosedIcon className="w-3.5 h-3.5 shrink-0" /><span>Deactivate</span></> : <><LockOpenIcon className="w-3.5 h-3.5 shrink-0" /><span>Activate</span></>}
-                  </button>
-                  <button
-                    type="button"
-                    disabled={deletingExam}
-                    onClick={async () => {
-                      if (!confirm(`Delete CBT exam "${exam.title}"? All questions and student sessions will be permanently deleted.`)) return;
-                      setDeletingExam(true);
-                      try {
-                        const res = await fetch(`/api/cbt/exams/${exam.id}`, { method: 'DELETE' });
-                        if (!res.ok) {
-                          const j = await res.json().catch(() => ({}));
-                          throw new Error(j.error || 'Delete failed');
-                        }
-                        router.push(hostClassId ? `/dashboard/classes/${hostClassId}?operation=assessment` : '/dashboard/cbt');
-                      } catch (err: any) {
-                        alert(err?.message || 'Delete failed');
-                        setDeletingExam(false);
-                      }
-                    }}
-                    aria-label="Delete CBT exam"
-                    className="col-span-2 sm:col-span-1 w-full sm:w-auto inline-flex items-center justify-center gap-1.5 min-h-[40px] sm:min-h-[36px] px-3 py-2 bg-rose-100 hover:bg-rose-200 border border-rose-300 text-rose-900 dark:bg-rose-500/15 dark:border-rose-500/30 dark:text-rose-300 text-xs font-bold rounded-xl transition-colors disabled:opacity-50 whitespace-nowrap"
-                  >
-                    <TrashIcon className="w-3.5 h-3.5 shrink-0" />
-                    <span>Delete Exam</span>
-                  </button>
-                </>
+                <button
+                  type="button"
+                  disabled={togglingActive}
+                  onClick={async () => {
+                    setTogglingActive(true);
+                    try {
+                      const res = await fetch(`/api/cbt/exams/${exam.id}`, {
+                        method: 'PATCH',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({ is_active: !exam.is_active }),
+                      });
+                      if (res.ok) setExam((prev: any) => prev ? { ...prev, is_active: !prev.is_active } : prev);
+                    } finally {
+                      setTogglingActive(false);
+                    }
+                  }}
+                  className={`inline-flex items-center justify-center gap-1.5 min-h-[38px] px-3 py-2 text-xs font-bold rounded-xl border transition-colors whitespace-nowrap ${exam.is_active ? 'bg-amber-100 border-amber-300 text-amber-950 hover:bg-amber-200 dark:bg-amber-500/20 dark:border-amber-500/30 dark:text-amber-200' : 'bg-emerald-100 border-emerald-300 text-emerald-950 hover:bg-emerald-200 dark:bg-emerald-500/20 dark:border-emerald-500/30 dark:text-emerald-200'}`}
+                >
+                  {exam.is_active ? <><LockClosedIcon className="w-3.5 h-3.5 shrink-0" /><span>Deactivate</span></> : <><LockOpenIcon className="w-3.5 h-3.5 shrink-0" /><span>Activate</span></>}
+                </button>
               )}
+
+              <details className="relative ml-auto">
+                <summary className="inline-flex min-h-[38px] cursor-pointer list-none items-center gap-1 rounded-xl border border-border bg-background px-3 py-2 text-xs font-bold text-foreground hover:bg-muted marker:content-none">
+                  <span>More</span>
+                  <span className="text-[10px] opacity-60">▾</span>
+                </summary>
+                <div className="absolute right-0 z-40 mt-1.5 w-48 rounded-xl border border-border bg-card p-1.5 shadow-xl space-y-1">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const link = `${window.location.origin}/dashboard/cbt/${exam.id}/take`;
+                      void navigator.clipboard?.writeText(link);
+                      setCopiedExamLink(true);
+                      setTimeout(() => setCopiedExamLink(false), 2200);
+                    }}
+                    className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-xs font-bold text-foreground hover:bg-muted"
+                  >
+                    <ClipboardIcon className="w-3.5 h-3.5 text-primary shrink-0" />
+                    <span>{copiedExamLink ? 'Copied Link!' : 'Copy Student Link'}</span>
+                  </button>
+                  {canManageExam && (
+                    <>
+                      <button
+                        type="button"
+                        onClick={() => setCopyOpen(true)}
+                        className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-xs font-bold text-foreground hover:bg-muted"
+                      >
+                        <DocumentDuplicateIcon className="w-3.5 h-3.5 text-primary shrink-0" />
+                        <span>Copy to Class</span>
+                      </button>
+                      <button
+                        type="button"
+                        disabled={deletingExam}
+                        onClick={async () => {
+                          if (!confirm(`Delete CBT exam "${exam.title}"? All questions and student sessions will be permanently deleted.`)) return;
+                          setDeletingExam(true);
+                          try {
+                            const res = await fetch(`/api/cbt/exams/${exam.id}`, { method: 'DELETE' });
+                            if (!res.ok) {
+                              const j = await res.json().catch(() => ({}));
+                              throw new Error(j.error || 'Delete failed');
+                            }
+                            router.push(hostClassId ? `/dashboard/classes/${hostClassId}?operation=assessment` : '/dashboard/cbt');
+                          } catch (err: any) {
+                            alert(err?.message || 'Delete failed');
+                            setDeletingExam(false);
+                          }
+                        }}
+                        aria-label="Delete CBT exam"
+                        className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-xs font-bold text-rose-700 dark:text-rose-300 hover:bg-rose-500/10 disabled:opacity-50"
+                      >
+                        <TrashIcon className="w-3.5 h-3.5 shrink-0" />
+                        <span>Delete Exam</span>
+                      </button>
+                    </>
+                  )}
+                </div>
+              </details>
             </div>
           )}
 

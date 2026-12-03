@@ -998,45 +998,42 @@ export default function NewExamPage() {
           </div>
         )}
 
-        {/* Executive Hero Header */}
-        <div className="relative overflow-hidden rounded-3xl border border-border/80 bg-card/95 backdrop-blur-xl p-5 sm:p-6 shadow-md">
-          <div className="pointer-events-none absolute -right-24 -top-24 h-64 w-64 rounded-full bg-emerald-500/10 blur-3xl" />
-          <div className="relative z-10 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
-            <div className="flex items-start gap-3.5 min-w-0">
-              <div className="w-11 h-11 sm:w-12 sm:h-12 rounded-2xl bg-emerald-700 text-white flex items-center justify-center shadow-lg shadow-emerald-900/25 shrink-0">
-                <AcademicCapIcon className="w-6 h-6 text-white" />
-              </div>
-              <div className="min-w-0">
-                <div className="flex flex-wrap items-center gap-2">
-                  <span className="inline-flex items-center px-2.5 py-0.5 rounded-full bg-emerald-500/15 border border-emerald-500/30 text-[10px] font-black text-emerald-800 dark:text-emerald-300 uppercase tracking-widest">
-                    {hostKind ? 'Official School Paper' : isMinimal ? 'Add Context' : 'Chief Examiner Studio'}
-                  </span>
-                  {className && (
-                    <span className="inline-flex items-center px-2.5 py-0.5 rounded-full bg-muted border border-border text-[10px] font-bold text-foreground truncate max-w-[200px]">
-                      {className}
-                    </span>
-                  )}
-                </div>
-                <h1 className="text-xl sm:text-2xl lg:text-3xl font-black tracking-tight mt-1 truncate">
-                  {hostKind ? `Prepare ${hostPaperLabel(hostKind)}` : 'Create Assessment'}
-                </h1>
-                {!isMinimal && (
-                  <p className="text-muted-foreground text-xs sm:text-sm mt-0.5 leading-relaxed">
-                    {hostKind
-                      ? 'Generate from taught weeks, balance marks, then return to the datasheet to print and record hall marks.'
-                      : 'Pick a blueprint, generate or import verified questions, and publish in under a minute.'}
-                  </p>
-                )}
-              </div>
+        {/* Compact Focused Header Bar — zero duplicate CTAs */}
+        <div className="flex flex-col gap-3 rounded-2xl border border-border bg-card p-4 shadow-sm sm:flex-row sm:items-center sm:justify-between">
+          <div className="min-w-0">
+            <div className="flex flex-wrap items-center gap-2">
+              <h1 className="text-lg sm:text-xl font-black tracking-tight text-foreground truncate">
+                {hostKind ? `Prepare ${hostPaperLabel(hostKind)}` : 'Create Assessment'}
+              </h1>
+              {className && (
+                <span className="inline-flex items-center px-2.5 py-0.5 rounded-full bg-muted border border-border text-[10px] font-bold text-foreground truncate max-w-[200px]">
+                  {className}
+                </span>
+              )}
             </div>
+            <p className="mt-0.5 text-xs font-semibold text-muted-foreground">
+              {filledSelectedCount > 0
+                ? `${filledSelectedCount} question${filledSelectedCount === 1 ? '' : 's'} ready · ${questionPoints || 0} marks · ${form.duration_minutes}m`
+                : 'Set exam details, add or generate questions, then publish or print.'}
+            </p>
+          </div>
 
-            <div className="flex flex-wrap items-center gap-2 shrink-0">
-              {questions.some(q => q.question_text.trim()) && (
-                <div className="flex flex-wrap items-center gap-1.5">
-                  <div className="flex border border-primary/30 rounded-xl overflow-hidden bg-background/60">
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
+            {questions.some(q => q.question_text.trim()) && (
+              <details className="relative">
+                <summary className="inline-flex min-h-10 cursor-pointer list-none items-center gap-1.5 rounded-xl border border-border bg-background px-3.5 py-2 text-xs font-bold text-foreground hover:bg-muted marker:content-none">
+                  <span>Print / PDF</span>
+                  <span className="text-[10px] opacity-60">▾</span>
+                </summary>
+                <div className="absolute right-0 z-40 mt-1.5 w-52 rounded-xl border border-border bg-card p-2 shadow-xl space-y-2">
+                  <div className="flex border border-border rounded-lg overflow-hidden bg-muted/30">
                     {(['all', 'mcq', 'theory'] as const).map(f => (
-                      <button key={f} type="button" onClick={() => setPrintFilter(f)}
-                        className={`px-2.5 py-2 text-[10px] font-black uppercase tracking-wider transition-colors ${printFilter === f ? 'bg-primary text-primary-foreground' : 'text-primary/70 hover:bg-primary/15 hover:text-primary'}`}>
+                      <button
+                        key={f}
+                        type="button"
+                        onClick={() => setPrintFilter(f)}
+                        className={`flex-1 px-2 py-1 text-[10px] font-black uppercase transition-colors ${printFilter === f ? 'bg-primary text-primary-foreground' : 'text-muted-foreground hover:text-foreground'}`}
+                      >
                         {f === 'all' ? 'All' : f === 'mcq' ? 'Obj' : 'Theory'}
                       </button>
                     ))}
@@ -1044,92 +1041,25 @@ export default function NewExamPage() {
                   <button
                     type="button"
                     onClick={() => handlePrintExam('student')}
-                    className="px-3 py-2 bg-primary/15 hover:bg-primary/25 border border-primary/30 text-primary font-black text-[10px] uppercase tracking-wider rounded-xl transition-all"
+                    className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-xs font-bold text-foreground hover:bg-muted"
                   >
-                    Student Copy
+                    <span>Student Paper (PDF)</span>
                   </button>
                   <button
                     type="button"
                     onClick={() => handlePrintExam('staff')}
-                    className="px-3 py-2 bg-emerald-500/12 hover:bg-emerald-500/20 border border-emerald-500/30 text-emerald-800 dark:text-emerald-300 font-black text-[10px] uppercase tracking-wider rounded-xl transition-all"
+                    className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-xs font-bold text-amber-800 dark:text-amber-200 hover:bg-amber-500/10"
                   >
-                    Teacher Copy
+                    <span>Teacher Marking Key</span>
                   </button>
                 </div>
-              )}
-              <button onClick={handleSubmit} disabled={saving} className="flex items-center justify-center gap-2 px-5 sm:px-6 py-2.5 bg-emerald-700 hover:bg-emerald-800 text-white font-black text-xs uppercase tracking-wider rounded-xl shadow-lg shadow-emerald-900/25 transition-all disabled:opacity-50">
-                {saving ? <ArrowPathIcon className="w-4 h-4 animate-spin" /> : <CheckIcon className="w-4 h-4" />}
-                {saving ? 'Saving…' : hostKind ? `Save ${hostPaperLabel(hostKind)}` : (isMinimal ? 'Create' : (form.is_active ? 'Publish' : 'Save Draft'))}
-              </button>
-            </div>
+              </details>
+            )}
+            <button onClick={handleSubmit} disabled={saving} className="inline-flex min-h-10 items-center justify-center gap-2 px-5 py-2 bg-emerald-700 hover:bg-emerald-800 text-white font-black text-xs uppercase tracking-wider rounded-xl shadow-sm transition-all disabled:opacity-50">
+              {saving ? <ArrowPathIcon className="w-4 h-4 animate-spin" /> : <CheckIcon className="w-4 h-4" />}
+              {saving ? 'Saving…' : hostKind ? `Save ${hostPaperLabel(hostKind)}` : (isMinimal ? 'Create' : (form.is_active ? 'Publish Exam' : 'Save Draft'))}
+            </button>
           </div>
-
-          {/* 3-Step Interactive Progress Strip */}
-          {!isMinimal && (
-            <div className="relative z-10 mt-5 pt-4 border-t border-border/70 grid grid-cols-1 sm:grid-cols-3 gap-2">
-              <button
-                type="button"
-                onClick={() => document.getElementById('step-setup')?.scrollIntoView({ behavior: 'smooth', block: 'start' })}
-                className={`flex items-center gap-2.5 rounded-xl border px-3 py-2 text-left transition-all ${
-                  setupDone
-                    ? 'border-emerald-500/35 bg-emerald-500/8'
-                    : 'border-border bg-muted/25 hover:border-emerald-500/30'
-                }`}
-              >
-                <span className={`w-6 h-6 rounded-full flex items-center justify-center text-[11px] font-black shrink-0 ${
-                  setupDone ? 'bg-emerald-700 text-white' : 'bg-muted text-muted-foreground border border-border'
-                }`}>
-                  {setupDone ? <CheckIcon className="w-3.5 h-3.5" /> : '1'}
-                </span>
-                <div className="min-w-0">
-                  <p className="text-xs font-black text-foreground truncate">Examiner Setup</p>
-                  <p className="text-[10px] text-muted-foreground truncate">
-                    {setupDone ? `${form.duration_minutes}m · ${form.passing_score}% pass` : 'Pick blueprint & class'}
-                  </p>
-                </div>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => document.getElementById('step-studio')?.scrollIntoView({ behavior: 'smooth', block: 'start' })}
-                className="flex items-center gap-2.5 rounded-xl border border-border bg-muted/25 hover:border-primary/40 px-3 py-2 text-left transition-all"
-              >
-                <span className="w-6 h-6 rounded-full bg-primary/15 text-primary border border-primary/30 flex items-center justify-center text-[11px] font-black shrink-0">
-                  2
-                </span>
-                <div className="min-w-0">
-                  <p className="text-xs font-black text-foreground truncate">AI Question Studio</p>
-                  <p className="text-[10px] text-muted-foreground truncate">
-                    Target: {aiMcqCount || 0} Obj + {aiTheoryCount || 0} Theory
-                  </p>
-                </div>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => document.getElementById('step-questions')?.scrollIntoView({ behavior: 'smooth', block: 'start' })}
-                className={`flex items-center gap-2.5 rounded-xl border px-3 py-2 text-left transition-all ${
-                  liveAudit.isReady
-                    ? 'border-emerald-500/35 bg-emerald-500/8'
-                    : 'border-border bg-muted/25 hover:border-emerald-500/30'
-                }`}
-              >
-                <span className={`w-6 h-6 rounded-full flex items-center justify-center text-[11px] font-black shrink-0 ${
-                  liveAudit.isReady ? 'bg-emerald-700 text-white' : 'bg-muted text-muted-foreground border border-border'
-                }`}>
-                  {liveAudit.isReady ? <CheckIcon className="w-3.5 h-3.5" /> : '3'}
-                </span>
-                <div className="min-w-0">
-                  <p className="text-xs font-black text-foreground truncate">Paper Questions</p>
-                  <p className="text-[10px] text-muted-foreground truncate">
-                    {filledSelectedCount > 0
-                      ? `${filledSelectedCount} ready · ${questionPoints || 0} marks`
-                      : 'Generate or add questions'}
-                  </p>
-                </div>
-              </button>
-            </div>
-          )}
         </div>
 
         {error && (

@@ -6,6 +6,7 @@ import {
   chooseMcqOptionAlignment,
   type ExamPaperLayoutOptions,
 } from './paper-layout-engine';
+import { mdToPrintHtml } from '@/lib/cbt/print-utils';
 
 export type WrittenPaperCopy = 'candidate' | 'teacher';
 
@@ -109,7 +110,7 @@ export function buildWrittenPaperHtml({
     return `<section class="question q-block">
       <div class="question-number">${displayNum}.</div>
       <div class="question-body">
-        <div class="question-text">${escapeHtml(question.question_text)}</div>
+        <div class="question-text">${mdToPrintHtml(question.question_text, true)}</div>
         ${optionRows}
       </div>
       <div class="points">${Math.max(0, Number(question.points ?? 0))} pt${Number(question.points ?? 0) === 1 ? '' : 's'}</div>
@@ -169,10 +170,9 @@ export function buildWrittenPaperHtml({
     .identity{display:grid;grid-template-columns:2fr 1fr;gap:12px;margin-bottom:7px;padding:7px 10px;border:1px solid #cbd5e1;border-radius:6px;break-inside:avoid;font-size:10.5px}.line{display:inline-block;width:68%;border-bottom:1px solid #334155}
     .instructions{margin-bottom:9px;padding:6px 10px;border:1px solid #fde68a;border-radius:6px;background:#fffbeb;break-inside:avoid;font-size:10px}.copy-label{font-weight:800;color:${candidateCopy ? '#1d4ed8' : '#b45309'};text-transform:uppercase}
     .section-hdr{display:flex;justify-content:space-between;align-items:center;margin:9px 0 6px;padding:4px 8px;background:#eff6ff;border-top:2px solid #1e3a8a;font-weight:800;font-size:10px;text-transform:uppercase;letter-spacing:0.6px;color:#1e3a8a;break-after:avoid}
-    .q-columns{position:relative;display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);align-items:start;gap:var(--paper-q-gap,4.5pt) var(--paper-col-gap,13pt)}
-    .q-columns::before{content:"";position:absolute;top:0;bottom:0;left:50%;border-left:0.75pt solid #cbd5e1;transform:translateX(-50%)}
-    .question{display:grid;grid-template-columns:22px 1fr auto;gap:5px;break-inside:avoid;margin-bottom:var(--paper-q-gap,4.5pt);padding:5px 7px;border-left:2.5px solid #93c5fd;background:#f8fafc}
-    .q-columns .question{margin-bottom:0;background:#fff;border-left:none;padding:2px 4px}
+    .q-columns{column-count:2;column-gap:var(--paper-col-gap,13pt);column-rule:0.75pt solid #cbd5e1;column-fill:balance}
+    .question{display:grid;grid-template-columns:22px 1fr auto;gap:5px;break-inside:avoid;page-break-inside:avoid;margin-bottom:var(--paper-q-gap,4.5pt);padding:4px 6px;border-left:2.5px solid #93c5fd;background:#f8fafc}
+    .q-columns .question{display:grid;width:100%;margin-bottom:var(--paper-q-gap,4pt);background:#fff;border-left:none;padding:2px 3px}
     .question-number{font-weight:800;color:#1e3a8a;font-size:var(--paper-q-pt,9.2pt)}.question-text{font-size:var(--paper-q-pt,9.2pt);line-height:var(--paper-lh,1.3)}.points{color:#64748b;font-size:8.5px}
     .options{margin:3px 0 0;padding-left:16px;font-size:var(--paper-opt-pt,8.6pt);line-height:var(--paper-lh,1.28)}
     .options.opt-inline4{display:flex;flex-wrap:wrap;gap:2px 14px;padding-left:14px}
@@ -180,7 +180,7 @@ export function buildWrittenPaperHtml({
     .options.opt-stack{display:flex;flex-direction:column;gap:2px;padding-left:16px}
     .response-lines{display:grid;gap:var(--paper-ans-pt,13pt);margin-top:10px}.response-lines span{border-bottom:1px solid #cbd5e1;height:4px}
     .marking-guide{break-before:page;margin-top:20px}.marking-guide h2{color:#166534}.confidential{display:flex;justify-content:space-between;gap:12px;padding:10px;border:1px solid #fca5a5;background:#fef2f2;color:#991b1b}table{width:100%;border-collapse:collapse}th,td{border:1px solid #dbe3ef;padding:6px;text-align:left;vertical-align:top;font-size:10.5px}th{background:#1e3a8a;color:#fff}
-    @media(max-width:600px){.paper{padding:12px;margin:8px}.meta{grid-template-columns:repeat(2,1fr)}.identity{grid-template-columns:1fr}.q-columns{grid-template-columns:1fr}.q-columns::before{display:none}.header{align-items:flex-start}.brand{font-size:16px}}
+    @media(max-width:600px){.paper{padding:12px;margin:8px}.meta{grid-template-columns:repeat(2,1fr)}.identity{grid-template-columns:1fr}.q-columns{column-count:1;column-rule:none}.header{align-items:flex-start}.brand{font-size:16px}}
     @media print{body{background:#fff;padding:0}.screen-toolbar{display:none!important}.paper{max-width:none;margin:0;padding:0;box-shadow:none}@page{size:A4 portrait;margin:var(--paper-margin-v,9.5mm) var(--paper-margin-h,10mm)}}
   </style></head><body data-density="${layoutPlan.densityTier}" data-mcq-layout="${layoutPlan.mcqLayout}">
   <div class="screen-toolbar">

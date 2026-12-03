@@ -89,5 +89,30 @@ describe('Smart Exam Paper Layout Engine', () => {
     expect(html).toContain('id="smart-mcq-select"');
     expect(html).toContain('opt-inline4');
     expect(html).toContain('28 questions');
+    expect(html).toContain('column-count:2');
+    expect(html).toContain('RILLCOD TECHNOLOGIES');
+    expect(html).not.toContain('<div class="hdr-school">Word of Faith Group of Schools</div>');
+  });
+
+  it('renders Markdown tables cleanly in exam print HTML without raw pipes', () => {
+    const html = buildCbtPrintHtml({
+      title: 'Logic Gates Quiz',
+      schoolName: 'Any Partner School',
+      durationMinutes: 30,
+      passingScore: 50,
+      dateStr: '30 Nov 2026',
+      docRef: 'EXAM-02',
+      logoUrl: 'https://www.rillcod.com/logo.png',
+      mcqQuestions: [],
+      theoryQuestions: [{
+        question_text: 'Complete the truth table:\n\n| A | B | A AND B |\n|---|---|---|\n| 1 | 0 | ? |',
+        question_type: 'short_answer',
+        points: 4,
+      }],
+      mode: 'student',
+    });
+    expect(html).toContain('<table');
+    expect(html).toContain('A AND B');
+    expect(html).toContain('RILLCOD TECHNOLOGIES');
   });
 });
