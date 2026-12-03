@@ -714,6 +714,7 @@ function ReportBuilderInner() {
     const router = useRouter();
     const prefStudentId = searchParams.get('student') || searchParams.get('student_id');
     const prefClassId = searchParams.get('class') || searchParams.get('class_id');
+    const prefSchoolId = searchParams.get('school_id');
     const prefTermId = searchParams.get('term') || searchParams.get('term_id');
     const prefReportId = searchParams.get('report') || searchParams.get('report_id');
     const prefReportTerm = searchParams.get('report_term');
@@ -1397,10 +1398,10 @@ function ReportBuilderInner() {
                 // learner is no longer on this class roster.
                 if (prefStudentId || prefReportId) {
                     pendingRestoreStudentId.current = null;
-                    let reportRow: { id?: string; student_id?: string | null; report_term?: string | null; report_period?: string | null; class_id?: string | null; course_id?: string | null; course_name?: string | null; section_class?: string | null; term_id?: string | null } | null = null;
+                    let reportRow: { id?: string; student_id?: string | null; report_term?: string | null; report_period?: string | null; class_id?: string | null; course_id?: string | null; course_name?: string | null; section_class?: string | null; school_id?: string | null; school_name?: string | null; term_id?: string | null } | null = null;
                     if (prefReportId) {
                         const { data: byId } = await withTimeout(
-                            db.from('student_progress_reports').select('id, student_id, report_term, report_period, class_id, course_id, course_name, section_class, term_id').eq('id', prefReportId).maybeSingle(),
+                            db.from('student_progress_reports').select('id, student_id, report_term, report_period, class_id, course_id, course_name, section_class, school_id, school_name, term_id').eq('id', prefReportId).maybeSingle(),
                             { data: null, error: null },
                             'open report lookup',
                         );
@@ -1432,15 +1433,22 @@ function ReportBuilderInner() {
                         skipAutoPickRef.current = true;
                         const term = prefReportTerm || reportRow?.report_term;
                         const period = prefReportPeriod || reportRow?.report_period;
-                        if (term || period || prefReportId) {
+                        const resolvedClassId = reportRow?.class_id || prefClassId || (s as any).class_id || '';
+                        const resolvedSchoolId = reportRow?.school_id || prefSchoolId || (s as any).school_id || '';
+                        const resolvedSchoolName = reportRow?.school_name || (s as any).school_name || '';
+                        const resolvedSection = reportRow?.section_class || (s as any).section_class || '';
+                        if (term || period || prefReportId || resolvedClassId || resolvedSchoolId) {
                             setPeriodUnlocked(true);
                             setSessionConfig((current) => ({
                                 ...current,
                                 report_term: term || current.report_term,
                                 report_period: period || current.report_period,
-                                ...(reportRow?.class_id ? { class_id: reportRow.class_id } : {}),
+                                ...(reportRow?.term_id ? { term_id: reportRow.term_id } : {}),
+                                ...(resolvedClassId ? { class_id: resolvedClassId } : {}),
+                                ...(resolvedSchoolId ? { school_id: resolvedSchoolId } : {}),
+                                ...(resolvedSchoolName ? { school_name: resolvedSchoolName } : {}),
                                 ...(reportRow?.course_id ? { course_id: reportRow.course_id, course_name: reportRow.course_name || current.course_name } : {}),
-                                ...(reportRow?.section_class ? { section_class: reportRow.section_class } : {}),
+                                ...(resolvedSection ? { section_class: resolvedSection } : {}),
                             }));
                         }
                         setTimeout(() => {
@@ -1450,7 +1458,7 @@ function ReportBuilderInner() {
                                 session: {
                                     report_term: term || reportRow?.report_term || null,
                                     report_period: period || reportRow?.report_period || null,
-                                    class_id: reportRow?.class_id || null,
+                                    class_id: resolvedClassId || null,
                                     course_id: reportRow?.course_id || null,
                                     term_id: reportRow?.term_id || null,
                                 },
@@ -3215,7 +3223,7 @@ function ReportBuilderInner() {
         }
         const isManual = selectedStudent?.id?.startsWith('manual-') || selectedStudent?.id?.startsWith('students-');
         const hasSchoolPeriod = isSchoolSection(sessionConfig.school_section)
-            ? !!(sessionConfig.report_term && sessionConfig.report_period && sessionConfig.class_id && sessionConfig.term_id && sessionConfig.course_id)
+            ? !!(sessionConfig.report_term && sessionConfig.report_period && sessionConfig.class_id && sessionConfig.course_id)
             : !!sessionConfig.course_duration;
 
         if (!selectedStudent) issues.push('Select a portal student.');
@@ -3227,7 +3235,6 @@ function ReportBuilderInner() {
             if (!sessionConfig.report_term || !sessionConfig.report_period) issues.push('Term and academic year are required.');
             if (!sessionConfig.class_id) issues.push('Section/class is required.');
             if (!sessionConfig.course_id) issues.push('Course is required.');
-            if (sessionConfig.report_term && sessionConfig.report_period && !sessionConfig.term_id) issues.push('Academic term is still resolving — please wait a moment.');
         }
         if (!hasSchoolPeriod && !isSchoolSection(sessionConfig.school_section)) issues.push('Cohort duration is required.');
         if (!sessionConfig.course_id || !sessionConfig.course_name.trim()) issues.push('Course is required.');
@@ -4123,7 +4130,7 @@ function ReportBuilderInner() {
                                                         sessionStudents.current = [];
                                                         setOverrideFilters(false);
                                                         setSearch('');
-                                                        skipAutoPickRef.current = false;
+                                                        skipAutoPickRef.current = true;
                                                         setSessionDone(true);
                                                         setSessionExpanded(false);
                                                         setClassFilter(c.name);
@@ -4556,7 +4563,7 @@ function ReportBuilderInner() {
                                             sessionStudents.current = [];
                                             setOverrideFilters(false);
                                             setSearch('');
-                                            skipAutoPickRef.current = false;
+                                            skipAutoPickRef.current = true;
                                             if (sessionConfig.course_id) {
                                                 setCourseConfirmationKey([
                                                     sessionConfig.school_id || '',
@@ -5148,7 +5155,7 @@ function ReportBuilderInner() {
                             totalStudents={activeNavList.length}
                             saving={saving || publishing}
                             onReturn={() => void returnToRoster()}
-                            returnLabel={fromPrepare ? 'Auto-fill' : 'Roster'}
+                            returnLabel={fromPrepare ? 'Auto-fill' : fromResults ? 'Back to Results' : 'Class List'}
                             onPrev={currentStudentIdx > 0 ? async () => {
                                 if (saving || publishing || currentStudentIdx <= 0) return;
                                 if (isDirty) {
@@ -5164,17 +5171,6 @@ function ReportBuilderInner() {
                                 setEditSearch('');
                             } : undefined}
                         />
-                        {/* Event banners — only mount when that condition is active */}
-                        {resumedSession && (
-                            <div className="flex items-start gap-2 rounded-lg border border-border bg-muted/30 px-3 py-2 text-[11px] text-muted-foreground">
-                                <p className="min-w-0 flex-1">
-                                    Continue with <strong className="text-foreground">{selectedStudent.full_name}</strong> · {sessionConfig.school_name} · {sessionConfig.section_class} · {sessionConfig.report_term} {sessionConfig.report_period}.
-                                </p>
-                                <button type="button" onClick={() => setResumedSession(false)} className="flex-shrink-0 text-muted-foreground/50 hover:text-foreground">
-                                    <XMarkIcon className="h-3.5 w-3.5" />
-                                </button>
-                            </div>
-                        )}
                         {courseSyncNotice && (
                             <div className="flex items-start gap-2 rounded-lg border border-border bg-muted/30 px-3 py-2 text-[11px] text-muted-foreground">
                                 <p className="min-w-0 flex-1">{courseSyncNotice}</p>

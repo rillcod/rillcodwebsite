@@ -1504,7 +1504,15 @@ function ResultsPageInner() {
             const updated = { ...selectedReport, ...json.data, is_published: false } as StudentReport;
             setSelectedReport(updated);
             setReportsMap(prev => ({ ...prev, [selectedStudent.id]: updated }));
-            router.push(reportBuilderEditHref(selectedStudent.id, updated, confirmedPeriod, filterClass, filterSchool));
+            router.push(
+                reportBuilderEditHref(
+                    selectedStudent.id,
+                    updated,
+                    confirmedPeriod,
+                    activeFilterClassId ?? selectedStudent.class_id,
+                    activeFilterSchoolId ?? selectedStudent.school_id,
+                ),
+            );
         } finally {
             setIsTogglingPublish(false);
         }
@@ -2319,7 +2327,13 @@ function ResultsPageInner() {
                                                             </button>
                                                         ) : (
                                                             <Link
-                                                                href={reportBuilderEditHref(selectedStudent.id, selectedReport, confirmedPeriod, filterClass, filterSchool)}
+                                                                href={reportBuilderEditHref(
+                                                                    selectedStudent.id,
+                                                                    selectedReport,
+                                                                    confirmedPeriod,
+                                                                    activeFilterClassId ?? selectedStudent.class_id,
+                                                                    activeFilterSchoolId ?? selectedStudent.school_id,
+                                                                )}
                                                                 className="inline-flex min-h-11 items-center gap-1.5 rounded-xl border border-primary/30 bg-primary/10 px-3 py-2 text-xs font-bold text-primary transition-all hover:bg-primary/20"
                                                             >
                                                                 <PencilSquareIcon className="h-3.5 w-3.5" /> Edit draft
@@ -2688,7 +2702,13 @@ function ResultsPageInner() {
                                     )}
                                     {!reportLoadError && isEditor && selectedStudent && (
                                         <Link
-                                            href={reportBuilderEditHref(selectedStudent.id, selectedReport)}
+                                            href={reportBuilderEditHref(
+                                                selectedStudent.id,
+                                                selectedReport,
+                                                confirmedPeriod,
+                                                activeFilterClassId ?? selectedStudent.class_id,
+                                                activeFilterSchoolId ?? selectedStudent.school_id,
+                                            )}
                                             className="inline-flex items-center gap-2 px-5 py-2.5 bg-primary/20 text-primary text-sm font-bold rounded-xl border border-primary/30 hover:bg-primary/30 transition-colors"
                                         >
                                             <PencilSquareIcon className="w-4 h-4" /> Write scores
