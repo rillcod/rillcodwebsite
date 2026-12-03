@@ -3,17 +3,15 @@
 
 import { useState, useEffect } from 'react';
 import Link from 'next/link';
-import { useRouter } from 'next/navigation';
 import { useAuth } from '@/contexts/auth-context';
 import {
-  BookOpenIcon, PlusIcon, MagnifyingGlassIcon, AcademicCapIcon,
+  PlusIcon, MagnifyingGlassIcon, AcademicCapIcon,
   ClockIcon, UserGroupIcon, ChartBarIcon, DocumentTextIcon,
   EyeIcon, PencilIcon, TrashIcon, BuildingOfficeIcon,
-  ArrowPathIcon, ExclamationTriangleIcon, CalendarDaysIcon,
+  ArrowPathIcon, ExclamationTriangleIcon,
   ClipboardDocumentCheckIcon, ArrowsRightLeftIcon, ChevronDownIcon,
 } from '@/lib/icons';
 import { MOBILE_PAGE_BOTTOM } from '@/components/mobile/mobile-styles';
-import MobileScrollStrip from '@/components/mobile/MobileScrollStrip';
 import { SessionPromotionModal } from '@/components/classes/SessionPromotionModal';
 import { SessionRolloverModal } from '@/components/classes/SessionRolloverModal';
 
@@ -24,7 +22,6 @@ const STATUS_BADGE: Record<string, string> = {
 };
 
 export default function ClassesPage() {
-  const router = useRouter();
   const { profile, loading: authLoading } = useAuth();
   const [classes, setClasses] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
@@ -167,57 +164,26 @@ export default function ClassesPage() {
   return (
     <div className={`min-w-0 space-y-8 overflow-x-hidden ${MOBILE_PAGE_BOTTOM}`}>
 
-      {/* ── My Classes hub — mobile strip + desktop tabs ── */}
-      <MobileScrollStrip
-        label="Class hub"
-        ariaLabel="Classes section navigation"
-        items={[
-          { id: 'classes', label: 'Classes', icon: UserGroupIcon, selected: true },
-          { id: 'timetable', label: 'Timetable', icon: CalendarDaysIcon, onClick: () => router.push('/dashboard/timetable') },
-          { id: 'attendance', label: 'Attendance', icon: ClipboardDocumentCheckIcon, onClick: () => router.push('/dashboard/attendance') },
-          { id: 'assessments', label: 'Assessments', icon: DocumentTextIcon, onClick: () => router.push('/dashboard/assignments') },
-          { id: 'grades', label: 'Mark Work', icon: AcademicCapIcon, onClick: () => router.push('/dashboard/grades') },
-        ]}
-      />
-      <div className="hidden md:flex w-full max-w-full flex-wrap items-center gap-1 rounded-xl border border-border bg-card p-1">
-        <span className="flex items-center gap-2 rounded-lg bg-primary px-4 py-2 text-sm font-black text-white">
-          <UserGroupIcon className="h-4 w-4" /> Classes
-        </span>
-        <Link href="/dashboard/timetable"
-          className="flex items-center gap-2 rounded-lg px-4 py-2 text-sm font-bold text-muted-foreground transition-all hover:bg-muted/50 hover:text-foreground">
-          <CalendarDaysIcon className="h-4 w-4" /> Timetable
-        </Link>
-        <Link href="/dashboard/attendance"
-          className="flex items-center gap-2 rounded-lg px-4 py-2 text-sm font-bold text-muted-foreground transition-all hover:bg-muted/50 hover:text-foreground">
-          <ClipboardDocumentCheckIcon className="h-4 w-4" /> Attendance
-        </Link>
-        <Link href="/dashboard/assignments"
-          className="flex items-center gap-2 rounded-lg px-4 py-2 text-sm font-bold text-muted-foreground transition-all hover:bg-muted/50 hover:text-foreground">
-          <DocumentTextIcon className="h-4 w-4" /> Assessments
-        </Link>
-        <Link href="/dashboard/grades"
-          className="flex items-center gap-2 rounded-lg px-4 py-2 text-sm font-bold text-primary transition-all hover:bg-primary/10">
-          <AcademicCapIcon className="h-4 w-4" /> Mark Work &amp; Gradebook
-        </Link>
-      </div>
-
-      {/* Header */}
-      <div className="bg-card/90 backdrop-blur-2xl border border-border/80 rounded-3xl p-6 sm:p-8 shadow-xl relative flex flex-col sm:flex-row sm:items-start sm:justify-between gap-4">
-        <div className="absolute inset-0 overflow-hidden rounded-3xl pointer-events-none">
-          <div className="absolute top-0 right-0 w-48 h-48 bg-primary/10 rounded-full blur-3xl" />
-        </div>
-        <div className="relative z-10 flex items-center gap-3.5">
-          <div className="w-12 h-12 rounded-2xl bg-gradient-to-br from-primary to-indigo-600 text-white border border-primary/30 flex items-center justify-center shadow-xl shadow-primary/30 flex-shrink-0">
-            <UserGroupIcon className="w-6 h-6 text-white" />
-          </div>
-          <div className="min-w-0">
-            <span className="inline-block px-3 py-1 bg-brand-red-accent text-white text-[9px] font-black uppercase tracking-widest rounded-full shadow-sm mb-1">
-              Class Management
-            </span>
-            <h1 className="text-2xl sm:text-3xl font-black text-foreground uppercase tracking-tight">My Classes</h1>
-            <p className="mt-0.5 text-xs sm:text-sm text-muted-foreground font-medium">
-              Create and manage classes, track enrolment, and assign lessons and assessments.
-            </p>
+      {/* Compact Header & Live Summary Bar */}
+      <div className="flex flex-col gap-3 rounded-2xl border border-border bg-card p-4 sm:flex-row sm:items-center sm:justify-between shadow-sm">
+        <div className="min-w-0">
+          <h1 className="text-xl sm:text-2xl font-black text-foreground tracking-tight">My Classes</h1>
+          <div className="mt-1 flex flex-wrap items-center gap-x-2.5 gap-y-1 text-xs font-bold text-muted-foreground">
+            <span>{classes.length} {classes.length === 1 ? 'class' : 'classes'}</span>
+            <span className="text-border">·</span>
+            <span className="text-emerald-700 dark:text-emerald-400">{totalConfirmedStudents} confirmed</span>
+            {totalUnconfirmedStudents > 0 && (
+              <>
+                <span className="text-border">·</span>
+                <span className="text-amber-800 dark:text-amber-300">{totalUnconfirmedStudents} from last term</span>
+              </>
+            )}
+            {programCount > 0 && (
+              <>
+                <span className="text-border hidden sm:inline">·</span>
+                <span className="hidden sm:inline">{programCount} {programCount === 1 ? 'programme' : 'programmes'}</span>
+              </>
+            )}
           </div>
         </div>
         <div className="flex w-full flex-wrap items-center gap-2 sm:w-auto sm:justify-end">
@@ -324,28 +290,6 @@ export default function ClassesPage() {
         </div>
       )}
 
-      {/* Stats */}
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
-        {[
-          { label: 'Total Classes',      value: classes.length,         sub: null, icon: AcademicCapIcon, bg: 'bg-primary/10',     border: 'border-primary/10 hover:border-primary/20',     color: 'text-primary',                             mobile: true },
-          { label: 'Confirmed Students', value: totalConfirmedStudents, sub: totalUnconfirmedStudents > 0 ? `${totalUnconfirmedStudents} from last term` : null, icon: UserGroupIcon,   bg: 'bg-primary/10',     border: 'border-primary/10 hover:border-primary/20',     color: 'text-primary',                             mobile: false },
-          { label: 'Active Classes',     value: activeCount,            sub: needsCleanSlateCount > 0 ? `${needsCleanSlateCount} need confirmation` : null, icon: BookOpenIcon,    bg: 'bg-emerald-500/10', border: 'border-emerald-500/10 hover:border-emerald-500/20', color: 'text-emerald-600 dark:text-emerald-400', mobile: true },
-          { label: 'Programmes',         value: programCount,           sub: null, icon: ChartBarIcon,    bg: 'bg-purple-500/10',  border: 'border-purple-500/10 hover:border-purple-500/20',   color: 'text-purple-600 dark:text-purple-400',   mobile: false },
-        ].map(s => (
-          <div key={s.label} className={`relative overflow-hidden bg-white/[0.01] backdrop-blur-md border ${s.border} rounded-2xl p-5 transition-all duration-300 hover:-translate-y-0.5 hover:shadow-xl ${!s.mobile ? 'hidden sm:block' : ''}`}>
-            <div className={`absolute top-0 right-0 w-20 h-20 ${s.bg} rounded-full blur-3xl opacity-30 -mr-8 -mt-8`} />
-            <div className={`w-10 h-10 ${s.bg} rounded-xl flex items-center justify-center mb-4 transition-transform duration-300 hover:scale-110`}>
-              <s.icon className={`w-5 h-5 ${s.color}`} />
-            </div>
-            <p className={`text-2xl font-black ${s.color} tracking-tight`}>{s.value}</p>
-            <p className="text-[10px] font-black uppercase tracking-widest text-muted-foreground mt-1.5">{s.label}</p>
-            {s.sub && (
-              <p className="text-[10px] font-bold text-amber-700 dark:text-amber-300 mt-1">{s.sub}</p>
-            )}
-          </div>
-        ))}
-      </div>
-
       <SessionPromotionModal
         open={graduationModalOpen}
         onClose={() => setGraduationModalOpen(false)}
@@ -434,19 +378,6 @@ export default function ClassesPage() {
               className="w-full pl-10 pr-4 py-2.5 bg-card hover:bg-muted/40 border border-border rounded-xl text-sm text-foreground placeholder:text-muted-foreground focus:outline-none focus:border-primary/50 transition-all font-medium"
             />
           </div>
-          {schoolOptions.length > 1 && (
-            <select
-              aria-label="Filter classes by school"
-              value={filterSchool}
-              onChange={e => setFilterSchool(e.target.value)}
-              className="px-4 py-2.5 bg-card hover:bg-muted/40 border border-border rounded-xl text-sm text-foreground focus:outline-none focus:border-primary/50 cursor-pointer transition-all font-bold"
-            >
-              <option value="all">All Schools ({schoolOptions.length})</option>
-              {schoolOptions.map(s => (
-                <option key={s} value={s}>{s}</option>
-              ))}
-            </select>
-          )}
           <select
             aria-label="Filter classes by term"
             value={filterTerm}
@@ -630,29 +561,7 @@ export default function ClassesPage() {
                     )}
                   </div>
 
-                  {/* Secondary quick shortcuts */}
-                  <div className="mt-auto flex flex-wrap items-center gap-1.5 pt-1 text-[11px] font-semibold">
-                    <Link
-                      href={`/dashboard/classes/${cls.id}?operation=teaching`}
-                      className="rounded-lg border border-border/70 bg-muted/30 px-2.5 py-1 text-muted-foreground hover:text-foreground hover:bg-muted transition-colors"
-                    >
-                      Lessons
-                    </Link>
-                    <Link
-                      href={`/dashboard/attendance?class_id=${cls.id}`}
-                      className="rounded-lg border border-border/70 bg-muted/30 px-2.5 py-1 text-muted-foreground hover:text-foreground hover:bg-muted transition-colors"
-                    >
-                      Attendance
-                    </Link>
-                    {profile?.role !== 'school' && (
-                      <Link
-                        href={`/dashboard/results?class_id=${cls.id}${cls.school_id ? `&school_id=${cls.school_id}` : ''}`}
-                        className="rounded-lg border border-border/70 bg-muted/30 px-2.5 py-1 text-muted-foreground hover:text-foreground hover:bg-muted transition-colors"
-                      >
-                        Get Results
-                      </Link>
-                    )}
-                  </div>
+                  {/* Compact footer links — no duplicate bloat */}
                 </div>
 
                 {/* Clean Card Footer */}

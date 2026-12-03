@@ -1849,11 +1849,11 @@ export default function ClassDetailPage() {
         : 'Regular School';
   const termLabel = isTermBased
     ? (cls.academic_terms
-        ? `${cls.academic_terms.term_label} ${cls.academic_terms.academic_year}`
-        : cls.academic_offering_periods?.label || 'No term assigned')
+      ? `${cls.academic_terms.term_label} ${cls.academic_terms.academic_year}`
+      : cls.academic_offering_periods?.label || 'No term assigned')
     : (cls.academic_offering_periods?.label
-        || (cls.academic_terms ? `${cls.academic_terms.term_label} ${cls.academic_terms.academic_year}` : null)
-        || 'Delivery period not assigned');
+      || (cls.academic_terms ? `${cls.academic_terms.term_label} ${cls.academic_terms.academic_year}` : null)
+      || 'Delivery period not assigned');
   /**
    * Per-learner signal for the roster, built from the submissions and CBT sessions the
    * page already loads — no extra queries. Deliberately shallow: enough to spot who is
@@ -2111,37 +2111,45 @@ export default function ClassDetailPage() {
                     </Link>
                   )}
                   <Link
-                    href={learnerReportHref('publish', {
-                      classId: id,
-                      schoolId: cls?.school_id ?? undefined,
-                      courseId: cls?.current_course_id ?? undefined,
-                    })}
-                    className="inline-flex h-9 items-center justify-center gap-1.5 rounded-xl border border-border bg-background px-3 text-xs font-bold text-foreground transition-colors hover:border-primary/40 hover:bg-muted"
-                  >
-                    <ChartBarIcon className="h-3.5 w-3.5 text-primary" />
-                    Results
-                  </Link>
-                  <Link
-                    href={`/dashboard/classes/${id}/cards`}
-                    className="inline-flex h-9 items-center justify-center gap-1.5 rounded-xl border border-border bg-background px-3 text-xs font-bold text-foreground transition-colors hover:border-primary/40 hover:bg-muted"
-                  >
-                    <PrinterIcon className="h-3.5 w-3.5 text-indigo-600 dark:text-indigo-400" />
-                    ID Cards
-                  </Link>
-                  <Link
                     href={`/dashboard/attendance?class_id=${id}`}
                     className="inline-flex h-9 items-center justify-center gap-1.5 rounded-xl border border-border bg-background px-3 text-xs font-bold text-foreground transition-colors hover:border-primary/40 hover:bg-muted"
                   >
                     <ClipboardDocumentCheckIcon className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400" />
                     Attendance
                   </Link>
-                  <Link
-                    href={`/dashboard/classes/${id}/edit`}
-                    className="inline-flex h-9 items-center justify-center gap-1.5 rounded-xl border border-border bg-background px-3 text-xs font-bold text-foreground transition-colors hover:bg-muted"
-                  >
-                    <PencilIcon className="h-3.5 w-3.5 text-muted-foreground" />
-                    Class Setup
-                  </Link>
+                  <details className="relative">
+                    <summary className="inline-flex h-9 cursor-pointer list-none items-center gap-1 rounded-xl border border-border bg-background px-3 text-xs font-bold text-foreground transition-colors hover:bg-muted marker:content-none">
+                      <span>Tools</span>
+                      <ChevronDownIcon className="h-3.5 w-3.5 text-muted-foreground" />
+                    </summary>
+                    <div className="absolute right-0 z-40 mt-1.5 w-48 rounded-xl border border-border bg-card p-1.5 shadow-xl space-y-1">
+                      <Link
+                        href={learnerReportHref('publish', {
+                          classId: id,
+                          schoolId: cls?.school_id ?? undefined,
+                          courseId: cls?.current_course_id ?? undefined,
+                        })}
+                        className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-xs font-bold text-foreground hover:bg-muted"
+                      >
+                        <ChartBarIcon className="h-3.5 w-3.5 text-primary" />
+                        Get &amp; Print Results
+                      </Link>
+                      <Link
+                        href={`/dashboard/classes/${id}/cards`}
+                        className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-xs font-bold text-foreground hover:bg-muted"
+                      >
+                        <PrinterIcon className="h-3.5 w-3.5 text-indigo-600 dark:text-indigo-400" />
+                        ID &amp; Login Cards
+                      </Link>
+                      <Link
+                        href={`/dashboard/classes/${id}/edit`}
+                        className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-xs font-bold text-foreground hover:bg-muted"
+                      >
+                        <PencilIcon className="h-3.5 w-3.5 text-muted-foreground" />
+                        Class Setup
+                      </Link>
+                    </div>
+                  </details>
                 </div>
               )}
             </div>
@@ -2271,14 +2279,6 @@ export default function ClassDetailPage() {
               id={`class-operation-${activeOperation}`}
               className="min-h-0 min-w-0 scroll-mt-20 p-2 sm:min-h-[320px] sm:p-5 md:p-6"
             >
-              {/* The term pill that sat here repeated the identity bar's own
-                  subtitle a few pixels above, where it already reads
-                  "Programme · Term · Teacher". */}
-              <div className="mb-3 min-w-0 sm:mb-5">
-                <h2 className="break-words text-base font-black text-foreground sm:text-xl">{selectedOperation.title}</h2>
-                <p className="mt-0.5 break-words text-xs leading-relaxed text-muted-foreground">{selectedOperation.desc}</p>
-              </div>
-
               {activeOperation !== 'teaching' && operationLoadState === 'loading' && (
                 <div role="status" className="mb-4 flex items-center gap-2 rounded-xl border border-border bg-muted/30 p-3 text-xs font-semibold text-muted-foreground">
                   <ArrowPathIcon className="h-4 w-4 animate-spin text-primary" />
@@ -2395,11 +2395,10 @@ export default function ClassDetailPage() {
                                 if (showSessionConfirm) setShowSessionConfirm(false);
                                 else openSessionConfirm();
                               }}
-                              className={`inline-flex min-h-10 items-center justify-center gap-1.5 rounded-xl border px-3.5 py-2 text-xs font-black transition-colors ${
-                                showSessionConfirm || offBandCount > 0 || unconfirmedCnt > 0
-                                  ? 'border-amber-500/40 bg-amber-500/15 text-amber-900 dark:text-amber-200 hover:bg-amber-500/25'
-                                  : 'border-border bg-card text-foreground hover:border-primary/50'
-                              }`}
+                              className={`inline-flex min-h-10 items-center justify-center gap-1.5 rounded-xl border px-3.5 py-2 text-xs font-black transition-colors ${showSessionConfirm || offBandCount > 0 || unconfirmedCnt > 0
+                                ? 'border-amber-500/40 bg-amber-500/15 text-amber-900 dark:text-amber-200 hover:bg-amber-500/25'
+                                : 'border-border bg-card text-foreground hover:border-primary/50'
+                                }`}
                             >
                               <CheckCircleIcon className="h-3.5 w-3.5 shrink-0" />
                               <span>Confirm Session</span>
@@ -2416,11 +2415,10 @@ export default function ClassDetailPage() {
                                 if (showCredSheet) setShowCredSheet(false);
                                 else openCredSheet();
                               }}
-                              className={`inline-flex min-h-10 items-center justify-center gap-1.5 rounded-xl border px-3.5 py-2 text-xs font-black transition-colors ${
-                                showCredSheet
-                                  ? 'border-primary/40 bg-primary/10 text-primary'
-                                  : 'border-border bg-card text-foreground hover:border-primary/50'
-                              }`}
+                              className={`inline-flex min-h-10 items-center justify-center gap-1.5 rounded-xl border px-3.5 py-2 text-xs font-black transition-colors ${showCredSheet
+                                ? 'border-primary/40 bg-primary/10 text-primary'
+                                : 'border-border bg-card text-foreground hover:border-primary/50'
+                                }`}
                             >
                               <PrinterIcon className="h-3.5 w-3.5 shrink-0 text-primary" />
                               <span>Logins &amp; Exam Sync</span>
@@ -2461,133 +2459,133 @@ export default function ClassDetailPage() {
                                 Admin &amp; Move
                                 <ChevronDownIcon className={`h-3.5 w-3.5 transition-transform ${showRosterActions ? 'rotate-180' : ''}`} />
                               </button>
-                            {showRosterActions && (
-                              <>
-                                <div
-                                  className="fixed inset-0 z-[190] bg-black/55 backdrop-blur-[1px] sm:bg-transparent sm:backdrop-blur-none"
-                                  onClick={() => setShowRosterActions(false)}
-                                />
-                                <div className="fixed inset-x-3 bottom-[calc(var(--app-bottom-nav-height,64px)+0.75rem)] z-[200] max-h-[72dvh] overflow-y-auto overscroll-contain rounded-2xl border border-border bg-card p-2 shadow-2xl space-y-1 sm:absolute sm:inset-auto sm:right-0 sm:top-full sm:mt-1.5 sm:w-64 sm:max-h-[70vh] sm:rounded-xl sm:p-1.5 sm:space-y-0.5">
-                                  <div className="flex items-center justify-between border-b border-border px-3 py-2 sm:hidden">
-                                    <span className="text-xs font-black uppercase tracking-wider text-muted-foreground">Class Roster Tools</span>
+                              {showRosterActions && (
+                                <>
+                                  <div
+                                    className="fixed inset-0 z-[190] bg-black/55 backdrop-blur-[1px] sm:bg-transparent sm:backdrop-blur-none"
+                                    onClick={() => setShowRosterActions(false)}
+                                  />
+                                  <div className="fixed inset-x-3 bottom-[calc(var(--app-bottom-nav-height,64px)+0.75rem)] z-[200] max-h-[72dvh] overflow-y-auto overscroll-contain rounded-2xl border border-border bg-card p-2 shadow-2xl space-y-1 sm:absolute sm:inset-auto sm:right-0 sm:top-full sm:mt-1.5 sm:w-64 sm:max-h-[70vh] sm:rounded-xl sm:p-1.5 sm:space-y-0.5">
+                                    <div className="flex items-center justify-between border-b border-border px-3 py-2 sm:hidden">
+                                      <span className="text-xs font-black uppercase tracking-wider text-muted-foreground">Class Roster Tools</span>
+                                      <button
+                                        type="button"
+                                        onClick={() => setShowRosterActions(false)}
+                                        className="rounded-lg px-2 py-1 text-xs font-black text-muted-foreground hover:bg-muted hover:text-foreground"
+                                      >
+                                        Close
+                                      </button>
+                                    </div>
+                                    <Link
+                                      href={`/dashboard/classes/${id}/enroll`}
+                                      onClick={() => setShowRosterActions(false)}
+                                      className="flex min-h-11 items-center gap-2.5 w-full px-3 py-2.5 text-left text-sm font-bold text-primary rounded-lg hover:bg-primary/10 transition-colors"
+                                    >
+                                      <PlusIcon className="h-4 w-4 shrink-0" />
+                                      Full Enroll / Directory Page
+                                    </Link>
                                     <button
                                       type="button"
-                                      onClick={() => setShowRosterActions(false)}
-                                      className="rounded-lg px-2 py-1 text-xs font-black text-muted-foreground hover:bg-muted hover:text-foreground"
+                                      onClick={() => {
+                                        setShowRosterActions(false);
+                                        if (showSessionConfirm) setShowSessionConfirm(false);
+                                        else openSessionConfirm();
+                                      }}
+                                      className="flex min-h-11 items-center gap-2.5 w-full px-3 py-2.5 text-left text-sm font-bold text-emerald-700 dark:text-emerald-300 rounded-lg hover:bg-emerald-500/10 transition-colors"
                                     >
-                                      Close
+                                      <CheckCircleIcon className="h-4 w-4 shrink-0" />
+                                      {showSessionConfirm ? 'Close Grade Confirm' : 'Confirm Session & Grades'}
+                                    </button>
+                                    <button
+                                      type="button"
+                                      onClick={() => {
+                                        setShowRosterActions(false);
+                                        if (showCredSheet) setShowCredSheet(false);
+                                        else openCredSheet();
+                                      }}
+                                      className="flex min-h-11 items-center gap-2.5 w-full px-3 py-2.5 text-left text-sm font-bold text-foreground rounded-lg hover:bg-muted/60 transition-colors"
+                                    >
+                                      <PrinterIcon className="h-4 w-4 shrink-0 text-primary" />
+                                      {showCredSheet ? 'Hide Login & RC List' : 'Login & RC List'}
+                                    </button>
+                                    <Link
+                                      href={`/dashboard/classes/${id}/cards`}
+                                      onClick={() => setShowRosterActions(false)}
+                                      className="flex min-h-11 items-center gap-2.5 w-full px-3 py-2.5 text-left text-sm font-bold text-foreground rounded-lg hover:bg-muted/60 transition-colors"
+                                    >
+                                      <UserGroupIcon className="h-4 w-4 shrink-0 text-primary" />
+                                      Student ID / RC Cards
+                                    </Link>
+                                    <button
+                                      type="button"
+                                      onClick={() => { setShowRosterActions(false); setShowRegisterModal(true); }}
+                                      className="flex min-h-11 items-center gap-2.5 w-full px-3 py-2.5 text-left text-sm font-bold text-foreground rounded-lg hover:bg-muted/60 transition-colors"
+                                    >
+                                      <UserPlusIcon className="h-4 w-4 shrink-0 text-primary" />
+                                      Register New Student
+                                    </button>
+                                    <Link
+                                      href={`/dashboard/classes/transfer?from=${id}`}
+                                      onClick={() => setShowRosterActions(false)}
+                                      className="flex min-h-11 items-center gap-2.5 w-full px-3 py-2.5 text-sm font-bold text-foreground rounded-lg hover:bg-muted/60 transition-colors"
+                                    >
+                                      <ArrowsRightLeftIcon className="h-4 w-4 shrink-0 text-primary" />
+                                      Transfer / Move
+                                    </Link>
+                                    <button
+                                      type="button"
+                                      onClick={() => {
+                                        setShowRosterActions(false);
+                                        setRosterOpen(true);
+                                        document.getElementById('class-promotion-panel')?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+                                      }}
+                                      className="flex min-h-11 items-center gap-2.5 w-full px-3 py-2.5 text-left text-sm font-bold text-emerald-700 dark:text-emerald-300 rounded-lg hover:bg-emerald-500/10 transition-colors"
+                                    >
+                                      <AcademicCapIcon className="h-4 w-4 shrink-0" />
+                                      Promote to Next Grade
+                                    </button>
+                                    <Link
+                                      href={`/dashboard/classes/transfer-requests?class=${id}`}
+                                      onClick={() => setShowRosterActions(false)}
+                                      className="flex min-h-11 items-center gap-2.5 w-full px-3 py-2.5 text-sm font-bold text-amber-600 dark:text-amber-400 rounded-lg hover:bg-amber-500/10 transition-colors"
+                                    >
+                                      <ArrowsRightLeftIcon className="h-4 w-4 shrink-0" />
+                                      Ownership Requests
+                                    </Link>
+                                    <button
+                                      type="button"
+                                      onClick={() => { setShowRosterActions(false); handleExportLogins(); }}
+                                      className="flex min-h-11 items-center gap-2.5 w-full px-3 py-2.5 text-left text-sm font-bold text-foreground rounded-lg hover:bg-muted/60 transition-colors"
+                                    >
+                                      <CloudArrowDownIcon className="h-4 w-4 shrink-0 text-emerald-600 dark:text-emerald-400" />
+                                      Export Logins (A4 PDF)
+                                    </button>
+                                    <button
+                                      type="button"
+                                      onClick={() => {
+                                        setShowRosterActions(false);
+                                        printBlankClassMarkSheet({
+                                          students: confirmedCurrentStudents.length > 0 ? confirmedCurrentStudents : currentTermStudents,
+                                          className: cls?.name,
+                                          courseName: cls?.programs?.name,
+                                          schoolName: cls?.schools?.name,
+                                          schoolLogoUrl: cls?.schools?.logo_url,
+                                          term: cls?.academic_terms?.term_label,
+                                          academicYear: cls?.academic_terms?.academic_year,
+                                          instructorName: cls?.portal_users?.full_name,
+                                          scoringMode: assessmentPolicy?.usesHostEvaluation ? 'host_papers' : 'rillcod_weighted',
+                                        });
+                                      }}
+                                      className="flex min-h-11 items-center gap-2.5 w-full px-3 py-2.5 text-left text-sm font-bold text-foreground rounded-lg hover:bg-muted/60 transition-colors"
+                                    >
+                                      <ClipboardDocumentListIcon className="h-4 w-4 shrink-0 text-indigo-600 dark:text-indigo-400" />
+                                      Blank Mark Sheet (PDF)
                                     </button>
                                   </div>
-                                  <Link
-                                    href={`/dashboard/classes/${id}/enroll`}
-                                    onClick={() => setShowRosterActions(false)}
-                                    className="flex min-h-11 items-center gap-2.5 w-full px-3 py-2.5 text-left text-sm font-bold text-primary rounded-lg hover:bg-primary/10 transition-colors"
-                                  >
-                                    <PlusIcon className="h-4 w-4 shrink-0" />
-                                    Full Enroll / Directory Page
-                                  </Link>
-                                  <button
-                                    type="button"
-                                    onClick={() => {
-                                      setShowRosterActions(false);
-                                      if (showSessionConfirm) setShowSessionConfirm(false);
-                                      else openSessionConfirm();
-                                    }}
-                                    className="flex min-h-11 items-center gap-2.5 w-full px-3 py-2.5 text-left text-sm font-bold text-emerald-700 dark:text-emerald-300 rounded-lg hover:bg-emerald-500/10 transition-colors"
-                                  >
-                                    <CheckCircleIcon className="h-4 w-4 shrink-0" />
-                                    {showSessionConfirm ? 'Close Grade Confirm' : 'Confirm Session & Grades'}
-                                  </button>
-                                  <button
-                                    type="button"
-                                    onClick={() => {
-                                      setShowRosterActions(false);
-                                      if (showCredSheet) setShowCredSheet(false);
-                                      else openCredSheet();
-                                    }}
-                                    className="flex min-h-11 items-center gap-2.5 w-full px-3 py-2.5 text-left text-sm font-bold text-foreground rounded-lg hover:bg-muted/60 transition-colors"
-                                  >
-                                    <PrinterIcon className="h-4 w-4 shrink-0 text-primary" />
-                                    {showCredSheet ? 'Hide Login & RC List' : 'Login & RC List'}
-                                  </button>
-                                  <Link
-                                    href={`/dashboard/classes/${id}/cards`}
-                                    onClick={() => setShowRosterActions(false)}
-                                    className="flex min-h-11 items-center gap-2.5 w-full px-3 py-2.5 text-left text-sm font-bold text-foreground rounded-lg hover:bg-muted/60 transition-colors"
-                                  >
-                                    <UserGroupIcon className="h-4 w-4 shrink-0 text-primary" />
-                                    Student ID / RC Cards
-                                  </Link>
-                                  <button
-                                    type="button"
-                                    onClick={() => { setShowRosterActions(false); setShowRegisterModal(true); }}
-                                    className="flex min-h-11 items-center gap-2.5 w-full px-3 py-2.5 text-left text-sm font-bold text-foreground rounded-lg hover:bg-muted/60 transition-colors"
-                                  >
-                                    <UserPlusIcon className="h-4 w-4 shrink-0 text-primary" />
-                                    Register New Student
-                                  </button>
-                                  <Link
-                                    href={`/dashboard/classes/transfer?from=${id}`}
-                                    onClick={() => setShowRosterActions(false)}
-                                    className="flex min-h-11 items-center gap-2.5 w-full px-3 py-2.5 text-sm font-bold text-foreground rounded-lg hover:bg-muted/60 transition-colors"
-                                  >
-                                    <ArrowsRightLeftIcon className="h-4 w-4 shrink-0 text-primary" />
-                                    Transfer / Move
-                                  </Link>
-                                  <button
-                                    type="button"
-                                    onClick={() => {
-                                      setShowRosterActions(false);
-                                      setRosterOpen(true);
-                                      document.getElementById('class-promotion-panel')?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
-                                    }}
-                                    className="flex min-h-11 items-center gap-2.5 w-full px-3 py-2.5 text-left text-sm font-bold text-emerald-700 dark:text-emerald-300 rounded-lg hover:bg-emerald-500/10 transition-colors"
-                                  >
-                                    <AcademicCapIcon className="h-4 w-4 shrink-0" />
-                                    Promote to Next Grade
-                                  </button>
-                                  <Link
-                                    href={`/dashboard/classes/transfer-requests?class=${id}`}
-                                    onClick={() => setShowRosterActions(false)}
-                                    className="flex min-h-11 items-center gap-2.5 w-full px-3 py-2.5 text-sm font-bold text-amber-600 dark:text-amber-400 rounded-lg hover:bg-amber-500/10 transition-colors"
-                                  >
-                                    <ArrowsRightLeftIcon className="h-4 w-4 shrink-0" />
-                                    Ownership Requests
-                                  </Link>
-                                  <button
-                                    type="button"
-                                    onClick={() => { setShowRosterActions(false); handleExportLogins(); }}
-                                    className="flex min-h-11 items-center gap-2.5 w-full px-3 py-2.5 text-left text-sm font-bold text-foreground rounded-lg hover:bg-muted/60 transition-colors"
-                                  >
-                                    <CloudArrowDownIcon className="h-4 w-4 shrink-0 text-emerald-600 dark:text-emerald-400" />
-                                    Export Logins (A4 PDF)
-                                  </button>
-                                  <button
-                                    type="button"
-                                    onClick={() => {
-                                      setShowRosterActions(false);
-                                      printBlankClassMarkSheet({
-                                        students: confirmedCurrentStudents.length > 0 ? confirmedCurrentStudents : currentTermStudents,
-                                        className: cls?.name,
-                                        courseName: cls?.programs?.name,
-                                        schoolName: cls?.schools?.name,
-                                        schoolLogoUrl: cls?.schools?.logo_url,
-                                        term: cls?.academic_terms?.term_label,
-                                        academicYear: cls?.academic_terms?.academic_year,
-                                        instructorName: cls?.portal_users?.full_name,
-                                        scoringMode: assessmentPolicy?.usesHostEvaluation ? 'host_papers' : 'rillcod_weighted',
-                                      });
-                                    }}
-                                    className="flex min-h-11 items-center gap-2.5 w-full px-3 py-2.5 text-left text-sm font-bold text-foreground rounded-lg hover:bg-muted/60 transition-colors"
-                                  >
-                                    <ClipboardDocumentListIcon className="h-4 w-4 shrink-0 text-indigo-600 dark:text-indigo-400" />
-                                    Blank Mark Sheet (PDF)
-                                  </button>
-                                </div>
-                              </>
-                            )}
+                                </>
+                              )}
+                            </div>
                           </div>
-                        </div>
                         );
                       })()}
                     </div>
@@ -3374,9 +3372,8 @@ export default function ClassDetailPage() {
                                     return (
                                       <div
                                         key={`sm-${s.id}`}
-                                        className={`flex items-center justify-between gap-2 rounded-lg border px-2.5 py-1.5 text-xs transition-colors ${
-                                          isTicked ? 'border-emerald-500/50 bg-emerald-500/10' : 'border-border bg-card'
-                                        }`}
+                                        className={`flex items-center justify-between gap-2 rounded-lg border px-2.5 py-1.5 text-xs transition-colors ${isTicked ? 'border-emerald-500/50 bg-emerald-500/10' : 'border-border bg-card'
+                                          }`}
                                       >
                                         <div className="flex items-center gap-2 min-w-0 flex-1">
                                           {!locked && (
@@ -4155,130 +4152,86 @@ export default function ClassDetailPage() {
                 </div>
               )}
 
-              {/* Assessment Command Bar — crystal-clear 2-card workflow: 1. Give Class Work -> 2. Mark & Publish Results */}
+              {/* Focused Assessment Bar — create work on the left, mark & sync on the right (zero header repetition) */}
               {activeOperation === 'assessment' && (
                 <div className="min-w-0 space-y-3">
-                  <div className="grid grid-cols-1 lg:grid-cols-2 gap-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2.5 rounded-2xl border border-border bg-muted/20 p-3">
                     {!isSchool && (
-                      <div className="rounded-2xl border border-border bg-card p-4 space-y-3">
-                        <div className="flex items-center justify-between gap-2">
-                          <div>
-                            <p className="text-[10px] font-black uppercase tracking-widest text-primary">Step 1 · Give Class Work</p>
-                            <p className="text-xs text-muted-foreground mt-0.5">Choose what you want to assign to this class</p>
-                          </div>
-                          {assessmentRecordsLoaded && (
-                            <span className="rounded-full bg-muted px-2.5 py-0.5 text-[10px] font-black text-foreground">
-                              {assessmentSummary.open} open
-                            </span>
-                          )}
-                        </div>
-                        <div className="grid grid-cols-2 gap-2" role="group" aria-label="Issue new assessment">
-                          <Link
-                            href={buildAssignmentNewHref({
-                              classId: id,
-                              courseId: searchParams.get('course_id') || cls?.current_course_id,
-                            })}
-                            className="inline-flex min-h-10 items-center justify-center gap-1.5 rounded-xl bg-primary px-3 py-2 text-xs font-black text-primary-foreground shadow-sm hover:opacity-90 transition-opacity"
-                          >
-                            <PlusIcon className="h-3.5 w-3.5" />
-                            Assignment
-                          </Link>
-                          <Link
-                            href={buildCbtNewHref({
-                              classId: id,
-                              courseId: searchParams.get('course_id') || cls?.current_course_id,
-                              programId: cls?.program_id,
-                              schoolId: cls?.school_id,
-                            })}
-                            className="inline-flex min-h-10 items-center justify-center gap-1.5 rounded-xl border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-xs font-black text-amber-800 dark:text-amber-300 hover:bg-amber-500/20 transition-colors"
-                          >
-                            <PlusIcon className="h-3.5 w-3.5" />
-                            {assessmentPolicy?.usesHostEvaluation ? 'Practice CBT' : 'CBT Exam'}
-                          </Link>
-                          <Link
-                            href={buildProjectNewHref({
-                              classId: id,
-                              courseId: searchParams.get('course_id') || cls?.current_course_id,
-                            })}
-                            className="inline-flex min-h-10 items-center justify-center gap-1.5 rounded-xl border border-border bg-background px-3 py-2 text-xs font-bold text-foreground hover:border-primary/40 transition-colors"
-                          >
-                            <PlusIcon className="h-3.5 w-3.5 text-primary" />
-                            Project
-                          </Link>
-                          <Link
-                            href={`/dashboard/exams/new?class_id=${id}${searchParams.get('course_id') || cls?.current_course_id
-                              ? `&course_id=${searchParams.get('course_id') || cls?.current_course_id}`
-                              : ''
-                              }${cls?.program_id ? `&program_id=${cls.program_id}` : ''}`}
-                            className="inline-flex min-h-10 items-center justify-center gap-1.5 rounded-xl border border-border bg-background px-3 py-2 text-xs font-bold text-foreground hover:border-primary/40 transition-colors"
-                          >
-                            <PlusIcon className="h-3.5 w-3.5 text-primary" />
-                            Written Exam
-                          </Link>
-                        </div>
+                      <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label="Issue new assessment">
+                        <span className="text-[10px] font-black uppercase tracking-wider text-muted-foreground mr-1">
+                          New:
+                        </span>
+                        <Link
+                          href={buildAssignmentNewHref({
+                            classId: id,
+                            courseId: searchParams.get('course_id') || cls?.current_course_id,
+                          })}
+                          className="inline-flex min-h-9 items-center gap-1 rounded-xl bg-primary px-3 py-1.5 text-xs font-black text-primary-foreground shadow-sm hover:opacity-90"
+                        >
+                          <PlusIcon className="h-3.5 w-3.5" />
+                          Assignment
+                        </Link>
+                        <Link
+                          href={buildCbtNewHref({
+                            classId: id,
+                            courseId: searchParams.get('course_id') || cls?.current_course_id,
+                            programId: cls?.program_id,
+                            schoolId: cls?.school_id,
+                          })}
+                          className="inline-flex min-h-9 items-center gap-1 rounded-xl border border-amber-500/40 bg-amber-500/10 px-3 py-1.5 text-xs font-black text-amber-800 dark:text-amber-300 hover:bg-amber-500/20"
+                        >
+                          <PlusIcon className="h-3.5 w-3.5" />
+                          {assessmentPolicy?.usesHostEvaluation ? 'Practice CBT' : 'CBT Exam'}
+                        </Link>
+                        <Link
+                          href={buildProjectNewHref({
+                            classId: id,
+                            courseId: searchParams.get('course_id') || cls?.current_course_id,
+                          })}
+                          className="inline-flex min-h-9 items-center gap-1 rounded-xl border border-border bg-card px-3 py-1.5 text-xs font-bold text-foreground hover:border-primary/40"
+                        >
+                          <PlusIcon className="h-3.5 w-3.5 text-primary" />
+                          Project
+                        </Link>
+                        <Link
+                          href={`/dashboard/exams/new?class_id=${id}${searchParams.get('course_id') || cls?.current_course_id
+                            ? `&course_id=${searchParams.get('course_id') || cls?.current_course_id}`
+                            : ''
+                            }${cls?.program_id ? `&program_id=${cls.program_id}` : ''}`}
+                          className="inline-flex min-h-9 items-center gap-1 rounded-xl border border-border bg-card px-3 py-1.5 text-xs font-bold text-foreground hover:border-primary/40"
+                        >
+                          <PlusIcon className="h-3.5 w-3.5 text-primary" />
+                          Written Exam
+                        </Link>
                       </div>
                     )}
 
-                    <div className="rounded-2xl border border-border bg-card p-4 space-y-3">
-                      <div className="flex items-center justify-between gap-2">
-                        <div>
-                          <p className="text-[10px] font-black uppercase tracking-widest text-emerald-700 dark:text-emerald-400">Step 2 · Mark &amp; Publish Results</p>
-                          <p className="text-xs text-muted-foreground mt-0.5">
-                            {assessmentRecordsLoaded
-                              ? `${assessmentSummary.awaiting_review} waiting to mark · ${assessmentSummary.marked} already marked`
-                              : 'Grade submissions and build term reports'}
-                          </p>
-                        </div>
-                      </div>
-                      <div className="grid grid-cols-2 gap-2" role="group" aria-label="Mark and view results">
-                        {!isSchool && (
-                          <>
-                            <Link
-                              href={`/dashboard/grades?class_id=${id}`}
-                              className="inline-flex min-h-10 items-center justify-center gap-1.5 rounded-xl bg-emerald-700 hover:bg-emerald-800 px-3 py-2 text-xs font-black text-white shadow-sm transition-colors"
-                            >
-                              <AcademicCapIcon className="h-3.5 w-3.5" />
-                              Mark Work
-                              {assessmentSummary.awaiting_review > 0 && (
-                                <span className="rounded-full bg-amber-400 px-1.5 py-0.5 text-[10px] font-black text-black">
-                                  {assessmentSummary.awaiting_review}
-                                </span>
-                              )}
-                            </Link>
-                            <Link
-                              href={learnerReportHref('write', {
-                                classId: id,
-                                courseId: searchParams.get('course_id') || cls?.current_course_id,
-                              })}
-                              className="inline-flex min-h-10 items-center justify-center gap-1.5 rounded-xl border border-primary/40 bg-primary/10 px-3 py-2 text-xs font-black text-primary hover:bg-primary/20 transition-colors"
-                            >
-                              <ClipboardDocumentListIcon className="h-3.5 w-3.5" />
-                              Result Builder
-                            </Link>
-                          </>
-                        )}
+                    <div className="flex flex-wrap items-center gap-2" role="group" aria-label="Mark and view results">
+                      {!isSchool && (
                         <Link
-                          href={learnerReportHref('publish', {
-                            classId: cls?.name || id,
-                            schoolId: cls?.school_id,
+                          href={`/dashboard/grades?class_id=${id}`}
+                          className="inline-flex min-h-9 items-center gap-1.5 rounded-xl bg-emerald-700 hover:bg-emerald-800 px-3.5 py-1.5 text-xs font-black text-white shadow-sm transition-colors"
+                        >
+                          <AcademicCapIcon className="h-3.5 w-3.5" />
+                          Mark Work
+                          {assessmentSummary.awaiting_review > 0 && (
+                            <span className="rounded-full bg-amber-400 px-1.5 py-0.5 text-[10px] font-black text-black">
+                              {assessmentSummary.awaiting_review}
+                            </span>
+                          )}
+                        </Link>
+                      )}
+                      {assessmentPolicy?.usesHostEvaluation && (
+                        <Link
+                          href={buildResultsHref({
+                            classId: id,
                             courseId: searchParams.get('course_id') || cls?.current_course_id,
                           })}
-                          className="inline-flex min-h-10 items-center justify-center rounded-xl border border-border bg-background px-3 py-2 text-xs font-bold text-foreground transition-colors hover:border-primary/40"
+                          className="inline-flex min-h-9 items-center rounded-xl border border-primary/40 bg-primary/10 px-3 py-1.5 text-xs font-black text-primary hover:bg-primary/20"
                         >
-                          Published Reports
+                          {assessmentCopy?.resultsAction ?? 'School Scores'}
                         </Link>
-                        {assessmentPolicy?.usesHostEvaluation && (
-                          <Link
-                            href={buildResultsHref({
-                              classId: id,
-                              courseId: searchParams.get('course_id') || cls?.current_course_id,
-                            })}
-                            className="inline-flex min-h-10 items-center justify-center rounded-xl bg-primary px-3 py-2 text-xs font-bold text-primary-foreground shadow-sm transition-colors hover:opacity-90"
-                          >
-                            {assessmentCopy?.resultsAction ?? 'School Scores'}
-                          </Link>
-                        )}
-                      </div>
+                      )}
                     </div>
                   </div>
 
@@ -4389,48 +4342,37 @@ export default function ClassDetailPage() {
                 </div>
               )}
 
-              {/* Session history is the record strip below; these are the two actions that
-                  are not a list. They were full-height tiles repeating the header's Attendance. */}
+              {/* Compact 1-line bar for sessions & parent broadcast */}
               {activeOperation === 'communication' && (
-                <div className="rounded-2xl border border-border bg-card p-4 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
-                  <div>
-                    <p className="text-[10px] font-black uppercase tracking-widest text-emerald-700 dark:text-emerald-400">
-                      Daily Class Operations
-                    </p>
-                    <p className="text-xs text-muted-foreground mt-0.5">
-                      Take attendance for today&apos;s session, schedule a new class meeting, or message parents.
-                    </p>
-                  </div>
-                  <div className="flex flex-wrap items-center gap-2 shrink-0">
-                    <Link
-                      href={`/dashboard/attendance?class_id=${id}`}
-                      className="inline-flex min-h-10 items-center justify-center gap-1.5 rounded-xl bg-primary px-4 py-2 text-xs font-black text-primary-foreground shadow-sm hover:opacity-90"
-                    >
-                      <ClipboardDocumentCheckIcon className="h-3.5 w-3.5" />
-                      Mark Attendance
-                    </Link>
-                    {isStaff && (
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setEditingSession({ id: 'new', class_id: id });
-                          setSessionForm({ topic: '', session_date: new Date().toISOString().split('T')[0], start_time: '09:00', end_time: '11:00', notes: '' });
-                        }}
-                        className="inline-flex min-h-10 items-center justify-center gap-1.5 rounded-xl border border-border bg-background px-3.5 py-2 text-xs font-black text-foreground hover:border-primary/40 transition-colors"
-                      >
-                        <PlusIcon className="h-3.5 w-3.5 text-primary" />
-                        New Session
-                      </button>
-                    )}
+                <div className="flex flex-wrap items-center gap-2 rounded-2xl border border-border bg-muted/20 p-3">
+                  {isStaff && (
                     <button
                       type="button"
-                      onClick={() => { setShowBroadcastModal(true); loadReachableStudents(); }}
-                      className="inline-flex min-h-10 items-center justify-center gap-1.5 rounded-xl border border-emerald-500/30 bg-emerald-700/10 px-3.5 py-2 text-xs font-black text-emerald-700 transition-colors hover:bg-emerald-800 hover:text-white dark:text-emerald-300"
+                      onClick={() => {
+                        setEditingSession({ id: 'new', class_id: id });
+                        setSessionForm({ topic: '', session_date: new Date().toISOString().split('T')[0], start_time: '09:00', end_time: '11:00', notes: '' });
+                      }}
+                      className="inline-flex min-h-9 items-center gap-1.5 rounded-xl bg-primary px-3.5 py-1.5 text-xs font-black text-primary-foreground shadow-sm hover:opacity-90"
                     >
-                      <CloudArrowUpIcon className="h-3.5 w-3.5" />
-                      Broadcast
+                      <PlusIcon className="h-3.5 w-3.5" />
+                      New Session
                     </button>
-                  </div>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => { setShowBroadcastModal(true); loadReachableStudents(); }}
+                    className="inline-flex min-h-9 items-center gap-1.5 rounded-xl border border-emerald-500/30 bg-emerald-700/10 px-3.5 py-1.5 text-xs font-black text-emerald-700 transition-colors hover:bg-emerald-800 hover:text-white dark:text-emerald-300"
+                  >
+                    <CloudArrowUpIcon className="h-3.5 w-3.5" />
+                    Broadcast to Class
+                  </button>
+                  <Link
+                    href={`/dashboard/attendance?class_id=${id}`}
+                    className="inline-flex min-h-9 items-center gap-1.5 rounded-xl border border-border bg-card px-3.5 py-1.5 text-xs font-bold text-foreground hover:border-primary/40"
+                  >
+                    <ClipboardDocumentCheckIcon className="h-3.5 w-3.5 text-primary" />
+                    Take Attendance
+                  </Link>
                 </div>
               )}
             </div>
