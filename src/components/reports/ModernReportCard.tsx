@@ -22,7 +22,7 @@ import {
     hostSchoolScoreboard,
 } from '@/lib/academic/host-marks';
 import { resolveReportClassIdentity } from '@/lib/reports/class-identity';
-import { learningHabitBand, splitReportMetrics } from '@/lib/reports/clarity';
+import { buildConsolidatedHabits, learningHabitBand, splitReportMetrics } from '@/lib/reports/clarity';
 import { ReportScoreRing } from '@/components/reports/ReportScoreRing';
 
 export interface ReportCardData {
@@ -189,7 +189,12 @@ export default function ModernReportCard({ report, orgSettings }: {
     ];
     const metrics = showOnlyActive ? allMetrics.filter((m) => activeSet.has(m.key)) : allMetrics;
     const { academic: academicMetrics, habits: habitMetrics } = splitReportMetrics(metrics);
-    const hasQualifierNotes = Boolean(report.projects_grade || report.homework_grade || report.participation_grade);
+    const consolidatedHabits = buildConsolidatedHabits({
+        attendancePercent: habitMetrics[0]?.value ?? null,
+        projectsNote: report.projects_grade,
+        homeworkNote: report.homework_grade,
+        focusNote: report.participation_grade,
+    });
 
     return (
         <div
@@ -494,44 +499,28 @@ export default function ModernReportCard({ report, orgSettings }: {
                                             ))}
                                         </div>
 
-                                        {/* Section 2: Separate Learning Habits & Attendance Strip */}
-                                        {habitMetrics.length > 0 && (
+                                        {/* Section 2: Single Consolidated Learning Habits Strip (Attendance + Teacher Notes) */}
+                                        {consolidatedHabits.length > 0 && (
                                             <div style={{ marginTop: 10, paddingTop: 8, borderTop: isIndustrial ? '2px solid #000' : '1px dashed #cbd5e1' }}>
                                                 <p style={{ fontSize: 7.5, fontWeight: 900, color: '#64748b', textTransform: 'uppercase', letterSpacing: '0.16em', marginBottom: 5 }}>
                                                     Learning Habits &amp; Attendance
                                                 </p>
-                                                <div style={{ display: 'flex', flexDirection: 'column', gap: 5 }}>
-                                                    {habitMetrics.map(h => {
-                                                        const band = learningHabitBand(h.value);
-                                                        return (
-                                                            <div key={h.label} style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, background: accentLight, border: panelBorder, borderRadius: radiusSm, padding: '5px 9px' }}>
-                                                                <span style={{ fontSize: 8, fontWeight: 900, textTransform: 'uppercase', letterSpacing: '0.08em', color: '#334155' }}>{h.label}</span>
-                                                                <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-                                                                    <span style={{ fontSize: 8, fontWeight: 900, color: band.color, background: band.bg, padding: '1.5px 7px', borderRadius: isIndustrial ? 0 : 999 }}>{band.label}</span>
-                                                                    <span style={{ fontSize: 11, fontWeight: 900, color: '#111827' }}>{h.value}%</span>
-                                                                </div>
-                                                            </div>
-                                                        );
-                                                    })}
+                                                <div style={{ display: 'grid', gridTemplateColumns: `repeat(${Math.min(consolidatedHabits.length, 2)}, 1fr)`, gap: 6 }}>
+                                                    {consolidatedHabits.map(h => (
+                                                        <div key={h.label} style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 6, background: accentLight, border: panelBorder, borderRadius: radiusSm, padding: '5px 8px' }}>
+                                                            <span style={{ fontSize: 7.5, fontWeight: 900, textTransform: 'uppercase', letterSpacing: '0.08em', color: '#475569' }}>{h.label}</span>
+                                                            <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+                                                                {h.badge && (
+                                                                    <span style={{ fontSize: 7, fontWeight: 900, color: h.color, background: h.bg, padding: '1px 6px', borderRadius: isIndustrial ? 0 : 999 }}>{h.badge}</span>
+                                                                )}
+                                                                <span style={{ fontSize: 10, fontWeight: 900, color: '#111827' }}>{h.value}</span>
+                                                            </span>
+                                                        </div>
+                                                    ))}
                                                 </div>
                                             </div>
                                         )}
                                     </>
-                                )}
-                                {/* Only show teacher qualifier notes when actually filled — eliminates redundant empty '—' boxes */}
-                                {hasQualifierNotes && (
-                                    <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: 8, marginTop: 9, paddingTop: 8, borderTop: isIndustrial ? '2px solid #000' : '1px solid #f1f5f9' }}>
-                                        {[
-                                            { l: 'Project Note', v: report.projects_grade },
-                                            { l: 'Homework Note', v: report.homework_grade },
-                                            { l: 'Class Focus', v: report.participation_grade },
-                                        ].filter(g => g.v).map(g => (
-                                            <div key={g.l} style={{ background: accentLight, border: panelBorder, borderRadius: radiusSm, padding: '5px 8px' }}>
-                                                <p style={{ fontSize: 6.5, fontWeight: 900, color: '#64748b', textTransform: 'uppercase', letterSpacing: '0.12em', marginBottom: 2 }}>{g.l}</p>
-                                                <p style={{ fontSize: 10, fontWeight: 800, color: isExecutive ? '#1A1A2E' : '#111827', lineHeight: 1.25 }}>{g.v}</p>
-                                            </div>
-                                        ))}
-                                    </div>
                                 )}
                             </div>
 

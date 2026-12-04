@@ -58,3 +58,47 @@ export function splitReportMetrics<T extends { key: ReportMetricKey }>(
   }
   return { academic, habits };
 }
+
+export interface ConsolidatedHabitPill {
+  label: string;
+  value: string;
+  badge?: string;
+  color: string;
+  bg: string;
+}
+
+/**
+ * Consolidates attendance + any recorded teacher habit notes (Projects,
+ * Homework, Class Focus) into one compact, noise-free strip so the report
+ * never stacks duplicate habit boxes.
+ */
+export function buildConsolidatedHabits(input: {
+  attendancePercent?: number | null;
+  projectsNote?: string | null;
+  homeworkNote?: string | null;
+  focusNote?: string | null;
+}): ConsolidatedHabitPill[] {
+  const pills: ConsolidatedHabitPill[] = [];
+  if (input.attendancePercent != null && Number.isFinite(Number(input.attendancePercent))) {
+    const pct = Math.max(0, Math.min(100, Math.round(Number(input.attendancePercent))));
+    const band = learningHabitBand(pct);
+    pills.push({
+      label: 'Attendance',
+      value: `${pct}%`,
+      badge: band.label,
+      color: band.color,
+      bg: band.bg,
+    });
+  }
+  const cleanNote = (v?: string | null) => {
+    const s = String(v ?? '').trim();
+    return s && s !== '—' && s !== '-' ? s : null;
+  };
+  const proj = cleanNote(input.projectsNote);
+  if (proj) pills.push({ label: 'Projects', value: proj, color: '#4f46e5', bg: '#eef2ff' });
+  const hw = cleanNote(input.homeworkNote);
+  if (hw) pills.push({ label: 'Homework', value: hw, color: '#0369a1', bg: '#e0f2fe' });
+  const focus = cleanNote(input.focusNote);
+  if (focus) pills.push({ label: 'Class Focus', value: focus, color: '#047857', bg: '#d1fae5' });
+  return pills;
+}
