@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { learningHabitBand, splitReportMetrics } from './clarity';
+import { deriveProgressReportResult } from './score';
 import { assignmentGradingAlignment, buildAssignmentEntrySuggestion } from '@/lib/assignments/predictive-entry';
 
 describe('report clarity & assignment grading alignment', () => {
@@ -34,5 +35,22 @@ describe('report clarity & assignment grading alignment', () => {
     const suggestion = buildAssignmentEntrySuggestion('classwork');
     expect(suggestion.maxPoints).toBe(20);
     expect(assignmentGradingAlignment('classwork').reportBucket).toBe('classwork');
+  });
+
+  it('keeps attendance as a habit indicator without diluting academic scores when academicOnly is enabled', () => {
+    const result = deriveProgressReportResult(
+      {
+        theory_score: 87,
+        practical_score: null,
+        attendance_score: null,
+        participation_score: 40, // low attendance habit should not drag down the 87 academic score
+        engagement_metrics: { classwork_score: null, assessment_score: null },
+      },
+      undefined,
+      { academicOnly: true },
+    );
+    expect(result.overallScore).toBe(87);
+    expect(result.overallGrade).toBe('A1');
+    expect(result.activeComponents).toEqual(['theory']);
   });
 });

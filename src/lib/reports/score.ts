@@ -70,6 +70,7 @@ export function hasAnyProgressReportScore(report: ProgressReportScoreSource): bo
 export function deriveProgressReportResult(
   report: ProgressReportScoreSource,
   weights: ScoreWeights = SCORE_WEIGHTS,
+  options?: { academicOnly?: boolean },
 ): {
   overallScore: number;
   overallGrade: string;
@@ -77,7 +78,13 @@ export function deriveProgressReportResult(
   activeComponents: Array<keyof ScoreComponents>;
 } {
   const components = progressReportScoreComponents(report);
-  const activeComponents = activeProgressReportComponentKeys(report);
+  const allActive = activeProgressReportComponentKeys(report);
+  // When academicOnly is requested, keep attendance as a separate habit indicator
+  // so it never dilutes or alters the academic /100 score (works cleanly for 1, 2, 3+ academic entries).
+  const activeComponents =
+    options?.academicOnly && allActive.some((k) => k !== 'attendance')
+      ? allActive.filter((k) => k !== 'attendance')
+      : allActive;
   let overallScore = 0;
   if (activeComponents.length === 6) {
     overallScore = computeWeightedScore(components, weights);

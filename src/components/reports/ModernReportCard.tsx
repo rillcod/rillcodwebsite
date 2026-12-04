@@ -550,7 +550,7 @@ export default function ModernReportCard({ report, orgSettings }: {
                                 <ReportScoreRing
                                     percent={board && !board.complete ? 0 : overall}
                                     gradeCode={board && !board.complete ? '—' : grade.code}
-                                    scoreText={board ? formatHostMark(board.total) : `${overall}/100`}
+                                    scoreText={board ? (board.complete && board.total ? `${board.total.percent}%` : formatHostMark(board.total)) : `${overall}%`}
                                     strokeColor={isIndustrial ? '#ffffff' : isExecutive ? '#C5A059' : '#ffffff'}
                                     trackColor={isIndustrial ? 'rgba(255,255,255,0.22)' : isExecutive ? 'rgba(197,160,89,0.25)' : 'rgba(255,255,255,0.24)'}
                                     textColor={isIndustrial ? '#ffffff' : isExecutive ? '#C5A059' : '#ffffff'}

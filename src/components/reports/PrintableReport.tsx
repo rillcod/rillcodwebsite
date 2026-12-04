@@ -398,7 +398,7 @@ export default function PrintableReport({ report, orgSettings }: PrintableReport
                     <ReportScoreRing
                         percent={board && !board.complete ? 0 : overall}
                         gradeCode={board && !board.complete ? '—' : grade.g}
-                        scoreText={board ? formatHostMark(board.total) : `${overall}/100`}
+                        scoreText={board ? (board.complete && board.total ? `${board.total.percent}%` : formatHostMark(board.total)) : `${overall}%`}
                         strokeColor={board && !board.complete ? '#64748b' : C.accent}
                         trackColor="rgba(255,255,255,0.18)"
                         textColor={board && !board.complete ? '#94a3b8' : grade.color}

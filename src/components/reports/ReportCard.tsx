@@ -487,7 +487,7 @@ export default function ReportCard({ report, orgSettings }: {
                                     <ReportScoreRing
                                         percent={board && !board.complete ? 0 : overall}
                                         gradeCode={board && !board.complete ? '—' : grade.g}
-                                        scoreText={board ? formatHostMark(board.total) : `${overall}/100`}
+                                        scoreText={board ? (board.complete && board.total ? `${board.total.percent}%` : formatHostMark(board.total)) : `${overall}%`}
                                         strokeColor={board && !board.complete ? '#94a3b8' : grade.color}
                                         trackColor="#e2e8f0"
                                         textColor={board && !board.complete ? '#64748b' : grade.color}

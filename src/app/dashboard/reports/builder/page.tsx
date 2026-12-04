@@ -634,7 +634,7 @@ function SessionModuleFields({ config, set, idPrefix, suggestions }: {
 }
 // Programme + Course selects (course resets when its programme changes). Was
 // duplicated in the session bar and the session step form.
-function ProgramCourseFields({ programs, courses, programId, setProgramId, courseId, set, prominent = false, programLocked = false }: {
+function ProgramCourseFields({ programs, courses, programId, setProgramId, courseId, set, prominent = false, programLocked = false, courseLocked = false }: {
     programs: { id: string; name: string }[];
     courses: Course[];
     programId: string;
@@ -643,10 +643,12 @@ function ProgramCourseFields({ programs, courses, programId, setProgramId, cours
     set: React.Dispatch<React.SetStateAction<SessionConfig>>;
     prominent?: boolean;
     programLocked?: boolean;
+    courseLocked?: boolean;
 }) {
     const star = prominent ? ' *' : '';
     const programmeCourses = coursesForProgramme(courses, programId);
     const lockProgramme = programLocked && !!programId;
+    const lockCourse = courseLocked && !!courseId;
     return (
         <>
             <Field label={`Programme${star}`}>
@@ -668,7 +670,7 @@ function ProgramCourseFields({ programs, courses, programId, setProgramId, cours
             <Field label={`Course${star}`}>
                 <select
                     value={courseId}
-                    disabled={!programId || programmeCourses.length === 0}
+                    disabled={lockCourse || !programId || programmeCourses.length === 0}
                     onChange={e => {
                         const cId = e.target.value;
                         const c = courses.find(x => x.id === cId);
@@ -682,7 +684,7 @@ function ProgramCourseFields({ programs, courses, programId, setProgramId, cours
                             };
                         });
                     }}
-                    className={INPUT + ((!programId || programmeCourses.length === 0) ? ' opacity-60 bg-muted cursor-not-allowed' : '')}>
+                    className={INPUT + ((lockCourse || !programId || programmeCourses.length === 0) ? ' opacity-60 bg-muted cursor-not-allowed' : '')}>
                     <option value="">{!programId ? '— pick a programme first —' : programmeCourses.length ? 'Select a course…' : 'No courses in this programme'}</option>
                     {programmeCourses.map(c => (
                         <option key={c.id} value={c.id}>
@@ -690,7 +692,13 @@ function ProgramCourseFields({ programs, courses, programId, setProgramId, cours
                         </option>
                     ))}
                 </select>
-                {lockProgramme && <p className="mt-1.5 text-[10px] text-muted-foreground">Programme comes from the selected class. Choose the course being graded here.</p>}
+                {lockProgramme && (
+                    <p className="mt-1.5 text-[10px] text-muted-foreground">
+                        {lockCourse
+                            ? 'Programme and course are locked to the selected class.'
+                            : 'Programme comes from the selected class. Choose the course being graded here.'}
+                    </p>
+                )}
             </Field>
         </>
     );
@@ -2964,7 +2972,8 @@ function ReportBuilderInner() {
         pendingScoreEditRef.current = null;
     }, []);
 
-    // Smart proportional weighting: blank boxes are skipped (not counted as zero), while typed 0 counts in full.
+    // Smart proportional academic weighting: 1, 2, or 3+ academic scores compute cleanly out of 100,
+    // while Attendance stays as a separate Habit Indicator and never dilutes the academic grade.
     const derivedStandardResult = deriveProgressReportResult({
         theory_score: parseOptionalScore(form.theory_score),
         practical_score: parseOptionalScore(form.practical_score),
@@ -2974,7 +2983,7 @@ function ReportBuilderInner() {
             classwork_score: parseOptionalScore(form.classwork_score),
             assessment_score: parseOptionalScore(form.assessment_score),
         },
-    }, effectiveWeighting.weights);
+    }, effectiveWeighting.weights, { academicOnly: true });
     const rawOverallScore = derivedStandardResult.overallScore;
 
     const effectiveActiveHostPapers: HostAssessmentKind[] = (() => {
@@ -3851,7 +3860,7 @@ function ReportBuilderInner() {
                         ) : (
                             <DurationField value={sessionConfig.course_duration} set={setSessionConfig} alsoSetTerm />
                         )}
-                        <ProgramCourseFields programs={programs} courses={courses} programId={sessionProgramId} setProgramId={setSessionProgramId} courseId={sessionConfig.course_id} set={setSessionConfig} programLocked={!!sessionConfig.class_id} />
+                        <ProgramCourseFields programs={programs} courses={courses} programId={sessionProgramId} setProgramId={setSessionProgramId} courseId={sessionConfig.course_id} set={setSessionConfig} programLocked={!!sessionConfig.class_id} courseLocked={!!sessionConfig.class_id && profile?.role !== 'admin'} />
                         <Field label="School">
                             <p className="py-2 text-sm font-medium text-foreground">{sessionConfig.school_name || 'Not selected'}</p>
                         </Field>
@@ -4200,7 +4209,7 @@ function ReportBuilderInner() {
                                         </Field>
                                     </div>
                                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 border-t border-border pt-3">
-                                        <ProgramCourseFields programs={programs} courses={courses} programId={sessionProgramId} setProgramId={setSessionProgramId} courseId={sessionConfig.course_id} set={setSessionConfig} prominent programLocked={!!sessionConfig.class_id} />
+                                        <ProgramCourseFields programs={programs} courses={courses} programId={sessionProgramId} setProgramId={setSessionProgramId} courseId={sessionConfig.course_id} set={setSessionConfig} prominent programLocked={!!sessionConfig.class_id} courseLocked={!!sessionConfig.class_id && profile?.role !== 'admin'} />
                                     </div>
                                 </div>
                             </details>
