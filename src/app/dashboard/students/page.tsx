@@ -1,7 +1,7 @@
 // @refresh reset
 'use client';
 
-import { useState, useEffect, useCallback, type ComponentType } from 'react';
+import { useState, useEffect, useCallback } from 'react';
 import Link from 'next/link';
 import { toast } from 'sonner';
 import { useAuth } from '@/contexts/auth-context';
@@ -14,7 +14,7 @@ import {
   CalendarIcon, UserIcon, ExclamationTriangleIcon, StarIcon,
   BookOpenIcon, ClipboardDocumentListIcon, KeyIcon, ShieldCheckIcon,
   XMarkIcon, ClipboardIcon, PencilSquareIcon, BoltIcon, SparklesIcon,
-  PrinterIcon, UserPlusIcon,
+  PrinterIcon, UserPlusIcon, EllipsisVerticalIcon, FunnelIcon, TrashIcon,
 } from '@/lib/icons';
 import { AddStudentModal } from '@/features/students/components/AddStudentModal';
 import { SINGLE_GRADES } from '@/lib/classes/naming';
@@ -382,6 +382,9 @@ export default function StudentsPage() {
   const [filter, setFilter] = useState('all');
   const [acting, setActing] = useState<string | null>(null);
   const [expanded, setExpanded] = useState<string | null>(null);
+  const [showToolsMenu, setShowToolsMenu] = useState(false);
+  const [showFilters, setShowFilters] = useState(false);
+  const [openRowMenuId, setOpenRowMenuId] = useState<string | null>(null);
   const [showAdd, setShowAdd] = useState(false);
   const [activating, setActivating] = useState<string | null>(null);
   const [credentials, setCredentials] = useState<{ email: string; tempPassword: string; name: string } | null>(null);
@@ -1745,132 +1748,141 @@ export default function StudentsPage() {
       )}
 
       <div className="min-h-screen bg-background text-foreground mobile-page-root">
-        <div className="space-y-6 sm:space-y-8">
+        <div className="space-y-4 sm:space-y-5">
 
-          {/* Tab bar — People (admin only; school/teacher stay on Students) */}
-          {profile?.role === 'admin' && (
-          <div className="flex items-center gap-1 bg-card border border-border rounded-xl p-1 w-fit flex-wrap">
-            <Link href="/dashboard/schools" className="flex items-center gap-2 px-4 py-2 rounded-lg text-muted-foreground hover:text-foreground hover:bg-muted/50 text-sm font-bold transition-all">
-              <BuildingOfficeIcon className="w-4 h-4" /> Schools
-            </Link>
-            <Link href="/dashboard/teachers" className="flex items-center gap-2 px-4 py-2 rounded-lg text-muted-foreground hover:text-foreground hover:bg-muted/50 text-sm font-bold transition-all">
-              <AcademicCapIcon className="w-4 h-4" /> Teachers
-            </Link>
-            <span className="flex items-center gap-2 px-4 py-2 rounded-lg bg-primary text-white text-sm font-black">
-              <UserGroupIcon className="w-4 h-4" /> Students
-            </span>
-            <Link href="/dashboard/parents" className="flex items-center gap-2 px-4 py-2 rounded-lg text-muted-foreground hover:text-foreground hover:bg-muted/50 text-sm font-bold transition-all">
-              <UserPlusIcon className="w-4 h-4" /> Parents
-            </Link>
-            <Link href="/dashboard/users" className="flex items-center gap-2 px-4 py-2 rounded-lg text-muted-foreground hover:text-foreground hover:bg-muted/50 text-sm font-bold transition-all">
-              <ShieldCheckIcon className="w-4 h-4" /> Users
-            </Link>
-            <Link href="/dashboard/approvals" className="flex items-center gap-2 px-4 py-2 rounded-lg text-muted-foreground hover:text-foreground hover:bg-muted/50 text-sm font-bold transition-all">
-              <ClipboardDocumentListIcon className="w-4 h-4" /> Approvals
-            </Link>
-          </div>
-          )}
-
-          {/* ── Header ─────────────────────────────────────── */}
-          <div className="bg-card/90 backdrop-blur-2xl border border-border/80 rounded-3xl p-6 sm:p-8 shadow-xl relative overflow-hidden flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4 print:hidden">
-            <div className="absolute top-0 right-0 w-48 h-48 bg-primary/10 rounded-full blur-3xl pointer-events-none" />
-            <div className="relative z-10 flex items-center gap-3.5">
-              <div className="w-12 h-12 rounded-2xl bg-gradient-to-br from-primary to-indigo-600 text-white border border-primary/30 flex items-center justify-center shadow-xl shadow-primary/30 flex-shrink-0">
-                <UserGroupIcon className="w-6 h-6 text-white" />
-              </div>
-              <div>
-                <span className="inline-block px-3 py-1 bg-brand-red-accent text-white text-[9px] font-black uppercase tracking-widest rounded-full shadow-sm mb-1">
-                  People & Registry · {profile?.role}
-                </span>
-                <h1 className="text-2xl sm:text-3xl font-black text-foreground uppercase tracking-tight">Students Registry</h1>
-                <p className="text-muted-foreground text-xs sm:text-sm mt-0.5 font-medium max-w-2xl">
-                  Manage registrations, parent info, approvals and student records
-                </p>
-              </div>
+          {/* ── Compact Modern Header Bar ───────────────────── */}
+          <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 print:hidden">
+            <div>
+              <h1 className="text-2xl sm:text-3xl font-extrabold tracking-tight flex items-center gap-2.5">
+                <UserGroupIcon className="w-7 h-7 text-primary shrink-0" />
+                Students
+              </h1>
+              <p className="text-muted-foreground text-xs sm:text-sm mt-1 flex flex-wrap items-center gap-x-2 gap-y-0.5">
+                <span>{scopedCombined.length} total</span>
+                <span>·</span>
+                <span className="text-emerald-600 dark:text-emerald-400 font-semibold">{scopedEnrolled.length} enrolled</span>
+                {pending > 0 && (
+                  <>
+                    <span>·</span>
+                    <button
+                      type="button"
+                      onClick={() => { setSourceFilter('applications'); setFilter('pending'); }}
+                      className="text-amber-600 dark:text-amber-400 font-semibold underline decoration-amber-500/40 underline-offset-2"
+                    >
+                      {pending} pending approval
+                    </button>
+                  </>
+                )}
+              </p>
             </div>
-            {/* Action buttons */}
-            <div className="relative z-10 flex flex-wrap items-center gap-2">
+
+            {/* Clean Primary + Tools Menu (replaces 6 header buttons + giant 6-card hub) */}
+            <div className="flex flex-wrap items-center gap-2">
               <button
+                type="button"
                 onClick={() => { setEditingStudent(null); setShowAdd(true); }}
-                className="flex items-center gap-2 px-4 py-2.5 bg-primary hover:bg-primary text-white text-[10px] font-black uppercase tracking-widest rounded-xl shadow-lg shadow-primary/20 transition-all print:hidden">
+                className="flex-1 sm:flex-none inline-flex items-center justify-center gap-2 px-4 py-2.5 bg-primary hover:bg-primary/90 text-primary-foreground text-xs sm:text-sm font-bold rounded-xl shadow-sm transition-colors min-h-[42px]"
+              >
                 <PlusIcon className="w-4 h-4" /> Register Student
               </button>
-              <button onClick={() => { load(); loadPortalStudents(); }} title="Refresh" disabled={loading || portalLoading}
-                className="p-2.5 bg-card shadow-sm hover:bg-muted border border-border rounded-xl text-muted-foreground hover:text-foreground transition-all disabled:opacity-50">
-                <ArrowPathIcon className={`w-4 h-4 ${loading || portalLoading ? 'animate-spin' : ''}`} />
-              </button>
-              {/* Admin + Teacher only */}
-              {(profile?.role === 'admin' || profile?.role === 'teacher') && (
-                <>
-                  <button onClick={handlePrintRegistry}
-                    className="flex items-center gap-2 px-4 py-2.5 bg-card shadow-sm hover:bg-muted text-muted-foreground hover:text-foreground text-[10px] font-black uppercase tracking-widest rounded-xl border border-border transition-all print:hidden">
-                    <PrinterIcon className="w-4 h-4" /> Print
-                  </button>
-                  <button onClick={handlePrintAllLoginSlips}
-                    className="flex items-center gap-2 px-4 py-2.5 bg-primary hover:bg-primary text-white text-[10px] font-black uppercase tracking-widest rounded-xl shadow-lg shadow-primary/20 transition-all print:hidden">
-                    <KeyIcon className="w-4 h-4" /> Access Cards
-                  </button>
-                  <button onClick={handlePrintRcRosterPdf}
-                    className="flex items-center gap-2 px-4 py-2.5 bg-card shadow-sm hover:bg-muted text-foreground text-[10px] font-black uppercase tracking-widest rounded-xl border border-border transition-all print:hidden"
-                    title="Print or save Official RC Roster PDF">
-                    <ArrowDownTrayIcon className="w-4 h-4 text-primary" /> RC Roster PDF
-                  </button>
-                  <button
-                    onClick={handleSync}
-                    disabled={syncing}
-                    className={`flex items-center gap-2 px-4 py-2.5 text-[10px] font-black uppercase tracking-widest rounded-xl transition-all disabled:opacity-50 ${gapCount ? 'bg-amber-100 border border-amber-300 text-amber-950 hover:bg-amber-200 dark:bg-amber-500/15 dark:border-amber-500/30 dark:text-amber-300' : 'bg-card shadow-sm border border-border text-muted-foreground hover:bg-muted hover:text-foreground'}`}
-                  >
-                    {syncing ? <ArrowPathIcon className="w-4 h-4 animate-spin" /> : <BoltIcon className="w-4 h-4" />}
-                    {syncing ? 'Syncing…' : gapCount ? `Sync (${gapCount})` : 'Sync'}
-                  </button>
-                </>
-              )}
-            </div>
-          </div>
 
-
-          {/* ── Management Hub ───────────────────────────────
-              Bulk & multi-step workflows live here. Labels are chosen so
-              each verb only appears ONCE across the header row above and
-              this hub — no duplicate "Register Student" / "Card Studio". */}
-          <div className="bg-card border border-border p-5 print:hidden">
-            <p className="text-[9px] font-black text-muted-foreground uppercase tracking-[0.25em] mb-4">Student Management</p>
-            <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3">
-              {(([
-                { label: 'Bulk Register', sub: 'Add many students at once', href: '/dashboard/students/bulk-register', icon: UserPlusIcon, color: 'text-emerald-600 dark:text-emerald-400 bg-emerald-500/10 border-emerald-500/30 hover:bg-emerald-500/20', adminTeacherOnly: true },
-                { label: 'Import CSV', sub: 'Upload spreadsheet', href: '/dashboard/students/import', icon: ArrowDownTrayIcon, color: 'text-primary bg-primary/10 border-primary/30 hover:bg-primary/20', adminTeacherOnly: true },
-                { label: 'Enrol Students', sub: 'Assign to programs', href: '/dashboard/students/bulk-enroll', icon: AcademicCapIcon, color: 'text-primary bg-primary/10 border-primary/30 hover:bg-primary/20', adminTeacherOnly: true },
-                { label: 'Classes', sub: 'Manage class rosters', href: '/dashboard/classes', icon: UserGroupIcon, color: 'text-cyan-600 dark:text-cyan-400 bg-cyan-500/10 border-cyan-500/30 hover:bg-cyan-500/20', adminTeacherOnly: true },
-                { label: 'Card Studio', sub: 'Design ID cards', href: '/dashboard/card-studio?mode=issuance&type=student', icon: ClipboardIcon, color: 'text-primary bg-primary/10 border-primary/30 hover:bg-primary/20' },
-                { label: 'Wipe Students', sub: 'Permanently remove', href: '/dashboard/students/bulk-delete', icon: ExclamationTriangleIcon, color: 'text-rose-600 dark:text-rose-400 bg-rose-500/10 border-rose-500/30 hover:bg-rose-500/20', danger: true, adminOnly: true },
-              ] as { label: string; sub: string; href: string; icon: ComponentType<{ className?: string }>; color: string; danger?: boolean; adminOnly?: boolean; adminTeacherOnly?: boolean }[])).filter(item => {
-                if (item.adminOnly && profile?.role !== 'admin') return false;
-                if (item.adminTeacherOnly && !['admin', 'teacher'].includes(profile?.role ?? '')) return false;
-                return true;
-              }).map(({ label, sub, href, icon: Icon, color, danger }) => (
-                <Link key={label} href={href}
-                  className={`group flex flex-col gap-4 p-5 border rounded-2xl transition-all duration-300 hover:shadow-xl hover:-translate-y-1 ${color}`}
-                  title={danger ? '⚠️ This permanently deletes student data' : label}
+              {/* Unified Tools Dropdown */}
+              <div className="relative">
+                <button
+                  type="button"
+                  onClick={() => setShowToolsMenu(v => !v)}
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2.5 bg-card hover:bg-muted border border-border text-xs sm:text-sm font-bold text-foreground rounded-xl transition-colors min-h-[42px]"
                 >
-                  <div className="w-10 h-10 rounded-xl bg-white/10 flex items-center justify-center transition-transform group-hover:scale-110 group-hover:rotate-3 shadow-lg">
-                    <Icon className="w-5 h-5" />
-                  </div>
-                  <div>
-                    <p className={`text-[11px] font-black uppercase tracking-widest leading-tight ${danger ? 'text-rose-600 dark:text-rose-400' : 'text-foreground'}`}>{label}</p>
-                    <p className="text-[10px] text-muted-foreground mt-1.5 leading-relaxed font-medium opacity-80 group-hover:opacity-100 transition-opacity">{sub}</p>
-                  </div>
-                </Link>
-              ))}
+                  Tools
+                  {gapCount ? (
+                    <span className="px-1.5 py-0.5 rounded-full bg-amber-500/20 text-amber-700 dark:text-amber-300 text-[10px] font-black">
+                      {gapCount}
+                    </span>
+                  ) : null}
+                  <ChevronDownIcon className="w-4 h-4 text-muted-foreground" />
+                </button>
+                {showToolsMenu && (
+                  <>
+                    <div className="fixed inset-0 z-30" onClick={() => setShowToolsMenu(false)} />
+                    <div className="absolute right-0 mt-2 w-60 rounded-2xl border border-border bg-background shadow-2xl py-2 z-40">
+                      {(profile?.role === 'admin' || profile?.role === 'teacher') && (
+                        <>
+                          <p className="px-3.5 py-1 text-[10px] font-black uppercase tracking-wider text-muted-foreground">Bulk &amp; Enrolment</p>
+                          <Link href="/dashboard/students/bulk-register" onClick={() => setShowToolsMenu(false)}
+                            className="flex items-center gap-2.5 px-3.5 py-2.5 text-xs font-semibold text-foreground hover:bg-muted transition-colors">
+                            <UserPlusIcon className="w-4 h-4 text-emerald-600 dark:text-emerald-400" /> Bulk Register Students
+                          </Link>
+                          <Link href="/dashboard/students/import" onClick={() => setShowToolsMenu(false)}
+                            className="flex items-center gap-2.5 px-3.5 py-2.5 text-xs font-semibold text-foreground hover:bg-muted transition-colors">
+                            <ArrowDownTrayIcon className="w-4 h-4 text-primary" /> Import from CSV
+                          </Link>
+                          <Link href="/dashboard/students/bulk-enroll" onClick={() => setShowToolsMenu(false)}
+                            className="flex items-center gap-2.5 px-3.5 py-2.5 text-xs font-semibold text-foreground hover:bg-muted transition-colors">
+                            <AcademicCapIcon className="w-4 h-4 text-primary" /> Bulk Enrol to Programs
+                          </Link>
+                          <Link href="/dashboard/classes" onClick={() => setShowToolsMenu(false)}
+                            className="flex items-center gap-2.5 px-3.5 py-2.5 text-xs font-semibold text-foreground hover:bg-muted transition-colors">
+                            <UserGroupIcon className="w-4 h-4 text-cyan-600 dark:text-cyan-400" /> Manage Classes
+                          </Link>
+                          <div className="my-1.5 border-t border-border" />
+                          <p className="px-3.5 py-1 text-[10px] font-black uppercase tracking-wider text-muted-foreground">Print &amp; Sync</p>
+                          <button type="button" onClick={() => { setShowToolsMenu(false); handlePrintRegistry(); }}
+                            className="w-full flex items-center gap-2.5 px-3.5 py-2.5 text-xs font-semibold text-foreground hover:bg-muted transition-colors text-left">
+                            <PrinterIcon className="w-4 h-4 text-muted-foreground" /> Print Student List
+                          </button>
+                          <button type="button" onClick={() => { setShowToolsMenu(false); handlePrintAllLoginSlips(); }}
+                            className="w-full flex items-center gap-2.5 px-3.5 py-2.5 text-xs font-semibold text-foreground hover:bg-muted transition-colors text-left">
+                            <KeyIcon className="w-4 h-4 text-primary" /> Print All Access Cards
+                          </button>
+                          <button type="button" onClick={() => { setShowToolsMenu(false); handlePrintRcRosterPdf(); }}
+                            className="w-full flex items-center gap-2.5 px-3.5 py-2.5 text-xs font-semibold text-foreground hover:bg-muted transition-colors text-left">
+                            <ArrowDownTrayIcon className="w-4 h-4 text-primary" /> Download RC Roster PDF
+                          </button>
+                          <button type="button" disabled={syncing} onClick={() => { setShowToolsMenu(false); handleSync(); }}
+                            className="w-full flex items-center gap-2.5 px-3.5 py-2.5 text-xs font-semibold text-foreground hover:bg-muted transition-colors text-left disabled:opacity-50">
+                            <BoltIcon className="w-4 h-4 text-amber-600 dark:text-amber-400" />
+                            {syncing ? 'Syncing Logins…' : gapCount ? `Sync Missing Logins (${gapCount})` : 'Sync Portal Logins'}
+                          </button>
+                          <div className="my-1.5 border-t border-border" />
+                        </>
+                      )}
+                      <Link href="/dashboard/card-studio?mode=issuance&type=student" onClick={() => setShowToolsMenu(false)}
+                        className="flex items-center gap-2.5 px-3.5 py-2.5 text-xs font-semibold text-foreground hover:bg-muted transition-colors">
+                        <ClipboardIcon className="w-4 h-4 text-primary" /> Card Studio
+                      </Link>
+                      {profile?.role === 'admin' && (
+                        <>
+                          <div className="my-1.5 border-t border-border" />
+                          <Link href="/dashboard/students/bulk-delete" onClick={() => setShowToolsMenu(false)}
+                            className="flex items-center gap-2.5 px-3.5 py-2.5 text-xs font-bold text-rose-600 dark:text-rose-400 hover:bg-rose-500/10 transition-colors">
+                            <ExclamationTriangleIcon className="w-4 h-4" /> Bulk Wipe Students
+                          </Link>
+                        </>
+                      )}
+                    </div>
+                  </>
+                )}
+              </div>
+
+              <button
+                type="button"
+                onClick={() => { load(); loadPortalStudents(); }}
+                title="Refresh"
+                aria-label="Refresh students"
+                disabled={loading || portalLoading}
+                className="inline-flex items-center gap-1.5 px-3 py-2.5 bg-card hover:bg-muted border border-border rounded-xl text-xs font-bold text-muted-foreground hover:text-foreground transition-colors disabled:opacity-50 min-h-[42px]"
+              >
+                <ArrowPathIcon className={`w-4 h-4 ${loading || portalLoading ? 'animate-spin' : ''}`} />
+                <span className="hidden sm:inline">Refresh</span>
+              </button>
             </div>
           </div>
 
-          {/* ── Error ──────────────────────────────────────── */}
+          {/* ── Error / Warning Banners ─────────────────────── */}
           {error && (
-            <div className="flex items-center gap-4 bg-rose-500/10 border border-rose-500/20 rounded-xl p-5 shadow-2xl animate-shake">
-              <div className="w-10 h-10 rounded-xl bg-rose-500/20 flex items-center justify-center flex-shrink-0">
-                <ExclamationTriangleIcon className="w-5 h-5 text-rose-600 dark:text-rose-400" />
-              </div>
-              <p className="text-rose-600 dark:text-rose-400 text-sm font-bold">{error}</p>
+            <div className="flex items-center gap-3 bg-rose-500/10 border border-rose-500/20 rounded-xl p-4">
+              <ExclamationTriangleIcon className="w-5 h-5 text-rose-600 dark:text-rose-400 shrink-0" />
+              <p className="text-rose-600 dark:text-rose-400 text-sm font-semibold">{error}</p>
             </div>
           )}
 
@@ -1878,83 +1890,16 @@ export default function StudentsPage() {
             <div className="flex flex-col gap-3 rounded-xl border border-amber-500/25 bg-amber-500/10 p-4 sm:flex-row sm:items-center">
               <div className="min-w-0 flex-1">
                 <p className="text-sm font-bold text-amber-700 dark:text-amber-300">Some connected student data needs attention</p>
-                <p className="mt-0.5 text-xs text-muted-foreground">{portalError} Existing student records remain visible and unchanged.</p>
+                <p className="mt-0.5 text-xs text-muted-foreground">{portalError} Existing student records remain visible.</p>
               </div>
               <button
                 type="button"
                 onClick={() => void loadPortalStudents()}
                 disabled={portalLoading}
-                className="inline-flex min-h-10 items-center justify-center gap-2 rounded-xl border border-amber-500/30 bg-background px-4 py-2 text-xs font-black text-amber-700 transition-colors hover:bg-amber-500/10 disabled:opacity-50 dark:text-amber-300"
+                className="inline-flex min-h-10 items-center justify-center gap-2 rounded-xl border border-amber-500/30 bg-background px-4 py-2 text-xs font-bold text-amber-700 transition-colors hover:bg-amber-500/10 disabled:opacity-50 dark:text-amber-300"
               >
                 <ArrowPathIcon className={`h-4 w-4 ${portalLoading ? 'animate-spin' : ''}`} />
-                {portalLoading ? 'Retrying…' : 'Retry linked data'}
-              </button>
-            </div>
-          )}
-
-          {/* ── Stats ──────────────────────────────────────── */}
-          <div className="grid grid-cols-2 lg:grid-cols-4 gap-4 print:hidden px-1 sm:px-0">
-            {([
-              { label: currentSessionOnly ? `Total (${sessionBoundary.periodLabel})` : 'Total (All Sessions)', value: scopedCombined.length, icon: UserGroupIcon, color: 'text-primary', bg: 'bg-primary/10', active: sourceFilter === 'all' && filter === 'all', onClick: () => { setSourceFilter('all'); setFilter('all'); } },
-              { label: currentSessionOnly ? `Confirmed (${sessionBoundary.periodLabel})` : 'Enrolled (All)', value: scopedEnrolled.length, icon: AcademicCapIcon, color: 'text-emerald-600 dark:text-emerald-400', bg: 'bg-emerald-500/10', active: sourceFilter === 'enrolled', onClick: () => setSourceFilter(sourceFilter === 'enrolled' ? 'all' : 'enrolled') },
-              { label: 'Applications', value: scopedApplications.length, icon: ClipboardDocumentListIcon, color: 'text-primary', bg: 'bg-primary/10', active: sourceFilter === 'applications', onClick: () => setSourceFilter(sourceFilter === 'applications' ? 'all' : 'applications') },
-              { label: 'Pending', value: pending, icon: ClockIcon, color: 'text-amber-600 dark:text-amber-400', bg: 'bg-amber-500/10', active: filter === 'pending', onClick: () => setFilter(filter === 'pending' ? 'all' : 'pending') },
-            ]).map(s => (
-              <button key={s.label} onClick={s.onClick}
-                className={`group relative text-left bg-card shadow-sm border rounded-xl p-5 sm:p-6 transition-all hover:bg-white/8 overflow-hidden ${s.active ? 'border-border ring-1 ring-white/10' : 'border-border'}`}>
-                <div className={`absolute top-0 right-0 w-24 h-24 ${s.bg} rounded-full blur-3xl opacity-20 -mr-12 -mt-12 group-hover:scale-150 transition-transform`} />
-                <div className={`w-10 h-10 sm:w-12 sm:h-12 ${s.bg} rounded-xl flex items-center justify-center mb-4 group-hover:scale-110 transition-transform`}>
-                  <s.icon className={`w-5 h-5 sm:w-6 sm:h-6 ${s.color}`} />
-                </div>
-                <p className={`text-2xl sm:text-4xl font-black ${s.color} tabular-nums`}>{s.value}</p>
-                <p className="text-[10px] sm:text-xs text-muted-foreground font-black uppercase tracking-widest mt-1.5">{s.label}</p>
-              </button>
-            ))}
-          </div>
-
-          {/* ── Fee Status Bar (enrolled students only) ─────── */}
-          {normalizedEnrolled.length > 0 && (profile?.role === 'admin' || profile?.role === 'teacher' || profile?.role === 'school') && (
-            <div className="print:hidden">
-              <p className="text-[9px] font-black uppercase tracking-widest text-muted-foreground mb-2 px-1">Fee Payment Status — Enrolled Students</p>
-              <div className="flex flex-wrap gap-2">
-                {([
-                  { key: 'all', label: 'All Enrolled', count: scopedEnrolled.length, cls: 'border-border text-muted-foreground hover:border-primary/40', activeCls: 'border-primary bg-primary/10 text-primary' },
-                  { key: 'paid', label: '✓ Paid', count: feeStats.paid, cls: 'border-emerald-500/30 text-emerald-600 dark:text-emerald-400 hover:border-emerald-500/60', activeCls: 'border-emerald-500 bg-emerald-500/15 text-emerald-600 dark:text-emerald-400' },
-                  { key: 'pending', label: '· Pending', count: feeStats.pending, cls: 'border-amber-500/30 text-amber-600 dark:text-amber-400 hover:border-amber-500/60', activeCls: 'border-amber-500 bg-amber-500/15 text-amber-600 dark:text-amber-400' },
-                  { key: 'overdue', label: '⚠ Overdue', count: feeStats.overdue, cls: 'border-rose-500/30 text-rose-600 dark:text-rose-400 hover:border-rose-500/60', activeCls: 'border-rose-500 bg-rose-500/15 text-rose-600 dark:text-rose-400' },
-                  { key: 'none', label: 'No Invoice', count: feeStats.none, cls: 'border-border text-muted-foreground hover:border-border', activeCls: 'border-border bg-muted text-foreground' },
-                ] as const).map(({ key, label, count, cls, activeCls }) => (
-                  <button
-                    key={key}
-                    onClick={() => { setFeeFilter(key); if (key !== 'all') setSourceFilter('enrolled'); }}
-                    className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full border text-[10px] font-black uppercase tracking-widest transition-all ${feeFilter === key ? activeCls : cls}`}
-                  >
-                    {label}
-                    <span className={`inline-flex items-center justify-center min-w-[18px] h-[18px] px-1 rounded-full text-[9px] font-black ${feeFilter === key ? 'bg-white/20' : 'bg-muted'}`}>
-                      {count}
-                    </span>
-                  </button>
-                ))}
-              </div>
-              {feeStats.overdue > 0 && (
-                <p className="text-[10px] text-rose-600 dark:text-rose-400 mt-2 px-1">
-                  ⚠ {feeStats.overdue} student{feeStats.overdue !== 1 ? 's' : ''} with overdue fee{feeStats.overdue !== 1 ? 's' : ''}
-                </p>
-              )}
-            </div>
-          )}
-
-          {/* ── Pending alert ───────────────────────────────── */}
-          {pending > 0 && (
-            <div className="flex items-center gap-4 bg-amber-500/10 border border-amber-500/20 rounded-xl p-4">
-              <ClockIcon className="w-6 h-6 text-amber-600 dark:text-amber-400 flex-shrink-0" />
-              <div className="flex-1">
-                <p className="font-bold text-amber-600 dark:text-amber-400">{pending} student{pending !== 1 ? 's' : ''} awaiting approval</p>
-                <p className="text-xs text-muted-foreground mt-0.5">Click a student row to expand and approve</p>
-              </div>
-              <button onClick={() => { setSourceFilter('applications'); setFilter('pending'); }}
-                className="px-4 py-1.5 bg-amber-500/20 hover:bg-amber-500/30 text-amber-400 text-xs font-bold rounded-xl transition-colors print:hidden">
-                Show Pending
+                {portalLoading ? 'Retrying…' : 'Retry'}
               </button>
             </div>
           )}
@@ -1967,83 +1912,177 @@ export default function StudentsPage() {
             </p>
           </div>
 
-          {/* ── Search + Filters ─────────────────────────────── */}
-          <div className="flex flex-col gap-3 print:hidden">
-            <div className="flex flex-col sm:flex-row gap-3">
-              <div className="relative flex-1">
-                <MagnifyingGlassIcon className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
-                <input aria-label="Search students" type="text"
-                  placeholder="Search name, email, school, class, city…"
-                  value={search} onChange={e => setSearch(e.target.value)}
-                  className="w-full pl-10 pr-4 py-3 bg-card shadow-sm border border-border rounded-xl text-sm text-foreground placeholder-muted-foreground focus:outline-none focus:border-primary transition-colors" />
-              </div>
-              <button
-                type="button"
-                onClick={() => setCurrentSessionOnly(v => !v)}
-                className={`px-4 py-3 rounded-xl border text-xs font-black uppercase tracking-wider whitespace-nowrap transition-colors ${
-                  currentSessionOnly
-                    ? 'border-emerald-600/40 bg-emerald-500/15 text-emerald-800 dark:text-emerald-300'
-                    : 'border-border bg-card text-muted-foreground hover:text-foreground'
-                }`}
-              >
-                {currentSessionOnly ? `Session ${sessionBoundary.periodLabel}` : 'All Sessions'}
-              </button>
-              <select title="Filter by student type" value={sourceFilter} onChange={e => setSourceFilter(e.target.value as any)}
-                className="px-4 py-3 bg-card shadow-sm border border-border rounded-xl text-sm text-foreground focus:outline-none focus:border-primary cursor-pointer">
-                <option value="all">All Students</option>
-                <option value="enrolled">Enrolled Portal</option>
-                <option value="applications">Applications</option>
-                <option value="special">✨ Special programme / Summer cohort</option>
-              </select>
-              <select title="Filter by status" value={filter} onChange={e => setFilter(e.target.value)}
-                className="px-4 py-3 bg-card shadow-sm border border-border rounded-xl text-sm text-foreground focus:outline-none focus:border-primary cursor-pointer">
-                <option value="all">All Status</option>
-                <option value="active">Active</option>
-                <option value="pending">Pending</option>
-                <option value="approved">Approved</option>
-                <option value="rejected">Rejected</option>
-              </select>
-              <select title="Filter by gender" value={filterGender} onChange={e => setFilterGender(e.target.value)}
-                className="px-4 py-3 bg-card shadow-sm border border-border rounded-xl text-sm text-foreground focus:outline-none focus:border-primary cursor-pointer">
-                <option value="">All Genders</option>
-                <option value="male">Male</option>
-                <option value="female">Female</option>
-              </select>
-            </div>
-            {/* Registry & placement filters */}
-            <div className="flex flex-col gap-2">
-              <span className="text-[10px] font-black text-muted-foreground uppercase tracking-widest">Filter by school, grade &amp; class placement:</span>
-              <div className="flex flex-wrap gap-2 items-center">
-                <select title="Filter by school" value={filterSchoolReg} onChange={e => setFilterSchoolReg(e.target.value)}
-                  className="flex-1 min-w-[140px] px-3 py-2 bg-card shadow-sm border border-border rounded-xl text-sm text-foreground focus:outline-none focus:border-primary cursor-pointer">
-                  <option value="">All Schools</option>
-                  {distinctSchoolsReg.map(s => <option key={s} value={s}>{s}</option>)}
-                </select>
-                <select title="Filter by grade" value={filterGradeReg} onChange={e => setFilterGradeReg(e.target.value)}
-                  className="flex-1 min-w-[120px] px-3 py-2 bg-card shadow-sm border border-border rounded-xl text-sm text-foreground focus:outline-none focus:border-sky-500 cursor-pointer">
-                  <option value="">All Grades</option>
-                  {distinctGradesReg.map(g => <option key={g} value={g}>{g}</option>)}
-                </select>
-                <select title="Filter by class" value={filterClassReg} onChange={e => setFilterClassReg(e.target.value)}
-                  className="flex-1 min-w-[160px] px-3 py-2 bg-card shadow-sm border border-border rounded-xl text-sm text-foreground focus:outline-none focus:border-primary cursor-pointer">
-                  <option value="">All Classes &amp; Placement</option>
-                  <option value="__unassigned__">⚠ Unassigned / No Class ({unassignedEnrolledCount})</option>
-                  <option value="__assigned__">✓ Assigned to a Class ({assignedEnrolledCount})</option>
-                  {distinctClassesReg.map(c => <option key={c} value={c}>{c}</option>)}
-                </select>
-                {(filterSchoolReg || filterClassReg || filterGradeReg) && (
-                  <button onClick={() => { setFilterSchoolReg(''); setFilterClassReg(''); setFilterGradeReg(''); }}
-                    className="px-3 py-2 bg-card shadow-sm hover:bg-muted border border-border rounded-xl text-xs text-muted-foreground hover:text-foreground transition-all flex-shrink-0">
-                    Clear
-                  </button>
+          {/* ── Quick Scope Tabs + Search & Collapsible Filters ── */}
+          {(() => {
+            const activeFilterCount =
+              (filter !== 'all' ? 1 : 0) +
+              (filterGender ? 1 : 0) +
+              (filterSchoolReg ? 1 : 0) +
+              (filterGradeReg ? 1 : 0) +
+              (filterClassReg ? 1 : 0) +
+              (feeFilter !== 'all' ? 1 : 0);
+            return (
+              <div className="rounded-2xl border border-border bg-card p-3 sm:p-4 space-y-3 print:hidden">
+                {/* Horizontal scrollable scope tabs (replaces 4 giant stat cards) */}
+                <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5 no-scrollbar">
+                  {([
+                    { key: 'all', label: 'All', count: scopedCombined.length, active: sourceFilter === 'all' && filter === 'all', onClick: () => { setSourceFilter('all'); setFilter('all'); setFeeFilter('all'); } },
+                    { key: 'enrolled', label: 'Enrolled', count: scopedEnrolled.length, active: sourceFilter === 'enrolled' && filter === 'all', onClick: () => { setSourceFilter('enrolled'); setFilter('all'); } },
+                    { key: 'applications', label: 'Applications', count: scopedApplications.length, active: sourceFilter === 'applications' && filter === 'all', onClick: () => { setSourceFilter('applications'); setFilter('all'); } },
+                    { key: 'pending', label: 'Pending', count: pending, active: filter === 'pending', onClick: () => { setSourceFilter('applications'); setFilter(filter === 'pending' ? 'all' : 'pending'); } },
+                    { key: 'special', label: 'Special / Summer', count: null, active: sourceFilter === 'special', onClick: () => { setSourceFilter(sourceFilter === 'special' ? 'all' : 'special'); setFilter('all'); } },
+                  ]).map(tab => (
+                    <button
+                      key={tab.key}
+                      type="button"
+                      onClick={tab.onClick}
+                      className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold whitespace-nowrap transition-colors min-h-[34px] ${
+                        tab.active
+                          ? 'bg-primary text-primary-foreground shadow-sm'
+                          : 'bg-muted/50 text-muted-foreground hover:text-foreground hover:bg-muted'
+                      }`}
+                    >
+                      <span>{tab.label}</span>
+                      {tab.count !== null && (
+                        <span className={`px-1.5 py-0.5 rounded-full text-[10px] font-black tabular-nums ${
+                          tab.active ? 'bg-white/20 text-white' : 'bg-background text-foreground'
+                        }`}>
+                          {tab.count}
+                        </span>
+                      )}
+                    </button>
+                  ))}
+                </div>
+
+                {/* Search + Session + Filters Toggle */}
+                <div className="flex flex-col sm:flex-row gap-2">
+                  <div className="relative flex-1">
+                    <MagnifyingGlassIcon className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
+                    <input
+                      aria-label="Search students"
+                      type="text"
+                      placeholder="Search student name, email, school, class…"
+                      value={search}
+                      onChange={e => setSearch(e.target.value)}
+                      className="w-full pl-10 pr-4 py-2.5 bg-background border border-border rounded-xl text-sm text-foreground placeholder-muted-foreground focus:outline-none focus:border-primary transition-colors min-h-[42px]"
+                    />
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setCurrentSessionOnly(v => !v)}
+                      className={`flex-1 sm:flex-none px-3.5 py-2.5 rounded-xl border text-xs font-bold whitespace-nowrap transition-colors min-h-[42px] ${
+                        currentSessionOnly
+                          ? 'border-emerald-600/40 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300'
+                          : 'border-border bg-background text-muted-foreground hover:text-foreground'
+                      }`}
+                    >
+                      {currentSessionOnly ? `Session ${sessionBoundary.periodLabel}` : 'All Sessions'}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setShowFilters(v => !v)}
+                      className={`inline-flex items-center justify-center gap-1.5 px-3.5 py-2.5 rounded-xl border text-xs font-bold whitespace-nowrap transition-colors min-h-[42px] ${
+                        showFilters || activeFilterCount > 0
+                          ? 'border-primary/40 bg-primary/10 text-primary'
+                          : 'border-border bg-background text-muted-foreground hover:text-foreground'
+                      }`}
+                    >
+                      <FunnelIcon className="w-4 h-4" />
+                      <span>Filters</span>
+                      {activeFilterCount > 0 && (
+                        <span className="px-1.5 py-0.5 rounded-full bg-primary text-primary-foreground text-[10px] font-black">
+                          {activeFilterCount}
+                        </span>
+                      )}
+                    </button>
+                    {(activeFilterCount > 0 || search) && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setSearch('');
+                          setFilter('all');
+                          setFilterGender('');
+                          setFilterSchoolReg('');
+                          setFilterGradeReg('');
+                          setFilterClassReg('');
+                          setFeeFilter('all');
+                        }}
+                        className="px-3 py-2.5 rounded-xl border border-border bg-background text-xs font-bold text-muted-foreground hover:text-foreground min-h-[42px]"
+                      >
+                        Clear
+                      </button>
+                    )}
+                  </div>
+                </div>
+
+                {/* Collapsible Filter Drawer */}
+                {showFilters && (
+                  <div className="pt-3 border-t border-border space-y-3">
+                    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-2">
+                      <select title="Filter by school" value={filterSchoolReg} onChange={e => setFilterSchoolReg(e.target.value)}
+                        className="px-3 py-2.5 bg-background border border-border rounded-xl text-sm text-foreground focus:outline-none focus:border-primary min-h-[42px]">
+                        <option value="">All Schools</option>
+                        {distinctSchoolsReg.map(s => <option key={s} value={s}>{s}</option>)}
+                      </select>
+                      <select title="Filter by grade" value={filterGradeReg} onChange={e => setFilterGradeReg(e.target.value)}
+                        className="px-3 py-2.5 bg-background border border-border rounded-xl text-sm text-foreground focus:outline-none focus:border-primary min-h-[42px]">
+                        <option value="">All Grades</option>
+                        {distinctGradesReg.map(g => <option key={g} value={g}>{g}</option>)}
+                      </select>
+                      <select title="Filter by class" value={filterClassReg} onChange={e => setFilterClassReg(e.target.value)}
+                        className="px-3 py-2.5 bg-background border border-border rounded-xl text-sm text-foreground focus:outline-none focus:border-primary min-h-[42px]">
+                        <option value="">All Classes</option>
+                        <option value="__unassigned__">No Class ({unassignedEnrolledCount})</option>
+                        <option value="__assigned__">In a Class ({assignedEnrolledCount})</option>
+                        {distinctClassesReg.map(c => <option key={c} value={c}>{c}</option>)}
+                      </select>
+                      <select title="Filter by status" value={filter} onChange={e => setFilter(e.target.value)}
+                        className="px-3 py-2.5 bg-background border border-border rounded-xl text-sm text-foreground focus:outline-none focus:border-primary min-h-[42px]">
+                        <option value="all">All Status</option>
+                        <option value="active">Active</option>
+                        <option value="pending">Pending</option>
+                        <option value="approved">Approved</option>
+                        <option value="rejected">Rejected</option>
+                      </select>
+                      <select title="Filter by gender" value={filterGender} onChange={e => setFilterGender(e.target.value)}
+                        className="px-3 py-2.5 bg-background border border-border rounded-xl text-sm text-foreground focus:outline-none focus:border-primary min-h-[42px]">
+                        <option value="">All Genders</option>
+                        <option value="male">Male</option>
+                        <option value="female">Female</option>
+                      </select>
+                    </div>
+
+                    {normalizedEnrolled.length > 0 && (profile?.role === 'admin' || profile?.role === 'teacher' || profile?.role === 'school') && (
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <span className="text-[11px] font-bold text-muted-foreground mr-1">Fees:</span>
+                        {([
+                          { key: 'all', label: 'All', count: scopedEnrolled.length },
+                          { key: 'paid', label: 'Paid', count: feeStats.paid },
+                          { key: 'pending', label: 'Pending', count: feeStats.pending },
+                          { key: 'overdue', label: 'Overdue', count: feeStats.overdue },
+                          { key: 'none', label: 'No Invoice', count: feeStats.none },
+                        ] as const).map(({ key, label, count }) => (
+                          <button
+                            key={key}
+                            type="button"
+                            onClick={() => { setFeeFilter(key); if (key !== 'all') setSourceFilter('enrolled'); }}
+                            className={`px-2.5 py-1 rounded-lg border text-xs font-semibold transition-colors ${
+                              feeFilter === key
+                                ? 'border-primary bg-primary/10 text-primary'
+                                : 'border-border bg-background text-muted-foreground hover:text-foreground'
+                            }`}
+                          >
+                            {label} ({count})
+                          </button>
+                        ))}
+                      </div>
+                    )}
+                  </div>
                 )}
-                <button onClick={handlePrintRegistry}
-                  className="flex items-center gap-2 px-4 py-2 bg-primary/20 hover:bg-primary/30 border border-primary/30 text-primary text-[10px] font-black uppercase tracking-widest rounded-xl transition-all flex-shrink-0">
-                  <PrinterIcon className="w-3.5 h-3.5" /> Generate Registry
-                </button>
               </div>
-            </div>
-          </div>
+            );
+          })()}
 
           {/* ── Empty ───────────────────────────────────────── */}
           {filtered.length === 0 && !error && (
@@ -2058,11 +2097,11 @@ export default function StudentsPage() {
 
           {/* ── Unified Student List ──────────────────────────── */}
           {filtered.length > 0 && (
-            <div className="bg-card shadow-sm border border-border rounded-xl overflow-hidden">
-              <div className="p-4 sm:p-5 border-b border-border flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-                <div className="flex flex-wrap items-center gap-3">
+            <div className="bg-card shadow-sm border border-border rounded-2xl overflow-hidden">
+              <div className="px-4 py-3 border-b border-border flex flex-wrap items-center justify-between gap-2 bg-muted/20">
+                <div className="flex flex-wrap items-center gap-2.5">
                   {visibleEnrolledIds.length > 0 && isStaff && (
-                    <label className="inline-flex cursor-pointer select-none items-center gap-2 rounded-lg border border-border bg-background px-2.5 py-1.5 text-xs font-bold text-foreground hover:border-primary/40">
+                    <label className="inline-flex cursor-pointer select-none items-center gap-2 rounded-xl border border-border bg-background px-3 py-1.5 text-xs font-bold text-foreground hover:border-primary/40 min-h-[36px]">
                       <input
                         type="checkbox"
                         checked={allVisibleEnrolledSelected}
@@ -2079,276 +2118,246 @@ export default function StudentsPage() {
                       <span>
                         {selectedForEnrol.size > 0
                           ? `${selectedForEnrol.size} selected`
-                          : `Select all shown (${visibleEnrolledIds.length})`}
+                          : `Select all (${visibleEnrolledIds.length})`}
                       </span>
                     </label>
                   )}
-                  <h3 className="font-bold text-foreground flex items-center gap-2">
-                    <AcademicCapIcon className="w-5 h-5 text-primary" /> Student Records
-                  </h3>
-                </div>
-                <div className="flex flex-wrap items-center gap-2">
-                  {normalizedEnrolled.length > 0 && (
-                    <div className="flex flex-wrap items-center gap-1.5">
-                      <button
-                        type="button"
-                        onClick={() => setFilterClassReg(filterClassReg === '__unassigned__' ? '' : '__unassigned__')}
-                        className={`px-2.5 py-1 rounded-full border text-[10px] font-black uppercase tracking-wider transition-all ${
-                          filterClassReg === '__unassigned__'
-                            ? 'border-amber-500 bg-amber-500/15 text-amber-600 dark:text-amber-400'
-                            : 'border-amber-500/30 text-amber-600 dark:text-amber-400 hover:border-amber-500/60'
-                        }`}
-                      >
-                        No Class ({unassignedEnrolledCount})
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setFilterClassReg(filterClassReg === '__assigned__' ? '' : '__assigned__')}
-                        className={`px-2.5 py-1 rounded-full border text-[10px] font-black uppercase tracking-wider transition-all ${
-                          filterClassReg === '__assigned__'
-                            ? 'border-emerald-500 bg-emerald-500/15 text-emerald-600 dark:text-emerald-400'
-                            : 'border-emerald-500/30 text-emerald-600 dark:text-emerald-400 hover:border-emerald-500/60'
-                        }`}
-                      >
-                        In a Class ({assignedEnrolledCount})
-                      </button>
-                    </div>
-                  )}
-                  <span className="text-xs text-muted-foreground">{filtered.length} of {combined.length} shown</span>
+                  <span className="text-xs font-semibold text-muted-foreground">
+                    Showing {filtered.length} of {combined.length}
+                  </span>
                 </div>
               </div>
 
-              <div className="divide-y divide-white/5">
+              <div className="divide-y divide-border">
                 {filtered.map((s: any) => {
                   const isExpanded = expanded === s.id;
                   const isEnrolled = s._source === 'enrolled';
                   const age = calcAge(s.date_of_birth);
+                  const canManage = profile?.role === 'admin' || profile?.role === 'teacher';
                   return (
-                    <div key={`${s._source}-${s.id}`}>
-                      {/* ── Row ─── */}
-                      <div
-                        className="flex items-start gap-2 sm:gap-4 p-3 sm:p-5 hover:bg-card shadow-sm transition-colors cursor-pointer group"
-                        onClick={() => setExpanded(isExpanded ? null : s.id)}>
+                    <div key={`${s._source}-${s.id}`} className="transition-colors hover:bg-muted/20">
+                      {/* ── Modern Mobile-Compliant Student Card ─── */}
+                      <div className="p-4 sm:p-5 space-y-3">
+                        <div className="flex items-start gap-3">
+                          {/* Selection checkbox (enrolled students) */}
+                          {isEnrolled && isStaff && (
+                            <button
+                              type="button"
+                              onClick={() => setSelectedForEnrol(prev => { const n = new Set(prev); if (n.has(s.id)) n.delete(s.id); else n.add(s.id); return n; })}
+                              aria-label={`Select ${s.full_name}`}
+                              className={`flex-shrink-0 w-5 h-5 mt-1.5 rounded border-2 flex items-center justify-center transition-colors ${selectedForEnrol.has(s.id) ? 'bg-primary border-primary' : 'border-border hover:border-primary'}`}
+                            >
+                              {selectedForEnrol.has(s.id) && <CheckCircleIcon className="w-3.5 h-3.5 text-white" />}
+                            </button>
+                          )}
 
-                        {/* Unified selection checkbox (enrolled students) */}
-                        {isEnrolled && isStaff && (
-                          <div
-                            onClick={e => { e.stopPropagation(); setSelectedForEnrol(prev => { const n = new Set(prev); if (n.has(s.id)) n.delete(s.id); else n.add(s.id); return n; }); }}
-                            title="Select student for class assignment or bulk action"
-                            className={`flex-shrink-0 w-5 h-5 rounded border-2 flex items-center justify-center mt-3 transition-all cursor-pointer ${selectedForEnrol.has(s.id) ? 'bg-primary border-primary' : 'border-border hover:border-primary'}`}>
-                            {selectedForEnrol.has(s.id) && <CheckCircleIcon className="w-3 h-3 text-white" />}
-                          </div>
-                        )}
-
-                        {/* Avatar */}
-                        <div className={`w-8 h-8 sm:w-11 sm:h-11 rounded-full bg-gradient-to-br ${isEnrolled ? 'from-primary to-primary to-teal-600' : 'from-primary to-primary to-primary'} flex items-center justify-center text-xs sm:text-sm font-black text-foreground flex-shrink-0 mt-0.5`}>
-                          {(s.full_name ?? '?').split(' ').map((n: string) => n[0]).join('').slice(0, 2).toUpperCase()}
-                        </div>
-
-                        <div className="flex-1 min-w-0">
-                          {/* Name + badges */}
-                          <div className="flex items-center gap-1.5 flex-wrap mb-1">
-                            <span className="font-bold text-foreground text-sm sm:text-base truncate max-w-[140px] sm:max-w-none">{s.full_name}</span>
-                            {(s as any).has_published_report !== undefined && (
-                              <span
-                                title={(s as any).has_published_report ? 'Progress report published this term' : 'No published progress report this term — needs attention'}
-                                className={`w-2 h-2 rounded-full flex-shrink-0 ${(s as any).has_published_report ? 'bg-emerald-400' : 'bg-amber-400'}`}
-                              />
-                            )}
-                            <span className={`text-[9px] font-black uppercase tracking-widest px-2 py-0.5 rounded-full border ${isEnrolled ? 'bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border-emerald-500/20' : 'bg-primary/10 text-primary border-primary/20'}`}>
-                              {isEnrolled ? 'Enrolled' : 'Application'}
-                            </span>
-                            {isSpecialEnrollment(s.enrollment_type) && (
-                              <span className="text-[9px] font-black uppercase tracking-widest px-2.5 py-0.5 rounded-full border bg-amber-500/20 text-amber-600 dark:text-amber-400 border-amber-500/30 animate-pulse">
-                                Special programme
-                              </span>
-                            )}
-                            <StatusBadge status={s.status} />
-                            {s.gender && (
-                              <span className="text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-full bg-card shadow-sm text-muted-foreground border border-border">
-                                {s.gender}
-                              </span>
-                            )}
+                          {/* Avatar */}
+                          <div className={`w-10 h-10 rounded-xl flex items-center justify-center text-xs font-black flex-shrink-0 ${isEnrolled ? 'bg-primary/15 text-primary' : 'bg-amber-500/15 text-amber-700 dark:text-amber-300'}`}>
+                            {(s.full_name ?? '?').split(' ').map((n: string) => n[0]).join('').slice(0, 2).toUpperCase()}
                           </div>
 
-                          {/* Chips row */}
-                          <div className="flex flex-wrap items-center gap-2 sm:gap-3">
-                            <Chip icon={BuildingOfficeIcon} text={s.school_name} />
-                            {isEnrolled ? (
-                              <>
-                                <Chip icon={AcademicCapIcon} text={s.grade_level || s.grade} />
-                                {s.class_id ? (
-                                  <Link
-                                    href={`/dashboard/classes/${s.class_id}?operation=roster`}
-                                    onClick={e => e.stopPropagation()}
-                                    title="Open class student roster"
-                                    className="inline-flex items-center gap-1.5 rounded-full border border-primary/30 bg-primary/10 px-2.5 py-0.5 text-[10px] font-black uppercase tracking-wider text-primary hover:bg-primary/20 transition-colors"
-                                  >
-                                    <BookOpenIcon className="w-3 h-3 flex-shrink-0" />
-                                    <span className="truncate max-w-[160px]">{classMap[s.class_id] || s.section_class || 'Assigned Class'}</span>
-                                  </Link>
-                                ) : s.section_class ? (
-                                  <span className="inline-flex items-center gap-1.5 rounded-full border border-cyan-500/30 bg-cyan-500/10 px-2.5 py-0.5 text-[10px] font-black uppercase tracking-wider text-cyan-600 dark:text-cyan-400">
-                                    <BookOpenIcon className="w-3 h-3 flex-shrink-0" />
-                                    <span>{s.section_class}</span>
-                                  </span>
-                                ) : (
-                                  <span className="inline-flex items-center gap-1 rounded-full border border-amber-500/30 bg-amber-500/10 px-2.5 py-0.5 text-[9px] font-black uppercase tracking-wider text-amber-600 dark:text-amber-400">
-                                    No Class Assigned
-                                  </span>
-                                )}
-                                {!s.class_id && (profile?.role === 'admin' || profile?.role === 'teacher') && (
-                                  <button
-                                    type="button"
-                                    onClick={e => { e.stopPropagation(); void openBulkEnrol([s.id]); }}
-                                    className="inline-flex items-center gap-1 rounded-full border border-primary/40 bg-primary/15 px-2.5 py-0.5 text-[9px] font-black uppercase tracking-wider text-primary hover:bg-primary hover:text-white transition-colors"
-                                  >
-                                    <PlusIcon className="w-3 h-3" /> Assign Class
-                                  </button>
-                                )}
-                                <Chip icon={EnvelopeIcon} text={s.email} />
-                                <span className="text-[9px] font-black font-mono px-2 py-0.5 rounded bg-primary/10 text-primary border border-primary/20 uppercase tracking-wider select-all" title="Student Access Code">
+                          {/* Identity & Metadata */}
+                          <div className="flex-1 min-w-0">
+                            <div className="flex items-center gap-2 flex-wrap">
+                              <span className="font-bold text-foreground text-base leading-snug break-words">
+                                {s.full_name}
+                              </span>
+                              {(s as any).has_published_report !== undefined && (
+                                <span
+                                  title={(s as any).has_published_report ? 'Progress report published this term' : 'No published progress report this term'}
+                                  className={`w-2 h-2 rounded-full flex-shrink-0 ${(s as any).has_published_report ? 'bg-emerald-500' : 'bg-amber-400'}`}
+                                />
+                              )}
+                              <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full border ${isEnrolled ? 'bg-emerald-500/10 text-emerald-700 dark:text-emerald-400 border-emerald-500/20' : 'bg-primary/10 text-primary border-primary/20'}`}>
+                                {isEnrolled ? 'Enrolled' : 'Application'}
+                              </span>
+                              <StatusBadge status={s.status} />
+                              {isSpecialEnrollment(s.enrollment_type) && (
+                                <span className="text-[10px] font-bold px-2 py-0.5 rounded-full border bg-amber-500/15 text-amber-700 dark:text-amber-300 border-amber-500/30">
+                                  Special
+                                </span>
+                              )}
+                              {isEnrolled && (
+                                <span className="text-[10px] font-bold font-mono px-2 py-0.5 rounded-md bg-muted text-muted-foreground select-all" title="Student Access Code">
                                   RC-{s.id.slice(0, 8).toUpperCase()}
                                 </span>
-                                <FeeBadge entry={feeMap[s.id]} />
-                              </>
-                            ) : (
-                              <>
-                                <Chip icon={AcademicCapIcon} text={s.grade_level} />
-                                <Chip icon={MapPinIcon} text={[s.city, s.state].filter(Boolean).join(', ')} />
-                                <Chip icon={BookOpenIcon} text={isSpecialEnrollment(s.enrollment_type) ? 'Special programme / Summer cohort' : s.enrollment_type ? `${s.enrollment_type} enrolment` : ''} />
-                                <Chip icon={CalendarIcon} text={s.created_at ? `Reg ${new Date(s.created_at).toLocaleDateString('en-GB')}` : ''} />
-                              </>
-                            )}
-                          </div>
-
-                          {/* Parent summary (applications only) */}
-                          {!isEnrolled && s.parent_name && (
-                            <div className="mt-2 flex items-center gap-2 text-xs text-muted-foreground">
-                              <UserIcon className="w-3 h-3" />
-                              <span>Parent: <span className="text-muted-foreground font-semibold">{s.parent_name}</span></span>
-                              {s.parent_phone && <span className="text-muted-foreground">·</span>}
-                              {s.parent_phone && <span>{s.parent_phone}</span>}
+                              )}
                             </div>
-                          )}
+
+                            {/* Scannable metadata row */}
+                            <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 mt-2">
+                              <Chip icon={BuildingOfficeIcon} text={s.school_name} />
+                              {isEnrolled ? (
+                                <>
+                                  <Chip icon={AcademicCapIcon} text={s.grade_level || s.grade} />
+                                  {s.class_id ? (
+                                    <Link
+                                      href={`/dashboard/classes/${s.class_id}?operation=roster`}
+                                      className="inline-flex items-center gap-1 rounded-lg border border-primary/25 bg-primary/10 px-2 py-0.5 text-xs font-bold text-primary hover:bg-primary/20 transition-colors"
+                                    >
+                                      <BookOpenIcon className="w-3.5 h-3.5 flex-shrink-0" />
+                                      <span className="truncate max-w-[180px]">{classMap[s.class_id] || s.section_class || 'Class'}</span>
+                                    </Link>
+                                  ) : s.section_class ? (
+                                    <span className="inline-flex items-center gap-1 rounded-lg border border-cyan-500/25 bg-cyan-500/10 px-2 py-0.5 text-xs font-bold text-cyan-700 dark:text-cyan-300">
+                                      <BookOpenIcon className="w-3.5 h-3.5 flex-shrink-0" />
+                                      {s.section_class}
+                                    </span>
+                                  ) : canManage ? (
+                                    <button
+                                      type="button"
+                                      onClick={() => void openBulkEnrol([s.id])}
+                                      className="inline-flex items-center gap-1 rounded-lg border border-amber-500/30 bg-amber-500/10 px-2.5 py-0.5 text-xs font-bold text-amber-700 dark:text-amber-300 hover:bg-amber-500/20 transition-colors"
+                                    >
+                                      <PlusIcon className="w-3.5 h-3.5" /> Assign Class
+                                    </button>
+                                  ) : (
+                                    <span className="text-xs font-semibold text-amber-600 dark:text-amber-400">No class</span>
+                                  )}
+                                  <Chip icon={EnvelopeIcon} text={s.email} />
+                                  <FeeBadge entry={feeMap[s.id]} />
+                                </>
+                              ) : (
+                                <>
+                                  <Chip icon={AcademicCapIcon} text={s.grade_level} />
+                                  <Chip icon={MapPinIcon} text={[s.city, s.state].filter(Boolean).join(', ')} />
+                                  {s.parent_name && (
+                                    <Chip icon={UserIcon} text={`${s.parent_name}${s.parent_phone ? ` · ${s.parent_phone}` : ''}`} />
+                                  )}
+                                  <Chip icon={CalendarIcon} text={s.created_at ? new Date(s.created_at).toLocaleDateString('en-GB') : ''} />
+                                </>
+                              )}
+                            </div>
+                          </div>
                         </div>
 
-                        {/* Right side: actions + expand */}
-                        <div className="flex flex-col items-end gap-1.5 flex-shrink-0 print:hidden ml-auto self-start pt-0.5" onClick={e => e.stopPropagation()}>
-                          {/* Approve/Reject — hidden on mobile, shown sm+ */}
-                          {!isEnrolled && s.status === 'pending' && (profile?.role === 'admin' || profile?.role === 'teacher') && (
-                            <div className="hidden sm:flex items-center gap-1.5">
-                              <button
-                                onClick={e => { e.stopPropagation(); approve(s.id); }}
-                                disabled={acting === s.id}
-                                className="flex items-center gap-1 px-2.5 py-1 bg-emerald-600 hover:bg-emerald-500 text-foreground text-[10px] font-black uppercase tracking-widest rounded-xl transition-all disabled:opacity-50">
-                                <CheckCircleIcon className="w-3 h-3" />
-                                {acting === s.id ? '…' : 'OK'}
-                              </button>
-                              <button
-                                onClick={e => { e.stopPropagation(); reject(s.id); }}
-                                disabled={acting === s.id}
-                                className="flex items-center gap-1 px-2.5 py-1 bg-rose-600 hover:bg-rose-500 text-foreground text-[10px] font-black uppercase tracking-widest rounded-xl transition-all disabled:opacity-50">
-                                <XCircleIcon className="w-3 h-3" />
-                                {acting === s.id ? '…' : 'No'}
-                              </button>
-                            </div>
-                          )}
-                          {/* Icon row — always visible */}
-                          <div className="flex items-center gap-1">
-                            {!isEnrolled && (
-                              <button
-                                onClick={e => { e.stopPropagation(); startEdit(s); }}
-                                title="Edit student"
-                                className="p-1.5 rounded-xl bg-card shadow-sm border border-border hover:border-primary/30 text-muted-foreground hover:text-foreground transition-all">
-                                <PencilSquareIcon className="w-3.5 h-3.5" />
-                              </button>
-                            )}
-                            {isEnrolled && (profile?.role === 'admin' || profile?.role === 'teacher') && (
-                              <button
-                                onClick={e => { e.stopPropagation(); setEditEnrolledStudent(s); }}
-                                title="Edit student details"
-                                className="p-1.5 rounded-xl bg-card shadow-sm border border-border hover:border-primary/30 text-muted-foreground hover:text-foreground transition-all">
-                                <PencilSquareIcon className="w-3.5 h-3.5" />
-                              </button>
-                            )}
-                            {/* Pre-portal student delete */}
-                            {!isEnrolled && (
-                              <button
-                                onClick={e => { e.stopPropagation(); handleDeleteStudent(s.id); }}
-                                disabled={deleting === s.id}
-                                className="p-1.5 rounded-xl bg-rose-500/5 border border-rose-500/20 hover:border-rose-500/40 text-rose-600/60 dark:text-rose-400/60 hover:text-rose-600 dark:hover:text-rose-400 transition-all disabled:opacity-50">
-                                <XMarkIcon className="w-3.5 h-3.5" />
-                              </button>
-                            )}
-                            {/* Enrolled student: unenrol from class */}
-                            {isEnrolled && s.class_id && (
-                              <button
-                                onClick={async e => {
-                                  e.stopPropagation();
-                                  const className = classMap[s.class_id] ?? 'their class';
-                                  if (!confirm(`Remove ${s.full_name} from ${className}?\n\nTheir portal account will remain active.`)) return;
-                                  const res = await fetch(`/api/classes/${s.class_id}/enroll`, {
-                                    method: 'DELETE',
-                                    headers: { 'Content-Type': 'application/json' },
-                                    body: JSON.stringify({ studentId: s.id }),
-                                  });
-                                  if (!res.ok) { const j = await res.json(); alert(j.error || 'Failed to unenrol'); return; }
-                                  setPortalStudents(prev => prev.map(p => p.id === s.id ? { ...p, class_id: null, section_class: null } : p));
-                                }}
-                                title="Remove from class"
-                                className="p-1.5 rounded-xl bg-rose-500/5 border border-rose-500/20 hover:border-rose-500/40 text-rose-600/60 dark:text-rose-400/60 hover:text-rose-600 dark:hover:text-rose-400 transition-all">
-                                <XMarkIcon className="w-3.5 h-3.5" />
-                              </button>
-                            )}
-                            {/* Enrolled student: 1-tap print access card */}
-                            {isEnrolled && (
+                        {/* Clear, Labeled, Touch-Friendly Action Bar (Words on Mobile & Desktop) */}
+                        <div className="flex flex-wrap items-center gap-2 pt-2.5 border-t border-border/60 print:hidden">
+                          {!isEnrolled && s.status === 'pending' && canManage && (
+                            <>
                               <button
                                 type="button"
-                                onClick={e => { e.stopPropagation(); void handlePrintLoginSlip(s); }}
-                                title="Print student access card"
-                                className="p-1.5 rounded-xl bg-emerald-500/5 border border-emerald-500/20 hover:border-emerald-500/40 text-emerald-700 dark:text-emerald-400 hover:bg-emerald-500/10 transition-all">
-                                <PrinterIcon className="w-3.5 h-3.5" />
+                                onClick={() => approve(s.id)}
+                                disabled={acting === s.id}
+                                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-bold transition-colors disabled:opacity-50 min-h-[38px]"
+                              >
+                                <CheckCircleIcon className="w-4 h-4" />
+                                {acting === s.id ? 'Approving…' : 'Approve'}
                               </button>
-                            )}
-                            {/* Enrolled student: reset password */}
-                            {isEnrolled && (profile?.role === 'admin' || profile?.role === 'teacher') && (
                               <button
-                                onClick={e => { e.stopPropagation(); setResetPwTarget({ id: s.id, name: s.full_name ?? 'Student' }); setResetPwValue(''); setResetPwMsg(null); }}
-                                title="Reset password"
-                                className="p-1.5 rounded-xl bg-primary/5 border border-primary/20 hover:border-primary/40 text-primary/60 hover:text-primary transition-all">
-                                <KeyIcon className="w-3.5 h-3.5" />
+                                type="button"
+                                onClick={() => reject(s.id)}
+                                disabled={acting === s.id}
+                                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-rose-500/10 hover:bg-rose-500/20 border border-rose-500/25 text-rose-700 dark:text-rose-300 text-xs font-bold transition-colors disabled:opacity-50 min-h-[38px]"
+                              >
+                                <XCircleIcon className="w-4 h-4" />
+                                Reject
                               </button>
-                            )}
-                            {/* Enrolled student delete */}
-                            {isEnrolled && (profile?.role === 'admin' || profile?.role === 'teacher') && (
+                            </>
+                          )}
+
+                          {(!isEnrolled || canManage) && (
+                            <button
+                              type="button"
+                              onClick={() => isEnrolled ? setEditEnrolledStudent(s) : startEdit(s)}
+                              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-border bg-background hover:bg-muted text-xs font-bold text-foreground transition-colors min-h-[38px]"
+                            >
+                              <PencilSquareIcon className="w-3.5 h-3.5 text-primary" />
+                              Edit
+                            </button>
+                          )}
+
+                          {isEnrolled && (
+                            <button
+                              type="button"
+                              onClick={() => void handlePrintLoginSlip(s)}
+                              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-emerald-500/25 bg-emerald-500/10 hover:bg-emerald-500/20 text-emerald-700 dark:text-emerald-300 text-xs font-bold transition-colors min-h-[38px]"
+                            >
+                              <PrinterIcon className="w-3.5 h-3.5" />
+                              Access Card
+                            </button>
+                          )}
+
+                          <button
+                            type="button"
+                            onClick={() => setExpanded(isExpanded ? null : s.id)}
+                            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-border bg-background hover:bg-muted text-xs font-bold text-muted-foreground hover:text-foreground transition-colors min-h-[38px]"
+                          >
+                            {isExpanded ? <ChevronUpIcon className="w-3.5 h-3.5" /> : <ChevronDownIcon className="w-3.5 h-3.5" />}
+                            {isExpanded ? 'Hide Details' : 'Details'}
+                          </button>
+
+                          {/* Secondary / Destructive Actions Menu (Zero mystery X icons!) */}
+                          {((!isEnrolled) || (isEnrolled && canManage)) && (
+                            <div className="relative ml-auto">
                               <button
-                                onClick={e => { e.stopPropagation(); handleDeleteEnrolledStudent(s.id, s.full_name ?? 'this student'); }}
-                                disabled={deleting === s.id}
-                                title="Remove student"
-                                className="p-1.5 rounded-xl bg-rose-500/5 border border-rose-500/20 hover:border-rose-500/40 text-rose-600/60 dark:text-rose-400/60 hover:text-rose-600 dark:hover:text-rose-400 transition-all disabled:opacity-50">
-                                {deleting === s.id
-                                  ? <div className="w-3.5 h-3.5 border-2 border-rose-400 border-t-transparent rounded-full animate-spin" />
-                                  : <XMarkIcon className="w-3.5 h-3.5" />}
+                                type="button"
+                                onClick={() => setOpenRowMenuId(prev => prev === s.id ? null : s.id)}
+                                className="inline-flex items-center gap-1 px-3 py-2 rounded-xl border border-border bg-background hover:bg-muted text-xs font-bold text-muted-foreground hover:text-foreground transition-colors min-h-[38px]"
+                                aria-label={`More actions for ${s.full_name}`}
+                              >
+                                <EllipsisVerticalIcon className="w-4 h-4" />
+                                <span>More</span>
                               </button>
-                            )}
-                            <div className="p-1.5 rounded-xl bg-card shadow-sm border border-border text-muted-foreground" onClick={() => setExpanded(isExpanded ? null : s.id)}>
-                              {isExpanded
-                                ? <ChevronUpIcon className="w-3.5 h-3.5" />
-                                : <ChevronDownIcon className="w-3.5 h-3.5" />}
-                            </div>
-                          </div>
-                          {/* Approve/Reject on mobile — compact icon only */}
-                          {!isEnrolled && s.status === 'pending' && (profile?.role === 'admin' || profile?.role === 'teacher') && (
-                            <div className="sm:hidden flex items-center gap-1">
-                              <button onClick={e => { e.stopPropagation(); approve(s.id); }} disabled={acting === s.id}
-                                className="p-1.5 bg-emerald-600/20 border border-emerald-500/30 text-emerald-600 dark:text-emerald-400 rounded-xl transition-all disabled:opacity-50">
-                                <CheckCircleIcon className="w-3.5 h-3.5" />
-                              </button>
-                              <button onClick={e => { e.stopPropagation(); reject(s.id); }} disabled={acting === s.id}
-                                className="p-1.5 bg-rose-600/20 border border-rose-500/30 text-rose-600 dark:text-rose-400 rounded-xl transition-all disabled:opacity-50">
-                                <XCircleIcon className="w-3.5 h-3.5" />
-                              </button>
+                              {openRowMenuId === s.id && (
+                                <>
+                                  <div className="fixed inset-0 z-30" onClick={() => setOpenRowMenuId(null)} />
+                                  <div className="absolute right-0 bottom-11 sm:bottom-auto sm:top-11 z-40 w-52 rounded-xl border border-border bg-background shadow-2xl py-1.5 text-left">
+                                    {isEnrolled && canManage && (
+                                      <button
+                                        type="button"
+                                        onClick={() => {
+                                          setOpenRowMenuId(null);
+                                          setResetPwTarget({ id: s.id, name: s.full_name ?? 'Student' });
+                                          setResetPwValue('');
+                                          setResetPwMsg(null);
+                                        }}
+                                        className="w-full flex items-center gap-2 px-3.5 py-2.5 text-xs font-semibold text-foreground hover:bg-muted transition-colors"
+                                      >
+                                        <KeyIcon className="w-4 h-4 text-amber-600 dark:text-amber-400" />
+                                        Reset Password
+                                      </button>
+                                    )}
+                                    {isEnrolled && s.class_id && (
+                                      <button
+                                        type="button"
+                                        onClick={async () => {
+                                          setOpenRowMenuId(null);
+                                          const className = classMap[s.class_id] ?? 'their class';
+                                          if (!confirm(`Remove ${s.full_name} from ${className}?\n\nTheir portal account will remain active.`)) return;
+                                          const res = await fetch(`/api/classes/${s.class_id}/enroll`, {
+                                            method: 'DELETE',
+                                            headers: { 'Content-Type': 'application/json' },
+                                            body: JSON.stringify({ studentId: s.id }),
+                                          });
+                                          if (!res.ok) { const j = await res.json(); alert(j.error || 'Failed to unenrol'); return; }
+                                          setPortalStudents(prev => prev.map(p => p.id === s.id ? { ...p, class_id: null, section_class: null } : p));
+                                        }}
+                                        className="w-full flex items-center gap-2 px-3.5 py-2.5 text-xs font-semibold text-amber-700 dark:text-amber-300 hover:bg-amber-500/10 transition-colors"
+                                      >
+                                        <XCircleIcon className="w-4 h-4" />
+                                        Remove from Class
+                                      </button>
+                                    )}
+                                    <button
+                                      type="button"
+                                      disabled={deleting === s.id}
+                                      onClick={() => {
+                                        setOpenRowMenuId(null);
+                                        if (isEnrolled) {
+                                          handleDeleteEnrolledStudent(s.id, s.full_name ?? 'this student');
+                                        } else {
+                                          handleDeleteStudent(s.id);
+                                        }
+                                      }}
+                                      className="w-full flex items-center gap-2 px-3.5 py-2.5 text-xs font-bold text-rose-600 dark:text-rose-400 hover:bg-rose-500/10 transition-colors disabled:opacity-50"
+                                    >
+                                      <TrashIcon className="w-4 h-4" />
+                                      {deleting === s.id ? 'Removing…' : 'Delete Student'}
+                                    </button>
+                                  </div>
+                                </>
+                              )}
                             </div>
                           )}
                         </div>

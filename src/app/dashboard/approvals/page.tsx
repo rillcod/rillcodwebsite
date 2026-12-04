@@ -392,50 +392,26 @@ export default function ApprovalsPage() {
 
     return (
         <div className="min-h-screen bg-background text-foreground mobile-page-root">
-            <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8 space-y-8">
+            <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6 space-y-5">
 
-                {/* Tab bar — People */}
-                <div className="flex items-center gap-1 bg-card border border-border rounded-xl p-1 w-fit flex-wrap">
-                    {profile?.role === 'admin' && (
-                      <>
-                        <Link href="/dashboard/schools" className="flex items-center gap-2 px-4 py-2 rounded-lg text-muted-foreground hover:text-foreground hover:bg-muted/50 text-sm font-bold transition-all">
-                            <BuildingOfficeIcon className="w-4 h-4" /> Schools
-                        </Link>
-                        <Link href="/dashboard/teachers" className="flex items-center gap-2 px-4 py-2 rounded-lg text-muted-foreground hover:text-foreground hover:bg-muted/50 text-sm font-bold transition-all">
-                            <AcademicCapIcon className="w-4 h-4" /> Teachers
-                        </Link>
-                      </>
-                    )}
-                    <Link href="/dashboard/students" className="flex items-center gap-2 px-4 py-2 rounded-lg text-muted-foreground hover:text-foreground hover:bg-muted/50 text-sm font-bold transition-all">
-                        <UserGroupIcon className="w-4 h-4" /> Students
-                    </Link>
-                    <Link href="/dashboard/parents" className="flex items-center gap-2 px-4 py-2 rounded-lg text-muted-foreground hover:text-foreground hover:bg-muted/50 text-sm font-bold transition-all">
-                        <UserPlusIcon className="w-4 h-4" /> Parents
-                    </Link>
-                    {profile?.role === 'admin' && (
-                      <Link href="/dashboard/users" className="flex items-center gap-2 px-4 py-2 rounded-lg text-muted-foreground hover:text-foreground hover:bg-muted/50 text-sm font-bold transition-all">
-                          <ShieldCheckIcon className="w-4 h-4" /> Users
-                      </Link>
-                    )}
-                    <span className="flex items-center gap-2 px-4 py-2 rounded-lg bg-primary text-white text-sm font-black">
-                        <ClipboardDocumentCheckIcon className="w-4 h-4" /> Approvals
-                    </span>
-                </div>
-
-                {/* Header */}
-                <div className="bg-card/90 backdrop-blur-2xl border border-border/80 rounded-3xl p-6 sm:p-8 shadow-xl relative overflow-hidden flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
-                    <div className="absolute top-0 right-0 w-48 h-48 bg-primary/10 rounded-full blur-3xl pointer-events-none" />
-                    <div className="relative z-10 flex items-center gap-3.5">
-                        <div className="w-12 h-12 rounded-2xl bg-gradient-to-br from-primary to-indigo-600 text-white border border-primary/30 flex items-center justify-center shadow-xl shadow-primary/30 flex-shrink-0">
-                            <ClipboardDocumentCheckIcon className="w-6 h-6 text-white" />
-                        </div>
-                        <div>
-                            <span className="inline-block px-3 py-1 bg-brand-red-accent text-white text-[9px] font-black uppercase tracking-widest rounded-full shadow-sm mb-1">
-                                Registration Queue · {profile?.role}
-                            </span>
-                            <h1 className="text-2xl sm:text-3xl font-black text-foreground uppercase tracking-tight">Pending Approvals</h1>
-                            <p className="text-muted-foreground text-xs sm:text-sm mt-0.5 font-medium">Review and action pending registrations</p>
-                        </div>
+                {/* Compact Modern Header Bar */}
+                <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+                    <div>
+                        <h1 className="text-2xl sm:text-3xl font-extrabold tracking-tight flex items-center gap-2.5">
+                            <ClipboardDocumentCheckIcon className="w-7 h-7 text-primary shrink-0" />
+                            Pending Approvals
+                        </h1>
+                        <p className="text-muted-foreground text-xs sm:text-sm mt-1 flex flex-wrap items-center gap-x-2 gap-y-0.5">
+                            <span className="text-amber-600 dark:text-amber-400 font-semibold">{students.length} students</span>
+                            <span>·</span>
+                            <span>{prospective.length} special programme</span>
+                            {profile?.role === 'admin' && (
+                                <>
+                                    <span>·</span>
+                                    <span className="text-primary font-semibold">{schools.length} schools</span>
+                                </>
+                            )}
+                        </p>
                     </div>
                 </div>
 
@@ -446,7 +422,7 @@ export default function ApprovalsPage() {
                     </div>
                 )}
                 {actingError && (
-                    <div className="flex items-center justify-between gap-3 bg-rose-500/10 border border-rose-500/20 p-4">
+                    <div className="flex items-center justify-between gap-3 bg-rose-500/10 border border-rose-500/20 rounded-xl p-4">
                         <div className="flex items-center gap-3">
                             <ExclamationTriangleIcon className="w-5 h-5 text-rose-600 dark:text-rose-400 flex-shrink-0" />
                             <p className="text-rose-600 dark:text-rose-400 text-sm">{actingError}</p>
@@ -455,53 +431,19 @@ export default function ApprovalsPage() {
                     </div>
                 )}
 
-                {/* Summary */}
-                <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
-                    <div className="bg-card/90 backdrop-blur-2xl border border-border/80 rounded-3xl p-4 sm:p-6 shadow-xl">
-                        <div className="w-10 h-10 bg-amber-500/10 rounded-xl flex items-center justify-center mb-3">
-                            <UserGroupIcon className="w-5 h-5 text-amber-600 dark:text-amber-400" />
-                        </div>
-                        <p className="text-2xl font-extrabold text-amber-600 dark:text-amber-400">{students.length}</p>
-                        <p className="text-xs text-muted-foreground mt-1">Pending Students</p>
-                    </div>
-                    <div className="bg-card/90 backdrop-blur-2xl border border-border/80 rounded-3xl p-4 sm:p-6 shadow-xl">
-                        <p className="text-2xl font-extrabold text-primary">{students.filter(s => s.enrollment_type === 'school' || !s.enrollment_type).length}</p>
-                        <p className="text-xs text-muted-foreground mt-1">Partner School</p>
-                    </div>
-                    <div className="bg-card/90 backdrop-blur-2xl border border-border/80 rounded-3xl p-4 sm:p-6 shadow-xl">
-                        <p className="text-2xl font-extrabold text-amber-600 dark:text-amber-400">{students.filter(s => s.enrollment_type === 'special').length}</p>
-                        <p className="text-xs text-muted-foreground mt-1">Special Programme</p>
-                    </div>
-                    <div className="bg-card/90 backdrop-blur-2xl border border-border/80 rounded-3xl p-4 sm:p-6 shadow-xl">
-                        <p className="text-2xl font-extrabold text-emerald-600 dark:text-emerald-400">{students.filter(s => s.enrollment_type === 'online').length}</p>
-                        <p className="text-xs text-muted-foreground mt-1">Online School</p>
-                    </div>
-                </div>
-                {profile?.role === 'admin' && schools.length > 0 && (
-                    <div className="bg-card/90 backdrop-blur-2xl border border-border/80 rounded-3xl p-4 sm:p-6 shadow-xl flex items-center gap-4">
-                        <div className="w-10 h-10 bg-primary/10 rounded-xl flex items-center justify-center flex-shrink-0">
-                            <BuildingOfficeIcon className="w-5 h-5 text-primary" />
-                        </div>
-                        <div>
-                            <p className="text-2xl font-extrabold text-primary">{schools.length}</p>
-                            <p className="text-xs text-muted-foreground mt-0.5">Pending School Applications</p>
-                        </div>
-                    </div>
-                )}
-
-                {/* Tabs */}
-                <div className="flex gap-2 bg-card shadow-sm p-1 rounded-xl border border-border w-fit">
+                {/* Scrollable Queue Tabs */}
+                <div className="flex gap-1.5 overflow-x-auto pb-0.5">
                     <button onClick={() => setTab('students')}
-                        className={`px-5 py-2 rounded-xl text-sm font-bold transition-all ${tab === 'students' ? 'bg-primary text-white' : 'text-muted-foreground hover:text-foreground'}`}>
+                        className={`px-4 py-2 rounded-xl text-xs sm:text-sm font-bold whitespace-nowrap transition-colors min-h-[40px] ${tab === 'students' ? 'bg-primary text-primary-foreground shadow-sm' : 'bg-card border border-border text-muted-foreground hover:text-foreground'}`}>
                         Students ({students.length})
                     </button>
                     <button onClick={() => setTab('prospective')}
-                        className={`px-5 py-2 rounded-xl text-sm font-bold transition-all ${tab === 'prospective' ? 'bg-amber-500 text-white' : 'text-muted-foreground hover:text-foreground'}`}>
-                        Special programmes ({prospective.length})
+                        className={`px-4 py-2 rounded-xl text-xs sm:text-sm font-bold whitespace-nowrap transition-colors min-h-[40px] ${tab === 'prospective' ? 'bg-amber-800 text-white shadow-sm' : 'bg-card border border-border text-muted-foreground hover:text-foreground'}`}>
+                        Special Programmes ({prospective.length})
                     </button>
                     {profile?.role === 'admin' && (
                         <button onClick={() => setTab('schools')}
-                            className={`px-5 py-2 rounded-xl text-sm font-bold transition-all ${tab === 'schools' ? 'bg-primary text-white' : 'text-muted-foreground hover:text-foreground'}`}>
+                            className={`px-4 py-2 rounded-xl text-xs sm:text-sm font-bold whitespace-nowrap transition-colors min-h-[40px] ${tab === 'schools' ? 'bg-primary text-primary-foreground shadow-sm' : 'bg-card border border-border text-muted-foreground hover:text-foreground'}`}>
                             Schools ({schools.length})
                         </button>
                     )}

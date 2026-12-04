@@ -350,116 +350,81 @@ export default function UsersPage() {
 
     return (
         <div className="min-h-screen bg-background text-foreground mobile-page-root">
-            <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8 space-y-8">
+            <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6 space-y-5">
 
-                {/* Tab bar — People */}
-                <div className="flex items-center gap-1 bg-card border border-border rounded-xl p-1 w-fit flex-wrap">
-                    <Link href="/dashboard/schools" className="flex items-center gap-2 px-4 py-2 rounded-lg text-muted-foreground hover:text-foreground hover:bg-muted/50 text-sm font-bold transition-all">
-                        <BuildingOfficeIcon className="w-4 h-4" /> Schools
-                    </Link>
-                    <Link href="/dashboard/teachers" className="flex items-center gap-2 px-4 py-2 rounded-lg text-muted-foreground hover:text-foreground hover:bg-muted/50 text-sm font-bold transition-all">
-                        <AcademicCapIcon className="w-4 h-4" /> Teachers
-                    </Link>
-                    <Link href="/dashboard/students" className="flex items-center gap-2 px-4 py-2 rounded-lg text-muted-foreground hover:text-foreground hover:bg-muted/50 text-sm font-bold transition-all">
-                        <UserGroupIcon className="w-4 h-4" /> Students
-                    </Link>
-                    <Link href="/dashboard/parents" className="flex items-center gap-2 px-4 py-2 rounded-lg text-muted-foreground hover:text-foreground hover:bg-muted/50 text-sm font-bold transition-all">
-                        <UserPlusIcon className="w-4 h-4" /> Parents
-                    </Link>
-                    <span className="flex items-center gap-2 px-4 py-2 rounded-lg bg-primary text-white text-sm font-black">
-                        <ShieldCheckIcon className="w-4 h-4" /> Users
-                    </span>
-                    <Link href="/dashboard/approvals" className="flex items-center gap-2 px-4 py-2 rounded-lg text-muted-foreground hover:text-foreground hover:bg-muted/50 text-sm font-bold transition-all">
-                        <ClipboardDocumentCheckIcon className="w-4 h-4" /> Approvals
-                    </Link>
-                </div>
-
-                {/* Header */}
-                <div className="bg-card/90 backdrop-blur-2xl border border-border/80 rounded-3xl p-6 sm:p-8 shadow-xl relative overflow-hidden flex flex-col lg:flex-row lg:items-center lg:justify-between gap-6">
-                    <div className="absolute top-0 right-0 w-48 h-48 bg-primary/10 rounded-full blur-3xl pointer-events-none" />
-                    <div className="relative z-10 flex items-center gap-3.5">
-                        <div className="w-12 h-12 rounded-2xl bg-gradient-to-br from-primary to-indigo-600 text-white border border-primary/30 flex items-center justify-center shadow-xl shadow-primary/30 flex-shrink-0">
-                            <ShieldCheckIcon className="w-6 h-6 text-white" />
-                        </div>
-                        <div>
-                            <span className="inline-block px-3 py-1 bg-brand-red-accent text-white text-[9px] font-black uppercase tracking-widest rounded-full shadow-sm mb-1">
-                                System Administration · Security
-                            </span>
-                            <h1 className="text-2xl sm:text-3xl font-black text-foreground tracking-tight">User administration</h1>
-                            <p className="text-muted-foreground text-xs sm:text-sm mt-0.5 font-medium">
-                                Manage and verify all user accounts across the system
-                                {userTotal != null && userTotal > 0 && (
-                                    <span className="text-muted-foreground/80"> · {userTotal.toLocaleString()} loaded</span>
-                                )}
-                            </p>
-                        </div>
+                {/* Compact Modern Header Bar */}
+                <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+                    <div>
+                        <h1 className="text-2xl sm:text-3xl font-extrabold tracking-tight flex items-center gap-2.5">
+                            <ShieldCheckIcon className="w-7 h-7 text-primary shrink-0" />
+                            Users
+                        </h1>
+                        <p className="text-muted-foreground text-xs sm:text-sm mt-1 flex flex-wrap items-center gap-x-2 gap-y-0.5">
+                            <span>{(userTotal ?? users.length).toLocaleString()} accounts</span>
+                            {filtered.length !== users.length && (
+                                <>
+                                    <span>·</span>
+                                    <span className="text-foreground font-semibold">showing {filtered.length}</span>
+                                </>
+                            )}
+                            {gapCount !== null && gapCount > 0 && (
+                                <>
+                                    <span>·</span>
+                                    <button
+                                        type="button"
+                                        onClick={() => setShowConflicts(!showConflicts)}
+                                        className="text-amber-600 dark:text-amber-400 font-semibold underline decoration-amber-500/40 underline-offset-2"
+                                    >
+                                        {gapCount} conflicts found
+                                    </button>
+                                </>
+                            )}
+                        </p>
                     </div>
 
-                    <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-3">
-                        <div className="flex items-center gap-2">
-                            <button
-                                onClick={() => {
-                                    setCreateForm(previous => ({
-                                        ...previous,
-                                        password: previous.password || generateTempPassword(),
-                                    }));
-                                    setShowCreate(true);
-                                    setCreateErr('');
-                                }}
-                                className="flex-1 sm:flex-none flex items-center justify-center gap-2 px-4 py-2.5 bg-primary hover:bg-primary text-primary-foreground text-sm font-bold rounded-xl transition-all shadow-lg shadow-primary/20"
-                            >
-                                <PlusIcon className="w-4 h-4" /> Create User
-                            </button>
-                            <button
-                                onClick={handleSync}
-                                disabled={syncing}
-                                className={`flex-1 sm:flex-none flex items-center justify-center gap-2 px-4 py-2.5 text-sm font-bold rounded-xl transition-all disabled:opacity-50 ${gapCount ? 'bg-amber-500/20 border border-amber-500/40 text-amber-600 dark:text-amber-400 hover:bg-amber-500/30' : 'bg-card shadow-sm border border-border text-muted-foreground hover:bg-muted hover:text-foreground'}`}
-                            >
-                                {syncing ? <ArrowPathIcon className="w-4 h-4 animate-spin" /> : <BoltIcon className="w-4 h-4" />}
-                                {syncing ? 'Syncing…' : gapCount ? `Sync (${gapCount} gaps)` : 'Sync'}
-                            </button>
-                        </div>
-
-                        <div className="flex items-center gap-2">
-                            <button
-                                onClick={handleRemoveOrphans}
-                                disabled={syncing}
-                                className="flex-1 sm:flex-none flex items-center justify-center gap-2 px-4 py-2.5 text-sm font-bold rounded-xl transition-all disabled:opacity-50 bg-rose-500/10 border border-rose-500/20 text-rose-600 dark:text-rose-400 hover:bg-rose-500/20"
-                                title="Permanently remove unused student rows only; protected and ownership records are skipped"
-                            >
-                                <TrashIcon className="w-4 h-4" />
-                                Purge safe orphans
-                            </button>
-
-                            <div className="flex-1 sm:flex-none bg-card shadow-sm border border-border rounded-xl p-2 px-4 flex items-center justify-between sm:justify-start gap-4 h-[44px]">
-                                <div className="flex items-baseline gap-1.5">
-                                    <p className="text-xl font-black text-foreground">{userTotal ?? users.length}</p>
-                                    <p className="text-[8px] text-muted-foreground uppercase font-black tracking-widest leading-none">Total</p>
-                                </div>
-                                {filtered.length !== users.length && (
-                                    <div className="flex items-baseline gap-1.5">
-                                        <p className="text-sm font-black text-primary">{filtered.length}</p>
-                                        <p className="text-[8px] text-muted-foreground uppercase font-black tracking-widest leading-none">Shown</p>
-                                    </div>
-                                )}
-                                <div className="h-6 w-px bg-muted hidden sm:block" />
-                                <button onClick={load} className="p-1.5 hover:bg-muted rounded-xl transition-colors text-muted-foreground hover:text-foreground">
-                                    <ArrowPathIcon className={`w-4 h-4 ${loading ? 'animate-spin' : ''}`} />
-                                </button>
-                            </div>
-                            {gapCount !== null && gapCount > 0 && (
-                                <button
-                                    onClick={() => setShowConflicts(!showConflicts)}
-                                    className={`flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-black uppercase tracking-widest transition-all border
-                                        ${showConflicts
-                                            ? 'bg-amber-500 text-black border-amber-400'
-                                            : 'bg-amber-600/10 text-amber-600 dark:text-amber-400 border-amber-500/20 hover:bg-amber-600/20'}`}
-                                >
-                                    <ExclamationTriangleIcon className="w-4 h-4" />
-                                    {gapCount} Conflicts Found
-                                </button>
-                            )}
-                        </div>
+                    <div className="flex flex-wrap items-center gap-2">
+                        <button
+                            type="button"
+                            onClick={() => {
+                                setCreateForm(previous => ({
+                                    ...previous,
+                                    password: previous.password || generateTempPassword(),
+                                }));
+                                setShowCreate(true);
+                                setCreateErr('');
+                            }}
+                            className="flex-1 sm:flex-none inline-flex items-center justify-center gap-2 px-4 py-2.5 bg-primary hover:bg-primary/90 text-primary-foreground text-xs sm:text-sm font-bold rounded-xl transition-colors shadow-sm min-h-[42px]"
+                        >
+                            <PlusIcon className="w-4 h-4" /> Create User
+                        </button>
+                        <button
+                            type="button"
+                            onClick={handleSync}
+                            disabled={syncing}
+                            className={`inline-flex items-center justify-center gap-1.5 px-3.5 py-2.5 text-xs font-bold rounded-xl transition-colors disabled:opacity-50 min-h-[42px] ${gapCount ? 'bg-amber-500/15 border border-amber-500/35 text-amber-700 dark:text-amber-300 hover:bg-amber-500/25' : 'bg-card border border-border text-foreground hover:bg-muted'}`}
+                        >
+                            {syncing ? <ArrowPathIcon className="w-4 h-4 animate-spin" /> : <BoltIcon className="w-4 h-4" />}
+                            {syncing ? 'Syncing…' : gapCount ? `Sync (${gapCount})` : 'Sync'}
+                        </button>
+                        <button
+                            type="button"
+                            onClick={handleRemoveOrphans}
+                            disabled={syncing}
+                            className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2.5 text-xs font-bold rounded-xl transition-colors disabled:opacity-50 bg-rose-500/10 border border-rose-500/25 text-rose-700 dark:text-rose-300 hover:bg-rose-500/20 min-h-[42px]"
+                            title="Permanently remove unused student rows only; protected and ownership records are skipped"
+                        >
+                            <TrashIcon className="w-4 h-4" />
+                            Purge Orphans
+                        </button>
+                        <button
+                            type="button"
+                            onClick={load}
+                            className="inline-flex items-center gap-1.5 px-3 py-2.5 bg-card hover:bg-muted border border-border rounded-xl text-xs font-bold text-muted-foreground hover:text-foreground transition-colors min-h-[42px]"
+                            title="Refresh"
+                        >
+                            <ArrowPathIcon className={`w-4 h-4 ${loading ? 'animate-spin' : ''}`} />
+                            <span className="hidden sm:inline">Refresh</span>
+                        </button>
                     </div>
                 </div>
 
@@ -680,45 +645,47 @@ export default function UsersPage() {
                                             </div>
                                         </div>
 
-                                        {/* Action buttons — always visible on mobile, visible on hover on desktop */}
-                                        <div className="flex flex-wrap items-center gap-2 sm:opacity-0 sm:group-hover:opacity-100 transition-opacity ml-0 sm:ml-0 mt-3 sm:mt-0 w-full sm:w-auto pt-2 sm:pt-0 border-t sm:border-t-0 border-border">
+                                        {/* Always-visible, labeled action buttons (mobile & desktop) */}
+                                        <div className="flex flex-wrap items-center gap-2 mt-2 sm:mt-0 w-full sm:w-auto pt-2.5 sm:pt-0 border-t sm:border-t-0 border-border">
                                             {u.role === 'teacher' && (
                                                 <Link
                                                     href="/dashboard/teachers"
-                                                    className="inline-flex items-center gap-2 px-3 py-2 bg-primary/10 hover:bg-primary/20 text-primary text-[10px] font-black uppercase rounded-xl border border-primary/20 transition-all flex-grow sm:flex-grow-0 justify-center"
+                                                    className="inline-flex items-center gap-1.5 px-3 py-2 bg-primary/10 hover:bg-primary/20 text-primary text-xs font-bold rounded-xl border border-primary/20 transition-colors min-h-[38px]"
                                                 >
                                                     <BuildingOfficeIcon className="w-3.5 h-3.5" />
-                                                    Manage Access
+                                                    Manage Teacher
                                                 </Link>
                                             )}
-                                            <div className="flex items-center gap-1.5 ml-auto sm:ml-0">
+                                            <button
+                                                type="button"
+                                                onClick={() => openEdit(u)}
+                                                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-background hover:bg-muted text-foreground text-xs font-bold border border-border transition-colors min-h-[38px]"
+                                            >
+                                                <PencilIcon className="w-3.5 h-3.5 text-primary" />
+                                                Edit
+                                            </button>
+                                            <button
+                                                type="button"
+                                                onClick={() => { setResetTarget({ id: u.id, name: u.full_name }); setResetPw(''); setResetMsg(null); }}
+                                                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-amber-500/10 hover:bg-amber-500/20 text-amber-700 dark:text-amber-300 text-xs font-bold border border-amber-500/25 transition-colors min-h-[38px]"
+                                            >
+                                                <KeyIcon className="w-3.5 h-3.5" />
+                                                Password
+                                            </button>
+                                            {u.id !== profile?.id && (
                                                 <button
-                                                    onClick={() => openEdit(u)}
-                                                    className="p-2.5 sm:p-2 rounded-xl bg-card shadow-sm sm:bg-transparent hover:bg-primary/20 hover:text-primary text-muted-foreground transition-all flex items-center justify-center border border-border sm:border-none"
-                                                    title="Edit user"
+                                                    type="button"
+                                                    onClick={() => handleDelete(u)}
+                                                    disabled={deleting === u.id}
+                                                    className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-rose-500/10 hover:bg-rose-500/20 text-rose-700 dark:text-rose-300 text-xs font-bold border border-rose-500/25 transition-colors disabled:opacity-40 min-h-[38px]"
+                                                    title="Archive account and preserve its records"
                                                 >
-                                                    <PencilIcon className="w-4 h-4" />
+                                                    {deleting === u.id
+                                                        ? <ArrowPathIcon className="w-3.5 h-3.5 animate-spin" />
+                                                        : <TrashIcon className="w-3.5 h-3.5" />}
+                                                    Archive
                                                 </button>
-                                                <button
-                                                    onClick={() => { setResetTarget({ id: u.id, name: u.full_name }); setResetPw(''); setResetMsg(null); }}
-                                                    className="p-2.5 sm:p-2 rounded-xl bg-card shadow-sm sm:bg-transparent hover:bg-amber-500/20 hover:text-amber-600 dark:hover:text-amber-400 text-muted-foreground transition-all flex items-center justify-center border border-border sm:border-none"
-                                                    title="Reset password"
-                                                >
-                                                    <KeyIcon className="w-4 h-4" />
-                                                </button>
-                                                {u.id !== profile?.id && (
-                                                    <button
-                                                        onClick={() => handleDelete(u)}
-                                                        disabled={deleting === u.id}
-                                                        className="p-2.5 sm:p-2 rounded-xl bg-card shadow-sm sm:bg-transparent hover:bg-rose-500/20 hover:text-rose-600 dark:hover:text-rose-400 text-muted-foreground transition-all disabled:opacity-40 flex items-center justify-center border border-border sm:border-none"
-                                                        title="Archive account and preserve its records"
-                                                    >
-                                                        {deleting === u.id
-                                                            ? <ArrowPathIcon className="w-4 h-4 animate-spin" />
-                                                            : <TrashIcon className="w-4 h-4" />}
-                                                    </button>
-                                                )}
-                                            </div>
+                                            )}
                                         </div>
                                     </div>
                                 </div>
