@@ -78,7 +78,7 @@ import { LearnerReportFlowStrip, learnerReportHref } from '@/components/reports/
 import { automaticResultHasNoEvidence, deriveProgressReportResult, isUnsetScore, parseOptionalScore, parseScoreForDisplay, scoreFieldToFormValue } from '@/lib/reports/score';
 import { scoreAuthorityFromStanding } from '@/lib/reports/complement';
 import { applyHostAssessmentToReportScores, hostAssessmentMetricFields } from '@/lib/academic/taught-assessment';
-import { ALL_HOST_ASSESSMENT_KINDS, emptyHostPaperExamIds, emptyHostPaperMarks, formatHostMark, hostPaperLabel, hostPapersComplete, hostPapersFromMetrics, hostSchoolTotal, inferRecordedHostPapers, markFromEarned, mergeHostPaperExamIds, mergeHostPaperMarks, parseActiveHostPapers, pickHostPaperExamIds, SUGGESTED_HOST_PAPER_MAX, type HostAssessmentKind, type HostMark, type HostPaperExamIds, type HostPaperMarks } from '@/lib/academic/host-marks';
+import { ALL_HOST_ASSESSMENT_KINDS, emptyHostPaperExamIds, emptyHostPaperMarks, formatHostMark, HOST_PAPER_SCALE_PRESETS, hostPaperLabel, hostPapersComplete, hostPapersFromMetrics, hostSchoolTotal, inferRecordedHostPapers, markFromEarned, mergeHostPaperExamIds, mergeHostPaperMarks, parseActiveHostPapers, pickHostPaperExamIds, SUGGESTED_HOST_PAPER_MAX, type HostAssessmentKind, type HostMark, type HostPaperExamIds, type HostPaperMarks } from '@/lib/academic/host-marks';
 import { hostPaperEntryHref, hostPaperEntryLabel } from '@/lib/curriculum/href';
 import { resolveReportClassIdentity } from '@/lib/reports/class-identity';
 import { QuickClassScoreTable } from '@/components/reports/QuickClassScoreTable';
@@ -5953,6 +5953,38 @@ function ReportBuilderInner() {
                                                             </button>
                                                         ))}
                                                     </div>
+                                                    {/* 1-Tap School Marking Scale Presets (20/20/60, 15/15/70, 30/70, 40/60, Exam 100) */}
+                                                    <div className="flex flex-wrap items-center gap-1.5 border-b border-border/60 bg-background/60 px-3 py-1.5">
+                                                        <span className="text-[10px] font-black uppercase tracking-wider text-muted-foreground mr-0.5">School Scale:</span>
+                                                        {HOST_PAPER_SCALE_PRESETS.map((preset) => (
+                                                            <button
+                                                                key={preset.id}
+                                                                type="button"
+                                                                onClick={() => {
+                                                                    const nextScope =
+                                                                        preset.papers.length === 3
+                                                                            ? 'three_papers'
+                                                                            : preset.papers.length === 2
+                                                                                ? 'one_test_exam'
+                                                                                : 'exam_only';
+                                                                    setHostPaperScope(nextScope);
+                                                                    setStudentStats((prev) => {
+                                                                        const nextHostPapers = { ...prev.hostPapers };
+                                                                        for (const kind of preset.papers) {
+                                                                            const ceiling = preset.maxByKind[kind] ?? SUGGESTED_HOST_PAPER_MAX[kind];
+                                                                            const existingEarned = prev.hostPapers[kind]?.earned ?? 0;
+                                                                            nextHostPapers[kind] = markFromEarned(Math.min(existingEarned, ceiling), ceiling);
+                                                                        }
+                                                                        return { ...prev, hostPapers: nextHostPapers };
+                                                                    });
+                                                                    setIsDirty(true);
+                                                                }}
+                                                                className="rounded-lg border border-border bg-card px-2 py-0.5 text-[10px] font-bold text-foreground hover:border-primary/50 hover:bg-primary/5 hover:text-primary transition-colors"
+                                                            >
+                                                                {preset.label}
+                                                            </button>
+                                                        ))}
+                                                    </div>
                                                     <div className={`grid grid-cols-1 gap-2 p-2.5 ${hostPaperRows.length === 1 ? 'sm:grid-cols-1' : hostPaperRows.length === 2 ? 'sm:grid-cols-2' : 'sm:grid-cols-3'}`}>
                                                         {hostPaperRows.map((row) => {
                                                             const pct = row.mark?.percent ?? null;
@@ -6809,9 +6841,10 @@ function ReportBuilderInner() {
                                             }}
                                             disabled={saving || publishing || reportIsPublished}
                                             title={reportIsPublished ? 'Already published — manage it in Publish & Share' : !canPublishReport ? (publishQualityIssues[0] || 'Finish required items to publish') : 'Publish and move to next'}
-                                            className={`flex h-8 w-8 sm:h-9 sm:w-9 flex-shrink-0 items-center justify-center rounded-xl bg-emerald-600 hover:bg-emerald-500 text-primary-foreground disabled:opacity-50 touch-manipulation transition-colors shadow-sm ${!canPublishReport ? 'opacity-60' : ''}`}
+                                            className={`inline-flex min-h-[40px] flex-shrink-0 items-center justify-center gap-1.5 rounded-xl bg-emerald-700 hover:bg-emerald-800 px-3 text-xs font-black text-white disabled:opacity-50 touch-manipulation transition-colors shadow-sm ${!canPublishReport ? 'opacity-60' : ''}`}
                                         >
                                             {publishing ? <ArrowPathIcon className="h-3.5 w-3.5 animate-spin" /> : <RocketLaunchIcon className="h-3.5 w-3.5" />}
+                                            <span>{publishing ? 'Publishing…' : 'Publish'}</span>
                                         </button>
 
                                         <button
@@ -6832,10 +6865,10 @@ function ReportBuilderInner() {
                                                 setEditSearch('');
                                             }}
                                             title={currentStudentIdx < navList.length - 1 ? 'Save draft and open next student' : 'Finish class and pick another'}
-                                            className="flex h-8 sm:h-9 flex-shrink-0 items-center gap-1 rounded-xl bg-primary hover:bg-primary/90 px-2.5 sm:px-3 text-xs font-black text-primary-foreground disabled:opacity-50 touch-manipulation transition-colors shadow-sm"
+                                            className="inline-flex min-h-[40px] flex-shrink-0 items-center gap-1 rounded-xl bg-primary hover:bg-primary/90 px-3.5 text-xs font-black text-primary-foreground disabled:opacity-50 touch-manipulation transition-colors shadow-sm"
                                         >
                                             <span>
-                                                {currentStudentIdx < navList.length - 1 ? 'Next' : 'Done'}
+                                                {currentStudentIdx < navList.length - 1 ? 'Save & Next' : 'Done'}
                                             </span>
                                             {currentStudentIdx < navList.length - 1
                                                 ? <ChevronRightIcon className="h-3.5 w-3.5" />

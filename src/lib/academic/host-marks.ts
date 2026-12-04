@@ -70,6 +70,50 @@ export const SUGGESTED_HOST_PAPER_MAX: Record<HostAssessmentKind, number> = {
   examination: 60,
 };
 
+export interface HostPaperScalePreset {
+  id: string;
+  label: string;
+  papers: HostAssessmentKind[];
+  maxByKind: Partial<Record<HostAssessmentKind, number>>;
+}
+
+/**
+ * Common Nigerian school paper splits so teachers can switch a class/report
+ * between 20/20/60, 15/15/70, 30/70, 40/60, or Exam-only 100 in one tap.
+ */
+export const HOST_PAPER_SCALE_PRESETS: readonly HostPaperScalePreset[] = [
+  {
+    id: "20_20_60",
+    label: "20 + 20 + 60",
+    papers: ["first_test", "second_test", "examination"],
+    maxByKind: { first_test: 20, second_test: 20, examination: 60 },
+  },
+  {
+    id: "15_15_70",
+    label: "15 + 15 + 70",
+    papers: ["first_test", "second_test", "examination"],
+    maxByKind: { first_test: 15, second_test: 15, examination: 70 },
+  },
+  {
+    id: "30_70",
+    label: "30 CA + 70 Exam",
+    papers: ["first_test", "examination"],
+    maxByKind: { first_test: 30, examination: 70 },
+  },
+  {
+    id: "40_60",
+    label: "40 CA + 60 Exam",
+    papers: ["first_test", "examination"],
+    maxByKind: { first_test: 40, examination: 60 },
+  },
+  {
+    id: "exam_100",
+    label: "Exam 100",
+    papers: ["examination"],
+    maxByKind: { examination: 100 },
+  },
+] as const;
+
 /** @deprecated Use SUGGESTED_HOST_PAPER_MAX — paper totals are teacher-set. */
 export const HOST_PAPER_MAX = SUGGESTED_HOST_PAPER_MAX;
 
@@ -337,10 +381,10 @@ export function hostAssessmentMetricFields(
     : null;
   const effectivePapers: HostPaperMarks = scopedKinds
     ? {
-        first_test: scopedKinds.includes("first_test") ? papers.first_test : null,
-        second_test: scopedKinds.includes("second_test") ? papers.second_test : null,
-        examination: scopedKinds.includes("examination") ? papers.examination : null,
-      }
+      first_test: scopedKinds.includes("first_test") ? papers.first_test : null,
+      second_test: scopedKinds.includes("second_test") ? papers.second_test : null,
+      examination: scopedKinds.includes("examination") ? papers.examination : null,
+    }
     : papers;
   const total = hostSchoolTotal(effectivePapers, scopedKinds);
   return {
@@ -515,8 +559,8 @@ export function hostLearningEvidence(report: {
 }) {
   const metrics =
     report.engagement_metrics &&
-    typeof report.engagement_metrics === "object" &&
-    !Array.isArray(report.engagement_metrics)
+      typeof report.engagement_metrics === "object" &&
+      !Array.isArray(report.engagement_metrics)
       ? (report.engagement_metrics as Record<string, unknown>)
       : {};
   const num = (value: unknown) => {

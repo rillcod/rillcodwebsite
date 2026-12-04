@@ -135,8 +135,5 @@ export function buildAssignmentEntrySuggestion(type: string, now = new Date()) {
     dueDate: formatDatetimeLocal(due),
     maxPoints: defaults.maxPoints,
     multiStep: defaults.multiStep,
-    reportBucket: defaults.reportBucket,
-    reportBucketLabel: defaults.reportBucketLabel,
-    parentNote: defaults.parentNote,
   };
 }

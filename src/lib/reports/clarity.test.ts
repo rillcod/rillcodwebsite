@@ -33,6 +33,6 @@ describe('report clarity & assignment grading alignment', () => {
     expect(assignmentGradingAlignment('exam').reportBucket).toBe('theory');
     const suggestion = buildAssignmentEntrySuggestion('classwork');
     expect(suggestion.maxPoints).toBe(20);
-    expect(suggestion.reportBucket).toBe('classwork');
+    expect(assignmentGradingAlignment('classwork').reportBucket).toBe('classwork');
   });
 });

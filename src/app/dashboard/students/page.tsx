@@ -1890,7 +1890,7 @@ export default function StudentsPage() {
             <div className="flex flex-col gap-3 rounded-xl border border-amber-500/25 bg-amber-500/10 p-4 sm:flex-row sm:items-center">
               <div className="min-w-0 flex-1">
                 <p className="text-sm font-bold text-amber-700 dark:text-amber-300">Some connected student data needs attention</p>
-                <p className="mt-0.5 text-xs text-muted-foreground">{portalError} Existing student records remain visible.</p>
+                <p className="mt-0.5 text-xs text-muted-foreground">{portalError} Existing student records remain visible and unchanged.</p>
               </div>
               <button
                 type="button"
@@ -1899,7 +1899,7 @@ export default function StudentsPage() {
                 className="inline-flex min-h-10 items-center justify-center gap-2 rounded-xl border border-amber-500/30 bg-background px-4 py-2 text-xs font-bold text-amber-700 transition-colors hover:bg-amber-500/10 disabled:opacity-50 dark:text-amber-300"
               >
                 <ArrowPathIcon className={`h-4 w-4 ${portalLoading ? 'animate-spin' : ''}`} />
-                {portalLoading ? 'Retrying…' : 'Retry'}
+                {portalLoading ? 'Retrying…' : 'Retry linked data'}
               </button>
             </div>
           )}
