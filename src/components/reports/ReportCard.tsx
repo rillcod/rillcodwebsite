@@ -8,6 +8,8 @@ import { deriveProgressReportResult, reportHasDisplayableScores } from '@/lib/re
 import { parseScoreAuthority, progressReportComplement } from '@/lib/reports/complement';
 import { formatHostMark, hostLearningEvidence, hostSchoolScoreboard } from '@/lib/academic/host-marks';
 import { resolveReportClassIdentity } from '@/lib/reports/class-identity';
+import { learningHabitBand, splitReportMetrics } from '@/lib/reports/clarity';
+import { ReportScoreRing } from '@/components/reports/ReportScoreRing';
 
 function SparklesIcon({ className }: { className?: string }) {
     return (
@@ -187,6 +189,7 @@ export default function ReportCard({ report, orgSettings }: {
     const visibleStandardMetrics = showOnlyActive
         ? standardMetrics.filter((item) => activeSet.has(item.key))
         : standardMetrics;
+    const { academic: academicStandardMetrics, habits: habitStandardMetrics } = splitReportMetrics(visibleStandardMetrics);
     const overall = board
         ? (board.total?.percent ?? 0)
         : (report.overall_score != null && Number.isFinite(Number(report.overall_score))
@@ -442,42 +445,60 @@ export default function ReportCard({ report, orgSettings }: {
                                     </>
                                 ) : (
                                     <>
-                                <div style={{ borderBottom: '1px solid #e5e7eb', paddingBottom: 6, display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 4, WebkitPrintColorAdjust: 'exact', printColorAdjust: 'exact' } as React.CSSProperties}>
-                                    <span style={{ fontSize: 8, fontWeight: 900, color: '#9ca3af', textTransform: 'uppercase', letterSpacing: '0.15em', marginRight: 4 }}>Key</span>
-                                    {visibleStandardMetrics.map((item, i) => (
-                                        <span key={item.key} style={{ display: 'inline-flex', alignItems: 'center' }}>
-                                            {i > 0 && <span style={{ color: '#d1d5db', marginRight: 4, fontSize: 8 }}>·</span>}
-                                            <span style={{ width: 6, height: 6, borderRadius: '50%', backgroundColor: item.color, display: 'inline-block', marginRight: 3, flexShrink: 0 }} />
-                                            <span style={{ fontSize: 8, fontWeight: 800, color: item.color }}>{item.short}</span>
-                                            {!showOnlyActive && <span style={{ fontSize: 8, fontWeight: 600, color: '#9ca3af', marginLeft: 1 }}>/{item.pts}%</span>}
-                                        </span>
-                                    ))}
-                                    <span style={{ fontSize: 8, fontWeight: 700, color: '#6b7280', marginLeft: 4 }}>
-                                        {showOnlyActive ? '· Recorded Basis' : '= 100%'}
-                                    </span>
-                                </div>
-                                {visibleStandardMetrics.map((item) => (
-                                    <MetricBar
-                                        key={item.key}
-                                        label={showOnlyActive ? item.label : `${item.label} (${item.pts}%)`}
-                                        value={item.value}
-                                        color={item.color}
-                                    />
-                                ))}
+                                        <div className="flex items-center justify-between border-b border-border pb-1.5">
+                                            <span className="text-[10px] font-black uppercase tracking-widest text-foreground">Academic Performance (Out of 100)</span>
+                                            <span className="text-xs font-black text-primary tabular-nums">{overall}/100</span>
+                                        </div>
+                                        {academicStandardMetrics.map((item) => (
+                                            <MetricBar
+                                                key={item.key}
+                                                label={showOnlyActive ? item.label : `${item.label} (${item.pts}%)`}
+                                                value={item.value}
+                                                color={item.color}
+                                            />
+                                        ))}
+                                        {habitStandardMetrics.length > 0 && (
+                                            <div className="pt-2 mt-1 border-t border-dashed border-border space-y-1.5">
+                                                <p className="text-[9px] font-black uppercase tracking-widest text-muted-foreground">Learning Habits &amp; Attendance</p>
+                                                {habitStandardMetrics.map((h) => {
+                                                    const band = learningHabitBand(h.value);
+                                                    return (
+                                                        <div key={h.key} className="flex items-center justify-between rounded-xl border border-border bg-card px-3 py-1.5">
+                                                            <span className="text-[10px] font-black uppercase tracking-wider text-foreground">{h.label}</span>
+                                                            <span className="inline-flex items-center gap-2">
+                                                                <span className="rounded-full px-2 py-0.5 text-[9px] font-black" style={{ color: band.color, backgroundColor: band.bg }}>{band.label}</span>
+                                                                <span className="text-xs font-black text-foreground tabular-nums">{h.value}%</span>
+                                                            </span>
+                                                        </div>
+                                                    );
+                                                })}
+                                            </div>
+                                        )}
                                     </>
                                 )}
                             </div>
 
-                            {/* Right — weighted grade display */}
+                            {/* Right — visual score ring & WAEC grade */}
                             <div className="col-span-4 flex flex-col items-center justify-center bg-background rounded-[28px] p-4 relative overflow-hidden border border-border" style={{ borderLeft: '4px solid #1a1a2e' }}>
-                                <div className="relative z-10 text-center">
-                                    <SparklesIcon className="w-10 h-10 text-amber-500 mx-auto mb-2" />
-                                    <p className="text-[11px] font-black text-muted-foreground/70 uppercase tracking-[0.2em] mb-1">{board && !board.complete ? 'Result status' : 'WAEC Grade'}</p>
-                                    <h3 className="text-5xl font-black tracking-tight" style={{ color: grade.color }}>{board && !board.complete ? '—' : grade.g}</h3>
-                                    <div className="mt-4 px-4 py-1.5 bg-card rounded-full border border-border">
-                                        <span className="text-xs font-black uppercase tracking-widest text-foreground/80">{board && !board.complete ? 'Awaiting all papers' : grade.label}</span>
+                                <div className="relative z-10 text-center space-y-2">
+                                    <p className="text-[10px] font-black text-muted-foreground uppercase tracking-[0.2em]">
+                                        {board && !board.complete ? 'Result status' : 'WAEC Grade'}
+                                    </p>
+                                    <ReportScoreRing
+                                        percent={board && !board.complete ? 0 : overall}
+                                        gradeCode={board && !board.complete ? '—' : grade.g}
+                                        scoreText={board ? formatHostMark(board.total) : `${overall}/100`}
+                                        strokeColor={board && !board.complete ? '#94a3b8' : grade.color}
+                                        trackColor="#e2e8f0"
+                                        textColor={board && !board.complete ? '#64748b' : grade.color}
+                                        subTextColor="#475569"
+                                        size={108}
+                                    />
+                                    <div className="inline-block px-3.5 py-1 bg-card rounded-full border border-border">
+                                        <span className="text-[11px] font-black uppercase tracking-widest text-foreground/80">
+                                            {board && !board.complete ? 'Awaiting all papers' : grade.label}
+                                        </span>
                                     </div>
-                                    <p className="text-xl font-black text-muted-foreground mt-3">{board ? formatHostMark(board.total) : `${overall}%`}</p>
                                 </div>
                             </div>
 

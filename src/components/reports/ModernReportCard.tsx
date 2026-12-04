@@ -22,6 +22,8 @@ import {
     hostSchoolScoreboard,
 } from '@/lib/academic/host-marks';
 import { resolveReportClassIdentity } from '@/lib/reports/class-identity';
+import { learningHabitBand, splitReportMetrics } from '@/lib/reports/clarity';
+import { ReportScoreRing } from '@/components/reports/ReportScoreRing';
 
 export interface ReportCardData {
     id?: string | null;
@@ -186,6 +188,8 @@ export default function ModernReportCard({ report, orgSettings }: {
         { key: 'assessment' as const, label: copy.assessment, weight: weight('assessment'), value: assessment, color: isIndustrial ? M_INDUST : isExecutive ? M_EXEC[5] : M_FUT[5] },
     ];
     const metrics = showOnlyActive ? allMetrics.filter((m) => activeSet.has(m.key)) : allMetrics;
+    const { academic: academicMetrics, habits: habitMetrics } = splitReportMetrics(metrics);
+    const hasQualifierNotes = Boolean(report.projects_grade || report.homework_grade || report.participation_grade);
 
     return (
         <div
@@ -446,82 +450,121 @@ export default function ModernReportCard({ report, orgSettings }: {
                                                     ) : null}
                                                 </div>
                                                 <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '7px 12px' }}>
-                                                    {activeLearningRows.map((row) => (
-                                                        <div key={row.label}>
-                                                            <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 2 }}>
-                                                                <span style={{ fontSize: 7.5, fontWeight: 900, textTransform: 'uppercase', letterSpacing: '0.08em', color: '#64748b' }}>{row.label}</span>
-                                                                <span style={{ fontSize: 11, fontWeight: 900, color: '#1f2937' }}>{row.value != null ? `${row.value}%` : '—'}</span>
+                                                    {activeLearningRows.map((row) => {
+                                                        const band = learningHabitBand(row.value);
+                                                        return (
+                                                            <div key={row.label}>
+                                                                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 2, gap: 4 }}>
+                                                                    <span style={{ fontSize: 7.5, fontWeight: 900, textTransform: 'uppercase', letterSpacing: '0.08em', color: '#64748b' }}>{row.label}</span>
+                                                                    <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+                                                                        <span style={{ fontSize: 7, fontWeight: 800, color: band.color, background: band.bg, padding: '1px 5px', borderRadius: isIndustrial ? 0 : 999 }}>{band.label}</span>
+                                                                        <span style={{ fontSize: 10, fontWeight: 900, color: '#1f2937' }}>{row.value != null ? `${row.value}%` : '—'}</span>
+                                                                    </span>
+                                                                </div>
+                                                                <div style={{ height: 4.5, width: '100%', background: isIndustrial ? '#f5f5f5' : '#f1f5f9', border: isIndustrial ? '1px solid #000' : '1px solid #e2e8f0', borderRadius: isIndustrial ? 0 : 999, overflow: 'hidden' }}>
+                                                                    <div style={{ height: '100%', width: `${row.value ?? 0}%`, background: isIndustrial ? '#000' : band.color, borderRadius: isIndustrial ? 0 : 999 }} />
+                                                                </div>
                                                             </div>
-                                                            <div style={{ height: 4.5, width: '100%', background: isIndustrial ? '#f5f5f5' : '#f1f5f9', border: isIndustrial ? '1px solid #000' : '1px solid #e2e8f0', borderRadius: isIndustrial ? 0 : 999, overflow: 'hidden' }}>
-                                                                <div style={{ height: '100%', width: `${row.value ?? 0}%`, background: accent, borderRadius: isIndustrial ? 0 : 999 }} />
-                                                            </div>
-                                                        </div>
-                                                    ))}
+                                                        );
+                                                    })}
                                                 </div>
                                             </>
                                         )}
                                     </>
                                 ) : (
                                     <>
-                                        {/* Scoring key */}
-                                        <div style={{ borderBottom: isIndustrial ? '2px solid #000' : '1px solid #e5e7eb', paddingBottom: 6, marginBottom: 9, display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 4 }}>
-                                            <span style={{ fontSize: 7, fontWeight: 900, color: '#9ca3af', textTransform: 'uppercase', letterSpacing: '0.15em', marginRight: 4 }}>Key</span>
-                                            {metrics.map((m, i) => (
-                                                <span key={m.label} style={{ display: 'inline-flex', alignItems: 'center' }}>
-                                                    {i > 0 && <span style={{ color: '#d1d5db', marginRight: 4, fontSize: 7 }}>·</span>}
-                                                    <span style={{ width: 6, height: 6, borderRadius: isIndustrial ? 0 : '50%', backgroundColor: m.color, display: 'inline-block', marginRight: 3, flexShrink: 0 }} />
-                                                    <span style={{ fontSize: 7, fontWeight: 800, color: m.color }}>{m.label}</span>
-                                                    <span style={{ fontSize: 7, fontWeight: 600, color: '#9ca3af', marginLeft: 1 }}>/{m.weight}</span>
-                                                </span>
-                                            ))}
-                                            <span style={{ fontSize: 7, fontWeight: 700, color: '#6b7280', marginLeft: 4 }}>= 100 pts</span>
+                                        {/* Section 1: Academic Performance (/100) */}
+                                        <div style={{ borderBottom: isIndustrial ? '2px solid #000' : '1px solid #e5e7eb', paddingBottom: 5, marginBottom: 8, display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                                            <span style={{ fontSize: 8, fontWeight: 900, color: '#334155', textTransform: 'uppercase', letterSpacing: '0.16em' }}>Academic Performance (Out of 100)</span>
+                                            <span style={{ fontSize: 9, fontWeight: 900, color: accent }}>{overall}/100</span>
                                         </div>
-                                        <div style={{ display: 'flex', flexDirection: 'column', gap: 9 }}>
-                                            {metrics.map(m => (
+                                        <div style={{ display: 'flex', flexDirection: 'column', gap: 7 }}>
+                                            {academicMetrics.map(m => (
                                                 <div key={m.label}>
-                                                    <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 3 }}>
-                                                        <span style={{ fontSize: 8, fontWeight: 900, textTransform: 'uppercase', letterSpacing: '0.1em', color: '#9ca3af' }}>{m.label} ({m.weight})</span>
-                                                        <span style={{ fontSize: 13, fontWeight: 900, fontStyle: 'italic', color: isIndustrial ? '#000' : m.color }}>{m.value}%</span>
+                                                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', marginBottom: 2.5 }}>
+                                                        <span style={{ fontSize: 8, fontWeight: 900, textTransform: 'uppercase', letterSpacing: '0.08em', color: '#475569' }}>
+                                                            {m.label} <span style={{ color: '#94a3b8', fontWeight: 700 }}>({m.weight})</span>
+                                                        </span>
+                                                        <span style={{ fontSize: 12, fontWeight: 900, color: isIndustrial ? '#000' : m.color }}>{m.value}%</span>
                                                     </div>
-                                                    <div style={{ height: 5, width: '100%', background: isIndustrial ? '#f5f5f5' : isExecutive ? '#FFF8EC' : '#f8fafc', border: isIndustrial ? '1px solid #000' : '1px solid #f3f4f6', borderRadius: isIndustrial ? 0 : 999, overflow: 'hidden' }}>
+                                                    <div style={{ height: 5.5, width: '100%', background: isIndustrial ? '#f5f5f5' : isExecutive ? '#FFF8EC' : '#f1f5f9', border: isIndustrial ? '1px solid #000' : '1px solid #e2e8f0', borderRadius: isIndustrial ? 0 : 999, overflow: 'hidden' }}>
                                                         <div style={{ height: '100%', width: `${m.value}%`, background: m.color, borderRadius: isIndustrial ? 0 : 999 }} />
                                                     </div>
                                                 </div>
                                             ))}
                                         </div>
+
+                                        {/* Section 2: Separate Learning Habits & Attendance Strip */}
+                                        {habitMetrics.length > 0 && (
+                                            <div style={{ marginTop: 10, paddingTop: 8, borderTop: isIndustrial ? '2px solid #000' : '1px dashed #cbd5e1' }}>
+                                                <p style={{ fontSize: 7.5, fontWeight: 900, color: '#64748b', textTransform: 'uppercase', letterSpacing: '0.16em', marginBottom: 5 }}>
+                                                    Learning Habits &amp; Attendance
+                                                </p>
+                                                <div style={{ display: 'flex', flexDirection: 'column', gap: 5 }}>
+                                                    {habitMetrics.map(h => {
+                                                        const band = learningHabitBand(h.value);
+                                                        return (
+                                                            <div key={h.label} style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, background: accentLight, border: panelBorder, borderRadius: radiusSm, padding: '5px 9px' }}>
+                                                                <span style={{ fontSize: 8, fontWeight: 900, textTransform: 'uppercase', letterSpacing: '0.08em', color: '#334155' }}>{h.label}</span>
+                                                                <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                                                                    <span style={{ fontSize: 8, fontWeight: 900, color: band.color, background: band.bg, padding: '1.5px 7px', borderRadius: isIndustrial ? 0 : 999 }}>{band.label}</span>
+                                                                    <span style={{ fontSize: 11, fontWeight: 900, color: '#111827' }}>{h.value}%</span>
+                                                                </div>
+                                                            </div>
+                                                        );
+                                                    })}
+                                                </div>
+                                            </div>
+                                        )}
                                     </>
                                 )}
-                                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: 8, marginTop: 10, paddingTop: 10, borderTop: isIndustrial ? '2px solid #000' : '1px solid #f3f4f6' }}>
-                                    {[
-                                        { l: 'Practical / Projects', v: report.projects_grade },
-                                        { l: 'Assignments', v: report.homework_grade },
-                                        { l: 'Classwork', v: report.participation_grade },
-                                    ].map(g => (
-                                        <div key={g.l} style={{ background: accentLight, border: panelBorder, borderRadius: radiusSm, padding: '6px 10px' }}>
-                                            <p style={{ fontSize: 7, fontWeight: 900, color: '#9ca3af', textTransform: 'uppercase', letterSpacing: '0.15em', marginBottom: 3 }}>{g.l}</p>
-                                            <p style={{ fontSize: 11, fontWeight: 900, fontStyle: 'italic', color: isExecutive ? '#1A1A2E' : '#111827', lineHeight: 1.25 }}>{g.v || '—'}</p>
-                                        </div>
-                                    ))}
-                                </div>
+                                {/* Only show teacher qualifier notes when actually filled — eliminates redundant empty '—' boxes */}
+                                {hasQualifierNotes && (
+                                    <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: 8, marginTop: 9, paddingTop: 8, borderTop: isIndustrial ? '2px solid #000' : '1px solid #f1f5f9' }}>
+                                        {[
+                                            { l: 'Project Note', v: report.projects_grade },
+                                            { l: 'Homework Note', v: report.homework_grade },
+                                            { l: 'Class Focus', v: report.participation_grade },
+                                        ].filter(g => g.v).map(g => (
+                                            <div key={g.l} style={{ background: accentLight, border: panelBorder, borderRadius: radiusSm, padding: '5px 8px' }}>
+                                                <p style={{ fontSize: 6.5, fontWeight: 900, color: '#64748b', textTransform: 'uppercase', letterSpacing: '0.12em', marginBottom: 2 }}>{g.l}</p>
+                                                <p style={{ fontSize: 10, fontWeight: 800, color: isExecutive ? '#1A1A2E' : '#111827', lineHeight: 1.25 }}>{g.v}</p>
+                                            </div>
+                                        ))}
+                                    </div>
+                                )}
                             </div>
 
-                            {/* Grade display */}
+                            {/* Visual Score Ring & Grade Card */}
                             <div style={{
                                 background: isIndustrial ? '#000' : isExecutive ? '#1A1A2E' : '#4f46e5',
                                 borderRadius: isIndustrial ? 0 : isExecutive ? 0 : 18,
                                 padding: 14, display: 'flex', flexDirection: 'column',
                                 alignItems: 'center', justifyContent: 'center', textAlign: 'center',
-                                position: 'relative', overflow: 'hidden',
+                                position: 'relative', overflow: 'hidden', gap: 6,
                             }}>
                                 {isExecutive && <div style={{ position: 'absolute', top: 0, left: 0, right: 0, height: 4, background: '#C5A059' }} />}
-                                <span style={{ color: isExecutive ? '#C5A059' : 'rgba(255,255,255,0.4)', display: 'flex', marginBottom: 2 }}><TrophyIcon className="w-5 h-5" /></span>
-                                <p style={{ fontSize: 6, fontWeight: 900, textTransform: 'uppercase', letterSpacing: '0.4em', color: isExecutive ? '#C5A059' : 'rgba(255,255,255,0.55)', marginBottom: 2 }}>{board && !board.complete ? 'Result status' : copy.overallCaption}</p>
-                                <h3 style={{ fontSize: 64, fontWeight: 900, fontStyle: 'italic', lineHeight: 1, color: isIndustrial ? '#fff' : isExecutive ? '#C5A059' : '#fff', marginBottom: 4 }}>{board && !board.complete ? '—' : grade.code}</h3>
-                                <div style={{ padding: '3px 10px', background: isIndustrial ? '#fff' : isExecutive ? '#C5A059' : '#fff', borderRadius: isIndustrial ? 0 : radiusSm, marginBottom: 4 }}>
-                                    <span style={{ fontSize: 7, fontWeight: 900, textTransform: 'uppercase', letterSpacing: '0.2em', color: isIndustrial ? '#000' : isExecutive ? '#1A1A2E' : '#111827' }}>{board && !board.complete ? 'Awaiting all papers' : grade.label}</span>
+                                <p style={{ fontSize: 7, fontWeight: 900, textTransform: 'uppercase', letterSpacing: '0.28em', color: isExecutive ? '#C5A059' : 'rgba(255,255,255,0.72)', margin: 0 }}>
+                                    {board && !board.complete ? 'Result status' : copy.overallCaption}
+                                </p>
+                                <ReportScoreRing
+                                    percent={board && !board.complete ? 0 : overall}
+                                    gradeCode={board && !board.complete ? '—' : grade.code}
+                                    scoreText={board ? formatHostMark(board.total) : `${overall}/100`}
+                                    strokeColor={isIndustrial ? '#ffffff' : isExecutive ? '#C5A059' : '#ffffff'}
+                                    trackColor={isIndustrial ? 'rgba(255,255,255,0.22)' : isExecutive ? 'rgba(197,160,89,0.25)' : 'rgba(255,255,255,0.24)'}
+                                    textColor={isIndustrial ? '#ffffff' : isExecutive ? '#C5A059' : '#ffffff'}
+                                    subTextColor={isExecutive ? 'rgba(197,160,89,0.85)' : 'rgba(255,255,255,0.85)'}
+                                    size={112}
+                                />
+                                <div style={{ padding: '3px 11px', background: isIndustrial ? '#fff' : isExecutive ? '#C5A059' : '#fff', borderRadius: isIndustrial ? 0 : radiusSm }}>
+                                    <span style={{ fontSize: 7.5, fontWeight: 900, textTransform: 'uppercase', letterSpacing: '0.18em', color: isIndustrial ? '#000' : isExecutive ? '#1A1A2E' : '#111827' }}>
+                                        {board && !board.complete ? 'Awaiting all papers' : grade.label}
+                                    </span>
                                 </div>
-                                <p style={{ fontSize: 14, fontWeight: 900, fontStyle: 'italic', color: isExecutive ? 'rgba(197,160,89,0.7)' : 'rgba(255,255,255,0.65)', letterSpacing: '-0.02em' }}>{board ? formatHostMark(board.total) : `${overall}%`}</p>
-                                <p style={{ fontSize: 6, fontWeight: 700, color: isExecutive ? 'rgba(197,160,89,0.5)' : 'rgba(255,255,255,0.35)', marginTop: 2, textAlign: 'center', letterSpacing: '0.05em' }}>{grade.remark}</p>
+                                <p style={{ fontSize: 7, fontWeight: 700, color: isExecutive ? 'rgba(197,160,89,0.7)' : 'rgba(255,255,255,0.65)', margin: 0, textAlign: 'center', lineHeight: 1.3 }}>
+                                    {grade.remark}
+                                </p>
                             </div>
                         </div>
                     </div>

@@ -16,7 +16,7 @@ import { SmartCourseSelect } from '@/components/courses/SmartCourseSelect';
 import { ACCEPTED_DOCUMENT_EXTENSIONS, extractDocumentText } from '@/lib/files/extract-document-text';
 import { dedupeCbtQuestions, resolveMcqAnswerToOption, stripOptionPrefix } from '@/lib/cbt/question-bank-catalog';
 import type { AiDocumentAnalysis } from '@/app/api/ai/analyze-document/route';
-import { buildAssignmentEntrySuggestion } from '@/lib/assignments/predictive-entry';
+import { assignmentGradingAlignment, buildAssignmentEntrySuggestion } from '@/lib/assignments/predictive-entry';
 
 interface Question {
   question_text: string;
@@ -99,7 +99,12 @@ export default function NewAssignmentPage() {
     course_id: '',
     due_date: '',
     max_points: '100',
-    assignment_type: preAssignmentType === 'project' ? 'project' : 'homework',
+    assignment_type:
+      preAssignmentType === 'project'
+        ? 'project'
+        : preAssignmentType === 'classwork'
+          ? 'classwork'
+          : 'homework',
     multi_step: false,
   });
   const [questions, setQuestions] = useState<Question[]>([]);
@@ -898,16 +903,17 @@ export default function NewAssignmentPage() {
               <select value={form.assignment_type}
                 onChange={e => handleAssignmentTypeChange(e.target.value)}
                 className="w-full px-4 py-3 bg-card shadow-sm border border-border rounded-xl text-sm text-foreground focus:outline-none focus:border-amber-500 cursor-pointer">
-                <option value="homework">📚 Homework</option>
-                <option value="project">🛠 Project / Lab</option>
+                <option value="classwork">✏️ Classwork (In-Class)</option>
+                <option value="homework">📚 Homework / Assignment</option>
+                <option value="project">🛠 Project / Practical</option>
                 <option value="coding">💻 Coding Challenge</option>
-                <option value="quiz">📝 Interactive Quiz</option>
-                <option value="exam">🎯 Main Exam</option>
+                <option value="quiz">📝 Quiz / Test (CA)</option>
+                <option value="exam">🎯 Examination</option>
                 <option value="presentation">🎤 Presentation</option>
                 <option value="essay">📄 Essay</option>
                 <option value="research">🔬 Research Assignment</option>
-                <option value="lab">🧪 Science Lab</option>
-                <option value="discussion">💬 Discussion / Reflection</option>
+                <option value="lab">🧪 Lab Practical</option>
+                <option value="discussion">💬 Class Discussion</option>
               </select>
             </div>
 
@@ -920,7 +926,6 @@ export default function NewAssignmentPage() {
                   setForm(f => ({ ...f, max_points: e.target.value }));
                 }}
                 className="w-full px-4 py-3 bg-card shadow-sm border border-border rounded-xl text-sm text-foreground focus:outline-none focus:border-amber-500 transition-colors" />
-              <p className="mt-1 text-[10px] text-muted-foreground">Official report weighting is applied centrally.</p>
             </div>
 
             {/* Due Date */}
@@ -936,6 +941,21 @@ export default function NewAssignmentPage() {
                 className="w-full px-4 py-3 bg-card shadow-sm border border-border rounded-xl text-sm text-foreground focus:outline-none focus:border-amber-500 transition-colors" />
             </div>
           </div>
+
+          {/* Live Grading System Alignment Strip */}
+          {(() => {
+            const alignment = assignmentGradingAlignment(form.assignment_type);
+            return (
+              <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-primary/25 bg-primary/5 px-4 py-2.5 text-xs">
+                <span className="font-bold text-foreground">
+                  Report Card Bucket: <span className="text-primary">{alignment.reportBucketLabel}</span>
+                </span>
+                <span className="text-muted-foreground">
+                  {alignment.parentNote} · Suggested max {alignment.maxPoints} pts
+                </span>
+              </div>
+            );
+          })()}
 
           {/* Multi-step submission toggle — lets students attach multiple work snapshots */}
           <label className="flex items-start gap-3 p-4 bg-card shadow-sm border border-border rounded-xl cursor-pointer hover:border-amber-500/40 transition-colors">
