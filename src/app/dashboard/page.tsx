@@ -205,8 +205,8 @@ export default function DashboardPage() {
 
   return (
     <div className="space-y-4 sm:space-y-6">
-      {/* Parents get a tailored welcome inside ParentDashboard — skip the shared banner. */}
-      {role !== 'parent' && <WelcomeBanner profile={profile} now={now} />}
+      {/* Parents and teachers get a tailored command header inside their own dashboard — skip the duplicate shared banner. */}
+      {role !== 'parent' && role !== 'teacher' && <WelcomeBanner profile={profile} now={now} />}
       <BillingStickyNotices />
 
       {/* Role-specific dashboard */}

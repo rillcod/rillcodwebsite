@@ -12,9 +12,8 @@ import {
   CheckCircleIcon,
   ClipboardDocumentCheckIcon,
   ClipboardDocumentListIcon,
-  CogIcon,
+  DocumentChartBarIcon,
   MagnifyingGlassIcon,
-  UserGroupIcon,
 } from '@/lib/icons';
 import TeacherQuickMaterialsCard from '@/components/dashboard/TeacherQuickMaterialsCard';
 
@@ -56,7 +55,6 @@ export default function TeacherDashboard({
   activities,
   upcomingSlots,
   teacherActionCenter,
-  quickActions,
   dataLoading,
   onRefresh,
 }: TeacherDashboardProps) {
@@ -67,6 +65,7 @@ export default function TeacherDashboard({
 
   const pending = (teacherActionCenter?.ungradedAssignments ?? 0) + (teacherActionCenter?.ungradedExams ?? 0);
   const firstName = (profile.full_name || 'Teacher').trim().split(/\s+/)[0];
+  const studentCountStat = stats.find((s) => s.label === 'Students')?.value;
 
   useEffect(() => {
     const teacherId = authProfile?.id;
@@ -145,10 +144,18 @@ export default function TeacherDashboard({
             <h1 className="text-xl sm:text-2xl font-black tracking-tight text-foreground truncate">
               {greetingForHour()}, {firstName}
             </h1>
-            <p className="text-xs text-muted-foreground mt-0.5">
-              {myClasses.length > 0
-                ? `${myClasses.length} active class${myClasses.length === 1 ? '' : 'es'} · ${upcomingSlots.length} class${upcomingSlots.length === 1 ? '' : 'es'} scheduled today`
-                : 'Manage your classes, attendance, study materials, and student grading from one hub.'}
+            <p className="text-xs text-muted-foreground mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5">
+              <span>{myClasses.length} active class{myClasses.length === 1 ? '' : 'es'}</span>
+              {studentCountStat != null && (
+                <>
+                  <span>·</span>
+                  <Link href="/dashboard/students" className="font-semibold text-foreground hover:text-primary transition-colors">
+                    {studentCountStat} students
+                  </Link>
+                </>
+              )}
+              <span>·</span>
+              <span>{upcomingSlots.length} scheduled today</span>
             </p>
           </div>
 
@@ -156,28 +163,15 @@ export default function TeacherDashboard({
             type="button"
             onClick={onRefresh}
             disabled={dataLoading}
-            className="inline-flex self-start sm:self-center items-center gap-1.5 px-3.5 py-2 text-xs font-bold text-foreground bg-background hover:bg-muted border border-border rounded-xl transition-colors disabled:opacity-40 shrink-0"
+            className="inline-flex self-start sm:self-center items-center gap-1.5 px-3.5 py-2 text-xs font-bold text-foreground bg-background hover:bg-muted border border-border rounded-xl transition-colors disabled:opacity-40 shrink-0 min-h-[38px]"
           >
             <ArrowPathIcon className={`w-3.5 h-3.5 ${dataLoading ? 'animate-spin' : ''}`} />
             Refresh
           </button>
         </div>
 
-        {/* Mobile-First 4-Tile Quick Launch Bar */}
+        {/* 4 Distinct Quick Launch Actions (each verb appears once on the page) */}
         <div className="mt-4 grid grid-cols-2 lg:grid-cols-4 gap-2.5">
-          <Link
-            href="/dashboard/classes"
-            className="flex items-center gap-2.5 rounded-xl border border-border bg-background px-3.5 py-3 hover:border-primary/50 hover:bg-muted/40 transition-colors"
-          >
-            <div className="w-9 h-9 rounded-lg bg-primary/10 text-primary flex items-center justify-center shrink-0">
-              <UserGroupIcon className="w-4 h-4" />
-            </div>
-            <div className="min-w-0">
-              <span className="block text-xs font-black text-foreground truncate">My Classes</span>
-              <span className="block text-[10px] text-muted-foreground truncate">Rosters &amp; teaching</span>
-            </div>
-          </Link>
-
           <Link
             href="/dashboard/attendance"
             className="flex items-center gap-2.5 rounded-xl border border-border bg-background px-3.5 py-3 hover:border-primary/50 hover:bg-muted/40 transition-colors"
@@ -188,19 +182,6 @@ export default function TeacherDashboard({
             <div className="min-w-0">
               <span className="block text-xs font-black text-foreground truncate">Attendance</span>
               <span className="block text-[10px] text-muted-foreground truncate">Mark today&apos;s roll</span>
-            </div>
-          </Link>
-
-          <Link
-            href="/dashboard/cbt/new"
-            className="flex items-center gap-2.5 rounded-xl border border-border bg-background px-3.5 py-3 hover:border-primary/50 hover:bg-muted/40 transition-colors"
-          >
-            <div className="w-9 h-9 rounded-lg bg-amber-500/10 text-amber-700 dark:text-amber-400 flex items-center justify-center shrink-0">
-              <AcademicCapIcon className="w-4 h-4" />
-            </div>
-            <div className="min-w-0">
-              <span className="block text-xs font-black text-foreground truncate">New Exam</span>
-              <span className="block text-[10px] text-muted-foreground truncate">Build CBT paper</span>
             </div>
           </Link>
 
@@ -216,6 +197,32 @@ export default function TeacherDashboard({
                 Grade Queue {pending > 0 ? `(${pending})` : ''}
               </span>
               <span className="block text-[10px] text-muted-foreground truncate">Mark submissions</span>
+            </div>
+          </Link>
+
+          <Link
+            href="/dashboard/reports/builder"
+            className="flex items-center gap-2.5 rounded-xl border border-border bg-background px-3.5 py-3 hover:border-primary/50 hover:bg-muted/40 transition-colors"
+          >
+            <div className="w-9 h-9 rounded-lg bg-primary/10 text-primary flex items-center justify-center shrink-0">
+              <DocumentChartBarIcon className="w-4 h-4" />
+            </div>
+            <div className="min-w-0">
+              <span className="block text-xs font-black text-foreground truncate">Write Reports</span>
+              <span className="block text-[10px] text-muted-foreground truncate">Enter scores &amp; publish</span>
+            </div>
+          </Link>
+
+          <Link
+            href="/dashboard/cbt/new"
+            className="flex items-center gap-2.5 rounded-xl border border-border bg-background px-3.5 py-3 hover:border-primary/50 hover:bg-muted/40 transition-colors"
+          >
+            <div className="w-9 h-9 rounded-lg bg-amber-500/10 text-amber-700 dark:text-amber-400 flex items-center justify-center shrink-0">
+              <AcademicCapIcon className="w-4 h-4" />
+            </div>
+            <div className="min-w-0">
+              <span className="block text-xs font-black text-foreground truncate">New Exam</span>
+              <span className="block text-[10px] text-muted-foreground truncate">Build CBT / paper</span>
             </div>
           </Link>
         </div>
@@ -310,47 +317,20 @@ export default function TeacherDashboard({
         )}
       </section>
 
-      {/* 3. Stats Strip */}
-      <div className="grid grid-cols-3 gap-2.5 sm:gap-4">
-        {dataLoading
-          ? Array.from({ length: 3 }).map((_, i) => (
-            <div key={i} className="bg-card border border-border rounded-2xl p-4 sm:p-5 animate-pulse">
-              <div className="h-7 bg-muted rounded w-1/2 mb-2" />
-              <div className="h-3 bg-muted rounded w-2/3" />
-            </div>
-          ))
-          : stats.map(({ label, value, icon: Icon, href }) => {
-            const inner = (
-              <>
-                <div className="flex items-center justify-between gap-2 mb-2">
-                  <div className="w-8 h-8 rounded-xl bg-primary/10 text-primary flex items-center justify-center shrink-0">
-                    <Icon className="h-4 w-4" />
-                  </div>
-                  {href && <ArrowRightIcon className="h-3.5 w-3.5 text-muted-foreground opacity-60" />}
-                </div>
-                <p className="text-xl sm:text-3xl font-black text-foreground tracking-tight tabular-nums">{value}</p>
-                <p className="text-[10px] text-muted-foreground font-black uppercase tracking-wider mt-1 truncate">{label}</p>
-              </>
-            );
-            const cls = 'bg-card shadow-sm border border-border rounded-2xl p-3.5 sm:p-5 hover:border-primary/40 transition-colors block';
-            return href ? <Link key={label} href={href} className={cls}>{inner}</Link> : <div key={label} className={cls}>{inner}</div>;
-          })}
-      </div>
-
-      {/* 4. Structured Study Materials Publishing Console */}
+      {/* 3. Structured Study Materials Publishing Console */}
       <TeacherQuickMaterialsCard />
 
-      {/* 5. Main 2-Column Area: Grading + Activity (Left) | Today's Timetable + Profile (Right) */}
+      {/* 4. Main 2-Column Area: Pending Grading + Recent Activity (Left) | Today's Timetable (Right) */}
       <div className="grid grid-cols-1 xl:grid-cols-3 gap-5">
         <div className="xl:col-span-2 space-y-5">
-          {/* Grading Center */}
-          {teacherActionCenter !== null && (
+          {/* Pending Grading Breakdown — only shown when there is work waiting to be marked */}
+          {teacherActionCenter !== null && pending > 0 && (
             <div className="bg-card border border-border rounded-2xl p-4 sm:p-5 shadow-sm">
-              <div className="flex items-center justify-between gap-2 mb-4">
+              <div className="flex items-center justify-between gap-2 mb-3">
                 <div>
-                  <p className="text-[10px] font-black text-primary uppercase tracking-widest">Grading Center</p>
+                  <p className="text-[10px] font-black text-primary uppercase tracking-widest">Awaiting Marking</p>
                   <h2 className="text-base font-black text-foreground mt-0.5">
-                    {pending > 0 ? `${pending} submission${pending === 1 ? '' : 's'} to mark` : 'All caught up on marking'}
+                    {pending} submission{pending === 1 ? '' : 's'} to mark
                   </h2>
                 </div>
                 <Link href="/dashboard/grades" className="text-xs font-bold text-primary hover:underline shrink-0">
@@ -360,7 +340,7 @@ export default function TeacherDashboard({
               <div className="grid grid-cols-2 gap-3">
                 <Link
                   href="/dashboard/grades"
-                  className={`flex items-center justify-between gap-3 p-3.5 sm:p-4 border rounded-xl transition-colors ${
+                  className={`flex items-center justify-between gap-3 p-3.5 border rounded-xl transition-colors ${
                     teacherActionCenter.ungradedAssignments > 0
                       ? 'bg-rose-500/5 border-rose-500/25 hover:border-rose-500/50'
                       : 'bg-background border-border hover:border-primary/40'
@@ -376,7 +356,7 @@ export default function TeacherDashboard({
                 </Link>
                 <Link
                   href="/dashboard/grades"
-                  className={`flex items-center justify-between gap-3 p-3.5 sm:p-4 border rounded-xl transition-colors ${
+                  className={`flex items-center justify-between gap-3 p-3.5 border rounded-xl transition-colors ${
                     teacherActionCenter.ungradedExams > 0
                       ? 'bg-amber-500/5 border-amber-500/25 hover:border-amber-500/50'
                       : 'bg-background border-border hover:border-primary/40'
@@ -391,25 +371,6 @@ export default function TeacherDashboard({
                   <ArrowRightIcon className="w-4 h-4 text-muted-foreground shrink-0" />
                 </Link>
               </div>
-            </div>
-          )}
-
-          {/* Extra Quick Actions (from parent props, e.g. Progress Reports / Students) */}
-          {quickActions.length > 0 && (
-            <div className="grid gap-2.5 sm:grid-cols-3">
-              {quickActions.map((action) => (
-                <Link
-                  key={action.href}
-                  href={action.href}
-                  className="flex items-center justify-between gap-2.5 rounded-2xl border border-border bg-card px-4 py-3 hover:border-primary/40 transition-colors"
-                >
-                  <span className="min-w-0">
-                    <span className="block text-xs font-black text-foreground truncate">{action.name}</span>
-                    <span className="block text-[11px] text-muted-foreground truncate">{action.desc}</span>
-                  </span>
-                  <ArrowRightIcon className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
-                </Link>
-              ))}
             </div>
           )}
 
@@ -482,32 +443,6 @@ export default function TeacherDashboard({
                   <p className="text-xs text-muted-foreground font-semibold">No classes scheduled today</p>
                 </div>
               )}
-            </div>
-          </div>
-
-          <div className="bg-card border border-border rounded-2xl p-5 shadow-sm">
-            <div className="flex items-center gap-3 mb-3">
-              <div className="w-11 h-11 rounded-xl bg-primary text-primary-foreground flex items-center justify-center text-base font-black shrink-0">
-                {(profile.full_name ?? 'T')[0].toUpperCase()}
-              </div>
-              <div className="min-w-0">
-                <p className="font-bold text-sm text-foreground truncate">{profile.full_name}</p>
-                <p className="text-xs text-muted-foreground truncate">{profile.email}</p>
-              </div>
-            </div>
-            <div className="pt-3 border-t border-border flex flex-wrap gap-2">
-              <Link
-                href="/dashboard/profile"
-                className="flex-1 inline-flex items-center justify-center gap-1.5 rounded-xl border border-border bg-background px-3 py-2 text-xs font-bold text-foreground hover:bg-muted transition-colors"
-              >
-                <AcademicCapIcon className="w-3.5 h-3.5 text-primary" /> Profile
-              </Link>
-              <Link
-                href="/dashboard/settings"
-                className="flex-1 inline-flex items-center justify-center gap-1.5 rounded-xl border border-border bg-background px-3 py-2 text-xs font-bold text-foreground hover:bg-muted transition-colors"
-              >
-                <CogIcon className="w-3.5 h-3.5 text-primary" /> Settings
-              </Link>
             </div>
           </div>
         </div>
