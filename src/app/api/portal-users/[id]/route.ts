@@ -11,6 +11,7 @@ import {
   protectedAcademicEvidenceMessage,
 } from '@/lib/students/protected-academic-evidence';
 import { requireSupabaseWrite } from '@/lib/supabase/require-result';
+import { handoverTeacherWork, unassignTeacherClasses } from '@/lib/teachers/handover';
 import { prepareRoleSpecificWipe, pruneRegistrationArchiveByEmails, wipePortalUserCascade } from '@/lib/students/permanent-wipe';
 import { preparePortalStructure, clampActiveFlag } from '@/lib/portal/ensure-structure';
 import { getTeacherSchoolIds } from '@/lib/auth-utils';
@@ -301,6 +302,7 @@ export async function DELETE(
 ) {
   const delBody = await request.json().catch(() => ({} as Record<string, unknown>));
   const reassignToTeacherId = typeof delBody.reassignToTeacherId === 'string' ? delBody.reassignToTeacherId : null;
+  const unassignClasses = delBody.unassignClasses === true;
   const supabase = await createServerClient();
   const { data: { user }, error: deleteAuthErr } = await supabase.auth.getUser();
   if (deleteAuthErr || !user) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
@@ -384,52 +386,46 @@ export async function DELETE(
     const { data: owned } = await admin.from('classes').select('id, name, school_id').eq('teacher_id', id);
     const ownedClasses = owned ?? [];
     if (ownedClasses.length > 0) {
-      // Validate the chosen replacement is an active teacher who can access every class's school.
-      let target: { id: string } | null = null;
-      if (reassignToTeacherId && reassignToTeacherId !== id) {
-        const { data: cand } = await admin.from('portal_users')
-          .select('id, role, school_id, is_deleted').eq('id', reassignToTeacherId).maybeSingle();
-        if (cand && cand.role === 'teacher' && cand.is_deleted !== true) {
-          const { data: ts } = await admin.from('teacher_schools').select('school_id').eq('teacher_id', reassignToTeacherId);
-          const reach = new Set([...(ts ?? []).map((r: any) => r.school_id), (cand as any).school_id].filter(Boolean));
-          const coversAll = ownedClasses.every((c) => !c.school_id || reach.has(c.school_id));
-          if (coversAll) target = { id: reassignToTeacherId };
+      if (unassignClasses) {
+        try {
+          await unassignTeacherClasses(admin, ownedClasses.map((c) => c.id));
+        } catch (error) {
+          return NextResponse.json({ error: error instanceof Error ? error.message : 'Failed to detach teacher classes; account was not deleted.' }, { status: 500 });
+        }
+      } else {
+        let target: { id: string } | null = null;
+        if (reassignToTeacherId && reassignToTeacherId !== id) {
+          const { data: cand } = await admin.from('portal_users')
+            .select('id, role, school_id, is_deleted').eq('id', reassignToTeacherId).maybeSingle();
+          if (cand && cand.role === 'teacher' && cand.is_deleted !== true) {
+            target = { id: reassignToTeacherId };
+          }
+        }
+        if (!target) {
+          const schoolIds = [...new Set(ownedClasses.map((c) => c.school_id).filter(Boolean))] as string[];
+          const { data: tsRows } = await admin.from('teacher_schools').select('teacher_id, school_id').in('school_id', schoolIds.length ? schoolIds : ['00000000-0000-0000-0000-000000000000']);
+          const eligibleIds = [...new Set((tsRows ?? []).map((r: any) => r.teacher_id).filter((t: any) => t && t !== id))];
+          const { data: eligible } = eligibleIds.length
+            ? await admin.from('portal_users').select('id, full_name, email').in('id', eligibleIds).eq('role', 'teacher').neq('is_deleted', true)
+            : { data: [] as Array<{ id: string; full_name: string; email: string }> };
+          return NextResponse.json({
+            error: `This teacher owns ${ownedClasses.length} active class(es). Choose a teacher to reassign them to before deleting.`,
+            requiresReassignment: true,
+            ownedClasses: ownedClasses.map((c) => ({ id: c.id, name: c.name })),
+            eligibleTeachers: eligible ?? [],
+          }, { status: 409 });
+        }
+        try {
+          await handoverTeacherWork(admin, {
+            outgoingTeacherId: id,
+            replacementTeacherId: target.id,
+            classIds: ownedClasses.map((c) => c.id),
+            schoolIds: ownedClasses.map((c) => c.school_id).filter((sid): sid is string => Boolean(sid)),
+          });
+        } catch (error) {
+          return NextResponse.json({ error: error instanceof Error ? error.message : 'Teacher reassignment failed; account was not deleted.' }, { status: 500 });
         }
       }
-      if (!target) {
-        const schoolIds = [...new Set(ownedClasses.map((c) => c.school_id).filter(Boolean))] as string[];
-        const { data: tsRows } = await admin.from('teacher_schools').select('teacher_id, school_id').in('school_id', schoolIds.length ? schoolIds : ['00000000-0000-0000-0000-000000000000']);
-        const eligibleIds = [...new Set((tsRows ?? []).map((r: any) => r.teacher_id).filter((t: any) => t && t !== id))];
-        const { data: eligible } = eligibleIds.length
-          ? await admin.from('portal_users').select('id, full_name, email').in('id', eligibleIds).eq('role', 'teacher').neq('is_deleted', true)
-          : { data: [] as Array<{ id: string; full_name: string; email: string }> };
-        return NextResponse.json({
-          error: `This teacher owns ${ownedClasses.length} active class(es). Choose a teacher to reassign them to before deleting.`,
-          requiresReassignment: true,
-          ownedClasses: ownedClasses.map((c) => ({ id: c.id, name: c.name })),
-          eligibleTeachers: eligible ?? [],
-        }, { status: 409 });
-      }
-      // Reassign classes + student ownership to the replacement teacher, and carry the
-      // outgoing teacher's authored work (reports, lessons) under the new teacher's
-      // authorship BEFORE the wipe nulls those references — so nothing is orphaned.
-      const classIds = ownedClasses.map((c) => c.id);
-      try {
-        await requireSupabaseWrite(admin.from('classes').update({ teacher_id: target.id, updated_at: new Date().toISOString() }).in('id', classIds), 'Reassign teacher classes');
-        await requireSupabaseWrite(
-          admin.from('portal_users').update({ primary_teacher_id: target.id, updated_at: new Date().toISOString() })
-            .in('class_id', classIds).eq('role', 'student'),
-          'Reassign class learners to replacement teacher',
-        );
-        await requireSupabaseWrite(admin.from('student_progress_reports').update({ teacher_id: target.id }).eq('teacher_id', id), 'Reassign teacher progress reports');
-        await requireSupabaseWrite(admin.from('lesson_plans').update({ created_by: target.id }).eq('created_by', id), 'Reassign teacher lesson plans');
-        await requireSupabaseWrite(admin.from('registration_batches').update({ created_by: target.id }).eq('created_by', id), 'Reassign teacher registration history');
-      } catch (error) {
-        return NextResponse.json({ error: error instanceof Error ? error.message : 'Teacher reassignment failed; account was not deleted.' }, { status: 500 });
-      }
-      // Registration batches (who bulk-registered the students) follow the replacement teacher
-      // too — so the class's registration history stays attributed to its NEW owner rather
-      // than being nulled by the FK safety-net on wipe.
     }
   }
 

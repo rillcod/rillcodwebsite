@@ -7,23 +7,11 @@ import { useRouter } from "next/navigation";
 import { useAuth } from "@/contexts/auth-context";
 import { createClient } from "@/lib/supabase/client";
 import {
-  UserGroupIcon,
-  BookOpenIcon,
-  ClipboardDocumentListIcon,
-  ChartBarIcon,
-  CalendarIcon,
   CheckCircleIcon,
-  ClockIcon,
-  BellIcon,
   AcademicCapIcon,
   PlusIcon,
-  ArrowRightIcon,
-  StarIcon,
-  FireIcon,
-  TrophyIcon,
   BuildingOfficeIcon,
   PencilSquareIcon,
-  DocumentTextIcon,
   EnvelopeIcon,
   MagnifyingGlassIcon,
   XMarkIcon,
@@ -32,46 +20,13 @@ import {
   ShieldCheckIcon,
   ClipboardIcon,
   ExclamationTriangleIcon,
-  TrashIcon,
   PhoneIcon,
-  UserPlusIcon,
-  ClipboardDocumentCheckIcon,
+  ArrowsRightLeftIcon,
+  EllipsisVerticalIcon,
 } from "@/lib/icons";
 import { generateTempPassword } from "@/lib/utils/password";
+import { TeacherSwapModal } from "@/components/teachers/TeacherSwapModal";
 import { toast } from "sonner";
-
-interface TeacherStats {
-  myClasses: number;
-  totalStudents: number;
-  pendingGrades: number;
-  avgPerformance: number;
-}
-
-interface RecentActivity {
-  id: string;
-  type: "assignment" | "class" | "grade" | "student";
-  title: string;
-  subtitle: string;
-  time: string;
-  color: string;
-}
-
-interface UpcomingClass {
-  id: string;
-  name: string;
-  time: string;
-  students: number;
-  day: string;
-}
-
-const COLORS = [
-  "bg-primary",
-  "bg-primary",
-  "bg-emerald-500",
-  "bg-amber-500",
-  "bg-rose-500",
-  "bg-cyan-500",
-];
 
 export default function TeacherDashboardPage() {
   const { profile, loading: authLoading } = useAuth();
@@ -112,678 +67,6 @@ export default function TeacherDashboardPage() {
   );
 }
 
-/* ════════════════════════════════════════════════════════════
-   TEACHER PERSONAL DASHBOARD — For individual staff
-════════════════════════════════════════════════════════════ */
-function TeacherPersonalDashboard() {
-  const { profile, loading: authLoading } = useAuth();
-  const [stats, setStats] = useState<TeacherStats>({
-    myClasses: 0,
-    totalStudents: 0,
-    pendingGrades: 0,
-    avgPerformance: 0,
-  });
-  const [upcomingClasses, setUpcomingClasses] = useState<UpcomingClass[]>([]);
-  const [recentActivity, setRecentActivity] = useState<RecentActivity[]>([]);
-  const [, setRecentStudents] = useState<any[]>([]);
-  const [perfData, setPerfData] = useState<
-    { label: string; value: number; color: string }[]
-  >([]);
-  const [loading, setLoading] = useState(false);
-  const [now, setNow] = useState<Date | null>(null);
-
-  useEffect(() => {
-    setNow(new Date());
-    const t = setInterval(() => setNow(new Date()), 1000);
-    return () => clearInterval(t);
-  }, []);
-
-  useEffect(() => {
-    if (!profile) return;
-    const supabase = createClient();
-    let cancelled = false;
-
-    async function loadStats() {
-      if (!profile?.id) return;
-      const teacherId = profile.id;
-      setLoading(true);
-      try {
-        // Step 1: get teacher's own assignment IDs (live academic session)
-        const { resolveAssignmentTermId, matchesAssignmentSession } =
-          await import("@/lib/assignments/session");
-        const liveTermId = await resolveAssignmentTermId(supabase as any, {});
-        const { data: myAsgnsRaw, error: asgnErr } = await supabase
-          .from("assignments")
-          .select("id, title, term_id")
-          .eq("created_by", teacherId);
-        if (asgnErr) throw asgnErr;
-
-        const myAsgns = ((myAsgnsRaw || []) as any[]).filter((a) =>
-          matchesAssignmentSession(a.term_id, liveTermId, true)
-        );
-        const aIds = myAsgns.map((a: any) => a.id);
-        const aTitleMap: Record<string, string> = {};
-        myAsgns.forEach((a: any) => {
-          aTitleMap[a.id] = a.title;
-        });
-
-        // Get schools this teacher is assigned to
-        const { data: schools, error: schErr } = await supabase
-          .from("teacher_schools")
-          .select("school_id")
-          .eq("teacher_id", teacherId);
-        if (schErr) throw schErr;
-        const schoolIds = (schools || [])
-          .map((s) => s.school_id)
-          .filter((sid): sid is string => !!sid);
-
-        let studentCountQuery = supabase
-          .from("students")
-          .select("id", { count: "exact", head: true });
-        if (schoolIds.length > 0) {
-          studentCountQuery = studentCountQuery.or(
-            `school_id.in.(${schoolIds.join(",")}),created_by.eq.${teacherId}`
-          );
-        } else {
-          studentCountQuery = studentCountQuery.eq("created_by", teacherId);
-        }
-
-        const [
-          classesRes,
-          pendingRes,
-          studentsHead,
-          gradesRes,
-          recentStudentsRes,
-        ] = await Promise.allSettled([
-          supabase
-            .from("classes")
-            .select(
-              "id, name, max_students, current_students, schedule, status, term_id",
-              { count: "exact" }
-            )
-            .eq("teacher_id", teacherId),
-          aIds.length > 0
-            ? supabase
-                .from("assignment_submissions")
-                .select("id", { count: "exact" })
-                .eq("status", "submitted")
-                .in("assignment_id", aIds)
-            : Promise.resolve({ count: 0, data: [] }),
-          studentCountQuery,
-          aIds.length > 0
-            ? supabase
-                .from("assignment_submissions")
-                .select("grade")
-                .eq("status", "graded")
-                .in("assignment_id", aIds)
-            : Promise.resolve({ data: [] }),
-          supabase
-            .from("students")
-            .select("*")
-            .eq("created_by", teacherId)
-            .order("created_at", { ascending: false })
-            .limit(5),
-        ]);
-
-        // Fetch student names via API (bypasses RLS) then enrich recent submissions
-        const portalUsersRes = await fetch(
-          "/api/portal-users?role=student&scoped=true",
-          { cache: "no-store" }
-        )
-          .then((r) => r.json())
-          .catch(() => ({ data: [] }));
-        const umap: Record<string, string> = {};
-        (portalUsersRes.data ?? []).forEach((u: any) => {
-          umap[u.id] = u.full_name;
-        });
-
-        let recentSubs: any[] = [];
-        if (aIds.length > 0) {
-          const { data: rawSubs } = await supabase
-            .from("assignment_submissions")
-            .select(
-              "id, status, submitted_at, assignment_id, portal_user_id, user_id"
-            )
-            .in("assignment_id", aIds)
-            .order("submitted_at", { ascending: false })
-            .limit(5);
-          recentSubs = (rawSubs ?? []).map((s: any) => ({
-            ...s,
-            portal_users: {
-              full_name: umap[s.portal_user_id ?? s.user_id] ?? "Student",
-            },
-            assignments: { title: aTitleMap[s.assignment_id] ?? "—" },
-          }));
-        }
-
-        const classRowsRaw =
-          classesRes.status === "fulfilled" ? classesRes.value.data ?? [] : [];
-        const classRows = (classRowsRaw as any[]).filter(
-          (c) => !liveTermId || !c.term_id || c.term_id === liveTermId
-        );
-        const pendingCnt =
-          pendingRes.status === "fulfilled" ? pendingRes.value.count ?? 0 : 0;
-        const totalStudents =
-          studentsHead.status === "fulfilled"
-            ? studentsHead.value.count ?? 0
-            : 0;
-        const gradeRows =
-          gradesRes.status === "fulfilled" ? gradesRes.value.data ?? [] : [];
-        const registeredStudents =
-          recentStudentsRes.status === "fulfilled"
-            ? recentStudentsRes.value.data ?? []
-            : [];
-        const grades = gradeRows
-          .map((g: any) => Number(g.grade))
-          .filter(Boolean);
-        const avgPerf = grades.length
-          ? Math.round(
-              grades.reduce((a: number, b: number) => a + b, 0) / grades.length
-            )
-          : 0;
-
-        if (!cancelled) {
-          setStats({
-            myClasses: classRows.length,
-            totalStudents,
-            pendingGrades: pendingCnt,
-            avgPerformance: avgPerf,
-          });
-
-          // Build upcoming classes from real data - sort by schedule time
-          const sortedClasses = [...classRows].sort((a: any, b: any) => {
-            // Parse schedule time (format: "HH:MM" or "HH:MM AM/PM")
-            const timeA = a.schedule ?? "";
-            const timeB = b.schedule ?? "";
-            return timeA.localeCompare(timeB);
-          });
-
-          setUpcomingClasses(
-            sortedClasses.slice(0, 4).map((c: any, i: number) => ({
-              id: c.id,
-              name: c.name,
-              time: c.schedule ?? "—",
-              students: c.current_students ?? 0,
-              day: c.status === "active" ? "Active" : "Scheduled",
-            }))
-          );
-
-          // Build activity from recent submissions
-          setRecentActivity(
-            recentSubs.map((s: any) => ({
-              id: s.id,
-              type: "grade",
-              title:
-                s.status === "submitted"
-                  ? "New Submission"
-                  : "Submission Graded",
-              subtitle: `${(s.portal_users as any)?.full_name ?? "Student"} — ${
-                (s.assignments as any)?.title ?? "Assignment"
-              }`,
-              time: s.submitted_at
-                ? new Date(s.submitted_at).toLocaleDateString()
-                : "—",
-              color:
-                s.status === "submitted"
-                  ? "text-amber-600 dark:text-amber-400"
-                  : "text-emerald-600 dark:text-emerald-400",
-            }))
-          );
-
-          setRecentStudents(registeredStudents);
-
-          // Performance bars from real classes
-          const COLORS_PERF = [
-            "bg-primary",
-            "bg-primary",
-            "bg-emerald-500",
-            "bg-amber-500",
-          ];
-          setPerfData(
-            classRows.slice(0, 4).map((c: any, i: number) => ({
-              label: c.name,
-              value:
-                c.current_students && c.max_students
-                  ? Math.round((c.current_students / c.max_students) * 100)
-                  : 0,
-              color: COLORS_PERF[i % COLORS_PERF.length],
-            }))
-          );
-        }
-      } catch {
-        /* fail silently */
-      } finally {
-        if (!cancelled) setLoading(false);
-      }
-    }
-    loadStats();
-    return () => {
-      cancelled = true;
-    };
-  }, [profile?.id]); // eslint-disable-line
-
-  if (authLoading || !profile) return null;
-
-  if (loading) {
-    return (
-      <div className="min-h-screen flex items-center justify-center bg-background mobile-page-root">
-        <div className="flex flex-col items-center gap-4">
-          <div className="w-14 h-14 border-4 border-primary border-t-transparent rounded-full animate-spin" />
-          <p className="text-muted-foreground text-sm font-medium tracking-widest uppercase">
-            Syncing Dashboard…
-          </p>
-        </div>
-      </div>
-    );
-  }
-
-  const statCards = [
-    {
-      label: "My Classes",
-      value: stats.myClasses,
-      icon: BookOpenIcon,
-      color: "from-primary to-primary",
-      change: "+1 this month",
-      href: "/dashboard/classes",
-    },
-    {
-      label: "Total Students",
-      value: stats.totalStudents,
-      icon: UserGroupIcon,
-      color: "from-primary to-primary from-primary to-primary",
-      change: "+5 this week",
-      href: "/dashboard/students",
-    },
-    {
-      label: "Pending Grades",
-      value: stats.pendingGrades,
-      icon: ClipboardDocumentListIcon,
-      color: "from-primary to-primary from-primary to-primary",
-      change: "Needs attention",
-      href: "/dashboard/grading",
-    },
-    {
-      label: "Avg Performance",
-      value: `${stats.avgPerformance}%`,
-      icon: ChartBarIcon,
-      color: "from-primary to-primary from-primary to-primary",
-      change: "+2% vs last week",
-      href: "/dashboard/learner-progress",
-    },
-  ];
-
-  const quickActions = [
-    {
-      label: "Open Class Workspace",
-      icon: PlusIcon,
-      href: "/dashboard/classes",
-      color: "bg-primary hover:bg-primary/90",
-    },
-    {
-      label: "Take Attendance",
-      icon: CheckCircleIcon,
-      href: "/dashboard/classes",
-      color: "bg-primary hover:bg-primary",
-    },
-    {
-      label: "Grade Submissions",
-      icon: PencilSquareIcon,
-      href: "/dashboard/grading",
-      color: "bg-amber-600 hover:bg-amber-700",
-    },
-    {
-      label: "View Progress",
-      icon: ChartBarIcon,
-      href: "/dashboard/learner-progress",
-      color: "bg-emerald-600 hover:bg-emerald-700",
-    },
-    {
-      label: "Academic Office",
-      icon: DocumentTextIcon,
-      href: "/dashboard/academic",
-      color: "bg-cyan-600 hover:bg-cyan-700",
-    },
-    {
-      label: "Notification preferences",
-      icon: BellIcon,
-      href: "/dashboard/settings?tab=notifications",
-      color: "bg-rose-600 hover:bg-rose-700",
-    },
-  ];
-
-  return (
-    <div className="min-h-screen bg-background text-foreground mobile-page-root">
-      <div className="space-y-6 sm:space-y-8">
-        {/* Header */}
-        <div className="bg-card/90 backdrop-blur-2xl border border-border/80 rounded-3xl p-6 sm:p-12 md:p-16 relative overflow-hidden shadow-xl group">
-          <div className="absolute top-0 right-0 w-[500px] h-[500px] bg-primary/10 blur-[120px] -mr-64 -mt-64 pointer-events-none group-hover:bg-primary/20 transition-all duration-1000" />
-          <div className="absolute bottom-0 left-0 w-[300px] h-[300px] bg-indigo-600/10 blur-[100px] -ml-32 -mb-32 pointer-events-none" />
-
-          <div className="relative z-10 flex flex-col md:flex-row md:items-center justify-between gap-10">
-            <div className="space-y-6">
-              <div className="flex items-center gap-3">
-                <div className="px-3 py-1 bg-brand-red-accent text-white text-[9px] font-black uppercase tracking-widest rounded-full shadow-sm">
-                  Teacher Nucleus
-                </div>
-                <div className="flex items-center gap-2">
-                  <div className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse" />
-                  <span className="text-xs font-black text-muted-foreground/70 uppercase tracking-widest">
-                    Active Session
-                  </span>
-                </div>
-              </div>
-
-              <h1 className="text-4xl sm:text-7xl font-black text-foreground tracking-tighter leading-[0.9]">
-                Greetings, <br />
-                <span className="text-transparent bg-clip-text bg-gradient-to-r from-primary to-indigo-400">
-                  {profile?.full_name?.split(" ")?.[0] || "Educator"}
-                </span>
-              </h1>
-
-              <div className="flex items-center gap-6 pt-2">
-                <div
-                  className="flex items-center gap-2.5 px-6 py-3 bg-card shadow-sm border border-border rounded-xl text-[11px] font-black uppercase tracking-widest text-muted-foreground shadow-xl"
-                  suppressHydrationWarning
-                >
-                  <ClockIcon className="w-4 h-4 text-primary" />
-                  {now
-                    ? now.toLocaleDateString("en-GB", {
-                        weekday: "short",
-                        day: "numeric",
-                        month: "short",
-                      })
-                    : ""}
-                </div>
-              </div>
-            </div>
-
-            <div className="hidden lg:block relative">
-              <div className="w-32 h-32 sm:w-48 sm:h-48 rounded-[2.5rem] bg-gradient-to-br from-primary to-indigo-600 flex items-center justify-center text-5xl sm:text-7xl font-black text-foreground shadow-3xl -rotate-3 hover:rotate-0 transition-transform duration-500">
-                {profile?.full_name?.[0]?.toUpperCase() || "?"}
-              </div>
-              <div className="absolute -top-4 -right-4 w-12 h-12 sm:w-16 sm:h-16 bg-card rounded-xl flex items-center justify-center text-foreground shadow-2xl rotate-12">
-                <AcademicCapIcon className="w-6 h-6 sm:w-8 sm:h-8 text-primary" />
-              </div>
-            </div>
-          </div>
-        </div>
-
-        {/* ── STAT CARDS ── */}
-        <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
-          {statCards.map((card) => (
-            <Link
-              key={card.label}
-              href={card.href}
-              className="group relative overflow-hidden rounded-xl bg-card shadow-sm border border-border p-5 sm:p-6 hover:border-primary/30 hover:bg-white/8 transition-all duration-300"
-            >
-              <div
-                className={`absolute inset-0 bg-gradient-to-br ${card.color} opacity-0 group-hover:opacity-10 transition-opacity duration-300`}
-              />
-              <div className="flex items-start justify-between mb-4 sm:mb-6">
-                <div
-                  className={`w-10 h-10 sm:w-12 sm:h-12 rounded-xl bg-card shadow-sm border border-border flex items-center justify-center group-hover:scale-110 transition-transform`}
-                >
-                  <card.icon className="w-5 h-5 sm:w-6 sm:h-6 text-muted-foreground group-hover:text-foreground transition-colors" />
-                </div>
-                <ArrowRightIcon className="w-4 h-4 text-muted-foreground group-hover:text-foreground group-hover:translate-x-1 transition-all" />
-              </div>
-              <p className="text-2xl sm:text-3xl font-black text-foreground mb-0.5 sm:mb-1">
-                {card.value}
-              </p>
-              <p className="text-xs text-muted-foreground/70 font-black uppercase tracking-widest">
-                {card.label}
-              </p>
-              <div className="mt-4 pt-4 border-t border-border flex items-center justify-between">
-                <span className="text-[9px] font-bold text-muted-foreground uppercase tracking-widest">
-                  {card.change}
-                </span>
-                <div
-                  className={`w-1.5 h-1.5 rounded-full bg-gradient-to-r ${card.color}`}
-                />
-              </div>
-            </Link>
-          ))}
-        </div>
-
-        <div className="grid grid-cols-1 lg:grid-cols-3 gap-8">
-          {/* ── TODAY'S CLASSES ── */}
-          <div className="lg:col-span-2 space-y-6">
-            <div className="flex items-center justify-between border-b border-border pb-4">
-              <h2 className="text-xl font-black text-foreground flex items-center gap-3">
-                <CalendarIcon className="w-6 h-6 text-primary" />
-                Schedules
-              </h2>
-              <Link
-                href="/dashboard/classes"
-                className="text-[10px] font-black text-primary hover:text-foreground uppercase tracking-widest flex items-center gap-2 transition-all"
-              >
-                Registry <ArrowRightIcon className="w-3.5 h-3.5" />
-              </Link>
-            </div>
-
-            <div className="grid grid-cols-1 gap-4">
-              {upcomingClasses.length === 0 ? (
-                <div className="py-12 text-center bg-card shadow-sm border border-border rounded-xl">
-                  <p className="text-muted-foreground text-xs font-black uppercase tracking-widest italic">
-                    No classes scheduled yet
-                  </p>
-                </div>
-              ) : (
-                upcomingClasses.map((cls, i) => (
-                  <div
-                    key={cls.id}
-                    className="group flex flex-col sm:flex-row items-start sm:items-center gap-4 sm:gap-6 bg-card/90 backdrop-blur-2xl border border-border/80 rounded-3xl p-4 sm:p-6 shadow-xl hover:bg-muted hover:border-primary/30 transition-all"
-                  >
-                    <div
-                      className={`w-14 h-14 rounded-xl ${
-                        COLORS[i % COLORS.length]
-                      } flex items-center justify-center flex-shrink-0 group-hover:scale-110 transition-transform shadow-2xl`}
-                    >
-                      <BookOpenIcon className="w-7 h-7 text-foreground" />
-                    </div>
-                    <div className="flex-1 min-w-0">
-                      <h3 className="text-lg font-black text-foreground mb-1.5 truncate group-hover:text-primary transition-colors">
-                        {cls.name}
-                      </h3>
-                      <div className="flex flex-wrap items-center gap-4 text-xs font-bold uppercase tracking-widest text-muted-foreground/70">
-                        <span className="flex items-center gap-2">
-                          <ClockIcon className="w-4 h-4 text-primary" />
-                          {cls.time}
-                        </span>
-                        <span className="flex items-center gap-2">
-                          <UserGroupIcon className="w-4 h-4 text-primary" />
-                          {cls.students} Enrollments
-                        </span>
-                      </div>
-                    </div>
-                    <div
-                      className={`mt-2 sm:mt-0 px-4 py-1.5 rounded-full text-[10px] font-black uppercase tracking-widest border ${
-                        cls.day === "Active"
-                          ? "bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border-emerald-500/20"
-                          : "bg-card shadow-sm text-muted-foreground border-border"
-                      }`}
-                    >
-                      {cls.day}
-                    </div>
-                  </div>
-                ))
-              )}
-            </div>
-
-            {/* ── QUICK ACTIONS ── */}
-            <div className="pt-6 sm:pt-8">
-              <h2 className="text-xl font-black text-foreground mb-6 flex items-center gap-3">
-                <TrophyIcon className="w-6 h-6 text-amber-600 dark:text-amber-400" />
-                Tools
-              </h2>
-              <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
-                {quickActions.map((action) => (
-                  <Link
-                    key={action.label}
-                    href={action.href}
-                    className={`flex flex-col gap-3 ${action.color} text-foreground font-black text-[10px] uppercase tracking-widest px-5 py-6 rounded-xl transition-all duration-300 hover:scale-[1.05] hover:shadow-2xl hover:shadow-black active:scale-95 border border-border`}
-                  >
-                    <action.icon className="w-6 h-6 opacity-60" />
-                    {action.label}
-                  </Link>
-                ))}
-              </div>
-            </div>
-          </div>
-
-          {/* ── SIDEBAR: Activity + Performance ── */}
-          <div className="space-y-6">
-            {/* Recent Activity */}
-            <div className="bg-card shadow-sm border border-border rounded-xl overflow-hidden shadow-2xl">
-              <div className="p-5 sm:p-6 border-b border-border flex items-center justify-between bg-white/[0.02]">
-                <h3 className="text-xs font-black text-foreground uppercase tracking-widest flex items-center gap-3">
-                  <BellIcon className="w-4 h-4 text-primary" /> Live Logs
-                </h3>
-              </div>
-              <div className="divide-y divide-white/5">
-                {recentActivity.length === 0 ? (
-                  <div className="p-10 text-center opacity-20 italic text-xs font-bold uppercase tracking-widest uppercase">
-                    Idle
-                  </div>
-                ) : (
-                  recentActivity.map((act) => (
-                    <div
-                      key={act.id}
-                      className="p-5 hover:bg-card shadow-sm transition-colors group"
-                    >
-                      <div className="flex items-center justify-between mb-1">
-                        <p
-                          className={`text-xs font-black uppercase tracking-widest ${act.color}`}
-                        >
-                          {act.title}
-                        </p>
-                        <span className="text-xs font-bold text-muted-foreground/70">
-                          {act.time}
-                        </span>
-                      </div>
-                      <p className="text-sm font-bold text-slate-700 dark:text-slate-300 group-hover:text-foreground transition-colors">
-                        {act.subtitle}
-                      </p>
-                    </div>
-                  ))
-                )}
-              </div>
-            </div>
-
-            {/* Performance Summary */}
-            <div className="bg-background border border-border rounded-xl p-6 sm:p-8 shadow-2xl shadow-primary/5">
-              <h3 className="text-xs font-black text-foreground uppercase tracking-widest mb-6 flex items-center gap-3">
-                <StarIcon className="w-4 h-4 text-amber-600 dark:text-amber-400 shadow-xl" /> Scores
-              </h3>
-              <div className="space-y-6">
-                {perfData.length === 0 ? (
-                  <p className="text-muted-foreground text-xs italic font-bold tracking-widest uppercase px-2 py-8 text-center border-2 border-dashed border-border rounded-xl">
-                    No metrics yet
-                  </p>
-                ) : (
-                  perfData.map((item) => (
-                    <div key={item.label} className="space-y-2">
-                      <div className="flex justify-between items-center px-1">
-                        <span className="text-xs font-black uppercase tracking-widest text-muted-foreground/70 truncate pr-4">
-                          {item.label}
-                        </span>
-                        <span className="text-xs font-black text-foreground">
-                          {item.value}%
-                        </span>
-                      </div>
-                      <div className="w-full h-1.5 rounded-full bg-card shadow-sm p-[1px]">
-                        <div
-                          className={`h-full rounded-full ${item.color.replace(
-                            "bg-",
-                            "bg-gradient-to-r from-"
-                          )} to-white transition-all duration-1000 shadow-[0_0_8px_rgba(255,255,255,0.2)]`}
-                          style={{ width: `${item.value}%` }}
-                        />
-                      </div>
-                    </div>
-                  ))
-                )}
-              </div>
-            </div>
-
-            {/* Pending Grading Banner */}
-            {stats.pendingGrades > 0 && (
-              <div className="relative group overflow-hidden">
-                <div className="absolute inset-0 bg-gradient-to-r from-primary to-primary to-rose-600 rounded-xl opacity-10 group-hover:opacity-20 transition-opacity"></div>
-                <div className="relative bg-card shadow-sm border border-amber-500/20 rounded-xl p-6 sm:p-8">
-                  <div className="flex items-start gap-4">
-                    <div className="w-12 h-12 rounded-xl bg-amber-500/20 flex items-center justify-center flex-shrink-0 animate-bounce">
-                      <ClipboardDocumentListIcon className="w-6 h-6 text-amber-600 dark:text-amber-400" />
-                    </div>
-                    <div className="flex-1">
-                      <p className="text-xs font-black text-foreground uppercase tracking-widest">
-                        {stats.pendingGrades} Due Tasks
-                      </p>
-                      <p className="text-muted-foreground text-[10px] mt-1 font-bold uppercase tracking-widest">
-                        Grading backlog detected
-                      </p>
-                      <Link
-                        href="/dashboard/grading"
-                        className="inline-flex items-center gap-2 mt-4 text-[10px] font-black text-amber-600 dark:text-amber-400 hover:text-foreground uppercase tracking-widest transition-all"
-                      >
-                        Action <ArrowRightIcon className="w-3.5 h-3.5" />
-                      </Link>
-                    </div>
-                  </div>
-                </div>
-              </div>
-            )}
-          </div>
-        </div>
-
-        {/* ── FOOTER STATS ── */}
-        <div className="grid grid-cols-2 lg:grid-cols-4 gap-4 bg-card shadow-sm p-4 sm:p-6 rounded-xl border border-border">
-          {[
-            {
-              label: "Classes",
-              value: stats.myClasses,
-              icon: AcademicCapIcon,
-              color: "text-primary",
-            },
-            {
-              label: "Students",
-              value: stats.totalStudents,
-              icon: UserGroupIcon,
-              color: "text-primary",
-            },
-            {
-              label: "Pending",
-              value: stats.pendingGrades,
-              icon: DocumentTextIcon,
-              color: "text-amber-600 dark:text-amber-400",
-            },
-            {
-              label: "Efficiency",
-              value: `${stats.avgPerformance}%`,
-              icon: FireIcon,
-              color: "text-emerald-600 dark:text-emerald-400",
-            },
-          ].map((item) => (
-            <div
-              key={item.label}
-              className="flex flex-col items-center justify-center py-4 px-2 hover:bg-card shadow-sm rounded-xl transition-all group"
-            >
-              <item.icon
-                className={`w-5 h-5 ${item.color} mb-3 group-hover:scale-110 transition-transform`}
-              />
-              <p className="text-xl sm:text-2xl font-black text-foreground group-hover:text-primary transition-colors tabular-nums">
-                {item.value}
-              </p>
-              <p className="text-xs text-muted-foreground/70 font-black uppercase tracking-widest mt-1">
-                {item.label}
-              </p>
-            </div>
-          ))}
-        </div>
-      </div>
-    </div>
-  );
-}
 
 /* ════════════════════════════════════════════════════════════
    ADMIN VIEW — Full teacher roster
@@ -827,7 +110,8 @@ function AdminTeacherView() {
     name: string;
   } | null>(null);
   const [editingTeacher, setEditingTeacher] = useState<any | null>(null);
-  const [deleting, setDeleting] = useState<string | null>(null);
+  const [swapTarget, setSwapTarget] = useState<any | null>(null);
+  const [openMenuId, setOpenMenuId] = useState<string | null>(null);
   const [schools, setSchools] = useState<any[]>([]);
   const [selectedSchools, setSelectedSchools] = useState<string[]>([]);
   const [staffDeployment, setStaffDeployment] = useState<Record<string, any[]>>(
@@ -1050,67 +334,6 @@ function AdminTeacherView() {
     }
   };
 
-  const handleDeleteTeacher = async (id: string) => {
-    if (
-      !confirm(
-        "Permanently delete this teacher? Their account and login are fully removed. This cannot be undone."
-      )
-    )
-      return;
-    setDeleting(id);
-    try {
-      const del = async (reassignToTeacherId?: string) =>
-        fetch(`/api/portal-users/${id}`, {
-          method: "DELETE",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify(
-            reassignToTeacherId ? { reassignToTeacherId } : {}
-          ),
-        });
-      let res = await del();
-      // The teacher still owns active classes → the API asks who to hand them to first.
-      if (res.status === 409) {
-        const j = await res.json();
-        if (j?.requiresReassignment) {
-          const opts: Array<{ id: string; full_name: string }> =
-            j.eligibleTeachers ?? [];
-          if (opts.length === 0) {
-            throw new Error(
-              `This teacher owns ${
-                j.ownedClasses?.length ?? 0
-              } active class(es), and no other teacher shares those schools. Add a teacher to the school, or reassign the classes first.`
-            );
-          }
-          const pick = window.prompt(
-            `This teacher owns ${
-              j.ownedClasses?.length ?? 0
-            } active class(es): ${(j.ownedClasses ?? [])
-              .map((c: any) => c.name)
-              .join(
-                ", "
-              )}.\n\nReassign them to which teacher? Enter a number:\n` +
-              opts.map((t, i) => `${i + 1}. ${t.full_name}`).join("\n")
-          );
-          const idx = pick ? parseInt(pick, 10) - 1 : -1;
-          if (idx < 0 || idx >= opts.length) {
-            setDeleting(null);
-            return;
-          }
-          res = await del(opts[idx].id);
-        }
-      }
-      if (!res.ok) {
-        const j = await res.json();
-        throw new Error(j.error || "Failed to delete");
-      }
-      setTeachers((prev) => prev.filter((t) => t.id !== id));
-    } catch (err: any) {
-      alert(err.message ?? "Failed to delete teacher");
-    } finally {
-      setDeleting(null);
-    }
-  };
-
   const handlePromoteToAdmin = async (t: any) => {
     if (
       !confirm(
@@ -1282,57 +505,30 @@ function AdminTeacherView() {
         </div>
       )}
 
-      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8 space-y-8">
-        {/* Tab bar — People */}
-        <div className="flex items-center gap-1 bg-card border border-border rounded-xl p-1 w-fit flex-wrap">
-          <Link
-            href="/dashboard/schools"
-            className="flex items-center gap-2 px-4 py-2 rounded-lg text-muted-foreground hover:text-foreground hover:bg-muted/50 text-sm font-bold transition-all"
-          >
-            <BuildingOfficeIcon className="w-4 h-4" /> Schools
-          </Link>
-          <span className="flex items-center gap-2 px-4 py-2 rounded-lg bg-primary text-white text-sm font-black">
-            <AcademicCapIcon className="w-4 h-4" /> Teachers
-          </span>
-          <Link
-            href="/dashboard/students"
-            className="flex items-center gap-2 px-4 py-2 rounded-lg text-muted-foreground hover:text-foreground hover:bg-muted/50 text-sm font-bold transition-all"
-          >
-            <UserGroupIcon className="w-4 h-4" /> Students
-          </Link>
-          <Link
-            href="/dashboard/parents"
-            className="flex items-center gap-2 px-4 py-2 rounded-lg text-muted-foreground hover:text-foreground hover:bg-muted/50 text-sm font-bold transition-all"
-          >
-            <UserPlusIcon className="w-4 h-4" /> Parents
-          </Link>
-          <Link
-            href="/dashboard/users"
-            className="flex items-center gap-2 px-4 py-2 rounded-lg text-muted-foreground hover:text-foreground hover:bg-muted/50 text-sm font-bold transition-all"
-          >
-            <ShieldCheckIcon className="w-4 h-4" /> Users
-          </Link>
-          <Link
-            href="/dashboard/approvals"
-            className="flex items-center gap-2 px-4 py-2 rounded-lg text-muted-foreground hover:text-foreground hover:bg-muted/50 text-sm font-bold transition-all"
-          >
-            <ClipboardDocumentCheckIcon className="w-4 h-4" /> Approvals
-          </Link>
-        </div>
-
-        {/* Header */}
+      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6 space-y-5">
+        {/* Compact Header & Live Summary */}
         <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
           <div>
-            <div className="flex items-center gap-2 mb-1">
-              <AcademicCapIcon className="w-5 h-5 text-primary" />
-              <span className="text-xs font-bold text-primary uppercase tracking-widest">
-                Admin · Teacher Management
-              </span>
-            </div>
-            <h1 className="text-3xl font-extrabold">Teachers</h1>
-            <p className="text-muted-foreground text-sm mt-1">
-              {teachers.length} registered
-              {hasActiveFilters ? ` · showing ${filtered.length}` : ""}
+            <h1 className="text-2xl sm:text-3xl font-extrabold tracking-tight flex items-center gap-2.5">
+              <AcademicCapIcon className="w-7 h-7 text-primary shrink-0" />
+              Teachers
+            </h1>
+            <p className="text-muted-foreground text-sm mt-1 flex flex-wrap items-center gap-x-2 gap-y-0.5">
+              <span>{teachers.length} total</span>
+              <span>·</span>
+              <span className="text-emerald-600 dark:text-emerald-400 font-semibold">{activeCount} active</span>
+              {inactiveCount > 0 && (
+                <>
+                  <span>·</span>
+                  <span className="text-rose-600 dark:text-rose-400 font-semibold">{inactiveCount} inactive</span>
+                </>
+              )}
+              {hasActiveFilters && (
+                <>
+                  <span>·</span>
+                  <span className="text-foreground font-semibold">showing {filtered.length}</span>
+                </>
+              )}
             </p>
           </div>
           <div className="flex items-center gap-2 flex-wrap">
@@ -1361,47 +557,11 @@ function AdminTeacherView() {
                 });
                 setShowInvite(true);
               }}
-              className="flex items-center gap-2 px-5 py-2.5 bg-primary hover:bg-primary text-primary-foreground text-sm font-bold rounded-xl transition-all shadow-lg shadow-primary/20"
+              className="flex items-center gap-2 px-4 py-2.5 bg-primary hover:bg-primary/90 text-primary-foreground text-sm font-bold rounded-xl transition-all shadow-sm"
             >
               <PlusIcon className="w-4 h-4" /> Add Teacher
             </button>
           </div>
-        </div>
-
-        {/* Stats — full roster */}
-        <div className="grid grid-cols-3 gap-3">
-          {[
-            {
-              label: "Total",
-              value: teachers.length,
-              color: "text-foreground",
-              bg: "bg-card",
-            },
-            {
-              label: "Active",
-              value: activeCount,
-              color: "text-emerald-600 dark:text-emerald-400",
-              bg: "bg-emerald-500/10",
-            },
-            {
-              label: "Inactive",
-              value: inactiveCount,
-              color: "text-rose-600 dark:text-rose-400",
-              bg: "bg-rose-500/10",
-            },
-          ].map((s) => (
-            <div
-              key={s.label}
-              className={`${s.bg} border border-border rounded-xl px-4 py-3`}
-            >
-              <p className={`text-xl font-extrabold tabular-nums ${s.color}`}>
-                {s.value}
-              </p>
-              <p className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground mt-0.5">
-                {s.label}
-              </p>
-            </div>
-          ))}
         </div>
 
         {/* Toolbar */}
@@ -1590,73 +750,102 @@ function AdminTeacherView() {
                           </span>
                         </td>
                         <td className="px-4 py-3 align-middle">
-                          <div className="flex items-center justify-end gap-0.5">
+                          <div className="flex items-center justify-end gap-1.5 relative">
                             <button
                               type="button"
                               onClick={() => startEdit(t)}
-                              className="p-2 rounded-lg hover:bg-primary/10 text-primary"
-                              title="Edit / Deploy to schools"
+                              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-border bg-card hover:bg-muted text-xs font-bold text-foreground transition-colors"
+                              title="Edit details & deployed schools"
                             >
-                              <PencilSquareIcon className="w-4 h-4" />
+                              <PencilSquareIcon className="w-3.5 h-3.5 text-primary" />
+                              Edit
                             </button>
                             <button
                               type="button"
-                              onClick={() => toggleActive(t.id, t.is_active)}
-                              disabled={toggling === t.id}
-                              className="p-2 rounded-lg hover:bg-muted text-muted-foreground"
-                              title={t.is_active ? "Deactivate" : "Activate"}
+                              onClick={() => setSwapTarget(t)}
+                              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-amber-500/30 bg-amber-500/10 hover:bg-amber-500/20 text-xs font-bold text-amber-700 dark:text-amber-300 transition-colors"
+                              title="Swap to another teacher, create replacement, or remove safely"
                             >
-                              {toggling === t.id ? (
-                                <ArrowPathIcon className="w-4 h-4 animate-spin" />
-                              ) : t.is_active ? (
-                                <CheckCircleIcon className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
-                              ) : (
-                                <XMarkIcon className="w-4 h-4 text-rose-600 dark:text-rose-400" />
-                              )}
+                              <ArrowsRightLeftIcon className="w-3.5 h-3.5" />
+                              Swap / Remove
                             </button>
                             <button
                               type="button"
-                              onClick={() => {
-                                setResetTarget({ id: t.id, name: t.full_name });
-                                setResetPw("");
-                                setResetMsg(null);
-                              }}
-                              className="p-2 rounded-lg hover:bg-amber-500/10 text-amber-600/70 dark:text-amber-400/70 hover:text-amber-600 dark:hover:text-amber-400"
-                              title="Reset password"
+                              onClick={() =>
+                                setOpenMenuId((prev) =>
+                                  prev === t.id ? null : t.id
+                                )
+                              }
+                              className="p-1.5 rounded-lg border border-border bg-card hover:bg-muted text-muted-foreground hover:text-foreground transition-colors"
+                              title="More actions"
+                              aria-label={`More actions for ${t.full_name}`}
                             >
-                              <KeyIcon className="w-4 h-4" />
+                              <EllipsisVerticalIcon className="w-4 h-4" />
                             </button>
-                            <Link
-                              href={`/dashboard/card-studio?mode=issuance&type=teacher&q=${encodeURIComponent(
-                                t.full_name || t.email || ""
-                              )}`}
-                              className="p-2 rounded-lg hover:bg-primary/10 text-primary/60 hover:text-primary"
-                              title="Print access card"
-                            >
-                              <ClipboardIcon className="w-4 h-4" />
-                            </Link>
-                            <button
-                              type="button"
-                              onClick={() => handlePromoteToAdmin(t)}
-                              disabled={promoting === t.id}
-                              className="p-2 rounded-lg hover:bg-primary/10 text-primary/50 hover:text-primary disabled:opacity-50"
-                              title="Promote to admin"
-                            >
-                              {promoting === t.id ? (
-                                <ArrowPathIcon className="w-4 h-4 animate-spin" />
-                              ) : (
-                                <ShieldCheckIcon className="w-4 h-4" />
-                              )}
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => handleDeleteTeacher(t.id)}
-                              disabled={deleting === t.id}
-                              className="p-2 rounded-lg hover:bg-rose-500/10 text-rose-600/50 dark:text-rose-400/50 hover:text-rose-600 dark:hover:text-rose-400 disabled:opacity-50"
-                              title="Delete teacher"
-                            >
-                              <TrashIcon className="w-4 h-4" />
-                            </button>
+                            {openMenuId === t.id && (
+                              <>
+                                <div
+                                  className="fixed inset-0 z-30"
+                                  onClick={() => setOpenMenuId(null)}
+                                />
+                                <div className="absolute right-0 top-9 z-40 w-48 rounded-xl border border-border bg-background shadow-xl py-1.5 text-left">
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      setOpenMenuId(null);
+                                      setResetTarget({
+                                        id: t.id,
+                                        name: t.full_name,
+                                      });
+                                      setResetPw("");
+                                      setResetMsg(null);
+                                    }}
+                                    className="w-full flex items-center gap-2 px-3 py-2 text-xs font-semibold text-foreground hover:bg-muted transition-colors"
+                                  >
+                                    <KeyIcon className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400" />
+                                    Reset Password
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      setOpenMenuId(null);
+                                      toggleActive(t.id, t.is_active);
+                                    }}
+                                    disabled={toggling === t.id}
+                                    className="w-full flex items-center gap-2 px-3 py-2 text-xs font-semibold text-foreground hover:bg-muted transition-colors disabled:opacity-50"
+                                  >
+                                    {t.is_active ? (
+                                      <XMarkIcon className="w-3.5 h-3.5 text-rose-600 dark:text-rose-400" />
+                                    ) : (
+                                      <CheckCircleIcon className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
+                                    )}
+                                    {t.is_active ? "Deactivate Login" : "Activate Login"}
+                                  </button>
+                                  <Link
+                                    href={`/dashboard/card-studio?mode=issuance&type=teacher&q=${encodeURIComponent(
+                                      t.full_name || t.email || ""
+                                    )}`}
+                                    onClick={() => setOpenMenuId(null)}
+                                    className="w-full flex items-center gap-2 px-3 py-2 text-xs font-semibold text-foreground hover:bg-muted transition-colors"
+                                  >
+                                    <ClipboardIcon className="w-3.5 h-3.5 text-primary" />
+                                    Print Access Card
+                                  </Link>
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      setOpenMenuId(null);
+                                      handlePromoteToAdmin(t);
+                                    }}
+                                    disabled={promoting === t.id}
+                                    className="w-full flex items-center gap-2 px-3 py-2 text-xs font-semibold text-foreground hover:bg-muted transition-colors disabled:opacity-50"
+                                  >
+                                    <ShieldCheckIcon className="w-3.5 h-3.5 text-primary" />
+                                    Promote to Admin
+                                  </button>
+                                </div>
+                              </>
+                            )}
                           </div>
                         </td>
                       </tr>
@@ -1729,22 +918,14 @@ function AdminTeacherView() {
                         onClick={() => startEdit(t)}
                         className="flex-1 flex items-center justify-center gap-1.5 px-3 py-2 bg-primary text-primary-foreground rounded-xl text-xs font-bold"
                       >
-                        <PencilSquareIcon className="w-3.5 h-3.5" /> Manage
+                        <PencilSquareIcon className="w-3.5 h-3.5" /> Edit
                       </button>
                       <button
                         type="button"
-                        onClick={() => toggleActive(t.id, t.is_active)}
-                        disabled={toggling === t.id}
-                        className="p-2 rounded-xl border border-border bg-background text-muted-foreground"
-                        title={t.is_active ? "Deactivate" : "Activate"}
+                        onClick={() => setSwapTarget(t)}
+                        className="flex-1 flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl border border-amber-500/30 bg-amber-500/10 text-amber-700 dark:text-amber-300 text-xs font-bold"
                       >
-                        {toggling === t.id ? (
-                          <ArrowPathIcon className="w-4 h-4 animate-spin" />
-                        ) : t.is_active ? (
-                          <CheckCircleIcon className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
-                        ) : (
-                          <XMarkIcon className="w-4 h-4 text-rose-600 dark:text-rose-400" />
-                        )}
+                        <ArrowsRightLeftIcon className="w-3.5 h-3.5" /> Swap / Remove
                       </button>
                       <button
                         type="button"
@@ -1757,15 +938,6 @@ function AdminTeacherView() {
                         title="Reset password"
                       >
                         <KeyIcon className="w-4 h-4" />
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => handleDeleteTeacher(t.id)}
-                        disabled={deleting === t.id}
-                        className="p-2 rounded-xl border border-border bg-background text-rose-600 dark:text-rose-400"
-                        title="Delete"
-                      >
-                        <TrashIcon className="w-4 h-4" />
                       </button>
                     </div>
                   </div>
@@ -2143,6 +1315,46 @@ function AdminTeacherView() {
           </div>
         </div>
       )}
+      {swapTarget && (
+        <TeacherSwapModal
+          teacher={{
+            id: swapTarget.id,
+            full_name: swapTarget.full_name || swapTarget.email || "Teacher",
+            email: swapTarget.email || "",
+            is_active: swapTarget.is_active,
+          }}
+          assignedSchoolNames={(staffDeployment[swapTarget.id] ?? [])
+            .map((d: any) => d.schools?.name)
+            .filter(Boolean)}
+          otherTeachers={teachers
+            .filter((t) => t.id !== swapTarget.id && t.is_active !== false)
+            .map((t) => ({
+              id: t.id,
+              full_name: t.full_name || t.email || "Teacher",
+              email: t.email || "",
+              is_active: t.is_active,
+            }))}
+          onClose={() => setSwapTarget(null)}
+          onComplete={(result) => {
+            setSwapTarget(null);
+            if (result.credentials) {
+              setCredentials(result.credentials);
+            }
+            const summary = result.replacementName
+              ? `Handed ${result.classesMoved} class(es) to ${result.replacementName}.`
+              : `Detached ${result.classesMoved} class(es) safely.`;
+            toast.success(
+              result.outgoingAction === "remove"
+                ? `Teacher removed cleanly. ${summary}`
+                : result.outgoingAction === "deactivate"
+                ? `Teacher deactivated. ${summary}`
+                : `Teacher swapped. ${summary}`
+            );
+            load();
+          }}
+        />
+      )}
     </div>
   );
 }
+

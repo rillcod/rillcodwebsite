@@ -14,10 +14,12 @@ import {
   XMarkIcon, ClipboardIcon,
   UserGroupIcon, AcademicCapIcon, ChartBarIcon, TrophyIcon, ArrowPathIcon,
   ArrowRightIcon, DocumentTextIcon, ClipboardDocumentListIcon, CalendarDaysIcon,
-  UserPlusIcon,
+  ArrowsRightLeftIcon,
 } from '@/lib/icons';
 import { generateTempPassword } from '@/lib/utils/password';
 import { SchoolGalleryViewer } from '@/components/schools/SchoolGalleryViewer';
+import { TeacherSwapModal } from '@/components/teachers/TeacherSwapModal';
+import { toast } from 'sonner';
 
 function StatusBadge({ status }: { status: string }) {
   const map: Record<string, string> = {
@@ -72,6 +74,7 @@ export default function SchoolsPage() {
   const [assignedTeachers, setAssignedTeachers] = useState<any[]>([]);
   const [assignTab, setAssignTab] = useState<'info' | 'teachers' | 'gallery' | 'account'>('info');
   const [assigning, setAssigning] = useState<string | null>(null);
+  const [swapTeacherTarget, setSwapTeacherTarget] = useState<{ id: string; full_name: string; email: string } | null>(null);
 
   const [accEmail, setAccEmail] = useState('');
   const [accPassword, setAccPassword] = useState('');
@@ -534,59 +537,44 @@ export default function SchoolsPage() {
         </div>
       )}
 
-      <div className="space-y-6 sm:space-y-8">
+      <div className="space-y-5">
 
-        {/* Tab bar — People */}
-        <div className="flex items-center gap-1 bg-card border border-border rounded-xl p-1 w-fit flex-wrap">
-          <span className="flex items-center gap-2 px-4 py-2 rounded-lg bg-primary text-primary-foreground text-sm font-black">
-            <BuildingOfficeIcon className="w-4 h-4" /> Schools
-          </span>
-          <Link href="/dashboard/teachers" className="flex items-center gap-2 px-4 py-2 rounded-lg text-muted-foreground hover:text-foreground hover:bg-muted/50 text-sm font-bold transition-all">
-            <AcademicCapIcon className="w-4 h-4" /> Teachers
-          </Link>
-          <Link href="/dashboard/students" className="flex items-center gap-2 px-4 py-2 rounded-lg text-muted-foreground hover:text-foreground hover:bg-muted/50 text-sm font-bold transition-all">
-            <UserGroupIcon className="w-4 h-4" /> Students
-          </Link>
-          <Link href="/dashboard/parents" className="flex items-center gap-2 px-4 py-2 rounded-lg text-muted-foreground hover:text-foreground hover:bg-muted/50 text-sm font-bold transition-all">
-            <UserPlusIcon className="w-4 h-4" /> Parents
-          </Link>
-          <Link href="/dashboard/users" className="flex items-center gap-2 px-4 py-2 rounded-lg text-muted-foreground hover:text-foreground hover:bg-muted/50 text-sm font-bold transition-all">
-            <ShieldCheckIcon className="w-4 h-4" /> Users
-          </Link>
-          <Link href="/dashboard/approvals" className="flex items-center gap-2 px-4 py-2 rounded-lg text-muted-foreground hover:text-foreground hover:bg-muted/50 text-sm font-bold transition-all">
-            <ClipboardDocumentListIcon className="w-4 h-4" /> Approvals
-          </Link>
-        </div>
-
-        {/* Header */}
-        <div className="bg-card/90 backdrop-blur-2xl border border-border/80 rounded-3xl p-6 sm:p-8 shadow-xl relative overflow-hidden flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
-          <div className="absolute top-0 right-0 w-48 h-48 bg-primary/10 rounded-full blur-3xl pointer-events-none" />
-          <div className="relative z-10 flex items-center gap-3.5">
-            <div className="w-12 h-12 rounded-2xl bg-gradient-to-br from-primary to-indigo-600 text-white border border-primary/30 flex items-center justify-center shadow-xl shadow-primary/30 flex-shrink-0">
-              <BuildingOfficeIcon className="w-6 h-6 text-white" />
-            </div>
-            <div>
-              <span className="inline-block px-3 py-1 bg-brand-red-accent text-white text-[9px] font-black uppercase tracking-widest rounded-full shadow-sm mb-1">
-                Schools Management · Admin
-              </span>
-              <h1 className="text-2xl sm:text-3xl font-black text-foreground uppercase tracking-tight">Partner Schools</h1>
-              <p className="text-muted-foreground text-xs sm:text-sm mt-0.5 font-medium">Manage all partner school registrations and approvals</p>
+        {/* Compact Header & Live Summary Bar — zero duplicate People tab bar or giant stat cards */}
+        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 rounded-2xl border border-border bg-card p-4 shadow-sm">
+          <div className="min-w-0">
+            <h1 className="text-xl sm:text-2xl font-black text-foreground tracking-tight">Partner Schools</h1>
+            <div className="mt-1 flex flex-wrap items-center gap-x-2.5 gap-y-1 text-xs font-bold text-muted-foreground">
+              <span>{counts.total} total</span>
+              <span className="text-border">·</span>
+              <span className="text-emerald-700 dark:text-emerald-400">{counts.approved} active</span>
+              {counts.pending > 0 && (
+                <>
+                  <span className="text-border">·</span>
+                  <span className="text-amber-700 dark:text-amber-400">{counts.pending} pending</span>
+                </>
+              )}
+              {counts.rejected > 0 && (
+                <>
+                  <span className="text-border">·</span>
+                  <span className="text-rose-700 dark:text-rose-400">{counts.rejected} rejected</span>
+                </>
+              )}
             </div>
           </div>
-          <div className="flex items-center gap-3 flex-wrap">
+          <div className="flex items-center gap-2 flex-wrap">
             <button
               onClick={handleSync}
               disabled={syncing}
-              className={`flex items-center gap-2 px-4 py-2.5 text-sm font-bold rounded-xl transition-all disabled:opacity-50 ${gapCount ? 'bg-amber-500/20 border border-amber-500/40 text-amber-600 dark:text-amber-400 hover:bg-amber-500/30'
-                : 'bg-card shadow-sm border border-border text-muted-foreground hover:bg-muted hover:text-foreground'
+              className={`inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-bold rounded-xl transition-all disabled:opacity-50 ${gapCount ? 'bg-amber-500/20 border border-amber-500/40 text-amber-800 dark:text-amber-300 hover:bg-amber-500/30'
+                : 'bg-background border border-border text-muted-foreground hover:bg-muted hover:text-foreground'
                 }`}
             >
               {syncing ? <ArrowPathIcon className="w-4 h-4 animate-spin" /> : <CheckCircleIcon className="w-4 h-4" />}
-              {syncing ? 'Syncing…' : gapCount ? `Sync Schools (${gapCount} gaps)` : 'Sync Schools'}
+              {syncing ? 'Syncing…' : gapCount ? `Sync Logins (${gapCount})` : 'Sync Logins'}
             </button>
             <button
               onClick={() => { setEditingSchool(null); setShowCreate(true); }}
-              className="inline-flex items-center gap-2 px-4 py-2.5 bg-primary hover:bg-primary text-primary-foreground text-sm font-bold rounded-xl transition-colors"
+              className="inline-flex items-center gap-1.5 px-4 py-2 bg-primary hover:opacity-90 text-primary-foreground text-xs font-black rounded-xl transition-opacity shadow-sm"
             >
               <PlusIcon className="w-4 h-4" /> Add School
             </button>
@@ -599,24 +587,6 @@ export default function SchoolsPage() {
             <p className="text-rose-600 dark:text-rose-400 text-sm">{error}</p>
           </div>
         )}
-
-        {/* Stats */}
-        <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
-          {[
-            { label: 'Total Schools', value: counts.total, icon: BuildingOfficeIcon, color: 'text-primary', bg: 'bg-primary/10' },
-            { label: 'Active', value: counts.approved, icon: CheckCircleIcon, color: 'text-emerald-600 dark:text-emerald-400', bg: 'bg-emerald-500/10' },
-            { label: 'Pending', value: counts.pending, icon: ClockIcon, color: 'text-amber-600 dark:text-amber-400', bg: 'bg-amber-500/10' },
-            { label: 'Rejected', value: counts.rejected, icon: XCircleIcon, color: 'text-rose-600 dark:text-rose-400', bg: 'bg-rose-500/10' },
-          ].map(s => (
-            <div key={s.label} className="bg-card/90 backdrop-blur-2xl border border-border/80 rounded-3xl p-4 sm:p-6 shadow-xl">
-              <div className={`w-10 h-10 ${s.bg} rounded-xl flex items-center justify-center mb-3`}>
-                <s.icon className={`w-5 h-5 ${s.color}`} />
-              </div>
-              <p className={`text-2xl font-extrabold ${s.color}`}>{s.value}</p>
-              <p className="text-xs text-muted-foreground mt-1">{s.label}</p>
-            </div>
-          ))}
-        </div>
 
         {/* Pending alert */}
         {counts.pending > 0 && (
@@ -693,84 +663,53 @@ export default function SchoolsPage() {
             <div className="divide-y divide-white/5">
               {filtered.map(s => (
                 <div key={s.id} className="p-4 sm:p-5 hover:bg-white/[0.02] transition-colors">
-                  <div className="flex gap-3 sm:gap-4">
-                    <div className="w-10 h-10 sm:w-11 sm:h-11 rounded-xl bg-primary/20 flex items-center justify-center flex-shrink-0 mt-0.5">
-                      <BuildingOfficeIcon className="w-5 h-5 text-primary" />
-                    </div>
-                    <div className="flex-1 min-w-0">
-                      <div className="flex items-start gap-2 flex-wrap mb-1">
-                        <span className="font-bold text-foreground leading-snug">{s.name}</span>
-                        <StatusBadge status={s.status ?? 'pending'} />
-                        {s.portal_users?.length > 0 && (
-                          <span className="flex items-center gap-1 px-2 py-0.5 bg-primary/10 text-primary text-[10px] font-black uppercase tracking-tighter rounded-full border border-primary/20">
-                            <ShieldCheckIcon className="w-3 h-3" /> Account
+                  <div className="flex flex-col lg:flex-row lg:items-start gap-3 sm:gap-4">
+                    <div className="flex gap-3 sm:gap-4 flex-1 min-w-0">
+                      <div className="w-10 h-10 sm:w-11 sm:h-11 rounded-xl bg-primary/20 flex items-center justify-center flex-shrink-0 mt-0.5">
+                        <BuildingOfficeIcon className="w-5 h-5 text-primary" />
+                      </div>
+                      <div className="flex-1 min-w-0">
+                        <div className="flex items-start gap-2 flex-wrap mb-1">
+                          <span className="font-bold text-foreground leading-snug">{s.name}</span>
+                          <StatusBadge status={s.status ?? 'pending'} />
+                          {s.portal_users?.length > 0 && (
+                            <span className="flex items-center gap-1 px-2 py-0.5 bg-primary/10 text-primary text-[10px] font-black uppercase tracking-tighter rounded-full border border-primary/20">
+                              <ShieldCheckIcon className="w-3 h-3" /> Account
+                            </span>
+                          )}
+                          {s.school_type && (
+                            <span className="text-xs text-muted-foreground bg-card px-2 py-0.5 rounded-full">{s.school_type}</span>
+                          )}
+                          <span className={`rounded-full border px-2 py-0.5 text-[10px] font-black ${s.programme_standing === 'compulsory' ? 'border-violet-500/25 bg-violet-500/10 text-violet-700 dark:text-violet-300' : 'border-cyan-500/25 bg-cyan-500/10 text-cyan-700 dark:text-cyan-300'}`}>
+                            {s.programme_standing === 'compulsory' ? 'School papers' : 'Rillcod evidence'}
                           </span>
-                        )}
-                        {s.school_type && (
-                          <span className="text-xs text-muted-foreground bg-card px-2 py-0.5 rounded-full">{s.school_type}</span>
-                        )}
-                        <span className={`rounded-full border px-2 py-0.5 text-[10px] font-black ${s.programme_standing === 'compulsory' ? 'border-violet-500/25 bg-violet-500/10 text-violet-700 dark:text-violet-300' : 'border-cyan-500/25 bg-cyan-500/10 text-cyan-700 dark:text-cyan-300'}`}>
-                          {s.programme_standing === 'compulsory' ? 'School papers' : 'Rillcod evidence'}
-                        </span>
-                      </div>
-                      <div className="flex flex-wrap gap-x-3 gap-y-1 text-xs text-muted-foreground">
-                        {s.contact_person && <span>{s.contact_person}</span>}
-                        {s.email && <span className="flex items-center gap-1 min-w-0"><EnvelopeIcon className="w-3.5 h-3.5 flex-shrink-0" /><span className="truncate max-w-[160px] sm:max-w-none">{s.email}</span></span>}
-                        {s.phone && <span className="flex items-center gap-1"><PhoneIcon className="w-3.5 h-3.5" />{s.phone}</span>}
-                        {(s.lga || s.state) && <span className="flex items-center gap-1"><MapPinIcon className="w-3.5 h-3.5" />{[s.lga, s.state].filter(Boolean).join(', ')}</span>}
-                        {s.student_count > 0 && <span className="flex items-center gap-1"><UsersIcon className="w-3.5 h-3.5" />{s.student_count} students</span>}
-                      </div>
-                      {(s.enrollment_types?.length > 0 || s.program_interest?.length > 0) && (
-                        <div className="flex gap-1.5 mt-2 flex-wrap">
-                          {s.enrollment_types?.map((t: string) => (
-                            <span key={t} className="text-[10px] font-bold px-2 py-0.5 bg-primary/10 text-primary border border-primary/20 rounded-full capitalize">{t}</span>
-                          ))}
-                          {s.program_interest?.map((p: string) => (
-                            <span key={p} className="text-[10px] font-bold px-2 py-0.5 bg-primary/10 text-primary border border-primary/20 rounded-full">{p}</span>
-                          ))}
                         </div>
-                      )}
-                      <p className="text-[10px] text-muted-foreground mt-1.5">Registered {new Date(s.created_at).toLocaleDateString()}</p>
-
-                      {/* Action buttons — always below info on mobile, inline on lg */}
-                      <div className="flex flex-wrap items-center gap-1.5 mt-3 pt-3 border-t border-border/50 lg:hidden">
-                        <button onClick={() => setDetail(s)}
-                          className="flex items-center gap-1.5 px-3 py-2 bg-card hover:bg-muted text-muted-foreground hover:text-foreground text-[10px] font-black uppercase rounded-xl transition-all border border-border">
-                          <EyeIcon className="w-3.5 h-3.5" /> View
-                        </button>
-                        {showArchived ? (
-                          <button onClick={() => handleRestore(s.id)} disabled={restoring === s.id}
-                            className="flex items-center gap-1.5 px-3 py-2 bg-emerald-600/10 hover:bg-emerald-600/20 text-emerald-600 dark:text-emerald-400 text-[10px] font-black uppercase rounded-xl transition-all disabled:opacity-50 border border-emerald-500/20">
-                            <CheckCircleIcon className="w-3.5 h-3.5" /> {restoring === s.id ? '…' : 'Restore'}
-                          </button>
-                        ) : (
-                          <>
-                            <button onClick={() => startEdit(s)}
-                              className="flex items-center gap-1.5 px-3 py-2 bg-card hover:bg-muted text-muted-foreground hover:text-foreground text-[10px] font-black uppercase rounded-xl transition-all border border-border">
-                              <PencilSquareIcon className="w-3.5 h-3.5" /> Edit
-                            </button>
-                            <button onClick={() => handleDeleteSchool(s.id)} disabled={deleting === s.id}
-                              title="Deactivate (soft) — records preserved, restorable"
-                              className="flex items-center gap-1.5 px-3 py-2 bg-amber-600/10 hover:bg-amber-600/20 text-amber-600 dark:text-amber-400 text-[10px] font-black uppercase rounded-xl transition-all disabled:opacity-50 border border-amber-500/15">
-                              <XCircleIcon className="w-3.5 h-3.5" /> {deleting === s.id ? '…' : 'Deactivate'}
-                            </button>
-                            <SchoolWipeButton school={{ id: s.id, name: s.name }} onWiped={() => setSchools(prev => prev.filter(x => x.id !== s.id))} />
-                            {(s.status === 'pending' || !s.status) && (
-                              <button onClick={() => updateStatus(s.id, 'approved')} disabled={acting === s.id}
-                                className="flex items-center gap-1.5 px-3 py-2 bg-emerald-600 hover:bg-emerald-500 text-foreground text-[10px] font-black uppercase rounded-xl transition-all disabled:opacity-50 shadow-lg shadow-emerald-900/20">
-                                <CheckCircleIcon className="w-3.5 h-3.5" /> Approve
-                              </button>
-                            )}
-                          </>
+                        <div className="flex flex-wrap gap-x-3 gap-y-1 text-xs text-muted-foreground">
+                          {s.contact_person && <span>{s.contact_person}</span>}
+                          {s.email && <span className="flex items-center gap-1 min-w-0"><EnvelopeIcon className="w-3.5 h-3.5 flex-shrink-0" /><span className="truncate max-w-[160px] sm:max-w-none">{s.email}</span></span>}
+                          {s.phone && <span className="flex items-center gap-1"><PhoneIcon className="w-3.5 h-3.5" />{s.phone}</span>}
+                          {(s.lga || s.state) && <span className="flex items-center gap-1"><MapPinIcon className="w-3.5 h-3.5" />{[s.lga, s.state].filter(Boolean).join(', ')}</span>}
+                          {s.student_count > 0 && <span className="flex items-center gap-1"><UsersIcon className="w-3.5 h-3.5" />{s.student_count} students</span>}
+                        </div>
+                        {(s.enrollment_types?.length > 0 || s.program_interest?.length > 0) && (
+                          <div className="flex gap-1.5 mt-2 flex-wrap">
+                            {s.enrollment_types?.map((t: string) => (
+                              <span key={t} className="text-[10px] font-bold px-2 py-0.5 bg-primary/10 text-primary border border-primary/20 rounded-full capitalize">{t}</span>
+                            ))}
+                            {s.program_interest?.map((p: string) => (
+                              <span key={p} className="text-[10px] font-bold px-2 py-0.5 bg-primary/10 text-primary border border-primary/20 rounded-full">{p}</span>
+                            ))}
+                          </div>
                         )}
+                        <p className="text-[10px] text-muted-foreground mt-1.5">Registered {new Date(s.created_at).toLocaleDateString()}</p>
                       </div>
                     </div>
 
-                    {/* Desktop-only action buttons */}
-                    <div className="hidden lg:flex items-center gap-1.5 flex-shrink-0">
+                    {/* Unified responsive action row (no mobile/desktop duplication) */}
+                    <div className="flex flex-wrap items-center gap-1.5 pt-3 border-t border-border/50 lg:pt-0 lg:border-t-0 lg:flex-shrink-0">
                       <button onClick={() => setDetail(s)}
                         className="flex items-center gap-1.5 px-3 py-2 bg-card shadow-sm hover:bg-muted text-muted-foreground hover:text-foreground text-[10px] font-black uppercase rounded-xl transition-all border border-border whitespace-nowrap">
-                        <EyeIcon className="w-3.5 h-3.5" /> View
+                        <EyeIcon className="w-3.5 h-3.5" /> Manage
                       </button>
                       {showArchived ? (
                         <button onClick={() => handleRestore(s.id)} disabled={restoring === s.id}
@@ -786,7 +725,7 @@ export default function SchoolsPage() {
                           <button onClick={() => handleDeleteSchool(s.id)} disabled={deleting === s.id}
                             title="Deactivate (soft) — records preserved, restorable"
                             className="flex items-center gap-1.5 px-3 py-2 bg-amber-600/10 hover:bg-amber-600/20 text-amber-600 dark:text-amber-400 text-[10px] font-black uppercase rounded-xl transition-all disabled:opacity-50 border border-amber-500/15 whitespace-nowrap">
-                            <XCircleIcon className="w-3.5 h-3.5" /> {deleting === s.id ? '…' : 'Deactivate'}
+                            <XCircleIcon className="w-3.5 h-3.5" /> {deleting === s.id ? '…' : 'Archive'}
                           </button>
                           <SchoolWipeButton school={{ id: s.id, name: s.name }} onWiped={() => setSchools(prev => prev.filter(x => x.id !== s.id))} />
                           {(s.status === 'pending' || !s.status) && (
@@ -900,10 +839,26 @@ export default function SchoolsPage() {
                                   <p className="font-semibold text-foreground text-sm truncate">{t.full_name}</p>
                                   <p className="text-xs text-muted-foreground truncate">{t.email}</p>
                                 </div>
-                                <button onClick={() => removeTeacher(ts.id)} disabled={assigning === ts.id}
-                                  className="px-3 py-1.5 text-xs font-bold text-rose-600 dark:text-rose-400 bg-rose-500/10 hover:bg-rose-500/20 border border-rose-500/20 rounded-xl transition-all disabled:opacity-50">
-                                  Remove
-                                </button>
+                                <div className="flex items-center gap-1.5 shrink-0">
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      setSwapTeacherTarget({
+                                        id: ts.teacher_id ?? t.id,
+                                        full_name: t.full_name ?? t.email ?? 'Teacher',
+                                        email: t.email ?? '',
+                                      })
+                                    }
+                                    className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-bold text-amber-700 dark:text-amber-300 bg-amber-500/10 hover:bg-amber-500/20 border border-amber-500/25 rounded-xl transition-all"
+                                    title="Swap this teacher's classes at this school to another or new teacher"
+                                  >
+                                    <ArrowsRightLeftIcon className="w-3.5 h-3.5" /> Swap
+                                  </button>
+                                  <button onClick={() => removeTeacher(ts.id)} disabled={assigning === ts.id}
+                                    className="px-2.5 py-1.5 text-xs font-bold text-rose-600 dark:text-rose-400 bg-rose-500/10 hover:bg-rose-500/20 border border-rose-500/20 rounded-xl transition-all disabled:opacity-50">
+                                    Unassign
+                                  </button>
+                                </div>
                               </div>
                             );
                           })}
@@ -1308,6 +1263,41 @@ export default function SchoolsPage() {
               </form>
             </div>
           </div>
+        )}
+
+        {swapTeacherTarget && detail && (
+          <TeacherSwapModal
+            teacher={swapTeacherTarget}
+            assignedSchoolNames={[detail.name]}
+            schoolScope={{ id: detail.id, name: detail.name }}
+            otherTeachers={allTeachers
+              .filter(t => t.id !== swapTeacherTarget.id)
+              .map(t => ({
+                id: t.id,
+                full_name: t.full_name || t.email || 'Teacher',
+                email: t.email || '',
+                is_active: t.is_active,
+              }))}
+            onClose={() => setSwapTeacherTarget(null)}
+            onComplete={(result) => {
+              setSwapTeacherTarget(null);
+              const summary = result.replacementName
+                ? `Handed ${result.classesMoved} class(es) at ${detail.name} to ${result.replacementName}.`
+                : `Detached ${result.classesMoved} class(es) at ${detail.name}.`;
+              if (result.credentials) {
+                toast.success(`${summary} New login: ${result.credentials.email} / ${result.credentials.tempPassword}`, { duration: 12000 });
+              } else {
+                toast.success(summary);
+              }
+              // Refresh assigned teachers and full teacher list
+              fetch(`/api/schools/${detail.id}`)
+                .then(r => r.json())
+                .then(j => setAssignedTeachers(j.data?.teachers ?? []));
+              fetch('/api/portal-users')
+                .then(r => r.json())
+                .then(j => setAllTeachers((j.data ?? []).filter((u: any) => u.role === 'teacher' && u.is_active)));
+            }}
+          />
         )}
 
       </div>
