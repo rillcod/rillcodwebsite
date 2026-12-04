@@ -27,29 +27,29 @@ interface PrintableReportProps {
 // WAEC grading scale
 const getWAECGrade = (score: number) => {
     const s = Math.max(0, Math.min(100, Math.round(score)));
-    if (s >= 75) return { g: 'A1', label: 'DISTINCTION', color: '#059669' };
-    if (s >= 70) return { g: 'B2', label: 'VERY GOOD', color: '#0891b2' };
-    if (s >= 65) return { g: 'B3', label: 'GOOD', color: '#4f46e5' };
-    if (s >= 60) return { g: 'C4', label: 'CREDIT', color: '#0284c7' };
-    if (s >= 55) return { g: 'C5', label: 'CREDIT', color: '#0369a1' };
-    if (s >= 50) return { g: 'C6', label: 'CREDIT', color: '#0369a1' };
-    if (s >= 45) return { g: 'D7', label: 'PASS', color: '#d97706' };
-    if (s >= 40) return { g: 'E8', label: 'MARGINAL PASS', color: '#ea580c' };
-    return { g: 'F9', label: 'FAIL', color: '#dc2626' };
+    if (s >= 75) return { g: 'A1', label: 'DISTINCTION',    color: '#059669' };
+    if (s >= 70) return { g: 'B2', label: 'VERY GOOD',      color: '#0891b2' };
+    if (s >= 65) return { g: 'B3', label: 'GOOD',           color: '#4f46e5' };
+    if (s >= 60) return { g: 'C4', label: 'CREDIT',         color: '#0284c7' };
+    if (s >= 55) return { g: 'C5', label: 'CREDIT',         color: '#0369a1' };
+    if (s >= 50) return { g: 'C6', label: 'CREDIT',         color: '#0369a1' };
+    if (s >= 45) return { g: 'D7', label: 'PASS',           color: '#d97706' };
+    if (s >= 40) return { g: 'E8', label: 'MARGINAL PASS',  color: '#ea580c' };
+    return              { g: 'F9', label: 'FAIL',           color: '#dc2626' };
 };
 
 // Inline-style constants (safe for html2canvas — no oklch)
 const C = {
-    black: '#121212',
-    accent: '#FF914D',
-    white: '#ffffff',
-    slate50: '#f8fafc',
-    slate100: '#f1f5f9',
-    slate200: '#e2e8f0',
-    slate300: '#cbd5e1',
-    slate400: '#94a3b8',
-    slate600: '#475569',
-    slate900: '#0f172a',
+    black:     '#121212',
+    accent:    '#FF914D',
+    white:     '#ffffff',
+    slate50:   '#f8fafc',
+    slate100:  '#f1f5f9',
+    slate200:  '#e2e8f0',
+    slate300:  '#cbd5e1',
+    slate400:  '#94a3b8',
+    slate600:  '#475569',
+    slate900:  '#0f172a',
 };
 
 /**
@@ -64,15 +64,15 @@ export default function PrintableReport({ report, orgSettings }: PrintableReport
         : new Date().toLocaleDateString('en-GB', { day: '2-digit', month: 'long', year: 'numeric' });
 
     // WAEC 6-component weighted score
-    const theory = Number(report.theory_score) || 0;
-    const practical = Number(report.practical_score) || 0;
-    const assignments = Number(report.attendance_score) || 0; // DB: attendance_score
-    const attendance = Number(report.participation_score) || 0; // DB: participation_score
+    const theory      = Number(report.theory_score)              || 0;
+    const practical   = Number(report.practical_score)           || 0;
+    const assignments = Number(report.attendance_score)          || 0; // DB: attendance_score
+    const attendance  = Number(report.participation_score)       || 0; // DB: participation_score
     const em = parseEngagementMetrics(report.engagement_metrics);
     const weights = scoreWeightsFromReportMetrics(em);
     const weight = (key: keyof typeof weights) => scoreWeightPercent(weights, key);
-    const classwork = Number(em.classwork_score) || 0;
-    const assessment = Number(em.assessment_score) || 0;
+    const classwork   = Number(em.classwork_score)               || 0;
+    const assessment  = Number(em.assessment_score)              || 0;
     const copy = progressReportComplement(parseScoreAuthority(em));
     const board = hostSchoolScoreboard(em);
     const learning = hostLearningEvidence(report);
@@ -130,11 +130,11 @@ export default function PrintableReport({ report, orgSettings }: PrintableReport
     const hasPayment = report.fee_status && report.fee_status !== 'none';
     const getFeeStyle = (status: string) => {
         const styles: Record<string, { label: string; text: string; bg: string }> = {
-            paid: { label: 'PAID', text: '#065f46', bg: '#d1fae5' },
+            paid:        { label: 'PAID',        text: '#065f46', bg: '#d1fae5' },
             outstanding: { label: 'OUTSTANDING', text: '#991b1b', bg: '#fee2e2' },
-            partial: { label: 'PARTIAL', text: '#92400e', bg: '#fef3c7' },
-            sponsored: { label: 'SPONSORED', text: '#1e40af', bg: '#dbeafe' },
-            waived: { label: 'WAIVED', text: '#5b21b6', bg: '#ede9fe' },
+            partial:     { label: 'PARTIAL',     text: '#92400e', bg: '#fef3c7' },
+            sponsored:   { label: 'SPONSORED',   text: '#1e40af', bg: '#dbeafe' },
+            waived:      { label: 'WAIVED',      text: '#5b21b6', bg: '#ede9fe' },
         };
         return styles[status] || null;
     };
@@ -162,8 +162,7 @@ export default function PrintableReport({ report, orgSettings }: PrintableReport
                 printColorAdjust: 'exact',
             }}
         >
-            <style dangerouslySetInnerHTML={{
-                __html: `
+            <style dangerouslySetInnerHTML={{ __html: `
                 @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;700;900&display=swap');
                 @media print {
                     @page { size: A4 portrait; margin: 0; }
@@ -260,136 +259,94 @@ export default function PrintableReport({ report, orgSettings }: PrintableReport
 
             {/* Performance Hub */}
             {showScores ? (
-                <div style={{ position: 'relative', zIndex: 10, display: 'grid', gridTemplateColumns: '8fr 4fr', gap: '16px', marginBottom: '10px' }}>
-                    {/* Metric Bars */}
-                    <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
-                        <div style={{ display: 'flex', alignItems: 'center', gap: '16px' }}>
-                            <h3 style={{ fontSize: '12px', fontWeight: 900, textTransform: 'uppercase', letterSpacing: '0.6em', color: C.black, fontStyle: 'italic', whiteSpace: 'nowrap' }}>Performance Breakdown</h3>
-                            <div style={{ height: '2px', width: '100%', background: C.slate100 }} />
-                        </div>
+            <div style={{ position: 'relative', zIndex: 10, display: 'grid', gridTemplateColumns: '8fr 4fr', gap: '16px', marginBottom: '10px' }}>
+                {/* Metric Bars */}
+                <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '16px' }}>
+                        <h3 style={{ fontSize: '12px', fontWeight: 900, textTransform: 'uppercase', letterSpacing: '0.6em', color: C.black, fontStyle: 'italic', whiteSpace: 'nowrap' }}>Performance Breakdown</h3>
+                        <div style={{ height: '2px', width: '100%', background: C.slate100 }} />
+                    </div>
 
-                        {board ? (
-                            <>
-                                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                                    <p style={{ fontSize: '9px', fontWeight: 900, color: C.slate600, textTransform: 'uppercase', letterSpacing: '0.15em' }}>{copy.schoolTestsCaption}</p>
-                                    <span style={{ fontSize: '8px', fontWeight: 900, color: board.complete ? '#065f46' : '#92400e', textTransform: 'uppercase', letterSpacing: '0.12em' }}>
-                                        {board.complete
-                                            ? (board.papers.length === 3 ? 'Official 3-Paper Score' : `Official ${board.papers.length}-Paper Score`)
-                                            : 'Papers In Progress'}
-                                    </span>
-                                </div>
-                                <div style={{ display: 'grid', gridTemplateColumns: `repeat(${Math.max(1, board.papers.length)}, 1fr)`, gap: '8px' }}>
-                                    {board.papers.map((row) => {
-                                        const pct = row.mark?.percent ?? null;
-                                        return (
-                                            <div key={row.kind} style={{ padding: '7px 9px', background: C.slate50, border: `1.5px solid ${C.black}`, display: 'flex', flexDirection: 'column', gap: '3px' }}>
-                                                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                                                    <span style={{ fontSize: '8px', fontWeight: 900, color: C.slate600, textTransform: 'uppercase', letterSpacing: '0.08em' }}>{row.label}</span>
-                                                    {pct != null && <span style={{ fontSize: '8px', fontWeight: 900, color: C.accent }}>{pct}%</span>}
-                                                </div>
-                                                <span style={{ fontSize: '16px', fontWeight: 900, fontStyle: 'italic', color: row.mark ? C.black : C.slate400, lineHeight: 1.1 }}>{formatHostMark(row.mark)}</span>
-                                                <div style={{ height: '4px', width: '100%', background: C.slate200 }}>
-                                                    <div style={{ height: '100%', width: `${pct ?? 0}%`, background: C.black }} />
-                                                </div>
+                    {board ? (
+                        <>
+                            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                                <p style={{ fontSize: '9px', fontWeight: 900, color: C.slate600, textTransform: 'uppercase', letterSpacing: '0.15em' }}>{copy.schoolTestsCaption}</p>
+                                <span style={{ fontSize: '8px', fontWeight: 900, color: board.complete ? '#065f46' : '#92400e', textTransform: 'uppercase', letterSpacing: '0.12em' }}>
+                                    {board.complete
+                                        ? (board.papers.length === 3 ? 'Official 3-Paper Score' : `Official ${board.papers.length}-Paper Score`)
+                                        : 'Papers In Progress'}
+                                </span>
+                            </div>
+                            <div style={{ display: 'grid', gridTemplateColumns: `repeat(${Math.max(1, board.papers.length)}, 1fr)`, gap: '8px' }}>
+                                {board.papers.map((row) => {
+                                    const pct = row.mark?.percent ?? null;
+                                    return (
+                                        <div key={row.kind} style={{ padding: '7px 9px', background: C.slate50, border: `1.5px solid ${C.black}`, display: 'flex', flexDirection: 'column', gap: '3px' }}>
+                                            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                                                <span style={{ fontSize: '8px', fontWeight: 900, color: C.slate600, textTransform: 'uppercase', letterSpacing: '0.08em' }}>{row.label}</span>
+                                                {pct != null && <span style={{ fontSize: '8px', fontWeight: 900, color: C.accent }}>{pct}%</span>}
                                             </div>
-                                        );
-                                    })}
-                                </div>
-                                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', background: C.black, color: C.white, padding: '6px 10px' }}>
-                                    <span style={{ fontSize: '9px', fontWeight: 900, textTransform: 'uppercase', letterSpacing: '0.15em' }}>School paper total</span>
-                                    <span style={{ fontSize: '16px', fontWeight: 900, fontStyle: 'italic', color: C.accent }}>
-                                        {formatHostMark(board.total)}{board.complete && board.total ? ` (${board.total.percent}%)` : ''}
-                                    </span>
-                                </div>
-                                {activeLearningRows.length > 0 && (
-                                    <>
-                                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', marginTop: 4, gap: 8 }}>
-                                            <p style={{ fontSize: '9px', fontWeight: 900, color: C.slate600, textTransform: 'uppercase', letterSpacing: '0.15em', flexShrink: 0 }}>{copy.learningCaption}</p>
-                                            {copy.learningNote ? <p style={{ fontSize: '7.5px', color: C.slate400, lineHeight: 1.25, textAlign: 'right' }}>{copy.learningNote}</p> : null}
-                                        </div>
-                                        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', columnGap: '16px', rowGap: '8px' }}>
-                                            {activeLearningRows.map((row) => {
-                                                const band = learningHabitBand(row.value);
-                                                return (
-                                                    <div key={row.label}>
-                                                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 2, gap: 4 }}>
-                                                            <span style={{ fontSize: '8.5px', fontWeight: 900, color: C.slate600, textTransform: 'uppercase' }}>{row.label}</span>
-                                                            <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
-                                                                <span style={{ fontSize: '7.5px', fontWeight: 900, color: band.color, background: band.bg, padding: '1px 5px' }}>{band.label}</span>
-                                                                <span style={{ fontSize: '11px', fontWeight: 900, color: C.black }}>{row.value != null ? `${row.value}%` : '—'}</span>
-                                                            </span>
-                                                        </div>
-                                                        <div style={{ height: '5px', width: '100%', background: C.slate50, border: `1px solid ${C.slate200}` }}>
-                                                            <div style={{ height: '100%', width: `${row.value ?? 0}%`, background: band.color }} />
-                                                        </div>
-                                                    </div>
-                                                );
-                                            })}
-                                        </div>
-                                    </>
-                                )}
-                            </>
-                        ) : (
-                            <>
-                                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', paddingBottom: '6px', borderBottom: `1.5px solid ${C.black}` }}>
-                                    <span style={{ fontSize: '9px', fontWeight: 900, color: C.black, textTransform: 'uppercase', letterSpacing: '0.15em' }}>Academic Performance (Out of 100)</span>
-                                    <span style={{ fontSize: '11px', fontWeight: 900, color: C.accent }}>{overall}/100</span>
-                                </div>
-
-                                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', columnGap: '24px', rowGap: '10px' }}>
-                                    {academicMetrics.map(m => (
-                                        <div key={m.label}>
-                                            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-end', marginBottom: '3px' }}>
-                                                <span style={{ fontSize: '8.5px', fontWeight: 900, color: C.slate600, textTransform: 'uppercase', letterSpacing: '0.1em' }}>{m.label}</span>
-                                                <span style={{ fontSize: '13px', fontWeight: 900, fontStyle: 'italic', fontVariantNumeric: 'tabular-nums', color: C.black }}>{m.value}%</span>
-                                            </div>
-                                            <div style={{ height: '6px', width: '100%', background: C.slate50, border: `1px solid ${C.slate200}` }}>
-                                                <div style={{ height: '100%', width: `${m.value}%`, background: m.bar }} />
+                                            <span style={{ fontSize: '16px', fontWeight: 900, fontStyle: 'italic', color: row.mark ? C.black : C.slate400, lineHeight: 1.1 }}>{formatHostMark(row.mark)}</span>
+                                            <div style={{ height: '4px', width: '100%', background: C.slate200 }}>
+                                                <div style={{ height: '100%', width: `${pct ?? 0}%`, background: C.black }} />
                                             </div>
                                         </div>
-                                    ))}
-                                </div>
-
-                                {habitMetrics.length > 0 && (
-                                    <div style={{ marginTop: 4, paddingTop: 7, borderTop: `1px dashed ${C.slate300}` }}>
-                                        <p style={{ fontSize: '8px', fontWeight: 900, color: C.slate400, textTransform: 'uppercase', letterSpacing: '0.16em', marginBottom: '5px' }}>
-                                            Learning Habits &amp; Attendance
-                                        </p>
-                                        <div style={{ display: 'flex', flexDirection: 'column', gap: '5px' }}>
-                                            {habitMetrics.map(h => {
-                                                const band = learningHabitBand(h.value);
-                                                return (
-                                                    <div key={h.label} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '5px 8px', background: C.slate50, border: `1px solid ${C.slate200}` }}>
-                                                        <span style={{ fontSize: '8.5px', fontWeight: 900, color: C.black, textTransform: 'uppercase', letterSpacing: '0.1em' }}>{h.label}</span>
-                                                        <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
-                                                            <span style={{ fontSize: '8px', fontWeight: 900, color: band.color, background: band.bg, padding: '1px 6px' }}>{band.label}</span>
-                                                            <span style={{ fontSize: '12px', fontWeight: 900, color: C.black }}>{h.value}%</span>
+                                    );
+                                })}
+                            </div>
+                            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', background: C.black, color: C.white, padding: '6px 10px' }}>
+                                <span style={{ fontSize: '9px', fontWeight: 900, textTransform: 'uppercase', letterSpacing: '0.15em' }}>School paper total</span>
+                                <span style={{ fontSize: '16px', fontWeight: 900, fontStyle: 'italic', color: C.accent }}>
+                                    {formatHostMark(board.total)}{board.complete && board.total ? ` (${board.total.percent}%)` : ''}
+                                </span>
+                            </div>
+                            {activeLearningRows.length > 0 && (
+                                <>
+                                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', marginTop: 4, gap: 8 }}>
+                                        <p style={{ fontSize: '9px', fontWeight: 900, color: C.slate600, textTransform: 'uppercase', letterSpacing: '0.15em', flexShrink: 0 }}>{copy.learningCaption}</p>
+                                        {copy.learningNote ? <p style={{ fontSize: '7.5px', color: C.slate400, lineHeight: 1.25, textAlign: 'right' }}>{copy.learningNote}</p> : null}
+                                    </div>
+                                    <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', columnGap: '16px', rowGap: '8px' }}>
+                                        {activeLearningRows.map((row) => {
+                                            const band = learningHabitBand(row.value);
+                                            return (
+                                                <div key={row.label}>
+                                                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 2, gap: 4 }}>
+                                                        <span style={{ fontSize: '8.5px', fontWeight: 900, color: C.slate600, textTransform: 'uppercase' }}>{row.label}</span>
+                                                        <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+                                                            <span style={{ fontSize: '7.5px', fontWeight: 900, color: band.color, background: band.bg, padding: '1px 5px' }}>{band.label}</span>
+                                                            <span style={{ fontSize: '11px', fontWeight: 900, color: C.black }}>{row.value != null ? `${row.value}%` : '—'}</span>
                                                         </span>
                                                     </div>
-                                                );
-                                            })}
-                                        </div>
+                                                    <div style={{ height: '5px', width: '100%', background: C.slate50, border: `1px solid ${C.slate200}` }}>
+                                                        <div style={{ height: '100%', width: `${row.value ?? 0}%`, background: band.color }} />
+                                                    </div>
+                                                </div>
+                                            );
+                                        })}
                                     </div>
-                                )}
-                            </>
-                        )}
+                                </>
+                            )}
+                        </>
+                    ) : (
+                        <>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', paddingBottom: '6px', borderBottom: `1.5px solid ${C.black}` }}>
+                        <span style={{ fontSize: '9px', fontWeight: 900, color: C.black, textTransform: 'uppercase', letterSpacing: '0.15em' }}>Academic Performance (Out of 100)</span>
+                        <span style={{ fontSize: '11px', fontWeight: 900, color: C.accent }}>{overall}/100</span>
+                    </div>
 
-                        {hasQualifierNotes && (
-                            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '8px', paddingTop: '7px', borderTop: `2px solid ${C.slate100}` }}>
-                                {report.projects_grade && (
-                                    <div style={{ padding: '7px 10px', background: C.slate50, borderLeft: `4px solid ${C.black}` }}>
-                                        <p style={{ fontSize: '7.5px', fontWeight: 900, color: C.slate400, textTransform: 'uppercase', letterSpacing: '0.1em', marginBottom: '2px' }}>Project Note</p>
-                                        <p style={{ fontSize: '11px', fontWeight: 900, color: C.black, lineHeight: 1.2 }}>{report.projects_grade}</p>
-                                    </div>
-                                )}
-                                {report.homework_grade && (
-                                    <div style={{ padding: '7px 10px', background: C.slate50, borderLeft: `4px solid ${C.accent}` }}>
-                                        <p style={{ fontSize: '7.5px', fontWeight: 900, color: C.slate400, textTransform: 'uppercase', letterSpacing: '0.1em', marginBottom: '2px' }}>Homework Note</p>
-                                        <p style={{ fontSize: '11px', fontWeight: 900, color: C.black, lineHeight: 1.2 }}>{report.homework_grade}</p>
-                                    </div>
-                                )}
+                    <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', columnGap: '24px', rowGap: '10px' }}>
+                        {academicMetrics.map(m => (
+                            <div key={m.label}>
+                                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-end', marginBottom: '3px' }}>
+                                    <span style={{ fontSize: '8.5px', fontWeight: 900, color: C.slate600, textTransform: 'uppercase', letterSpacing: '0.1em' }}>{m.label}</span>
+                                    <span style={{ fontSize: '13px', fontWeight: 900, fontStyle: 'italic', fontVariantNumeric: 'tabular-nums', color: C.black }}>{m.value}%</span>
+                                </div>
+                                <div style={{ height: '6px', width: '100%', background: C.slate50, border: `1px solid ${C.slate200}` }}>
+                                    <div style={{ height: '100%', width: `${m.value}%`, background: m.bar }} />
+                                </div>
                             </div>
-                        )}
+                        ))}
                     </div>
 
                     {consolidatedHabits.length > 0 && (
@@ -412,30 +369,31 @@ export default function PrintableReport({ report, orgSettings }: PrintableReport
                             </div>
                         </div>
                     )}
-                    </>
+                        </>
                     )}
                 </div>
 
                 {/* Visual Score Ring & Grade Badge */}
-            <div style={{
-                display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center',
-                textAlign: 'center', background: C.black, padding: '16px 12px', gap: '8px',
-                boxShadow: '0 16px 40px rgba(0,0,0,0.4)', position: 'relative', overflow: 'hidden',
-            }}>
-                <div style={{ position: 'absolute', top: 0, left: 0, width: '100%', height: '4px', background: C.accent }} />
-                <p style={{ fontSize: '8.5px', fontWeight: 900, color: C.accent, textTransform: 'uppercase', letterSpacing: '0.32em', margin: 0, fontStyle: 'italic' }}>{board && !board.complete ? 'Result status' : 'WAEC Grade'}</p>
-                <ReportScoreRing
-                    percent={board && !board.complete ? 0 : overall}
-                    gradeCode={board && !board.complete ? '—' : grade.g}
-                    scoreText={board ? (board.complete && board.total ? `${board.total.percent}%` : formatHostMark(board.total)) : `${overall}%`}
-                    strokeColor={board && !board.complete ? '#64748b' : C.accent}
-                    trackColor="rgba(255,255,255,0.18)"
-                    textColor={board && !board.complete ? '#94a3b8' : grade.color}
-                    subTextColor="#ffffff"
-                    size={112}
-                />
-                <div style={{ padding: '4px 14px', background: C.accent, color: C.black, fontSize: '9.5px', fontWeight: 900, textTransform: 'uppercase', letterSpacing: '0.2em' }}>
-                    {board && !board.complete ? 'Awaiting all papers' : grade.label}
+                <div style={{
+                    display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center',
+                    textAlign: 'center', background: C.black, padding: '16px 12px', gap: '8px',
+                    boxShadow: '0 16px 40px rgba(0,0,0,0.4)', position: 'relative', overflow: 'hidden',
+                }}>
+                    <div style={{ position: 'absolute', top: 0, left: 0, width: '100%', height: '4px', background: C.accent }} />
+                    <p style={{ fontSize: '8.5px', fontWeight: 900, color: C.accent, textTransform: 'uppercase', letterSpacing: '0.32em', margin: 0, fontStyle: 'italic' }}>{board && !board.complete ? 'Result status' : 'WAEC Grade'}</p>
+                    <ReportScoreRing
+                        percent={board && !board.complete ? 0 : overall}
+                        gradeCode={board && !board.complete ? '—' : grade.g}
+                        scoreText={board ? (board.complete && board.total ? `${board.total.percent}%` : formatHostMark(board.total)) : `${overall}%`}
+                        strokeColor={board && !board.complete ? '#64748b' : C.accent}
+                        trackColor="rgba(255,255,255,0.18)"
+                        textColor={board && !board.complete ? '#94a3b8' : grade.color}
+                        subTextColor="#ffffff"
+                        size={112}
+                    />
+                    <div style={{ padding: '4px 14px', background: C.accent, color: C.black, fontSize: '9.5px', fontWeight: 900, textTransform: 'uppercase', letterSpacing: '0.2em' }}>
+                        {board && !board.complete ? 'Awaiting all papers' : grade.label}
+                    </div>
                 </div>
             </div>
             ) : (

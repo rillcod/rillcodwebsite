@@ -8,7 +8,7 @@ import { deriveProgressReportResult, reportHasDisplayableScores } from '@/lib/re
 import { parseScoreAuthority, progressReportComplement } from '@/lib/reports/complement';
 import { formatHostMark, hostLearningEvidence, hostSchoolScoreboard } from '@/lib/academic/host-marks';
 import { resolveReportClassIdentity } from '@/lib/reports/class-identity';
-import { learningHabitBand, splitReportMetrics } from '@/lib/reports/clarity';
+import { buildConsolidatedHabits, splitReportMetrics } from '@/lib/reports/clarity';
 import { ReportScoreRing } from '@/components/reports/ReportScoreRing';
 
 function SparklesIcon({ className }: { className?: string }) {
@@ -190,6 +190,12 @@ export default function ReportCard({ report, orgSettings }: {
         ? standardMetrics.filter((item) => activeSet.has(item.key))
         : standardMetrics;
     const { academic: academicStandardMetrics, habits: habitStandardMetrics } = splitReportMetrics(visibleStandardMetrics);
+    const consolidatedHabits = buildConsolidatedHabits({
+        attendancePercent: habitStandardMetrics[0]?.value ?? null,
+        projectsNote: report.projects_grade,
+        homeworkNote: report.homework_grade,
+        focusNote: report.participation_grade,
+    });
     const overall = board
         ? (board.total?.percent ?? 0)
         : (report.overall_score != null && Number.isFinite(Number(report.overall_score))
@@ -457,21 +463,22 @@ export default function ReportCard({ report, orgSettings }: {
                                                 color={item.color}
                                             />
                                         ))}
-                                        {habitStandardMetrics.length > 0 && (
+                                        {consolidatedHabits.length > 0 && (
                                             <div className="pt-2 mt-1 border-t border-dashed border-border space-y-1.5">
                                                 <p className="text-[9px] font-black uppercase tracking-widest text-muted-foreground">Learning Habits &amp; Attendance</p>
-                                                {habitStandardMetrics.map((h) => {
-                                                    const band = learningHabitBand(h.value);
-                                                    return (
-                                                        <div key={h.key} className="flex items-center justify-between rounded-xl border border-border bg-card px-3 py-1.5">
-                                                            <span className="text-[10px] font-black uppercase tracking-wider text-foreground">{h.label}</span>
-                                                            <span className="inline-flex items-center gap-2">
-                                                                <span className="rounded-full px-2 py-0.5 text-[9px] font-black" style={{ color: band.color, backgroundColor: band.bg }}>{band.label}</span>
-                                                                <span className="text-xs font-black text-foreground tabular-nums">{h.value}%</span>
+                                                <div className={`grid gap-1.5 ${consolidatedHabits.length > 1 ? 'grid-cols-2' : 'grid-cols-1'}`}>
+                                                    {consolidatedHabits.map((h) => (
+                                                        <div key={h.label} className="flex items-center justify-between gap-2 rounded-xl border border-border bg-card px-2.5 py-1.5">
+                                                            <span className="text-[9px] font-black uppercase tracking-wider text-foreground truncate">{h.label}</span>
+                                                            <span className="inline-flex items-center gap-1.5 shrink-0">
+                                                                {h.badge && (
+                                                                    <span className="rounded-full px-1.5 py-0.5 text-[8.5px] font-black" style={{ color: h.color, backgroundColor: h.bg }}>{h.badge}</span>
+                                                                )}
+                                                                <span className="text-[11px] font-black text-foreground tabular-nums">{h.value}</span>
                                                             </span>
                                                         </div>
-                                                    );
-                                                })}
+                                                    ))}
+                                                </div>
                                             </div>
                                         )}
                                     </>
@@ -515,8 +522,8 @@ export default function ReportCard({ report, orgSettings }: {
                 </div>
 
 
-                {/* QUALIFIERS ROW — Project Work, Homework, Participation */}
-                {(report.projects_grade || report.homework_grade || report.participation_grade) && (
+                {/* QUALIFIERS ROW — only on host-school view where habits strip isn't shown */}
+                {board && (report.projects_grade || report.homework_grade || report.participation_grade) && (
                     <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginBottom: 2 }}>
                         {[
                             { label: 'Project Work', value: report.projects_grade, color: '#8b5cf6', bg: '#ede9fe' },
