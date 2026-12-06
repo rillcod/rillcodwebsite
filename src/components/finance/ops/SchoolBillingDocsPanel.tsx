@@ -1831,6 +1831,30 @@ body{background:#fff;color:#111;-webkit-print-color-adjust:exact;print-color-adj
 
           {docType === 'attendance_roster' && (
             <>
+              <div className="sm:col-span-2 lg:col-span-3 flex flex-wrap items-center gap-1.5 text-[11px]">
+                <span className="font-black uppercase tracking-wider text-muted-foreground mr-0.5">Quick Range:</span>
+                {([
+                  { label: 'This Month', days: 'month' as const },
+                  { label: 'Last 30 Days', days: 30 as const },
+                  { label: 'Last 90 Days (Term)', days: 90 as const },
+                ]).map((preset) => (
+                  <button
+                    key={preset.label}
+                    type="button"
+                    onClick={() => {
+                      const end = new Date();
+                      const start = new Date();
+                      if (preset.days === 'month') start.setDate(1);
+                      else start.setDate(end.getDate() - preset.days);
+                      setDateFrom(start.toISOString().split('T')[0]);
+                      setDateTo(end.toISOString().split('T')[0]);
+                    }}
+                    className="px-2.5 py-1 rounded-lg border border-border bg-background hover:border-primary/50 hover:text-primary font-bold transition-colors"
+                  >
+                    {preset.label}
+                  </button>
+                ))}
+              </div>
               <div>
                 <DocsLbl>Date From</DocsLbl>
                 <DocsInput type="date" value={dateFrom} onChange={e => setDateFrom(e.target.value)} />

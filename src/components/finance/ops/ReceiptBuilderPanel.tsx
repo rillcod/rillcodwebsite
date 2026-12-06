@@ -376,6 +376,31 @@ export function ReceiptBuilderPanel() {
                 onChange={(e) => setForm((f) => ({ ...f, payment_date: e.target.value }))}
                 className="w-full px-3 py-2 bg-card border border-border text-sm rounded-md focus:outline-none focus:border-primary"
               />
+              <div className="flex flex-wrap gap-1 mt-1.5">
+                {([
+                  { label: 'Today', offset: 0 },
+                  { label: 'Yesterday', offset: -1 },
+                  { label: '2 Days Ago', offset: -2 },
+                ]).map(({ label, offset }) => {
+                  const d = new Date();
+                  d.setDate(d.getDate() + offset);
+                  const iso = d.toISOString().split('T')[0];
+                  return (
+                    <button
+                      key={label}
+                      type="button"
+                      onClick={() => setForm((f) => ({ ...f, payment_date: iso }))}
+                      className={`px-2 py-0.5 rounded-md border text-[10px] font-bold transition-colors ${
+                        form.payment_date === iso
+                          ? 'bg-primary text-primary-foreground border-primary'
+                          : 'bg-background text-muted-foreground border-border hover:text-foreground'
+                      }`}
+                    >
+                      {label}
+                    </button>
+                  );
+                })}
+              </div>
             </div>
             <Field
               label="Received By / Signatory"
