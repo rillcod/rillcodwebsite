@@ -1253,9 +1253,9 @@ ${autoPrint ? '<script>window.onload = () => { setTimeout(() => window.print(), 
                 <button
                   type="button"
                   onClick={applyUnitPriceToVisible}
-                  className="shrink-0 px-2 py-1.5 rounded-lg bg-teal-500/15 text-[10px] font-black text-teal-800 dark:text-teal-300 hover:bg-teal-500/25"
+                  className="shrink-0 px-2.5 py-1.5 rounded-lg bg-teal-500/15 text-[10px] font-black text-teal-800 dark:text-teal-300 hover:bg-teal-500/25"
                 >
-                  Apply
+                  Apply to All
                 </button>
               )}
             </div>
@@ -1697,6 +1697,47 @@ ${autoPrint ? '<script>window.onload = () => { setTimeout(() => window.print(), 
               className="ml-auto px-2.5 py-1 rounded-lg border border-teal-600/35 bg-teal-500/10 text-teal-800 dark:text-teal-300 font-bold hover:bg-teal-500/20"
             >
               Fill Blank Dates
+            </button>
+          )}
+        </div>
+
+        {/* Fast 1-Tap Quick Amount Strip (stops re-typing the same fee repeatedly) */}
+        <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
+          <span className="font-black uppercase tracking-wider text-muted-foreground mr-0.5">Quick Amount:</span>
+          {[10000, 15000, 20000, 25000, 30000].map((amt) => {
+            const val = String(amt);
+            const active = amountInput === val || unitPrice === val;
+            return (
+              <button
+                key={amt}
+                type="button"
+                onClick={() => {
+                  setUnitPrice(val);
+                  setAmountInput(val);
+                  savePricingPrefs(val, rillcodPct, showSplit);
+                }}
+                className={`px-2.5 py-1 rounded-lg border font-bold transition-colors ${
+                  active
+                    ? 'bg-teal-700 text-white border-teal-700'
+                    : 'bg-card text-foreground border-border hover:border-teal-500/50'
+                }`}
+              >
+                {currency === 'USD' ? `$${amt.toLocaleString()}` : `₦${amt.toLocaleString()}`}
+              </button>
+            );
+          })}
+          {entries.some((e) => !e.amount || e.amount <= 0) && (Number(amountInput) > 0 || Number(unitPrice) > 0) && (
+            <button
+              type="button"
+              onClick={() => {
+                const fillVal = Number(amountInput) || Number(unitPrice) || 0;
+                if (fillVal <= 0) return;
+                persistEntries(entries.map((e) => (e.amount > 0 ? e : { ...e, amount: fillVal })));
+                toast.success(`Filled blank amounts with ${fmtMoney(fillVal)}.`);
+              }}
+              className="ml-auto px-2.5 py-1 rounded-lg border border-teal-600/35 bg-teal-500/10 text-teal-800 dark:text-teal-300 font-bold hover:bg-teal-500/20"
+            >
+              Fill Blank Amounts
             </button>
           )}
         </div>

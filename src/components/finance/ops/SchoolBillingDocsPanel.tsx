@@ -1818,6 +1818,25 @@ body{background:#fff;color:#111;-webkit-print-color-adjust:exact;print-color-adj
                 <div>
                   <DocsLbl>Flat Fee Per Student <span className="text-muted-foreground/60 normal-case font-normal">(optional)</span></DocsLbl>
                   <DocsInput type="number" min={0} placeholder="e.g. 15000" value={flatRate} onChange={e => setFlatRate(e.target.value)} />
+                  <div className="mt-1.5 flex flex-wrap gap-1">
+                    {[10000, 15000, 20000, 25000, 30000].map((amt) => {
+                      const val = String(amt);
+                      return (
+                        <button
+                          key={amt}
+                          type="button"
+                          onClick={() => setFlatRate(val)}
+                          className={`px-2 py-0.5 rounded-md border text-[10px] font-bold transition-colors ${
+                            flatRate === val
+                              ? 'bg-emerald-700 text-white border-emerald-700'
+                              : 'bg-background text-foreground border-border hover:border-emerald-500/50'
+                          }`}
+                        >
+                          {currency === 'USD' ? `$${amt / 1000}k` : `₦${amt / 1000}k`}
+                        </button>
+                      );
+                    })}
+                  </div>
                 </div>
               )}
             </>
