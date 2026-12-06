@@ -24,6 +24,8 @@ import {
   nextSequentialReceiptNo,
   normalizeCollectionClass,
 } from '@/lib/billing/class-grouping';
+import { extractDocumentText } from '@/lib/files/extract-document-text';
+import { normalizePaymentDate, parseMoneyCell, parsePaymentUploadText } from '@/lib/finance/parse-payment-upload';
 
 const QUICK_CLASSES = [
   'Nursery 1', 'Nursery 2', 'Nursery 3',
@@ -170,6 +172,119 @@ export function ManualCollectionSheetPanel({
   const nameRef = useRef<HTMLInputElement | null>(null);
   const receiptRef = useRef<HTMLInputElement | null>(null);
   const comboRef = useRef<HTMLDivElement | null>(null);
+  const uploadInputRef = useRef<HTMLInputElement | null>(null);
+  const [uploadingFile, setUploadingFile] = useState(false);
+
+  const handleSmartFileUpload = async (file: File) => {
+    setUploadingFile(true);
+    try {
+      const lower = file.name.toLowerCase();
+      let rawText = '';
+      if (lower.endsWith('.csv') || lower.endsWith('.tsv') || lower.endsWith('.txt')) {
+        rawText = await file.text();
+      } else {
+        const extracted = await extractDocumentText(file, 32_000);
+        rawText = extracted.text || '';
+      }
+
+      if (!rawText.trim()) {
+        toast.error(`Could not read text from ${file.name}. Try a clearer PDF, CSV, or Word file.`);
+        return;
+      }
+
+      const fallbackAmount = Number(unitPrice) || 0;
+      const fallbackDate = paymentDateInput || todayIsoDate();
+      let parsedRows = parsePaymentUploadText(rawText, {
+        defaultAmount: fallbackAmount,
+        defaultDate: fallbackDate,
+      });
+
+      // AI fallback for unstructured PDFs / scanned sheets when table parsing finds 0 rows
+      if (parsedRows.length === 0) {
+        try {
+          const aiRes = await fetch('/api/ai/generate', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              type: 'custom',
+              prompt: `Extract student fee payment rows from this school finance document into a JSON array ONLY (no markdown, no explanation). Each object must have: {"student_name": string, "class_name": string, "amount": number, "receipt_no": string, "payment_date": "YYYY-MM-DD or empty string"}. Skip total/header/signature lines.\n\nDOCUMENT:\n${rawText.slice(0, 12000)}`,
+            }),
+          });
+          if (aiRes.ok) {
+            const aiJson = await aiRes.json().catch(() => ({}));
+            const content = String(aiJson?.data ?? aiJson?.text ?? aiJson?.result ?? '');
+            const match = content.match(/\[[\s\S]*\]/);
+            if (match) {
+              const arr = JSON.parse(match[0]);
+              if (Array.isArray(arr)) {
+                parsedRows = arr
+                  .filter((r: any) => r && typeof r.student_name === 'string' && r.student_name.trim().length >= 2)
+                  .map((r: any) => ({
+                    student_name: String(r.student_name).trim(),
+                    class_name: String(r.class_name ?? '').trim(),
+                    amount: parseMoneyCell(String(r.amount ?? '')) ?? fallbackAmount,
+                    receipt_no: String(r.receipt_no ?? '').trim(),
+                    payment_date: normalizePaymentDate(String(r.payment_date ?? '')) || fallbackDate,
+                  }));
+              }
+            }
+          }
+        } catch {
+          // fall through to friendly message below
+        }
+      }
+
+      if (parsedRows.length === 0) {
+        toast.error(`No student payment rows found in ${file.name}. Check that it has student names and amounts.`);
+        return;
+      }
+
+      const existingKeys = new Set(
+        entries.map((e) => `${e.full_name.trim().toLowerCase()}|${(e.receipt_no || '').trim().toLowerCase()}`),
+      );
+      const systemByName = new Map(
+        systemStudents.map((s) => [s.full_name.trim().toLowerCase(), s]),
+      );
+      const additions: ManualSheetEntry[] = [];
+      let skipped = 0;
+      for (const row of parsedRows) {
+        const key = `${row.student_name.trim().toLowerCase()}|${(row.receipt_no || '').trim().toLowerCase()}`;
+        if (existingKeys.has(key)) {
+          skipped++;
+          continue;
+        }
+        existingKeys.add(key);
+        const matchedSys = systemByName.get(row.student_name.trim().toLowerCase());
+        const normCls = normalizeCollectionClass(row.class_name || matchedSys?.section_class || matchedSys?.grade || activeClassFilter || '');
+        const resolvedAmt = row.amount > 0 ? row.amount : (Number(classPrices[normCls]) || fallbackAmount);
+        additions.push({
+          uid: `up-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+          student_id: matchedSys?.id ?? null,
+          full_name: matchedSys?.full_name ?? row.student_name,
+          class_label: normCls,
+          amount: resolvedAmt,
+          receipt_no: row.receipt_no,
+          payment_date: row.payment_date || fallbackDate,
+          on_system: Boolean(matchedSys),
+        });
+      }
+
+      if (additions.length === 0) {
+        toast.info(`All ${skipped} row${skipped === 1 ? ' is' : 's are'} already on this sheet.`);
+        return;
+      }
+
+      persistEntries([...entries, ...additions]);
+      toast.success(
+        `Loaded ${additions.length} payment row${additions.length === 1 ? '' : 's'} from ${file.name}${skipped > 0 ? ` (${skipped} duplicate${skipped === 1 ? '' : 's'} skipped)` : ''}.`,
+      );
+    } catch (err: any) {
+      toast.error(err?.message || `Failed to read ${file.name}`);
+    } finally {
+      setUploadingFile(false);
+      if (uploadInputRef.current) uploadInputRef.current.value = '';
+    }
+  };
 
   const storageKey = schoolId
     ? `rillcod_manual_collection_sheet_${schoolId}_${academicYear}_T${termNumber}`
@@ -867,7 +982,7 @@ tbody tr.class-band td{background:#ccfbf1!important}
 
 ${classSummaryHtml}
 
-${mode === 'filled' ? `
+${mode === 'filled' ? (classSummaryHtml ? '' : `
 <div class="totals-bar keep">
   <div class="t-cell"><div class="t-lbl">Students</div><div class="t-val">${printScope.length}</div></div>
   <div class="t-cell"><div class="t-lbl">Gross Total</div><div class="t-val">${fmtMoney(printTotalAmt)}</div></div>
@@ -876,7 +991,7 @@ ${mode === 'filled' ? `
     <div class="t-cell hi"><div class="t-lbl">Net to Rillcod (${rPct}%)</div><div class="t-val">${fmtMoney(printRillcodAmt)}</div></div>
   ` : ''}
 </div>
-` : `
+`) : `
 <div class="totals-bar keep">
   <div class="t-cell"><div class="t-lbl">Total Students</div><div class="t-val" style="color:#94a3b8">______</div></div>
   <div class="t-cell"><div class="t-lbl">Gross Collected (${currency === 'USD' ? '$' : '₦'})</div><div class="t-val" style="color:#94a3b8">____________</div></div>
@@ -1182,6 +1297,27 @@ ${autoPrint ? '<script>window.onload = () => { setTimeout(() => window.print(), 
           </div>
 
           <div className="flex flex-wrap items-center gap-1.5 ml-auto">
+            <input
+              ref={uploadInputRef}
+              type="file"
+              accept=".csv,.tsv,.txt,.pdf,.docx,.doc,.png,.jpg,.jpeg,.webp"
+              aria-label="Upload finance file to auto-fill collection sheet"
+              className="hidden"
+              onChange={(e) => {
+                const file = e.target.files?.[0];
+                if (file) void handleSmartFileUpload(file);
+              }}
+            />
+            <button
+              type="button"
+              disabled={uploadingFile}
+              onClick={() => uploadInputRef.current?.click()}
+              title="Upload a CSV, PDF, Word doc, or receipt sheet image to auto-fill this form"
+              className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white text-[11px] font-black shadow-sm transition-colors disabled:opacity-50"
+            >
+              <SparklesIcon className="w-3.5 h-3.5" />
+              {uploadingFile ? 'Reading File…' : 'Upload File (CSV / PDF / Word)'}
+            </button>
             {schoolId && (
               <button
                 type="button"

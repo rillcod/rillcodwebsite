@@ -569,17 +569,17 @@ export function SchoolBillingDocsPanel() {
           const variant = d.metadata?.variant;
           const type = (variant === 'fee_slips' ? 'fee_slips' : d.doc_type) as DocType;
           return {
-          ref: d.doc_ref,
-          type,
-          school: d.school_name ?? '',
-          term: d.term_label ?? d.period_label ?? '',
-          amount: d.amount != null ? Number(d.amount) : undefined,
-          currency: d.currency ?? 'NGN',
-          invoiceNumber: d.invoice_number ?? undefined,
-          date: d.created_at,
-          archiveId: d.id,
-          hasHtml: Boolean(d.metadata?.has_html) || Boolean(d.html_body) || Boolean(d.metadata?.html),
-        };
+            ref: d.doc_ref,
+            type,
+            school: d.school_name ?? '',
+            term: d.term_label ?? d.period_label ?? '',
+            amount: d.amount != null ? Number(d.amount) : undefined,
+            currency: d.currency ?? 'NGN',
+            invoiceNumber: d.invoice_number ?? undefined,
+            date: d.created_at,
+            archiveId: d.id,
+            hasHtml: Boolean(d.metadata?.has_html) || Boolean(d.html_body) || Boolean(d.metadata?.html),
+          };
         });
         if (rows.length) {
           setRecentDocs(rows);
@@ -968,12 +968,12 @@ export function SchoolBillingDocsPanel() {
 
       const regClassSummaryHtml = groupPdfByClass && regGroups.length > 1
         ? buildClassSummaryTableHtml(regGroups, {
-            accentHex: '059669',
-            fmtMoney: (n) => fmt(n, currency),
-            mode: 'register',
-            showSplit: showDocSplit,
-            rillcodPct: rPct,
-          })
+          accentHex: '059669',
+          fmtMoney: (n) => fmt(n, currency),
+          mode: 'register',
+          showSplit: showDocSplit,
+          rillcodPct: rPct,
+        })
         : '';
 
       const html = `<!DOCTYPE html><html><head><meta charset="UTF-8"/>
@@ -1015,8 +1015,7 @@ ${printDocCss({ accent: '059669', accentSoft: 'f0fdf4', pageSize: 'A4 landscape'
 </table>
 
 <div class="after-table">
-${regClassSummaryHtml}
-<div class="summary-bar keep">
+${regClassSummaryHtml || `<div class="summary-bar keep">
   <div class="sum-cell"><div class="sum-lbl">Students</div><div class="sum-val">${students.length}</div></div>
   <div class="sum-cell"><div class="sum-lbl">Paid / Pending</div><div class="sum-val">${paidCount} / ${students.length - paidCount}</div></div>
   <div class="sum-cell"><div class="sum-lbl">Gross Collected</div><div class="sum-val">${fmt(totalCollected, currency)}</div></div>
@@ -1024,7 +1023,7 @@ ${regClassSummaryHtml}
     <div class="sum-cell"><div class="sum-lbl">School (${sPct}%)</div><div class="sum-val">${fmt(schoolRetained, currency)}</div></div>
     <div class="sum-cell highlight"><div class="sum-lbl">Net to Rillcod (${rPct}%)</div><div class="sum-val">${fmt(rillcodDue, currency)}</div></div>
   ` : ''}
-</div>
+</div>`}
 
 ${brandSigFooter(`Prepared by: ${profile?.full_name ?? 'Staff'}${profile?.role ? ` · ${profile.role}` : ''}`)}
 ${brandFooterContact(docRef)}
@@ -1120,10 +1119,10 @@ ${brandFooterContact(docRef)}
 
       const attClassSummaryHtml = groupPdfByClass && attGroups.length > 1
         ? buildClassSummaryTableHtml(attGroups, {
-            accentHex: '0369a1',
-            fmtMoney: (n) => fmt(n, currency),
-            mode: 'attendance',
-          })
+          accentHex: '0369a1',
+          fmtMoney: (n) => fmt(n, currency),
+          mode: 'attendance',
+        })
         : '';
 
       const totalSessions = students.reduce((sum, s) => sum + s.sessions.size, 0);
@@ -1171,12 +1170,11 @@ ${printDocCss({ accent: '0369a1', accentSoft: 'f0f9ff', pageSize: 'A4 portrait' 
 </table>
 
 <div class="after-table">
-${attClassSummaryHtml}
-<div class="summary-bar keep">
+${attClassSummaryHtml || `<div class="summary-bar keep">
   <div class="sum-cell"><div class="sum-lbl">Students Present</div><div class="sum-val">${students.length}</div></div>
   <div class="sum-cell"><div class="sum-lbl">Total Sessions</div><div class="sum-val">${totalSessions}</div></div>
   ${totalOwed ? `<div class="sum-cell highlight"><div class="sum-lbl">Total Amount Due</div><div class="sum-val">${fmt(totalOwed, currency)}</div></div>` : ''}
-</div>
+</div>`}
 
 <div class="note keep">
   <strong>Note:</strong> Confirms students who attended Rillcod STEM sessions during the stated period. Remittance due within 14 days.
@@ -1343,12 +1341,12 @@ ${brandFooterContact(docRef)}
         const sPct = Math.max(0, Math.round((100 - rPct) * 100) / 100);
         const stmtClassSummaryHtml = groupPdfByClass && stmtGroups.length > 1
           ? buildClassSummaryTableHtml(stmtGroups, {
-              accentHex: '4c1d95',
-              fmtMoney: (n) => fmt(n, currency),
-              mode: billStyle === 'attendance' ? 'attendance' : 'register',
-              showSplit: billStyle === 'payment' && showDocSplit,
-              rillcodPct: rPct,
-            })
+            accentHex: '4c1d95',
+            fmtMoney: (n) => fmt(n, currency),
+            mode: billStyle === 'attendance' ? 'attendance' : 'register',
+            showSplit: billStyle === 'payment' && showDocSplit,
+            rillcodPct: rPct,
+          })
           : '';
         const stmtRillcodDue = Math.round((invoiceTotal * rPct) / 100);
         const stmtSchoolShare = Math.max(0, invoiceTotal - stmtRillcodDue);
@@ -1389,15 +1387,14 @@ ${printDocCss({
 </div>
 <table><thead><tr>${colHeaders}</tr></thead><tbody>${rows}</tbody></table>
 <div class="after-table">
-${stmtClassSummaryHtml}
-<div class="summary-bar keep">
+${stmtClassSummaryHtml || `<div class="summary-bar keep">
   <div class="sum-cell"><div class="sum-lbl">Students</div><div class="sum-val">${students.length}</div></div>
   <div class="sum-cell"><div class="sum-lbl">Gross Billed</div><div class="sum-val">${fmt(invoiceTotal, currency)}</div></div>
   ${billStyle === 'payment' && showDocSplit && invoiceTotal > 0 ? `
     <div class="sum-cell"><div class="sum-lbl">School (${sPct}%)</div><div class="sum-val">${fmt(stmtSchoolShare, currency)}</div></div>
     <div class="sum-cell highlight"><div class="sum-lbl">Net Due to Rillcod (${rPct}%)</div><div class="sum-val">${fmt(stmtRillcodDue, currency)}</div></div>
   ` : `<div class="sum-cell highlight"><div class="sum-lbl">Total Amount Due</div><div class="sum-val">${fmt(invoiceTotal, currency)}</div></div>`}
-</div>
+</div>`}
 <div class="pay-section keep">
   <div style="font-size:9px;font-weight:800;color:#475569;text-transform:uppercase;letter-spacing:0.8px;margin-bottom:6px">Payment Instructions — Quote Ref: ${invoiceRef}</div>
   ${bankHtml}
@@ -1571,8 +1568,8 @@ body{background:#fff;color:#111;-webkit-print-color-adjust:exact;print-color-adj
   const canGenerate = docType === 'payment_register'
     ? !!schoolId
     : docType === 'billing_statement'
-    ? !!schoolId && (billStyle === 'payment' || (!!dateFrom && !!dateTo))
-    : !!schoolId && !!dateFrom && !!dateTo;
+      ? !!schoolId && (billStyle === 'payment' || (!!dateFrom && !!dateTo))
+      : !!schoolId && !!dateFrom && !!dateTo;
 
   return (
     <div className="space-y-6">
@@ -1633,11 +1630,10 @@ body{background:#fff;color:#111;-webkit-print-color-adjust:exact;print-color-adj
                   setPreviewHtml(null);
                 }
               }}
-              className={`px-3 py-1.5 rounded-lg text-xs font-black transition-colors ${
-                docType !== 'attendance_roster'
-                  ? 'bg-primary text-primary-foreground shadow-sm'
-                  : 'text-muted-foreground hover:text-foreground'
-              }`}
+              className={`px-3 py-1.5 rounded-lg text-xs font-black transition-colors ${docType !== 'attendance_roster'
+                ? 'bg-primary text-primary-foreground shadow-sm'
+                : 'text-muted-foreground hover:text-foreground'
+                }`}
             >
               Billing &amp; Collections
             </button>
@@ -1650,11 +1646,10 @@ body{background:#fff;color:#111;-webkit-print-color-adjust:exact;print-color-adj
                 setPreviewHtml(null);
                 setBillStyle('payment');
               }}
-              className={`px-3 py-1.5 rounded-lg text-xs font-black transition-colors ${
-                docType === 'attendance_roster'
-                  ? 'bg-primary text-primary-foreground shadow-sm'
-                  : 'text-muted-foreground hover:text-foreground'
-              }`}
+              className={`px-3 py-1.5 rounded-lg text-xs font-black transition-colors ${docType === 'attendance_roster'
+                ? 'bg-primary text-primary-foreground shadow-sm'
+                : 'text-muted-foreground hover:text-foreground'
+                }`}
             >
               Attendance Billing
             </button>
@@ -1682,11 +1677,10 @@ body{background:#fff;color:#111;-webkit-print-color-adjust:exact;print-color-adj
                     setPreviewHtml(null);
                     if (opt.id !== 'billing_statement') setBillStyle('payment');
                   }}
-                  className={`px-3 py-1.5 rounded-lg text-xs font-bold border transition-colors min-h-[34px] ${
-                    selected
-                      ? 'bg-emerald-700 text-white border-emerald-700 shadow-sm'
-                      : 'bg-background text-muted-foreground border-border hover:text-foreground hover:bg-muted/50'
-                  }`}
+                  className={`px-3 py-1.5 rounded-lg text-xs font-bold border transition-colors min-h-[34px] ${selected
+                    ? 'bg-emerald-700 text-white border-emerald-700 shadow-sm'
+                    : 'bg-background text-muted-foreground border-border hover:text-foreground hover:bg-muted/50'
+                    }`}
                 >
                   {opt.label}
                 </button>
@@ -2010,11 +2004,10 @@ body{background:#fff;color:#111;-webkit-print-color-adjust:exact;print-color-adj
               <button
                 type="button"
                 onClick={() => setShowReceiptEditor((v) => !v)}
-                className={`inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-black transition-colors ${
-                  showReceiptEditor
-                    ? 'border-emerald-600 bg-emerald-700 text-white'
-                    : 'border-emerald-500/35 bg-card text-emerald-800 dark:text-emerald-300 hover:bg-emerald-500/10'
-                }`}
+                className={`inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-black transition-colors ${showReceiptEditor
+                  ? 'border-emerald-600 bg-emerald-700 text-white'
+                  : 'border-emerald-500/35 bg-card text-emerald-800 dark:text-emerald-300 hover:bg-emerald-500/10'
+                  }`}
               >
                 <DocumentTextIcon className="w-3.5 h-3.5" />
                 <span>{showReceiptEditor ? 'Hide Receipt Table' : `Fill Receipt Numbers${manualReceiptCount > 0 ? ` (${manualReceiptCount})` : ''}`}</span>
@@ -2144,11 +2137,10 @@ body{background:#fff;color:#111;-webkit-print-color-adjust:exact;print-color-adj
                         <button
                           type="button"
                           onClick={() => setEditorClassFilter('')}
-                          className={`px-2.5 py-1 rounded-full text-[10px] font-black border transition-colors ${
-                            !editorClassFilter
-                              ? 'bg-emerald-700 text-white border-emerald-700'
-                              : 'bg-card text-muted-foreground border-border hover:text-foreground'
-                          }`}
+                          className={`px-2.5 py-1 rounded-full text-[10px] font-black border transition-colors ${!editorClassFilter
+                            ? 'bg-emerald-700 text-white border-emerald-700'
+                            : 'bg-card text-muted-foreground border-border hover:text-foreground'
+                            }`}
                         >
                           All ({editorStudents.length})
                         </button>
@@ -2157,11 +2149,10 @@ body{background:#fff;color:#111;-webkit-print-color-adjust:exact;print-color-adj
                             key={grp.classLabel}
                             type="button"
                             onClick={() => setEditorClassFilter(editorClassFilter === grp.classLabel ? '' : grp.classLabel)}
-                            className={`px-2.5 py-1 rounded-full text-[10px] font-black border transition-colors ${
-                              editorClassFilter === grp.classLabel
-                                ? 'bg-emerald-700 text-white border-emerald-700'
-                                : 'bg-card text-foreground border-border hover:border-emerald-500/40'
-                            }`}
+                            className={`px-2.5 py-1 rounded-full text-[10px] font-black border transition-colors ${editorClassFilter === grp.classLabel
+                              ? 'bg-emerald-700 text-white border-emerald-700'
+                              : 'bg-card text-foreground border-border hover:border-emerald-500/40'
+                              }`}
                           >
                             {grp.classLabel} ({grp.paidCount}/{grp.studentCount})
                           </button>
@@ -2294,81 +2285,81 @@ body{background:#fff;color:#111;-webkit-print-color-adjust:exact;print-color-adj
           }}
         />
       ) : (
-      <div>
-        <p className="text-[10px] font-black uppercase tracking-widest text-primary mb-2">Step 3 — Generate &amp; Print</p>
-        <div className="flex items-center gap-3 flex-wrap">
-          <button
-            onClick={docType === 'payment_register' ? generatePaymentRegister : docType === 'attendance_roster' ? generateAttendanceRoster : generateBillingStatement}
-            disabled={!canGenerate || loading}
-            className="flex items-center gap-2 px-6 py-3 bg-primary hover:bg-primary/90 text-primary-foreground rounded-xl text-[10px] font-black uppercase tracking-widest disabled:opacity-40 transition-all shadow-lg shadow-primary/20"
-          >
-            {loading ? <ArrowPathIcon className="w-4 h-4 animate-spin" /> : <PrinterIcon className="w-4 h-4" />}
-            {loading ? 'Generating…' : (() => {
-              if (docType === 'payment_register') return `Generate ${DOC_META.payment_register.title}`;
-              if (docType === 'attendance_roster') return `Generate ${DOC_META.attendance_roster.title}`;
-              if (printMode === 'individual') return `Generate ${DOC_META.fee_slips.title}`;
-              return `Generate ${DOC_META.billing_statement.title}`;
-            })()}
-          </button>
-          {lastStudents.length > 0 && docType === 'billing_statement' && (
+        <div>
+          <p className="text-[10px] font-black uppercase tracking-widest text-primary mb-2">Step 3 — Generate &amp; Print</p>
+          <div className="flex items-center gap-3 flex-wrap">
             <button
-              onClick={downloadCsv}
-              className="flex items-center gap-1.5 px-4 py-3 rounded-xl border border-border text-muted-foreground text-[10px] font-black uppercase tracking-widest hover:text-foreground hover:border-primary/40 transition-colors"
-              title="Download student list as CSV"
+              onClick={docType === 'payment_register' ? generatePaymentRegister : docType === 'attendance_roster' ? generateAttendanceRoster : generateBillingStatement}
+              disabled={!canGenerate || loading}
+              className="flex items-center gap-2 px-6 py-3 bg-primary hover:bg-primary/90 text-primary-foreground rounded-xl text-[10px] font-black uppercase tracking-widest disabled:opacity-40 transition-all shadow-lg shadow-primary/20"
             >
-              <DocumentTextIcon className="w-3.5 h-3.5" /> Export CSV
+              {loading ? <ArrowPathIcon className="w-4 h-4 animate-spin" /> : <PrinterIcon className="w-4 h-4" />}
+              {loading ? 'Generating…' : (() => {
+                if (docType === 'payment_register') return `Generate ${DOC_META.payment_register.title}`;
+                if (docType === 'attendance_roster') return `Generate ${DOC_META.attendance_roster.title}`;
+                if (printMode === 'individual') return `Generate ${DOC_META.fee_slips.title}`;
+                return `Generate ${DOC_META.billing_statement.title}`;
+              })()}
             </button>
+            {lastStudents.length > 0 && docType === 'billing_statement' && (
+              <button
+                onClick={downloadCsv}
+                className="flex items-center gap-1.5 px-4 py-3 rounded-xl border border-border text-muted-foreground text-[10px] font-black uppercase tracking-widest hover:text-foreground hover:border-primary/40 transition-colors"
+                title="Download student list as CSV"
+              >
+                <DocumentTextIcon className="w-3.5 h-3.5" /> Export CSV
+              </button>
+            )}
+            {(rosterResult || invoiceCreated) && (
+              <button
+                onClick={() => { setRosterResult(null); setInvoiceCreated(null); }}
+                className="flex items-center gap-1.5 px-4 py-3 rounded-xl border border-border text-muted-foreground text-[10px] font-black uppercase tracking-widest hover:text-foreground transition-colors"
+              >
+                <XMarkIcon className="w-3.5 h-3.5" /> Clear Result
+              </button>
+            )}
+          </div>
+          {!canGenerate && (
+            <p className="text-[10px] text-muted-foreground mt-2">
+              {!schoolId ? '↑ Select a partner school to continue.' : 'Enter the date range to continue.'}
+            </p>
           )}
-          {(rosterResult || invoiceCreated) && (
-            <button
-              onClick={() => { setRosterResult(null); setInvoiceCreated(null); }}
-              className="flex items-center gap-1.5 px-4 py-3 rounded-xl border border-border text-muted-foreground text-[10px] font-black uppercase tracking-widest hover:text-foreground transition-colors"
-            >
-              <XMarkIcon className="w-3.5 h-3.5" /> Clear Result
-            </button>
+
+          {/* Send to school email section (admin only) */}
+          {isAdmin && lastStatement && docType === 'billing_statement' && (
+            <div className="mt-4 pt-4 border-t border-border">
+              <p className="text-[10px] font-black uppercase tracking-widest text-muted-foreground mb-2">Send Statement to School</p>
+              <div className="flex items-center gap-2 flex-wrap">
+                <input
+                  type="email"
+                  placeholder="school@email.com (leave blank to auto-resolve)"
+                  value={recipientEmail}
+                  onChange={e => setRecipientEmail(e.target.value)}
+                  className="flex-1 min-w-48 px-3 py-2.5 bg-card border border-border text-sm rounded-xl focus:outline-none focus:border-primary placeholder:text-muted-foreground/50"
+                />
+                <button
+                  onClick={sendToSchool}
+                  disabled={sendingEmail}
+                  className="flex items-center gap-2 px-5 py-2.5 bg-indigo-600 hover:bg-indigo-500 text-white rounded-xl text-[10px] font-black uppercase tracking-widest disabled:opacity-50 transition-colors"
+                >
+                  {sendingEmail ? <ArrowPathIcon className="w-3.5 h-3.5 animate-spin" /> : <span>✉</span>}
+                  {sendingEmail ? 'Sending…' : 'Email Statement'}
+                </button>
+              </div>
+              {emailSent && (
+                <p className="text-[10px] text-emerald-600 dark:text-emerald-400 font-black mt-2 flex items-center gap-1">
+                  <CheckCircleIcon className="w-3.5 h-3.5" /> {emailSent}
+                </p>
+              )}
+              {emailError && (
+                <p className="text-[10px] text-red-600 dark:text-red-400 mt-2">{emailError}</p>
+              )}
+              <p className="text-[9px] text-muted-foreground mt-1.5">
+                Sends a branded email summary of ref <span className="font-mono">{lastStatement.invoiceRef}</span> · {lastStatement.period} to the school's billing contact.
+              </p>
+            </div>
           )}
         </div>
-        {!canGenerate && (
-          <p className="text-[10px] text-muted-foreground mt-2">
-            {!schoolId ? '↑ Select a partner school to continue.' : 'Enter the date range to continue.'}
-          </p>
-        )}
-
-        {/* Send to school email section (admin only) */}
-        {isAdmin && lastStatement && docType === 'billing_statement' && (
-          <div className="mt-4 pt-4 border-t border-border">
-            <p className="text-[10px] font-black uppercase tracking-widest text-muted-foreground mb-2">Send Statement to School</p>
-            <div className="flex items-center gap-2 flex-wrap">
-              <input
-                type="email"
-                placeholder="school@email.com (leave blank to auto-resolve)"
-                value={recipientEmail}
-                onChange={e => setRecipientEmail(e.target.value)}
-                className="flex-1 min-w-48 px-3 py-2.5 bg-card border border-border text-sm rounded-xl focus:outline-none focus:border-primary placeholder:text-muted-foreground/50"
-              />
-              <button
-                onClick={sendToSchool}
-                disabled={sendingEmail}
-                className="flex items-center gap-2 px-5 py-2.5 bg-indigo-600 hover:bg-indigo-500 text-white rounded-xl text-[10px] font-black uppercase tracking-widest disabled:opacity-50 transition-colors"
-              >
-                {sendingEmail ? <ArrowPathIcon className="w-3.5 h-3.5 animate-spin" /> : <span>✉</span>}
-                {sendingEmail ? 'Sending…' : 'Email Statement'}
-              </button>
-            </div>
-            {emailSent && (
-              <p className="text-[10px] text-emerald-600 dark:text-emerald-400 font-black mt-2 flex items-center gap-1">
-                <CheckCircleIcon className="w-3.5 h-3.5" /> {emailSent}
-              </p>
-            )}
-            {emailError && (
-              <p className="text-[10px] text-red-600 dark:text-red-400 mt-2">{emailError}</p>
-            )}
-            <p className="text-[9px] text-muted-foreground mt-1.5">
-              Sends a branded email summary of ref <span className="font-mono">{lastStatement.invoiceRef}</span> · {lastStatement.period} to the school's billing contact.
-            </p>
-          </div>
-        )}
-      </div>
       )}
 
       {/* ── Inline preview pane (billing_statement preview mode) ───── */}
@@ -2492,50 +2483,50 @@ body{background:#fff;color:#111;-webkit-print-color-adjust:exact;print-color-adj
               const meta = DOC_META[doc.type] ?? DOC_META.billing_statement;
               const tone =
                 doc.type === 'payment_register' ? 'bg-emerald-500/10 text-emerald-600 dark:text-emerald-400' :
-                doc.type === 'attendance_roster' ? 'bg-sky-500/10 text-sky-600 dark:text-sky-400' :
-                doc.type === 'fee_slips' ? 'bg-fuchsia-500/10 text-fuchsia-600 dark:text-fuchsia-400' :
-                'bg-violet-500/10 text-violet-600 dark:text-violet-400';
+                  doc.type === 'attendance_roster' ? 'bg-sky-500/10 text-sky-600 dark:text-sky-400' :
+                    doc.type === 'fee_slips' ? 'bg-fuchsia-500/10 text-fuchsia-600 dark:text-fuchsia-400' :
+                      'bg-violet-500/10 text-violet-600 dark:text-violet-400';
               return (
-              <div key={`${doc.ref}-${doc.type}-${doc.date}`} className="flex items-center gap-3 px-3 py-2.5 bg-card border border-border rounded-lg">
-                <div className={`w-9 h-9 rounded-md flex flex-col items-center justify-center ${tone}`}>
-                  <span className="text-xs leading-none">{meta.emoji}</span>
-                  <span className="text-[7px] font-black tracking-wider mt-0.5">{meta.code}</span>
-                </div>
-                <div className="flex-1 min-w-0">
-                  <div className="flex items-center gap-2 flex-wrap">
-                    <p className="text-xs font-black text-foreground">{meta.title}</p>
-                    <span className="text-[9px] font-mono font-bold text-muted-foreground">{doc.ref}</span>
-                    {doc.invoiceNumber && doc.invoiceNumber !== doc.ref && (
-                      <span className="text-[9px] font-black text-emerald-600 dark:text-emerald-400 bg-emerald-500/10 border border-emerald-500/20 px-1.5 py-0.5 rounded-full uppercase tracking-widest">
-                        → {doc.invoiceNumber}
-                      </span>
-                    )}
-                    {!doc.hasHtml && (
-                      <span className="text-[9px] font-bold text-amber-600/90 dark:text-amber-400/90 uppercase tracking-widest">summary only</span>
-                    )}
+                <div key={`${doc.ref}-${doc.type}-${doc.date}`} className="flex items-center gap-3 px-3 py-2.5 bg-card border border-border rounded-lg">
+                  <div className={`w-9 h-9 rounded-md flex flex-col items-center justify-center ${tone}`}>
+                    <span className="text-xs leading-none">{meta.emoji}</span>
+                    <span className="text-[7px] font-black tracking-wider mt-0.5">{meta.code}</span>
                   </div>
-                  <p className="text-[10px] text-muted-foreground truncate">
-                    {doc.school} · {doc.term}
-                    {doc.amount && doc.currency ? ` · ${doc.currency === 'USD' ? '$' : '₦'}${doc.amount.toLocaleString('en-NG')}` : ''}
-                  </p>
+                  <div className="flex-1 min-w-0">
+                    <div className="flex items-center gap-2 flex-wrap">
+                      <p className="text-xs font-black text-foreground">{meta.title}</p>
+                      <span className="text-[9px] font-mono font-bold text-muted-foreground">{doc.ref}</span>
+                      {doc.invoiceNumber && doc.invoiceNumber !== doc.ref && (
+                        <span className="text-[9px] font-black text-emerald-600 dark:text-emerald-400 bg-emerald-500/10 border border-emerald-500/20 px-1.5 py-0.5 rounded-full uppercase tracking-widest">
+                          → {doc.invoiceNumber}
+                        </span>
+                      )}
+                      {!doc.hasHtml && (
+                        <span className="text-[9px] font-bold text-amber-600/90 dark:text-amber-400/90 uppercase tracking-widest">summary only</span>
+                      )}
+                    </div>
+                    <p className="text-[10px] text-muted-foreground truncate">
+                      {doc.school} · {doc.term}
+                      {doc.amount && doc.currency ? ` · ${doc.currency === 'USD' ? '$' : '₦'}${doc.amount.toLocaleString('en-NG')}` : ''}
+                    </p>
+                  </div>
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    <button
+                      type="button"
+                      onClick={() => void openArchivedDoc(doc)}
+                      className="px-2.5 py-1.5 rounded-lg text-[9px] font-black uppercase tracking-widest bg-primary/10 text-primary border border-primary/20 hover:bg-primary/20"
+                    >
+                      Open
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => void deleteArchivedDoc(doc)}
+                      className="px-2.5 py-1.5 rounded-lg text-[9px] font-black uppercase tracking-widest bg-rose-500/10 text-rose-600 dark:text-rose-400 border border-rose-500/20 hover:bg-rose-500/20"
+                    >
+                      Delete
+                    </button>
+                  </div>
                 </div>
-                <div className="flex items-center gap-1.5 shrink-0">
-                  <button
-                    type="button"
-                    onClick={() => void openArchivedDoc(doc)}
-                    className="px-2.5 py-1.5 rounded-lg text-[9px] font-black uppercase tracking-widest bg-primary/10 text-primary border border-primary/20 hover:bg-primary/20"
-                  >
-                    Open
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => void deleteArchivedDoc(doc)}
-                    className="px-2.5 py-1.5 rounded-lg text-[9px] font-black uppercase tracking-widest bg-rose-500/10 text-rose-600 dark:text-rose-400 border border-rose-500/20 hover:bg-rose-500/20"
-                  >
-                    Delete
-                  </button>
-                </div>
-              </div>
               );
             })}
           </div>
