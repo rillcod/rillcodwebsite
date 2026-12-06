@@ -389,21 +389,43 @@ export default function CBTPage() {
               </div>
             </div>
 
-            {/* Right: Clean Action Controls */}
-            <div className="flex flex-wrap items-center gap-1.5 flex-shrink-0">
+            {/* Right: Mobile-First Labeled Action Controls */}
+            <div className="grid grid-cols-2 sm:flex sm:flex-wrap items-center gap-1.5 flex-shrink-0 w-full sm:w-auto">
               {isStaff ? (
                 <>
                   <Link
+                    href={`/dashboard/cbt/${exam.id}?print=1`}
+                    title="Print the exam or save as PDF"
+                    aria-label={`Print ${exam.title} PDF`}
+                    className="inline-flex min-h-10 sm:min-h-9 items-center justify-center gap-1.5 rounded-xl bg-primary px-3 py-2 text-xs font-black text-primary-foreground hover:opacity-95 transition-colors shadow-sm"
+                  >
+                    <PrinterIcon className="w-3.5 h-3.5 shrink-0" />
+                    <span>Print PDF</span>
+                  </Link>
+
+                  {canManageExams && (
+                    <Link
+                      href={`/dashboard/cbt/${exam.id}/edit`}
+                      title="Edit exam questions & settings"
+                      aria-label={`Edit ${exam.title}`}
+                      className="inline-flex min-h-10 sm:min-h-9 items-center justify-center gap-1.5 rounded-xl bg-emerald-700 hover:bg-emerald-800 px-3 py-2 text-xs font-black text-white transition-colors shadow-sm"
+                    >
+                      <PencilIcon className="w-3.5 h-3.5 shrink-0" />
+                      <span>Edit</span>
+                    </Link>
+                  )}
+
+                  <Link
                     href={`/dashboard/cbt/${exam.id}`}
-                    className={`inline-flex min-h-9 items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-black transition-colors shadow-sm ${
+                    className={`inline-flex min-h-10 sm:min-h-9 items-center justify-center gap-1.5 rounded-xl border px-3 py-2 text-xs font-bold transition-colors ${
                       hasLowAvgAlert
-                        ? 'bg-amber-600 hover:bg-amber-700 text-white'
+                        ? 'border-amber-500/40 bg-amber-500/15 text-amber-900 dark:text-amber-200 hover:bg-amber-500/25'
                         : intel.liveCount > 0
-                          ? 'bg-emerald-700 hover:bg-emerald-800 text-white'
-                          : 'bg-primary hover:opacity-95 text-primary-foreground'
+                          ? 'border-emerald-500/40 bg-emerald-500/15 text-emerald-800 dark:text-emerald-200 hover:bg-emerald-500/25'
+                          : 'border-border bg-background text-foreground hover:bg-muted'
                     }`}
                   >
-                    <EyeIcon className="w-3.5 h-3.5" />
+                    <EyeIcon className="w-3.5 h-3.5 shrink-0" />
                     <span>{primaryCtaLabel}</span>
                   </Link>
 
@@ -413,13 +435,13 @@ export default function CBTPage() {
                       disabled={togglingId === exam.id}
                       onClick={() => void handleToggleActive(exam)}
                       title={exam.is_active ? 'Pause exam (hide from students)' : 'Publish exam (make live for students)'}
-                      className={`inline-flex min-h-9 items-center gap-1 rounded-xl border px-2.5 py-1.5 text-xs font-bold transition-colors disabled:opacity-50 ${
+                      className={`inline-flex min-h-10 sm:min-h-9 items-center justify-center gap-1 rounded-xl border px-2.5 py-2 text-xs font-bold transition-colors disabled:opacity-50 ${
                         exam.is_active
                           ? 'border-border bg-background text-muted-foreground hover:border-amber-500/40 hover:text-amber-700 dark:hover:text-amber-300'
                           : 'border-emerald-500/40 bg-emerald-500/10 text-emerald-800 dark:text-emerald-300 hover:bg-emerald-500/20'
                       }`}
                     >
-                      {exam.is_active ? <LockClosedIcon className="w-3.5 h-3.5" /> : <LockOpenIcon className="w-3.5 h-3.5" />}
+                      {exam.is_active ? <LockClosedIcon className="w-3.5 h-3.5 shrink-0" /> : <LockOpenIcon className="w-3.5 h-3.5 shrink-0" />}
                       <span>{exam.is_active ? 'Pause' : 'Publish'}</span>
                     </button>
                   )}
@@ -438,43 +460,25 @@ export default function CBTPage() {
                       }
                       aria-label={`Copy exam ${exam.title} to another class`}
                       title="Copy exam to another class or section"
-                      className="inline-flex min-h-9 items-center gap-1 rounded-xl border border-border bg-background px-2.5 py-1.5 text-xs font-bold text-foreground hover:border-primary/40 hover:bg-muted transition-colors"
+                      className="inline-flex min-h-10 sm:min-h-9 items-center justify-center gap-1 rounded-xl border border-border bg-background px-2.5 py-2 text-xs font-bold text-foreground hover:border-primary/40 hover:bg-muted transition-colors"
                     >
-                      <DocumentDuplicateIcon className="w-3.5 h-3.5 text-primary" />
+                      <DocumentDuplicateIcon className="w-3.5 h-3.5 text-primary shrink-0" />
                       <span>Copy</span>
                     </button>
                   )}
 
-                  <Link
-                    href={`/dashboard/cbt/${exam.id}?print=1`}
-                    title="Print paper or answer key"
-                    aria-label={`Print ${exam.title}`}
-                    className="inline-flex h-9 w-9 items-center justify-center rounded-xl border border-border bg-background text-muted-foreground hover:text-foreground hover:bg-muted transition-colors"
-                  >
-                    <PrinterIcon className="w-4 h-4" />
-                  </Link>
-
                   {canManageExams && (
-                    <>
-                      <Link
-                        href={`/dashboard/cbt/${exam.id}/edit`}
-                        title="Edit exam questions & settings"
-                        aria-label={`Edit ${exam.title}`}
-                        className="inline-flex h-9 w-9 items-center justify-center rounded-xl border border-border bg-background text-muted-foreground hover:text-foreground hover:bg-muted transition-colors"
-                      >
-                        <PencilIcon className="w-4 h-4" />
-                      </Link>
-                      <button
-                        type="button"
-                        onClick={() => void handleDelete(exam.id, exam.title)}
-                        disabled={deleting === exam.id}
-                        aria-label={`Delete exam ${exam.title}`}
-                        title="Delete exam"
-                        className="inline-flex h-9 w-9 items-center justify-center rounded-xl border border-border bg-background text-rose-600 dark:text-rose-400 hover:border-rose-500/40 hover:bg-rose-500/10 transition-colors disabled:opacity-40"
-                      >
-                        <TrashIcon className="w-4 h-4" />
-                      </button>
-                    </>
+                    <button
+                      type="button"
+                      onClick={() => void handleDelete(exam.id, exam.title)}
+                      disabled={deleting === exam.id}
+                      aria-label={`Delete exam ${exam.title}`}
+                      title="Delete exam"
+                      className="inline-flex min-h-10 sm:min-h-9 items-center justify-center gap-1 rounded-xl border border-border bg-background px-2.5 py-2 text-xs font-bold text-rose-600 dark:text-rose-400 hover:border-rose-500/40 hover:bg-rose-500/10 transition-colors disabled:opacity-40"
+                    >
+                      <TrashIcon className="w-3.5 h-3.5 shrink-0" />
+                      <span className="sm:hidden">Delete</span>
+                    </button>
                   )}
                 </>
               ) : studentSession && studentSession.status === 'in_progress' ? (

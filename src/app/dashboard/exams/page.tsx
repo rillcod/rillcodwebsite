@@ -329,62 +329,53 @@ export default function ExamsPage() {
                 ))}
               </div>
 
-              {/* Actions */}
-              <div className="flex flex-wrap items-center gap-2 pt-3 border-t border-border">
-                {canManage && <Link href={`/dashboard/exams/${exam.id}`}
-                  className="flex-1 flex items-center justify-center gap-1.5 py-2.5 bg-primary/12 hover:bg-primary/20 border border-primary/25 text-primary text-xs font-black rounded-xl transition-all">
-                  <EyeIcon className="w-3.5 h-3.5" />
-                  Manage
-                </Link>}
-                {canManage && exam.class_id && (
-                  <>
-                    <Link href={`/dashboard/classes/${exam.class_id}?operation=assessment`}
-                      className="px-3 py-2.5 border border-border bg-background hover:bg-muted text-foreground text-xs font-bold rounded-xl transition-all">
-                      Class
-                    </Link>
-                    <Link href={`/dashboard/reports/builder?class_id=${exam.class_id}${exam.course_id ? `&course_id=${exam.course_id}` : ''}`}
-                      className="px-3 py-2.5 border border-emerald-500/30 bg-emerald-500/10 hover:bg-emerald-500/20 text-emerald-800 dark:text-emerald-300 text-xs font-bold rounded-xl transition-all">
-                      Result Builder
-                    </Link>
-                  </>
-                )}
-                {isStudent && exam.is_active && (
-                  <Link href={`/dashboard/exams/${exam.id}/take`}
-                    className="flex-1 flex items-center justify-center gap-1.5 py-2.5 bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-black rounded-xl shadow-sm transition-all">
-                    <DocumentCheckIcon className="w-4 h-4" /> Start or Resume
-                  </Link>
-                )}
+              {/* Actions — Mobile-First Labeled Controls */}
+              <div className="grid grid-cols-2 sm:flex sm:flex-wrap items-center gap-1.5 pt-3 border-t border-border">
                 {canManage && (
                   <>
+                    <Link href={`/dashboard/exams/${exam.id}`}
+                      className="inline-flex min-h-10 sm:min-h-9 items-center justify-center gap-1.5 px-3 py-2 bg-primary hover:opacity-95 text-primary-foreground text-xs font-black rounded-xl shadow-sm transition-all">
+                      <EyeIcon className="w-3.5 h-3.5 shrink-0" />
+                      <span>Open / Print PDF</span>
+                    </Link>
+                    <Link href={`/dashboard/exams/${exam.id}/edit`}
+                      aria-label={`Edit exam ${exam.title}`}
+                      className="inline-flex min-h-10 sm:min-h-9 items-center justify-center gap-1.5 px-3 py-2 bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-black rounded-xl shadow-sm transition-all">
+                      <PencilIcon className="w-3.5 h-3.5 shrink-0" />
+                      <span>Edit</span>
+                    </Link>
+                    <button
+                      type="button"
+                      onClick={() => toggleActive(exam)}
+                      aria-label={exam.is_active ? `Pause exam ${exam.title}` : `Publish exam ${exam.title}`}
+                      className={`inline-flex min-h-10 sm:min-h-9 items-center justify-center gap-1 px-2.5 py-2 rounded-xl border text-xs font-bold transition-all ${exam.is_active ? 'bg-amber-100 border-amber-300 text-amber-950 hover:bg-amber-200 dark:bg-amber-500/15 dark:border-amber-500/30 dark:text-amber-300' : 'bg-emerald-100 border-emerald-300 text-emerald-950 hover:bg-emerald-200 dark:bg-emerald-500/15 dark:border-emerald-500/30 dark:text-emerald-300'}`}>
+                      {exam.is_active ? <LockClosedIcon className="w-3.5 h-3.5 shrink-0" /> : <LockOpenIcon className="w-3.5 h-3.5 shrink-0" />}
+                      <span>{exam.is_active ? 'Pause' : 'Publish'}</span>
+                    </button>
                     <button
                       type="button"
                       onClick={() => setCopyTarget({ id: exam.id, title: exam.title, class_id: exam.class_id })}
                       aria-label={`Copy exam ${exam.title} to another class`}
-                      title="Copy to another class or section"
-                      className="inline-flex items-center gap-1 px-2.5 py-2 border border-primary/25 bg-primary/10 hover:bg-primary/20 text-primary text-xs font-bold rounded-xl transition-all"
+                      className="inline-flex min-h-10 sm:min-h-9 items-center justify-center gap-1 px-2.5 py-2 border border-border bg-background hover:bg-muted text-foreground text-xs font-bold rounded-xl transition-all"
                     >
-                      <DocumentDuplicateIcon className="w-4 h-4" />
+                      <DocumentDuplicateIcon className="w-3.5 h-3.5 text-primary shrink-0" />
                       <span>Copy</span>
                     </button>
-                    <Link href={`/dashboard/exams/${exam.id}/edit`}
-                      aria-label={`Edit exam ${exam.title}`}
-                      title="Edit exam"
-                      className="p-2 border border-border bg-card hover:bg-muted rounded-xl transition-all text-foreground">
-                      <PencilIcon className="w-4 h-4" />
-                    </Link>
-                    <button onClick={() => toggleActive(exam)}
-                      aria-label={exam.is_active ? `Deactivate exam ${exam.title}` : `Activate exam ${exam.title}`}
-                      title={exam.is_active ? 'Deactivate exam' : 'Activate exam'}
-                      className={`p-2 rounded-xl border transition-all ${exam.is_active ? 'bg-amber-100 border-amber-300 text-amber-950 hover:bg-amber-200 dark:bg-amber-500/15 dark:border-amber-500/30 dark:text-amber-300' : 'bg-emerald-100 border-emerald-300 text-emerald-950 hover:bg-emerald-200 dark:bg-emerald-500/15 dark:border-emerald-500/30 dark:text-emerald-300'}`}>
-                      {exam.is_active ? <LockClosedIcon className="w-4 h-4" /> : <LockOpenIcon className="w-4 h-4" />}
-                    </button>
-                    <button onClick={() => deleteExam(exam.id)}
+                    <button
+                      type="button"
+                      onClick={() => deleteExam(exam.id)}
                       aria-label={`Delete exam ${exam.title}`}
-                      title="Delete exam"
-                      className="p-2 border border-rose-300 bg-rose-100 hover:bg-rose-200 text-rose-900 dark:border-rose-500/30 dark:bg-rose-500/15 dark:text-rose-300 rounded-xl transition-all">
-                      <TrashIcon className="w-4 h-4" />
+                      className="inline-flex min-h-10 sm:min-h-9 items-center justify-center gap-1 px-2.5 py-2 border border-rose-300 bg-rose-100 hover:bg-rose-200 text-rose-900 dark:border-rose-500/30 dark:bg-rose-500/15 dark:text-rose-300 text-xs font-bold rounded-xl transition-all col-span-2 sm:col-span-1">
+                      <TrashIcon className="w-3.5 h-3.5 shrink-0" />
+                      <span>Delete</span>
                     </button>
                   </>
+                )}
+                {isStudent && exam.is_active && (
+                  <Link href={`/dashboard/exams/${exam.id}/take`}
+                    className="col-span-2 flex-1 flex items-center justify-center gap-1.5 py-2.5 bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-black rounded-xl shadow-sm transition-all">
+                    <DocumentCheckIcon className="w-4 h-4" /> Start or Resume
+                  </Link>
                 )}
               </div>
             </div>

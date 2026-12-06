@@ -6,10 +6,11 @@ import { useParams, useRouter } from 'next/navigation';
 import Link from 'next/link';
 import { useAuth } from '@/contexts/auth-context';
 import { createClient } from '@/lib/supabase/client';
+import { toast } from 'sonner';
 import {
-    ArrowLeftIcon, AcademicCapIcon, PlusIcon, TrashIcon,
+    ArrowLeftIcon, PlusIcon, TrashIcon,
     CheckIcon, ArrowPathIcon, ExclamationTriangleIcon, PencilSquareIcon,
-    ChevronUpIcon, ChevronDownIcon, SparklesIcon, CheckCircleIcon,
+    ChevronUpIcon, ChevronDownIcon, SparklesIcon,
 } from '@/lib/icons';
 import QuestionAuthoringStudio, { type StudioGeneratedQuestion } from '@/components/cbt/QuestionAuthoringStudio';
 import { SmartCourseSelect } from '@/components/courses/SmartCourseSelect';
@@ -90,6 +91,7 @@ export default function EditExamPage() {
     const [questions, setQuestions] = useState<Question[]>([]);
     const [courses, setCourses] = useState<any[]>([]);
     const [solvingCardIdx, setSolvingCardIdx] = useState<number | null>(null);
+    const [showMoreSettings, setShowMoreSettings] = useState(false);
 
     const isStaff = profile?.role === 'admin' || profile?.role === 'teacher';
 
@@ -175,56 +177,82 @@ export default function EditExamPage() {
 
     const handleStudioQuestions = (incoming: StudioGeneratedQuestion[], importMode: 'append' | 'replace') => {
         if (!incoming.length) return;
-        const replaceExisting = importMode === 'replace';
+        const currentActive = questions.filter(q => !q._deleted && q.question_text.trim().length > 0);
+        let replaceExisting = importMode === 'replace' && currentActive.length > 0;
+        if (replaceExisting && typeof window !== 'undefined') {
+            const confirmed = window.confirm(
+                `Replace your ${currentActive.length} existing question${currentActive.length === 1 ? '' : 's'} with ${incoming.length} new one${incoming.length === 1 ? '' : 's'}?\n\nClick Cancel to keep your existing questions and add the new ones instead.`,
+            );
+            if (!confirmed) replaceExisting = false;
+        }
+
+        const nextQuestions: Question[] = incoming.map((q, idx) => {
+            const cbtType = q.question_type === 'short_answer' ? 'fill_blank' : q.question_type;
+            const cleanedOpts =
+                cbtType === 'true_false'
+                    ? ['True', 'False']
+                    : cbtType === 'multiple_choice'
+                        ? Array.isArray(q.options) && q.options.length >= 2
+                            ? q.options.map((o) => stripOptionPrefix(o))
+                            : ['', '', '', '']
+                        : ['', '', '', ''];
+            const rawAns = String(q.correct_answer || q.marking_guide || '').trim();
+            const resolvedAns =
+                cbtType === 'multiple_choice'
+                    ? resolveMcqAnswerToOption(rawAns, cleanedOpts)
+                    : cbtType === 'true_false'
+                        ? (/^false$/i.test(rawAns) ? 'False' : 'True')
+                        : rawAns;
+            return {
+                question_text: q.question_text,
+                question_type: cbtType,
+                options: cleanedOpts,
+                correct_answer: resolvedAns,
+                points: Math.max(1, Number(q.points) || (['essay', 'coding_blocks'].includes(cbtType) ? 10 : 5)),
+                order_index: idx + 1,
+                metadata: q.metadata ?? {
+                    section: q.section || (['essay', 'fill_blank', 'coding_blocks'].includes(cbtType) ? 'subjective' : 'objective'),
+                    ...(q.marking_guide ? { marking_guide: q.marking_guide } : {}),
+                    ...(q.curriculumTag ? { curriculum_tag: q.curriculumTag } : {}),
+                    ...(q.cognitiveLevel ? { cognitive_level: q.cognitiveLevel } : {}),
+                },
+                _new: true,
+            };
+        });
+
+        let addedCount = 0;
+        let skippedCount = 0;
+
         setQuestions(prev => {
             const deleted = prev.filter(q => q._deleted);
             const active = prev.filter(q => !q._deleted);
-            const nextQuestions: Question[] = incoming.map((q, idx) => {
-                const cbtType = q.question_type === 'short_answer' ? 'fill_blank' : q.question_type;
-                const cleanedOpts =
-                    cbtType === 'true_false'
-                        ? ['True', 'False']
-                        : cbtType === 'multiple_choice'
-                            ? Array.isArray(q.options) && q.options.length >= 2
-                                ? q.options.map((o) => stripOptionPrefix(o))
-                                : ['', '', '', '']
-                            : ['', '', '', ''];
-                const rawAns = String(q.correct_answer || q.marking_guide || '').trim();
-                const resolvedAns =
-                    cbtType === 'multiple_choice'
-                        ? resolveMcqAnswerToOption(rawAns, cleanedOpts)
-                        : cbtType === 'true_false'
-                            ? (/^false$/i.test(rawAns) ? 'False' : 'True')
-                            : rawAns;
-                return {
-                    question_text: q.question_text,
-                    question_type: cbtType,
-                    options: cleanedOpts,
-                    correct_answer: resolvedAns,
-                    points: Math.max(1, Number(q.points) || (['essay', 'coding_blocks'].includes(cbtType) ? 10 : 5)),
-                    order_index: idx + 1,
-                    metadata: q.metadata ?? {
-                        section: q.section || (['essay', 'fill_blank', 'coding_blocks'].includes(cbtType) ? 'subjective' : 'objective'),
-                        ...(q.marking_guide ? { marking_guide: q.marking_guide } : {}),
-                        ...(q.curriculumTag ? { curriculum_tag: q.curriculumTag } : {}),
-                        ...(q.cognitiveLevel ? { cognitive_level: q.cognitiveLevel } : {}),
-                    },
-                    _new: true,
-                };
-            });
             if (replaceExisting) {
-                const { unique: uniqueNext } = dedupeCbtQuestions(nextQuestions, []);
+                const { unique: uniqueNext, skippedCount: dupes } = dedupeCbtQuestions(nextQuestions, []);
+                addedCount = uniqueNext.length;
+                skippedCount = dupes;
                 const markedDeleted = active.filter(q => q.id && !q._new).map(q => ({ ...q, _deleted: true }));
                 return [...uniqueNext.map((q, i) => ({ ...q, order_index: i + 1 })), ...deleted, ...markedDeleted];
             }
             const cleanedActive = active.filter(q => q.question_text.trim().length > 0);
-            const { unique: uniqueNext } = dedupeCbtQuestions(
+            const { unique: uniqueNext, skippedCount: dupes } = dedupeCbtQuestions(
                 nextQuestions,
                 cleanedActive.map((item) => item.question_text),
             );
+            addedCount = uniqueNext.length;
+            skippedCount = dupes;
             const combined = [...cleanedActive, ...uniqueNext].map((q, idx) => ({ ...q, order_index: idx + 1 }));
             return [...combined, ...deleted];
         });
+
+        if (addedCount > 0) {
+            toast.success(
+                replaceExisting
+                    ? `Loaded ${addedCount} question${addedCount === 1 ? '' : 's'}.`
+                    : `Added ${addedCount} new question${addedCount === 1 ? '' : 's'}${skippedCount > 0 ? ` (${skippedCount} duplicate${skippedCount === 1 ? '' : 's'} skipped)` : ''}.`,
+            );
+        } else if (skippedCount > 0) {
+            toast.info(`All ${skippedCount} selected question${skippedCount === 1 ? ' is' : 's are'} already on this exam.`);
+        }
     };
 
     const handleAiSolveSingleCard = async (realIdx: number) => {
@@ -453,262 +481,293 @@ export default function EditExamPage() {
         </div>
     );
 
+    const linkedClassName = availableClasses.find(c => c.id === (originalClassId || form.class_id))?.name ?? '';
+    const totalPoints = visibleQuestions.reduce((s, q) => s + (Number(q.points) || 0), 0);
+    const needsClassLink = !originalClassId && assessmentScope === 'class_result' && !form.class_id;
+
     return (
         <div className="min-h-screen bg-background text-foreground mobile-page-root">
-            <div className="max-w-4xl mx-auto px-4 sm:px-6 lg:px-8 py-8 space-y-6">
-                <div className="flex flex-wrap items-center justify-between gap-3">
-                    <div className="flex flex-wrap items-center gap-4">
-                        <Link href={`/dashboard/cbt/${id}`} className="inline-flex items-center gap-2 text-sm font-bold text-muted-foreground hover:text-foreground transition-colors">
+            <div className="max-w-4xl mx-auto px-3 sm:px-6 lg:px-8 py-5 sm:py-6 pb-24 space-y-5">
+                {/* Clean single-row top navigation */}
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex flex-wrap items-center gap-2 text-xs sm:text-sm">
+                        <Link href={`/dashboard/cbt/${id}`} className="inline-flex items-center gap-1.5 font-bold text-muted-foreground hover:text-foreground transition-colors">
                             <ArrowLeftIcon className="w-4 h-4" /> Back to Exam
                         </Link>
                         {(originalClassId || form.class_id) && (
-                            <Link href={`/dashboard/classes/${originalClassId || form.class_id}?operation=assessment`} className="inline-flex items-center gap-1.5 text-xs font-bold text-primary hover:underline">
-                                ← Back to Class Assessment
-                            </Link>
+                            <>
+                                <span className="text-muted-foreground/40">·</span>
+                                <Link href={`/dashboard/classes/${originalClassId || form.class_id}?operation=assessment`} className="font-semibold text-primary hover:underline">
+                                    Class Assessments
+                                </Link>
+                            </>
                         )}
                     </div>
-                    <div className="flex items-center gap-2">
-                        {!definitionLocked && (
-                            <button
-                                type="button"
-                                onClick={async () => {
-                                    if (!confirm(`Delete "${form.title || 'this exam'}" permanently? This cannot be undone.`)) return;
-                                    setError(null);
-                                    const res = await fetch(`/api/cbt/exams/${id}`, { method: 'DELETE' });
-                                    const json = await res.json().catch(() => ({}));
-                                    if (!res.ok) {
-                                        setError(json?.error || 'Could not delete this exam.');
-                                        return;
-                                    }
-                                    router.push('/dashboard/cbt');
-                                }}
-                                className="inline-flex items-center gap-1.5 px-3.5 py-2.5 bg-rose-500/10 hover:bg-rose-500/20 border border-rose-500/30 text-rose-700 dark:text-rose-300 text-xs font-black uppercase tracking-wider rounded-xl transition-colors"
-                            >
-                                <TrashIcon className="w-4 h-4" /> Delete
-                            </button>
-                        )}
+                    {!definitionLocked && (
                         <button
                             type="button"
-                            onClick={handleSubmit as any}
-                            disabled={saving}
-                            className="flex items-center gap-2 px-5 py-2.5 bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-black uppercase tracking-wider rounded-xl transition-all disabled:opacity-50 shadow-md"
+                            onClick={async () => {
+                                if (!confirm(`Delete "${form.title || 'this exam'}" permanently? This cannot be undone.`)) return;
+                                setError(null);
+                                const res = await fetch(`/api/cbt/exams/${id}`, { method: 'DELETE' });
+                                const json = await res.json().catch(() => ({}));
+                                if (!res.ok) {
+                                    setError(json?.error || 'Could not delete this exam.');
+                                    return;
+                                }
+                                toast.success('Exam deleted.');
+                                router.push(originalClassId || form.class_id ? `/dashboard/classes/${originalClassId || form.class_id}?operation=assessment` : '/dashboard/cbt');
+                            }}
+                            className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-rose-500/10 hover:bg-rose-500/20 border border-rose-500/30 text-rose-700 dark:text-rose-300 text-xs font-bold rounded-xl transition-colors"
                         >
-                            {saving ? <ArrowPathIcon className="w-4 h-4 animate-spin" /> : <CheckIcon className="w-4 h-4" />}
-                            {saving ? 'Saving…' : 'Save Changes'}
+                            <TrashIcon className="w-3.5 h-3.5" /> Delete Exam
                         </button>
-                    </div>
+                    )}
                 </div>
 
-                <div className="relative overflow-hidden border border-border/80 bg-card/90 backdrop-blur-2xl rounded-3xl p-6 sm:p-8 shadow-xl">
-                    <div className="absolute -right-32 -top-32 w-96 h-96 bg-primary/10 rounded-full blur-[120px] pointer-events-none" />
-                    <div className="relative z-10 flex items-start gap-4">
-                        <div className="w-12 h-12 rounded-2xl bg-gradient-to-br from-primary to-indigo-600 text-white border border-primary/30 flex items-center justify-center shadow-xl shadow-primary/30 shrink-0">
-                            <AcademicCapIcon className="w-6 h-6 text-white" />
-                        </div>
-                        <div>
-                            <span className="inline-block px-3 py-1 bg-brand-red-accent text-white text-[9px] font-black uppercase tracking-widest rounded-full shadow-sm mb-2">
-                                CBT Exam Builder &amp; Questions
+                {/* Compact Focused Header */}
+                <div className="flex flex-col gap-2 rounded-2xl border border-border bg-card p-4 sm:p-5 shadow-sm sm:flex-row sm:items-center sm:justify-between">
+                    <div className="min-w-0">
+                        <div className="flex flex-wrap items-center gap-2">
+                            <h1 className="text-lg sm:text-xl font-black tracking-tight text-foreground truncate">
+                                Edit Exam
+                            </h1>
+                            <span className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-[10px] font-bold border ${
+                                form.is_active
+                                    ? 'bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 border-emerald-500/30'
+                                    : 'bg-muted text-muted-foreground border-border'
+                            }`}>
+                                {form.is_active ? 'Published' : 'Draft'}
                             </span>
-                            <h1 className="text-2xl sm:text-3xl font-black uppercase tracking-tight text-foreground leading-none">Edit CBT Exam</h1>
-                            <p className="text-muted-foreground text-sm mt-1.5 font-medium">Update exam settings, questions, and grading criteria</p>
+                            {linkedClassName ? (
+                                <span className="inline-flex items-center px-2.5 py-0.5 rounded-full bg-primary/10 text-primary border border-primary/20 text-[10px] font-bold truncate max-w-[180px]">
+                                    {linkedClassName}
+                                </span>
+                            ) : assessmentScope === 'practice' ? (
+                                <span className="inline-flex items-center px-2.5 py-0.5 rounded-full bg-sky-500/10 text-sky-700 dark:text-sky-300 border border-sky-500/25 text-[10px] font-bold">
+                                    Practice Only
+                                </span>
+                            ) : null}
                         </div>
+                        <p className="mt-1 text-xs font-semibold text-muted-foreground">
+                            {visibleQuestions.length} question{visibleQuestions.length === 1 ? '' : 's'} · {totalPoints} marks · {form.duration_minutes}m
+                        </p>
                     </div>
                 </div>
 
-                {error && (
-                    <div className="flex items-center gap-3 bg-rose-500/10 border border-rose-500/20 rounded-xl p-4">
-                        <ExclamationTriangleIcon className="w-5 h-5 text-rose-600 dark:text-rose-400 flex-shrink-0" />
-                        <p className="text-rose-600 dark:text-rose-400 text-sm">{error}</p>
-                    </div>
-                )}
                 {success && (
-                    <div className="flex items-center gap-3 bg-emerald-500/10 border border-emerald-500/20 rounded-xl p-4">
-                        <CheckIcon className="w-5 h-5 text-emerald-600 dark:text-emerald-400 flex-shrink-0" />
-                        <p className="text-emerald-600 dark:text-emerald-400 text-sm font-semibold">{success}</p>
-                    </div>
-                )}
-                {definitionLocked && (
-                    <div className="flex items-start gap-3 rounded-2xl border border-amber-500/25 bg-amber-500/10 p-4">
-                        <ExclamationTriangleIcon className="mt-0.5 h-5 w-5 flex-shrink-0 text-amber-600 dark:text-amber-400" />
-                        <div>
-                            <p className="text-sm font-bold text-foreground">Assessment definition protected</p>
-                            <p className="mt-1 text-xs leading-relaxed text-muted-foreground">
-                                A learner has started this assessment. Questions, points, course, duration, and pass mark are locked to preserve evidence. You may still update the title, description, schedule, or publication status.
-                            </p>
-                        </div>
+                    <div className="flex items-center gap-2.5 bg-emerald-500/10 border border-emerald-500/25 rounded-xl px-4 py-3">
+                        <CheckIcon className="w-4 h-4 text-emerald-700 dark:text-emerald-300 shrink-0" />
+                        <p className="text-emerald-800 dark:text-emerald-200 text-xs font-bold">{success}</p>
                     </div>
                 )}
 
-                <div className={`rounded-2xl border p-5 ${originalClassId || assessmentScope === 'practice' ? 'border-emerald-500/25 bg-emerald-500/10' : 'border-amber-500/30 bg-amber-500/10'}`}>
-                    <div className="flex items-start gap-3">
-                        {originalClassId || assessmentScope === 'practice'
-                            ? <CheckCircleIcon className="mt-0.5 h-5 w-5 flex-shrink-0 text-emerald-600 dark:text-emerald-400" />
-                            : <ExclamationTriangleIcon className="mt-0.5 h-5 w-5 flex-shrink-0 text-amber-600 dark:text-amber-400" />}
-                        <div className="min-w-0 flex-1">
-                            <p className="text-sm font-bold text-foreground">
-                                {originalClassId
-                                    ? assessmentScope === 'practice' ? 'Class practice — excluded from reports' : 'Connected to the central result pipeline'
-                                    : assessmentScope === 'practice' ? 'Practice assessment — no result link required' : 'Class result link needs attention'}
-                            </p>
-                            <p className="mt-1 text-xs leading-relaxed text-muted-foreground">
-                                {originalClassId
-                                    ? assessmentScope === 'practice'
-                                        ? 'Learners can use this assessment for feedback, while its attempts remain outside Auto-fill.'
-                                        : 'The class, academic offering and period travel with every attempt. Existing learner evidence cannot be moved to another class.'
-                                    : assessmentScope === 'practice'
-                                        ? 'Its attempts remain preserved for learning and feedback, but never change an official report.'
-                                        : 'This older assessment is preserved, but its attempts cannot enter Auto-fill until you confirm the correct class.'}
-                            </p>
-                            {!originalClassId && (
-                                <div className="mt-4 grid grid-cols-1 gap-2 sm:grid-cols-2">
-                                    <button type="button" onClick={() => setAssessmentScope('class_result')}
-                                        className={`rounded-xl border px-4 py-3 text-left text-sm font-bold ${assessmentScope === 'class_result' ? 'border-emerald-500/60 bg-emerald-500/10 text-foreground' : 'border-border bg-card text-muted-foreground'}`}>
-                                        Use in class results
-                                    </button>
-                                    <button type="button" onClick={() => {
-                                        setAssessmentScope('practice');
-                                        setForm(current => ({ ...current, class_id: '' }));
-                                    }}
-                                        className={`rounded-xl border px-4 py-3 text-left text-sm font-bold ${assessmentScope === 'practice' ? 'border-sky-500/60 bg-sky-500/10 text-foreground' : 'border-border bg-card text-muted-foreground'}`}>
-                                        Keep as practice only
-                                    </button>
-                                </div>
-                            )}
-                            {assessmentScope === 'class_result' && (
-                              <>
-                            <label className="mt-4 block text-xs font-semibold uppercase tracking-widest text-muted-foreground">
-                                Result class
-                            </label>
+                {definitionLocked && (
+                    <div className="flex items-start gap-3 rounded-xl border border-amber-500/30 bg-amber-500/10 p-3.5 text-xs">
+                        <ExclamationTriangleIcon className="mt-0.5 h-4 w-4 shrink-0 text-amber-700 dark:text-amber-300" />
+                        <p className="leading-relaxed text-amber-950 dark:text-amber-200">
+                            <strong>Questions locked:</strong> Students have already started this exam. You can still update the title, schedule, instructions, or status.
+                        </p>
+                    </div>
+                )}
+
+                {/* Only show Class Link alert when linking actually needs attention */}
+                {needsClassLink && (
+                    <div className="rounded-2xl border border-amber-500/35 bg-amber-500/10 p-4 space-y-3">
+                        <div className="flex items-start gap-2.5">
+                            <ExclamationTriangleIcon className="mt-0.5 h-4 w-4 shrink-0 text-amber-700 dark:text-amber-300" />
+                            <div>
+                                <p className="text-sm font-bold text-foreground">Select a class for this exam</p>
+                                <p className="text-xs text-muted-foreground mt-0.5">
+                                    Pick the class that owns these results, or switch this exam to Practice Only.
+                                </p>
+                            </div>
+                        </div>
+                        <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
                             <select
                                 value={form.class_id}
                                 onChange={event => setForm(current => ({ ...current, class_id: event.target.value }))}
-                                disabled={!!originalClassId}
-                                className="mt-2 w-full rounded-xl border border-border bg-card px-4 py-3 text-sm text-foreground focus:outline-none focus:border-emerald-500 disabled:cursor-not-allowed disabled:opacity-60"
+                                className="sm:col-span-2 rounded-xl border border-border bg-card px-3.5 py-2.5 text-sm text-foreground focus:outline-none focus:border-emerald-500"
                             >
-                                <option value="">Choose the class that owns these results…</option>
+                                <option value="">Choose class…</option>
                                 {availableClasses
                                     .filter(item => (!examSchoolId || item.school_id === examSchoolId)
                                         && (!form.program_id || !item.program_id || item.program_id === form.program_id))
                                     .map(item => (
                                         <option key={item.id} value={item.id} disabled={!item.academic_offering_id || !item.offering_period_id}>
-                                            {item.name}{item.academic_offering_id && item.offering_period_id ? '' : ' — repair class setup first'}
+                                            {item.name}{item.academic_offering_id && item.offering_period_id ? '' : ' — setup required'}
                                         </option>
                                     ))}
                             </select>
-                            {!originalClassId && (
-                                <p className="mt-2 text-[11px] leading-relaxed text-muted-foreground">
-                                    Linking repairs context only. It does not recalculate, replace or delete any learner mark.
-                                </p>
-                            )}
-                              </>
-                            )}
+                            <button
+                                type="button"
+                                onClick={() => {
+                                    setAssessmentScope('practice');
+                                    setForm(current => ({ ...current, class_id: '' }));
+                                }}
+                                className="rounded-xl border border-border bg-card hover:bg-muted px-3 py-2.5 text-xs font-bold text-foreground transition-colors"
+                            >
+                                Keep as Practice Only
+                            </button>
                         </div>
                     </div>
-                </div>
+                )}
 
-                <form onSubmit={handleSubmit} className="space-y-6">
-                    {/* Exam Details */}
-                    <div className="bg-card shadow-sm border border-border rounded-xl p-6 space-y-5">
-                        <h2 className="text-sm font-bold text-muted-foreground uppercase tracking-widest">Exam Details</h2>
+                <form onSubmit={handleSubmit} className="space-y-5">
+                    {/* 1. Exam Settings — Essentials first, secondary tucked neatly */}
+                    <div className="bg-card shadow-sm border border-border rounded-2xl p-4 sm:p-5 space-y-4">
+                        <div className="flex items-center justify-between gap-2">
+                            <h2 className="text-xs font-black text-muted-foreground uppercase tracking-wider">1. Exam Settings</h2>
+                            <button
+                                type="button"
+                                onClick={() => setShowMoreSettings(v => !v)}
+                                className="text-xs font-bold text-primary hover:underline"
+                            >
+                                {showMoreSettings ? 'Hide extra settings ▲' : 'Course, schedule & instructions ▾'}
+                            </button>
+                        </div>
 
                         <div>
-                            <label className="block text-xs font-semibold text-muted-foreground uppercase tracking-widest mb-1.5">
+                            <label className="block text-xs font-bold text-muted-foreground mb-1">
                                 Exam Title <span className="text-rose-600 dark:text-rose-400">*</span>
                             </label>
                             <input type="text" required value={form.title}
                                 onChange={e => setForm(f => ({ ...f, title: e.target.value }))}
-                                className="w-full px-4 py-3 bg-card shadow-sm border border-border rounded-xl text-sm text-foreground placeholder-muted-foreground focus:outline-none focus:border-emerald-500 transition-colors" />
+                                className="w-full px-3.5 py-2.5 bg-background border border-border rounded-xl text-sm font-semibold text-foreground placeholder-muted-foreground focus:outline-none focus:border-emerald-500 transition-colors" />
                         </div>
 
-                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                             <div>
-                                <label className="block text-xs font-semibold text-muted-foreground uppercase tracking-widest mb-1.5">
-                                    Programme <span className="text-rose-600 dark:text-rose-400">*</span>
-                                </label>
-                                <select required value={form.program_id}
-                                    onChange={e => {
-                                        const pid = e.target.value;
-                                        const currentCourse = courses.find(x => x.id === form.course_id);
-                                        setForm(f => ({
-                                            ...f,
-                                            program_id: pid,
-                                            course_id: currentCourse?.program_id === pid ? f.course_id : '',
-                                        }));
-                                    }}
-                                    disabled={definitionLocked}
-                                    className="w-full px-4 py-3 bg-card shadow-sm border border-border rounded-xl text-sm text-foreground focus:outline-none focus:border-emerald-500 cursor-pointer disabled:cursor-not-allowed disabled:opacity-60">
-                                    <option value="">Select programme…</option>
-                                    {programs.map(p => <option key={p.id} value={p.id}>{p.name}</option>)}
+                                <label className="block text-xs font-bold text-muted-foreground mb-1">Status</label>
+                                <select value={form.is_active ? 'active' : 'inactive'}
+                                    onChange={e => setForm(f => ({ ...f, is_active: e.target.value === 'active' }))}
+                                    className="w-full px-3 py-2.5 bg-background border border-border rounded-xl text-sm text-foreground focus:outline-none focus:border-emerald-500 cursor-pointer">
+                                    <option value="active">Published (Students can take)</option>
+                                    <option value="inactive">Draft (Hidden)</option>
                                 </select>
                             </div>
-
                             <div>
-                                <SmartCourseSelect
-                                    label="Course / Subject"
-                                    labelClass="block text-xs font-semibold text-muted-foreground uppercase tracking-widest"
-                                    classId={form.class_id || originalClassId || null}
-                                    programId={form.program_id}
-                                    schoolId={examSchoolId || null}
-                                    value={form.course_id}
-                                    disabled={definitionLocked}
-                                    onChange={(courseId, course) => {
-                                        setForm(f => ({
-                                            ...f,
-                                            course_id: courseId,
-                                            program_id: course?.programId || f.program_id,
-                                        }));
-                                    }}
-                                />
-                            </div>
-                        </div>
-
-                        <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-                            <div>
-                                <label className="block text-xs font-semibold text-muted-foreground uppercase tracking-widest mb-1.5">Duration (min)</label>
+                                <label className="block text-xs font-bold text-muted-foreground mb-1">Duration (minutes)</label>
                                 <input type="number" min="5" value={form.duration_minutes}
                                     onChange={e => setForm(f => ({ ...f, duration_minutes: e.target.value }))}
                                     disabled={definitionLocked}
-                                    className="w-full px-4 py-3 bg-card shadow-sm border border-border rounded-xl text-sm text-foreground focus:outline-none focus:border-emerald-500 transition-colors disabled:cursor-not-allowed disabled:opacity-60" />
+                                    className="w-full px-3 py-2.5 bg-background border border-border rounded-xl text-sm text-foreground focus:outline-none focus:border-emerald-500 transition-colors disabled:cursor-not-allowed disabled:opacity-60" />
                             </div>
                             <div>
-                                <label className="block text-xs font-semibold text-muted-foreground uppercase tracking-widest mb-1.5">Passing Score (%)</label>
+                                <label className="block text-xs font-bold text-muted-foreground mb-1">Pass Mark (%)</label>
                                 <input type="number" min="1" max="100" value={form.passing_score}
                                     onChange={e => setForm(f => ({ ...f, passing_score: e.target.value }))}
                                     disabled={definitionLocked}
-                                    className="w-full px-4 py-3 bg-card shadow-sm border border-border rounded-xl text-sm text-foreground focus:outline-none focus:border-emerald-500 transition-colors disabled:cursor-not-allowed disabled:opacity-60" />
-                            </div>
-                            <div>
-                                <label className="block text-xs font-semibold text-muted-foreground uppercase tracking-widest mb-1.5">Status</label>
-                                <select value={form.is_active ? 'active' : 'inactive'}
-                                    onChange={e => setForm(f => ({ ...f, is_active: e.target.value === 'active' }))}
-                                    className="w-full px-4 py-3 bg-card shadow-sm border border-border rounded-xl text-sm text-foreground focus:outline-none focus:border-emerald-500 cursor-pointer">
-                                    <option value="active">Published</option>
-                                    <option value="inactive">Draft / inactive</option>
-                                </select>
+                                    className="w-full px-3 py-2.5 bg-background border border-border rounded-xl text-sm text-foreground focus:outline-none focus:border-emerald-500 transition-colors disabled:cursor-not-allowed disabled:opacity-60" />
                             </div>
                         </div>
 
-                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                            <div>
-                                <label className="block text-xs font-semibold text-muted-foreground uppercase tracking-widest mb-1.5">Start Date/Time</label>
-                                <input type="datetime-local" value={form.start_date}
-                                    onChange={e => setForm(f => ({ ...f, start_date: e.target.value }))}
-                                    className="w-full px-4 py-3 bg-card shadow-sm border border-border rounded-xl text-sm text-foreground focus:outline-none focus:border-emerald-500 transition-colors" />
-                            </div>
-                            <div>
-                                <label className="block text-xs font-semibold text-muted-foreground uppercase tracking-widest mb-1.5">End Date/Time</label>
-                                <input type="datetime-local" value={form.end_date}
-                                    onChange={e => setForm(f => ({ ...f, end_date: e.target.value }))}
-                                    className="w-full px-4 py-3 bg-card shadow-sm border border-border rounded-xl text-sm text-foreground focus:outline-none focus:border-emerald-500 transition-colors" />
-                            </div>
-                        </div>
+                        {showMoreSettings && (
+                            <div className="pt-3 border-t border-border/70 space-y-4">
+                                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                                    <div>
+                                        <label className="block text-xs font-bold text-muted-foreground mb-1">
+                                            Programme <span className="text-rose-600 dark:text-rose-400">*</span>
+                                        </label>
+                                        <select required value={form.program_id}
+                                            onChange={e => {
+                                                const pid = e.target.value;
+                                                const currentCourse = courses.find(x => x.id === form.course_id);
+                                                setForm(f => ({
+                                                    ...f,
+                                                    program_id: pid,
+                                                    course_id: currentCourse?.program_id === pid ? f.course_id : '',
+                                                }));
+                                            }}
+                                            disabled={definitionLocked}
+                                            className="w-full px-3 py-2.5 bg-background border border-border rounded-xl text-sm text-foreground focus:outline-none focus:border-emerald-500 cursor-pointer disabled:cursor-not-allowed disabled:opacity-60">
+                                            <option value="">Select programme…</option>
+                                            {programs.map(p => <option key={p.id} value={p.id}>{p.name}</option>)}
+                                        </select>
+                                    </div>
 
-                        <div>
-                            <label className="block text-xs font-semibold text-muted-foreground uppercase tracking-widest mb-1.5">Description</label>
-                            <textarea rows={3} value={form.description}
-                                onChange={e => setForm(f => ({ ...f, description: e.target.value }))}
-                                className="w-full px-4 py-3 bg-card shadow-sm border border-border rounded-xl text-sm text-foreground placeholder-muted-foreground focus:outline-none focus:border-emerald-500 transition-colors resize-y" />
-                        </div>
+                                    <div>
+                                        <SmartCourseSelect
+                                            label="Course / Subject"
+                                            labelClass="block text-xs font-bold text-muted-foreground"
+                                            classId={form.class_id || originalClassId || null}
+                                            programId={form.program_id}
+                                            schoolId={examSchoolId || null}
+                                            value={form.course_id}
+                                            disabled={definitionLocked}
+                                            onChange={(courseId, course) => {
+                                                setForm(f => ({
+                                                    ...f,
+                                                    course_id: courseId,
+                                                    program_id: course?.programId || f.program_id,
+                                                }));
+                                            }}
+                                        />
+                                    </div>
+                                </div>
+
+                                {!originalClassId && (
+                                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                                        <div>
+                                            <label className="block text-xs font-bold text-muted-foreground mb-1">Result Mode</label>
+                                            <div className="grid grid-cols-2 rounded-xl border border-border bg-muted/40 p-0.5 text-xs font-bold">
+                                                <button type="button" onClick={() => setAssessmentScope('class_result')}
+                                                    className={`py-2 rounded-lg transition-colors ${assessmentScope === 'class_result' ? 'bg-emerald-700 text-white' : 'text-muted-foreground hover:text-foreground'}`}>
+                                                    Class Result
+                                                </button>
+                                                <button type="button" onClick={() => { setAssessmentScope('practice'); setForm(c => ({ ...c, class_id: '' })); }}
+                                                    className={`py-2 rounded-lg transition-colors ${assessmentScope === 'practice' ? 'bg-emerald-700 text-white' : 'text-muted-foreground hover:text-foreground'}`}>
+                                                    Practice Only
+                                                </button>
+                                            </div>
+                                        </div>
+                                        {assessmentScope === 'class_result' && (
+                                            <div>
+                                                <label className="block text-xs font-bold text-muted-foreground mb-1">Class</label>
+                                                <select
+                                                    value={form.class_id}
+                                                    onChange={event => setForm(current => ({ ...current, class_id: event.target.value }))}
+                                                    className="w-full px-3 py-2.5 bg-background border border-border rounded-xl text-sm text-foreground focus:outline-none focus:border-emerald-500"
+                                                >
+                                                    <option value="">Choose class…</option>
+                                                    {availableClasses
+                                                        .filter(item => (!examSchoolId || item.school_id === examSchoolId)
+                                                            && (!form.program_id || !item.program_id || item.program_id === form.program_id))
+                                                        .map(item => (
+                                                            <option key={item.id} value={item.id} disabled={!item.academic_offering_id || !item.offering_period_id}>
+                                                                {item.name}{item.academic_offering_id && item.offering_period_id ? '' : ' — setup required'}
+                                                            </option>
+                                                        ))}
+                                                </select>
+                                            </div>
+                                        )}
+                                    </div>
+                                )}
+
+                                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                                    <div>
+                                        <label className="block text-xs font-bold text-muted-foreground mb-1">Open Date / Time (optional)</label>
+                                        <input type="datetime-local" value={form.start_date}
+                                            onChange={e => setForm(f => ({ ...f, start_date: e.target.value }))}
+                                            className="w-full px-3 py-2.5 bg-background border border-border rounded-xl text-sm text-foreground focus:outline-none focus:border-emerald-500 transition-colors" />
+                                    </div>
+                                    <div>
+                                        <label className="block text-xs font-bold text-muted-foreground mb-1">Close Date / Time (optional)</label>
+                                        <input type="datetime-local" value={form.end_date}
+                                            onChange={e => setForm(f => ({ ...f, end_date: e.target.value }))}
+                                            className="w-full px-3 py-2.5 bg-background border border-border rounded-xl text-sm text-foreground focus:outline-none focus:border-emerald-500 transition-colors" />
+                                    </div>
+                                </div>
+
+                                <div>
+                                    <label className="block text-xs font-bold text-muted-foreground mb-1">Student Instructions (optional)</label>
+                                    <textarea rows={2} value={form.description}
+                                        onChange={e => setForm(f => ({ ...f, description: e.target.value }))}
+                                        placeholder="Any instructions shown to students before they start…"
+                                        className="w-full px-3.5 py-2.5 bg-background border border-border rounded-xl text-sm text-foreground placeholder-muted-foreground focus:outline-none focus:border-emerald-500 transition-colors resize-y" />
+                                </div>
+                            </div>
+                        )}
                     </div>
 
                     {/* ── AI Question Designer & Blueprint Studio ── */}
@@ -815,14 +874,7 @@ export default function EditExamPage() {
                                 return null;
                             }).filter(Boolean) as Array<{ idx: number; reason: string }>;
 
-                            if (issues.length === 0) {
-                                return (
-                                    <div className="flex items-center gap-2 rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-3 py-2 text-xs font-bold text-emerald-800 dark:text-emerald-200">
-                                        <CheckCircleIcon className="h-4 w-4 shrink-0" />
-                                        All {visibleQuestions.length} questions verified — ready to deploy to students!
-                                    </div>
-                                );
-                            }
+                            if (issues.length === 0) return null;
                             return (
                                 <div className="flex flex-wrap items-center gap-1.5 rounded-xl border border-amber-500/35 bg-amber-500/10 px-3 py-2 text-xs">
                                     <span className="font-black text-amber-900 dark:text-amber-200">
@@ -854,21 +906,17 @@ export default function EditExamPage() {
                             <div key={q.id ?? `new-${qi}`} id={`edit-q-${qi}`} className="bg-card shadow-sm border border-border rounded-2xl overflow-hidden">
                                 {/* Question header */}
                                 <div className="flex flex-wrap items-center justify-between gap-2 px-4 sm:px-5 py-3 bg-muted/25 border-b border-border">
-                                    <div className="flex items-center gap-3">
-                                        <div className="flex items-center gap-1.5">
-                                            <span className="text-xs font-black text-muted-foreground w-6 tracking-tighter italic mr-1">#{qi + 1}</span>
-                                            {q.question_type === 'essay' || q.question_type === 'fill_blank' ? (
-                                                <span className="px-2 py-0.5 rounded-full bg-amber-500/10 border border-amber-500/20 text-[9px] font-black uppercase text-amber-600 dark:text-amber-400 italic flex items-center gap-1">
-                                                    <SparklesIcon className="w-2.5 h-2.5" /> Manual Eval
-                                                </span>
-                                            ) : (
-                                                <span className="px-2 py-0.5 rounded-full bg-emerald-500/10 border border-emerald-500/20 text-[9px] font-black uppercase text-emerald-600 dark:text-emerald-400 italic flex items-center gap-1">
-                                                    <CheckCircleIcon className="w-2.5 h-2.5" /> Auto Graded
-                                                </span>
-                                            )}
-                                        </div>
+                                    <div className="flex items-center gap-2">
+                                        <span className="text-xs font-black text-foreground">Q{qi + 1}</span>
+                                        <span className={`px-2 py-0.5 rounded-full border text-[10px] font-bold ${
+                                            q.question_type === 'essay' || q.question_type === 'fill_blank'
+                                                ? 'bg-amber-500/10 border-amber-500/25 text-amber-800 dark:text-amber-300'
+                                                : 'bg-emerald-500/10 border-emerald-500/25 text-emerald-700 dark:text-emerald-300'
+                                        }`}>
+                                            {q.question_type === 'essay' || q.question_type === 'fill_blank' ? 'Teacher-graded' : 'Auto-graded'}
+                                        </span>
                                         {q._new && (
-                                            <span className="px-2 py-0.5 rounded-full bg-cyan-500/20 text-cyan-600 dark:text-cyan-400 text-[9px] font-black uppercase tracking-widest italic">
+                                            <span className="px-2 py-0.5 rounded-full bg-primary/15 text-primary text-[10px] font-bold">
                                                 New
                                             </span>
                                         )}
@@ -909,9 +957,9 @@ export default function EditExamPage() {
                                         placeholder="Enter question text…"
                                         className="w-full px-4 py-3 bg-card shadow-sm border border-border rounded-xl text-sm text-foreground placeholder-muted-foreground focus:outline-none focus:border-emerald-500 transition-colors resize-y" />
 
-                                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+                                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                                         <div>
-                                            <label className="block text-xs text-muted-foreground uppercase tracking-widest mb-1">Type</label>
+                                            <label className="block text-xs font-bold text-muted-foreground mb-1">Question Type</label>
                                             <select value={q.question_type}
                                                 onChange={e => {
                                                     const questionType = e.target.value;
@@ -926,35 +974,21 @@ export default function EditExamPage() {
                                                         },
                                                     });
                                                 }}
-                                                className="w-full px-3 py-2.5 bg-card shadow-sm border border-border rounded-xl text-sm text-foreground focus:outline-none focus:border-emerald-500 cursor-pointer">
+                                                className="w-full px-3 py-2 bg-background border border-border rounded-xl text-sm text-foreground focus:outline-none focus:border-emerald-500 cursor-pointer">
                                                 <option value="multiple_choice">Multiple Choice</option>
                                                 <option value="true_false">True / False</option>
-                                                <option value="fill_blank">Fill in Blank</option>
-                                                <option value="essay">Essay</option>
+                                                <option value="fill_blank">Short Answer / Fill Blank</option>
+                                                <option value="essay">Theory / Essay</option>
                                             </select>
                                         </div>
                                         <div>
-                                            <label className="block text-xs text-muted-foreground uppercase tracking-widest mb-1">Section</label>
-                                            <select
-                                                value={String(q.metadata?.section ?? (['essay', 'fill_blank', 'coding_blocks'].includes(q.question_type) ? 'subjective' : 'objective'))}
-                                                onChange={e => updateQuestion(questions.indexOf(q), {
-                                                    metadata: { ...(q.metadata ?? {}), section: e.target.value },
-                                                })}
-                                                className="w-full px-3 py-2.5 bg-card shadow-sm border border-border rounded-xl text-sm text-foreground focus:outline-none focus:border-emerald-500 cursor-pointer"
-                                            >
-                                                <option value="objective">Objective</option>
-                                                <option value="subjective">Subjective</option>
-                                                <option value="practical">Practical</option>
-                                            </select>
-                                        </div>
-                                        <div>
-                                            <label className="block text-xs text-muted-foreground uppercase tracking-widest mb-1">Points</label>
+                                            <label className="block text-xs font-bold text-muted-foreground mb-1">Marks</label>
                                             <input type="number" min="1" value={q.points}
                                                 onChange={e => updateQuestion(questions.indexOf(q), { points: parseInt(e.target.value) || 1 })}
-                                                className="w-full px-3 py-2.5 bg-card shadow-sm border border-border rounded-xl text-sm text-foreground focus:outline-none focus:border-emerald-500 transition-colors" />
+                                                className="w-full px-3 py-2 bg-background border border-border rounded-xl text-sm text-foreground focus:outline-none focus:border-emerald-500 transition-colors" />
                                         </div>
                                         {(q.question_type === 'fill_blank' || q.question_type === 'essay') && (
-                                            <div className="sm:col-span-3 space-y-3">
+                                            <div className="sm:col-span-2 space-y-3">
                                                 <div>
                                                     <label className="block text-xs font-bold text-muted-foreground uppercase tracking-widest mb-1">
                                                         {q.question_type === 'essay' ? 'Model Answer & Point-by-Point Marking Guide' : 'Correct Answer'}

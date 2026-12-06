@@ -709,51 +709,26 @@ export default function ExamDetailPage() {
           {isStaff && (
             <div
               ref={printMenuRef}
-              className="relative z-10 pt-3.5 border-t border-border/70 flex flex-wrap items-center gap-2"
+              className="relative z-10 pt-3.5 border-t border-border/70 grid grid-cols-2 sm:flex sm:flex-wrap items-center gap-2"
             >
+              <button
+                type="button"
+                onClick={() => setPrintMenuOpen(true)}
+                className="inline-flex items-center justify-center gap-1.5 min-h-[40px] sm:min-h-[38px] px-3.5 py-2 rounded-xl bg-primary text-primary-foreground text-xs font-black shadow-sm hover:opacity-95 transition-opacity whitespace-nowrap"
+              >
+                <PrinterIcon className="w-4 h-4 shrink-0" />
+                <span>Print the Exam (PDF)</span>
+              </button>
+
               {canManageExam && (
                 <Link
                   href={`/dashboard/cbt/${exam.id}/edit`}
-                  className="inline-flex items-center justify-center gap-1.5 min-h-[38px] px-3.5 py-2 bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-black rounded-xl transition-colors shadow-sm whitespace-nowrap"
+                  className="inline-flex items-center justify-center gap-1.5 min-h-[40px] sm:min-h-[38px] px-3.5 py-2 bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-black rounded-xl transition-colors shadow-sm whitespace-nowrap"
                 >
                   <PencilIcon className="w-3.5 h-3.5 shrink-0" />
                   <span>Edit Exam</span>
                 </Link>
               )}
-
-              <details className="relative">
-                <summary className="inline-flex min-h-[38px] cursor-pointer list-none items-center gap-1.5 rounded-xl bg-primary px-3.5 py-2 text-xs font-black text-primary-foreground shadow-sm hover:opacity-90 marker:content-none">
-                  <PrinterIcon className="w-3.5 h-3.5 shrink-0" />
-                  <span>Print / PDF</span>
-                  <span className="text-[10px] opacity-80">▾</span>
-                </summary>
-                <div className="absolute left-0 z-40 mt-1.5 w-52 rounded-xl border border-border bg-card p-1.5 shadow-xl space-y-1">
-                  <button
-                    type="button"
-                    onClick={() => handlePrintExam('student', 'all')}
-                    className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-xs font-bold text-foreground hover:bg-muted"
-                  >
-                    <PrinterIcon className="w-3.5 h-3.5 text-primary shrink-0" />
-                    <span>Student Exam Paper (PDF)</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => handlePrintExam('staff', 'all')}
-                    className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-xs font-bold text-amber-800 dark:text-amber-200 hover:bg-amber-500/10"
-                  >
-                    <PrinterIcon className="w-3.5 h-3.5 shrink-0" />
-                    <span>Teacher Marking Key</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setPrintMenuOpen(true)}
-                    className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-xs font-bold text-muted-foreground hover:bg-muted hover:text-foreground"
-                  >
-                    <PrinterIcon className="w-3.5 h-3.5 shrink-0" />
-                    <span>Custom Print Options…</span>
-                  </button>
-                </div>
-              </details>
 
               {canManageExam && (
                 <button
@@ -772,14 +747,14 @@ export default function ExamDetailPage() {
                       setTogglingActive(false);
                     }
                   }}
-                  className={`inline-flex items-center justify-center gap-1.5 min-h-[38px] px-3 py-2 text-xs font-bold rounded-xl border transition-colors whitespace-nowrap ${exam.is_active ? 'bg-amber-100 border-amber-300 text-amber-950 hover:bg-amber-200 dark:bg-amber-500/20 dark:border-amber-500/30 dark:text-amber-200' : 'bg-emerald-100 border-emerald-300 text-emerald-950 hover:bg-emerald-200 dark:bg-emerald-500/20 dark:border-emerald-500/30 dark:text-emerald-200'}`}
+                  className={`inline-flex items-center justify-center gap-1.5 min-h-[40px] sm:min-h-[38px] px-3 py-2 text-xs font-bold rounded-xl border transition-colors whitespace-nowrap ${exam.is_active ? 'bg-amber-100 border-amber-300 text-amber-950 hover:bg-amber-200 dark:bg-amber-500/20 dark:border-amber-500/30 dark:text-amber-200' : 'bg-emerald-100 border-emerald-300 text-emerald-950 hover:bg-emerald-200 dark:bg-emerald-500/20 dark:border-emerald-500/30 dark:text-emerald-200'}`}
                 >
-                  {exam.is_active ? <><LockClosedIcon className="w-3.5 h-3.5 shrink-0" /><span>Deactivate</span></> : <><LockOpenIcon className="w-3.5 h-3.5 shrink-0" /><span>Activate</span></>}
+                  {exam.is_active ? <><LockClosedIcon className="w-3.5 h-3.5 shrink-0" /><span>Pause Exam</span></> : <><LockOpenIcon className="w-3.5 h-3.5 shrink-0" /><span>Publish Exam</span></>}
                 </button>
               )}
 
-              <details className="relative ml-auto">
-                <summary className="inline-flex min-h-[38px] cursor-pointer list-none items-center gap-1 rounded-xl border border-border bg-background px-3 py-2 text-xs font-bold text-foreground hover:bg-muted marker:content-none">
+              <details className="relative sm:ml-auto">
+                <summary className="inline-flex w-full sm:w-auto justify-center min-h-[40px] sm:min-h-[38px] cursor-pointer list-none items-center gap-1 rounded-xl border border-border bg-background px-3 py-2 text-xs font-bold text-foreground hover:bg-muted marker:content-none">
                   <span>More</span>
                   <span className="text-[10px] opacity-60">▾</span>
                 </summary>
@@ -958,16 +933,16 @@ export default function ExamDetailPage() {
                     onClick={() => { setPrintMenuOpen(false); handlePrintExam('student', printFilter); }}
                     className="flex flex-col items-center justify-center px-4 py-3 rounded-xl bg-primary text-primary-foreground hover:bg-primary/90 font-black text-xs transition-colors"
                   >
-                    <span>Print Student Copy</span>
-                    <span className="text-[10px] font-normal opacity-80">Questions only, no answers</span>
+                    <span>Print the Exam (PDF)</span>
+                    <span className="text-[10px] font-normal opacity-80">Student copy — questions only, no answers</span>
                   </button>
                   <button
                     type="button"
                     onClick={() => { setPrintMenuOpen(false); handlePrintExam('staff', printFilter); }}
                     className="flex flex-col items-center justify-center px-4 py-3 rounded-xl border border-amber-500/40 bg-amber-500/15 hover:bg-amber-500/25 text-amber-900 dark:text-amber-100 font-black text-xs transition-colors"
                   >
-                    <span>Teacher Copy + Answer Key</span>
-                    <span className="text-[10px] font-normal opacity-80">Marked answers &amp; guides</span>
+                    <span>Print Marking Key (PDF)</span>
+                    <span className="text-[10px] font-normal opacity-80">Teacher copy — answers &amp; guides</span>
                   </button>
                 </div>
               </div>

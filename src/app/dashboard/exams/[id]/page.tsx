@@ -9,7 +9,7 @@ import {
   AcademicCapIcon, ArrowLeftIcon, PlusIcon, PencilIcon, TrashIcon,
   CheckCircleIcon, XMarkIcon, ClockIcon, ChartBarIcon, ArrowPathIcon,
   CheckBadgeIcon, DocumentTextIcon, ArrowsUpDownIcon, LockOpenIcon, LockClosedIcon,
-  ChevronDownIcon, ChevronUpIcon, DocumentDuplicateIcon,
+  ChevronDownIcon, ChevronUpIcon, DocumentDuplicateIcon, PrinterIcon,
 } from '@/lib/icons';
 import { toast } from 'sonner';
 import { buildWrittenPaperHtml, openWrittenPaperPrint, type WrittenPaperCopy } from '@/lib/exams/written-paper-print';
@@ -322,65 +322,103 @@ export default function ExamDetailPage() {
           <h1 className="text-xl sm:text-2xl font-black text-card-foreground">{exam.title}</h1>
           {exam.description && <p className="text-card-foreground/50 text-sm mt-1">{exam.description}</p>}
         </div>
-        {canManage && (
-          <div className="flex items-center gap-2 flex-shrink-0 flex-wrap">
-            {exam.class_id && (
+        {(canManage || (questions.length > 0 && canReview)) && (
+          <div className="grid grid-cols-2 sm:flex sm:flex-wrap items-center gap-2 flex-shrink-0 w-full sm:w-auto">
+            {questions.length > 0 && canReview && (
               <>
-                <Link
-                  href={`/dashboard/classes/${exam.class_id}?operation=assessment`}
-                  className="flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-bold border border-border bg-card hover:bg-muted text-foreground transition-all"
+                <button
+                  type="button"
+                  onClick={() => handlePrintExam('candidate')}
+                  className="inline-flex min-h-10 items-center justify-center gap-1.5 rounded-xl bg-primary px-3.5 py-2 text-xs font-black text-primary-foreground shadow-sm hover:opacity-95 transition-opacity whitespace-nowrap"
                 >
-                  Class
-                </Link>
-                <Link
-                  href={`/dashboard/reports/builder?class_id=${exam.class_id}${exam.course_id ? `&course_id=${exam.course_id}` : ''}`}
-                  className="flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-bold border border-emerald-500/30 bg-emerald-500/10 hover:bg-emerald-500/20 text-emerald-800 dark:text-emerald-300 transition-all"
+                  <PrinterIcon className="w-3.5 h-3.5 shrink-0" />
+                  <span>Print the Exam (PDF)</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handlePrintExam('teacher')}
+                  className="inline-flex min-h-10 items-center justify-center gap-1.5 rounded-xl border border-amber-500/40 bg-amber-500/15 hover:bg-amber-500/25 px-3 py-2 text-xs font-bold text-amber-900 dark:text-amber-200 transition-colors whitespace-nowrap"
                 >
-                  Result Builder
-                </Link>
+                  <PrinterIcon className="w-3.5 h-3.5 shrink-0" />
+                  <span>Marking Key (PDF)</span>
+                </button>
               </>
             )}
-            <button
-              type="button"
-              onClick={() => setCopyOpen(true)}
-              className="flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-bold border border-primary/30 bg-primary/10 hover:bg-primary/20 text-primary transition-all"
-              title="Copy this exam to another class or section"
-            >
-              <DocumentDuplicateIcon className="w-3.5 h-3.5" />
-              Copy to Class
-            </button>
-            <button onClick={toggleActive}
-              className={`flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-bold border transition-all ${exam.is_active ? 'bg-amber-200 border-amber-400 text-amber-950 hover:bg-amber-300 dark:bg-amber-500/20 dark:border-amber-500/30 dark:text-amber-300' : 'bg-emerald-200 border-emerald-400 text-emerald-950 hover:bg-emerald-300 dark:bg-emerald-500/20 dark:border-emerald-500/30 dark:text-emerald-300'}`}>
-              {exam.is_active ? <><LockClosedIcon className="w-3.5 h-3.5" /> Deactivate</> : <><LockOpenIcon className="w-3.5 h-3.5" /> Activate</>}
-            </button>
-            <Link href={`/dashboard/exams/${id}/edit`} className="p-2 border border-border bg-card hover:bg-muted rounded-xl transition-all" title="Edit exam settings">
-              <PencilIcon className="w-4 h-4 text-foreground" />
-            </Link>
-            <button
-              type="button"
-              disabled={deletingExam}
-              onClick={async () => {
-                if (!confirm(`Delete written exam "${exam.title}"? This cannot be undone.`)) return;
-                setDeletingExam(true);
-                try {
-                  const res = await fetch(`/api/exams/${id}`, { method: 'DELETE' });
-                  if (!res.ok) {
-                    const j = await res.json().catch(() => ({}));
-                    throw new Error(j.error || 'Failed to delete exam');
-                  }
-                  toast.success('Exam deleted');
-                  router.push(exam.class_id ? `/dashboard/classes/${exam.class_id}?operation=assessment` : '/dashboard/exams');
-                } catch (err: any) {
-                  toast.error(err?.message || 'Failed to delete exam');
-                  setDeletingExam(false);
-                }
-              }}
-              aria-label="Delete written exam"
-              title="Delete exam"
-              className="p-2 border border-rose-300 dark:border-rose-500/30 bg-rose-100 dark:bg-rose-500/15 hover:bg-rose-200 text-rose-900 dark:text-rose-300 rounded-xl transition-all disabled:opacity-50"
-            >
-              <TrashIcon className="w-4 h-4" />
-            </button>
+            {canManage && (
+              <>
+                <Link
+                  href={`/dashboard/exams/${id}/edit`}
+                  className="inline-flex min-h-10 items-center justify-center gap-1.5 px-3.5 py-2 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-black transition-colors shadow-sm whitespace-nowrap"
+                >
+                  <PencilIcon className="w-3.5 h-3.5 shrink-0" />
+                  <span>Edit Settings</span>
+                </Link>
+                <button
+                  type="button"
+                  onClick={toggleActive}
+                  className={`inline-flex min-h-10 items-center justify-center gap-1.5 px-3 py-2 rounded-xl text-xs font-bold border transition-all whitespace-nowrap ${exam.is_active ? 'bg-amber-100 border-amber-300 text-amber-950 hover:bg-amber-200 dark:bg-amber-500/20 dark:border-amber-500/30 dark:text-amber-200' : 'bg-emerald-100 border-emerald-300 text-emerald-950 hover:bg-emerald-200 dark:bg-emerald-500/20 dark:border-emerald-500/30 dark:text-emerald-200'}`}
+                >
+                  {exam.is_active ? <><LockClosedIcon className="w-3.5 h-3.5 shrink-0" /><span>Pause Exam</span></> : <><LockOpenIcon className="w-3.5 h-3.5 shrink-0" /><span>Publish Exam</span></>}
+                </button>
+                <details className="relative col-span-2 sm:col-span-1">
+                  <summary className="inline-flex w-full sm:w-auto min-h-10 cursor-pointer list-none items-center justify-center gap-1 rounded-xl border border-border bg-card px-3 py-2 text-xs font-bold text-foreground hover:bg-muted marker:content-none">
+                    <span>More</span>
+                    <span className="text-[10px] opacity-60">▾</span>
+                  </summary>
+                  <div className="absolute right-0 z-40 mt-1.5 w-48 rounded-xl border border-border bg-card p-1.5 shadow-xl space-y-1">
+                    <button
+                      type="button"
+                      onClick={() => setCopyOpen(true)}
+                      className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-xs font-bold text-foreground hover:bg-muted"
+                    >
+                      <DocumentDuplicateIcon className="w-3.5 h-3.5 text-primary shrink-0" />
+                      <span>Copy to Class</span>
+                    </button>
+                    {exam.class_id && (
+                      <>
+                        <Link
+                          href={`/dashboard/classes/${exam.class_id}?operation=assessment`}
+                          className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-xs font-bold text-foreground hover:bg-muted"
+                        >
+                          <span>Class Assessments</span>
+                        </Link>
+                        <Link
+                          href={`/dashboard/reports/builder?class_id=${exam.class_id}${exam.course_id ? `&course_id=${exam.course_id}` : ''}`}
+                          className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-xs font-bold text-emerald-700 dark:text-emerald-300 hover:bg-emerald-500/10"
+                        >
+                          <span>Result Builder</span>
+                        </Link>
+                      </>
+                    )}
+                    <button
+                      type="button"
+                      disabled={deletingExam}
+                      onClick={async () => {
+                        if (!confirm(`Delete written exam "${exam.title}"? This cannot be undone.`)) return;
+                        setDeletingExam(true);
+                        try {
+                          const res = await fetch(`/api/exams/${id}`, { method: 'DELETE' });
+                          if (!res.ok) {
+                            const j = await res.json().catch(() => ({}));
+                            throw new Error(j.error || 'Failed to delete exam');
+                          }
+                          toast.success('Exam deleted');
+                          router.push(exam.class_id ? `/dashboard/classes/${exam.class_id}?operation=assessment` : '/dashboard/exams');
+                        } catch (err: any) {
+                          toast.error(err?.message || 'Failed to delete exam');
+                          setDeletingExam(false);
+                        }
+                      }}
+                      aria-label="Delete written exam"
+                      className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-xs font-bold text-rose-700 dark:text-rose-300 hover:bg-rose-500/10 disabled:opacity-50"
+                    >
+                      <TrashIcon className="w-3.5 h-3.5 shrink-0" />
+                      <span>Delete Exam</span>
+                    </button>
+                  </div>
+                </details>
+              </>
+            )}
           </div>
         )}
       </div>
@@ -599,18 +637,6 @@ export default function ExamDetailPage() {
           <ChevronDownIcon className={`w-4 h-4 text-muted-foreground transition-transform ${questionsOpen ? 'rotate-180' : ''}`} />
         </button>
         <div className="flex items-center gap-2 flex-wrap">
-          {questions.length > 0 && canReview && (
-            <div className="flex flex-wrap items-center justify-end gap-2">
-              <button onClick={() => handlePrintExam('candidate')}
-                className="min-h-10 rounded-xl border border-border bg-card px-3 py-1.5 text-xs font-bold text-foreground transition-colors hover:bg-muted">
-                <DocumentTextIcon className="mr-1.5 inline h-4 w-4" /> Candidate paper
-              </button>
-              <button onClick={() => handlePrintExam('teacher')}
-                className="min-h-10 rounded-xl border border-amber-300 bg-amber-100 px-3 py-1.5 text-xs font-bold text-amber-900 transition-colors hover:bg-amber-200 dark:border-amber-900 dark:bg-amber-950/40 dark:text-amber-100">
-                <DocumentTextIcon className="mr-1.5 inline h-4 w-4" /> Teacher copy
-              </button>
-            </div>
-          )}
           {canManage && (
             <button onClick={() => openForm()}
               className="flex items-center gap-2 px-4 py-2 bg-primary hover:bg-primary/90 text-primary-foreground font-bold rounded-xl transition-all text-xs sm:text-sm shadow-sm">
