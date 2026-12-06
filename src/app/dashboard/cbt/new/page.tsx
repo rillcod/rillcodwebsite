@@ -1132,13 +1132,13 @@ export default function NewExamPage() {
               </div>
             </div>
 
-            {/* 1-Click Chief Examiner Blueprint Presets */}
+            {/* Compact 1-Row Examiner Blueprints (replaces 4 tall stacked cards) */}
             {!hostKind && (
-              <div className="space-y-2">
-                <p className="text-[11px] font-black uppercase tracking-widest text-muted-foreground">
-                  Quick Examiner Blueprints (1-Click Setup)
+              <div className="space-y-1.5">
+                <p className="text-[11px] font-black uppercase tracking-wider text-muted-foreground">
+                  Exam Blueprint
                 </p>
-                <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5">
+                <div className="flex flex-wrap gap-1.5">
                   {EXAMINER_PRESETS.map((preset) => {
                     const isSelected = activePresetId === preset.id;
                     return (
@@ -1146,28 +1146,18 @@ export default function NewExamPage() {
                         key={preset.id}
                         type="button"
                         onClick={() => applyExaminerPreset(preset)}
-                        className={`rounded-xl border p-3 text-left transition-all ${
+                        className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-2 text-xs font-bold transition-colors min-h-[38px] ${
                           isSelected
-                            ? 'border-emerald-500 bg-emerald-500/12 shadow-sm ring-1 ring-emerald-500/30'
-                            : 'border-border bg-muted/20 hover:border-emerald-500/40 hover:bg-muted/40'
+                            ? 'border-emerald-700 bg-emerald-700 text-white shadow-sm'
+                            : 'border-border bg-background text-foreground hover:border-emerald-500/40 hover:bg-muted/40'
                         }`}
                       >
-                        <div className="flex items-center justify-between gap-1">
-                          <span className="text-xs font-black text-foreground">{preset.shortLabel}</span>
-                          <span className={`text-[9px] font-black uppercase px-1.5 py-0.5 rounded-md ${
-                            isSelected
-                              ? 'bg-emerald-700 text-white'
-                              : 'bg-card border border-border text-muted-foreground'
-                          }`}>
-                            {preset.targetMarks}m
-                          </span>
-                        </div>
-                        <p className="mt-1 text-[10px] font-bold text-emerald-700 dark:text-emerald-300">
-                          {preset.badge}
-                        </p>
-                        <p className="mt-0.5 text-[10px] text-muted-foreground line-clamp-2 leading-snug">
-                          {preset.summary}
-                        </p>
+                        <span>{preset.shortLabel}</span>
+                        <span className={`text-[10px] font-black px-1.5 py-0.5 rounded-md ${
+                          isSelected ? 'bg-white/20 text-white' : 'bg-muted text-muted-foreground'
+                        }`}>
+                          {preset.targetMarks}m
+                        </span>
                       </button>
                     );
                   })}
@@ -1389,95 +1379,6 @@ export default function NewExamPage() {
               </div>
             )}
 
-            {/* Easy Teacher Reference & Anti-Cheat Exam Material Lock Picker */}
-            {form.course_id && courseLessons.length > 0 && (
-              <div className="rounded-2xl border border-border bg-muted/20 p-4 space-y-3">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div>
-                    <p className="text-xs font-black uppercase tracking-wider text-foreground">
-                      Reference &amp; Lock Study Materials ({referencedLessonIds.size} selected)
-                    </p>
-                    <p className="text-[11px] text-muted-foreground mt-0.5">
-                      Pick lessons/notes covered by this exam. When locked, no student account or device can open these materials while the exam is live.
-                    </p>
-                  </div>
-                  {assessmentScope === 'class_result' && (
-                    <button
-                      type="button"
-                      role="switch"
-                      aria-checked={lockMaterialsDuringExam}
-                      onClick={() => setLockMaterialsDuringExam((v) => !v)}
-                      className={`inline-flex items-center gap-2 rounded-xl border px-3 py-1.5 text-[11px] font-black transition-colors ${
-                        lockMaterialsDuringExam
-                          ? 'border-emerald-600 bg-emerald-700 text-white'
-                          : 'border-border bg-card text-muted-foreground'
-                      }`}
-                    >
-                      <span>{lockMaterialsDuringExam ? '🔒 Locked During Exam' : 'Unlocked'}</span>
-                    </button>
-                  )}
-                </div>
-
-                <div className="flex flex-wrap gap-1.5 max-h-36 overflow-y-auto pr-1">
-                  {courseLessons.map((lesson) => {
-                    const active = referencedLessonIds.has(lesson.id);
-                    const matCount = lesson.lesson_materials?.length ?? 0;
-                    return (
-                      <button
-                        key={lesson.id}
-                        type="button"
-                        onClick={() => {
-                          setReferencedLessonIds((prev) => {
-                            const next = new Set(prev);
-                            if (next.has(lesson.id)) next.delete(lesson.id);
-                            else next.add(lesson.id);
-                            return next;
-                          });
-                        }}
-                        className={`inline-flex items-center gap-1.5 rounded-xl border px-2.5 py-1.5 text-xs font-bold transition-all ${
-                          active
-                            ? 'border-emerald-600 bg-emerald-500/15 text-emerald-900 dark:text-emerald-200'
-                            : 'border-border bg-card text-muted-foreground hover:text-foreground hover:border-emerald-500/35'
-                        }`}
-                      >
-                        <span>{active ? '✓' : '+'}</span>
-                        <span className="truncate max-w-[200px]">
-                          {lesson.session_number ? `L${lesson.session_number}: ` : ''}{lesson.title}
-                        </span>
-                        {matCount > 0 && (
-                          <span className="rounded-md bg-muted px-1.5 py-0.5 text-[9px] font-black text-foreground">
-                            {matCount} file{matCount === 1 ? '' : 's'}
-                          </span>
-                        )}
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
-            )}
-
-            {/* Exam Type — critical for score routing */}
-            <div className={`grid grid-cols-2 gap-3 ${hostKind ? 'hidden' : ''}`}>
-              <button type="button"
-                onClick={() => handleExamTypeChange('examination')}
-                className={`flex items-start gap-3 rounded-xl px-4 py-3 border text-left transition-all ${form.exam_type === 'examination' ? 'bg-indigo-500/10 border-indigo-500/50' : 'bg-card border-border hover:border-indigo-500/30'}`}>
-                <div className={`w-3 h-3 rounded-full mt-0.5 flex-shrink-0 border-2 ${form.exam_type === 'examination' ? 'bg-indigo-500 border-indigo-500' : 'border-muted-foreground'}`} />
-                <div>
-                  <p className="text-xs font-black text-foreground uppercase tracking-widest">Examination</p>
-                  <p className="text-[10px] text-muted-foreground mt-0.5">Broad end-of-term assessment. Report weighting comes from the active academic scheme.</p>
-                </div>
-              </button>
-              <button type="button"
-                onClick={() => handleExamTypeChange('evaluation')}
-                className={`flex items-start gap-3 rounded-xl px-4 py-3 border text-left transition-all ${form.exam_type === 'evaluation' ? 'bg-cyan-500/10 border-cyan-500/50' : 'bg-card border-border hover:border-cyan-500/30'}`}>
-                <div className={`w-3 h-3 rounded-full mt-0.5 flex-shrink-0 border-2 ${form.exam_type === 'evaluation' ? 'bg-cyan-500 border-cyan-500' : 'border-muted-foreground'}`} />
-                <div>
-                  <p className="text-xs font-black text-foreground uppercase tracking-widest">Evaluation (Test)</p>
-                  <p className="text-[10px] text-muted-foreground mt-0.5">Focused check of recent learning. Report weighting comes from the active academic scheme.</p>
-                </div>
-              </button>
-            </div>
-
             {hostKind ? (
               <div className="rounded-xl border border-sky-500/30 bg-sky-500/10 px-4 py-3 space-y-2">
                 <label className="block text-xs font-semibold text-sky-800 dark:text-sky-300 uppercase tracking-widest">This paper is out of</label>
@@ -1500,54 +1401,126 @@ export default function NewExamPage() {
               </div>
             ) : null}
 
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-              <div>
-                <label className="block text-xs font-semibold text-muted-foreground uppercase tracking-widest mb-1.5">Duration (min)</label>
-                <input type="number" min="5" value={form.duration_minutes}
-                  onChange={e => {
-                    teacherEdits.current.duration = true;
-                    setForm(f => ({ ...f, duration_minutes: e.target.value }));
-                  }}
-                  className="w-full px-4 py-3 bg-card shadow-sm border border-border rounded-xl text-sm text-foreground focus:outline-none focus:border-emerald-500 transition-colors" />
-              </div>
-              <div>
-                <label className="block text-xs font-semibold text-muted-foreground uppercase tracking-widest mb-1.5">Passing Score (%)</label>
-                <input type="number" min="1" max="100" value={form.passing_score}
-                  onChange={e => {
-                    teacherEdits.current.passingScore = true;
-                    setForm(f => ({ ...f, passing_score: e.target.value }));
-                  }}
-                  className="w-full px-4 py-3 bg-card shadow-sm border border-border rounded-xl text-sm text-foreground focus:outline-none focus:border-emerald-500 transition-colors" />
-              </div>
-              <div>
-                <label className="block text-xs font-semibold text-muted-foreground uppercase tracking-widest mb-1.5">Status</label>
-                <select value={form.is_active ? 'active' : 'inactive'}
-                  onChange={e => setForm(f => ({ ...f, is_active: e.target.value === 'active' }))}
-                  className="w-full px-4 py-3 bg-card shadow-sm border border-border rounded-xl text-sm text-foreground focus:outline-none focus:border-emerald-500 cursor-pointer">
-                  <option value="active">Publish when saved</option>
-                  <option value="inactive">Keep as draft</option>
-                </select>
-              </div>
-            </div>
-
-            <div className="pt-1 border-t border-border/60">
+            {/* Single Collapsible Settings Drawer (Timing, Pass %, Exam Type, Material Lock, Schedule & Weights) */}
+            <div className="pt-2 border-t border-border/60">
               <button
                 type="button"
                 onClick={() => setShowAdvancedSetup((v) => !v)}
-                className="inline-flex items-center gap-2 text-xs font-black text-primary hover:underline"
+                className="w-full flex flex-wrap items-center justify-between gap-2 rounded-xl border border-border bg-background hover:bg-muted/40 px-3.5 py-2.5 text-left transition-colors min-h-[42px]"
               >
-                <ChevronDownIcon className={`w-4 h-4 transition-transform ${showAdvancedSetup ? 'rotate-180' : ''}`} />
-                {showAdvancedSetup ? 'Hide Schedule, Description & Section Weights' : 'Schedule Window, Description & Section Weights (Optional)'}
-                {form.start_date && !showAdvancedSetup && (
-                  <span className="rounded-full bg-emerald-500/15 px-2 py-0.5 text-[10px] font-bold text-emerald-700 dark:text-emerald-300">
-                    Scheduled
-                  </span>
-                )}
+                <span className="inline-flex items-center gap-2 text-xs font-black text-foreground">
+                  <ChevronDownIcon className={`w-4 h-4 text-primary transition-transform ${showAdvancedSetup ? 'rotate-180' : ''}`} />
+                  {showAdvancedSetup ? 'Hide Exam Options' : 'Timing, Type, Schedule & Material Lock'}
+                </span>
+                <span className="text-[11px] font-semibold text-muted-foreground">
+                  {form.duration_minutes}m · {form.passing_score}% pass · {form.exam_type === 'evaluation' ? 'Test' : 'Exam'} · {form.is_active ? 'Publish' : 'Draft'}
+                </span>
               </button>
             </div>
 
             {showAdvancedSetup && (
               <div className="space-y-4 pt-2">
+                {/* Exam Type */}
+                <div className={`grid grid-cols-2 gap-2.5 ${hostKind ? 'hidden' : ''}`}>
+                  <button type="button"
+                    onClick={() => handleExamTypeChange('examination')}
+                    className={`rounded-xl px-3.5 py-2.5 border text-left transition-colors ${form.exam_type === 'examination' ? 'bg-indigo-500/10 border-indigo-500/50 text-foreground' : 'bg-card border-border text-muted-foreground hover:text-foreground'}`}>
+                    <p className="text-xs font-black uppercase tracking-wider">Examination</p>
+                    <p className="text-[10px] text-muted-foreground mt-0.5">End-of-term exam</p>
+                  </button>
+                  <button type="button"
+                    onClick={() => handleExamTypeChange('evaluation')}
+                    className={`rounded-xl px-3.5 py-2.5 border text-left transition-colors ${form.exam_type === 'evaluation' ? 'bg-cyan-500/10 border-cyan-500/50 text-foreground' : 'bg-card border-border text-muted-foreground hover:text-foreground'}`}>
+                    <p className="text-xs font-black uppercase tracking-wider">Evaluation (Test)</p>
+                    <p className="text-[10px] text-muted-foreground mt-0.5">Mid-term / CA test</p>
+                  </button>
+                </div>
+
+                {/* Timing, Passing Score & Publish Status */}
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                  <div>
+                    <label className="block text-xs font-semibold text-muted-foreground uppercase tracking-widest mb-1.5">Duration (min)</label>
+                    <input type="number" min="5" value={form.duration_minutes}
+                      onChange={e => {
+                        teacherEdits.current.duration = true;
+                        setForm(f => ({ ...f, duration_minutes: e.target.value }));
+                      }}
+                      className="w-full px-3.5 py-2.5 bg-card border border-border rounded-xl text-sm text-foreground focus:outline-none focus:border-emerald-500" />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-semibold text-muted-foreground uppercase tracking-widest mb-1.5">Passing Score (%)</label>
+                    <input type="number" min="1" max="100" value={form.passing_score}
+                      onChange={e => {
+                        teacherEdits.current.passingScore = true;
+                        setForm(f => ({ ...f, passing_score: e.target.value }));
+                      }}
+                      className="w-full px-3.5 py-2.5 bg-card border border-border rounded-xl text-sm text-foreground focus:outline-none focus:border-emerald-500" />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-semibold text-muted-foreground uppercase tracking-widest mb-1.5">Status</label>
+                    <select value={form.is_active ? 'active' : 'inactive'}
+                      onChange={e => setForm(f => ({ ...f, is_active: e.target.value === 'active' }))}
+                      className="w-full px-3.5 py-2.5 bg-card border border-border rounded-xl text-sm text-foreground focus:outline-none focus:border-emerald-500 cursor-pointer">
+                      <option value="active">Publish when saved</option>
+                      <option value="inactive">Keep as draft</option>
+                    </select>
+                  </div>
+                </div>
+
+                {/* Anti-Cheat Study Material Lock (only relevant for Online CBT) */}
+                {deliveryMode === 'cbt' && form.course_id && courseLessons.length > 0 && (
+                  <div className="rounded-xl border border-border bg-muted/20 p-3.5 space-y-2.5">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <p className="text-xs font-black uppercase tracking-wider text-foreground">
+                        Lock Study Materials ({referencedLessonIds.size} selected)
+                      </p>
+                      {assessmentScope === 'class_result' && (
+                        <button
+                          type="button"
+                          role="switch"
+                          aria-checked={lockMaterialsDuringExam}
+                          onClick={() => setLockMaterialsDuringExam((v) => !v)}
+                          className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1 text-[11px] font-black transition-colors ${
+                            lockMaterialsDuringExam
+                              ? 'border-emerald-600 bg-emerald-700 text-white'
+                              : 'border-border bg-card text-muted-foreground'
+                          }`}
+                        >
+                          {lockMaterialsDuringExam ? 'Locked During CBT' : 'Unlocked'}
+                        </button>
+                      )}
+                    </div>
+                    <div className="flex flex-wrap gap-1.5 max-h-32 overflow-y-auto pr-1">
+                      {courseLessons.map((lesson) => {
+                        const active = referencedLessonIds.has(lesson.id);
+                        return (
+                          <button
+                            key={lesson.id}
+                            type="button"
+                            onClick={() => {
+                              setReferencedLessonIds((prev) => {
+                                const next = new Set(prev);
+                                if (next.has(lesson.id)) next.delete(lesson.id);
+                                else next.add(lesson.id);
+                                return next;
+                              });
+                            }}
+                            className={`inline-flex items-center gap-1 rounded-lg border px-2.5 py-1 text-xs font-bold transition-colors ${
+                              active
+                                ? 'border-emerald-600 bg-emerald-500/15 text-emerald-900 dark:text-emerald-200'
+                                : 'border-border bg-card text-muted-foreground hover:text-foreground'
+                            }`}
+                          >
+                            <span>{active ? '✓' : '+'}</span>
+                            <span className="truncate max-w-[180px]">
+                              {lesson.session_number ? `L${lesson.session_number}: ` : ''}{lesson.title}
+                            </span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
                 <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
                   <span className="font-bold text-muted-foreground mr-1">Quick schedule:</span>
                   <button
