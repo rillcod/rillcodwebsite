@@ -854,7 +854,108 @@ export default function ResendCredentialsPage() {
         </div>
       ) : (
         <div className="bg-card border border-border rounded-2xl overflow-hidden">
-          <div className="overflow-x-auto">
+          {/* Mobile-First Card View — every CTA clearly labeled & easy to tap */}
+          <div className="md:hidden divide-y divide-border">
+            {visibleStudents.map(s => {
+              const isActivated = !!s.user_id;
+              const isDone = done[s.id];
+              const isChecked = selectedIds.has(s.id);
+              return (
+                <div key={s.id} className={`p-3.5 space-y-3 ${isChecked ? 'bg-violet-500/5' : ''}`}>
+                  <div className="flex items-start gap-2.5">
+                    <input
+                      type="checkbox"
+                      aria-label={`Select ${s.full_name || 'student'}`}
+                      checked={isChecked}
+                      onChange={() => {
+                        setSelectedIds(prev => {
+                          const next = new Set(prev);
+                          if (next.has(s.id)) next.delete(s.id);
+                          else next.add(s.id);
+                          return next;
+                        });
+                      }}
+                      className="mt-1 h-4 w-4 accent-violet-600 cursor-pointer shrink-0"
+                    />
+                    <div className="min-w-0 flex-1 space-y-1">
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <span className="font-bold text-sm text-foreground">{s.full_name || 'Student'}</span>
+                        {s.rc_code && (
+                          <span className="px-1.5 py-0.5 text-[10px] font-black font-mono bg-primary/10 text-primary border border-primary/20 rounded select-all">
+                            {s.rc_code}
+                          </span>
+                        )}
+                        <span className={`px-1.5 py-0.5 text-[10px] font-bold rounded border ${
+                          isActivated
+                            ? 'bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 border-emerald-500/25'
+                            : 'bg-amber-500/10 text-amber-800 dark:text-amber-300 border-amber-500/25'
+                        }`}>
+                          {isActivated ? 'Active' : 'Not Activated'}
+                        </span>
+                        {isDone && (
+                          <span className="px-1.5 py-0.5 text-[10px] font-bold rounded bg-emerald-500/15 text-emerald-700 dark:text-emerald-300">
+                            Sent ✓
+                          </span>
+                        )}
+                      </div>
+                      <p className="text-xs text-muted-foreground truncate">
+                        {[s.school_name, s.section_class || s.grade_level].filter(Boolean).join(' · ') || 'No school assigned'}
+                      </p>
+                      {(s.student_email || s.parent_email) && (
+                        <p className="text-[11px] font-mono text-muted-foreground truncate">
+                          {s.student_email || s.parent_email}
+                        </p>
+                      )}
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-2 gap-2">
+                    <button
+                      type="button"
+                      disabled={sending[s.id]}
+                      onClick={() => setDispatchModal({ isOpen: true, action: isActivated ? 'resend' : 'activate', student: s, result: null })}
+                      className={`min-h-10 inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl text-xs font-black transition-colors ${
+                        isActivated
+                          ? 'bg-primary text-primary-foreground hover:opacity-95'
+                          : 'bg-emerald-700 hover:bg-emerald-800 text-white'
+                      }`}
+                    >
+                      {isActivated ? <ArrowPathIcon className="w-3.5 h-3.5 shrink-0" /> : <KeyIcon className="w-3.5 h-3.5 shrink-0" />}
+                      <span>{isActivated ? 'Reset & Resend' : 'Activate & Send'}</span>
+                    </button>
+                    <button
+                      type="button"
+                      disabled={sendingWa[s.id]}
+                      onClick={() => setDispatchModal({ isOpen: true, action: 'whatsapp', student: s, result: null })}
+                      className="min-h-10 inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl border border-emerald-500/35 bg-emerald-500/10 text-emerald-800 dark:text-emerald-300 text-xs font-bold"
+                    >
+                      <ChatBubbleLeftRightIcon className="w-3.5 h-3.5 shrink-0" />
+                      <span>WhatsApp</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleCopyQuick(s)}
+                      className="min-h-10 inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl border border-border bg-background text-foreground text-xs font-bold"
+                    >
+                      <ClipboardIcon className="w-3.5 h-3.5 shrink-0" />
+                      <span>Copy Login</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => void handlePrintCard(s)}
+                      disabled={!isActivated}
+                      className="min-h-10 inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl border border-border bg-background text-foreground text-xs font-bold disabled:opacity-40"
+                    >
+                      <PrinterIcon className="w-3.5 h-3.5 shrink-0" />
+                      <span>Print Card</span>
+                    </button>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+
+          <div className="hidden md:block overflow-x-auto">
             <table className="w-full text-sm">
               <thead>
                 <tr className="border-b border-border bg-muted/30">
@@ -1185,10 +1286,10 @@ export default function ResendCredentialsPage() {
         </div>
       )}
 
-      {/* ── Interactive Dispatch & Preview Modal ── */}
+      {/* ── Interactive Dispatch & Preview Bottom Sheet / Modal ── */}
       {dispatchModal && dispatchModal.isOpen && (
-        <div className="fixed inset-0 bg-black/60 backdrop-blur-sm flex items-end sm:items-center justify-center p-3 sm:p-4 z-50 animate-fade-in">
-          <div role="dialog" aria-modal="true" className="bg-card border border-border rounded-2xl max-w-lg w-full p-5 sm:p-6 shadow-2xl space-y-4 max-h-[92vh] overflow-y-auto">
+        <div className="fixed inset-0 bg-black/60 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4 z-[70] animate-fade-in">
+          <div role="dialog" aria-modal="true" className="bg-card border border-border rounded-t-3xl sm:rounded-2xl max-w-lg w-full p-5 sm:p-6 pb-[max(1.25rem,env(safe-area-inset-bottom))] shadow-2xl space-y-4 max-h-[92dvh] overflow-y-auto overscroll-contain">
             {/* Header */}
             <div className="flex items-start justify-between border-b border-border pb-3.5">
               <div className="flex items-center gap-2.5">

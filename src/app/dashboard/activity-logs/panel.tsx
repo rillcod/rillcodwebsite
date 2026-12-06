@@ -215,6 +215,59 @@ const AUDIT_QUICK_FILTERS: Array<{
   },
 ];
 
+function resolveAuditResourceLink(log: AuditLog): { href: string; label: string } | null {
+  const resType = (log.resource_type || log.table_name || "").toLowerCase();
+  const resId = log.resource_id || log.record_id || "";
+  if (resType.includes("cbt_exam") && resId) {
+    return { href: `/dashboard/cbt/${resId}`, label: "Open CBT Exam →" };
+  }
+  if ((resType === "exam" || resType === "exams") && resId) {
+    return { href: `/dashboard/exams/${resId}`, label: "Open Written Exam →" };
+  }
+  if ((resType.includes("student") || resType.includes("progress_report")) && resId) {
+    return { href: `/dashboard/students/${resId}/report`, label: "Open Student Report →" };
+  }
+  if (resType.includes("invoice") || resType.includes("payment") || resType.includes("billing")) {
+    return { href: "/dashboard/finance?workspace=invoices", label: "Open Finance Invoices →" };
+  }
+  if (resType.includes("teacher") || (log.action || "").includes("teacher")) {
+    return { href: "/dashboard/teachers", label: "Open Teachers →" };
+  }
+  if (resType.includes("consent")) {
+    return { href: "/dashboard/consent-forms", label: "Open Consent Forms →" };
+  }
+  if (resType.includes("portal_user") || resType.includes("user")) {
+    return { href: "/dashboard/users", label: "Open Users →" };
+  }
+  return null;
+}
+
+function extractChangedFields(
+  oldVals: Record<string, any> | null,
+  newVals: Record<string, any> | null,
+): Array<{ field: string; before: string; after: string }> {
+  if (!oldVals || !newVals) return [];
+  const keys = Array.from(new Set([...Object.keys(oldVals), ...Object.keys(newVals)]));
+  const ignored = new Set(["updated_at", "created_at", "id", "exam_id", "school_id"]);
+  const diffs: Array<{ field: string; before: string; after: string }> = [];
+  for (const k of keys) {
+    if (ignored.has(k)) continue;
+    const a = oldVals[k];
+    const b = newVals[k];
+    const sa = a === null || a === undefined ? "—" : typeof a === "object" ? JSON.stringify(a) : String(a);
+    const sb = b === null || b === undefined ? "—" : typeof b === "object" ? JSON.stringify(b) : String(b);
+    if (sa !== sb) {
+      diffs.push({
+        field: k.replace(/_/g, " "),
+        before: sa.slice(0, 120),
+        after: sb.slice(0, 120),
+      });
+    }
+    if (diffs.length >= 10) break;
+  }
+  return diffs;
+}
+
 function AuditInspectorModal({
   log,
   onClose,
@@ -228,6 +281,8 @@ function AuditInspectorModal({
   const role = getAuditViewerRole(log);
   const facts = formatAuditFacts(log);
   const isResult = isResultCheckAction(log.action);
+  const resourceLink = resolveAuditResourceLink(log);
+  const changedFields = !isResult ? extractChangedFields(log.old_values, log.new_values) : [];
 
   return (
     <motion.div
@@ -324,6 +379,26 @@ function AuditInspectorModal({
             </dl>
           </div>
 
+          {changedFields.length > 0 && (
+            <div className="space-y-2">
+              <h4 className="text-xs font-black uppercase tracking-widest text-foreground">
+                What changed ({changedFields.length} field{changedFields.length === 1 ? "" : "s"})
+              </h4>
+              <div className="bg-background border border-border rounded-2xl divide-y divide-border/70 text-xs">
+                {changedFields.map((diff) => (
+                  <div key={diff.field} className="px-3.5 py-2.5 grid grid-cols-1 sm:grid-cols-[130px_1fr] gap-1 sm:gap-3">
+                    <span className="font-bold capitalize text-muted-foreground">{diff.field}</span>
+                    <div className="flex flex-wrap items-center gap-1.5 break-words [overflow-wrap:anywhere]">
+                      <span className="px-2 py-0.5 rounded bg-rose-500/10 text-rose-700 dark:text-rose-300 line-through">{diff.before}</span>
+                      <span className="text-muted-foreground">→</span>
+                      <span className="px-2 py-0.5 rounded bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 font-semibold">{diff.after}</span>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+
           {!isResult && (log.old_values || log.new_values) && (
             <details className="group">
               <summary className="cursor-pointer text-xs font-bold text-muted-foreground hover:text-foreground">
@@ -345,7 +420,18 @@ function AuditInspectorModal({
           )}
         </div>
 
-        <div className="pt-2 shrink-0 border-t border-border flex justify-end">
+        <div className="pt-2 pb-[max(0.25rem,env(safe-area-inset-bottom))] shrink-0 border-t border-border flex flex-wrap items-center justify-between gap-2">
+          {resourceLink ? (
+            <Link
+              href={resourceLink.href}
+              onClick={onClose}
+              className="px-4 py-2.5 rounded-xl border border-primary/30 bg-primary/10 hover:bg-primary/20 text-primary text-xs font-black transition-colors"
+            >
+              {resourceLink.label}
+            </Link>
+          ) : (
+            <span />
+          )}
           <button
             type="button"
             onClick={onClose}
@@ -679,6 +765,43 @@ export default function ActivityLogsPage({
               {chip.label}
             </button>
           ))}
+        </div>
+        <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
+          <span className="font-black uppercase tracking-wider text-muted-foreground mr-0.5">Range:</span>
+          {([
+            { label: "Today", days: 0 },
+            { label: "Last 7 Days", days: 7 },
+            { label: "Last 30 Days", days: 30 },
+          ]).map((preset) => (
+            <button
+              key={preset.label}
+              type="button"
+              onClick={() => {
+                const end = new Date();
+                const start = new Date();
+                start.setDate(end.getDate() - preset.days);
+                setFrom(start.toISOString().split("T")[0]);
+                setTo(end.toISOString().split("T")[0]);
+                setPage(1);
+              }}
+              className="px-2.5 py-1 rounded-lg border border-border bg-background hover:border-primary/40 hover:text-primary font-bold transition-colors"
+            >
+              {preset.label}
+            </button>
+          ))}
+          {(from || to) && (
+            <button
+              type="button"
+              onClick={() => {
+                setFrom("");
+                setTo("");
+                setPage(1);
+              }}
+              className="px-2 py-1 text-[11px] font-bold text-muted-foreground hover:text-foreground underline"
+            >
+              Clear dates
+            </button>
+          )}
         </div>
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
           <div className="relative sm:col-span-1">

@@ -2332,62 +2332,67 @@ export default function CardStudioPage() {
         <p className="mt-2 text-[11px] text-muted-foreground text-center max-w-sm px-4">Every bulk print and single card print uses this shared design.</p>
       </div>
 
-      {/* Right sidebar: Generate panel */}
-      <div className={`${designSubTab === 'generate' ? 'flex-1 min-h-0 w-full flex' : 'hidden'} lg:flex lg:w-[272px] lg:flex-shrink-0 lg:border-l lg:border-border flex-col overflow-hidden bg-card`}>
-        <div className="flex-shrink-0 px-4 py-3 border-b border-border">
-          <div className="flex items-center justify-between mb-3">
-            <div className="text-[10px] font-black uppercase tracking-widest text-muted-foreground">Generate Cards</div>
-            {designStudentsLoaded&&<span className="text-[9px] text-muted-foreground font-mono font-bold">{designStudents.length} students</span>}
+      {/* Right sidebar: Generate panel — widened for clear student list visibility */}
+      <div className={`${designSubTab === 'generate' ? 'flex-1 min-h-0 w-full flex' : 'hidden'} lg:flex lg:w-[360px] xl:w-[400px] lg:flex-shrink-0 lg:border-l lg:border-border flex-col overflow-hidden bg-card`}>
+        <div className="flex-shrink-0 px-4 py-3 border-b border-border space-y-2">
+          <div className="flex items-center justify-between">
+            <div className="text-xs font-black uppercase tracking-wider text-foreground">Students &amp; Cards</div>
+            {designStudentsLoaded&&<span className="text-xs text-muted-foreground font-mono font-bold">{designStudents.length} total</span>}
           </div>
           <div className="flex gap-1.5">
             <button onClick={()=>loadDesignStudents(false)} disabled={designStudentsLoading||designStudentsLoaded}
-              className="flex-1 flex items-center justify-center gap-1.5 py-2 bg-primary hover:bg-primary/90 text-primary-foreground text-[10px] font-black uppercase tracking-widest transition-all disabled:opacity-40 rounded-lg">
-              {designStudentsLoading?<><div className="w-3 h-3 border-2 border-primary-foreground border-t-transparent rounded-full animate-spin"/>Loading…</>:<><ArrowDownTrayIcon className="w-3.5 h-3.5"/>Load Students</>}
+              className="flex-1 flex items-center justify-center gap-1.5 py-2 bg-primary hover:bg-primary/90 text-primary-foreground text-xs font-black transition-all disabled:opacity-40 rounded-xl">
+              {designStudentsLoading?<><div className="w-3.5 h-3.5 border-2 border-primary-foreground border-t-transparent rounded-full animate-spin"/>Loading…</>:<><ArrowDownTrayIcon className="w-4 h-4"/>Load Students</>}
             </button>
             {designStudentsLoaded&&(
-              <button onClick={()=>loadDesignStudents(true)} disabled={designStudentsLoading} title="Refresh" className="px-3 py-2 border border-border hover:bg-muted text-muted-foreground hover:text-foreground text-[10px] font-black uppercase transition-all disabled:opacity-40 rounded-lg">↺</button>
+              <button onClick={()=>loadDesignStudents(true)} disabled={designStudentsLoading} title="Refresh student list" className="px-3 py-2 border border-border hover:bg-muted text-muted-foreground hover:text-foreground text-xs font-black transition-all disabled:opacity-40 rounded-xl">↺</button>
             )}
           </div>
-          {canDeleteAccounts && (
-            <label className="flex items-center gap-2 cursor-pointer px-1">
-              <input type="checkbox" checked={designShowHidden} onChange={(e) => { setDesignShowHidden(e.target.checked); setDesignStudentsLoaded(false); setTimeout(() => loadDesignStudents(true), 0); }}
-                className="rounded border-border"/>
-              <span className="text-[9px] font-bold uppercase tracking-wide text-muted-foreground">Show hidden / soft-deleted</span>
-            </label>
-          )}
         </div>
         {designStudentsLoaded&&(
           <>
             <div className="flex-shrink-0 px-4 py-2.5 border-b border-border space-y-2 bg-muted/20">
-              <div className="flex items-center gap-2 text-[9px] font-mono">
-                <span className="text-primary font-bold">{designSelectedIds.size}</span><span className="text-muted-foreground">selected /</span>
-                <span className="text-foreground font-bold">{visibleDesignStudents.length}</span><span className="text-muted-foreground">visible</span>
+              <div className="flex items-center justify-between gap-2 text-xs">
+                <span>
+                  <strong className="text-primary">{designSelectedIds.size}</strong> selected · <strong className="text-foreground">{visibleDesignStudents.length}</strong> shown
+                </span>
+                <div className="flex items-center gap-1.5">
+                  <button onClick={()=>setDesignSelectedIds(new Set(visibleDesignStudents.map(s=>s.id)))} className="px-2.5 py-1 bg-background hover:bg-muted border border-border text-[11px] font-bold text-foreground transition-all rounded-lg">All</button>
+                  <button onClick={()=>setDesignSelectedIds(new Set())} className="px-2.5 py-1 bg-background hover:bg-muted border border-border text-[11px] font-bold text-muted-foreground hover:text-foreground transition-all rounded-lg">Clear</button>
+                </div>
               </div>
-              <div className="flex items-center gap-1.5">
-                <button onClick={()=>setDesignSelectedIds(new Set(visibleDesignStudents.map(s=>s.id)))} className="px-2 py-1.5 bg-background hover:bg-muted border border-border text-[9px] font-black uppercase text-muted-foreground hover:text-foreground transition-all rounded">✓ All</button>
-                <button onClick={()=>setDesignSelectedIds(new Set())} className="px-2 py-1.5 bg-background hover:bg-muted border border-border text-[9px] font-black uppercase text-muted-foreground hover:text-foreground transition-all rounded">✗ Clear</button>
-                {designSelectedIds.size>0&&(
-                  <button onClick={()=>printDesignCards(designStudents.filter(s=>designSelectedIds.has(s.id)))}
-                    className="flex-1 flex items-center justify-center gap-1 py-1.5 bg-emerald-700 hover:bg-emerald-800 text-white text-[9px] font-black uppercase transition-all rounded">
-                    <PrinterIcon className="w-3 h-3"/> Print {designSelectedIds.size}
-                  </button>
-                )}
-              </div>
-            </div>
-            <div className="flex-shrink-0 px-4 py-2.5 border-b border-border space-y-2">
-              <div className="relative">
-                <MagnifyingGlassIcon className="absolute left-2.5 top-1/2 -translate-y-1/2 w-3 h-3 text-muted-foreground/60"/>
-                <input aria-label="Search card designs" value={designSearch} onChange={e=>setDesignSearch(e.target.value)} placeholder="Search name, class…"
-                  className="w-full pl-7 pr-3 py-1.5 bg-background border border-border text-foreground text-[10px] placeholder-muted-foreground/50 focus:outline-none focus:border-primary rounded"/>
-              </div>
-              {designFiltersActive && (
-                <button type="button" onClick={resetDesignFilters}
-                  className="w-full px-2 py-1.5 rounded border border-border text-[9px] font-semibold text-muted-foreground hover:text-foreground hover:bg-muted transition-colors">
-                  Reset filters
+              {designSelectedIds.size>0&&(
+                <button onClick={()=>printDesignCards(designStudents.filter(s=>designSelectedIds.has(s.id)))}
+                  className="w-full min-h-9 flex items-center justify-center gap-1.5 py-1.5 bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-black transition-all rounded-xl shadow-sm">
+                  <PrinterIcon className="w-4 h-4"/> Print {designSelectedIds.size} Selected Card{designSelectedIds.size === 1 ? '' : 's'}
                 </button>
               )}
-              <select value={designReportFilter} onChange={e=>setDesignReportFilter(e.target.value as ReportFilter)} aria-label="Progress report"
-                className={`${designSelectClass} ${designReportFilter !== 'all' ? 'border-primary/40 bg-primary/5' : ''}`}>
+              <div className="relative">
+                <MagnifyingGlassIcon className="absolute left-3 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-muted-foreground/70"/>
+                <input aria-label="Search students by name, RC code, or class" value={designSearch} onChange={e=>setDesignSearch(e.target.value)} placeholder="Search student name, RC code, class…"
+                  className="w-full pl-8 pr-3 py-2 bg-background border border-border text-foreground text-xs placeholder-muted-foreground/60 focus:outline-none focus:border-primary rounded-xl"/>
+              </div>
+              <details className="rounded-xl border border-border bg-background/60 px-3 py-2">
+                <summary className="cursor-pointer text-xs font-bold text-foreground flex items-center justify-between">
+                  <span>Filters &amp; Grouping {designFiltersActive ? '(Active)' : ''}</span>
+                  <span className="text-[10px] text-muted-foreground">▾</span>
+                </summary>
+                <div className="mt-2.5 space-y-2">
+                  {designFiltersActive && (
+                    <button type="button" onClick={resetDesignFilters}
+                      className="w-full px-2.5 py-1.5 rounded-lg border border-border text-xs font-bold text-muted-foreground hover:text-foreground hover:bg-muted transition-colors">
+                      Reset filters
+                    </button>
+                  )}
+                  {canDeleteAccounts && (
+                    <label className="flex items-center gap-2 cursor-pointer px-1">
+                      <input type="checkbox" checked={designShowHidden} onChange={(e) => { setDesignShowHidden(e.target.checked); setDesignStudentsLoaded(false); setTimeout(() => loadDesignStudents(true), 0); }}
+                        className="rounded border-border"/>
+                      <span className="text-[11px] font-semibold text-muted-foreground">Show hidden / archived students</span>
+                    </label>
+                  )}
+                  <select value={designReportFilter} onChange={e=>setDesignReportFilter(e.target.value as ReportFilter)} aria-label="Progress report"
+                    className={`${designSelectClass} ${designReportFilter !== 'all' ? 'border-primary/40 bg-primary/5' : ''}`}>
                 <option value="all">All students ({designReportCounts.total})</option>
                 <option value="published">Published report ({designReportCounts.published})</option>
                 <option value="draft">Draft only ({designReportCounts.draft})</option>
@@ -2460,13 +2465,15 @@ export default function CardStudioPage() {
                   {designHierarchySections.length > 1 && <option value="section">Group by section</option>}
                 </select>
               )}
-              <p className="text-[8px] text-muted-foreground flex flex-wrap items-center gap-x-3 gap-y-1">
+              <p className="text-[10px] text-muted-foreground flex flex-wrap items-center gap-x-3 gap-y-1 pt-1">
                 <span className="inline-flex items-center gap-1"><span className="w-2 h-2 rounded-full bg-emerald-400"/> Published</span>
                 <span className="inline-flex items-center gap-1"><span className="w-2 h-2 rounded-full bg-sky-400"/> Draft</span>
                 <span className="inline-flex items-center gap-1"><span className="w-2 h-2 rounded-full bg-amber-400"/> No report</span>
               </p>
+                </div>
+              </details>
             </div>
-            <div className="flex-1 overflow-y-auto scrollbar-thin">
+            <div className="flex-1 min-h-[260px] overflow-y-auto scrollbar-thin">
               {visibleDesignStudents.length===0?(
                 <div className="px-4 py-8 text-center text-[10px] text-muted-foreground">No students match filters.</div>
               ):designGroupMode==='hierarchy'?(

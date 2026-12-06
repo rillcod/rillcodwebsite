@@ -97,8 +97,12 @@ function AdminTeacherView() {
   const [resetTarget, setResetTarget] = useState<{
     id: string;
     name: string;
+    email?: string;
   } | null>(null);
   const [resetPw, setResetPw] = useState("");
+  const [showResetPw, setShowResetPw] = useState(true);
+  const [resetDonePw, setResetDonePw] = useState<string | null>(null);
+  const [resetCopied, setResetCopied] = useState(false);
   const [resetting, setResetting] = useState(false);
   const [resetMsg, setResetMsg] = useState<{
     ok: boolean;
@@ -386,15 +390,12 @@ function AdminTeacherView() {
       });
       const json = await res.json();
       if (!res.ok) throw new Error(json.error ?? "Failed");
+      setResetDonePw(resetPw);
+      setResetCopied(false);
       setResetMsg({
         ok: true,
-        text: `Password updated for ${resetTarget.name}`,
+        text: `Password updated for ${resetTarget.name}. Copy and share it below.`,
       });
-      setResetPw("");
-      setTimeout(() => {
-        setResetTarget(null);
-        setResetMsg(null);
-      }, 2000);
     } catch (err: any) {
       setResetMsg({ ok: false, text: err.message });
     } finally {
@@ -796,8 +797,11 @@ function AdminTeacherView() {
                                       setResetTarget({
                                         id: t.id,
                                         name: t.full_name,
+                                        email: t.email,
                                       });
-                                      setResetPw("");
+                                      setResetPw(generateTempPassword());
+                                      setResetDonePw(null);
+                                      setResetCopied(false);
                                       setResetMsg(null);
                                     }}
                                     className="w-full flex items-center gap-2 px-3 py-2 text-xs font-semibold text-foreground hover:bg-muted transition-colors"
@@ -912,33 +916,42 @@ function AdminTeacherView() {
                         </span>
                       )}
                     </div>
-                    <div className="flex items-center gap-2">
+                    <div className="grid grid-cols-2 gap-2 pt-1">
                       <button
                         type="button"
                         onClick={() => startEdit(t)}
-                        className="flex-1 flex items-center justify-center gap-1.5 px-3 py-2 bg-primary text-primary-foreground rounded-xl text-xs font-bold"
+                        className="min-h-10 flex items-center justify-center gap-1.5 px-3 py-2 bg-primary text-primary-foreground rounded-xl text-xs font-bold"
                       >
-                        <PencilSquareIcon className="w-3.5 h-3.5" /> Edit
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setSwapTarget(t)}
-                        className="flex-1 flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl border border-amber-500/30 bg-amber-500/10 text-amber-700 dark:text-amber-300 text-xs font-bold"
-                      >
-                        <ArrowsRightLeftIcon className="w-3.5 h-3.5" /> Swap / Remove
+                        <PencilSquareIcon className="w-3.5 h-3.5 shrink-0" /> Edit
                       </button>
                       <button
                         type="button"
                         onClick={() => {
-                          setResetTarget({ id: t.id, name: t.full_name });
-                          setResetPw("");
+                          setResetTarget({ id: t.id, name: t.full_name, email: t.email });
+                          setResetPw(generateTempPassword());
+                          setResetDonePw(null);
+                          setResetCopied(false);
                           setResetMsg(null);
                         }}
-                        className="p-2 rounded-xl border border-border bg-background text-amber-600 dark:text-amber-400"
-                        title="Reset password"
+                        className="min-h-10 flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl border border-amber-500/35 bg-amber-500/10 text-amber-800 dark:text-amber-200 text-xs font-bold"
                       >
-                        <KeyIcon className="w-4 h-4" />
+                        <KeyIcon className="w-3.5 h-3.5 shrink-0" /> Reset Password
                       </button>
+                      <button
+                        type="button"
+                        onClick={() => setSwapTarget(t)}
+                        className="min-h-10 flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl border border-border bg-background text-foreground text-xs font-bold"
+                      >
+                        <ArrowsRightLeftIcon className="w-3.5 h-3.5 shrink-0" /> Swap / Remove
+                      </button>
+                      <Link
+                        href={`/dashboard/card-studio?mode=issuance&type=teacher&q=${encodeURIComponent(
+                          t.full_name || t.email || ""
+                        )}`}
+                        className="min-h-10 flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl border border-border bg-background text-foreground text-xs font-bold"
+                      >
+                        <ClipboardIcon className="w-3.5 h-3.5 text-primary shrink-0" /> Access Card
+                      </Link>
                     </div>
                   </div>
                 );
@@ -951,118 +964,225 @@ function AdminTeacherView() {
         )}
       </div>
 
-      {/* Reset Password Modal */}
+      {/* Reset Password Bottom Sheet / Modal */}
       {resetTarget && (
-        <div className="mobile-native-dialog fixed inset-0 z-50 flex items-center justify-center p-4">
+        <div className="mobile-native-dialog fixed inset-0 z-[70] flex items-end sm:items-center justify-center p-0 sm:p-4">
           <div
-            className="absolute inset-0 bg-foreground/35 backdrop-blur-sm"
-            onClick={() => setResetTarget(null)}
+            className="absolute inset-0 bg-foreground/40 backdrop-blur-sm"
+            onClick={() => {
+              setResetTarget(null);
+              setResetDonePw(null);
+              setResetMsg(null);
+            }}
           />
-          <div className="relative w-full max-w-md bg-background border border-border rounded-xl shadow-2xl">
-            <div className="flex items-center justify-between p-6 border-b border-border">
-              <div>
-                <p className="text-xs font-bold text-amber-600 dark:text-amber-400 uppercase tracking-widest mb-0.5">
-                  Admin Action
-                </p>
-                <h2 className="text-lg font-extrabold text-foreground">
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-label="Reset Teacher Password"
+            className="relative w-full sm:max-w-md bg-card border border-border rounded-t-3xl sm:rounded-2xl shadow-2xl flex flex-col max-h-[90dvh] overflow-hidden"
+          >
+            {/* Mobile drag handle */}
+            <div className="sm:hidden flex justify-center pt-2.5 pb-1 shrink-0">
+              <div className="w-10 h-1 rounded-full bg-muted-foreground/30" />
+            </div>
+
+            <div className="flex items-center justify-between px-5 py-4 border-b border-border shrink-0">
+              <div className="min-w-0">
+                <h2 className="text-base font-black text-foreground">
                   Reset Password
                 </h2>
-                <p className="text-sm text-muted-foreground mt-0.5">
-                  For:{" "}
-                  <span className="text-muted-foreground font-semibold">
-                    {resetTarget.name}
-                  </span>
+                <p className="text-xs text-muted-foreground truncate mt-0.5">
+                  {resetTarget.name}{resetTarget.email ? ` · ${resetTarget.email}` : ""}
                 </p>
               </div>
               <button
-                onClick={() => setResetTarget(null)}
+                type="button"
+                aria-label="Close reset password modal"
+                onClick={() => {
+                  setResetTarget(null);
+                  setResetDonePw(null);
+                  setResetMsg(null);
+                }}
                 className="p-2 rounded-xl hover:bg-muted text-muted-foreground hover:text-foreground transition-colors"
               >
                 <XMarkIcon className="w-5 h-5" />
               </button>
             </div>
-            <form onSubmit={handleResetPw} className="p-6 space-y-4">
-              {resetMsg && (
-                <div
-                  className={`rounded-xl px-4 py-3 text-sm border ${
-                    resetMsg.ok
-                      ? "bg-emerald-500/10 border-emerald-500/20 text-emerald-600 dark:text-emerald-400"
-                      : "bg-rose-500/10 border-rose-500/20 text-rose-600 dark:text-rose-400"
-                  }`}
-                >
-                  {resetMsg.text}
+
+            {resetDonePw ? (
+              <div className="p-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] space-y-4 overflow-y-auto">
+                <div className="rounded-xl bg-emerald-500/10 border border-emerald-500/25 px-4 py-3 text-xs font-bold text-emerald-800 dark:text-emerald-200 flex items-center gap-2">
+                  <CheckCircleIcon className="w-4 h-4 shrink-0" />
+                  <span>Password updated for {resetTarget.name}!</span>
                 </div>
-              )}
-              <div>
-                <label className="block text-xs font-semibold text-muted-foreground uppercase tracking-widest mb-1.5">
-                  New Password
-                </label>
-                <input
-                  type="password"
-                  required
-                  minLength={8}
-                  value={resetPw}
-                  onChange={(e) => setResetPw(e.target.value)}
-                  placeholder="Minimum 8 characters"
-                  className="w-full px-4 py-3 bg-card shadow-sm border border-border rounded-xl text-sm text-foreground focus:outline-none focus:border-amber-500 transition-colors placeholder-muted-foreground"
-                />
-                <p className="text-xs text-muted-foreground mt-1.5">
-                  Share this new password with the teacher via phone or in
-                  person.
-                </p>
-              </div>
-              <div className="flex gap-3 pt-2">
-                <button
-                  type="button"
-                  onClick={() => setResetTarget(null)}
-                  className="flex-1 py-3 bg-card shadow-sm hover:bg-muted text-muted-foreground text-sm font-bold rounded-xl border border-border transition-all"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="submit"
-                  disabled={resetting || resetPw.length < 8}
-                  className="flex-1 flex items-center justify-center gap-2 py-3 bg-amber-700 hover:bg-amber-800 text-white text-sm font-bold rounded-xl transition-all disabled:opacity-50"
-                >
-                  {resetting ? (
-                    <ArrowPathIcon className="w-4 h-4 animate-spin" />
-                  ) : (
-                    <CheckCircleIcon className="w-4 h-4" />
+                <div className="rounded-xl border border-border bg-muted/30 p-3.5 space-y-2 text-xs">
+                  {resetTarget.email && (
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-muted-foreground font-semibold">Email</span>
+                      <span className="font-mono font-bold text-foreground truncate">{resetTarget.email}</span>
+                    </div>
                   )}
-                  {resetting ? "Updating…" : "Set Password"}
-                </button>
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-muted-foreground font-semibold">New Password</span>
+                    <span className="font-mono font-black text-foreground select-all">{resetDonePw}</span>
+                  </div>
+                </div>
+                <div className="flex gap-2.5 pt-1">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const text = resetTarget.email
+                        ? `Login for ${resetTarget.name}\nEmail: ${resetTarget.email}\nNew Password: ${resetDonePw}`
+                        : `New Password for ${resetTarget.name}: ${resetDonePw}`;
+                      void navigator.clipboard?.writeText(text);
+                      setResetCopied(true);
+                    }}
+                    className="flex-1 min-h-11 inline-flex items-center justify-center gap-1.5 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-black transition-colors"
+                  >
+                    <ClipboardIcon className="w-4 h-4" />
+                    {resetCopied ? "Copied Login Details!" : "Copy Login Details"}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setResetTarget(null);
+                      setResetDonePw(null);
+                      setResetMsg(null);
+                    }}
+                    className="min-h-11 px-4 rounded-xl border border-border bg-background hover:bg-muted text-foreground text-xs font-bold transition-colors"
+                  >
+                    Done
+                  </button>
+                </div>
               </div>
-            </form>
+            ) : (
+              <>
+                <form id="reset-teacher-pw-form" onSubmit={handleResetPw} className="p-5 space-y-4 overflow-y-auto flex-1 min-h-0">
+                  {resetMsg && (
+                    <div
+                      className={`rounded-xl px-4 py-3 text-xs font-semibold border ${
+                        resetMsg.ok
+                          ? "bg-emerald-500/10 border-emerald-500/20 text-emerald-700 dark:text-emerald-300"
+                          : "bg-rose-500/10 border-rose-500/20 text-rose-600 dark:text-rose-400"
+                      }`}
+                    >
+                      {resetMsg.text}
+                    </div>
+                  )}
+                  <div className="space-y-2">
+                    <div className="flex items-center justify-between gap-2">
+                      <label htmlFor="reset-teacher-pw-input" className="text-xs font-bold text-muted-foreground">
+                        New Password
+                      </label>
+                      <div className="flex items-center gap-2">
+                        <button
+                          type="button"
+                          onClick={() => setResetPw(generateTempPassword())}
+                          className="text-[11px] font-black text-primary hover:underline"
+                        >
+                          Generate New
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setShowResetPw((v) => !v)}
+                          className="text-[11px] font-bold text-muted-foreground hover:text-foreground"
+                        >
+                          {showResetPw ? "Hide" : "Show"}
+                        </button>
+                      </div>
+                    </div>
+                    <input
+                      id="reset-teacher-pw-input"
+                      type={showResetPw ? "text" : "password"}
+                      required
+                      minLength={8}
+                      value={resetPw}
+                      onChange={(e) => setResetPw(e.target.value)}
+                      placeholder="Minimum 8 characters"
+                      className="w-full min-h-11 px-3.5 py-2.5 bg-background border border-border rounded-xl text-sm font-mono font-bold text-foreground focus:outline-none focus:border-amber-500 transition-colors placeholder-muted-foreground"
+                    />
+                    <p className="text-[11px] text-muted-foreground">
+                      {resetPw.length < 8
+                        ? `Enter at least ${8 - resetPw.length} more character${8 - resetPw.length === 1 ? "" : "s"}.`
+                        : "Ready to update — you can copy the login details on the next screen."}
+                    </p>
+                  </div>
+                </form>
+                <div className="flex gap-2.5 px-5 py-3.5 pb-[max(1rem,env(safe-area-inset-bottom))] border-t border-border bg-card shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setResetTarget(null);
+                      setResetDonePw(null);
+                      setResetMsg(null);
+                    }}
+                    className="flex-1 min-h-11 bg-background hover:bg-muted text-foreground text-xs font-bold rounded-xl border border-border transition-colors"
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="submit"
+                    form="reset-teacher-pw-form"
+                    disabled={resetting || resetPw.length < 8}
+                    className="flex-1 min-h-11 flex items-center justify-center gap-2 bg-amber-800 hover:bg-amber-900 text-white text-xs font-black rounded-xl transition-colors disabled:opacity-50"
+                  >
+                    {resetting ? (
+                      <ArrowPathIcon className="w-4 h-4 animate-spin" />
+                    ) : (
+                      <CheckCircleIcon className="w-4 h-4" />
+                    )}
+                    {resetting ? "Updating…" : "Set Password"}
+                  </button>
+                </div>
+              </>
+            )}
           </div>
         </div>
       )}
 
-      {/* ── Add / Edit Teacher Modal ── */}
+      {/* ── Add / Edit Teacher Bottom Sheet / Modal (Pinned Header + Sticky App Footer) ── */}
       {showInvite && (
-        <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4">
+        <div className="fixed inset-0 z-[70] flex items-end sm:items-center justify-center p-0 sm:p-4">
           <div
-            className="absolute inset-0 bg-foreground/35 backdrop-blur-sm"
-            onClick={() => setShowInvite(false)}
+            className="absolute inset-0 bg-foreground/40 backdrop-blur-sm"
+            onClick={() => {
+              setShowInvite(false);
+              setEditingTeacher(null);
+              setInviteErr("");
+              setInviteOk("");
+            }}
           />
-          <div className="relative w-full sm:max-w-lg bg-card border border-border rounded-t-3xl rounded-xl shadow-2xl flex flex-col max-h-[92vh]">
-            {/* Modal header */}
-            <div className="flex items-center justify-between px-6 py-5 border-b border-border flex-shrink-0">
-              <div className="flex items-center gap-3">
-                <div className="w-10 h-10 rounded-xl bg-primary/20 flex items-center justify-center">
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-label={editingTeacher ? "Edit Teacher" : "Add Teacher"}
+            className="relative w-full sm:max-w-lg bg-card border border-border rounded-t-3xl sm:rounded-2xl shadow-2xl flex flex-col max-h-[92dvh] overflow-hidden"
+          >
+            {/* Mobile drag handle */}
+            <div className="sm:hidden flex justify-center pt-2.5 pb-1 shrink-0">
+              <div className="w-10 h-1 rounded-full bg-muted-foreground/30" />
+            </div>
+
+            {/* Pinned Header */}
+            <div className="flex items-center justify-between px-5 py-3.5 sm:py-4 border-b border-border flex-shrink-0">
+              <div className="flex items-center gap-3 min-w-0">
+                <div className="w-9 h-9 rounded-xl bg-primary/15 flex items-center justify-center shrink-0">
                   <AcademicCapIcon className="w-5 h-5 text-primary" />
                 </div>
-                <div>
-                  <h2 className="text-base font-extrabold text-foreground">
+                <div className="min-w-0">
+                  <h2 className="text-base font-black text-foreground truncate">
                     {editingTeacher ? "Edit Teacher" : "Add Teacher"}
                   </h2>
-                  <p className="text-xs text-muted-foreground mt-0.5">
+                  <p className="text-[11px] text-muted-foreground truncate">
                     {editingTeacher
-                      ? "Update profile and school deployment"
-                      : "Create account and deploy to schools"}
+                      ? "Update profile and school assignment"
+                      : "Create account and assign to schools"}
                   </p>
                 </div>
               </div>
               <button
+                type="button"
+                aria-label="Close teacher modal"
                 onClick={() => {
                   setShowInvite(false);
                   setEditingTeacher(null);
@@ -1075,98 +1195,49 @@ function AdminTeacherView() {
               </button>
             </div>
 
-            {/* Modal body — scrollable */}
-            <form onSubmit={sendInvite} className="overflow-y-auto flex-1">
-              <div className="px-6 py-5 space-y-5">
-                {/* Alerts */}
+            {/* Scrollable Form Body */}
+            <form
+              id="teacher-invite-form"
+              onSubmit={sendInvite}
+              className="flex-1 min-h-0 overflow-y-auto overscroll-contain"
+            >
+              <div className="px-5 py-4 space-y-4">
                 {inviteErr && (
-                  <div className="flex items-start gap-2 bg-rose-500/10 border border-rose-500/20 rounded-xl px-4 py-3 text-rose-600 dark:text-rose-400 text-sm">
+                  <div className="flex items-start gap-2 bg-rose-500/10 border border-rose-500/20 rounded-xl px-3.5 py-2.5 text-rose-600 dark:text-rose-400 text-xs font-semibold">
                     <ExclamationTriangleIcon className="w-4 h-4 flex-shrink-0 mt-0.5" />
                     {inviteErr}
                   </div>
                 )}
                 {inviteOk && (
-                  <div className="bg-emerald-500/10 border border-emerald-500/20 rounded-xl px-4 py-3 text-emerald-600 dark:text-emerald-400 text-sm">
+                  <div className="bg-emerald-500/10 border border-emerald-500/20 rounded-xl px-3.5 py-2.5 text-emerald-700 dark:text-emerald-300 text-xs font-semibold">
                     {inviteOk}
                   </div>
                 )}
 
-                {/* ─── Personal Info ─── */}
-                <div>
-                  <p className="text-[10px] font-black text-muted-foreground uppercase tracking-widest mb-3 flex items-center gap-2">
-                    <span className="h-px flex-1 bg-card shadow-sm" />
-                    <span className="shrink-0">Personal Information</span>
-                    <span className="h-px flex-1 bg-card shadow-sm" />
-                  </p>
-                  <div className="grid grid-cols-2 gap-3">
-                    <div className="col-span-2">
-                      <label className="block text-xs font-semibold text-muted-foreground uppercase tracking-widest mb-1.5">
-                        Full Name <span className="text-rose-600 dark:text-rose-400">*</span>
-                      </label>
-                      <input
-                        name="full_name"
-                        type="text"
-                        required
-                        placeholder="e.g. Adeola Johnson"
-                        value={inviteForm.full_name}
-                        onChange={(e) =>
-                          setInviteForm((p) => ({
-                            ...p,
-                            full_name: e.target.value,
-                          }))
-                        }
-                        className="w-full px-4 py-3 bg-card shadow-sm border border-border rounded-xl text-sm text-foreground focus:outline-none focus:border-primary transition-colors placeholder-muted-foreground"
-                      />
-                    </div>
-                    <div>
-                      <label className="block text-xs font-semibold text-muted-foreground uppercase tracking-widest mb-1.5">
-                        Phone
-                      </label>
-                      <input
-                        name="phone"
-                        type="tel"
-                        placeholder="+234 800 000 0000"
-                        value={inviteForm.phone}
-                        onChange={(e) =>
-                          setInviteForm((p) => ({
-                            ...p,
-                            phone: e.target.value,
-                          }))
-                        }
-                        className="w-full px-4 py-3 bg-card shadow-sm border border-border rounded-xl text-sm text-foreground focus:outline-none focus:border-primary transition-colors placeholder-muted-foreground"
-                      />
-                    </div>
-                    <div>
-                      <label className="block text-xs font-semibold text-muted-foreground uppercase tracking-widest mb-1.5">
-                        Subject / Specialisation
-                      </label>
-                      <input
-                        name="subject"
-                        type="text"
-                        placeholder="e.g. Robotics, Python"
-                        value={inviteForm.subject}
-                        onChange={(e) =>
-                          setInviteForm((p) => ({
-                            ...p,
-                            subject: e.target.value,
-                          }))
-                        }
-                        className="w-full px-4 py-3 bg-card shadow-sm border border-border rounded-xl text-sm text-foreground focus:outline-none focus:border-primary transition-colors placeholder-muted-foreground"
-                      />
-                    </div>
+                {/* Personal Info */}
+                <div className="space-y-3">
+                  <div>
+                    <label className="block text-xs font-bold text-muted-foreground mb-1">
+                      Full Name <span className="text-rose-600 dark:text-rose-400">*</span>
+                    </label>
+                    <input
+                      name="full_name"
+                      type="text"
+                      required
+                      placeholder="e.g. Adeola Johnson"
+                      value={inviteForm.full_name}
+                      onChange={(e) =>
+                        setInviteForm((p) => ({
+                          ...p,
+                          full_name: e.target.value,
+                        }))
+                      }
+                      className="w-full min-h-11 px-3.5 py-2.5 bg-background border border-border rounded-xl text-sm text-foreground focus:outline-none focus:border-primary transition-colors placeholder-muted-foreground"
+                    />
                   </div>
-                </div>
-
-                {/* ─── Account Setup ─── */}
-                <div>
-                  <p className="text-[10px] font-black text-muted-foreground uppercase tracking-widest mb-3 flex items-center gap-2">
-                    <span className="h-px flex-1 bg-card shadow-sm" />
-                    <span className="shrink-0">Account Setup</span>
-                    <span className="h-px flex-1 bg-card shadow-sm" />
-                  </p>
-                  <div className="space-y-3">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                     <div>
-                      <label className="block text-xs font-semibold text-muted-foreground uppercase tracking-widest mb-1.5">
+                      <label className="block text-xs font-bold text-muted-foreground mb-1">
                         Email Address <span className="text-rose-600 dark:text-rose-400">*</span>
                       </label>
                       <input
@@ -1181,21 +1252,70 @@ function AdminTeacherView() {
                             email: e.target.value,
                           }))
                         }
-                        className="w-full px-4 py-3 bg-card shadow-sm border border-border rounded-xl text-sm text-foreground focus:outline-none focus:border-primary transition-colors placeholder-muted-foreground"
+                        className="w-full min-h-11 px-3.5 py-2.5 bg-background border border-border rounded-xl text-sm text-foreground focus:outline-none focus:border-primary transition-colors placeholder-muted-foreground"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-xs font-bold text-muted-foreground mb-1">
+                        Phone
+                      </label>
+                      <input
+                        name="phone"
+                        type="tel"
+                        placeholder="+234 800 000 0000"
+                        value={inviteForm.phone}
+                        onChange={(e) =>
+                          setInviteForm((p) => ({
+                            ...p,
+                            phone: e.target.value,
+                          }))
+                        }
+                        className="w-full min-h-11 px-3.5 py-2.5 bg-background border border-border rounded-xl text-sm text-foreground focus:outline-none focus:border-primary transition-colors placeholder-muted-foreground"
+                      />
+                    </div>
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div>
+                      <label className="block text-xs font-bold text-muted-foreground mb-1">
+                        Subject / Specialisation
+                      </label>
+                      <input
+                        name="subject"
+                        type="text"
+                        placeholder="e.g. Robotics, Python"
+                        value={inviteForm.subject}
+                        onChange={(e) =>
+                          setInviteForm((p) => ({
+                            ...p,
+                            subject: e.target.value,
+                          }))
+                        }
+                        className="w-full min-h-11 px-3.5 py-2.5 bg-background border border-border rounded-xl text-sm text-foreground focus:outline-none focus:border-primary transition-colors placeholder-muted-foreground"
                       />
                     </div>
                     {!editingTeacher && (
                       <div>
-                        <label className="block text-xs font-semibold text-muted-foreground uppercase tracking-widest mb-1.5">
-                          Password{" "}
-                          <span className="text-muted-foreground normal-case font-normal">
-                            (leave blank to auto-generate)
-                          </span>
-                        </label>
+                        <div className="flex items-center justify-between mb-1">
+                          <label className="text-xs font-bold text-muted-foreground">
+                            Password
+                          </label>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setInviteForm((p) => ({
+                                ...p,
+                                password: generateTempPassword(),
+                              }))
+                            }
+                            className="text-[11px] font-black text-primary hover:underline"
+                          >
+                            Generate
+                          </button>
+                        </div>
                         <input
                           name="password"
                           type="text"
-                          placeholder="Min 8 characters — auto-generated if empty"
+                          placeholder="Auto-generated if blank"
                           value={inviteForm.password}
                           onChange={(e) =>
                             setInviteForm((p) => ({
@@ -1203,42 +1323,38 @@ function AdminTeacherView() {
                               password: e.target.value,
                             }))
                           }
-                          className="w-full px-4 py-3 bg-card shadow-sm border border-border rounded-xl text-sm text-foreground font-mono focus:outline-none focus:border-primary transition-colors placeholder-muted-foreground"
+                          className="w-full min-h-11 px-3.5 py-2.5 bg-background border border-border rounded-xl text-sm text-foreground font-mono focus:outline-none focus:border-primary transition-colors placeholder-muted-foreground"
                         />
-                        <p className="text-[10px] text-muted-foreground mt-1.5">
-                          The teacher will be prompted to change their password
-                          on first login.
-                        </p>
                       </div>
                     )}
                   </div>
                 </div>
 
-                {/* ─── School Assignment ─── */}
-                <div>
-                  <p className="text-[10px] font-black text-muted-foreground uppercase tracking-widest mb-3 flex items-center gap-2">
-                    <span className="h-px flex-1 bg-card shadow-sm" />
-                    <span className="shrink-0">Deploy to schools</span>
-                    <span className="h-px flex-1 bg-card shadow-sm" />
-                  </p>
+                {/* School Assignment */}
+                <div className="space-y-2 pt-1">
+                  <div className="flex items-center justify-between">
+                    <p className="text-xs font-bold text-muted-foreground">
+                      Assign to Schools ({selectedSchools.length} selected)
+                    </p>
+                  </div>
                   {schools.length === 0 ? (
-                    <div className="px-4 py-6 bg-white/3 border border-border rounded-xl text-center">
-                      <BuildingOfficeIcon className="w-8 h-8 text-muted-foreground/30 mx-auto mb-2" />
-                      <p className="text-muted-foreground text-sm">
+                    <div className="px-4 py-5 bg-muted/30 border border-border rounded-xl text-center">
+                      <BuildingOfficeIcon className="w-7 h-7 text-muted-foreground/30 mx-auto mb-1.5" />
+                      <p className="text-muted-foreground text-xs">
                         No schools yet — create a school first.
                       </p>
                     </div>
                   ) : (
-                    <div className="grid grid-cols-1 gap-2 max-h-48 overflow-y-auto pr-1">
+                    <div className="grid grid-cols-1 gap-1.5 max-h-44 overflow-y-auto pr-1">
                       {schools.map((s) => {
                         const checked = selectedSchools.includes(s.id);
                         return (
                           <label
                             key={s.id}
-                            className={`flex items-center gap-3 px-4 py-3 rounded-xl cursor-pointer transition-all border ${
+                            className={`flex items-center gap-3 px-3.5 py-2.5 rounded-xl cursor-pointer transition-all border ${
                               checked
-                                ? "bg-primary/10 border-primary/30 text-foreground"
-                                : "bg-white/3 border-border text-muted-foreground hover:bg-white/6 hover:text-muted-foreground"
+                                ? "bg-primary/10 border-primary/35 text-foreground"
+                                : "bg-background border-border text-muted-foreground hover:bg-muted/40"
                             }`}
                           >
                             <input
@@ -1252,66 +1368,55 @@ function AdminTeacherView() {
                                     p.filter((id) => id !== s.id)
                                   );
                               }}
-                              className="w-4 h-4 rounded border-border bg-card shadow-sm text-primary focus:ring-primary flex-shrink-0 accent-primary"
+                              className="w-4 h-4 rounded border-border accent-primary shrink-0"
                             />
-                            <div className="flex-1 min-w-0">
-                              <p
-                                className={`text-sm font-semibold truncate ${
-                                  checked
-                                    ? "text-foreground"
-                                    : "text-muted-foreground"
-                                }`}
-                              >
-                                {s.name}
-                              </p>
-                            </div>
+                            <span className="flex-1 min-w-0 text-sm font-semibold truncate">
+                              {s.name}
+                            </span>
                             {checked && (
-                              <CheckCircleIcon className="w-4 h-4 text-primary flex-shrink-0" />
+                              <CheckCircleIcon className="w-4 h-4 text-primary shrink-0" />
                             )}
                           </label>
                         );
                       })}
                     </div>
                   )}
-                  <p className="text-[10px] text-muted-foreground mt-2">
-                    Assign at least one school so this teacher can manage
-                    classes and results there.
-                  </p>
                 </div>
               </div>
-
-              {/* Modal footer */}
-              <div className="flex gap-3 px-6 py-4 border-t border-border flex-shrink-0">
-                <button
-                  type="button"
-                  onClick={() => {
-                    setShowInvite(false);
-                    setEditingTeacher(null);
-                    setInviteErr("");
-                    setInviteOk("");
-                  }}
-                  className="flex-1 py-3 bg-card shadow-sm hover:bg-muted text-muted-foreground text-sm font-bold rounded-xl border border-border transition-all"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="submit"
-                  disabled={inviting}
-                  className="flex-1 flex items-center justify-center gap-2 py-3 bg-primary hover:bg-primary text-primary-foreground text-sm font-bold rounded-xl transition-all disabled:opacity-50"
-                >
-                  {inviting ? (
-                    <>
-                      <ArrowPathIcon className="w-4 h-4 animate-spin" /> Saving…
-                    </>
-                  ) : (
-                    <>
-                      <CheckCircleIcon className="w-4 h-4" />{" "}
-                      {editingTeacher ? "Update Teacher" : "Create Teacher"}
-                    </>
-                  )}
-                </button>
-              </div>
             </form>
+
+            {/* Pinned Sticky App Footer — ALWAYS visible on mobile */}
+            <div className="flex gap-2.5 px-5 py-3.5 pb-[max(1rem,env(safe-area-inset-bottom))] border-t border-border bg-card flex-shrink-0">
+              <button
+                type="button"
+                onClick={() => {
+                  setShowInvite(false);
+                  setEditingTeacher(null);
+                  setInviteErr("");
+                  setInviteOk("");
+                }}
+                className="flex-1 min-h-11 bg-background hover:bg-muted text-foreground text-xs font-bold rounded-xl border border-border transition-colors"
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                form="teacher-invite-form"
+                disabled={inviting}
+                className="flex-1 min-h-11 flex items-center justify-center gap-2 bg-primary hover:opacity-95 text-primary-foreground text-xs font-black rounded-xl transition-all disabled:opacity-50 shadow-sm"
+              >
+                {inviting ? (
+                  <>
+                    <ArrowPathIcon className="w-4 h-4 animate-spin" /> Saving…
+                  </>
+                ) : (
+                  <>
+                    <CheckCircleIcon className="w-4 h-4" />{" "}
+                    {editingTeacher ? "Update Teacher" : "Create Teacher"}
+                  </>
+                )}
+              </button>
+            </div>
           </div>
         </div>
       )}

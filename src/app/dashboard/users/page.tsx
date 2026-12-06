@@ -70,8 +70,11 @@ export default function UsersPage() {
     const [showConflicts, setShowConflicts] = useState(false);
 
     // Reset password state
-    const [resetTarget, setResetTarget] = useState<{ id: string; name: string } | null>(null);
+    const [resetTarget, setResetTarget] = useState<{ id: string; name: string; email?: string } | null>(null);
     const [resetPw, setResetPw] = useState('');
+    const [showResetPw, setShowResetPw] = useState(true);
+    const [resetDonePw, setResetDonePw] = useState<string | null>(null);
+    const [resetCopied, setResetCopied] = useState(false);
     const [resetting, setResetting] = useState(false);
     const [resetMsg, setResetMsg] = useState<{ ok: boolean; text: string } | null>(null);
 
@@ -87,9 +90,9 @@ export default function UsersPage() {
             });
             const json = await res.json();
             if (!res.ok) throw new Error(json.error ?? 'Failed');
-            setResetMsg({ ok: true, text: `Password updated for ${resetTarget.name}` });
-            setResetPw('');
-            setTimeout(() => { setResetTarget(null); setResetMsg(null); }, 2000);
+            setResetDonePw(resetPw);
+            setResetCopied(false);
+            setResetMsg({ ok: true, text: `Password updated for ${resetTarget.name}. Copy and share it below.` });
         } catch (err: any) {
             setResetMsg({ ok: false, text: err.message });
         } finally {
@@ -666,7 +669,7 @@ export default function UsersPage() {
                                             </button>
                                             <button
                                                 type="button"
-                                                onClick={() => { setResetTarget({ id: u.id, name: u.full_name }); setResetPw(''); setResetMsg(null); }}
+                                                onClick={() => { setResetTarget({ id: u.id, name: u.full_name, email: u.email }); setResetPw(generateTempPassword()); setResetDonePw(null); setResetCopied(false); setResetMsg(null); }}
                                                 className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-amber-500/10 hover:bg-amber-500/20 text-amber-700 dark:text-amber-300 text-xs font-bold border border-amber-500/25 transition-colors min-h-[38px]"
                                             >
                                                 <KeyIcon className="w-3.5 h-3.5" />
@@ -777,66 +780,69 @@ export default function UsersPage() {
                 </div>
             )}
 
-            {/* ── Create User Modal ── */}
+            {/* ── Create User Bottom Sheet / Modal (Pinned Header + Sticky App Footer) ── */}
             {showCreate && (
-                <div className="mobile-native-dialog fixed inset-0 z-50 flex items-center justify-center p-4 bg-foreground/35 backdrop-blur-sm">
-                    <div role="dialog" aria-modal="true" className="bg-background border border-border rounded-xl w-full max-w-md shadow-2xl">
-                        <div className="flex items-center justify-between p-6 border-b border-border">
-                            <h2 className="text-lg font-extrabold text-foreground">Create User</h2>
-                            <button onClick={() => setShowCreate(false)} className="p-2 rounded-xl hover:bg-muted text-muted-foreground hover:text-foreground transition-all">
+                <div className="mobile-native-dialog fixed inset-0 z-[70] flex items-end sm:items-center justify-center p-0 sm:p-4 bg-foreground/40 backdrop-blur-sm">
+                    <div role="dialog" aria-modal="true" aria-label="Create User" className="bg-card border border-border rounded-t-3xl sm:rounded-2xl w-full sm:max-w-md shadow-2xl flex flex-col max-h-[92dvh] overflow-hidden">
+                        <div className="sm:hidden flex justify-center pt-2.5 pb-1 shrink-0">
+                            <div className="w-10 h-1 rounded-full bg-muted-foreground/30" />
+                        </div>
+                        <div className="flex items-center justify-between px-5 py-3.5 sm:py-4 border-b border-border shrink-0">
+                            <h2 className="text-base font-black text-foreground">Create User</h2>
+                            <button type="button" aria-label="Close create user modal" onClick={() => setShowCreate(false)} className="p-2 rounded-xl hover:bg-muted text-muted-foreground hover:text-foreground transition-all">
                                 <XMarkIcon className="w-5 h-5" />
                             </button>
                         </div>
-                        <div className="p-6 space-y-4">
+                        <div className="p-5 space-y-4 overflow-y-auto flex-1 min-h-0 overscroll-contain">
                             <div>
-                                <label className="block text-xs font-bold text-muted-foreground uppercase tracking-widest mb-1.5">Full Name</label>
+                                <label className="block text-xs font-bold text-muted-foreground mb-1">Full Name</label>
                                 <input value={createForm.fullName} onChange={e => setCreateForm(p => ({ ...p, fullName: e.target.value }))}
                                     placeholder="e.g. Amaka Osei"
-                                    className="w-full px-4 py-2.5 bg-card shadow-sm border border-border rounded-xl text-sm text-foreground focus:outline-none focus:border-primary transition-colors placeholder-muted-foreground" />
+                                    className="w-full min-h-11 px-3.5 py-2.5 bg-background border border-border rounded-xl text-sm text-foreground focus:outline-none focus:border-primary transition-colors placeholder-muted-foreground" />
                             </div>
                             <div>
-                                <label className="block text-xs font-bold text-muted-foreground uppercase tracking-widest mb-1.5">Email</label>
+                                <label className="block text-xs font-bold text-muted-foreground mb-1">Email</label>
                                 <input type="email" value={createForm.email} onChange={e => setCreateForm(p => ({ ...p, email: e.target.value }))}
                                     placeholder="user@example.com"
-                                    className="w-full px-4 py-2.5 bg-card shadow-sm border border-border rounded-xl text-sm text-foreground focus:outline-none focus:border-primary transition-colors placeholder-muted-foreground" />
+                                    className="w-full min-h-11 px-3.5 py-2.5 bg-background border border-border rounded-xl text-sm text-foreground focus:outline-none focus:border-primary transition-colors placeholder-muted-foreground" />
                             </div>
                             <div>
-                                <div className="mb-1.5 flex items-center justify-between gap-3">
-                                    <label className="block text-xs font-bold text-muted-foreground uppercase tracking-widest">Temporary password</label>
+                                <div className="mb-1 flex items-center justify-between gap-3">
+                                    <label className="block text-xs font-bold text-muted-foreground">Temporary Password</label>
                                     <button
                                         type="button"
                                         onClick={() => setCreateForm(previous => ({ ...previous, password: generateTempPassword() }))}
-                                        className="text-[10px] font-bold text-primary hover:underline"
+                                        className="text-[11px] font-black text-primary hover:underline"
                                     >
-                                        Generate another
+                                        Generate
                                     </button>
                                 </div>
                                 <input type="text" autoComplete="off" value={createForm.password} onChange={e => setCreateForm(p => ({ ...p, password: e.target.value }))}
                                     placeholder="At least 8 characters"
-                                    className="w-full px-4 py-2.5 bg-card shadow-sm border border-border rounded-xl font-mono text-sm text-foreground focus:outline-none focus:border-primary transition-colors placeholder-muted-foreground" />
-                                <p className="mt-1.5 text-xs text-muted-foreground">Shown once after creation so it can be shared securely.</p>
+                                    className="w-full min-h-11 px-3.5 py-2.5 bg-background border border-border rounded-xl font-mono text-sm text-foreground focus:outline-none focus:border-primary transition-colors placeholder-muted-foreground" />
+                                <p className="mt-1 text-[11px] text-muted-foreground">Shown once after creation so it can be shared securely.</p>
                             </div>
                             <div>
-                                <label className="block text-xs font-bold text-muted-foreground uppercase tracking-widest mb-1.5">Role</label>
+                                <label className="block text-xs font-bold text-muted-foreground mb-1">Role</label>
                                 <select value={createForm.role} onChange={e => setCreateForm(p => ({ ...p, role: e.target.value, school_id: '', class_id: '' }))}
-                                    className="w-full px-4 py-2.5 bg-card shadow-sm border border-border rounded-xl text-sm text-foreground focus:outline-none focus:border-primary transition-colors appearance-none cursor-pointer">
+                                    className="w-full min-h-11 px-3.5 py-2.5 bg-background border border-border rounded-xl text-sm text-foreground focus:outline-none focus:border-primary transition-colors cursor-pointer">
                                     <option value="" className="bg-background">Select role…</option>
                                     {ROLES.map(r => <option key={r} value={r} className="bg-background">{r.charAt(0).toUpperCase() + r.slice(1)}</option>)}
                                 </select>
                                 {createForm.role && createForm.role !== 'admin' && (
-                                  <p className="mt-2 text-xs text-amber-600 dark:text-amber-400">
+                                  <p className="mt-1.5 text-[11px] text-amber-700 dark:text-amber-300">
                                     Non-admin accounts need a school. Students get an auto class if none is selected.
                                   </p>
                                 )}
                             </div>
                             {createForm.role && createForm.role !== 'admin' && (
                               <div>
-                                <label className="block text-xs font-bold text-muted-foreground uppercase tracking-widest mb-1.5">School *</label>
+                                <label className="block text-xs font-bold text-muted-foreground mb-1">School *</label>
                                 <select
                                   value={createForm.school_id}
                                   onChange={e => setCreateForm(p => ({ ...p, school_id: e.target.value, class_id: '' }))}
                                   disabled={createOptsLoading}
-                                  className="w-full px-4 py-2.5 bg-card shadow-sm border border-border rounded-xl text-sm text-foreground focus:outline-none focus:border-primary transition-colors appearance-none cursor-pointer"
+                                  className="w-full min-h-11 px-3.5 py-2.5 bg-background border border-border rounded-xl text-sm text-foreground focus:outline-none focus:border-primary transition-colors cursor-pointer"
                                 >
                                   <option value="">{createOptsLoading ? 'Loading schools…' : 'Select school'}</option>
                                   {createSchools.map(s => (
@@ -847,11 +853,11 @@ export default function UsersPage() {
                             )}
                             {createForm.role === 'student' && createForm.school_id && (
                               <div>
-                                <label className="block text-xs font-bold text-muted-foreground uppercase tracking-widest mb-1.5">Class (optional)</label>
+                                <label className="block text-xs font-bold text-muted-foreground mb-1">Class (optional)</label>
                                 <select
                                   value={createForm.class_id}
                                   onChange={e => setCreateForm(p => ({ ...p, class_id: e.target.value }))}
-                                  className="w-full px-4 py-2.5 bg-card shadow-sm border border-border rounded-xl text-sm text-foreground focus:outline-none focus:border-primary transition-colors appearance-none cursor-pointer"
+                                  className="w-full min-h-11 px-3.5 py-2.5 bg-background border border-border rounded-xl text-sm text-foreground focus:outline-none focus:border-primary transition-colors cursor-pointer"
                                 >
                                   <option value="">Auto-assign / create placement class</option>
                                   {createClasses.filter(c => c.school_id === createForm.school_id).map(c => (
@@ -860,33 +866,37 @@ export default function UsersPage() {
                                 </select>
                               </div>
                             )}
-                            {createErr && <p className="text-rose-600 dark:text-rose-400 text-sm">{createErr}</p>}
+                            {createErr && <p className="text-rose-600 dark:text-rose-400 text-xs font-semibold">{createErr}</p>}
                         </div>
-                        <div className="flex gap-3 p-6 border-t border-border">
-                            <button onClick={() => setShowCreate(false)}
-                                className="flex-1 px-4 py-2.5 rounded-xl text-sm font-bold text-muted-foreground bg-card shadow-sm hover:bg-muted transition-all">
+                        <div className="flex gap-2.5 px-5 py-3.5 pb-[max(1rem,env(safe-area-inset-bottom))] border-t border-border bg-card shrink-0">
+                            <button type="button" onClick={() => setShowCreate(false)}
+                                className="flex-1 min-h-11 px-4 rounded-xl text-xs font-bold text-foreground bg-background border border-border hover:bg-muted transition-all">
                                 Cancel
                             </button>
-                            <button onClick={handleCreate} disabled={creating}
-                                className="flex-1 flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl text-sm font-bold bg-primary hover:bg-primary text-primary-foreground transition-all disabled:opacity-50">
-                                {creating ? <ArrowPathIcon className="w-4 h-4 animate-spin" /> : <><CheckIcon className="w-4 h-4" /> Create</>}
+                            <button type="button" onClick={handleCreate} disabled={creating}
+                                className="flex-1 min-h-11 flex items-center justify-center gap-2 px-4 rounded-xl text-xs font-black bg-primary hover:opacity-95 text-primary-foreground transition-all disabled:opacity-50 shadow-sm">
+                                {creating ? <ArrowPathIcon className="w-4 h-4 animate-spin" /> : <><CheckIcon className="w-4 h-4" /> Create User</>}
                             </button>
                         </div>
                     </div>
                 </div>
             )}
 
-            {/* ── Edit Modal ── */}
+            {/* ── Edit User Bottom Sheet / Modal (Pinned Header + Sticky App Footer) ── */}
             {editing && (
-                <div className="mobile-native-dialog fixed inset-0 z-50 flex items-center justify-center p-4 bg-foreground/35 backdrop-blur-sm">
-                    <div role="dialog" aria-modal="true" className="bg-background border border-border rounded-xl w-full max-w-md shadow-2xl">
-                        {/* Modal header */}
-                        <div className="flex items-center justify-between p-6 border-b border-border">
-                            <div>
-                                <h2 className="text-lg font-extrabold text-foreground">Edit User</h2>
-                                <p className="text-xs text-muted-foreground mt-0.5">{editing.email}</p>
+                <div className="mobile-native-dialog fixed inset-0 z-[70] flex items-end sm:items-center justify-center p-0 sm:p-4 bg-foreground/40 backdrop-blur-sm">
+                    <div role="dialog" aria-modal="true" aria-label="Edit User" className="bg-card border border-border rounded-t-3xl sm:rounded-2xl w-full sm:max-w-md shadow-2xl flex flex-col max-h-[92dvh] overflow-hidden">
+                        <div className="sm:hidden flex justify-center pt-2.5 pb-1 shrink-0">
+                            <div className="w-10 h-1 rounded-full bg-muted-foreground/30" />
+                        </div>
+                        <div className="flex items-center justify-between px-5 py-3.5 sm:py-4 border-b border-border shrink-0">
+                            <div className="min-w-0">
+                                <h2 className="text-base font-black text-foreground">Edit User</h2>
+                                <p className="text-xs text-muted-foreground truncate mt-0.5">{editing.email}</p>
                             </div>
                             <button
+                                type="button"
+                                aria-label="Close edit user modal"
                                 onClick={() => setEditing(null)}
                                 className="p-2 rounded-xl hover:bg-muted text-muted-foreground hover:text-foreground transition-all"
                             >
@@ -894,58 +904,60 @@ export default function UsersPage() {
                             </button>
                         </div>
 
-                        {/* Modal body */}
-                        <div className="p-6 space-y-4">
+                        <div className="p-5 space-y-4 overflow-y-auto flex-1 min-h-0 overscroll-contain">
                             <div>
-                                <label className="block text-xs font-bold text-muted-foreground uppercase tracking-widest mb-1.5">Full Name</label>
+                                <label className="block text-xs font-bold text-muted-foreground mb-1">Full Name</label>
                                 <input
                                     value={editForm.full_name}
                                     onChange={e => setEditForm(p => ({ ...p, full_name: e.target.value }))}
-                                    className="w-full px-4 py-2.5 bg-card shadow-sm border border-border rounded-xl text-sm text-foreground focus:outline-none focus:border-primary transition-colors"
+                                    className="w-full min-h-11 px-3.5 py-2.5 bg-background border border-border rounded-xl text-sm text-foreground focus:outline-none focus:border-primary transition-colors"
                                 />
                             </div>
                             <div>
-                                <label className="block text-xs font-bold text-muted-foreground uppercase tracking-widest mb-1.5">Role</label>
-                                <div className="w-full px-4 py-2.5 bg-muted/40 border border-border rounded-xl text-sm font-bold text-foreground capitalize">{editForm.role}</div>
-                                <p className="mt-1.5 text-xs text-muted-foreground">Roles are identity boundaries. Create the correct account type instead of converting an existing account with linked records.</p>
+                                <label className="block text-xs font-bold text-muted-foreground mb-1">Role</label>
+                                <div className="w-full px-3.5 py-2.5 bg-muted/40 border border-border rounded-xl text-sm font-bold text-foreground capitalize">{editForm.role}</div>
+                                <p className="mt-1 text-[11px] text-muted-foreground">Roles stay fixed to protect linked academic and finance records.</p>
                             </div>
                             <div>
-                                <label className="block text-xs font-bold text-muted-foreground uppercase tracking-widest mb-1.5">Phone (optional)</label>
+                                <label className="block text-xs font-bold text-muted-foreground mb-1">Phone (optional)</label>
                                 <input
                                     value={editForm.phone}
                                     onChange={e => setEditForm(p => ({ ...p, phone: e.target.value }))}
                                     placeholder="+234 800 000 0000"
-                                    className="w-full px-4 py-2.5 bg-card shadow-sm border border-border rounded-xl text-sm text-foreground focus:outline-none focus:border-primary transition-colors placeholder-muted-foreground"
+                                    className="w-full min-h-11 px-3.5 py-2.5 bg-background border border-border rounded-xl text-sm text-foreground focus:outline-none focus:border-primary transition-colors placeholder-muted-foreground"
                                 />
                             </div>
-                            <div className="flex items-center justify-between p-3 bg-card shadow-sm border border-border rounded-xl">
+                            <div className="flex items-center justify-between p-3 bg-background border border-border rounded-xl">
                                 <div>
                                     <p className="text-sm font-bold text-foreground">Account Active</p>
                                     <p className="text-xs text-muted-foreground">Inactive users cannot log in</p>
                                 </div>
                                 <button
+                                    type="button"
+                                    aria-label="Toggle account active"
                                     onClick={() => setEditForm(p => ({ ...p, is_active: !p.is_active }))}
-                                    className={`w-11 h-6 rounded-full transition-all flex-shrink-0 relative ${editForm.is_active ? 'bg-emerald-500' : 'bg-muted'}`}
+                                    className={`w-11 h-6 rounded-full transition-all flex-shrink-0 relative ${editForm.is_active ? 'bg-emerald-600' : 'bg-muted'}`}
                                 >
                                     <span className={`absolute top-0.5 w-5 h-5 rounded-full bg-card shadow-sm transition-all ${editForm.is_active ? 'left-[22px]' : 'left-0.5'}`} />
                                 </button>
                             </div>
 
-                            {editErr && <p className="text-rose-600 dark:text-rose-400 text-sm">{editErr}</p>}
+                            {editErr && <p className="text-rose-600 dark:text-rose-400 text-xs font-semibold">{editErr}</p>}
                         </div>
 
-                        {/* Modal footer */}
-                        <div className="flex gap-3 p-6 border-t border-border">
+                        <div className="flex gap-2.5 px-5 py-3.5 pb-[max(1rem,env(safe-area-inset-bottom))] border-t border-border bg-card shrink-0">
                             <button
+                                type="button"
                                 onClick={() => setEditing(null)}
-                                className="flex-1 px-4 py-2.5 rounded-xl text-sm font-bold text-muted-foreground bg-card shadow-sm hover:bg-muted transition-all"
+                                className="flex-1 min-h-11 px-4 rounded-xl text-xs font-bold text-foreground bg-background border border-border hover:bg-muted transition-all"
                             >
                                 Cancel
                             </button>
                             <button
+                                type="button"
                                 onClick={saveEdit}
                                 disabled={saving}
-                                className="flex-1 flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl text-sm font-bold bg-primary hover:bg-primary text-primary-foreground transition-all shadow-lg shadow-primary/20 disabled:opacity-50"
+                                className="flex-1 min-h-11 flex items-center justify-center gap-2 px-4 rounded-xl text-xs font-black bg-primary hover:opacity-95 text-primary-foreground transition-all shadow-sm disabled:opacity-50"
                             >
                                 {saving ? (
                                     <ArrowPathIcon className="w-4 h-4 animate-spin" />
@@ -957,46 +969,105 @@ export default function UsersPage() {
                     </div>
                 </div>
             )}
-            {/* ── Reset Password Modal ── */}
+
+            {/* ── Reset Password Bottom Sheet / Modal (Generate + Show/Hide + Copy) ── */}
             {resetTarget && (
-                <div className="mobile-native-dialog fixed inset-0 z-50 flex items-center justify-center p-4">
-                    <div className="absolute inset-0 bg-foreground/35 backdrop-blur-sm" onClick={() => setResetTarget(null)} />
-                    <div className="relative w-full max-w-md bg-background border border-border rounded-xl shadow-2xl">
-                        <div className="flex items-center justify-between p-6 border-b border-border">
-                            <div>
-                                <p className="text-xs font-bold text-amber-600 dark:text-amber-400 uppercase tracking-widest mb-0.5">Admin Action</p>
-                                <h2 className="text-lg font-extrabold text-foreground">Reset Password</h2>
-                                <p className="text-sm text-muted-foreground mt-0.5">For: <span className="text-muted-foreground font-semibold">{resetTarget.name}</span></p>
+                <div className="mobile-native-dialog fixed inset-0 z-[70] flex items-end sm:items-center justify-center p-0 sm:p-4">
+                    <div className="absolute inset-0 bg-foreground/40 backdrop-blur-sm" onClick={() => { setResetTarget(null); setResetDonePw(null); setResetMsg(null); }} />
+                    <div role="dialog" aria-modal="true" aria-label="Reset User Password" className="relative w-full sm:max-w-md bg-card border border-border rounded-t-3xl sm:rounded-2xl shadow-2xl flex flex-col max-h-[90dvh] overflow-hidden">
+                        <div className="sm:hidden flex justify-center pt-2.5 pb-1 shrink-0">
+                            <div className="w-10 h-1 rounded-full bg-muted-foreground/30" />
+                        </div>
+                        <div className="flex items-center justify-between px-5 py-3.5 sm:py-4 border-b border-border shrink-0">
+                            <div className="min-w-0">
+                                <h2 className="text-base font-black text-foreground">Reset Password</h2>
+                                <p className="text-xs text-muted-foreground truncate mt-0.5">{resetTarget.name}{resetTarget.email ? ` · ${resetTarget.email}` : ''}</p>
                             </div>
-                            <button onClick={() => setResetTarget(null)} className="p-2 rounded-xl hover:bg-muted text-muted-foreground hover:text-foreground transition-colors">
+                            <button type="button" aria-label="Close reset password modal" onClick={() => { setResetTarget(null); setResetDonePw(null); setResetMsg(null); }} className="p-2 rounded-xl hover:bg-muted text-muted-foreground hover:text-foreground transition-colors">
                                 <XMarkIcon className="w-5 h-5" />
                             </button>
                         </div>
-                        <form onSubmit={handleResetPw} className="p-6 space-y-4">
-                            {resetMsg && (
-                                <div className={`rounded-xl px-4 py-3 text-sm border ${resetMsg.ok ? 'bg-emerald-500/10 border-emerald-500/20 text-emerald-600 dark:text-emerald-400' : 'bg-rose-500/10 border-rose-500/20 text-rose-600 dark:text-rose-400'}`}>
-                                    {resetMsg.text}
+
+                        {resetDonePw ? (
+                            <div className="p-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] space-y-4 overflow-y-auto">
+                                <div className="rounded-xl bg-emerald-500/10 border border-emerald-500/25 px-4 py-3 text-xs font-bold text-emerald-800 dark:text-emerald-200 flex items-center gap-2">
+                                    <CheckCircleIcon className="w-4 h-4 shrink-0" />
+                                    <span>Password updated for {resetTarget.name}!</span>
                                 </div>
-                            )}
-                            <div>
-                                <label className="block text-xs font-bold text-muted-foreground uppercase tracking-widest mb-1.5">New Password</label>
-                                <input type="password" required minLength={8} value={resetPw} onChange={e => setResetPw(e.target.value)}
-                                    placeholder="Minimum 8 characters"
-                                    className="w-full px-4 py-3 bg-card shadow-sm border border-border rounded-xl text-sm text-foreground focus:outline-none focus:border-amber-500 transition-colors placeholder-muted-foreground" />
-                                <p className="text-xs text-muted-foreground mt-1.5">Share this new password with the user directly.</p>
+                                <div className="rounded-xl border border-border bg-muted/30 p-3.5 space-y-2 text-xs">
+                                    {resetTarget.email && (
+                                        <div className="flex items-center justify-between gap-2">
+                                            <span className="text-muted-foreground font-semibold">Email</span>
+                                            <span className="font-mono font-bold text-foreground truncate">{resetTarget.email}</span>
+                                        </div>
+                                    )}
+                                    <div className="flex items-center justify-between gap-2">
+                                        <span className="text-muted-foreground font-semibold">New Password</span>
+                                        <span className="font-mono font-black text-foreground select-all">{resetDonePw}</span>
+                                    </div>
+                                </div>
+                                <div className="flex gap-2.5">
+                                    <button
+                                        type="button"
+                                        onClick={() => {
+                                            const text = resetTarget.email
+                                                ? `Login for ${resetTarget.name}\nEmail: ${resetTarget.email}\nNew Password: ${resetDonePw}`
+                                                : `New Password for ${resetTarget.name}: ${resetDonePw}`;
+                                            void navigator.clipboard?.writeText(text);
+                                            setResetCopied(true);
+                                        }}
+                                        className="flex-1 min-h-11 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-black transition-colors"
+                                    >
+                                        {resetCopied ? 'Copied Login Details!' : 'Copy Login Details'}
+                                    </button>
+                                    <button
+                                        type="button"
+                                        onClick={() => { setResetTarget(null); setResetDonePw(null); setResetMsg(null); }}
+                                        className="min-h-11 px-4 rounded-xl border border-border bg-background hover:bg-muted text-foreground text-xs font-bold transition-colors"
+                                    >
+                                        Done
+                                    </button>
+                                </div>
                             </div>
-                            <div className="flex gap-3 pt-2">
-                                <button type="button" onClick={() => setResetTarget(null)}
-                                    className="flex-1 py-3 bg-card shadow-sm hover:bg-muted text-muted-foreground text-sm font-bold rounded-xl border border-border transition-all">
-                                    Cancel
-                                </button>
-                                <button type="submit" disabled={resetting || resetPw.length < 8}
-                                    className="flex-1 flex items-center justify-center gap-2 py-3 bg-amber-600 hover:bg-amber-500 text-foreground text-sm font-bold rounded-xl transition-all disabled:opacity-50">
-                                    {resetting ? <ArrowPathIcon className="w-4 h-4 animate-spin" /> : <CheckCircleIcon className="w-4 h-4" />}
-                                    {resetting ? 'Updating…' : 'Set Password'}
-                                </button>
-                            </div>
-                        </form>
+                        ) : (
+                            <>
+                                <form id="reset-user-pw-form" onSubmit={handleResetPw} className="p-5 space-y-4 overflow-y-auto flex-1 min-h-0">
+                                    {resetMsg && (
+                                        <div className={`rounded-xl px-4 py-3 text-xs font-semibold border ${resetMsg.ok ? 'bg-emerald-500/10 border-emerald-500/20 text-emerald-700 dark:text-emerald-300' : 'bg-rose-500/10 border-rose-500/20 text-rose-600 dark:text-rose-400'}`}>
+                                            {resetMsg.text}
+                                        </div>
+                                    )}
+                                    <div className="space-y-2">
+                                        <div className="flex items-center justify-between gap-2">
+                                            <label htmlFor="reset-user-pw-input" className="text-xs font-bold text-muted-foreground">New Password</label>
+                                            <div className="flex items-center gap-2">
+                                                <button type="button" onClick={() => setResetPw(generateTempPassword())} className="text-[11px] font-black text-primary hover:underline">Generate New</button>
+                                                <button type="button" onClick={() => setShowResetPw(v => !v)} className="text-[11px] font-bold text-muted-foreground hover:text-foreground">{showResetPw ? 'Hide' : 'Show'}</button>
+                                            </div>
+                                        </div>
+                                        <input id="reset-user-pw-input" type={showResetPw ? 'text' : 'password'} required minLength={8} value={resetPw} onChange={e => setResetPw(e.target.value)}
+                                            placeholder="Minimum 8 characters"
+                                            className="w-full min-h-11 px-3.5 py-2.5 bg-background border border-border rounded-xl text-sm font-mono font-bold text-foreground focus:outline-none focus:border-amber-500 transition-colors placeholder-muted-foreground" />
+                                        <p className="text-[11px] text-muted-foreground">
+                                            {resetPw.length < 8
+                                                ? `Enter at least ${8 - resetPw.length} more character${8 - resetPw.length === 1 ? '' : 's'}.`
+                                                : 'Ready to update — you can copy the login details right after saving.'}
+                                        </p>
+                                    </div>
+                                </form>
+                                <div className="flex gap-2.5 px-5 py-3.5 pb-[max(1rem,env(safe-area-inset-bottom))] border-t border-border bg-card shrink-0">
+                                    <button type="button" onClick={() => { setResetTarget(null); setResetDonePw(null); setResetMsg(null); }}
+                                        className="flex-1 min-h-11 bg-background hover:bg-muted text-foreground text-xs font-bold rounded-xl border border-border transition-colors">
+                                        Cancel
+                                    </button>
+                                    <button type="submit" form="reset-user-pw-form" disabled={resetting || resetPw.length < 8}
+                                        className="flex-1 min-h-11 flex items-center justify-center gap-2 bg-amber-800 hover:bg-amber-900 text-white text-xs font-black rounded-xl transition-colors disabled:opacity-50">
+                                        {resetting ? <ArrowPathIcon className="w-4 h-4 animate-spin" /> : <CheckCircleIcon className="w-4 h-4" />}
+                                        {resetting ? 'Updating…' : 'Set Password'}
+                                    </button>
+                                </div>
+                            </>
+                        )}
                     </div>
                 </div>
             )}
