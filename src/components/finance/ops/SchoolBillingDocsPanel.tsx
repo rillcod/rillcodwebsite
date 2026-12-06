@@ -1618,66 +1618,48 @@ body{background:#fff;color:#111;-webkit-print-color-adjust:exact;print-color-adj
         </div>
       )}
 
-      {/* Step 1 — Document type */}
-      <div>
-        <p className="text-[10px] font-black uppercase tracking-widest text-primary mb-2">Step 1 — Choose Document Type</p>
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+      {/* Unified Smart Document Mode Switcher (replaces 4 separate oversized cards) */}
+      <div className="rounded-2xl border border-border bg-card p-3 sm:p-4 space-y-2.5">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <p className="text-xs font-black uppercase tracking-wider text-foreground">Smart Finance Document</p>
+          <span className="text-[11px] font-semibold text-muted-foreground">
+            Pick school &amp; term once below — switch output format anytime
+          </span>
+        </div>
+        <div className="flex flex-wrap gap-1.5">
           {([
-            {
-              id: 'billing_statement' as const,
-              badge: 'Recommended',
-              tip: 'Send this to the school to collect payment.',
-              tone: 'border-violet-500/40 bg-violet-500/5',
-              active: 'border-violet-500 bg-violet-500/10',
-              codeCls: 'bg-violet-500/15 text-violet-600 dark:text-violet-400',
-            },
-            {
-              id: 'payment_register' as const,
-              tip: 'For schools that collect fees and remit to Rillcod.',
-              tone: 'border-emerald-500/30 bg-emerald-500/5',
-              active: 'border-emerald-500 bg-emerald-500/10',
-              codeCls: 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400',
-            },
-            {
-              id: 'manual_sheet' as const,
-              badge: 'Phone-First',
-              tip: 'Enter any student (on-system, old-term, or ex-student) + printable blank sheet.',
-              tone: 'border-teal-500/35 bg-teal-500/5',
-              active: 'border-teal-500 bg-teal-500/10',
-              codeCls: 'bg-teal-500/15 text-teal-700 dark:text-teal-300',
-            },
-            {
-              id: 'attendance_roster' as const,
-              tip: 'For schools billed based on attendance sessions.',
-              tone: 'border-sky-500/30 bg-sky-500/5',
-              active: 'border-sky-500 bg-sky-500/10',
-              codeCls: 'bg-sky-500/15 text-sky-600 dark:text-sky-400',
-            },
-          ]).map(opt => {
-            const meta = DOC_META[opt.id];
+            { id: 'billing_statement' as const, label: 'Billing Statement & Slips' },
+            { id: 'payment_register' as const, label: 'Payment Register' },
+            { id: 'manual_sheet' as const, label: 'Collection Sheet (Date & Receipt)' },
+            { id: 'attendance_roster' as const, label: 'Attendance Billing' },
+          ]).map((opt) => {
             const selected = docType === opt.id;
             return (
-            <button key={opt.id}
-              className={`text-left p-4 rounded-xl border-2 transition-all ${selected ? opt.active : `${opt.tone} hover:opacity-90`}`}
-              onClick={() => { setDocType(opt.id); setRosterResult(null); setInvoiceCreated(null); setPreviewHtml(null); if (opt.id !== 'billing_statement') setBillStyle('payment'); }}>
-              <div className="flex items-center gap-2 mb-2 flex-wrap">
-                <span className="text-base">{meta.emoji}</span>
-                <span className={`text-[9px] font-black uppercase tracking-widest px-1.5 py-0.5 rounded ${opt.codeCls}`}>
-                  {meta.code}
-                </span>
-                {opt.badge && (
-                  <span className="text-[8px] font-black uppercase tracking-widest px-2 py-0.5 rounded-full bg-primary/20 text-primary border border-primary/30">
-                    {opt.badge}
-                  </span>
-                )}
-              </div>
-              <p className={`text-sm font-black leading-snug ${selected ? 'text-foreground' : 'text-foreground'}`}>{meta.title}</p>
-              <p className="text-[10px] text-muted-foreground mt-1.5 leading-relaxed">{meta.subtitle}</p>
-              <p className="text-[9px] text-muted-foreground/80 mt-1.5 italic">{opt.tip}</p>
-            </button>
+              <button
+                key={opt.id}
+                type="button"
+                onClick={() => {
+                  setDocType(opt.id);
+                  setRosterResult(null);
+                  setInvoiceCreated(null);
+                  setPreviewHtml(null);
+                  if (opt.id !== 'billing_statement') setBillStyle('payment');
+                }}
+                className={`px-3.5 py-2 rounded-xl text-xs font-bold border transition-colors min-h-[38px] ${
+                  selected
+                    ? 'bg-primary text-primary-foreground border-primary shadow-sm'
+                    : 'bg-background text-muted-foreground border-border hover:text-foreground hover:bg-muted/50'
+                }`}
+              >
+                {opt.label}
+              </button>
             );
           })}
         </div>
+        <p className="text-xs text-muted-foreground">
+          <strong className="text-foreground">{DOC_META[docType === 'fee_slips' ? 'billing_statement' : docType].title}:</strong>{' '}
+          {DOC_META[docType === 'fee_slips' ? 'billing_statement' : docType].subtitle}
+        </p>
       </div>
 
       {/* Step 2 — Fill in details */}

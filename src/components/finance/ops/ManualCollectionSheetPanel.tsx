@@ -63,7 +63,20 @@ export interface ManualSheetEntry {
   class_label: string;
   amount: number;
   receipt_no: string;
+  /** ISO YYYY-MM-DD date when the payment was actually made */
+  payment_date?: string;
   on_system: boolean;
+}
+
+function todayIsoDate(): string {
+  return new Date().toISOString().split('T')[0];
+}
+
+function formatPaymentDateShort(iso?: string | null): string {
+  if (!iso) return '—';
+  const d = new Date(`${iso}T00:00:00`);
+  if (Number.isNaN(d.getTime())) return iso;
+  return d.toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' });
 }
 
 interface ManualCollectionSheetPanelProps {
@@ -150,6 +163,7 @@ export function ManualCollectionSheetPanel({
   const [classInput, setClassInput] = useState(selectedGrade || '');
   const [amountInput, setAmountInput] = useState(defaultRate || '');
   const [receiptInput, setReceiptInput] = useState('');
+  const [paymentDateInput, setPaymentDateInput] = useState(() => todayIsoDate());
   const [showSuggestions, setShowSuggestions] = useState(false);
   const [highlightedIdx, setHighlightedIdx] = useState(0);
 
@@ -445,6 +459,7 @@ export function ManualCollectionSheetPanel({
       class_label: resolvedClass || '—',
       amount: parsedAmt,
       receipt_no: trimmedReceipt,
+      payment_date: paymentDateInput || todayIsoDate(),
       on_system: Boolean(resolvedId),
     };
     persistEntries([...entries, nextEntry]);
@@ -727,7 +742,7 @@ export function ManualCollectionSheetPanel({
       <td style="text-align:center;font-weight:600">${escapeHtml(normalizeCollectionClass(e.class_label) || e.class_label || '—')}</td>
       <td style="text-align:right;font-weight:700">${e.amount > 0 ? fmtMoney(e.amount) : '—'}</td>
       <td style="text-align:center;font-family:monospace;font-weight:700">${e.receipt_no ? escapeHtml(e.receipt_no) : '<span style="display:inline-block;width:85%;border-bottom:1px solid #94a3b8;height:11px">&nbsp;</span>'}</td>
-      <td style="text-align:center;font-size:9px;font-weight:700;color:${e.on_system ? '#059669' : '#b45309'}">${e.on_system ? 'System' : 'Manual'}</td>
+      <td style="text-align:center;font-size:9.5px;font-weight:700;color:#0f172a">${e.payment_date ? escapeHtml(formatPaymentDateShort(e.payment_date)) : '<span style="color:#94a3b8">—</span>'}</td>
     </tr>`;
 
     const rowsHtml =
@@ -844,7 +859,7 @@ tbody tr.class-band td{background:#ccfbf1!important}
       <th style="width:15%;text-align:center">Class</th>
       <th style="width:15%;text-align:right">Amount (${currency === 'USD' ? '$' : '₦'})</th>
       <th style="width:17%;text-align:center">Receipt No.</th>
-      <th style="width:13%;text-align:center">${mode === 'blank' ? 'Date / Sign' : 'Record'}</th>
+      <th style="width:15%;text-align:center">Date of Payment</th>
     </tr>
   </thead>
   <tbody>${rowsHtml}</tbody>
@@ -963,7 +978,7 @@ ${autoPrint ? '<script>window.onload = () => { setTimeout(() => window.print(), 
       return;
     }
     const ordered = groupByClass ? visibleClassGroups.flatMap((g) => g.rows) : visibleEntries;
-    const headers = ['#', 'Student Full Name', 'Class', 'Amount', 'Receipt No.', 'Status'];
+    const headers = ['#', 'Student Full Name', 'Class', 'Amount', 'Receipt No.', 'Date of Payment', 'Status'];
     const csvRows = ordered.map((e, i) =>
       [
         i + 1,
@@ -971,6 +986,7 @@ ${autoPrint ? '<script>window.onload = () => { setTimeout(() => window.print(), 
         `"${(normalizeCollectionClass(e.class_label) || e.class_label).replace(/"/g, '""')}"`,
         e.amount,
         `"${e.receipt_no.replace(/"/g, '""')}"`,
+        `"${(e.payment_date || '').replace(/"/g, '""')}"`,
         e.on_system ? 'System' : 'Manual',
       ].join(','),
     );
@@ -990,7 +1006,7 @@ ${autoPrint ? '<script>window.onload = () => { setTimeout(() => window.print(), 
     return (
       <div key={entry.uid} className="p-2.5 space-y-2 sm:space-y-0 sm:grid sm:grid-cols-12 sm:gap-2 sm:items-center hover:bg-muted/20">
         {/* Top line on mobile / left cols on desktop: # + Editable Name + Status + Actions */}
-        <div className="sm:col-span-5 flex items-center gap-1.5 min-w-0">
+        <div className="sm:col-span-4 flex items-center gap-1.5 min-w-0">
           <span className="text-[11px] font-bold text-muted-foreground w-5 shrink-0">{idx + 1}.</span>
           <div className="min-w-0 flex-1 flex items-center gap-1.5">
             <input
@@ -1023,8 +1039,8 @@ ${autoPrint ? '<script>window.onload = () => { setTimeout(() => window.print(), 
           </div>
         </div>
 
-        {/* Bottom 3-col strip on mobile / inline cols on desktop: Class | Amount | Receipt No. */}
-        <div className="grid grid-cols-3 gap-1.5 sm:contents">
+        {/* Bottom 2x2 strip on mobile / inline cols on desktop: Class | Amount | Receipt No. | Date of Payment */}
+        <div className="grid grid-cols-2 gap-1.5 sm:contents">
           <div className="sm:col-span-2">
             <input
               type="text"
@@ -1035,7 +1051,7 @@ ${autoPrint ? '<script>window.onload = () => { setTimeout(() => window.print(), 
               className="w-full px-2 py-1.5 rounded-lg border border-border bg-background text-xs font-semibold text-foreground"
             />
           </div>
-          <div className="sm:col-span-2">
+          <div className="sm:col-span-1">
             <input
               type="number"
               aria-label={`Amount for ${entry.full_name}`}
@@ -1057,6 +1073,16 @@ ${autoPrint ? '<script>window.onload = () => { setTimeout(() => window.print(), 
               className={`w-full px-2 py-1.5 rounded-lg border bg-background font-mono text-xs font-bold text-foreground ${
                 isDupReceipt ? 'border-amber-500 ring-1 ring-amber-500/40' : 'border-border'
               }`}
+            />
+          </div>
+          <div className="sm:col-span-2">
+            <input
+              type="date"
+              aria-label={`Date of payment for ${entry.full_name}`}
+              value={entry.payment_date || ''}
+              onChange={(e) => updateEntry(entry.uid, { payment_date: e.target.value })}
+              title="Date of Payment"
+              className="w-full px-2 py-1.5 rounded-lg border border-border bg-background text-xs font-semibold text-foreground"
             />
           </div>
         </div>
@@ -1364,7 +1390,7 @@ ${autoPrint ? '<script>window.onload = () => { setTimeout(() => window.print(), 
         </div>
 
         <div className="grid grid-cols-1 sm:grid-cols-12 gap-2">
-          <div ref={comboRef} className="sm:col-span-5 relative">
+          <div ref={comboRef} className="sm:col-span-4 relative">
             <input
               ref={nameRef}
               type="text"
@@ -1434,7 +1460,7 @@ ${autoPrint ? '<script>window.onload = () => { setTimeout(() => window.print(), 
               </div>
             )}
           </div>
-          <div className="grid grid-cols-3 gap-1.5 sm:contents">
+          <div className="grid grid-cols-2 gap-1.5 sm:contents">
             <div className="sm:col-span-2">
               <input
                 type="text"
@@ -1445,7 +1471,7 @@ ${autoPrint ? '<script>window.onload = () => { setTimeout(() => window.print(), 
                 className="w-full min-h-11 px-2.5 py-2 bg-card border border-border rounded-xl text-xs font-semibold text-foreground focus:outline-none focus:border-teal-600"
               />
             </div>
-            <div className="sm:col-span-2">
+            <div className="sm:col-span-1">
               <input
                 type="number"
                 aria-label="Fee amount"
@@ -1454,7 +1480,7 @@ ${autoPrint ? '<script>window.onload = () => { setTimeout(() => window.print(), 
                 value={amountInput}
                 onChange={(e) => setAmountInput(e.target.value)}
                 placeholder="Amount"
-                className="w-full min-h-11 px-2.5 py-2 bg-card border border-border rounded-xl text-xs font-bold text-foreground focus:outline-none focus:border-teal-600"
+                className="w-full min-h-11 px-2 py-2 bg-card border border-border rounded-xl text-xs font-bold text-foreground focus:outline-none focus:border-teal-600"
               />
             </div>
             <div className="sm:col-span-2">
@@ -1472,6 +1498,16 @@ ${autoPrint ? '<script>window.onload = () => { setTimeout(() => window.print(), 
                 }}
                 placeholder="Receipt #"
                 className="w-full min-h-11 px-2.5 py-2 bg-card border border-border rounded-xl text-xs font-mono font-bold text-foreground focus:outline-none focus:border-teal-600"
+              />
+            </div>
+            <div className="sm:col-span-2">
+              <input
+                type="date"
+                aria-label="Date of payment"
+                value={paymentDateInput}
+                onChange={(e) => setPaymentDateInput(e.target.value)}
+                title="Date of Payment"
+                className="w-full min-h-11 px-2 py-2 bg-card border border-border rounded-xl text-xs font-semibold text-foreground focus:outline-none focus:border-teal-600"
               />
             </div>
           </div>

@@ -106,6 +106,7 @@ export default function NewExamPage() {
   const [classId, setClassId] = useState<string | null>(preClassId || null);
   const [className, setClassName] = useState<string>('');
   const [assessmentScope, setAssessmentScope] = useState<'class_result' | 'practice'>('class_result');
+  const [deliveryMode, setDeliveryMode] = useState<'cbt' | 'print'>(preSit === 'print' ? 'print' : 'cbt');
   const [form, setForm] = useState({
     title: preTitle,
     description: '',
@@ -844,7 +845,7 @@ export default function NewExamPage() {
             ...(preLessonId ? { lesson_id: preLessonId } : {}),
             source: preSource ? 'taught' : (preCurrId ? 'curriculum' : (classId ? 'class' : 'standalone')),
             ...(preSource ? { generated_from: 'taught_weeks' } : {}),
-            ...(preSit === 'print' || preSit === 'cbt' ? { sit: preSit } : {}),
+            ...(deliveryMode ? { sit: deliveryMode } : {}),
             ...((preHostAssessment || hostAssessmentKindFromExam({ title: form.title }))
               ? (() => {
                   const kind = preHostAssessment || hostAssessmentKindFromExam({ title: form.title });
@@ -1087,6 +1088,48 @@ export default function NewExamPage() {
                   Blueprint Active
                 </span>
               )}
+            </div>
+
+            {/* Unified Delivery Mode Toggle — eliminates CBT vs Written Paper conflicts */}
+            <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border bg-muted/20 p-3">
+              <div>
+                <p className="text-xs font-black text-foreground">How will students take this exam?</p>
+                <p className="text-[11px] text-muted-foreground mt-0.5">
+                  {deliveryMode === 'print'
+                    ? 'Printed / Written Paper: exports clean 2-column A4 paper & teacher marking key. Online CBT live lock is skipped.'
+                    : 'Online CBT: students answer on screen with automatic MCQ grading and live timing.'}
+                </p>
+              </div>
+              <div className="inline-flex rounded-xl border border-border bg-card p-1 gap-1 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setDeliveryMode('cbt');
+                    setForm((f) => ({ ...f, is_active: true }));
+                  }}
+                  className={`px-3 py-1.5 rounded-lg text-xs font-black transition-colors ${
+                    deliveryMode === 'cbt'
+                      ? 'bg-emerald-700 text-white shadow-sm'
+                      : 'text-muted-foreground hover:text-foreground'
+                  }`}
+                >
+                  Online CBT
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setDeliveryMode('print');
+                    setForm((f) => ({ ...f, is_active: false }));
+                  }}
+                  className={`px-3 py-1.5 rounded-lg text-xs font-black transition-colors ${
+                    deliveryMode === 'print'
+                      ? 'bg-primary text-primary-foreground shadow-sm'
+                      : 'text-muted-foreground hover:text-foreground'
+                  }`}
+                >
+                  Printed / Written Paper
+                </button>
+              </div>
             </div>
 
             {/* 1-Click Chief Examiner Blueprint Presets */}
