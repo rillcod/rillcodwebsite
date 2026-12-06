@@ -164,7 +164,7 @@ export default function QuestionAuthoringStudio({
   const [isWeekDerivedSource, setIsWeekDerivedSource] = useState(false);
   const [mcqCount, setMcqCount] = useState(String(defaultMcqCount));
   const [theoryCount, setTheoryCount] = useState(String(defaultTheoryCount));
-  const [importBehavior, setImportBehavior] = useState<'append' | 'replace'>('replace');
+  const [importBehavior, setImportBehavior] = useState<'append' | 'replace'>('append');
   const [aiGenerating, setAiGenerating] = useState(false);
   const [aiSolvingPremade, setAiSolvingPremade] = useState(false);
   const [aiError, setAiError] = useState<string | null>(null);
@@ -436,17 +436,26 @@ export default function QuestionAuthoringStudio({
     );
   }, [currentQuestions, lastAiBlueprint, aiTopic, courseTitle, programName, sourceName]);
 
-  const existingNormalizedSet = useMemo(
-    () => new Set(existingQuestionTexts.map((t) => t.trim().toLowerCase()).filter(Boolean)),
-    [existingQuestionTexts],
+  const normalizeQuestionStem = useCallback(
+    (text: string) =>
+      text
+        .trim()
+        .replace(/^(?:q(?:uestion)?\s*)?\d+\s*[.):-]\s*/i, '')
+        .toLowerCase()
+        .replace(/\s+/g, ' ')
+        .replace(/[?.!]+$/, ''),
+    [],
   );
 
-  // automatically default to 'append' if the paper already has real questions
+  const existingNormalizedSet = useMemo(
+    () => new Set(existingQuestionTexts.map((t) => normalizeQuestionStem(t)).filter(Boolean)),
+    [existingQuestionTexts, normalizeQuestionStem],
+  );
+
+  // Always keep 'append' as the safe default whenever questions already exist on the exam
   useEffect(() => {
     if (existingNormalizedSet.size > 0) {
       setImportBehavior('append');
-    } else {
-      setImportBehavior('replace');
     }
   }, [existingNormalizedSet.size]);
 
@@ -1649,13 +1658,13 @@ export default function QuestionAuthoringStudio({
     { id: 'generate', label: 'AI Generate' },
     {
       id: 'premade',
-      label: 'Paste / Upload & Solve',
+      label: 'Upload / Paste',
       badge: detectedPremadeFromSource.length > 0 ? detectedPremadeFromSource.length : undefined,
     },
-    { id: 'bank', label: 'Past Questions', badge: combinedBankQuestions.length },
+    { id: 'bank', label: 'Question Bank', badge: combinedBankQuestions.length },
     {
       id: 'blueprint',
-      label: 'Blueprint & Audit',
+      label: 'Paper Check',
       badge: hasPaperQuestions ? `${liveBlueprint.alignmentScore}%` : undefined,
     },
   ];
@@ -1682,7 +1691,7 @@ export default function QuestionAuthoringStudio({
                 )}
               </h2>
               <p className="text-[11px] text-muted-foreground">
-                Segmented workflow: generate from curriculum, solve &amp; import pasted papers, reuse past questions, or audit readiness.
+                Generate fresh questions, upload or paste a paper, pick from your Question Bank, or check paper balance.
               </p>
             </div>
           </div>
@@ -1712,27 +1721,27 @@ export default function QuestionAuthoringStudio({
               >
                 <button
                   type="button"
-                  aria-pressed={importBehavior === 'replace'}
-                  onClick={() => setImportBehavior('replace')}
-                  className={`px-2.5 py-1 rounded-lg transition-colors ${
-                    importBehavior === 'replace'
-                      ? 'bg-primary text-primary-foreground'
-                      : 'text-muted-foreground hover:text-foreground'
-                  }`}
-                >
-                  Replace
-                </button>
-                <button
-                  type="button"
                   aria-pressed={importBehavior === 'append'}
                   onClick={() => setImportBehavior('append')}
                   className={`px-2.5 py-1 rounded-lg transition-colors ${
                     importBehavior === 'append'
-                      ? 'bg-primary text-primary-foreground'
+                      ? 'bg-emerald-700 text-white'
                       : 'text-muted-foreground hover:text-foreground'
                   }`}
                 >
-                  Append
+                  Add to Exam
+                </button>
+                <button
+                  type="button"
+                  aria-pressed={importBehavior === 'replace'}
+                  onClick={() => setImportBehavior('replace')}
+                  className={`px-2.5 py-1 rounded-lg transition-colors ${
+                    importBehavior === 'replace'
+                      ? 'bg-amber-800 text-white'
+                      : 'text-muted-foreground hover:text-foreground'
+                  }`}
+                >
+                  Replace All
                 </button>
               </div>
             )}
@@ -2657,7 +2666,7 @@ export default function QuestionAuthoringStudio({
             </div>
 
             <div className="sm:col-span-4 space-y-1.5">
-              {/* Prominent, always-visible Replace Entire Paper vs Add to Paper selector */}
+              {/* Add to Exam (safe default) vs Replace All */}
               <div
                 role="group"
                 aria-label="Paper update mode"
@@ -2665,27 +2674,27 @@ export default function QuestionAuthoringStudio({
               >
                 <button
                   type="button"
-                  aria-pressed={importBehavior === 'replace'}
-                  onClick={() => setImportBehavior('replace')}
-                  className={`py-1 px-2 rounded-lg transition-colors ${
-                    importBehavior === 'replace'
-                      ? 'bg-primary text-primary-foreground shadow-xs'
-                      : 'text-muted-foreground hover:text-foreground'
-                  }`}
-                >
-                  Replace Entire Paper
-                </button>
-                <button
-                  type="button"
                   aria-pressed={importBehavior === 'append'}
                   onClick={() => setImportBehavior('append')}
                   className={`py-1 px-2 rounded-lg transition-colors ${
                     importBehavior === 'append'
-                      ? 'bg-primary text-primary-foreground shadow-xs'
+                      ? 'bg-emerald-700 text-white shadow-xs'
                       : 'text-muted-foreground hover:text-foreground'
                   }`}
                 >
-                  Add to Paper
+                  Add to Exam
+                </button>
+                <button
+                  type="button"
+                  aria-pressed={importBehavior === 'replace'}
+                  onClick={() => setImportBehavior('replace')}
+                  className={`py-1 px-2 rounded-lg transition-colors ${
+                    importBehavior === 'replace'
+                      ? 'bg-amber-800 text-white shadow-xs'
+                      : 'text-muted-foreground hover:text-foreground'
+                  }`}
+                >
+                  Replace All
                 </button>
               </div>
               <div className="flex items-center gap-2">
@@ -3042,84 +3051,141 @@ export default function QuestionAuthoringStudio({
             </select>
           </div>
 
-          {/* Quick Tick-All + Bulk Adopt / Replace Bar for Swift Migration */}
-          {filteredBankQuestions.length > 0 && (
-            <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-border bg-muted/30 px-3 py-2">
-              <div className="flex flex-wrap items-center gap-2">
-                {(() => {
-                  const visibleIds = filteredBankQuestions.slice(0, 40).map((q) => q.id);
-                  const allVisibleTicked = visibleIds.length > 0 && visibleIds.every((id) => selectedBankIds.has(id));
-                  return (
+          {/* Smart Non-Repeating Harvest + Tick New Bar */}
+          {filteredBankQuestions.length > 0 && (() => {
+            const freshVisible = filteredBankQuestions
+              .filter((q) => !existingNormalizedSet.has(normalizeQuestionStem(q.question_text)))
+              .slice(0, 40);
+            const freshVisibleIds = freshVisible.map((q) => q.id);
+            const allFreshTicked = freshVisibleIds.length > 0 && freshVisibleIds.every((id) => selectedBankIds.has(id));
+            const handleSmartHarvest = (count: number) => {
+              const pool = filteredBankQuestions.filter(
+                (q) => !existingNormalizedSet.has(normalizeQuestionStem(q.question_text)),
+              );
+              if (pool.length === 0) {
+                setAiSuccessMsg('All matching questions from this bank are already in your exam.');
+                return;
+              }
+              // Balanced mix: ~70% objective, ~30% theory, zero duplicates
+              const objPool = pool.filter((q) => q.question_type === 'multiple_choice' || q.question_type === 'true_false');
+              const theoryPool = pool.filter((q) => q.question_type !== 'multiple_choice' && q.question_type !== 'true_false');
+              const targetObj = Math.min(objPool.length, Math.ceil(count * 0.7));
+              const targetTheory = Math.min(theoryPool.length, count - targetObj);
+              const picked: PremadeQuestionItem[] = [
+                ...objPool.slice(0, targetObj),
+                ...theoryPool.slice(0, targetTheory),
+              ];
+              if (picked.length < count) {
+                const pickedIds = new Set(picked.map((p) => p.id));
+                for (const item of pool) {
+                  if (picked.length >= count) break;
+                  if (!pickedIds.has(item.id)) picked.push(item);
+                }
+              }
+              onImportQuestions(
+                picked.map((item) => ({
+                  question_text: item.question_text,
+                  question_type: item.question_type,
+                  options: item.options,
+                  correct_answer: item.correct_answer,
+                  marking_guide: item.marking_guide,
+                  points: item.points,
+                  section: item.section,
+                  explanation: item.explanation || item.marking_guide,
+                  curriculumTag: item.curriculumTag,
+                  weekNumber: item.weekNumber,
+                  cognitiveLevel: item.difficulty,
+                })),
+                'append',
+              );
+              setAiSuccessMsg(`Smart-picked ${picked.length} fresh question${picked.length === 1 ? '' : 's'} with zero repeats.`);
+            };
+            return (
+              <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-border bg-muted/30 px-3 py-2">
+                <div className="flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    disabled={freshVisible.length === 0}
+                    onClick={() => handleSmartHarvest(10)}
+                    className="inline-flex items-center gap-1 rounded-lg bg-emerald-700 hover:bg-emerald-800 px-2.5 py-1 text-[11px] font-black text-white transition-colors disabled:opacity-40"
+                    title="Automatically add up to 10 fresh, non-repeating questions (balanced Objective + Theory)"
+                  >
+                    <SparklesIcon className="w-3.5 h-3.5" />
+                    Smart Pick {Math.min(10, freshVisible.length)} New
+                  </button>
+                  <button
+                    type="button"
+                    disabled={freshVisibleIds.length === 0}
+                    onClick={() => {
+                      setSelectedBankIds((prev) => {
+                        const next = new Set(prev);
+                        if (allFreshTicked) freshVisibleIds.forEach((id) => next.delete(id));
+                        else freshVisibleIds.forEach((id) => next.add(id));
+                        return next;
+                      });
+                    }}
+                    className="rounded-lg border border-border bg-card hover:bg-muted px-2.5 py-1 text-[11px] font-black text-foreground transition-colors disabled:opacity-40"
+                  >
+                    {allFreshTicked ? 'Untick New' : `Tick New (${freshVisibleIds.length})`}
+                  </button>
+                  <span className="text-xs font-bold text-muted-foreground">
+                    {selectedBankIds.size > 0
+                      ? `${selectedBankIds.size} selected to add`
+                      : `${freshVisible.length} new · ${filteredBankQuestions.length} total`}
+                  </span>
+                </div>
+                {selectedBankIds.size > 0 && (
+                  <div className="flex flex-wrap items-center gap-1.5">
                     <button
                       type="button"
-                      onClick={() => {
-                        setSelectedBankIds((prev) => {
-                          const next = new Set(prev);
-                          if (allVisibleTicked) visibleIds.forEach((id) => next.delete(id));
-                          else visibleIds.forEach((id) => next.add(id));
-                          return next;
-                        });
-                      }}
-                      className="rounded-lg border border-border bg-card hover:bg-muted px-2.5 py-1 text-[11px] font-black text-foreground transition-colors"
+                      onClick={() => setSelectedBankIds(new Set())}
+                      className="px-2 py-1 text-xs font-bold text-muted-foreground hover:text-foreground"
                     >
-                      {allVisibleTicked ? 'Untick Visible' : `Tick All Visible (${visibleIds.length})`}
+                      Clear
                     </button>
-                  );
-                })()}
-                <span className="text-xs font-bold text-muted-foreground">
-                  {selectedBankIds.size > 0
-                    ? `${selectedBankIds.size} ticked ready to migrate`
-                    : `${filteredBankQuestions.length} matching question${filteredBankQuestions.length === 1 ? '' : 's'}`}
-                </span>
+                    <button
+                      type="button"
+                      onClick={() => handleImportSelectedPremade('append')}
+                      className="px-3 py-1.5 rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-black transition-colors"
+                    >
+                      + Add Selected ({selectedBankIds.size})
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleImportSelectedPremade('replace')}
+                      className="px-2.5 py-1.5 rounded-lg border border-amber-500/40 bg-amber-500/10 hover:bg-amber-500/20 text-amber-900 dark:text-amber-200 text-xs font-bold transition-colors"
+                    >
+                      Replace All ({selectedBankIds.size})
+                    </button>
+                  </div>
+                )}
               </div>
-              {selectedBankIds.size > 0 && (
-                <div className="flex flex-wrap items-center gap-1.5">
-                  <button
-                    type="button"
-                    onClick={() => setSelectedBankIds(new Set())}
-                    className="px-2 py-1 text-xs font-bold text-muted-foreground hover:text-foreground"
-                  >
-                    Clear
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => handleImportSelectedPremade('append')}
-                    className="px-3 py-1.5 rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-black transition-colors"
-                  >
-                    + Add Selected ({selectedBankIds.size})
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => handleImportSelectedPremade('replace')}
-                    className="px-3 py-1.5 rounded-lg bg-primary hover:bg-primary/90 text-primary-foreground text-xs font-black transition-colors"
-                  >
-                    Replace Paper ({selectedBankIds.size})
-                  </button>
-                </div>
-              )}
-            </div>
-          )}
+            );
+          })()}
 
           {loadingBank ? (
-            <div className="py-6 text-center text-xs text-muted-foreground">Loading past questions…</div>
+            <div className="py-6 text-center text-xs text-muted-foreground">Loading question bank…</div>
           ) : filteredBankQuestions.length === 0 ? (
             <div className="py-6 text-center text-xs text-muted-foreground">
-              No past questions match this filter yet.
+              No questions match this filter yet.
             </div>
           ) : (
             <div className="space-y-2 max-h-72 overflow-y-auto pr-1">
               {filteredBankQuestions.map((item) => {
                 const isChecked = selectedBankIds.has(item.id);
-                const alreadyInPaper = existingNormalizedSet.has(item.question_text.trim().toLowerCase());
+                const alreadyInPaper = existingNormalizedSet.has(normalizeQuestionStem(item.question_text));
                 return (
                   <div
                     key={item.id}
-                    className="flex items-start justify-between gap-3 rounded-xl border border-border bg-background p-3 text-xs"
+                    className={`flex items-start justify-between gap-3 rounded-xl border p-3 text-xs ${
+                      alreadyInPaper ? 'border-emerald-500/30 bg-emerald-500/5 opacity-75' : 'border-border bg-background'
+                    }`}
                   >
                     <div className="flex items-start gap-2.5 min-w-0 flex-1">
                       <input
                         type="checkbox"
                         checked={isChecked}
+                        disabled={alreadyInPaper}
                         onChange={() => {
                           const next = new Set(selectedBankIds);
                           if (next.has(item.id)) next.delete(item.id);
@@ -3144,14 +3210,15 @@ export default function QuestionAuthoringStudio({
                     </div>
                     <button
                       type="button"
+                      disabled={alreadyInPaper}
                       onClick={() => handleImportSinglePremade(item)}
                       className={`px-2.5 py-1 rounded-lg text-[11px] font-black flex-shrink-0 ${
                         alreadyInPaper
-                          ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300'
+                          ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 cursor-default'
                           : 'bg-primary/15 text-primary hover:bg-primary/25'
                       }`}
                     >
-                      {alreadyInPaper ? 'Added' : '+ Add'}
+                      {alreadyInPaper ? 'In Exam' : '+ Add'}
                     </button>
                   </div>
                 );

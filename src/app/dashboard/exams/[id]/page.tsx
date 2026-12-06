@@ -169,42 +169,48 @@ export default function ExamDetailPage() {
 
   async function handleStudioQuestions(incoming: StudioGeneratedQuestion[], importMode: 'append' | 'replace') {
     if (!incoming.length) return;
-    const replaceExisting = importMode === 'replace';
+    let replaceExisting = importMode === 'replace' && questions.length > 0 && attempts.length === 0;
+    if (replaceExisting && typeof window !== 'undefined') {
+      const confirmed = window.confirm(
+        `Replace all ${questions.length} existing question${questions.length === 1 ? '' : 's'} with ${incoming.length} new one${incoming.length === 1 ? '' : 's'}? Click Cancel to keep your existing questions and add the new ones instead.`,
+      );
+      if (!confirmed) replaceExisting = false;
+    }
+
+    const batch = incoming.map((q) => {
+      const mappedType =
+        q.question_type === 'fill_blank'
+          ? 'fill_in_blank'
+          : ['multiple_choice', 'true_false', 'short_answer', 'essay', 'fill_in_blank'].includes(q.question_type)
+            ? q.question_type
+            : 'short_answer';
+      const opts = ['multiple_choice', 'true_false'].includes(mappedType)
+        ? (q.options ?? []).filter(Boolean)
+        : null;
+      return {
+        question_text: q.question_text,
+        question_type: mappedType,
+        points: q.points || 2,
+        options: opts,
+        correct_answer: q.correct_answer || q.marking_guide || '',
+        explanation:
+          q.marking_guide ||
+          q.explanation ||
+          String(q.metadata?.marking_guide ?? q.metadata?.explanation ?? '') ||
+          null,
+      };
+    });
+
     setSubmitting(true);
     try {
-      if (replaceExisting && questions.length > 0 && attempts.length === 0) {
-        await Promise.all(
-          questions.map(existing =>
-            fetch(`/api/exams/${id}/questions/${existing.id}`, { method: 'DELETE' })
-          ),
-        );
-      }
-
-      const startIndex = replaceExisting ? 1 : questions.length + 1;
-      const batch = incoming.map((q, idx) => {
-        const mappedType =
-          q.question_type === 'fill_blank'
-            ? 'fill_in_blank'
-            : ['multiple_choice', 'true_false', 'short_answer', 'essay', 'fill_in_blank'].includes(q.question_type)
-              ? q.question_type
-              : 'short_answer';
-        const opts = ['multiple_choice', 'true_false'].includes(mappedType)
-          ? (q.options ?? []).filter(Boolean)
-          : null;
-        return {
-          question_text: q.question_text,
-          question_type: mappedType,
-          points: q.points || 2,
-          order_index: startIndex + idx,
-          options: opts,
-          correct_answer: q.correct_answer || q.marking_guide || '',
-          explanation:
-            q.marking_guide ||
-            q.explanation ||
-            String(q.metadata?.marking_guide ?? q.metadata?.explanation ?? '') ||
-            null,
-        };
-      });
+      const incomingNormalized = new Set(
+        batch.map((q) => q.question_text.trim().toLowerCase().replace(/\s+/g, ' ')),
+      );
+      const previousIdsToDelete = replaceExisting
+        ? questions
+            .filter((existing) => !incomingNormalized.has(existing.question_text.trim().toLowerCase().replace(/\s+/g, ' ')))
+            .map((existing) => existing.id)
+        : [];
 
       const res = await fetch(`/api/exams/${id}/questions`, {
         method: 'POST',
@@ -214,7 +220,24 @@ export default function ExamDetailPage() {
       const json = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(json.error || 'Failed to save imported questions');
 
-      toast.success(`Saved ${batch.length} question${batch.length !== 1 ? 's' : ''} with answers & marking guides!`);
+      // Only delete previous questions AFTER the new ones are safely saved
+      if (replaceExisting && previousIdsToDelete.length > 0) {
+        await Promise.all(
+          previousIdsToDelete.map((existingId) =>
+            fetch(`/api/exams/${id}/questions/${existingId}`, { method: 'DELETE' }),
+          ),
+        );
+      }
+
+      const savedCount = Array.isArray(json.data) ? json.data.length : batch.length;
+      const skipped = Number(json.skippedDuplicates ?? 0);
+      if (savedCount === 0 && skipped > 0) {
+        toast.info(`All ${skipped} question${skipped === 1 ? ' is' : 's are'} already in this exam.`);
+      } else if (skipped > 0) {
+        toast.success(`Added ${savedCount} new question${savedCount === 1 ? '' : 's'} (${skipped} duplicate${skipped === 1 ? '' : 's'} skipped).`);
+      } else {
+        toast.success(`Added ${savedCount} question${savedCount === 1 ? '' : 's'} with answers & marking guides!`);
+      }
       await load();
     } catch (e: any) {
       toast.error(e.message || 'Could not import questions');

@@ -258,17 +258,17 @@ Return ONLY the instruction text (2-4 clear sentences). Mention time allowed, ho
           <ArrowLeftIcon className="w-4 h-4" /> Back to Written Exams
         </Link>
 
-        {/* Direct bridge to Unified Exam Studio (CBT + 2-Column Printed Paper in one place) */}
+        {/* Direct bridge to Unified Exam Builder (Online Exam + 2-Column Printed Paper in one place) */}
         <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-primary/30 bg-primary/5 px-4 py-3 text-xs">
           <div className="min-w-0">
-            <p className="font-black text-foreground">Need AI Question Generation &amp; 2-Column WAEC Printable Paper?</p>
-            <p className="text-muted-foreground mt-0.5">Use the Unified Exam Builder to create both Online CBT and Printed Written Papers in one step.</p>
+            <p className="font-black text-foreground">Want faster AI Question Generation &amp; 2-Column Printable Paper?</p>
+            <p className="text-muted-foreground mt-0.5">Create both Online Exams and Printed Papers together in one simple builder.</p>
           </div>
           <Link
-            href={`/dashboard/cbt/new?sit=print${classId ? `&class_id=${classId}` : ''}${form.course_id ? `&course_id=${form.course_id}` : ''}`}
+            href={`/dashboard/cbt/new?sit=print${classId ? `&class_id=${classId}` : ''}${form.course_id ? `&course_id=${form.course_id}` : ''}&returnTo=${encodeURIComponent(backHref)}`}
             className="inline-flex min-h-9 items-center gap-1.5 rounded-xl bg-primary px-3.5 py-2 text-xs font-black text-primary-foreground hover:bg-primary/90 transition-colors shrink-0"
           >
-            Open Unified Exam Builder →
+            Open Exam Builder →
           </Link>
         </div>
 

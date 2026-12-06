@@ -6,6 +6,7 @@ import { useRouter } from 'next/navigation';
 import Link from 'next/link';
 import { useAuth } from '@/contexts/auth-context';
 import { createClient } from '@/lib/supabase/client';
+import { toast } from 'sonner';
 import {
   ArrowLeftIcon, AcademicCapIcon, PlusIcon, TrashIcon,
   CheckIcon, ArrowPathIcon, ExclamationTriangleIcon, ChevronUpIcon, ChevronDownIcon,
@@ -86,6 +87,8 @@ export default function NewExamPage() {
   const preSit = searchParams?.get('sit');
   const preHostAssessment = parseHostAssessmentKind(searchParams?.get('host_assessment'));
   const preTitle = searchParams?.get('title') || '';
+  const rawReturnTo = searchParams?.get('returnTo') || '';
+  const preReturnTo = rawReturnTo.startsWith('/dashboard/') && !rawReturnTo.startsWith('//') ? rawReturnTo : '';
   const isMinimal = searchParams?.get('minimal') === 'true';
   const initialExamType: CbtExamType = preExamType === 'evaluation' ? 'evaluation' : 'examination';
   const initialSuggestion = buildCbtEntrySuggestion(initialExamType);
@@ -177,7 +180,8 @@ export default function NewExamPage() {
   };
   const hostKind = preHostAssessment || hostAssessmentKindFromExam({ title: form.title });
   const backHref =
-    hostKind && classId
+    preReturnTo ||
+    (hostKind && classId
       ? hostPaperDatasheetHref({
           kind: hostKind,
           classId,
@@ -188,12 +192,12 @@ export default function NewExamPage() {
         })
       : classId
         ? `/dashboard/classes/${classId}?operation=assessment`
-        : '/dashboard/cbt';
+        : '/dashboard/cbt');
   const backLabel = hostKind
     ? `Back to ${hostPaperLabel(hostKind)}`
     : classId && className
       ? `Back to ${className}`
-      : 'Back to CBT';
+      : 'Back to Exams';
   const questionPoints = paperTotalFromQuestions(
     questions.filter((question, index) => selectedQuestions.has(index) && question.question_text.trim()),
   );
@@ -728,19 +732,39 @@ export default function NewExamPage() {
       };
     });
     const nonEmptyCurrent = questions.filter(item => item.question_text.trim().length > 0);
-    const { unique: uniqueMapped } = dedupeCbtQuestions(
+    // Protect existing questions: never silently wipe them without explicit confirmation
+    const effectiveMode: 'append' | 'replace' =
+      importMode === 'replace' && nonEmptyCurrent.length > 0
+        ? (typeof window !== 'undefined' &&
+            window.confirm(
+              `Replace your ${nonEmptyCurrent.length} existing question${nonEmptyCurrent.length === 1 ? '' : 's'} with these new ones?\n\nClick Cancel to add them to your existing questions instead.`,
+            )
+            ? 'replace'
+            : 'append')
+        : importMode;
+
+    const { unique: uniqueMapped, skippedCount: duplicateCount } = dedupeCbtQuestions(
       mapped,
-      importMode === 'replace' || nonEmptyCurrent.length === 0
+      effectiveMode === 'replace' || nonEmptyCurrent.length === 0
         ? []
         : nonEmptyCurrent.map((item) => item.question_text),
     );
-    const next = importMode === 'replace' || nonEmptyCurrent.length === 0
+    const next = effectiveMode === 'replace' || nonEmptyCurrent.length === 0
       ? uniqueMapped
       : [...nonEmptyCurrent, ...uniqueMapped];
     const resolved = next.length > 0 ? next : [emptyQuestion()];
     setQuestions(resolved);
     setSelectedQuestions(new Set(resolved.map((_, idx) => idx)));
     setError(null);
+    if (uniqueMapped.length > 0) {
+      toast.success(
+        effectiveMode === 'replace'
+          ? `Loaded ${uniqueMapped.length} question${uniqueMapped.length === 1 ? '' : 's'}.`
+          : `Added ${uniqueMapped.length} new question${uniqueMapped.length === 1 ? '' : 's'}${duplicateCount > 0 ? ` (${duplicateCount} duplicate${duplicateCount === 1 ? '' : 's'} skipped)` : ''}.`,
+      );
+    } else if (duplicateCount > 0) {
+      toast.info(`All ${duplicateCount} selected question${duplicateCount === 1 ? ' is' : 's are'} already on this exam.`);
+    }
   };
   const removeQuestion = (i: number) => setQuestions(current => {
     setSelectedQuestions(selected => new Set(
@@ -909,13 +933,27 @@ export default function NewExamPage() {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(examPayload),
       });
-      if (!res.ok) { const j = await res.json(); throw new Error(j.error || 'Failed to create exam'); }
+      const createdJson = await res.json().catch(() => ({}));
+      if (!res.ok) { throw new Error(createdJson.error || 'Failed to create exam'); }
 
       if (typeof window !== 'undefined') {
         window.sessionStorage.removeItem(draftStorageKey);
       }
-      const kind = preHostAssessment || hostAssessmentKindFromExam({ title: form.title });
-      router.push(backHref);
+      const createdId = createdJson?.data?.id || createdJson?.id || null;
+      toast.success(
+        deliveryMode === 'print'
+          ? 'Printed exam paper saved!'
+          : form.is_active
+            ? 'Exam published and ready for students!'
+            : 'Exam saved as draft!',
+      );
+      if (preReturnTo || (hostKind && classId) || classId) {
+        router.push(backHref);
+      } else if (createdId) {
+        router.push(`/dashboard/cbt/${createdId}`);
+      } else {
+        router.push(backHref);
+      }
     } catch (e: any) {
       setError(e.message ?? 'Failed to create exam');
     } finally {
@@ -1004,7 +1042,7 @@ export default function NewExamPage() {
           <div className="min-w-0">
             <div className="flex flex-wrap items-center gap-2">
               <h1 className="text-lg sm:text-xl font-black tracking-tight text-foreground truncate">
-                {hostKind ? `Prepare ${hostPaperLabel(hostKind)}` : 'Create Assessment'}
+                {hostKind ? `Prepare ${hostPaperLabel(hostKind)}` : deliveryMode === 'print' ? 'New Printed Exam' : 'New Exam'}
               </h1>
               {className && (
                 <span className="inline-flex items-center px-2.5 py-0.5 rounded-full bg-muted border border-border text-[10px] font-bold text-foreground truncate max-w-[200px]">
@@ -1077,10 +1115,10 @@ export default function NewExamPage() {
               <div>
                 <h2 className="text-sm font-black text-foreground uppercase tracking-widest flex items-center gap-2">
                   <SparklesIcon className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
-                  1. Examiner Setup
+                  1. Exam Setup
                 </h2>
                 <p className="text-xs text-muted-foreground mt-0.5">
-                  Pick a blueprint &amp; class — programme, school, title, timing, and question mix configure automatically.
+                  Pick how students will sit, choose a class, and add or generate questions below.
                 </p>
               </div>
               {activePresetId && (
@@ -2097,7 +2135,15 @@ export default function NewExamPage() {
             <button type="submit" disabled={saving}
               className="w-full sm:w-auto flex items-center justify-center gap-2 px-6 py-2.5 bg-emerald-700 hover:bg-emerald-800 text-white text-sm font-black rounded-xl transition-all disabled:opacity-50 shadow-md">
               {saving ? <ArrowPathIcon className="w-4 h-4 animate-spin" /> : <CheckIcon className="w-4 h-4" />}
-              {saving ? 'Publishing…' : hostKind ? `Save ${hostPaperLabel(hostKind)}` : (form.is_active ? 'Publish & Assign Exam' : 'Save Draft')}
+              {saving
+                ? 'Saving…'
+                : hostKind
+                  ? `Save ${hostPaperLabel(hostKind)}`
+                  : deliveryMode === 'print'
+                    ? 'Save Printed Paper'
+                    : form.is_active
+                      ? 'Save & Publish Exam'
+                      : 'Save Draft'}
             </button>
           </div>
         </form>

@@ -6,6 +6,7 @@ import { logAudit } from '@/lib/audit/log';
 import { requireSupabaseWrite } from '@/lib/supabase/require-result';
 import { z } from 'zod';
 import { writtenQuestionDefinitionError } from '@/lib/exams/question-validation';
+import { dedupeCbtQuestions } from '@/lib/cbt/question-bank-catalog';
 
 const questionSchema = z.object({
   question_text: z.string().trim().min(1).max(10_000),
@@ -14,6 +15,7 @@ const questionSchema = z.object({
   options: z.array(z.string().trim().min(1).max(1000)).max(20).nullable().optional(),
   correct_answer: z.union([z.string().max(5000), z.number(), z.null()]).optional(),
   explanation: z.string().max(5000).nullable().optional(),
+  order_index: z.number().int().min(1).max(100_000).optional(),
 }).strict();
 
 async function examHasAttempts(db: ReturnType<typeof createAdminClient>, examId: string) {
@@ -93,9 +95,18 @@ export async function POST(request: Request, context: { params: Promise<{ id: st
 
   const rawBody = await request.json();
 
-  // Get next order_index
-  const { data: existing } = await db.from('exam_questions').select('order_index').eq('exam_id', exam_id).order('order_index', { ascending: false }).limit(1);
-  const nextOrder = (existing?.[0]?.order_index ?? 0) + 1;
+  // Fetch existing order_index + question texts so we prevent both order_index collisions and duplicate stems
+  const { data: existingRows } = await db
+    .from('exam_questions')
+    .select('order_index, question_text')
+    .eq('exam_id', exam_id)
+    .order('order_index', { ascending: false });
+  const maxOrder = (existingRows ?? []).reduce(
+    (max, r: any) => Math.max(max, Number(r.order_index) || 0),
+    0,
+  );
+  const existingTexts = (existingRows ?? []).map((r: any) => String(r.question_text ?? ''));
+  let nextOrder = maxOrder + 1;
 
   if (rawBody && typeof rawBody === 'object' && Array.isArray((rawBody as any).questions)) {
     const batchSchema = z.object({
@@ -117,32 +128,54 @@ export async function POST(request: Request, context: { params: Promise<{ id: st
       if (defErr) return NextResponse.json({ error: `Question #${i + 1}: ${defErr}` }, { status: 400 });
     }
 
-    const rowsToInsert = parsedBatch.data.questions.map((q, idx) => ({
-      exam_id,
-      question_text: q.question_text,
-      question_type: q.question_type || 'multiple_choice',
-      points: q.points || 1,
-      options: q.options || null,
-      correct_answer: q.correct_answer !== undefined && q.correct_answer !== '' ? String(q.correct_answer) : null,
-      explanation: q.explanation || null,
-      order_index: nextOrder + idx,
-    }));
+    // Deduplicate against questions already on this exam
+    const { unique: uniqueBatch } = dedupeCbtQuestions(parsedBatch.data.questions, existingTexts);
+    if (uniqueBatch.length === 0) {
+      return NextResponse.json({ data: [], skippedDuplicates: parsedBatch.data.questions.length }, { status: 200 });
+    }
 
-    const { data: insertedRows, error: batchErr } = await db
+    const buildRows = (startOrder: number) =>
+      uniqueBatch.map((q, idx) => ({
+        exam_id,
+        question_text: q.question_text,
+        question_type: q.question_type || 'multiple_choice',
+        points: q.points || 1,
+        options: q.options || null,
+        correct_answer: q.correct_answer !== undefined && q.correct_answer !== '' ? String(q.correct_answer) : null,
+        explanation: q.explanation || null,
+        order_index: startOrder + idx,
+      }));
+
+    let { data: insertedRows, error: batchErr } = await db
       .from('exam_questions')
-      .insert(rowsToInsert)
+      .insert(buildRows(nextOrder))
       .select();
 
+    // Retry once with fresh max(order_index) + 1 if a concurrent write hit a unique order_index constraint
+    if (batchErr && (batchErr.code === '23505' || /order_index|duplicate key/i.test(batchErr.message))) {
+      const { data: fresh } = await db
+        .from('exam_questions')
+        .select('order_index')
+        .eq('exam_id', exam_id)
+        .order('order_index', { ascending: false })
+        .limit(1);
+      nextOrder = ((fresh?.[0]?.order_index as number) ?? nextOrder) + 1;
+      const retry = await db.from('exam_questions').insert(buildRows(nextOrder)).select();
+      insertedRows = retry.data;
+      batchErr = retry.error;
+    }
+
     if (batchErr) return NextResponse.json({ error: batchErr.message }, { status: 500 });
+    const skippedDuplicates = parsedBatch.data.questions.length - uniqueBatch.length;
     await logAudit(db as any, {
       action: 'batch_add_written_exam_questions',
       actorId: user.id,
       resourceType: 'exam',
       resourceId: exam_id,
       tableName: 'exam_questions',
-      newValues: { exam_id, count: rowsToInsert.length },
+      newValues: { exam_id, count: uniqueBatch.length, skippedDuplicates },
     });
-    return NextResponse.json({ data: insertedRows ?? [] }, { status: 201 });
+    return NextResponse.json({ data: insertedRows ?? [], skippedDuplicates }, { status: 201 });
   }
 
   const parsed = questionSchema.safeParse(rawBody);
@@ -151,18 +184,32 @@ export async function POST(request: Request, context: { params: Promise<{ id: st
   const definitionError = writtenQuestionDefinitionError({ id: 'new', question_type, points, options, correct_answer });
   if (definitionError) return NextResponse.json({ error: definitionError }, { status: 400 });
 
-  const { data, error } = await db.from('exam_questions').insert([{
+  const buildSingleRow = (orderIdx: number) => ({
     exam_id,
     question_text,
     question_type: question_type || 'multiple_choice',
     points: points || 1,
     options: options || null,
-    correct_answer: correct_answer || null,
+    correct_answer: correct_answer !== undefined && correct_answer !== '' ? String(correct_answer) : null,
     explanation: explanation || null,
-    order_index: nextOrder,
-  }]).select().single();
+    order_index: orderIdx,
+  });
 
-  if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+  let { data, error } = await db.from('exam_questions').insert([buildSingleRow(nextOrder)]).select().single();
+  if (error && (error.code === '23505' || /order_index|duplicate key/i.test(error.message))) {
+    const { data: fresh } = await db
+      .from('exam_questions')
+      .select('order_index')
+      .eq('exam_id', exam_id)
+      .order('order_index', { ascending: false })
+      .limit(1);
+    nextOrder = ((fresh?.[0]?.order_index as number) ?? nextOrder) + 1;
+    const retry = await db.from('exam_questions').insert([buildSingleRow(nextOrder)]).select().single();
+    data = retry.data;
+    error = retry.error;
+  }
+
+  if (error || !data) return NextResponse.json({ error: error?.message || 'Failed to save question' }, { status: 500 });
   await logAudit(db as any, {
     action: 'add_written_exam_question', actorId: user.id,
     resourceType: 'exam_question', resourceId: data.id,
@@ -194,15 +241,21 @@ export async function PATCH(request: Request, context: { params: Promise<{ id: s
   const { count, error: scopeError } = await db.from('exam_questions').select('id', { count: 'exact', head: true }).eq('exam_id', exam_id).in('id', questions.map((question) => question.id));
   if (scopeError) return NextResponse.json({ error: scopeError.message }, { status: 500 });
   if ((count ?? 0) !== questions.length) return NextResponse.json({ error: 'One or more questions do not belong to this exam.' }, { status: 400 });
-  const updates = questions.map((q: { id: string; order_index: number }) =>
-    requireSupabaseWrite(
-      db.from('exam_questions').update({ order_index: q.order_index } as any).eq('id', q.id).eq('exam_id', exam_id),
-      `Reorder written exam question ${q.id}`,
-    )
-  );
-
+  // Two-phase reorder avoids unique (exam_id, order_index) index collisions when swapping positions
   try {
-    await Promise.all(updates);
+    for (let i = 0; i < questions.length; i++) {
+      const q = questions[i];
+      await requireSupabaseWrite(
+        db.from('exam_questions').update({ order_index: 100_000 + i } as any).eq('id', q.id).eq('exam_id', exam_id),
+        `Stage reorder written exam question ${q.id}`,
+      );
+    }
+    for (const q of questions) {
+      await requireSupabaseWrite(
+        db.from('exam_questions').update({ order_index: q.order_index } as any).eq('id', q.id).eq('exam_id', exam_id),
+        `Reorder written exam question ${q.id}`,
+      );
+    }
   } catch (error) {
     return NextResponse.json({ error: error instanceof Error ? error.message : String(error) }, { status: 500 });
   }
