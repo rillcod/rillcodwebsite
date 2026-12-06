@@ -1524,6 +1524,47 @@ ${autoPrint ? '<script>window.onload = () => { setTimeout(() => window.print(), 
           </div>
         </div>
 
+        {/* Fast 1-Tap Date of Payment Strip (avoids slow mobile calendar scrolling) */}
+        <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
+          <span className="font-black uppercase tracking-wider text-muted-foreground mr-0.5">Payment Date:</span>
+          {([
+            { label: 'Today', offset: 0 },
+            { label: 'Yesterday', offset: -1 },
+            { label: '2 Days Ago', offset: -2 },
+          ]).map(({ label, offset }) => {
+            const d = new Date();
+            d.setDate(d.getDate() + offset);
+            const iso = d.toISOString().split('T')[0];
+            const active = paymentDateInput === iso;
+            return (
+              <button
+                key={label}
+                type="button"
+                onClick={() => setPaymentDateInput(iso)}
+                className={`px-2.5 py-1 rounded-lg border font-bold transition-colors ${
+                  active
+                    ? 'bg-teal-700 text-white border-teal-700'
+                    : 'bg-card text-foreground border-border hover:border-teal-500/50'
+                }`}
+              >
+                {label}
+              </button>
+            );
+          })}
+          {entries.some((e) => !e.payment_date) && paymentDateInput && (
+            <button
+              type="button"
+              onClick={() => {
+                persistEntries(entries.map((e) => (e.payment_date ? e : { ...e, payment_date: paymentDateInput })));
+                toast.success('Applied payment date to undated rows.');
+              }}
+              className="ml-auto px-2.5 py-1 rounded-lg border border-teal-600/35 bg-teal-500/10 text-teal-800 dark:text-teal-300 font-bold hover:bg-teal-500/20"
+            >
+              Fill Blank Dates
+            </button>
+          )}
+        </div>
+
         {/* Quick Class Chips */}
         <div className="flex flex-wrap gap-1">
           {QUICK_CLASSES.map((g) => (
