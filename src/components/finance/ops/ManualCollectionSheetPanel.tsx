@@ -26,6 +26,7 @@ import {
 } from '@/lib/billing/class-grouping';
 import { extractDocumentText } from '@/lib/files/extract-document-text';
 import { normalizePaymentDate, parseMoneyCell, parsePaymentUploadText } from '@/lib/finance/parse-payment-upload';
+import { downloadXlsxWorkbook, type XlsxSheetSpec } from '@/lib/finance/export-xlsx';
 
 const QUICK_CLASSES = [
   'Nursery 1', 'Nursery 2', 'Nursery 3',
@@ -156,8 +157,10 @@ export function ManualCollectionSheetPanel({
   const [blankRowCount, setBlankRowCount] = useState<number>(25);
 
   // Inline PDF Preview (works even when mobile browsers block pop-ups!)
-  const [previewDoc, setPreviewDoc] = useState<{ title: string; html: string } | null>(null);
+  const [previewDoc, setPreviewDoc] = useState<{ title: string; html: string; mode: 'filled' | 'blank' } | null>(null);
   const previewIframeRef = useRef<HTMLIFrameElement | null>(null);
+  const [pdfDisplayMode, setPdfDisplayMode] = useState<'detailed' | 'executive' | 'compact'>('detailed');
+  const [sortBy, setSortBy] = useState<'class_name' | 'name_asc' | 'date_desc' | 'amount_desc' | 'receipt_asc'>('class_name');
 
   // Quick-add inputs + keyboard autocomplete
   const [nameInput, setNameInput] = useState('');
@@ -829,9 +832,53 @@ export function ManualCollectionSheetPanel({
     return { totalAmount, rPct, sPct, rillcodAmount, schoolAmount };
   }, [visibleEntries, rillcodPct]);
 
-  // ── Build Clean, Focused PDF HTML (Truly Blank OR Filled) ─────────
-  const buildSheetHtml = (mode: 'filled' | 'blank', forceAllClasses: boolean, autoPrint: boolean) => {
-    const printScope = forceAllClasses ? entries : visibleEntries;
+  const sortPaymentRows = (
+    rows: ManualSheetEntry[],
+    mode: 'class_name' | 'name_asc' | 'date_desc' | 'amount_desc' | 'receipt_asc' = sortBy,
+  ): ManualSheetEntry[] => {
+    const copy = [...rows];
+    copy.sort((a, b) => {
+      if (mode === 'name_asc') return a.full_name.localeCompare(b.full_name, undefined, { sensitivity: 'base' });
+      if (mode === 'date_desc') {
+        const da = a.payment_date || '';
+        const db = b.payment_date || '';
+        if (da !== db) return db.localeCompare(da);
+        return a.full_name.localeCompare(b.full_name, undefined, { sensitivity: 'base' });
+      }
+      if (mode === 'amount_desc') {
+        const diff = (Number(b.amount) || 0) - (Number(a.amount) || 0);
+        return diff !== 0 ? diff : a.full_name.localeCompare(b.full_name, undefined, { sensitivity: 'base' });
+      }
+      if (mode === 'receipt_asc') {
+        const ra = (a.receipt_no || '').trim();
+        const rb = (b.receipt_no || '').trim();
+        if (ra && rb) return ra.localeCompare(rb, undefined, { numeric: true, sensitivity: 'base' });
+        if (ra) return -1;
+        if (rb) return 1;
+        return a.full_name.localeCompare(b.full_name, undefined, { sensitivity: 'base' });
+      }
+      // Default: class_name (Nursery -> Basic -> JSS -> SS, then A-Z)
+      const rankDiff = collectionGradeRank(a.class_label) - collectionGradeRank(b.class_label);
+      if (rankDiff !== 0) return rankDiff;
+      const clsDiff = (a.class_label || '').localeCompare(b.class_label || '', undefined, { numeric: true });
+      if (clsDiff !== 0) return clsDiff;
+      return a.full_name.localeCompare(b.full_name, undefined, { sensitivity: 'base' });
+    });
+    return copy;
+  };
+
+  // ── Build Clean, Professional Print-Friendly PDF HTML (Detailed | Executive | Compact) ──
+  const buildSheetHtml = (
+    mode: 'filled' | 'blank',
+    forceAllClasses: boolean,
+    autoPrint: boolean,
+    overrideDisplay?: 'detailed' | 'executive' | 'compact',
+    overrideSort?: 'class_name' | 'name_asc' | 'date_desc' | 'amount_desc' | 'receipt_asc',
+  ) => {
+    const activeDisplay = mode === 'blank' ? 'detailed' : (overrideDisplay ?? pdfDisplayMode);
+    const activeSort = overrideSort ?? sortBy;
+    const rawScope = forceAllClasses ? entries : visibleEntries;
+    const printScope = sortPaymentRows(rawScope, activeSort);
     const scopeClass = forceAllClasses ? '' : activeClassFilter;
     const today = new Date().toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' });
     const docRef = docRefInput.trim() || `CS-${Date.now().toString(36).toUpperCase().slice(-6)}`;
@@ -851,13 +898,17 @@ export function ManualCollectionSheetPanel({
       groupByParentGrade: true,
     });
 
+    const isCompact = activeDisplay === 'compact';
+    const isExecutive = activeDisplay === 'executive';
+    const useClassGrouping = groupByClass && activeSort === 'class_name' && printGroups.length > 1;
+
     const renderRow = (e: ManualSheetEntry, num: number) => `<tr>
       <td style="text-align:center;color:#64748b;font-weight:700">${num}</td>
       <td style="font-weight:700;color:#0f172a">${escapeHtml(e.full_name)}</td>
       <td style="text-align:center;font-weight:600">${escapeHtml(normalizeCollectionClass(e.class_label) || e.class_label || '—')}</td>
       <td style="text-align:right;font-weight:700">${e.amount > 0 ? fmtMoney(e.amount) : '—'}</td>
       <td style="text-align:center;font-family:monospace;font-weight:700">${e.receipt_no ? escapeHtml(e.receipt_no) : '<span style="display:inline-block;width:85%;border-bottom:1px solid #94a3b8;height:11px">&nbsp;</span>'}</td>
-      <td style="text-align:center;font-size:9.5px;font-weight:700;color:#0f172a">${e.payment_date ? escapeHtml(formatPaymentDateShort(e.payment_date)) : '<span style="color:#94a3b8">—</span>'}</td>
+      <td style="text-align:center;font-size:${isCompact ? '8.5px' : '9.5px'};font-weight:700;color:#0f172a">${e.payment_date ? escapeHtml(formatPaymentDateShort(e.payment_date)) : '<span style="color:#94a3b8">—</span>'}</td>
     </tr>`;
 
     const rowsHtml =
@@ -874,28 +925,28 @@ export function ManualCollectionSheetPanel({
               </tr>`,
             )
             .join('')
-        : groupByClass && printGroups.length > 1
+        : useClassGrouping
           ? printGroups
               .map(
                 (grp) => `
                   <tr class="class-band">
-                    <td colspan="6" style="background:#ccfbf1;color:#115e59;font-weight:900;font-size:9.5px;text-transform:uppercase;letter-spacing:.4px;padding:5px 8px;border:1px solid #0f766e">
+                    <td colspan="6" style="background:${isCompact ? '#f1f5f9' : '#ccfbf1'};color:${isCompact ? '#0f172a' : '#115e59'};font-weight:900;font-size:${isCompact ? '8.5px' : '9.5px'};text-transform:uppercase;letter-spacing:.4px;padding:${isCompact ? '3.5px 6px' : '5px 8px'};border:1px solid ${isCompact ? '#64748b' : '#0f766e'}">
                       <span>${escapeHtml(grp.classLabel)}</span>
-                      <span style="float:right;font-weight:800;color:#0f766e">${grp.studentCount} Student${grp.studentCount === 1 ? '' : 's'} · ${fmtMoney(grp.totalAmount)}</span>
+                      <span style="float:right;font-weight:800;color:${isCompact ? '#0f172a' : '#0f766e'}">${grp.studentCount} Student${grp.studentCount === 1 ? '' : 's'} · ${fmtMoney(grp.totalAmount)}</span>
                     </td>
                   </tr>
                   ${grp.rows.map((e, idx) => renderRow(e, idx + 1)).join('')}
                 `,
               )
               .join('')
-          : (groupByClass ? printGroups.flatMap((g) => g.rows) : printScope)
+          : printScope
               .map((e, i) => renderRow(e, i + 1))
               .join('');
 
     const classSummaryHtml =
-      mode === 'filled' && groupByClass && printGroups.length > 1
+      mode === 'filled' && (isExecutive || (useClassGrouping && printGroups.length > 1))
         ? buildClassSummaryTableHtml(printGroups, {
-            accentHex: '0f766e',
+            accentHex: isCompact ? '1e293b' : '0f766e',
             fmtMoney,
             mode: 'collection',
             showSplit,
@@ -909,34 +960,54 @@ export function ManualCollectionSheetPanel({
         ? `<div class="bank-line keep"><strong>Remittance Account:</strong> ${escapeHtml(firstBank.bank_name)} · <span style="font-family:monospace;font-weight:900">${escapeHtml(firstBank.account_number)}</span> · ${escapeHtml(firstBank.account_name)}</div>`
         : '';
 
+    const sortLabels: Record<typeof activeSort, string> = {
+      class_name: 'Class → Name',
+      name_asc: 'Name (A–Z)',
+      date_desc: 'Payment Date (Newest)',
+      amount_desc: 'Amount (High → Low)',
+      receipt_asc: 'Receipt No.',
+    };
+
+    const docHeading =
+      mode === 'blank'
+        ? 'Blank Fee Collection Sheet'
+        : isExecutive
+          ? 'Executive Fee Collection Summary'
+          : isCompact
+            ? 'Compact Fee Collection Register'
+            : 'Fee Collection Schedule';
+
+    const accentColor = isCompact ? '#1e293b' : '#0f766e';
+    const tintBg = isCompact ? '#ffffff' : '#f0fdfa';
+
     const html = `<!DOCTYPE html><html><head><meta charset="UTF-8"/>
-<title>${mode === 'blank' ? 'Blank Collection Sheet' : 'Fee Collection Sheet'} — ${escapeHtml(schoolName || 'School')}</title>
+<title>${docHeading} — ${escapeHtml(schoolName || 'School')}</title>
 <style>
 *{box-sizing:border-box;margin:0;padding:0}
-body{font-family:'Segoe UI',Arial,sans-serif;background:#fff;color:#0f172a;padding:12px 15px;font-size:10.5px;line-height:1.35;-webkit-print-color-adjust:exact;print-color-adjust:exact}
-@page{size:A4 portrait;margin:9mm 10mm}
+body{font-family:'Segoe UI',Arial,sans-serif;background:#fff;color:#0f172a;padding:${isCompact ? '8px 10px' : '12px 15px'};font-size:${isCompact ? '9.2px' : '10.5px'};line-height:${isCompact ? '1.22' : '1.35'};-webkit-print-color-adjust:exact;print-color-adjust:exact}
+@page{size:A4 portrait;margin:${isCompact ? '6mm 7mm' : '9mm 10mm'}}
 @media print{body{padding:0}.keep{break-inside:avoid;page-break-inside:avoid}thead{display:table-header-group}tr{break-inside:avoid;page-break-inside:avoid}}
-.header{display:flex;align-items:center;justify-content:space-between;gap:12px;border-bottom:2.5px solid #0f766e;padding-bottom:7px;margin-bottom:8px}
+.header{display:flex;align-items:center;justify-content:space-between;gap:12px;border-bottom:${isCompact ? '1.5px' : '2.5px'} solid ${accentColor};padding-bottom:${isCompact ? '5px' : '7px'};margin-bottom:${isCompact ? '6px' : '8px'}}
 .logo-block{display:flex;align-items:center;gap:9px}
-.logo{width:40px;height:40px;object-fit:contain}
-.org-name{font-size:14px;font-weight:900;color:#0f766e}
+.logo{width:${isCompact ? '30px' : '40px'};height:${isCompact ? '30px' : '40px'};object-fit:contain}
+.org-name{font-size:${isCompact ? '12px' : '14px'};font-weight:900;color:${accentColor}}
 .org-sub{font-size:8px;color:#64748b;margin-top:1px}
 .doc-right{text-align:right}
-.doc-title{font-size:12.5px;font-weight:900;text-transform:uppercase;color:#0f172a}
-.doc-ref{font-size:9px;color:#475569;margin-top:2px}
-.meta-line{display:flex;flex-wrap:wrap;justify-content:space-between;gap:6px 14px;padding:6px 10px;background:#f0fdfa;border:1px solid #0f766e30;border-radius:5px;margin-bottom:9px;font-size:10px}
-table{width:100%;border-collapse:collapse;margin-bottom:8px}
-thead tr{background:#0f766e;color:#fff}
-thead th{padding:6px 7px;text-align:left;font-size:8.5px;font-weight:800;text-transform:uppercase;border:1px solid #0f766e}
-tbody td{padding:5.5px 7px;border:1px solid #cbd5e1;vertical-align:middle}
-tbody tr:nth-child(even){background:#f8fafc}
-tbody tr.class-band td{background:#ccfbf1!important}
-.totals-bar{display:flex;flex-wrap:wrap;border:1.5px solid #0f766e;border-radius:6px;overflow:hidden;margin:8px 0;background:#f0fdfa}
+.doc-title{font-size:${isCompact ? '11px' : '12.5px'};font-weight:900;text-transform:uppercase;color:#0f172a}
+.doc-ref{font-size:8.5px;color:#475569;margin-top:2px}
+.meta-line{display:flex;flex-wrap:wrap;justify-content:space-between;gap:6px 14px;padding:${isCompact ? '4px 8px' : '6px 10px'};background:${tintBg};border:1px solid ${isCompact ? '#94a3b8' : '#0f766e30'};border-radius:5px;margin-bottom:${isCompact ? '6px' : '9px'};font-size:${isCompact ? '9px' : '10px'}}
+table{width:100%;border-collapse:collapse;margin-bottom:${isCompact ? '6px' : '8px'}}
+thead tr{background:${isCompact ? '#f1f5f9' : accentColor};color:${isCompact ? '#0f172a' : '#fff'}}
+thead th{padding:${isCompact ? '4px 5px' : '6px 7px'};text-align:left;font-size:${isCompact ? '8px' : '8.5px'};font-weight:800;text-transform:uppercase;border:1px solid ${isCompact ? '#64748b' : accentColor}}
+tbody td{padding:${isCompact ? '3px 5px' : '5.5px 7px'};border:1px solid #cbd5e1;vertical-align:middle}
+tbody tr:nth-child(even){background:${isCompact ? '#fff' : '#f8fafc'}}
+tbody tr.class-band td{background:${isCompact ? '#f1f5f9' : '#ccfbf1'}!important}
+.totals-bar{display:flex;flex-wrap:wrap;border:1.5px solid ${accentColor};border-radius:6px;overflow:hidden;margin:8px 0;background:${tintBg}}
 .t-cell{flex:1;min-width:105px;padding:7px 10px;text-align:center;border-right:1px solid #cbd5e1}
 .t-cell:last-child{border-right:none}
-.t-cell.hi{background:#0f766e;color:#fff}
+.t-cell.hi{background:${isCompact ? '#f1f5f9' : accentColor};color:${isCompact ? '#0f172a' : '#fff'}}
 .t-lbl{font-size:7.5px;font-weight:800;text-transform:uppercase;color:#475569}
-.t-cell.hi .t-lbl{color:rgba(255,255,255,0.85)}
+.t-cell.hi .t-lbl{color:${isCompact ? '#475569' : 'rgba(255,255,255,0.85)'}}
 .t-val{font-size:13.5px;font-weight:900;margin-top:1px}
 .bank-line{padding:6px 10px;border:1px solid #cbd5e1;border-radius:5px;background:#f8fafc;font-size:9.5px;color:#334155;margin-bottom:8px}
 .note-line{padding:6px 10px;border:1px solid #fde68a;border-radius:5px;background:#fffbeb;font-size:9.5px;color:#92400e;margin-bottom:8px}
@@ -954,8 +1025,8 @@ tbody tr.class-band td{background:#ccfbf1!important}
     </div>
   </div>
   <div class="doc-right">
-    <div class="doc-title">${mode === 'blank' ? 'Blank Fee Collection Sheet' : 'Fee Collection Schedule'}</div>
-    <div class="doc-ref">Ref: <strong style="font-family:monospace;color:#0f766e">${escapeHtml(docRef)}</strong> · ${today}</div>
+    <div class="doc-title">${docHeading}</div>
+    <div class="doc-ref">Ref: <strong style="font-family:monospace;color:${accentColor}">${escapeHtml(docRef)}</strong> · ${today}</div>
   </div>
 </div>
 
@@ -964,8 +1035,10 @@ tbody tr.class-band td{background:#ccfbf1!important}
   <div><strong>Term:</strong> ${escapeHtml(termLabel)}</div>
   ${scopeClass ? `<div><strong>Class:</strong> ${escapeHtml(scopeClass)}</div>` : ''}
   ${mode === 'filled' && rateNum > 0 ? `<div><strong>Rate:</strong> ${fmtMoney(rateNum)}</div>` : ''}
+  ${mode === 'filled' && !isExecutive ? `<div><strong>Sorted:</strong> ${escapeHtml(sortLabels[activeSort])}</div>` : ''}
 </div>
 
+${!isExecutive ? `
 <table>
   <thead>
     <tr>
@@ -979,6 +1052,7 @@ tbody tr.class-band td{background:#ccfbf1!important}
   </thead>
   <tbody>${rowsHtml}</tbody>
 </table>
+` : ''}
 
 ${classSummaryHtml}
 
@@ -1014,6 +1088,73 @@ ${autoPrint ? '<script>window.onload = () => { setTimeout(() => window.print(), 
     return { html, docRef, amount: printTotalAmt, studentCount: printScope.length };
   };
 
+  const handleExportXlsx = () => {
+    if (visibleEntries.length === 0) {
+      toast.error('Add at least one student first.');
+      return;
+    }
+    const sorted = sortPaymentRows(visibleEntries, sortBy);
+    const totalAmt = sorted.reduce((s, e) => s + (Number(e.amount) || 0), 0);
+    const rPct = Math.min(100, Math.max(0, parseFloat(rillcodPct) || 0));
+    const sPct = Math.max(0, Math.round((100 - rPct) * 100) / 100);
+    const curSym = currency === 'USD' ? '$' : '₦';
+    const slug = (schoolName || 'school').toLowerCase().replace(/[^a-z0-9]+/g, '-');
+
+    const sheets: XlsxSheetSpec[] = [
+      {
+        name: 'Payments',
+        title: `${schoolName || 'School'} — Fee Collection Schedule`,
+        subtitle: `${termLabel}${activeClassFilter ? ` · ${activeClassFilter}` : ''} · Exported ${new Date().toLocaleDateString('en-GB')}`,
+        headers: ['#', 'Student Full Name', 'Class', `Amount (${curSym})`, 'Receipt No.', 'Date of Payment'],
+        rows: sorted.map((e, idx) => [
+          idx + 1,
+          e.full_name,
+          normalizeCollectionClass(e.class_label) || e.class_label || '',
+          Number(e.amount) || 0,
+          e.receipt_no || '',
+          e.payment_date || '',
+        ]),
+        totalsRow: ['', `GRAND TOTAL (${sorted.length} Students)`, '', totalAmt, '', ''],
+        columnWidths: [6, 30, 14, 16, 18, 16],
+      },
+    ];
+
+    const groups = groupBillingRowsByClass(sorted, {
+      getClass: (e) => e.class_label,
+      getName: (e) => e.full_name,
+      getAmount: (e) => Number(e.amount) || 0,
+      hasReceipt: (e) => Boolean(e.receipt_no.trim()),
+      groupByParentGrade: true,
+    });
+
+    if (groups.length > 1 || showSplit) {
+      const rTotal = Math.round((totalAmt * rPct) / 100);
+      const sTotal = Math.max(0, totalAmt - rTotal);
+      sheets.push({
+        name: 'Class Summary',
+        title: `${schoolName || 'School'} — Class Summary`,
+        subtitle: `${termLabel}${showSplit ? ` · Split: ${rPct}% Rillcod / ${sPct}% School` : ''}`,
+        headers: showSplit
+          ? ['Class', 'Students', `Gross (${curSym})`, `School ${sPct}% (${curSym})`, `Rillcod ${rPct}% (${curSym})`]
+          : ['Class', 'Students', `Gross (${curSym})`],
+        rows: groups.map((g) => {
+          const rAmt = Math.round((g.totalAmount * rPct) / 100);
+          const sAmt = Math.max(0, g.totalAmount - rAmt);
+          return showSplit
+            ? [g.classLabel, g.studentCount, g.totalAmount, sAmt, rAmt]
+            : [g.classLabel, g.studentCount, g.totalAmount];
+        }),
+        totalsRow: showSplit
+          ? ['GRAND TOTAL', sorted.length, totalAmt, sTotal, rTotal]
+          : ['GRAND TOTAL', sorted.length, totalAmt],
+        columnWidths: showSplit ? [18, 12, 18, 18, 18] : [20, 14, 18],
+      });
+    }
+
+    downloadXlsxWorkbook(`fee-collection-${slug}.xlsx`, sheets);
+    toast.success(`Downloaded Excel workbook (${sorted.length} rows, ${sheets.length} sheet${sheets.length === 1 ? '' : 's'}).`);
+  };
+
   const printSheet = (mode: 'filled' | 'blank', forceAllClasses = false) => {
     const printScope = forceAllClasses ? entries : visibleEntries;
     if (mode === 'filled' && printScope.length === 0) {
@@ -1035,6 +1176,7 @@ ${autoPrint ? '<script>window.onload = () => { setTimeout(() => window.print(), 
       setPreviewDoc({
         title: mode === 'blank' ? 'Blank Collection Sheet Preview' : 'Fee Collection Schedule Preview',
         html: buildSheetHtml(mode, forceAllClasses, false).html,
+        mode,
       });
       toast.info('Opened inline preview — tap Print PDF inside.');
       return;
@@ -1043,15 +1185,20 @@ ${autoPrint ? '<script>window.onload = () => { setTimeout(() => window.print(), 
     w.document.close();
   };
 
-  const openInlinePreview = (mode: 'filled' | 'blank') => {
+  const openInlinePreview = (
+    mode: 'filled' | 'blank',
+    overrideDisplay?: 'detailed' | 'executive' | 'compact',
+    overrideSort?: 'class_name' | 'name_asc' | 'date_desc' | 'amount_desc' | 'receipt_asc',
+  ) => {
     if (mode === 'filled' && visibleEntries.length === 0) {
       toast.error('Add at least one student first.');
       return;
     }
-    const built = buildSheetHtml(mode, false, false);
+    const built = buildSheetHtml(mode, false, false, overrideDisplay, overrideSort);
     setPreviewDoc({
       title: mode === 'blank' ? 'Blank Collection Sheet Preview' : 'Fee Collection Schedule Preview',
       html: built.html,
+      mode,
     });
   };
 
@@ -1897,57 +2044,119 @@ ${autoPrint ? '<script>window.onload = () => { setTimeout(() => window.print(), 
         </div>
       )}
 
-      {/* Clean Print, Preview & Export Action Bar */}
-      <div className="flex flex-wrap items-center gap-2">
-        <button
-          type="button"
-          onClick={() => printSheet('filled', false)}
-          disabled={visibleEntries.length === 0}
-          className="inline-flex min-h-10 items-center gap-2 px-4 py-2 rounded-xl bg-teal-700 hover:bg-teal-800 disabled:opacity-40 text-white text-xs font-black uppercase tracking-wider shadow-sm"
-        >
-          <PrinterIcon className="w-4 h-4" />
-          {activeClassFilter ? `Print ${activeClassFilter} (${visibleEntries.length})` : `Print Filled Sheet (${entries.length})`}
-        </button>
-        {activeClassFilter && entries.length > visibleEntries.length && (
+      {/* Smart PDF Display Mode, Sort & Export Bar */}
+      <div className="rounded-2xl border border-border bg-card p-3.5 space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-2.5">
+          {/* PDF Render Mode Selector */}
+          <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
+            <span className="font-black uppercase tracking-wider text-muted-foreground mr-0.5">PDF Style:</span>
+            {([
+              { id: 'detailed' as const, label: 'Detailed Schedule' },
+              { id: 'executive' as const, label: 'Executive Summary' },
+              { id: 'compact' as const, label: 'Compact Ink-Saver' },
+            ]).map((m) => (
+              <button
+                key={m.id}
+                type="button"
+                onClick={() => {
+                  setPdfDisplayMode(m.id);
+                  if (previewDoc?.mode === 'filled') openInlinePreview('filled', m.id, sortBy);
+                }}
+                className={`px-2.5 py-1 rounded-lg border font-bold transition-colors ${
+                  pdfDisplayMode === m.id
+                    ? 'bg-teal-700 text-white border-teal-700'
+                    : 'bg-background text-foreground border-border hover:border-teal-500/50'
+                }`}
+              >
+                {m.label}
+              </button>
+            ))}
+          </div>
+
+          {/* Smart Sort Selector */}
+          <div className="flex items-center gap-1.5 text-[11px]">
+            <label htmlFor="finance-smart-sort" className="font-black uppercase tracking-wider text-muted-foreground">
+              Sort:
+            </label>
+            <select
+              id="finance-smart-sort"
+              value={sortBy}
+              onChange={(e) => {
+                const nextSort = e.target.value as typeof sortBy;
+                setSortBy(nextSort);
+                if (previewDoc?.mode === 'filled') openInlinePreview('filled', pdfDisplayMode, nextSort);
+              }}
+              className="px-2.5 py-1 rounded-lg border border-border bg-background text-xs font-bold text-foreground focus:outline-none focus:border-teal-600"
+            >
+              <option value="class_name">Class → Name</option>
+              <option value="name_asc">Name (A–Z)</option>
+              <option value="date_desc">Payment Date (Newest)</option>
+              <option value="amount_desc">Amount (High → Low)</option>
+              <option value="receipt_asc">Receipt No.</option>
+            </select>
+          </div>
+        </div>
+
+        {/* Clean Print, Preview & Export Action Buttons */}
+        <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-border/60">
           <button
             type="button"
-            onClick={() => printSheet('filled', true)}
-            className="inline-flex min-h-10 items-center gap-1.5 px-3.5 py-2 rounded-xl border border-teal-600/40 bg-card hover:bg-teal-500/10 text-teal-800 dark:text-teal-300 text-xs font-black uppercase"
+            onClick={() => printSheet('filled', false)}
+            disabled={visibleEntries.length === 0}
+            className="inline-flex min-h-10 items-center gap-2 px-4 py-2 rounded-xl bg-teal-700 hover:bg-teal-800 disabled:opacity-40 text-white text-xs font-black uppercase tracking-wider shadow-sm"
           >
-            Print All ({entries.length})
+            <PrinterIcon className="w-4 h-4" />
+            {activeClassFilter ? `Print ${activeClassFilter} PDF (${visibleEntries.length})` : `Print / Save PDF (${entries.length})`}
           </button>
-        )}
-        <button
-          type="button"
-          onClick={() => printSheet('blank', false)}
-          className="inline-flex min-h-10 items-center gap-2 px-4 py-2 rounded-xl border border-teal-600/40 bg-teal-500/10 hover:bg-teal-500/20 text-teal-800 dark:text-teal-300 text-xs font-black uppercase tracking-wider"
-        >
-          <DocumentTextIcon className="w-4 h-4" />
-          Print Truly Blank ({blankRowCount} rows)
-        </button>
-        <button
-          type="button"
-          onClick={() => openInlinePreview(entries.length > 0 ? 'filled' : 'blank')}
-          className="inline-flex min-h-10 items-center gap-1.5 px-3 py-2 rounded-xl border border-border bg-card hover:bg-muted text-xs font-bold text-foreground"
-        >
-          <EyeIcon className="w-4 h-4" /> Preview
-        </button>
-        <button
-          type="button"
-          onClick={handleCopySummary}
-          disabled={visibleEntries.length === 0}
-          className="inline-flex min-h-10 items-center gap-1.5 px-3 py-2 rounded-xl border border-border bg-card hover:bg-muted disabled:opacity-40 text-xs font-bold text-foreground"
-        >
-          <ClipboardIcon className="w-4 h-4" /> WhatsApp
-        </button>
-        <button
-          type="button"
-          onClick={handleExportCsv}
-          disabled={visibleEntries.length === 0}
-          className="inline-flex min-h-10 items-center gap-1.5 px-3 py-2 rounded-xl border border-border bg-card hover:bg-muted disabled:opacity-40 text-xs font-bold text-foreground"
-        >
-          CSV
-        </button>
+          {activeClassFilter && entries.length > visibleEntries.length && (
+            <button
+              type="button"
+              onClick={() => printSheet('filled', true)}
+              className="inline-flex min-h-10 items-center gap-1.5 px-3.5 py-2 rounded-xl border border-teal-600/40 bg-card hover:bg-teal-500/10 text-teal-800 dark:text-teal-300 text-xs font-black uppercase"
+            >
+              Print All ({entries.length})
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={() => openInlinePreview(entries.length > 0 ? 'filled' : 'blank')}
+            className="inline-flex min-h-10 items-center gap-1.5 px-3 py-2 rounded-xl border border-border bg-background hover:bg-muted text-xs font-bold text-foreground"
+          >
+            <EyeIcon className="w-4 h-4" /> Live Preview
+          </button>
+          <button
+            type="button"
+            onClick={handleExportXlsx}
+            disabled={visibleEntries.length === 0}
+            className="inline-flex min-h-10 items-center gap-1.5 px-3.5 py-2 rounded-xl bg-emerald-700 hover:bg-emerald-800 disabled:opacity-40 text-white text-xs font-black shadow-sm"
+          >
+            Excel (.xlsx)
+          </button>
+          <button
+            type="button"
+            onClick={handleExportCsv}
+            disabled={visibleEntries.length === 0}
+            className="inline-flex min-h-10 items-center gap-1.5 px-3 py-2 rounded-xl border border-border bg-background hover:bg-muted disabled:opacity-40 text-xs font-bold text-foreground"
+          >
+            CSV
+          </button>
+          <button
+            type="button"
+            onClick={handleCopySummary}
+            disabled={visibleEntries.length === 0}
+            className="inline-flex min-h-10 items-center gap-1.5 px-3 py-2 rounded-xl border border-border bg-background hover:bg-muted disabled:opacity-40 text-xs font-bold text-foreground"
+          >
+            <ClipboardIcon className="w-4 h-4" /> WhatsApp
+          </button>
+          <button
+            type="button"
+            onClick={() => printSheet('blank', false)}
+            className="inline-flex min-h-10 items-center gap-1.5 px-3 py-2 rounded-xl border border-border bg-background hover:bg-muted text-xs font-bold text-muted-foreground hover:text-foreground ml-auto"
+          >
+            <DocumentTextIcon className="w-4 h-4" />
+            Blank Sheet ({blankRowCount})
+          </button>
+        </div>
       </div>
 
       {/* Inline PDF Preview Pane (Popup-Blocker Proof on Phones & Tablets) */}

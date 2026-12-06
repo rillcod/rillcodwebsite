@@ -521,21 +521,33 @@ function OverviewTab({ profile }: { profile: any }) {
     : invoices;
 
   return (
-    <div className="space-y-6">
-      <div className="bg-card/90 backdrop-blur-2xl border border-border/80 rounded-3xl p-6 sm:p-8 relative overflow-hidden shadow-xl">
-        <div className="absolute top-0 right-0 w-48 h-48 bg-primary/10 rounded-full blur-3xl pointer-events-none" />
-        <div className="relative z-10">
-          <span className="inline-block px-3 py-1 bg-brand-red-accent text-white text-[9px] font-black uppercase tracking-widest rounded-full shadow-sm mb-2">
-            Finance &amp; Operations
-          </span>
-          <h2 className="text-2xl sm:text-3xl font-black text-foreground uppercase tracking-tight mt-0.5">
-            {isSchoolView ? 'School billing summary' : 'Finance summary & documents'}
+    <div className="space-y-5">
+      <div className="flex flex-col gap-3 rounded-2xl border border-border bg-card p-4 sm:p-5 shadow-sm sm:flex-row sm:items-center sm:justify-between">
+        <div className="min-w-0">
+          <h2 className="text-lg sm:text-xl font-black text-foreground tracking-tight">
+            {isSchoolView ? 'School Billing Summary' : 'Finance Reports & Billing Documents'}
           </h2>
-          <p className="text-sm text-muted-foreground font-medium mt-1">
+          <p className="text-xs text-muted-foreground mt-0.5">
             {isSchoolView
-              ? 'KPIs, PDF downloads, proof uploads, and statements Rillcod sent you. Day-to-day work stays on Today / Invoices / Collections.'
-              : 'Period KPIs, CSV export, invoice history, and Billing Docs. Use Today for the live action queue — not a second copy of this summary.'}
+              ? 'View your balances, download PDF statements, and upload payment proof.'
+              : 'Revenue KPIs, school statements, payment registers, and Excel/PDF exports. Manage individual invoices in the Invoices tab.'}
           </p>
+        </div>
+        <div className="flex flex-wrap items-center gap-2 shrink-0">
+          <button
+            type="button"
+            onClick={exportInvoicesCsv}
+            disabled={Boolean(loadError)}
+            className="inline-flex min-h-9 items-center gap-1.5 px-3.5 py-2 bg-primary text-primary-foreground font-bold text-xs rounded-xl shadow-sm hover:opacity-90 transition-opacity disabled:cursor-not-allowed disabled:opacity-50"
+          >
+            <DocumentArrowDownIcon className="w-4 h-4" /> Export CSV
+          </button>
+          <Link
+            href="/dashboard/finance?workspace=invoices&ops=invoices"
+            className="inline-flex min-h-9 items-center gap-1.5 px-3 py-2 bg-background hover:bg-muted border border-border text-foreground font-bold text-xs rounded-xl transition-colors"
+          >
+            <EyeIcon className="w-4 h-4" /> Open Invoices
+          </Link>
         </div>
       </div>
 
@@ -563,39 +575,19 @@ function OverviewTab({ profile }: { profile: any }) {
         </p>
       )}
 
-      {!loadError && <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+      {!loadError && <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
         <KpiCard label="Net Revenue" value={fmt('NGN', totalRevenue)} sub={refundedAmount ? `${fmt('NGN', refundedAmount)} refunded` : 'Completed payments less refunds'} color="bg-emerald-500" />
         <KpiCard label="Outstanding" value={fmt('NGN', outstanding)} sub={`${openInvoices.length} open invoices · NGN balance`} color="bg-amber-500" />
         <KpiCard label="Overdue" value={overdue.toString()} sub="Invoices past due date" color="bg-rose-500" />
         <KpiCard label="Paid Invoices" value={activeCount.toString()} sub="Successfully settled" color="bg-primary" />
       </div>}
 
-      <div className="flex flex-wrap gap-3">
-        <button
-          onClick={exportInvoicesCsv}
-          disabled={Boolean(loadError)}
-          className="inline-flex items-center gap-2 px-4 py-2.5 bg-primary text-primary-foreground font-bold text-sm rounded-xl shadow-lg shadow-primary/20 hover:opacity-90 transition-opacity disabled:cursor-not-allowed disabled:opacity-50"
-        >
-          <DocumentArrowDownIcon className="w-4 h-4" /> Export CSV
-        </button>
-        <Link
-          href="/dashboard/finance?workspace=today"
-          className="inline-flex items-center gap-2 px-4 py-2.5 bg-white/5 hover:bg-white/10 border border-white/10 text-muted-foreground font-bold text-sm rounded-xl transition-colors"
-        >
-          Back to Today
-        </Link>
-        <Link
-          href="/dashboard/finance?workspace=invoices&ops=invoices"
-          className="inline-flex items-center gap-2 px-4 py-2.5 bg-white/5 hover:bg-white/10 border border-white/10 text-muted-foreground font-bold text-sm rounded-xl transition-colors"
-        >
-          <EyeIcon className="w-4 h-4" /> Invoices workspace
-        </Link>
-      </div>
-
+      {/* Outstanding Invoices shown only in School view (for PDF download & proof upload); Staff manage invoices in the Invoices tab */}
+      {isSchoolView && (
       <div className="bg-card border border-border rounded-2xl overflow-hidden">
         <div className="flex items-center justify-between px-5 py-4 border-b border-border">
           <h3 className="font-black text-foreground text-sm uppercase tracking-widest">
-            {isSchoolView ? 'Outstanding Invoices' : 'Invoice history'}
+            Outstanding Invoices
           </h3>
           <Link href="/dashboard/finance?workspace=invoices&ops=invoices" className="text-xs text-primary font-bold hover:underline">
             View all <ArrowRightIcon className="w-3 h-3 inline" />
@@ -603,19 +595,19 @@ function OverviewTab({ profile }: { profile: any }) {
         </div>
         {loadError ? (
           <p className="text-sm text-muted-foreground text-center py-8">
-            Invoice history is unavailable. Retry the finance summary above.
+            Invoices are unavailable. Retry the finance summary above.
           </p>
         ) : displayInvoices.length === 0 ? (
           <p className="text-sm text-muted-foreground text-center py-8">
-            {isSchoolView ? 'No outstanding invoices' : 'No invoices found'}
+            No outstanding invoices
           </p>
         ) : (
           <div className="divide-y divide-border">
             {displayInvoices.slice(0, 10).map(inv => {
               const baseStatus = INV_STATUS[inv.status] ?? INV_STATUS.draft;
-              const displayStatus = isSchoolView && inv.status === 'sent'
+              const displayStatus = inv.status === 'sent'
                 ? { label: 'Outstanding', cls: 'bg-amber-500/20 text-amber-600 dark:text-amber-400 border-amber-500/30' }
-                : isSchoolView && inv.status === 'overdue'
+                : inv.status === 'overdue'
                 ? { label: 'Overdue — Action Required', cls: 'bg-rose-500/20 text-rose-600 dark:text-rose-400 border-rose-500/30' }
                 : baseStatus;
               return (
@@ -630,27 +622,26 @@ function OverviewTab({ profile }: { profile: any }) {
                     </div>
                     <Badge cls={displayStatus.cls} label={displayStatus.label} />
                   </div>
-                  {isSchoolView && (
-                    <div className="space-y-2">
-                      <div className="flex flex-wrap gap-2">
-                        <a
-                          href={`/api/invoices/${inv.id}/pdf`}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-bold bg-white/5 hover:bg-white/10 border border-white/10 text-muted-foreground rounded-lg transition-all"
-                        >
-                          <ArrowDownTrayIcon className="w-3.5 h-3.5" /> Download PDF
-                        </a>
-                      </div>
-                      <InvoiceProofUpload invoiceId={inv.id} onUploaded={load} />
+                  <div className="space-y-2">
+                    <div className="flex flex-wrap gap-2">
+                      <a
+                        href={`/api/invoices/${inv.id}/pdf`}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-bold bg-white/5 hover:bg-white/10 border border-white/10 text-muted-foreground rounded-lg transition-all"
+                      >
+                        <ArrowDownTrayIcon className="w-3.5 h-3.5" /> Download PDF
+                      </a>
                     </div>
-                  )}
+                    <InvoiceProofUpload invoiceId={inv.id} onUploaded={load} />
+                  </div>
                 </div>
               );
             })}
           </div>
         )}
       </div>
+      )}
 
       {isSchoolView && (
         <div className="bg-card border border-border rounded-2xl overflow-hidden">
