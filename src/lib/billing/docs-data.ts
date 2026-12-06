@@ -15,7 +15,16 @@ export type BillingDocsStudent = {
   /** Academic class level (e.g. Basic 5, JSS 1) — portal_users.grade */
   grade: string | null;
   email: string | null;
+  class_id?: string | null;
+  is_active?: boolean;
   session_status?: StudentSessionStatus;
+};
+
+export type BillingDocsClassOption = {
+  id: string;
+  name: string;
+  status: string | null;
+  student_count: number;
 };
 
 export type BillingDocsInvoice = {
@@ -72,18 +81,37 @@ export type BillingDocsSchool = {
   commission_rate?: number | null;
 };
 
-/**Classify a school's active students into current-session vs unconfirmed carryover.*/
-async function loadClassifiedSchoolStudents(schoolId: string): Promise<BillingDocsStudent[]> {
+/** Classify a school's students (active, and optionally historical/archived class & term records). */
+async function loadClassifiedSchoolStudents(
+  schoolId: string,
+  options?: {
+    includeHistorical?: boolean;
+    academicYear?: string | null;
+    termNumber?: string | null;
+    classId?: string | null;
+  },
+): Promise<{ students: BillingDocsStudent[]; classes: BillingDocsClassOption[] }> {
   const db = billingDocsDb();
   const boundary = getSessionBoundary();
-  const [stuRes, termRes, classesRes] = await Promise.all([
-    db
-      .from('portal_users')
-      .select('id, full_name, section_class, grade, email, class_id, is_active, created_at, metadata')
-      .eq('role', 'student')
-      .eq('school_id', schoolId)
-      .eq('is_active', true)
-      .order('full_name'),
+  const includeHistorical = Boolean(options?.includeHistorical || options?.classId);
+  const selectedClassId = options?.classId?.trim() || null;
+
+  let stuQuery = db
+    .from('portal_users')
+    .select('id, full_name, section_class, grade, email, class_id, is_active, created_at, metadata')
+    .eq('role', 'student')
+    .eq('school_id', schoolId)
+    .order('full_name');
+  if (!includeHistorical) {
+    stuQuery = stuQuery.eq('is_active', true);
+  }
+
+  const termLabelMap: Record<string, string> = { '1': 'First Term', '2': 'Second Term', '3': 'Third Term' };
+  const targetTermLabel = options?.termNumber ? termLabelMap[String(options.termNumber)] ?? null : null;
+  const targetPeriod = options?.academicYear ? `${options.academicYear}/${Number(options.academicYear) + 1}` : null;
+
+  const [stuRes, termRes, classesRes, reportsRes] = await Promise.all([
+    stuQuery,
     db
       .from('academic_terms')
       .select('id')
@@ -92,16 +120,40 @@ async function loadClassifiedSchoolStudents(schoolId: string): Promise<BillingDo
       .maybeSingle(),
     db
       .from('classes')
-      .select('id')
-      .eq('school_id', schoolId),
+      .select('id, name, status')
+      .eq('school_id', schoolId)
+      .order('name'),
+    includeHistorical && (targetTermLabel || targetPeriod)
+      ? (() => {
+          let q = db
+            .from('student_progress_reports')
+            .select('student_id, student_name, student_grade, section_class, report_term, report_period')
+            .eq('school_id', schoolId)
+            .order('updated_at', { ascending: false })
+            .limit(2000);
+          if (targetTermLabel) q = q.eq('report_term', targetTermLabel);
+          if (targetPeriod) q = q.eq('report_period', targetPeriod);
+          return q;
+        })()
+      : Promise.resolve({ data: [] as any[], error: null }),
   ]);
 
   if (stuRes.error) throw new Error(stuRes.error.message);
   const canonicalTermId = (termRes.data as { id?: string } | null)?.id ?? null;
-  const classIds = ((classesRes.data ?? []) as Array<{ id: string }>).map((c) => c.id);
+  const rawClasses = (classesRes.data ?? []) as Array<{ id: string; name: string; status: string | null }>;
+  const classIds = rawClasses.map((c) => c.id);
+  const classNameById = new Map(rawClasses.map((c) => [c.id, c.name]));
   const classByStudent = new Map(((stuRes.data ?? []) as any[]).map((s) => [s.id, s.class_id]));
 
   const rosterByStudent = new Map<string, { class_id?: string | null; status?: string | null; term_id?: string | null; started_at?: string | null; ended_at?: string | null; reinstated_at?: string | null }>();
+  const studentIdsInClass = new Map<string, Set<string>>();
+  for (const s of (stuRes.data ?? []) as any[]) {
+    if (s.class_id) {
+      if (!studentIdsInClass.has(s.class_id)) studentIdsInClass.set(s.class_id, new Set());
+      studentIdsInClass.get(s.class_id)!.add(s.id);
+    }
+  }
+
   if (classIds.length > 0) {
     const { data: rosterRows } = await fetchAllSupabaseRows<any>((from, to) =>
       (db as any)
@@ -112,6 +164,10 @@ async function loadClassifiedSchoolStudents(schoolId: string): Promise<BillingDo
     );
     for (const r of (rosterRows ?? []) as any[]) {
       if (!r?.student_id) continue;
+      if (r.class_id) {
+        if (!studentIdsInClass.has(r.class_id)) studentIdsInClass.set(r.class_id, new Set());
+        studentIdsInClass.get(r.class_id)!.add(r.student_id);
+      }
       const existing = rosterByStudent.get(r.student_id);
       const liveCid = classByStudent.get(r.student_id);
       if (shouldReplaceRosterRow(existing, r, liveCid)) {
@@ -120,14 +176,33 @@ async function loadClassifiedSchoolStudents(schoolId: string): Promise<BillingDo
     }
   }
 
-  return ((stuRes.data ?? []) as any[]).map((s) => {
+  // Map historical term report grade/section so old-term statements reflect the class the student was in then
+  const reportByStudentId = new Map<string, { student_name?: string | null; student_grade?: string | null; section_class?: string | null }>();
+  for (const rep of (reportsRes.data ?? []) as any[]) {
+    if (rep.student_id && !reportByStudentId.has(rep.student_id)) {
+      reportByStudentId.set(rep.student_id, {
+        student_name: rep.student_name ?? null,
+        student_grade: rep.student_grade ?? null,
+        section_class: rep.section_class ?? null,
+      });
+    }
+  }
+
+  const byId = new Map<string, BillingDocsStudent>();
+  for (const s of (stuRes.data ?? []) as any[]) {
     const ar = rosterByStudent.get(s.id) ?? null;
-    return {
+    const rep = reportByStudentId.get(s.id);
+    const effectiveClassId = selectedClassId && studentIdsInClass.get(selectedClassId)?.has(s.id)
+      ? selectedClassId
+      : (s.class_id ?? ar?.class_id ?? null);
+    byId.set(s.id, {
       id: s.id,
       full_name: s.full_name,
-      section_class: s.section_class,
-      grade: s.grade,
+      section_class: rep?.section_class || s.section_class || (effectiveClassId ? classNameById.get(effectiveClassId) ?? null : null),
+      grade: rep?.student_grade || s.grade,
       email: s.email,
+      class_id: effectiveClassId,
+      is_active: s.is_active !== false,
       session_status: classifyStudentSessionStatus(
         s,
         ar
@@ -139,15 +214,63 @@ async function loadClassifiedSchoolStudents(schoolId: string): Promise<BillingDo
           : null,
         { canonicalTermId, boundary },
       ),
-    };
-  });
+    });
+  }
+
+  // Pull any historical students who have a term report for this school/term but left or transferred out of portal_users
+  if (includeHistorical) {
+    for (const [sid, rep] of reportByStudentId.entries()) {
+      if (byId.has(sid)) continue;
+      const name = String(rep.student_name || '').trim();
+      if (!name) continue;
+      byId.set(sid, {
+        id: sid,
+        full_name: name,
+        section_class: rep.section_class ?? null,
+        grade: rep.student_grade ?? null,
+        email: null,
+        class_id: null,
+        is_active: false,
+      });
+    }
+  }
+
+  let students = Array.from(byId.values());
+  if (selectedClassId) {
+    const allowedIds = studentIdsInClass.get(selectedClassId) ?? new Set<string>();
+    const targetClassName = (classNameById.get(selectedClassId) ?? '').trim().toLowerCase();
+    students = students.filter(
+      (s) =>
+        allowedIds.has(s.id) ||
+        s.class_id === selectedClassId ||
+        (targetClassName && (s.section_class || '').trim().toLowerCase() === targetClassName),
+    );
+  }
+  students.sort((a, b) => a.full_name.localeCompare(b.full_name));
+
+  const classes: BillingDocsClassOption[] = rawClasses.map((c) => ({
+    id: c.id,
+    name: c.name,
+    status: c.status ?? null,
+    student_count: studentIdsInClass.get(c.id)?.size ?? 0,
+  }));
+
+  return { students, classes };
 }
 
-/** Payment-register payload: active students + per-student invoices/receipts. */
-export async function loadPaymentRegisterData(schoolId: string) {
+/** Payment-register payload: students (active or historical) + school classes + per-student invoices/receipts. */
+export async function loadPaymentRegisterData(
+  schoolId: string,
+  options?: {
+    includeHistorical?: boolean;
+    academicYear?: string | null;
+    termNumber?: string | null;
+    classId?: string | null;
+  },
+) {
   const db = billingDocsDb();
-  const [students, invRes, recRes] = await Promise.all([
-    loadClassifiedSchoolStudents(schoolId),
+  const [{ students, classes }, invRes, recRes] = await Promise.all([
+    loadClassifiedSchoolStudents(schoolId, options),
     db
       .from('invoices')
       .select('portal_user_id, amount, currency, status, due_date')
@@ -164,6 +287,7 @@ export async function loadPaymentRegisterData(schoolId: string) {
 
   return {
     students,
+    classes,
     invoices: ((invRes.data ?? []) as any[]).map((i) => ({
       ...i,
       currency: i.currency ?? 'NGN',
@@ -293,7 +417,7 @@ export async function loadBillingDocsBootstrap() {
 
 /** Active confirmed current-session student headcount for a partner school. */
 export async function loadSchoolStudentCount(schoolId: string): Promise<number> {
-  const students = await loadClassifiedSchoolStudents(schoolId);
+  const { students } = await loadClassifiedSchoolStudents(schoolId);
   return students.filter((s) => s.session_status === 'confirmed_current').length;
 }
 
@@ -306,7 +430,7 @@ export async function loadSchoolInvoiceContext(
   academicYear?: string | null,
   termNumber?: string | null,
 ) {
-  const classified = await loadClassifiedSchoolStudents(schoolId);
+  const { students: classified } = await loadClassifiedSchoolStudents(schoolId);
   const confirmedStudentCount = classified.filter((s) => s.session_status === 'confirmed_current').length;
   const unconfirmedStudentCount = classified.filter((s) => s.session_status === 'carryover_unconfirmed').length;
   const totalActiveStudentCount = classified.length;

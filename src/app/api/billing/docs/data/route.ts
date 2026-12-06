@@ -56,7 +56,16 @@ export async function GET(req: NextRequest) {
     }
 
     if (mode === 'register') {
-      const data = await loadPaymentRegisterData(schoolId);
+      const includeHistorical = searchParams.get('includeHistorical') === '1' || searchParams.get('includeHistorical') === 'true';
+      const academicYear = searchParams.get('academicYear');
+      const termNumber = searchParams.get('termNumber');
+      const classId = searchParams.get('classId');
+      const data = await loadPaymentRegisterData(schoolId, {
+        includeHistorical,
+        academicYear,
+        termNumber,
+        classId,
+      });
       return NextResponse.json({ data });
     }
 

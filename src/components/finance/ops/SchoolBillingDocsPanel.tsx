@@ -331,6 +331,7 @@ interface StudentBillingData {
   amount: number | null;
   sessions?: number;
   receiptNumber?: string;
+  paymentDate?: string;
   status: string;
   statusColor: string;
 }
@@ -372,6 +373,14 @@ export function SchoolBillingDocsPanel() {
   const [dateTo, setDateTo] = useState('');
   /** Empty means every class level; otherwise the document covers one level. */
   const [gradeFilter, setGradeFilter] = useState('');
+  const [schoolClasses, setSchoolClasses] = useState<Array<{ id: string; name: string; status: string | null; student_count: number }>>([]);
+  const [selectedClassId, setSelectedClassId] = useState('');
+  const [includeHistorical, setIncludeHistorical] = useState(false);
+  /** Tick-optional PDF columns so admins control exactly which fields display on printed finance reports. */
+  const [showColSection, setShowColSection] = useState(true);
+  const [showColReceipt, setShowColReceipt] = useState(true);
+  const [showColDate, setShowColDate] = useState(true);
+  const [showColStatus, setShowColStatus] = useState(false);
   /** Default true: group printed registers/rosters/statements by class with per-class subtotals. */
   const [groupPdfByClass, setGroupPdfByClass] = useState(true);
   /** Show Rillcod % vs School % remittance split on Payment Register & Billing Statement. */
@@ -450,13 +459,48 @@ export function SchoolBillingDocsPanel() {
     [manualReceiptStorageKey],
   );
 
+  // Load school classes (active + archived/old) whenever school changes so user can pull any class onto a statement
+  useEffect(() => {
+    setSelectedClassId('');
+    if (!schoolId) {
+      setSchoolClasses([]);
+      return;
+    }
+    let cancelled = false;
+    fetch(`/api/billing/docs/data?mode=register&schoolId=${encodeURIComponent(schoolId)}&includeHistorical=1`, { cache: 'no-store' })
+      .then((r) => r.json().catch(() => ({})))
+      .then((j) => {
+        if (cancelled) return;
+        setSchoolClasses(Array.isArray(j?.data?.classes) ? j.data.classes : []);
+      })
+      .catch(() => {
+        if (!cancelled) setSchoolClasses([]);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [schoolId]);
+
+  const buildRegisterQueryUrl = useCallback(() => {
+    const params = new URLSearchParams({
+      mode: 'register',
+      schoolId,
+      academicYear,
+      termNumber,
+    });
+    if (includeHistorical || selectedClassId) params.set('includeHistorical', '1');
+    if (selectedClassId) params.set('classId', selectedClassId);
+    return `/api/billing/docs/data?${params.toString()}`;
+  }, [schoolId, academicYear, termNumber, includeHistorical, selectedClassId]);
+
   const loadEditorStudents = useCallback(async () => {
     if (!schoolId) return;
     setLoadingEditorStudents(true);
     try {
-      const regRes = await fetch(`/api/billing/docs/data?mode=register&schoolId=${encodeURIComponent(schoolId)}`, { cache: 'no-store' });
+      const regRes = await fetch(buildRegisterQueryUrl(), { cache: 'no-store' });
       const regJson = await regRes.json().catch(() => ({}));
       if (!regRes.ok) throw new Error(regJson.error || 'Could not load students');
+      if (Array.isArray(regJson.data?.classes)) setSchoolClasses(regJson.data.classes);
       const invoices: InvoiceRow[] = (regJson.data?.invoices ?? []) as InvoiceRow[];
       const receipts: ReceiptRow[] = (regJson.data?.receipts ?? []) as ReceiptRow[];
       const allStudents = (regJson.data?.students ?? []) as StudentRow[];
@@ -467,7 +511,7 @@ export function SchoolBillingDocsPanel() {
       const confirmedOnly = allStudents.filter(
         (s) => s.session_status !== 'carryover_unconfirmed' || paidOrBilledIds.has(s.id),
       );
-      const scoped = currentSessionOnly ? confirmedOnly : allStudents;
+      const scoped = (currentSessionOnly && !includeHistorical && !selectedClassId) ? confirmedOnly : allStudents;
       const ordered = byGrade(scoped, gradeFilter);
       setEditorStudents(ordered);
       // Pre-fill any portal receipts that aren't already manually overridden
@@ -837,7 +881,7 @@ export function SchoolBillingDocsPanel() {
     setRosterResult(null);
     setInvoiceCreated(null);
     try {
-      const regRes = await fetch(`/api/billing/docs/data?mode=register&schoolId=${encodeURIComponent(schoolId)}`, { cache: 'no-store' });
+      const regRes = await fetch(buildRegisterQueryUrl(), { cache: 'no-store' });
       const regJson = await regRes.json().catch(() => ({}));
       if (!regRes.ok) throw new Error(regJson.error || 'Failed to load payment register data');
       const invoices: InvoiceRow[] = (regJson.data?.invoices ?? []) as InvoiceRow[];
@@ -850,7 +894,7 @@ export function SchoolBillingDocsPanel() {
       const confirmedOnly = allStudents.filter(
         (s) => s.session_status !== 'carryover_unconfirmed' || paidOrBilledIds.has(s.id),
       );
-      const scopedStudents = currentSessionOnly ? confirmedOnly : allStudents;
+      const scopedStudents = (currentSessionOnly && !includeHistorical && !selectedClassId) ? confirmedOnly : allStudents;
       const students: StudentRow[] = byGrade(scopedStudents, gradeFilter);
 
       const invMap: Record<string, InvoiceRow> = {};
@@ -929,15 +973,27 @@ export function SchoolBillingDocsPanel() {
         };
       });
 
+      const regColCount = 4 + (showColSection ? 1 : 0) + (showColReceipt ? 1 : 0) + (showColDate ? 1 : 0) + (showColStatus ? 1 : 0);
+      const regHeadersHtml = [
+        '<th style="width:4%;text-align:center">#</th>',
+        '<th>Student Full Name</th>',
+        '<th style="width:10%;text-align:center">Class</th>',
+        showColSection ? '<th style="width:13%;text-align:center">Section</th>' : '',
+        '<th style="width:12%;text-align:right">Amount</th>',
+        showColReceipt ? '<th style="width:14%;text-align:center">Receipt No.</th>' : '',
+        showColDate ? '<th style="width:13%;text-align:center">Date of Payment</th>' : '',
+        showColStatus ? '<th style="width:10%;text-align:center">Status</th>' : '',
+      ].filter(Boolean).join('');
+
       const renderRegRow = (r: RegisterRenderRow, num: number) => `<tr>
           <td style="text-align:center;color:#9ca3af">${num}</td>
           <td style="font-weight:700">${r.full_name}</td>
           <td style="text-align:center;font-weight:700">${r.grade}</td>
-          <td style="text-align:center;font-size:10px">${r.cls}</td>
+          ${showColSection ? `<td style="text-align:center;font-size:10px">${r.cls}</td>` : ''}
           <td style="text-align:right;font-weight:700">${r.amount ? fmt(r.amount, currency) : (blankFillLines ? writeLine : '—')}</td>
-          <td style="text-align:center;font-family:monospace;font-size:10px;font-weight:${r.receiptBold ? '800' : '400'}">${r.receiptNoHtml}</td>
-          <td style="text-align:center">${r.datePaid}</td>
-          <td style="text-align:center;font-weight:900;color:${r.statusColor}">${r.status || writeLine}</td>
+          ${showColReceipt ? `<td style="text-align:center;font-family:monospace;font-size:10px;font-weight:${r.receiptBold ? '800' : '400'}">${r.receiptNoHtml}</td>` : ''}
+          ${showColDate ? `<td style="text-align:center">${r.datePaid}</td>` : ''}
+          ${showColStatus ? `<td style="text-align:center;font-weight:900;color:${r.statusColor}">${r.status || writeLine}</td>` : ''}
         </tr>`;
 
       const regGroups = groupBillingRowsByClass(computedRows, {
@@ -952,7 +1008,7 @@ export function SchoolBillingDocsPanel() {
       const rows = groupPdfByClass && regGroups.length > 1
         ? regGroups.map((grp) => `
             <tr>
-              <td colspan="8" style="background:#d1fae5;color:#065f46;font-weight:900;font-size:10px;text-transform:uppercase;letter-spacing:.5px;padding:6px 10px;border-top:2px solid #059669">
+              <td colspan="${regColCount}" style="background:#d1fae5;color:#065f46;font-weight:900;font-size:10px;text-transform:uppercase;letter-spacing:.5px;padding:6px 10px;border-top:2px solid #059669">
                 <span>${grp.classLabel}</span>
                 <span style="float:right;font-weight:800;color:#047857">${grp.studentCount} Student${grp.studentCount === 1 ? '' : 's'} · ${grp.paidCount} Paid · ${grp.studentCount - grp.paidCount} Pending · Collected: ${fmt(grp.totalAmount, currency)}</span>
               </td>
@@ -1001,16 +1057,7 @@ ${printDocCss({ accent: '059669', accentSoft: 'f0fdf4', pageSize: 'A4 landscape'
 </div>
 
 <table>
-<thead><tr>
-  <th style="width:4%;text-align:center">#</th>
-  <th style="width:24%">Student Full Name</th>
-  <th style="width:10%;text-align:center">Class</th>
-  <th style="width:16%;text-align:center">Section</th>
-  <th style="width:12%;text-align:right">Amount</th>
-  <th style="width:14%;text-align:center">Receipt No.</th>
-  <th style="width:10%;text-align:center">Date Paid</th>
-  <th style="width:10%;text-align:center">Status</th>
-</tr></thead>
+<thead><tr>${regHeadersHtml}</tr></thead>
 <tbody>${rows}</tbody>
 </table>
 
@@ -1225,7 +1272,7 @@ ${brandFooterContact(docRef)}
       let totalAmount = 0;
 
       if (billStyle === 'payment') {
-        const stmtRegRes = await fetch(`/api/billing/docs/data?mode=register&schoolId=${encodeURIComponent(schoolId)}`, { cache: 'no-store' });
+        const stmtRegRes = await fetch(buildRegisterQueryUrl(), { cache: 'no-store' });
         const stmtRegJson = await stmtRegRes.json().catch(() => ({}));
         if (!stmtRegRes.ok) throw new Error(stmtRegJson.error || 'Failed to load billing statement data');
         const invoices: InvoiceRow[] = (stmtRegJson.data?.invoices ?? []) as InvoiceRow[];
@@ -1238,7 +1285,7 @@ ${brandFooterContact(docRef)}
         const confirmedStmt = allStmtStudents.filter(
           (s) => s.session_status !== 'carryover_unconfirmed' || paidOrBilledIds.has(s.id),
         );
-        const scopedStmt = currentSessionOnly ? confirmedStmt : allStmtStudents;
+        const scopedStmt = (currentSessionOnly && !includeHistorical && !selectedClassId) ? confirmedStmt : allStmtStudents;
         const rawStudents: StudentRow[] = byGrade(scopedStmt, gradeFilter);
         const invMap: Record<string, InvoiceRow> = {};
         invoices.forEach(inv => { if (inv.portal_user_id && (!invMap[inv.portal_user_id] || inv.status === 'paid')) invMap[inv.portal_user_id] = inv; });
@@ -1254,6 +1301,11 @@ ${brandFooterContact(docRef)}
           if (amt) totalAmount += amt;
           const status = isPaid ? 'PAID' : inv ? inv.status.toUpperCase() : (blankFillLines ? '' : 'PENDING');
           const col = isPaid ? '#059669' : inv?.status === 'sent' ? '#d97706' : '#6b7280';
+          const datePaid = manual?.datePaid
+            ? fmtDate(manual.datePaid)
+            : rec?.issued_at
+              ? fmtDate(rec.issued_at)
+              : (blankFillLines ? '________' : '—');
           const identity = resolveReportClassIdentity({ studentGrade: s.grade, sectionClass: s.section_class });
           return {
             name: s.full_name,
@@ -1261,6 +1313,7 @@ ${brandFooterContact(docRef)}
             cls: identity.sectionLabel || '—',
             amount: amt,
             receiptNumber: manualNo || rec?.receipt_number || (blankFillLines ? '________' : '—'),
+            paymentDate: datePaid,
             status,
             statusColor: col,
           };
@@ -1307,13 +1360,31 @@ ${brandFooterContact(docRef)}
 
       // ── HTML builder: combined table document ───────────────────────
       const buildCombinedHtml = (autoprint: boolean) => {
-        const colCount = billStyle === 'payment' ? 7 : 6;
+        const colCount = billStyle === 'payment'
+          ? 4 + (showColSection ? 1 : 0) + (showColReceipt ? 1 : 0) + (showColDate ? 1 : 0) + (showColStatus ? 1 : 0)
+          : 5 + (showColSection ? 1 : 0);
         const colHeaders = billStyle === 'payment'
-          ? '<th style="width:4%;text-align:center">#</th><th style="width:28%">Student Name</th><th style="width:10%;text-align:center">Class</th><th style="width:14%;text-align:center">Section</th><th style="width:14%;text-align:right">Amount</th><th style="width:14%;text-align:center">Receipt No.</th><th style="width:16%;text-align:center">Status</th>'
-          : '<th style="width:4%;text-align:center">#</th><th style="width:28%">Student Name</th><th style="width:10%;text-align:center">Class</th><th style="width:16%;text-align:center">Section</th><th style="width:12%;text-align:center">Sessions</th><th style="width:20%;text-align:right">Amount</th>';
+          ? [
+              '<th style="width:4%;text-align:center">#</th>',
+              '<th>Student Name</th>',
+              '<th style="width:10%;text-align:center">Class</th>',
+              showColSection ? '<th style="width:12%;text-align:center">Section</th>' : '',
+              '<th style="width:13%;text-align:right">Amount</th>',
+              showColReceipt ? '<th style="width:14%;text-align:center">Receipt No.</th>' : '',
+              showColDate ? '<th style="width:14%;text-align:center">Date of Payment</th>' : '',
+              showColStatus ? '<th style="width:11%;text-align:center">Status</th>' : '',
+            ].filter(Boolean).join('')
+          : [
+              '<th style="width:4%;text-align:center">#</th>',
+              '<th>Student Name</th>',
+              '<th style="width:10%;text-align:center">Class</th>',
+              showColSection ? '<th style="width:15%;text-align:center">Section</th>' : '',
+              '<th style="width:12%;text-align:center">Sessions</th>',
+              '<th style="width:18%;text-align:right">Amount</th>',
+            ].filter(Boolean).join('');
         const renderStmtRow = (s: StudentBillingData, num: number) => billStyle === 'payment'
-          ? `<tr><td style="text-align:center;color:#9ca3af">${num}</td><td style="font-weight:700">${s.name}</td><td style="text-align:center;font-weight:700">${s.grade}</td><td style="text-align:center;font-size:10px">${s.cls}</td><td style="text-align:right;font-weight:700">${s.amount ? fmt(s.amount, currency) : '—'}</td><td style="text-align:center;font-family:monospace;font-size:10px">${s.receiptNumber ?? '—'}</td><td style="text-align:center;font-weight:900;color:${s.statusColor}">${s.status}</td></tr>`
-          : `<tr><td style="text-align:center;color:#9ca3af">${num}</td><td style="font-weight:700">${s.name}</td><td style="text-align:center;font-weight:700">${s.grade}</td><td style="text-align:center;font-size:10px">${s.cls}</td><td style="text-align:center;font-weight:700">${s.sessions ?? 0}</td><td style="text-align:right;font-weight:700">${s.amount ? fmt(s.amount, currency) : `${s.sessions ?? 0} sessions`}</td></tr>`;
+          ? `<tr><td style="text-align:center;color:#9ca3af">${num}</td><td style="font-weight:700">${s.name}</td><td style="text-align:center;font-weight:700">${s.grade}</td>${showColSection ? `<td style="text-align:center;font-size:10px">${s.cls}</td>` : ''}<td style="text-align:right;font-weight:700">${s.amount ? fmt(s.amount, currency) : '—'}</td>${showColReceipt ? `<td style="text-align:center;font-family:monospace;font-size:10px">${s.receiptNumber ?? '—'}</td>` : ''}${showColDate ? `<td style="text-align:center;font-size:10px;font-weight:600">${s.paymentDate ?? '—'}</td>` : ''}${showColStatus ? `<td style="text-align:center;font-weight:900;color:${s.statusColor}">${s.status}</td>` : ''}</tr>`
+          : `<tr><td style="text-align:center;color:#9ca3af">${num}</td><td style="font-weight:700">${s.name}</td><td style="text-align:center;font-weight:700">${s.grade}</td>${showColSection ? `<td style="text-align:center;font-size:10px">${s.cls}</td>` : ''}<td style="text-align:center;font-weight:700">${s.sessions ?? 0}</td><td style="text-align:right;font-weight:700">${s.amount ? fmt(s.amount, currency) : `${s.sessions ?? 0} sessions`}</td></tr>`;
 
         const stmtGroups = groupBillingRowsByClass(students, {
           getClass: (s) => normalizeCollectionClass(s.grade) || s.grade || 'Unassigned',
@@ -1718,16 +1789,45 @@ body{background:#fff;color:#111;-webkit-print-color-adjust:exact;print-color-adj
               <option value="">All class levels</option>
               {GRADE_ORDER.map(g => <option key={g} value={g}>{g}</option>)}
             </DocsSelect>
-            <p className="mt-1 text-[10px] text-muted-foreground">
-              {gradeFilter
-                ? `Covers ${gradeFilter} only — rows and totals.`
-                : 'Every level, ordered Nursery through SS.'}
-            </p>
           </div>
+
+          {schoolId && schoolClasses.length > 0 && docType !== 'manual_sheet' && (
+            <div>
+              <DocsLbl>Specific Class <span className="text-muted-foreground/60 normal-case font-normal">(active &amp; old)</span></DocsLbl>
+              <DocsSelect
+                value={selectedClassId}
+                onChange={(e) => {
+                  const cid = e.target.value;
+                  setSelectedClassId(cid);
+                  if (cid) setIncludeHistorical(true);
+                }}
+              >
+                <option value="">All classes ({schoolClasses.length})</option>
+                {schoolClasses.map((c) => {
+                  const isOld = c.status && c.status !== 'active';
+                  return (
+                    <option key={c.id} value={c.id}>
+                      {c.name}{isOld ? ` (${c.status})` : ''}{c.student_count > 0 ? ` · ${c.student_count}` : ''}
+                    </option>
+                  );
+                })}
+              </DocsSelect>
+            </div>
+          )}
 
           {docType !== 'manual_sheet' && (
             <div className="sm:col-span-2 lg:col-span-3 rounded-xl border border-emerald-500/25 bg-emerald-500/[0.04] p-3 flex flex-wrap items-center justify-between gap-3">
               <div className="flex flex-wrap items-center gap-3">
+                <label className="inline-flex cursor-pointer items-center gap-1.5 text-xs font-bold text-foreground">
+                  <input
+                    type="checkbox"
+                    aria-label="Include old, archived classes and alumni student records"
+                    checked={includeHistorical || Boolean(selectedClassId)}
+                    onChange={(e) => setIncludeHistorical(e.target.checked)}
+                    className="h-3.5 w-3.5 accent-emerald-600"
+                  />
+                  <span>Include Old Classes &amp; Alumni</span>
+                </label>
                 <label className="inline-flex cursor-pointer items-center gap-1.5 text-xs font-bold text-foreground">
                   <input
                     type="checkbox"
@@ -1737,6 +1837,24 @@ body{background:#fff;color:#111;-webkit-print-color-adjust:exact;print-color-adj
                     className="h-3.5 w-3.5 accent-emerald-600"
                   />
                   <span>Group PDF by Class &amp; Subtotals</span>
+                </label>
+                <span className="text-border hidden sm:inline">|</span>
+                <span className="text-[10px] font-black uppercase tracking-wider text-muted-foreground">PDF Columns:</span>
+                <label className="inline-flex cursor-pointer items-center gap-1 text-xs font-bold text-foreground">
+                  <input type="checkbox" checked={showColDate} onChange={(e) => setShowColDate(e.target.checked)} className="h-3.5 w-3.5 accent-emerald-600" />
+                  <span>Date of Payment</span>
+                </label>
+                <label className="inline-flex cursor-pointer items-center gap-1 text-xs font-bold text-foreground">
+                  <input type="checkbox" checked={showColReceipt} onChange={(e) => setShowColReceipt(e.target.checked)} className="h-3.5 w-3.5 accent-emerald-600" />
+                  <span>Receipt No.</span>
+                </label>
+                <label className="inline-flex cursor-pointer items-center gap-1 text-xs font-bold text-foreground">
+                  <input type="checkbox" checked={showColSection} onChange={(e) => setShowColSection(e.target.checked)} className="h-3.5 w-3.5 accent-emerald-600" />
+                  <span>Section</span>
+                </label>
+                <label className="inline-flex cursor-pointer items-center gap-1 text-xs font-bold text-foreground">
+                  <input type="checkbox" checked={showColStatus} onChange={(e) => setShowColStatus(e.target.checked)} className="h-3.5 w-3.5 accent-emerald-600" />
+                  <span>Status</span>
                 </label>
                 {(docType === 'payment_register' || (docType === 'billing_statement' && billStyle === 'payment')) && (
                   <>
