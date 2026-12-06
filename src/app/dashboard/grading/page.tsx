@@ -889,13 +889,38 @@ export default function GradingQueuePage() {
                                     </span>
                                   </div>
                                   <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-                                    {rubric.map((criterion, index) => (
-                                      <label key={`${criterion.criterion}-${index}`} className="rounded-lg border border-border bg-background/70 p-3">
-                                        <span className="flex items-start justify-between gap-3">
+                                    {rubric.map((criterion, index) => {
+                                      const halfRubric = Math.round((criterion.maxPoints / 2) * 2) / 2;
+                                      return (
+                                      <div key={`${criterion.criterion}-${index}`} className="rounded-lg border border-border bg-background/70 p-3 space-y-2">
+                                        <div className="flex items-start justify-between gap-2">
                                           <span className="text-xs font-bold text-foreground">{criterion.criterion}</span>
-                                          <span className="shrink-0 text-[10px] text-muted-foreground">/{criterion.maxPoints}</span>
-                                        </span>
-                                        {criterion.description && <span className="mt-1 block text-[10px] text-muted-foreground">{criterion.description}</span>}
+                                          <span className="shrink-0 text-[10px] font-bold text-muted-foreground">/{criterion.maxPoints}</span>
+                                        </div>
+                                        {criterion.description && <span className="block text-[10px] text-muted-foreground">{criterion.description}</span>}
+                                        <div className="flex flex-wrap gap-1">
+                                          {[
+                                            { label: '0', value: '0' },
+                                            ...(criterion.maxPoints >= 2 ? [{ label: `${halfRubric}`, value: String(halfRubric) }] : []),
+                                            { label: `Full (${criterion.maxPoints})`, value: String(criterion.maxPoints) },
+                                          ].map((chip) => (
+                                            <button
+                                              key={chip.label}
+                                              type="button"
+                                              onClick={() => setRubricScores(current => ({
+                                                ...current,
+                                                [sub.id]: { ...(current[sub.id] ?? {}), [index]: chip.value },
+                                              }))}
+                                              className={`rounded-md border px-2 py-0.5 text-[10px] font-bold transition-colors ${
+                                                activeRubricScores[index] === chip.value
+                                                  ? 'border-emerald-700 bg-emerald-700 text-white'
+                                                  : 'border-border bg-card text-foreground hover:bg-muted'
+                                              }`}
+                                            >
+                                              {chip.label}
+                                            </button>
+                                          ))}
+                                        </div>
                                         <input
                                           type="number"
                                           min={0}
@@ -905,16 +930,18 @@ export default function GradingQueuePage() {
                                             ...current,
                                             [sub.id]: { ...(current[sub.id] ?? {}), [index]: event.target.value },
                                           }))}
-                                          className="mt-2 w-full rounded-lg border border-border bg-background px-3 py-2 text-sm font-bold text-foreground focus:border-amber-500 focus:outline-none focus:ring-2 focus:ring-amber-500/20"
+                                          aria-label={`${criterion.criterion} score out of ${criterion.maxPoints}`}
+                                          className="w-full rounded-lg border border-border bg-background px-3 py-2 text-sm font-bold text-foreground focus:border-amber-500 focus:outline-none focus:ring-2 focus:ring-amber-500/20"
                                           placeholder={`0 – ${criterion.maxPoints}`}
                                         />
-                                      </label>
-                                    ))}
+                                      </div>
+                                      );
+                                    })}
                                   </div>
                                   {rubricResult?.error && <p className="text-xs text-amber-700 dark:text-amber-300">Complete every criterion to save the rubric.</p>}
                                 </div>
-                              ) : <div>
-                                <label className="block text-[10px] font-black uppercase tracking-widest text-muted-foreground mb-1.5">
+                              ) : <div className="space-y-2">
+                                <label className="block text-[10px] font-black uppercase tracking-widest text-muted-foreground">
                                   Score out of {maxPts}
                                 </label>
                                 <input
@@ -926,14 +953,60 @@ export default function GradingQueuePage() {
                                   className="w-full rounded-xl border border-border bg-background px-4 py-3 text-sm font-bold text-foreground focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/20"
                                   placeholder={`0 – ${maxPts}`}
                                 />
+                                {/* 1-tap quick score chips */}
+                                <div className="flex flex-wrap gap-1">
+                                  {[
+                                    { label: 'Full', pct: 1 },
+                                    { label: '85%', pct: 0.85 },
+                                    { label: '75%', pct: 0.75 },
+                                    { label: '50%', pct: 0.5 },
+                                    { label: '0', pct: 0 },
+                                  ].map((preset) => {
+                                    const val = String(Math.round(maxPts * preset.pct));
+                                    return (
+                                      <button
+                                        key={preset.label}
+                                        type="button"
+                                        onClick={() => setGrade(g => ({ ...g, [sub.id]: val }))}
+                                        className={`rounded-lg border px-2 py-1 text-[10px] font-bold transition-colors ${
+                                          grade[sub.id] === val
+                                            ? 'border-emerald-700 bg-emerald-700 text-white'
+                                            : 'border-border bg-card text-foreground hover:bg-muted'
+                                        }`}
+                                      >
+                                        {preset.label === 'Full' ? `Full (${val})` : preset.label === '0' ? '0' : val}
+                                      </button>
+                                    );
+                                  })}
+                                </div>
                                 {!canGrade && grade[sub.id] != null && grade[sub.id] !== '' && (
                                   <p className="mt-1 text-[10px] text-rose-600 dark:text-rose-400">Enter a score from 0 to {maxPts}.</p>
                                 )}
                               </div>}
-                              <div>
-                                <label className="block text-[10px] font-black uppercase tracking-widest text-muted-foreground mb-1.5">
+                              <div className="space-y-1.5">
+                                <label className="block text-[10px] font-black uppercase tracking-widest text-muted-foreground">
                                   Teacher Feedback (optional)
                                 </label>
+                                <div className="flex flex-wrap gap-1">
+                                  {[
+                                    'Excellent work!',
+                                    'Good effort — check minor details.',
+                                    'Please add more explanation.',
+                                    'Review the lesson notes and retry.',
+                                  ].map((chip) => (
+                                    <button
+                                      key={chip}
+                                      type="button"
+                                      onClick={() => setFeedback(f => ({
+                                        ...f,
+                                        [sub.id]: f[sub.id]?.trim() ? `${f[sub.id].trim()} ${chip}` : chip,
+                                      }))}
+                                      className="rounded-lg border border-border bg-muted/40 hover:bg-muted px-2 py-1 text-[10px] font-semibold text-foreground transition-colors"
+                                    >
+                                      + {chip}
+                                    </button>
+                                  ))}
+                                </div>
                                 <textarea
                                   rows={3}
                                   value={feedback[sub.id] ?? ''}

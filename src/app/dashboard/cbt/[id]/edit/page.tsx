@@ -607,9 +607,12 @@ export default function EditExamPage() {
                                 }}
                                 className="rounded-xl border border-border bg-card hover:bg-muted px-3 py-2.5 text-xs font-bold text-foreground transition-colors"
                             >
-                                Keep as Practice Only
+                                Keep as practice only
                             </button>
                         </div>
+                        <p className="text-[11px] text-muted-foreground">
+                            Linking repairs context only. It does not recalculate, replace or delete any learner mark.
+                        </p>
                     </div>
                 )}
 
