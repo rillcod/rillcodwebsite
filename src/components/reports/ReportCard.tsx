@@ -42,14 +42,14 @@ export function letterGrade(pct: number) {
     return { g: 'F9', label: 'Fail', color: '#dc2626' };
 }
 
-function MetricBar({ label, value, color }: { label: string; value: number; color: string }) {
+function MetricBar({ label, value, color, displayText }: { label: string; value: number; color: string; displayText?: string }) {
     return (
         <div className="space-y-1.5">
-            <div className="flex justify-between items-end">
-                <span className="text-[11px] font-black text-muted-foreground/70 uppercase tracking-widest">{label}</span>
-                <span className="text-sm font-black" style={{ color }}>{value}%</span>
+            <div className="flex justify-between items-end gap-2">
+                <span className="text-[11px] font-black text-slate-700 uppercase tracking-wider">{label}</span>
+                <span className="text-sm font-black tabular-nums" style={{ color }}>{displayText ?? `${value}/100`}</span>
             </div>
-            <div className="h-2 w-full bg-background rounded-full overflow-hidden border border-border">
+            <div className="h-2 w-full bg-slate-200 rounded-full overflow-hidden border border-slate-300/70">
                 <div className="h-full rounded-full" style={{ width: `${value}%`, backgroundColor: color }} />
             </div>
         </div>
@@ -405,8 +405,8 @@ export default function ReportCard({ report, orgSettings }: {
                                 {board ? (
                                     <>
                                         <div className="flex items-center justify-between gap-2">
-                                            <p className="text-[10px] font-black text-muted-foreground uppercase tracking-widest">{copy.schoolTestsCaption}</p>
-                                            <span className="text-[9px] font-black uppercase tracking-wider text-primary">
+                                            <p className="text-[10px] font-black text-slate-700 uppercase tracking-widest">{copy.schoolTestsCaption}</p>
+                                            <span className="text-[9px] font-black uppercase tracking-wider text-indigo-700">
                                                 {board.complete
                                                     ? (board.papers.length === 3 ? '3 Papers Complete' : `${board.papers.length} Paper${board.papers.length === 1 ? '' : 's'} Recorded`)
                                                     : 'In Progress'}
@@ -416,65 +416,77 @@ export default function ReportCard({ report, orgSettings }: {
                                             {board.papers.map((row) => {
                                                 const pct = row.mark?.percent ?? null;
                                                 return (
-                                                    <div key={row.kind} className="rounded-xl border border-border bg-card px-2.5 py-2 flex flex-col gap-1">
+                                                    <div key={row.kind} className="rounded-xl border border-slate-300 bg-white px-2.5 py-2 flex flex-col gap-1">
                                                         <div className="flex items-center justify-between gap-1">
-                                                            <span className="text-[9px] font-black text-muted-foreground uppercase tracking-wider">{row.label}</span>
-                                                            {pct != null && <span className="text-[9px] font-black text-primary">{pct}%</span>}
+                                                            <span className="text-[9px] font-black text-slate-600 uppercase tracking-wider">{row.label}</span>
+                                                            <span className="text-[8.5px] font-bold text-slate-500 uppercase">Max {row.mark?.max ?? (row.kind === 'examination' ? 60 : 20)}</span>
                                                         </div>
-                                                        <span className="text-base font-black text-foreground tabular-nums">{formatHostMark(row.mark)}</span>
-                                                        <div className="h-1 w-full rounded-full bg-muted overflow-hidden">
+                                                        <span className="text-base font-black text-slate-900 tabular-nums">{formatHostMark(row.mark)}</span>
+                                                        <div className="h-1.5 w-full rounded-full bg-slate-200 overflow-hidden">
                                                             <div className="h-full rounded-full bg-indigo-600" style={{ width: `${pct ?? 0}%` }} />
                                                         </div>
                                                     </div>
                                                 );
                                             })}
                                         </div>
-                                        <div className="flex justify-between items-center rounded-xl bg-indigo-50/80 border border-indigo-200 px-3 py-1.5">
+                                        <div className="flex justify-between items-center rounded-xl bg-indigo-50 border border-indigo-300 px-3 py-1.5">
                                             <span className="text-[10px] font-black uppercase tracking-widest text-indigo-950">School paper total</span>
                                             <span className="text-base font-black text-indigo-950 tabular-nums">
-                                                {formatHostMark(board.total)}{board.complete && board.total ? ` (${board.total.percent}%)` : ''}
+                                                {formatHostMark(board.total)}
                                             </span>
                                         </div>
                                         {activeLearningItems.length > 0 && (
-                                            <>
-                                                <div className="pt-1">
-                                                    <p className="text-[10px] font-black text-muted-foreground uppercase tracking-widest">{copy.learningCaption}</p>
-                                                    {copy.learningNote ? <p className="text-[9px] text-muted-foreground leading-tight mt-0.5">{copy.learningNote}</p> : null}
+                                            <div className="mt-2 rounded-xl border border-slate-300 bg-slate-50 p-2.5 space-y-2">
+                                                <div className="flex items-center justify-between gap-2">
+                                                    <p className="text-[10px] font-black text-slate-800 uppercase tracking-widest">{copy.learningCaption}</p>
+                                                    <span className="rounded-full bg-slate-200 px-2 py-0.5 text-[8px] font-black uppercase tracking-wider text-slate-700">Non-Weighted</span>
                                                 </div>
                                                 <div className="grid grid-cols-2 gap-x-4 gap-y-2">
                                                     {activeLearningItems.map((item) => (
-                                                        <MetricBar key={item.label} label={item.label} value={item.value} color={item.color} />
+                                                        <MetricBar key={item.label} label={item.label} value={item.value} color={item.color} displayText={`${item.value}/100`} />
                                                     ))}
                                                 </div>
-                                            </>
+                                            </div>
                                         )}
                                     </>
                                 ) : (
                                     <>
-                                        <div className="flex items-center justify-between border-b border-border pb-1.5">
-                                            <span className="text-[10px] font-black uppercase tracking-widest text-foreground">Academic Performance (Out of 100)</span>
-                                            <span className="text-xs font-black text-primary tabular-nums">{overall}/100</span>
+                                        <div className="flex items-center justify-between border-b-2 border-slate-300 pb-1.5">
+                                            <div>
+                                                <span className="text-[10px] font-black uppercase tracking-widest text-slate-900">Main Academic Performance</span>
+                                                <span className="ml-2 text-[8.5px] font-bold uppercase tracking-wider text-slate-500">Actual Weighted Scores</span>
+                                            </div>
+                                            <span className="text-xs font-black text-indigo-700 tabular-nums">{overall} / 100</span>
                                         </div>
-                                        {academicStandardMetrics.map((item) => (
-                                            <MetricBar
-                                                key={item.key}
-                                                label={showOnlyActive ? item.label : `${item.label} (${item.pts}%)`}
-                                                value={item.value}
-                                                color={item.color}
-                                            />
-                                        ))}
+                                        {academicStandardMetrics.map((item) => {
+                                            const maxMarks = Number(item.pts) || 0;
+                                            const actualScore = maxMarks > 0 ? Math.round(((item.value * maxMarks) / 100) * 10) / 10 : item.value;
+                                            const formattedActual = Number.isInteger(actualScore) ? String(actualScore) : actualScore.toFixed(1);
+                                            return (
+                                                <MetricBar
+                                                    key={item.key}
+                                                    label={item.label}
+                                                    value={item.value}
+                                                    color={item.color}
+                                                    displayText={maxMarks > 0 ? `${formattedActual} / ${maxMarks}` : `${item.value} / 100`}
+                                                />
+                                            );
+                                        })}
                                         {consolidatedHabits.length > 0 && (
-                                            <div className="pt-2 mt-1 border-t border-dashed border-border space-y-1.5">
-                                                <p className="text-[9px] font-black uppercase tracking-widest text-muted-foreground">Learning Habits &amp; Attendance</p>
+                                            <div className="mt-2 rounded-xl border border-slate-300 bg-slate-50 p-2.5 space-y-1.5">
+                                                <div className="flex items-center justify-between">
+                                                    <p className="text-[9.5px] font-black uppercase tracking-widest text-slate-800">Classroom Habits &amp; Attendance</p>
+                                                    <span className="rounded-full bg-slate-200 px-2 py-0.5 text-[8px] font-black uppercase tracking-wider text-slate-700">Non-Weighted</span>
+                                                </div>
                                                 <div className={`grid gap-1.5 ${consolidatedHabits.length > 1 ? 'grid-cols-2' : 'grid-cols-1'}`}>
                                                     {consolidatedHabits.map((h) => (
-                                                        <div key={h.label} className="flex items-center justify-between gap-2 rounded-xl border border-border bg-card px-2.5 py-1.5">
-                                                            <span className="text-[9px] font-black uppercase tracking-wider text-foreground truncate">{h.label}</span>
+                                                        <div key={h.label} className="flex items-center justify-between gap-2 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5">
+                                                            <span className="text-[9px] font-black uppercase tracking-wider text-slate-700 truncate">{h.label}</span>
                                                             <span className="inline-flex items-center gap-1.5 shrink-0">
                                                                 {h.badge && (
                                                                     <span className="rounded-full px-1.5 py-0.5 text-[8.5px] font-black" style={{ color: h.color, backgroundColor: h.bg }}>{h.badge}</span>
                                                                 )}
-                                                                <span className="text-[11px] font-black text-foreground tabular-nums">{h.value}</span>
+                                                                <span className="text-[11px] font-black text-slate-900 tabular-nums">{h.value}</span>
                                                             </span>
                                                         </div>
                                                     ))}
@@ -486,15 +498,15 @@ export default function ReportCard({ report, orgSettings }: {
                             </div>
 
                             {/* Right — visual score ring & WAEC grade */}
-                            <div className="col-span-4 flex flex-col items-center justify-center bg-background rounded-[28px] p-4 relative overflow-hidden border border-border" style={{ borderLeft: '4px solid #1a1a2e' }}>
+                            <div className="col-span-4 flex flex-col items-center justify-center bg-slate-50 rounded-[28px] p-4 relative overflow-hidden border border-slate-300" style={{ borderLeft: '4px solid #1a1a2e' }}>
                                 <div className="relative z-10 text-center space-y-2">
-                                    <p className="text-[10px] font-black text-muted-foreground uppercase tracking-[0.2em]">
+                                    <p className="text-[10px] font-black text-slate-700 uppercase tracking-[0.2em]">
                                         {board && !board.complete ? 'Result status' : 'WAEC Grade'}
                                     </p>
                                     <ReportScoreRing
                                         percent={board && !board.complete ? 0 : overall}
                                         gradeCode={board && !board.complete ? '—' : grade.g}
-                                        scoreText={board ? (board.complete && board.total ? `${board.total.percent}%` : formatHostMark(board.total)) : `${overall}%`}
+                                        scoreText={board ? formatHostMark(board.total) : `${overall}/100`}
                                         strokeColor={board && !board.complete ? '#94a3b8' : grade.color}
                                         trackColor="#e2e8f0"
                                         textColor={board && !board.complete ? '#64748b' : grade.color}

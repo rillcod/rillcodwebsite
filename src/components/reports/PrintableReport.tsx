@@ -283,11 +283,11 @@ export default function PrintableReport({ report, orgSettings }: PrintableReport
                                     return (
                                         <div key={row.kind} style={{ padding: '7px 9px', background: C.slate50, border: `1.5px solid ${C.black}`, display: 'flex', flexDirection: 'column', gap: '3px' }}>
                                             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                                                <span style={{ fontSize: '8px', fontWeight: 900, color: C.slate600, textTransform: 'uppercase', letterSpacing: '0.08em' }}>{row.label}</span>
-                                                {pct != null && <span style={{ fontSize: '8px', fontWeight: 900, color: C.accent }}>{pct}%</span>}
+                                                <span style={{ fontSize: '8px', fontWeight: 900, color: '#334155', textTransform: 'uppercase', letterSpacing: '0.08em' }}>{row.label}</span>
+                                                <span style={{ fontSize: '7.5px', fontWeight: 800, color: '#64748b', textTransform: 'uppercase' }}>Max {row.mark?.max ?? (row.kind === 'examination' ? 60 : 20)}</span>
                                             </div>
-                                            <span style={{ fontSize: '16px', fontWeight: 900, fontStyle: 'italic', color: row.mark ? C.black : C.slate400, lineHeight: 1.1 }}>{formatHostMark(row.mark)}</span>
-                                            <div style={{ height: '4px', width: '100%', background: C.slate200 }}>
+                                            <span style={{ fontSize: '16px', fontWeight: 900, fontStyle: 'italic', color: row.mark ? C.black : '#64748b', lineHeight: 1.1, fontVariantNumeric: 'tabular-nums' }}>{formatHostMark(row.mark)}</span>
+                                            <div style={{ height: '5px', width: '100%', background: '#cbd5e1' }}>
                                                 <div style={{ height: '100%', width: `${pct ?? 0}%`, background: C.black }} />
                                             </div>
                                         </div>
@@ -296,67 +296,80 @@ export default function PrintableReport({ report, orgSettings }: PrintableReport
                             </div>
                             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', background: C.black, color: C.white, padding: '6px 10px' }}>
                                 <span style={{ fontSize: '9px', fontWeight: 900, textTransform: 'uppercase', letterSpacing: '0.15em' }}>School paper total</span>
-                                <span style={{ fontSize: '16px', fontWeight: 900, fontStyle: 'italic', color: C.accent }}>
-                                    {formatHostMark(board.total)}{board.complete && board.total ? ` (${board.total.percent}%)` : ''}
+                                <span style={{ fontSize: '16px', fontWeight: 900, fontStyle: 'italic', color: C.accent, fontVariantNumeric: 'tabular-nums' }}>
+                                    {formatHostMark(board.total)}
                                 </span>
                             </div>
                             {activeLearningRows.length > 0 && (
-                                <>
-                                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', marginTop: 4, gap: 8 }}>
-                                        <p style={{ fontSize: '9px', fontWeight: 900, color: C.slate600, textTransform: 'uppercase', letterSpacing: '0.15em', flexShrink: 0 }}>{copy.learningCaption}</p>
-                                        {copy.learningNote ? <p style={{ fontSize: '7.5px', color: C.slate400, lineHeight: 1.25, textAlign: 'right' }}>{copy.learningNote}</p> : null}
+                                <div style={{ marginTop: 8, padding: '8px 10px', background: '#f8fafc', border: '1.5px solid #cbd5e1' }}>
+                                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 6, gap: 8 }}>
+                                        <p style={{ fontSize: '8.5px', fontWeight: 900, color: C.black, textTransform: 'uppercase', letterSpacing: '0.14em', flexShrink: 0 }}>{copy.learningCaption}</p>
+                                        <span style={{ fontSize: '7px', fontWeight: 900, color: '#334155', background: '#e2e8f0', padding: '1px 6px', textTransform: 'uppercase', letterSpacing: '0.08em' }}>Non-Weighted</span>
                                     </div>
-                                    <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', columnGap: '16px', rowGap: '8px' }}>
+                                    <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', columnGap: '14px', rowGap: '8px' }}>
                                         {activeLearningRows.map((row) => {
                                             const band = learningHabitBand(row.value);
                                             return (
-                                                <div key={row.label}>
-                                                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 2, gap: 4 }}>
-                                                        <span style={{ fontSize: '8.5px', fontWeight: 900, color: C.slate600, textTransform: 'uppercase' }}>{row.label}</span>
+                                                <div key={row.label} style={{ background: '#fff', border: '1px solid #cbd5e1', padding: '5px 7px' }}>
+                                                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 3, gap: 4 }}>
+                                                        <span style={{ fontSize: '8px', fontWeight: 900, color: '#1e293b', textTransform: 'uppercase' }}>{row.label}</span>
                                                         <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
                                                             <span style={{ fontSize: '7.5px', fontWeight: 900, color: band.color, background: band.bg, padding: '1px 5px' }}>{band.label}</span>
-                                                            <span style={{ fontSize: '11px', fontWeight: 900, color: C.black }}>{row.value != null ? `${row.value}%` : '—'}</span>
+                                                            <span style={{ fontSize: '10.5px', fontWeight: 900, color: C.black, fontVariantNumeric: 'tabular-nums' }}>{row.value != null ? `${row.value}/100` : '—'}</span>
                                                         </span>
                                                     </div>
-                                                    <div style={{ height: '5px', width: '100%', background: C.slate50, border: `1px solid ${C.slate200}` }}>
+                                                    <div style={{ height: '5.5px', width: '100%', background: '#e2e8f0', border: '1px solid #cbd5e1' }}>
                                                         <div style={{ height: '100%', width: `${row.value ?? 0}%`, background: band.color }} />
                                                     </div>
                                                 </div>
                                             );
                                         })}
                                     </div>
-                                </>
+                                </div>
                             )}
                         </>
                     ) : (
                         <>
                     <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', paddingBottom: '6px', borderBottom: `1.5px solid ${C.black}` }}>
-                        <span style={{ fontSize: '9px', fontWeight: 900, color: C.black, textTransform: 'uppercase', letterSpacing: '0.15em' }}>Academic Performance (Out of 100)</span>
-                        <span style={{ fontSize: '11px', fontWeight: 900, color: C.accent }}>{overall}/100</span>
+                        <div>
+                            <span style={{ fontSize: '9px', fontWeight: 900, color: C.black, textTransform: 'uppercase', letterSpacing: '0.14em' }}>Main Academic Performance</span>
+                            <span style={{ marginLeft: '6px', fontSize: '7.5px', fontWeight: 700, color: '#475569', textTransform: 'uppercase' }}>Actual Weighted Scores</span>
+                        </div>
+                        <span style={{ fontSize: '11px', fontWeight: 900, color: C.accent, fontVariantNumeric: 'tabular-nums' }}>{overall} / 100</span>
                     </div>
 
                     <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', columnGap: '24px', rowGap: '10px' }}>
-                        {academicMetrics.map(m => (
-                            <div key={m.label}>
-                                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-end', marginBottom: '3px' }}>
-                                    <span style={{ fontSize: '8.5px', fontWeight: 900, color: C.slate600, textTransform: 'uppercase', letterSpacing: '0.1em' }}>{m.label}</span>
-                                    <span style={{ fontSize: '13px', fontWeight: 900, fontStyle: 'italic', fontVariantNumeric: 'tabular-nums', color: C.black }}>{m.value}%</span>
+                        {academicMetrics.map(m => {
+                            const maxMarks = Number(weight(m.key)) || 0;
+                            const actualScore = maxMarks > 0 ? Math.round(((m.value * maxMarks) / 100) * 10) / 10 : m.value;
+                            const formattedActual = Number.isInteger(actualScore) ? String(actualScore) : actualScore.toFixed(1);
+                            return (
+                                <div key={m.label}>
+                                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-end', marginBottom: '3px' }}>
+                                        <span style={{ fontSize: '8.5px', fontWeight: 900, color: '#1e293b', textTransform: 'uppercase', letterSpacing: '0.08em' }}>{m.label.replace(/\s*\(\d+%\)$/, '')}</span>
+                                        <span style={{ fontSize: '13px', fontWeight: 900, fontStyle: 'italic', fontVariantNumeric: 'tabular-nums', color: C.black }}>
+                                            {maxMarks > 0 ? `${formattedActual} / ${maxMarks}` : `${m.value} / 100`}
+                                        </span>
+                                    </div>
+                                    <div style={{ height: '6px', width: '100%', background: '#e2e8f0', border: '1px solid #cbd5e1' }}>
+                                        <div style={{ height: '100%', width: `${m.value}%`, background: m.bar }} />
+                                    </div>
                                 </div>
-                                <div style={{ height: '6px', width: '100%', background: C.slate50, border: `1px solid ${C.slate200}` }}>
-                                    <div style={{ height: '100%', width: `${m.value}%`, background: m.bar }} />
-                                </div>
-                            </div>
-                        ))}
+                            );
+                        })}
                     </div>
 
                     {consolidatedHabits.length > 0 && (
-                        <div style={{ marginTop: 4, paddingTop: 7, borderTop: `1px dashed ${C.slate300}` }}>
-                            <p style={{ fontSize: '8px', fontWeight: 900, color: C.slate400, textTransform: 'uppercase', letterSpacing: '0.16em', marginBottom: '5px' }}>
-                                Learning Habits &amp; Attendance
-                            </p>
+                        <div style={{ marginTop: 8, padding: '8px 10px', background: '#f8fafc', border: '1.5px solid #cbd5e1' }}>
+                            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '5px' }}>
+                                <p style={{ fontSize: '8px', fontWeight: 900, color: C.black, textTransform: 'uppercase', letterSpacing: '0.14em' }}>
+                                    Classroom Habits &amp; Attendance
+                                </p>
+                                <span style={{ fontSize: '7px', fontWeight: 900, color: '#334155', background: '#e2e8f0', padding: '1px 6px', textTransform: 'uppercase', letterSpacing: '0.08em' }}>Non-Weighted</span>
+                            </div>
                             <div style={{ display: 'grid', gridTemplateColumns: `repeat(${Math.min(consolidatedHabits.length, 2)}, 1fr)`, gap: '6px' }}>
                                 {consolidatedHabits.map(h => (
-                                    <div key={h.label} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '5px 8px', background: C.slate50, border: `1px solid ${C.slate200}` }}>
+                                    <div key={h.label} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '5px 8px', background: '#ffffff', border: '1px solid #cbd5e1' }}>
                                         <span style={{ fontSize: '8px', fontWeight: 900, color: C.black, textTransform: 'uppercase', letterSpacing: '0.08em' }}>{h.label}</span>
                                         <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}>
                                             {h.badge && (
@@ -384,7 +397,7 @@ export default function PrintableReport({ report, orgSettings }: PrintableReport
                     <ReportScoreRing
                         percent={board && !board.complete ? 0 : overall}
                         gradeCode={board && !board.complete ? '—' : grade.g}
-                        scoreText={board ? (board.complete && board.total ? `${board.total.percent}%` : formatHostMark(board.total)) : `${overall}%`}
+                        scoreText={board ? formatHostMark(board.total) : `${overall}/100`}
                         strokeColor={board && !board.complete ? '#64748b' : C.accent}
                         trackColor="rgba(255,255,255,0.18)"
                         textColor={board && !board.complete ? '#94a3b8' : grade.color}

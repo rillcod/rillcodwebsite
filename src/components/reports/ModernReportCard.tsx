@@ -445,33 +445,31 @@ export default function ModernReportCard({ report, orgSettings }: {
                                             </span>
                                         </div>
                                         {activeLearningRows.length > 0 && (
-                                            <>
-                                                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', marginTop: 9, marginBottom: 5, gap: 8 }}>
-                                                    <p style={{ fontSize: 8, fontWeight: 900, textTransform: 'uppercase', letterSpacing: '0.18em', color: '#475569', flexShrink: 0 }}>{copy.learningCaption}</p>
-                                                    {copy.learningNote ? (
-                                                        <p style={{ fontSize: 7.5, lineHeight: 1.25, color: '#6b7280', textAlign: 'right' }}>{copy.learningNote}</p>
-                                                    ) : null}
+                                            <div style={{ marginTop: 10, padding: '8px 10px', background: isIndustrial ? '#fafafa' : '#f8fafc', border: isIndustrial ? '1.5px solid #000' : '1px solid #cbd5e1', borderRadius: radiusSm }}>
+                                                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 6, gap: 8 }}>
+                                                    <p style={{ fontSize: 8, fontWeight: 900, textTransform: 'uppercase', letterSpacing: '0.14em', color: '#0f172a', flexShrink: 0 }}>{copy.learningCaption}</p>
+                                                    <span style={{ fontSize: 6.8, fontWeight: 800, color: '#475569', background: '#e2e8f0', padding: '1px 6px', borderRadius: isIndustrial ? 0 : 999, textTransform: 'uppercase', letterSpacing: '0.08em' }}>Non-Weighted</span>
                                                 </div>
                                                 <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '7px 12px' }}>
                                                     {activeLearningRows.map((row) => {
                                                         const band = learningHabitBand(row.value);
                                                         return (
-                                                            <div key={row.label}>
-                                                                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 2, gap: 4 }}>
-                                                                    <span style={{ fontSize: 7.5, fontWeight: 900, textTransform: 'uppercase', letterSpacing: '0.08em', color: '#64748b' }}>{row.label}</span>
+                                                            <div key={row.label} style={{ background: '#fff', border: '1px solid #e2e8f0', borderRadius: isIndustrial ? 0 : 8, padding: '5px 7px' }}>
+                                                                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 3, gap: 4 }}>
+                                                                    <span style={{ fontSize: 7.5, fontWeight: 900, textTransform: 'uppercase', letterSpacing: '0.06em', color: '#334155' }}>{row.label}</span>
                                                                     <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
                                                                         <span style={{ fontSize: 7, fontWeight: 800, color: band.color, background: band.bg, padding: '1px 5px', borderRadius: isIndustrial ? 0 : 999 }}>{band.label}</span>
-                                                                        <span style={{ fontSize: 10, fontWeight: 900, color: '#1f2937' }}>{row.value != null ? `${row.value}%` : '—'}</span>
+                                                                        <span style={{ fontSize: 10, fontWeight: 900, color: '#0f172a', fontVariantNumeric: 'tabular-nums' }}>{row.value != null ? `${row.value}/100` : '—'}</span>
                                                                     </span>
                                                                 </div>
-                                                                <div style={{ height: 4.5, width: '100%', background: isIndustrial ? '#f5f5f5' : '#f1f5f9', border: isIndustrial ? '1px solid #000' : '1px solid #e2e8f0', borderRadius: isIndustrial ? 0 : 999, overflow: 'hidden' }}>
+                                                                <div style={{ height: 5, width: '100%', background: '#e2e8f0', border: isIndustrial ? '1px solid #000' : 'none', borderRadius: isIndustrial ? 0 : 999, overflow: 'hidden' }}>
                                                                     <div style={{ height: '100%', width: `${row.value ?? 0}%`, background: isIndustrial ? '#000' : band.color, borderRadius: isIndustrial ? 0 : 999 }} />
                                                                 </div>
                                                             </div>
                                                         );
                                                     })}
                                                 </div>
-                                            </>
+                                            </div>
                                         )}
                                     </>
                                 ) : (
