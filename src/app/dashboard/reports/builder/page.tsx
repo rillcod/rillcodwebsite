@@ -2098,8 +2098,9 @@ function ReportBuilderInner() {
             const byId = catalog.find((c) => c.id === matchingClass.current_course_id);
             if (byId) return byId;
         }
-        if (matchingClass?.program_id) {
-            const scoped = coursesForProgramme(catalog, matchingClass.program_id);
+        const effectiveProgramId = matchingClass?.program_id || matchingClass?.academic_offerings?.programme_id || '';
+        if (effectiveProgramId) {
+            const scoped = coursesForProgramme(catalog, effectiveProgramId);
             if (scoped.length === 1) return scoped[0];
         }
         return null;
@@ -4192,13 +4193,14 @@ function ReportBuilderInner() {
                                         const active = sessionConfig.class_id === c.id;
                                         const confirmedCnt = Number(c.confirmed_students ?? 0);
                                         const unconfirmedCnt = Number(c.unconfirmed_students ?? 0);
+                                        const chipCourse = resolveClassCourseInherited(c, courses);
                                         return (
                                             <button
                                                 key={c.id}
                                                 type="button"
                                                 onClick={() => {
                                                     selectReportSection(c.id);
-                                                    const linked = resolveLinkedCourseForClass(c, courses);
+                                                    const linked = resolveClassCourseInherited(c, courses);
                                                     if (linked?.id && (sessionConfig.instructor_name || profile?.full_name)) {
                                                         sessionStudents.current = [];
                                                         setOverrideFilters(false);
@@ -4210,15 +4212,22 @@ function ReportBuilderInner() {
                                                         setStep('pick');
                                                     }
                                                 }}
-                                                className={`px-3.5 py-2 rounded-xl text-xs font-bold border transition-all ${active
+                                                className={`px-3.5 py-2 rounded-xl text-left text-xs font-bold border transition-all touch-manipulation ${active
                                                     ? 'bg-primary text-primary-foreground border-primary shadow-sm'
                                                     : 'bg-background text-foreground border-border hover:border-primary/50 hover:bg-primary/5'
                                                     }`}
                                             >
-                                                {c.name}
-                                                <span className="ml-1.5 opacity-80">
-                                                    ({confirmedCnt > 0 ? confirmedCnt : unconfirmedCnt > 0 ? `${unconfirmedCnt}*` : '0'})
+                                                <span className="inline-flex items-center gap-1.5">
+                                                    <span>{c.name}</span>
+                                                    <span className="opacity-80">
+                                                        ({confirmedCnt > 0 ? confirmedCnt : unconfirmedCnt > 0 ? `${unconfirmedCnt}*` : '0'})
+                                                    </span>
                                                 </span>
+                                                {chipCourse?.title && (
+                                                    <span className={`block text-[10px] font-semibold mt-0.5 truncate max-w-[180px] ${active ? 'text-primary-foreground/85' : 'text-muted-foreground'}`}>
+                                                        {chipCourse.title}
+                                                    </span>
+                                                )}
                                             </button>
                                         );
                                     })}
