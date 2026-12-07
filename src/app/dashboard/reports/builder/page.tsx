@@ -2091,6 +2091,20 @@ function ReportBuilderInner() {
         ...teacherClasses.filter((c) => !sessionConfig.school_id || c.school_id === sessionConfig.school_id).map(c => c.name),
     ])].sort() as string[];
 
+    function resolveClassCourseInherited(matchingClass: any, catalog: Course[]): Course | null {
+        const direct = resolveLinkedCourseForClass(matchingClass, catalog);
+        if (direct) return direct as Course;
+        if (matchingClass?.current_course_id) {
+            const byId = catalog.find((c) => c.id === matchingClass.current_course_id);
+            if (byId) return byId;
+        }
+        if (matchingClass?.program_id) {
+            const scoped = coursesForProgramme(catalog, matchingClass.program_id);
+            if (scoped.length === 1) return scoped[0];
+        }
+        return null;
+    }
+
     function selectReportSection(classId: string) {
         const matchingClass = teacherClasses.find((candidate) => candidate.id === classId);
         if (!matchingClass) {
@@ -2099,7 +2113,7 @@ function ReportBuilderInner() {
         }
         const matchingSchool = matchingClass.school_id ? schools.find((school) => school.id === matchingClass.school_id) : null;
         const term = matchingClass.academic_terms;
-        const linkedCourse = resolveLinkedCourseForClass(matchingClass, courses);
+        const linkedCourse = resolveClassCourseInherited(matchingClass, courses);
         const programId = linkedCourse?.program_id || matchingClass.program_id || '';
         setSessionProgramId(programId);
         const courseName = linkedCourse?.title || '';
@@ -2248,29 +2262,46 @@ function ReportBuilderInner() {
         const matchingClass = teacherClasses.find(c => c.id === sessionConfig.class_id);
         if (!matchingClass) return;
 
-        const linkedCourse = resolveLinkedCourseForClass(matchingClass, courses);
+        const linkedCourse = resolveClassCourseInherited(matchingClass, courses);
         const programId = linkedCourse?.program_id || matchingClass.program_id || '';
         // Always sync programme when it resolves — covers the case where courses load
         // after the class was already selected, or the class changes.
         if (programId && programId !== sessionProgramId) setSessionProgramId(programId);
-        // If no linked course was inferred yet, auto-select when the class's programme has a single course.
-        const fallbackSingleCourse = !linkedCourse && programId
-            ? (() => {
-                const scoped = coursesForProgramme(courses, programId);
-                return scoped.length === 1 ? scoped[0] : null;
-            })()
-            : null;
-        const resolvedCourse = linkedCourse || fallbackSingleCourse;
-        if (sessionConfig.course_id || !resolvedCourse) return;
-
-        const courseName = resolvedCourse.title || '';
-        const suggestedMilestones = getMilestoneSuggestions(courseName).slice(0, 2);
-        setSessionConfig(current => ({
-            ...current,
-            course_id: resolvedCourse.id,
-            course_name: resolvedCourse.title || '',
-            learning_milestones: current.learning_milestones.length === 0 ? suggestedMilestones : current.learning_milestones,
-        }));
+        if (sessionConfig.course_id) return;
+        if (linkedCourse) {
+            const courseName = linkedCourse.title || '';
+            const suggestedMilestones = getMilestoneSuggestions(courseName).slice(0, 2);
+            setSessionConfig(current => ({
+                ...current,
+                course_id: linkedCourse.id,
+                course_name: linkedCourse.title || '',
+                learning_milestones: current.learning_milestones.length === 0 ? suggestedMilestones : current.learning_milestones,
+            }));
+            return;
+        }
+        // Final fallback: inherit course_id from the class's active teaching lesson plan
+        let cancelled = false;
+        void fetchJsonWithTimeout<{ data?: Array<{ course_id?: string | null }> }>(`/api/lesson-plans?class_id=${encodeURIComponent(matchingClass.id)}&limit=1`, { data: [] }, 'class lesson plan')
+            .then((planJson) => {
+                if (cancelled) return;
+                const plan = Array.isArray(planJson?.data) ? planJson.data[0] : null;
+                const planCourseId = plan?.course_id;
+                if (!planCourseId) return;
+                const found = courses.find((c) => c.id === planCourseId);
+                if (!found) return;
+                if (found.program_id) setSessionProgramId(found.program_id);
+                const suggestedMilestones = getMilestoneSuggestions(found.title || '').slice(0, 2);
+                setSessionConfig((current) => {
+                    if (current.class_id !== matchingClass.id || current.course_id) return current;
+                    return {
+                        ...current,
+                        course_id: found.id,
+                        course_name: found.title || '',
+                        learning_milestones: current.learning_milestones.length === 0 ? suggestedMilestones : current.learning_milestones,
+                    };
+                });
+            });
+        return () => { cancelled = true; };
     }, [courses, teacherClasses, sessionConfig.class_id, sessionConfig.course_id, sessionProgramId]);
 
     // Old saved browser seats may pre-date report timing. Derive school_section from the class pathway.
@@ -4141,6 +4172,17 @@ function ReportBuilderInner() {
                                 </div>
                                 {sessionConfig.school_id ? (
                                     <span className="rounded-full border border-primary/25 bg-primary/10 px-2.5 py-0.5 text-[10px] font-black text-primary">{reportPathwayLabel}</span>
+                                ) : null}
+                                {sessionConfig.class_id ? (
+                                    sessionConfig.course_name ? (
+                                        <span className="rounded-full border border-emerald-500/30 bg-emerald-500/10 px-2.5 py-0.5 text-[10px] font-black text-emerald-700 dark:text-emerald-300">
+                                            Course: {sessionConfig.course_name}
+                                        </span>
+                                    ) : (
+                                        <span className="rounded-full border border-amber-500/30 bg-amber-500/10 px-2.5 py-0.5 text-[10px] font-black text-amber-700 dark:text-amber-300">
+                                            Choose course below
+                                        </span>
+                                    )
                                 ) : null}
                             </div>
 

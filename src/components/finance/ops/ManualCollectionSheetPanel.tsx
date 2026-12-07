@@ -931,8 +931,10 @@ export function ManualCollectionSheetPanel({
                 (grp) => `
                   <tr class="class-band">
                     <td colspan="6" style="background:${isCompact ? '#f1f5f9' : '#ccfbf1'};color:${isCompact ? '#0f172a' : '#115e59'};font-weight:900;font-size:${isCompact ? '8.5px' : '9.5px'};text-transform:uppercase;letter-spacing:.4px;padding:${isCompact ? '3.5px 6px' : '5px 8px'};border:1px solid ${isCompact ? '#64748b' : '#0f766e'}">
-                      <span>${escapeHtml(grp.classLabel)}</span>
-                      <span style="float:right;font-weight:800;color:${isCompact ? '#0f172a' : '#0f766e'}">${grp.studentCount} Student${grp.studentCount === 1 ? '' : 's'} · ${fmtMoney(grp.totalAmount)}</span>
+                      <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap">
+                        <span>${escapeHtml(grp.classLabel)}</span>
+                        <span style="font-weight:800;color:${isCompact ? '#0f172a' : '#0f766e'}">${grp.studentCount} Student${grp.studentCount === 1 ? '' : 's'} · ${fmtMoney(grp.totalAmount)}</span>
+                      </div>
                     </td>
                   </tr>
                   ${grp.rows.map((e, idx) => renderRow(e, idx + 1)).join('')}
@@ -985,8 +987,13 @@ export function ManualCollectionSheetPanel({
 <style>
 *{box-sizing:border-box;margin:0;padding:0}
 html,body{height:auto;width:100%}
-body{font-family:'Segoe UI',Arial,sans-serif;background:#fff;color:#0f172a;padding:${isCompact ? '8px 10px' : '10px 12px'};font-size:${isCompact ? '9.2px' : '10px'};line-height:${isCompact ? '1.22' : '1.3'};-webkit-print-color-adjust:exact;print-color-adjust:exact}
-@page{size:A4 portrait;margin:${isCompact ? '6mm 7mm' : '7mm 8mm'}}
+body{font-family:'Segoe UI',system-ui,-apple-system,Arial,sans-serif;background:#fff;color:#0f172a;padding:${isCompact ? '8px 10px' : '10px 12px'};font-size:${isCompact ? '9.2px' : '10px'};line-height:${isCompact ? '1.22' : '1.3'};-webkit-print-color-adjust:exact;print-color-adjust:exact;font-variant-numeric:tabular-nums}
+@page{
+  size:A4 portrait;
+  margin:${isCompact ? '6mm 7mm 10mm 7mm' : '8mm 8mm 11mm 8mm'};
+  @bottom-left{content:"${brandContact.legalName} · Ref ${escapeHtml(docRef).replace(/["'\\]/g, '')}";font-family:'Segoe UI',Arial,sans-serif;font-size:7.5pt;color:#64748b;font-weight:600}
+  @bottom-right{content:"Page " counter(page) " of " counter(pages);font-family:'Segoe UI',Arial,sans-serif;font-size:7.5pt;color:#475569;font-weight:700}
+}
 @media print{
   html,body{width:100% !important;height:auto !important;margin:0 !important;padding:0 !important;overflow:visible !important}
   .keep{break-inside:avoid;page-break-inside:avoid}
@@ -998,7 +1005,7 @@ body{font-family:'Segoe UI',Arial,sans-serif;background:#fff;color:#0f172a;paddi
   table{width:100% !important;break-inside:auto !important;page-break-inside:auto !important;border-collapse:collapse}
   .totals-bar{overflow:visible !important}
 }
-.header{display:flex;align-items:center;justify-content:space-between;gap:12px;border-bottom:${isCompact ? '1.5px' : '2.5px'} solid ${accentColor};padding-bottom:${isCompact ? '5px' : '7px'};margin-bottom:${isCompact ? '6px' : '8px'}}
+.header{display:flex;align-items:center;justify-content:space-between;gap:12px;border-top:${isCompact ? '2px' : '4px'} solid ${accentColor};border-bottom:1.5px solid #cbd5e1;padding:${isCompact ? '5px 0' : '7px 0'};margin-bottom:${isCompact ? '6px' : '8px'}}
 .logo-block{display:flex;align-items:center;gap:9px}
 .logo{width:${isCompact ? '30px' : '40px'};height:${isCompact ? '30px' : '40px'};object-fit:contain}
 .org-name{font-size:${isCompact ? '12px' : '14px'};font-weight:900;color:${accentColor}}
