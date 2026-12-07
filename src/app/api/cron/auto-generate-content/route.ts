@@ -58,8 +58,8 @@ function adminClient() {
 // Older draft plans with teaching weeks are activated here; child content is
 // still held for teacher review and is never exposed by this status change.
 // and generates the next N weeks of content for each plan.
-// Chained once a day from academic-readiness, so the health interval is daily. A shorter one
-// marks this job Late for most of every day.
+// Triggered hourly via onboarding-sweep fan-out (and chained immediately after academic-readiness).
+// Health interval comes from cron-registry.ts (60 minutes).
 export async function GET(req: NextRequest) {
   return runMonitoredCron('auto-generate-content', cronInterval('auto-generate-content'), () => handleRequest(req));
 }

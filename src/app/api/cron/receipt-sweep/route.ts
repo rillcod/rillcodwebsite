@@ -18,6 +18,7 @@ import { cronInterval } from '@/lib/operations/cron-registry';
 import { extractCronSecret, isValidCronSecret } from '@/lib/server/cron-auth';
 
 export const dynamic = 'force-dynamic';
+export const maxDuration = 120;
 
 function adminClient() {
   return createClient(

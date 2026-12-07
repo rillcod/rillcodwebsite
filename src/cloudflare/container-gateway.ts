@@ -573,15 +573,21 @@ function containerUnavailableResponse(request: Request): Response {
  * stopped, then add `[triggers]` and set CLOUDFLARE_OWNS_CRON = "true" in the same change.
  */
 const CRON_PATHS: Record<string, string> = {
+  "*/10 * * * *": "/api/cron/process-notifications",
+  "*/15 * * * *": "/api/cron/live-session-reminders",
+  "1-59/15 * * * *": "/api/cron/onboarding-sweep",
+  "2-59/15 * * * *": "/api/cron/streak-reminder",
+  "*/30 * * * *": "/api/cron/process-certificates",
+  "15,45 * * * *": "/api/cron/receipt-sweep",
+  "0 3 * * *": "/api/cron/integrity-sweep",
+  "30 4 * * *": "/api/cron/academic-readiness",
+  "5 5 * * 1": "/api/cron/term-scheduler",
+  "0 6 * * *": "/api/cron/at-risk-students",
   "0 7 * * *": "/api/cron/invoice-reminders",
   "0 8 * * *": "/api/cron/billing-reminders",
   "0 9 * * *": "/api/cron/payment-reminders",
-  "5 5 * * *": "/api/cron/term-scheduler",
-  "30 6 * * *": "/api/cron/receipt-sweep",
   "0 10 * * *": "/api/cron/school-report-readiness",
-  "30 4 * * *": "/api/cron/academic-readiness",
   "0 9 1 * *": "/api/cron/weekly-summary",
-  "0 3 * * *": "/api/cron/integrity-sweep",
 };
 
 function appContainer(env: GatewayEnv) {

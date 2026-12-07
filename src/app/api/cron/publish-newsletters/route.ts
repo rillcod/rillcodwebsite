@@ -1,6 +1,8 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { createClient } from '@supabase/supabase-js';
 import { extractCronSecret, isValidCronSecret } from '@/lib/server/cron-auth';
+import { runMonitoredCron } from '@/lib/operations/cron-monitor';
+import { cronInterval } from '@/lib/operations/cron-registry';
 import { publishDueNewsletters } from '@/lib/newsletters/push';
 
 import { loadOfficeAutomationControls } from '@/lib/communication/automation-controls';
@@ -34,5 +36,9 @@ async function handle(req: NextRequest) {
   }
 }
 
-export async function GET(req: NextRequest) { return handle(req); }
-export async function POST(req: NextRequest) { return handle(req); }
+export async function GET(req: NextRequest) {
+  return runMonitoredCron('publish-newsletters', cronInterval('publish-newsletters'), () => handle(req));
+}
+export async function POST(req: NextRequest) {
+  return runMonitoredCron('publish-newsletters', cronInterval('publish-newsletters'), () => handle(req));
+}

@@ -12,6 +12,7 @@ import { runMonitoredCron } from '@/lib/operations/cron-monitor';
 import { cronInterval } from '@/lib/operations/cron-registry';
 import { recordDeadLetter } from '@/lib/operations/dead-letter';
 export const dynamic = 'force-dynamic';
+export const maxDuration = 120;
 
 async function handleRequest(req: Request) {
     if (!isValidCronSecret(extractCronSecret(req))) {

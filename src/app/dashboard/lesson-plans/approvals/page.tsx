@@ -152,7 +152,7 @@ export default function PlanApprovalsPage() {
           <p className="text-[10px] font-black uppercase tracking-widest text-muted-foreground">Approvals</p>
           <h1 className="text-lg font-black tracking-tight text-foreground">Approve class plans</h1>
           <p className="mt-1 text-xs text-muted-foreground">
-            A class can only generate its weeks once its plan is published. Review, then publish.
+            Published class plans are active for teaching. Official-spine plans with weeks can also stage content automatically; review and publish draft plans here.
           </p>
           <div className="mt-3">
             <ApprovalGateNav current="plans" />

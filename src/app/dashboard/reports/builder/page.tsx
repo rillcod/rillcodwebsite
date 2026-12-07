@@ -647,6 +647,16 @@ function ProgramCourseFields({ programs, courses, programId, setProgramId, cours
 }) {
     const star = prominent ? ' *' : '';
     const programmeCourses = coursesForProgramme(courses, programId);
+    const selectedCourse = courseId ? courses.find(c => c.id === courseId) : undefined;
+    // Always keep the class's resolved course selectable/visible even if its program_id
+    // differs or is null, and fall back to all courses if a class has no programme courses yet.
+    const visibleCourses = useMemo(() => {
+        const base = programmeCourses.length > 0 ? [...programmeCourses] : (!programId && programLocked ? [...courses] : []);
+        if (selectedCourse && !base.some(c => c.id === selectedCourse.id)) {
+            base.unshift(selectedCourse);
+        }
+        return base;
+    }, [programmeCourses, programId, programLocked, courses, selectedCourse]);
     const lockProgramme = programLocked && !!programId;
     const lockCourse = courseLocked && !!courseId;
     return (
@@ -670,10 +680,13 @@ function ProgramCourseFields({ programs, courses, programId, setProgramId, cours
             <Field label={`Course${star}`}>
                 <select
                     value={courseId}
-                    disabled={lockCourse || !programId || programmeCourses.length === 0}
+                    disabled={lockCourse || visibleCourses.length === 0}
                     onChange={e => {
                         const cId = e.target.value;
                         const c = courses.find(x => x.id === cId);
+                        if (c?.program_id && c.program_id !== programId) {
+                            setProgramId(c.program_id);
+                        }
                         set(s => {
                             const suggestedMilestones = getMilestoneSuggestions(c?.title || '').slice(0, 2);
                             return {
@@ -684,9 +697,9 @@ function ProgramCourseFields({ programs, courses, programId, setProgramId, cours
                             };
                         });
                     }}
-                    className={INPUT + ((lockCourse || !programId || programmeCourses.length === 0) ? ' opacity-60 bg-muted cursor-not-allowed' : '')}>
-                    <option value="">{!programId ? '— pick a programme first —' : programmeCourses.length ? 'Select a course…' : 'No courses in this programme'}</option>
-                    {programmeCourses.map(c => (
+                    className={INPUT + ((lockCourse || visibleCourses.length === 0) ? ' opacity-60 bg-muted cursor-not-allowed' : '')}>
+                    <option value="">{!programId && visibleCourses.length === 0 ? '— pick a programme first —' : visibleCourses.length ? 'Select a course…' : 'No courses in this programme'}</option>
+                    {visibleCourses.map(c => (
                         <option key={c.id} value={c.id}>
                             {c.title}{c.is_active === false ? ' (Inactive / historical)' : ''}
                         </option>
@@ -1320,7 +1333,8 @@ function ReportBuilderInner() {
                         { data: [] },
                         'portal students',
                     ),
-                    fetchJsonWithTimeout('/api/programs?is_active=true', { data: [] }, 'programs'),
+                    // Include inactive/historical programmes so classes tied to older programmes still display in the selector.
+                    fetchJsonWithTimeout('/api/programs', { data: [] }, 'programs'),
                     // Staff report entry must also support historical/inactive courses.
                     // Restricting this lookup to published courses made a class's saved
                     // course disappear and left the selector disabled.
@@ -2086,7 +2100,7 @@ function ReportBuilderInner() {
         const matchingSchool = matchingClass.school_id ? schools.find((school) => school.id === matchingClass.school_id) : null;
         const term = matchingClass.academic_terms;
         const linkedCourse = resolveLinkedCourseForClass(matchingClass, courses);
-        const programId = matchingClass.program_id || linkedCourse?.program_id || '';
+        const programId = linkedCourse?.program_id || matchingClass.program_id || '';
         setSessionProgramId(programId);
         const courseName = linkedCourse?.title || '';
         const suggestedMilestones = getMilestoneSuggestions(courseName).slice(0, 2);
@@ -2235,18 +2249,26 @@ function ReportBuilderInner() {
         if (!matchingClass) return;
 
         const linkedCourse = resolveLinkedCourseForClass(matchingClass, courses);
-        const programId = matchingClass.program_id || linkedCourse?.program_id || '';
+        const programId = linkedCourse?.program_id || matchingClass.program_id || '';
         // Always sync programme when it resolves — covers the case where courses load
         // after the class was already selected, or the class changes.
         if (programId && programId !== sessionProgramId) setSessionProgramId(programId);
-        if (sessionConfig.course_id || !linkedCourse) return;
+        // If no linked course was inferred yet, auto-select when the class's programme has a single course.
+        const fallbackSingleCourse = !linkedCourse && programId
+            ? (() => {
+                const scoped = coursesForProgramme(courses, programId);
+                return scoped.length === 1 ? scoped[0] : null;
+            })()
+            : null;
+        const resolvedCourse = linkedCourse || fallbackSingleCourse;
+        if (sessionConfig.course_id || !resolvedCourse) return;
 
-        const courseName = linkedCourse.title || '';
+        const courseName = resolvedCourse.title || '';
         const suggestedMilestones = getMilestoneSuggestions(courseName).slice(0, 2);
         setSessionConfig(current => ({
             ...current,
-            course_id: linkedCourse.id,
-            course_name: linkedCourse.title || '',
+            course_id: resolvedCourse.id,
+            course_name: resolvedCourse.title || '',
             learning_milestones: current.learning_milestones.length === 0 ? suggestedMilestones : current.learning_milestones,
         }));
     }, [courses, teacherClasses, sessionConfig.class_id, sessionConfig.course_id, sessionProgramId]);

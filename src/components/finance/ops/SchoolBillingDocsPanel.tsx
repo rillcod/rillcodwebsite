@@ -140,40 +140,42 @@ function printDocCss(opts: {
   const pageSize = opts.pageSize || 'A4 portrait';
   return `
 *{box-sizing:border-box;margin:0;padding:0}
-html,body{height:auto}
-body{font-family:'Segoe UI',Arial,sans-serif;background:#fff;color:#0f172a;padding:14px 16px;font-size:11px;line-height:1.35;-webkit-print-color-adjust:exact;print-color-adjust:exact}
-@page{size:${pageSize};margin:10mm 11mm}
+html,body{height:auto;width:100%}
+body{font-family:'Segoe UI',Arial,sans-serif;background:#fff;color:#0f172a;padding:12px 14px;font-size:10.5px;line-height:1.3;-webkit-print-color-adjust:exact;print-color-adjust:exact}
+@page{size:${pageSize};margin:7mm 8mm}
 @media print{
-  body{padding:0 !important}
+  html,body{width:100% !important;height:auto !important;margin:0 !important;padding:0 !important;overflow:visible !important}
   .no-print{display:none !important}
-  .keep{break-inside:avoid !important;page-break-inside:avoid !important}
-  .header,.meta-strip,.inv-block,.summary,.footer,.note,.pay-section,.total-bar,.total-box,.brand-foot{break-inside:avoid !important;page-break-inside:avoid !important}
+  .keep{break-inside:avoid;page-break-inside:avoid}
+  .header,.meta-strip,.summary-bar,.footer,.note,.total-bar,.total-box,.brand-foot{break-inside:avoid;page-break-inside:avoid}
+  .inv-block,.pay-section,.after-table,.class-summary-section{break-inside:auto !important;page-break-inside:auto !important}
   thead{display:table-header-group}
-  tfoot{display:table-footer-group}
-  tr{break-inside:avoid !important;page-break-inside:avoid !important}
-  table{break-inside:auto;page-break-inside:auto;border-collapse:collapse}
-  .after-table{break-before:auto;page-break-before:auto;break-inside:auto;page-break-inside:auto}
-  tbody td{padding:5.5px 8px !important}
-  thead th{padding:7px 8px !important}
+  tfoot{display:table-row-group}
+  tr{break-inside:avoid;page-break-inside:avoid}
+  tr.class-band{break-after:avoid;page-break-after:avoid}
+  table{width:100% !important;break-inside:auto !important;page-break-inside:auto !important;border-collapse:collapse}
+  tbody td{padding:4.5px 6px !important}
+  thead th{padding:6px 6px !important}
+  .summary-bar{overflow:visible !important}
 }
-.header{display:flex;align-items:center;justify-content:space-between;gap:12px;border-bottom:2.5px solid #${accent};padding-bottom:8px;margin-bottom:8px}
+.header{display:flex;align-items:center;justify-content:space-between;gap:12px;border-bottom:2.5px solid #${accent};padding-bottom:7px;margin-bottom:7px}
 .logo-block{display:flex;align-items:center;gap:10px;min-width:0}
-.logo{width:46px;height:46px;object-fit:contain;flex-shrink:0}
-.org-name{font-size:15px;font-weight:900;color:#${accent};letter-spacing:-0.2px;line-height:1.1}
+.logo{width:42px;height:42px;object-fit:contain;flex-shrink:0}
+.org-name{font-size:14.5px;font-weight:900;color:#${accent};letter-spacing:-0.2px;line-height:1.1}
 .org-sub{font-size:8.5px;color:#64748b;font-weight:600;margin-top:2px}
 .doc-badge{text-align:right;flex-shrink:0}
-.doc-title{font-size:13px;font-weight:900;color:#0f172a;text-transform:uppercase;letter-spacing:0.3px}
+.doc-title{font-size:12.5px;font-weight:900;color:#0f172a;text-transform:uppercase;letter-spacing:0.3px}
 .doc-meta-line{font-size:9px;color:#475569;margin-top:2px}
 .doc-ref{font-family:monospace;font-weight:900;color:#${accent}}
-.meta-strip{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:6px 14px;padding:6px 10px;margin-bottom:10px;background:#${soft};border:1px solid #${accent}26;border-radius:6px;font-size:10px;color:#334155}
+.meta-strip{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:5px 12px;padding:5px 10px;margin-bottom:8px;background:#${soft};border:1px solid #${accent}26;border-radius:6px;font-size:9.5px;color:#334155}
 .meta-strip strong{color:#0f172a;font-weight:800}
-table{width:100%;border-collapse:collapse;font-size:10.5px;table-layout:fixed;margin-bottom:4px}
+table{width:100%;border-collapse:collapse;font-size:10px;table-layout:auto;margin-bottom:4px}
 thead tr{background:#${accent};color:#fff}
-thead th{padding:6.5px 8px;text-align:left;font-size:8.5px;font-weight:800;text-transform:uppercase;letter-spacing:0.35px;vertical-align:middle}
+thead th{padding:6px 6px;text-align:left;font-size:8px;font-weight:800;text-transform:uppercase;letter-spacing:0.3px;vertical-align:middle;white-space:nowrap}
 tbody tr{border-bottom:1px solid #e2e8f0}
 tbody tr:nth-child(even){background:#f8fafc}
-tbody td{padding:5.5px 8px;color:#1e293b;vertical-align:middle;word-wrap:break-word;overflow-wrap:anywhere}
-.summary-bar{margin-top:10px;display:flex;flex-wrap:wrap;align-items:stretch;border:1.5px solid #${accent};border-radius:6px;overflow:hidden;background:#${soft}}
+tbody td{padding:4.5px 6px;color:#1e293b;vertical-align:middle;word-wrap:break-word;overflow-wrap:break-word}
+.summary-bar{margin-top:8px;display:flex;flex-wrap:wrap;align-items:stretch;border:1.5px solid #${accent};border-radius:6px;background:#${soft}}
 .sum-cell{flex:1;min-width:105px;padding:7px 10px;text-align:center;border-right:1px solid #${accent}26}
 .sum-cell:last-child{border-right:none}
 .sum-cell.highlight{background:#${accent};color:#fff}
@@ -1365,23 +1367,23 @@ ${brandFooterContact(docRef)}
           : 5 + (showColSection ? 1 : 0);
         const colHeaders = billStyle === 'payment'
           ? [
-              '<th style="width:4%;text-align:center">#</th>',
-              '<th>Student Name</th>',
-              '<th style="width:10%;text-align:center">Class</th>',
-              showColSection ? '<th style="width:12%;text-align:center">Section</th>' : '',
-              '<th style="width:13%;text-align:right">Amount</th>',
-              showColReceipt ? '<th style="width:14%;text-align:center">Receipt No.</th>' : '',
-              showColDate ? '<th style="width:14%;text-align:center">Date of Payment</th>' : '',
-              showColStatus ? '<th style="width:11%;text-align:center">Status</th>' : '',
-            ].filter(Boolean).join('')
+            '<th style="width:4%;text-align:center">#</th>',
+            '<th>Student Name</th>',
+            '<th style="width:10%;text-align:center">Class</th>',
+            showColSection ? '<th style="width:12%;text-align:center">Section</th>' : '',
+            '<th style="width:13%;text-align:right">Amount</th>',
+            showColReceipt ? '<th style="width:14%;text-align:center">Receipt No.</th>' : '',
+            showColDate ? '<th style="width:14%;text-align:center">Date of Payment</th>' : '',
+            showColStatus ? '<th style="width:11%;text-align:center">Status</th>' : '',
+          ].filter(Boolean).join('')
           : [
-              '<th style="width:4%;text-align:center">#</th>',
-              '<th>Student Name</th>',
-              '<th style="width:10%;text-align:center">Class</th>',
-              showColSection ? '<th style="width:15%;text-align:center">Section</th>' : '',
-              '<th style="width:12%;text-align:center">Sessions</th>',
-              '<th style="width:18%;text-align:right">Amount</th>',
-            ].filter(Boolean).join('');
+            '<th style="width:4%;text-align:center">#</th>',
+            '<th>Student Name</th>',
+            '<th style="width:10%;text-align:center">Class</th>',
+            showColSection ? '<th style="width:15%;text-align:center">Section</th>' : '',
+            '<th style="width:12%;text-align:center">Sessions</th>',
+            '<th style="width:18%;text-align:right">Amount</th>',
+          ].filter(Boolean).join('');
         const renderStmtRow = (s: StudentBillingData, num: number) => billStyle === 'payment'
           ? `<tr><td style="text-align:center;color:#9ca3af">${num}</td><td style="font-weight:700">${s.name}</td><td style="text-align:center;font-weight:700">${s.grade}</td>${showColSection ? `<td style="text-align:center;font-size:10px">${s.cls}</td>` : ''}<td style="text-align:right;font-weight:700">${s.amount ? fmt(s.amount, currency) : '—'}</td>${showColReceipt ? `<td style="text-align:center;font-family:monospace;font-size:10px">${s.receiptNumber ?? '—'}</td>` : ''}${showColDate ? `<td style="text-align:center;font-size:10px;font-weight:600">${s.paymentDate ?? '—'}</td>` : ''}${showColStatus ? `<td style="text-align:center;font-weight:900;color:${s.statusColor}">${s.status}</td>` : ''}</tr>`
           : `<tr><td style="text-align:center;color:#9ca3af">${num}</td><td style="font-weight:700">${s.name}</td><td style="text-align:center;font-weight:700">${s.grade}</td>${showColSection ? `<td style="text-align:center;font-size:10px">${s.cls}</td>` : ''}<td style="text-align:center;font-weight:700">${s.sessions ?? 0}</td><td style="text-align:right;font-weight:700">${s.amount ? fmt(s.amount, currency) : `${s.sessions ?? 0} sessions`}</td></tr>`;
@@ -1398,10 +1400,12 @@ ${brandFooterContact(docRef)}
 
         const rows = groupPdfByClass && stmtGroups.length > 1
           ? stmtGroups.map((grp) => `
-              <tr>
-                <td colspan="${colCount}" style="background:#ede9fe;color:#4c1d95;font-weight:900;font-size:10px;text-transform:uppercase;letter-spacing:.5px;padding:6px 10px;border-top:2px solid #4c1d95">
-                  <span>${grp.classLabel}</span>
-                  <span style="float:right;font-weight:800;color:#5b21b6">${grp.studentCount} Student${grp.studentCount === 1 ? '' : 's'}${billStyle === 'payment' ? ` · ${grp.paidCount} Paid` : ` · ${grp.totalSessions} Sessions`} · Subtotal: ${fmt(grp.totalAmount, currency)}</span>
+              <tr class="class-band">
+                <td colspan="${colCount}" style="background:#ede9fe;color:#4c1d95;font-weight:900;font-size:10px;text-transform:uppercase;letter-spacing:.5px;padding:5.5px 8px;border-top:2px solid #4c1d95">
+                  <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap">
+                    <span>${grp.classLabel}</span>
+                    <span style="font-weight:800;color:#5b21b6">${grp.studentCount} Student${grp.studentCount === 1 ? '' : 's'}${billStyle === 'payment' ? ` · ${grp.paidCount} Paid` : ` · ${grp.totalSessions} Sessions`} · Subtotal: ${fmt(grp.totalAmount, currency)}</span>
+                  </div>
                 </td>
               </tr>
               ${grp.rows.map((s, idx) => renderStmtRow(s, idx + 1)).join('')}
@@ -1427,7 +1431,7 @@ ${brandFooterContact(docRef)}
 ${printDocCss({
           accent: '4c1d95',
           accentSoft: 'f3f0ff',
-          pageSize: 'A4 portrait',
+          pageSize: colCount >= 6 ? 'A4 landscape' : 'A4 portrait',
           watermark: watermarkCss,
         })}
 .inv-block{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-bottom:12px}
@@ -1466,8 +1470,8 @@ ${stmtClassSummaryHtml || `<div class="summary-bar keep">
     <div class="sum-cell highlight"><div class="sum-lbl">Net Due to Rillcod (${rPct}%)</div><div class="sum-val">${fmt(stmtRillcodDue, currency)}</div></div>
   ` : `<div class="sum-cell highlight"><div class="sum-lbl">Total Amount Due</div><div class="sum-val">${fmt(invoiceTotal, currency)}</div></div>`}
 </div>`}
-<div class="pay-section keep">
-  <div style="font-size:9px;font-weight:800;color:#475569;text-transform:uppercase;letter-spacing:0.8px;margin-bottom:6px">Payment Instructions — Quote Ref: ${invoiceRef}</div>
+<div class="pay-section">
+  <div style="font-size:9px;font-weight:800;color:#475569;text-transform:uppercase;letter-spacing:0.8px;margin-bottom:6px;break-after:avoid;page-break-after:avoid">Payment Instructions — Quote Ref: ${invoiceRef}</div>
   ${bankHtml}
   ${payLinkHtml}
 </div>
@@ -1944,11 +1948,10 @@ body{background:#fff;color:#111;-webkit-print-color-adjust:exact;print-color-adj
                           key={amt}
                           type="button"
                           onClick={() => setFlatRate(val)}
-                          className={`px-2 py-0.5 rounded-md border text-[10px] font-bold transition-colors ${
-                            flatRate === val
+                          className={`px-2 py-0.5 rounded-md border text-[10px] font-bold transition-colors ${flatRate === val
                               ? 'bg-emerald-700 text-white border-emerald-700'
                               : 'bg-background text-foreground border-border hover:border-emerald-500/50'
-                          }`}
+                            }`}
                         >
                           {currency === 'USD' ? `$${amt / 1000}k` : `₦${amt / 1000}k`}
                         </button>

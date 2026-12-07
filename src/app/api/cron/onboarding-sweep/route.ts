@@ -72,6 +72,50 @@ async function handle(req: NextRequest) {
   }
 
   const admin = adminClient();
+
+  // Fan out the unregistered code-base crons once per day (not every 15-min sweep).
+  // after() keeps this invocation alive to dispatch them AFTER the scheduler response.
+  after(async () => {
+    try {
+      const claim = await claimDailyGuard(admin as any, DAILY_FANOUT_GUARD_KEY);
+      if (!claim) {
+        console.log('[onboarding-sweep] daily fan-out skipped (already ran today)');
+        return;
+      }
+      const fan = await fanoutCrons(req.url, DAILY_FANOUT);
+      await recordFanoutResult(admin as any, FANOUT_RESULT_KEY, 'onboarding-sweep', fan);
+      console.log('[onboarding-sweep] fan-out:', fan);
+      const failed = fanoutFailures(fan);
+      if (failed.length) {
+        await claim.release(`fan-out failure: ${failed.map(([p, r]) => `${p}=${r}`).join(', ')}`);
+        await alertFanoutFailures(admin as any, 'onboarding-sweep (daily)', fan);
+      }
+    } catch (fanErr) {
+      console.error('[onboarding-sweep] daily fan-out failed:', fanErr);
+    }
+  });
+
+  // Hourly fan-out. Weekly teaching content cannot be produced on a daily job: each run is bounded
+  // by a ~50s budget (roughly 4-5 classes), so a once-a-day sweep tops out near 30 classes a week
+  // and silently under-serves the rest. Hourly clears 60 classes with room to spare, and reuses
+  // this 15-minute host rather than needing another cron-job.org entry.
+  after(async () => {
+    try {
+      const claim = await claimHourlyGuard(admin as any, HOURLY_FANOUT_GUARD_KEY);
+      if (!claim) return;
+      const fan = await fanoutCrons(req.url, HOURLY_FANOUT);
+      await recordFanoutResult(admin as any, HOURLY_FANOUT_RESULT_KEY, 'onboarding-sweep', fan);
+      console.log('[onboarding-sweep] hourly fan-out:', fan);
+      const failed = fanoutFailures(fan);
+      if (failed.length) {
+        await claim.release(`hourly fan-out failure: ${failed.map(([p, r]) => `${p}=${r}`).join(', ')}`);
+        await alertFanoutFailures(admin as any, 'onboarding-sweep (hourly)', fan);
+      }
+    } catch (fanErr) {
+      console.error('[onboarding-sweep] hourly fan-out failed:', fanErr);
+    }
+  });
+
   const report = { scanned: 0, onboarded: 0, repaired: 0, paidOnboarded: 0, credentialsRetried: 0, failed: 0, errors: [] as string[] };
 
   // Pass 1 — paid (or deposit-paid) applicants that were never activated. is_active
@@ -223,49 +267,6 @@ async function handle(req: NextRequest) {
       report.errors.push(`paid-cred ${row.id}`);
     }
   }
-
-  // Fan out the unregistered code-base crons once per day (not every 15-min sweep).
-  // after() keeps this invocation alive to dispatch them AFTER the scheduler response.
-  after(async () => {
-    try {
-      const claim = await claimDailyGuard(admin as any, DAILY_FANOUT_GUARD_KEY);
-      if (!claim) {
-        console.log('[onboarding-sweep] daily fan-out skipped (already ran today)');
-        return;
-      }
-      const fan = await fanoutCrons(req.url, DAILY_FANOUT);
-      await recordFanoutResult(admin as any, FANOUT_RESULT_KEY, 'onboarding-sweep', fan);
-      console.log('[onboarding-sweep] fan-out:', fan);
-      const failed = fanoutFailures(fan);
-      if (failed.length) {
-        await claim.release(`fan-out failure: ${failed.map(([p, r]) => `${p}=${r}`).join(', ')}`);
-        await alertFanoutFailures(admin as any, 'onboarding-sweep (daily)', fan);
-      }
-    } catch (fanErr) {
-      console.error('[onboarding-sweep] daily fan-out failed:', fanErr);
-    }
-  });
-
-  // Hourly fan-out. Weekly teaching content cannot be produced on a daily job: each run is bounded
-  // by a ~50s budget (roughly 4-5 classes), so a once-a-day sweep tops out near 30 classes a week
-  // and silently under-serves the rest. Hourly clears 60 classes with room to spare, and reuses
-  // this 15-minute host rather than needing another cron-job.org entry.
-  after(async () => {
-    try {
-      const claim = await claimHourlyGuard(admin as any, HOURLY_FANOUT_GUARD_KEY);
-      if (!claim) return;
-      const fan = await fanoutCrons(req.url, HOURLY_FANOUT);
-      await recordFanoutResult(admin as any, HOURLY_FANOUT_RESULT_KEY, 'onboarding-sweep', fan);
-      console.log('[onboarding-sweep] hourly fan-out:', fan);
-      const failed = fanoutFailures(fan);
-      if (failed.length) {
-        await claim.release(`hourly fan-out failure: ${failed.map(([p, r]) => `${p}=${r}`).join(', ')}`);
-        await alertFanoutFailures(admin as any, 'onboarding-sweep (hourly)', fan);
-      }
-    } catch (fanErr) {
-      console.error('[onboarding-sweep] hourly fan-out failed:', fanErr);
-    }
-  });
 
   return NextResponse.json({ success: true, ...report });
 }

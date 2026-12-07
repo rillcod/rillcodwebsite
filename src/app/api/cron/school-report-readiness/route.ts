@@ -15,6 +15,7 @@ import { logAuditEvent } from '@/lib/observability/audit-events';
 import { deliverNotificationsOnce } from '@/lib/notifications/deliver-once';
 
 export const dynamic = 'force-dynamic';
+export const maxDuration = 120;
 
 function adminClient() {
   return createClient(

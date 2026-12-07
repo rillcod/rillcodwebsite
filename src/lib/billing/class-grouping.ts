@@ -290,16 +290,16 @@ export function buildClassSummaryTableHtml<T>(
         ? `<td style="font-weight:900">TOTAL (${groups.length} Classes)</td><td style="text-align:center;font-weight:900">${totalStudents}</td><td style="text-align:center;font-weight:900;color:#059669">${totalPaid}</td><td style="text-align:center;font-weight:900;color:#d97706">${Math.max(0, totalStudents - totalPaid)}</td><td style="text-align:right;font-weight:900">${opts.fmtMoney(grandTotal)}</td>${opts.showSplit ? `<td style="text-align:right;font-weight:900">${opts.fmtMoney(grandSchool)}</td><td style="text-align:right;font-weight:900;color:#${accent}">${opts.fmtMoney(grandRillcod)}</td>` : ''}`
         : `<td style="font-weight:900">TOTAL (${groups.length} Classes)</td><td style="text-align:center;font-weight:900">${totalStudents}</td><td style="text-align:center;font-weight:900">${totalReceipts}</td><td style="text-align:right;font-weight:900">${opts.fmtMoney(grandTotal)}</td>${opts.showSplit ? `<td style="text-align:right;font-weight:900">${opts.fmtMoney(grandSchool)}</td><td style="text-align:right;font-weight:900;color:#${accent}">${opts.fmtMoney(grandRillcod)}</td>` : ''}`;
 
-  return `<div class="keep" style="margin-top:12px;margin-bottom:10px">
-  <div style="font-size:8.5px;font-weight:900;color:#${accent};text-transform:uppercase;letter-spacing:.6px;margin-bottom:5px">
+  return `<div class="class-summary-section" style="margin-top:10px;margin-bottom:8px;break-inside:auto;page-break-inside:auto">
+  <div style="font-size:8.5px;font-weight:900;color:#${accent};text-transform:uppercase;letter-spacing:.6px;margin-bottom:5px;break-after:avoid;page-break-after:avoid">
     Class-by-Class Summary Breakdown (${groups.length} Classes)
   </div>
-  <table style="width:100%;border-collapse:collapse;font-size:10px;margin-bottom:0">
+  <table style="width:100%;border-collapse:collapse;font-size:10px;margin-bottom:0;table-layout:auto">
     <thead>
       <tr style="background:#${accent};color:#fff">${headCols}</tr>
     </thead>
     <tbody>${bodyRows}</tbody>
-    <tfoot>
+    <tfoot style="display:table-row-group">
       <tr style="background:#f1f5f9;border-top:2px solid #${accent}">${footCols}</tr>
     </tfoot>
   </table>

@@ -8,6 +8,7 @@ import { parseAutoGenerateSettings } from '@/lib/academic/auto-generate-settings
 import { scheduledWeekForDate } from './schedule';
 
 export const dynamic = 'force-dynamic';
+export const maxDuration = 60;
 
 function adminClient() {
   return createClient(
@@ -111,8 +112,10 @@ async function handleRequest(req: NextRequest) {
         if (release.error) throw new Error(release.error);
         released++;
       } else {
-        // Prepared content stays held for the teacher approvals queue.
+        // Prepared content stays held for the teacher approvals queue — do NOT
+        // advance current_week until the week is actually released to learners.
         held++;
+        continue;
       }
 
       const { error: advanceError } = await supabase

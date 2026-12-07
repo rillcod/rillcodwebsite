@@ -97,7 +97,7 @@ export const CRON_REGISTRY = [
   {
     name: 'process-certificates',
     label: 'Prepare certificates',
-    intervalMinutes: 60,
+    intervalMinutes: 30,
     trigger: 'external',
     schedule: 'Every 30 minutes',
     purpose: 'Certificate queue',
@@ -151,7 +151,7 @@ export const CRON_REGISTRY = [
     // Observed: 341 runs in 7 days, median AND max gap both 30 minutes. The daily entry in
     // the old host config was decorative; the real scheduler runs this every half hour.
     label: 'Check payment receipts',
-    intervalMinutes: 60,
+    intervalMinutes: 30,
     trigger: 'external',
     schedule: 'Every 30 minutes',
     purpose: 'Missing receipt recovery',

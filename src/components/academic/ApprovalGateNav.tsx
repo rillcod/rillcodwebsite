@@ -1,15 +1,15 @@
 import Link from "next/link";
 
 /**
- * The two teaching gates live on different pages. One nav strip so teachers
- * are not asked to hunt two Academic Office rows in the sidebar.
+ * The academic approval gates live on different pages. One nav strip so teachers
+ * and admins are not asked to hunt separate rows in the sidebar.
  */
 export function ApprovalGateNav({
   current,
 }: {
-  current: "weeks" | "plans";
+  current: "weeks" | "plans" | "editions";
 }) {
-  const item = (href: string, id: "weeks" | "plans", label: string) => {
+  const item = (href: string, id: "weeks" | "plans" | "editions", label: string) => {
     const active = current === id;
     return (
       <Link
@@ -26,10 +26,21 @@ export function ApprovalGateNav({
     );
   };
 
+  const hint =
+    current === "weeks"
+      ? "Release prepared weekly lessons, slides, and homework so students can see them."
+      : current === "plans"
+        ? "Publish draft class teaching plans so they are active for delivery."
+        : "Certify and roll out official curriculum editions across schools.";
+
   return (
-    <nav aria-label="Approval queues" className="flex flex-wrap gap-2">
-      {item("/dashboard/teaching/approvals", "weeks", "Week drafts")}
-      {item("/dashboard/lesson-plans/approvals", "plans", "Class plans")}
-    </nav>
+    <div className="space-y-1.5">
+      <nav aria-label="Approval queues" className="flex flex-wrap gap-2">
+        {item("/dashboard/teaching/approvals", "weeks", "Week drafts")}
+        {item("/dashboard/lesson-plans/approvals", "plans", "Class plans")}
+        {item("/dashboard/academic/rollout", "editions", "Curriculum editions")}
+      </nav>
+      <p className="text-[11px] text-muted-foreground">{hint}</p>
+    </div>
   );
 }

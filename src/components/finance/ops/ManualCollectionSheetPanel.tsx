@@ -984,9 +984,20 @@ export function ManualCollectionSheetPanel({
 <title>${docHeading} — ${escapeHtml(schoolName || 'School')}</title>
 <style>
 *{box-sizing:border-box;margin:0;padding:0}
-body{font-family:'Segoe UI',Arial,sans-serif;background:#fff;color:#0f172a;padding:${isCompact ? '8px 10px' : '12px 15px'};font-size:${isCompact ? '9.2px' : '10.5px'};line-height:${isCompact ? '1.22' : '1.35'};-webkit-print-color-adjust:exact;print-color-adjust:exact}
-@page{size:A4 portrait;margin:${isCompact ? '6mm 7mm' : '9mm 10mm'}}
-@media print{body{padding:0}.keep{break-inside:avoid;page-break-inside:avoid}thead{display:table-header-group}tr{break-inside:avoid;page-break-inside:avoid}}
+html,body{height:auto;width:100%}
+body{font-family:'Segoe UI',Arial,sans-serif;background:#fff;color:#0f172a;padding:${isCompact ? '8px 10px' : '10px 12px'};font-size:${isCompact ? '9.2px' : '10px'};line-height:${isCompact ? '1.22' : '1.3'};-webkit-print-color-adjust:exact;print-color-adjust:exact}
+@page{size:A4 portrait;margin:${isCompact ? '6mm 7mm' : '7mm 8mm'}}
+@media print{
+  html,body{width:100% !important;height:auto !important;margin:0 !important;padding:0 !important;overflow:visible !important}
+  .keep{break-inside:avoid;page-break-inside:avoid}
+  .class-summary-section{break-inside:auto !important;page-break-inside:auto !important}
+  thead{display:table-header-group}
+  tfoot{display:table-row-group}
+  tr{break-inside:avoid;page-break-inside:avoid}
+  tr.class-band{break-after:avoid;page-break-after:avoid}
+  table{width:100% !important;break-inside:auto !important;page-break-inside:auto !important;border-collapse:collapse}
+  .totals-bar{overflow:visible !important}
+}
 .header{display:flex;align-items:center;justify-content:space-between;gap:12px;border-bottom:${isCompact ? '1.5px' : '2.5px'} solid ${accentColor};padding-bottom:${isCompact ? '5px' : '7px'};margin-bottom:${isCompact ? '6px' : '8px'}}
 .logo-block{display:flex;align-items:center;gap:9px}
 .logo{width:${isCompact ? '30px' : '40px'};height:${isCompact ? '30px' : '40px'};object-fit:contain}
@@ -996,13 +1007,13 @@ body{font-family:'Segoe UI',Arial,sans-serif;background:#fff;color:#0f172a;paddi
 .doc-title{font-size:${isCompact ? '11px' : '12.5px'};font-weight:900;text-transform:uppercase;color:#0f172a}
 .doc-ref{font-size:8.5px;color:#475569;margin-top:2px}
 .meta-line{display:flex;flex-wrap:wrap;justify-content:space-between;gap:6px 14px;padding:${isCompact ? '4px 8px' : '6px 10px'};background:${tintBg};border:1px solid ${isCompact ? '#94a3b8' : '#0f766e30'};border-radius:5px;margin-bottom:${isCompact ? '6px' : '9px'};font-size:${isCompact ? '9px' : '10px'}}
-table{width:100%;border-collapse:collapse;margin-bottom:${isCompact ? '6px' : '8px'}}
+table{width:100%;border-collapse:collapse;table-layout:auto;margin-bottom:${isCompact ? '6px' : '8px'}}
 thead tr{background:${isCompact ? '#f1f5f9' : accentColor};color:${isCompact ? '#0f172a' : '#fff'}}
-thead th{padding:${isCompact ? '4px 5px' : '6px 7px'};text-align:left;font-size:${isCompact ? '8px' : '8.5px'};font-weight:800;text-transform:uppercase;border:1px solid ${isCompact ? '#64748b' : accentColor}}
-tbody td{padding:${isCompact ? '3px 5px' : '5.5px 7px'};border:1px solid #cbd5e1;vertical-align:middle}
+thead th{padding:${isCompact ? '4px 5px' : '5.5px 6px'};text-align:left;font-size:${isCompact ? '8px' : '8.2px'};font-weight:800;text-transform:uppercase;border:1px solid ${isCompact ? '#64748b' : accentColor};white-space:nowrap}
+tbody td{padding:${isCompact ? '3px 5px' : '4.5px 6px'};border:1px solid #cbd5e1;vertical-align:middle;word-wrap:break-word;overflow-wrap:break-word}
 tbody tr:nth-child(even){background:${isCompact ? '#fff' : '#f8fafc'}}
 tbody tr.class-band td{background:${isCompact ? '#f1f5f9' : '#ccfbf1'}!important}
-.totals-bar{display:flex;flex-wrap:wrap;border:1.5px solid ${accentColor};border-radius:6px;overflow:hidden;margin:8px 0;background:${tintBg}}
+.totals-bar{display:flex;flex-wrap:wrap;border:1.5px solid ${accentColor};border-radius:6px;margin:8px 0;background:${tintBg}}
 .t-cell{flex:1;min-width:105px;padding:7px 10px;text-align:center;border-right:1px solid #cbd5e1}
 .t-cell:last-child{border-right:none}
 .t-cell.hi{background:${isCompact ? '#f1f5f9' : accentColor};color:${isCompact ? '#0f172a' : '#fff'}}
@@ -1042,12 +1053,12 @@ ${!isExecutive ? `
 <table>
   <thead>
     <tr>
-      <th style="width:5%;text-align:center">#</th>
-      <th style="width:35%">Student Full Name</th>
-      <th style="width:15%;text-align:center">Class</th>
+      <th style="width:4%;text-align:center">#</th>
+      <th style="width:34%">Student Full Name</th>
+      <th style="width:14%;text-align:center">Class</th>
       <th style="width:15%;text-align:right">Amount (${currency === 'USD' ? '$' : '₦'})</th>
       <th style="width:17%;text-align:center">Receipt No.</th>
-      <th style="width:15%;text-align:center">Date of Payment</th>
+      <th style="width:16%;text-align:center">Date of Payment</th>
     </tr>
   </thead>
   <tbody>${rowsHtml}</tbody>
