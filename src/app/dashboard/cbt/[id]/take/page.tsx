@@ -651,7 +651,7 @@ export default function TakeExamPage() {
 
   if (questions.length === 0) {
     return (
-      <div className="min-h-screen bg-background text-foreground flex items-center justify-center p-6 mobile-page-root">
+      <div className="min-h-[100dvh] bg-background text-foreground flex items-center justify-center p-6 mobile-page-root">
         <div className="max-w-md w-full rounded-3xl border border-border bg-card p-6 text-center shadow-lg space-y-4">
           <ExclamationTriangleIcon className="w-10 h-10 text-amber-600 dark:text-amber-400 mx-auto" />
           <h2 className="text-lg font-black text-foreground">No Questions Available Yet</h2>
@@ -693,15 +693,15 @@ export default function TakeExamPage() {
   const isCurrentFlagged = Boolean(q && flaggedIds.has(q.id));
 
   return (
-    <div className="cbt-protected-surface flex-1 min-h-0 h-full w-full bg-background text-foreground flex flex-col overflow-hidden font-sans selection:bg-emerald-500/30 mobile-page-root">
+    <div className="cbt-protected-surface flex-1 min-h-[100dvh] sm:min-h-0 h-full w-full bg-background text-foreground flex flex-col overflow-hidden font-sans selection:bg-emerald-500/30 mobile-page-root">
       <ExamAntiScreenshotShield
         active={!submitted && !loading && Boolean(exam)}
         studentLabel={profile?.full_name || profile?.email || 'Student'}
         examTitle={exam?.title}
         onViolation={(_reason, totalCount) => setIntegrityAlerts(totalCount)}
       />
-      {/* Compact Pinned Exam Header */}
-      <div className="shrink-0 z-30 bg-background/95 backdrop-blur-xl border-b border-border">
+      {/* Compact Pinned Exam Header (iPhone safe-area ready) */}
+      <div className="shrink-0 z-30 bg-background/95 backdrop-blur-xl border-b border-border pt-[env(safe-area-inset-top)]">
         <div className="max-w-5xl mx-auto px-3 sm:px-6 py-2 sm:py-3 flex items-center justify-between gap-2 sm:gap-6">
           <div className="flex-1 min-w-0 flex items-center gap-3 sm:gap-5">
             <div className="min-w-0 flex-1 sm:flex-shrink-0">
@@ -805,7 +805,7 @@ export default function TakeExamPage() {
             else if (dx > 0 && current > 0) setCurrent((c) => c - 1);
           }
         }}
-        className="flex-1 min-h-0 overflow-y-auto overscroll-contain px-3 sm:px-6 pt-3 sm:pt-6 pb-24 md:pb-12 relative"
+        className="flex-1 min-h-0 overflow-y-auto overscroll-contain px-3 sm:px-6 pt-3 sm:pt-6 pb-[calc(5.75rem+env(safe-area-inset-bottom))] md:pb-12 relative"
       >
         <div className="max-w-4xl mx-auto w-full space-y-3.5 sm:space-y-6 relative z-10">
           <div className="space-y-3.5 sm:space-y-6">
@@ -837,7 +837,7 @@ export default function TakeExamPage() {
                   </button>
                 )}
               </div>
-              <div className="text-[15px] sm:text-2xl font-bold text-foreground leading-relaxed sm:leading-snug break-words">
+              <div className="max-w-full overflow-x-auto text-[15px] sm:text-2xl font-bold text-foreground leading-relaxed sm:leading-snug break-words">
                 {q?.question_text && String(q.question_text).trim().length > 0 ? (
                   <CbtMarkdown text={String(q.question_text)} className="text-foreground" />
                 ) : (
@@ -859,7 +859,7 @@ export default function TakeExamPage() {
                         key={oi}
                         type="button"
                         onClick={() => setAnswers(a => ({ ...a, [q.id]: opt }))}
-                        className={`group relative flex items-center sm:items-start gap-3 sm:gap-4 p-3 sm:p-5 rounded-xl sm:rounded-2xl border-2 transition-all duration-150 active:scale-[0.99] text-left ${
+                        className={`group relative flex min-h-[52px] items-center sm:items-start gap-3 sm:gap-4 p-3.5 sm:p-5 rounded-xl sm:rounded-2xl border-2 transition-all duration-150 active:scale-[0.99] text-left touch-manipulation select-none ${
                           isSelected
                             ? 'bg-emerald-500/12 border-emerald-600 dark:border-emerald-500 shadow-sm'
                             : 'bg-card border-border hover:bg-muted/40 hover:border-primary/40'
@@ -886,7 +886,7 @@ export default function TakeExamPage() {
                   {['True', 'False'].map(val => (
                     <button key={val} type="button"
                       onClick={() => setAnswers(a => ({ ...a, [q.id]: val }))}
-                      className={`h-24 sm:h-32 rounded-2xl sm:rounded-[2rem] border-2 flex flex-col items-center justify-center gap-2 sm:gap-3 transition-all duration-300 ${answers[q.id] === val
+                      className={`h-24 sm:h-32 rounded-2xl sm:rounded-[2rem] border-2 flex flex-col items-center justify-center gap-2 sm:gap-3 transition-all duration-300 touch-manipulation select-none ${answers[q.id] === val
                         ? 'bg-emerald-500/10 border-emerald-500/50 sm:scale-[1.05]'
                         : 'bg-muted/20 border-border hover:bg-muted'
                         }`}>

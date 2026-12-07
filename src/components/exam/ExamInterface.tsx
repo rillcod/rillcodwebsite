@@ -120,19 +120,33 @@ export function ExamInterface({
     return () => window.clearInterval(timer);
   }, [saveProgress]);
 
-  // Stable 1s countdown timer (never stutters or pauses while typing)
+  // Deadline-anchored countdown timer so iPhone sleep / Safari backgrounding never causes drift
+  const deadlineMsRef = useRef<number>(Date.now() + (initialSeconds ?? exam.duration_minutes * 60) * 1000);
   useEffect(() => {
+    const syncRemaining = () => {
+      const next = Math.max(0, Math.ceil((deadlineMsRef.current - Date.now()) / 1000));
+      setTimeLeft(next);
+      if (next <= 0) {
+        void handleSubmit();
+        return true;
+      }
+      return false;
+    };
     const interval = window.setInterval(() => {
-      setTimeLeft((prev) => {
-        if (prev <= 1) {
-          window.clearInterval(interval);
-          void handleSubmit();
-          return 0;
-        }
-        return prev - 1;
-      });
+      if (syncRemaining()) window.clearInterval(interval);
     }, 1_000);
-    return () => window.clearInterval(interval);
+    const onWake = () => {
+      if (document.visibilityState === 'visible') {
+        if (syncRemaining()) window.clearInterval(interval);
+      }
+    };
+    window.addEventListener('focus', onWake);
+    document.addEventListener('visibilitychange', onWake);
+    return () => {
+      window.clearInterval(interval);
+      window.removeEventListener('focus', onWake);
+      document.removeEventListener('visibilitychange', onWake);
+    };
   }, [handleSubmit]);
 
   useEffect(() => {
@@ -208,8 +222,14 @@ export function ExamInterface({
 
   return (
     <div
-      className="min-h-screen bg-muted/30 pb-24 lg:pb-8"
+      className="min-h-[100dvh] overflow-x-clip bg-muted/30 pb-[calc(6rem+env(safe-area-inset-bottom))] lg:pb-8"
       onTouchStart={(e) => {
+        const target = e.target as HTMLElement | null;
+        if (target?.closest('textarea, input, .cbt-code-block, [contenteditable="true"]')) {
+          touchStartX.current = null;
+          touchStartY.current = null;
+          return;
+        }
         if (e.touches.length !== 1) return;
         touchStartX.current = e.touches[0].clientX;
         touchStartY.current = e.touches[0].clientY;
@@ -308,7 +328,7 @@ export function ExamInterface({
               </CardHeader>
 
               <CardContent className="min-h-[20rem] p-4 sm:p-7 space-y-5">
-                <div className="text-base sm:text-lg font-semibold leading-relaxed text-foreground">
+                <div className="max-w-full overflow-x-auto text-base sm:text-lg font-semibold leading-relaxed text-foreground break-words">
                   <CbtMarkdown text={currentQuestion.question_text} />
                 </div>
 
@@ -320,7 +340,7 @@ export function ExamInterface({
                       return (
                         <label
                           key={`${currentQuestion.id}-${index}`}
-                          className={`flex min-h-[3.25rem] cursor-pointer items-center gap-3 rounded-xl border p-3.5 transition-all active:scale-[0.99] ${
+                          className={`flex min-h-[3.25rem] cursor-pointer items-center gap-3 rounded-xl border p-3.5 transition-all active:scale-[0.99] touch-manipulation select-none ${
                             selected
                               ? 'border-primary bg-primary/10 shadow-sm ring-1 ring-primary/30'
                               : 'border-border bg-card hover:border-primary/40 hover:bg-muted/40'
@@ -360,7 +380,7 @@ export function ExamInterface({
                           key={option}
                           type="button"
                           onClick={() => setAnswer(option)}
-                          className={`min-h-14 rounded-xl border text-base font-black transition-all active:scale-[0.99] ${
+                          className={`min-h-14 rounded-xl border text-base font-black transition-all active:scale-[0.99] touch-manipulation select-none ${
                             selected
                               ? 'border-primary bg-primary text-primary-foreground shadow-sm'
                               : 'border-border bg-card text-foreground hover:border-primary/40'

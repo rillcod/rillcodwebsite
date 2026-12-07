@@ -265,8 +265,8 @@ export default function ParentClaim({
   }, [code]);
 
   const emailFix = suggestEmailFix(form.email);
-  const field = 'w-full px-4 py-2.5 bg-background border border-border rounded-xl text-sm text-foreground focus:outline-none focus:border-primary transition-colors';
-  const box = 'bg-card border border-border rounded-2xl p-6 space-y-4';
+  const field = 'w-full min-h-12 px-4 py-3 bg-background border border-border rounded-xl text-base sm:text-sm text-foreground focus:outline-none focus:border-primary focus:ring-2 focus:ring-primary/15 transition-colors touch-manipulation';
+  const box = 'bg-card border border-border rounded-2xl p-5 sm:p-6 space-y-4';
 
   function applyDone(j: {
     childName?: string | null;
@@ -624,7 +624,7 @@ export default function ParentClaim({
           {otpDeliveryHint(sentVia)} Enter it below — your child will be linked automatically and login details sent when verified.
         </p>
         {error && <p className="text-xs text-rose-600 dark:text-rose-400 font-bold">{error}</p>}
-        <input autoFocus className={`${field} tracking-[0.5em] text-center text-lg font-black`} inputMode="numeric" maxLength={6}
+        <input autoFocus className={`${field} tracking-[0.5em] text-center text-xl font-black`} inputMode="numeric" autoComplete="one-time-code" enterKeyHint="done" maxLength={6}
           placeholder="••••••" value={otp} onChange={e => setOtp(e.target.value.replace(/\D/g, '').slice(0, 6))} />
         <div className="flex gap-2">
           <button onClick={() => setStep('form')} className="px-4 py-2.5 border border-border rounded-xl text-xs font-black uppercase tracking-widest text-muted-foreground hover:text-foreground">Back</button>
@@ -778,21 +778,23 @@ export default function ParentClaim({
       <input
         autoFocus
         className={field}
+        autoComplete="name"
+        enterKeyHint="next"
         placeholder="Your full name"
         value={form.fullName}
         onChange={e => setForm(f => ({ ...f, fullName: e.target.value }))}
       />
       <div>
-        <input className={field} type="email" placeholder="Your email" value={form.email}
+        <input className={field} type="email" inputMode="email" autoComplete="email" autoCapitalize="none" autoCorrect="off" spellCheck={false} enterKeyHint="next" placeholder="Your email" value={form.email}
           onChange={e => setForm(f => ({ ...f, email: e.target.value }))} />
         {emailFix && (
           <button type="button" onClick={() => setForm(f => ({ ...f, email: emailFix }))}
-            className="mt-1.5 text-[10px] font-bold text-amber-600 dark:text-amber-400 hover:text-amber-600 dark:hover:text-amber-400">
+            className="mt-1.5 text-xs font-bold text-amber-600 dark:text-amber-400 hover:text-amber-600 dark:hover:text-amber-400 touch-manipulation">
             Did you mean <span className="underline">{emailFix}</span>? — tap to fix
           </button>
         )}
       </div>
-      <input className={field} type="tel" placeholder="Your phone (WhatsApp)" value={form.phone}
+      <input className={field} type="tel" inputMode="tel" autoComplete="tel" enterKeyHint="next" placeholder="Your phone (WhatsApp, e.g. 0803…)" value={form.phone}
         onChange={e => setForm(f => ({ ...f, phone: e.target.value }))} />
       <select className={field} value={form.relationship}
         onChange={e => setForm(f => ({ ...f, relationship: e.target.value }))}>
@@ -843,10 +845,25 @@ export default function ParentClaim({
           Send me class updates and reminders on WhatsApp when available (recommended).
         </span>
       </label>
+      {!formValid && (
+        <p className="text-xs font-semibold text-amber-700 dark:text-amber-300 bg-amber-500/10 border border-amber-500/25 rounded-xl px-3 py-2">
+          {!isValidParentName(form.fullName)
+            ? 'Enter your full name to continue.'
+            : !form.email.trim()
+              ? 'Enter your email address to receive your code & login.'
+              : !isValidParentPhone(form.phone)
+                ? 'Enter a valid phone / WhatsApp number (at least 10 digits).'
+                : genderRequired && !form.childGender
+                  ? "Select your child's gender to continue."
+                  : ageRequired && !(form.childAge && parseInt(form.childAge, 10) >= 3)
+                    ? "Enter your child's age to continue."
+                    : 'Complete the required fields above to continue.'}
+        </p>
+      )}
       <button
         onClick={startOrSubmit}
         disabled={loading || googleLoading || !formValid}
-        className="rc-cta w-full rounded-2xl px-6 py-4 text-sm sm:text-base font-bold tracking-wide shadow-lg disabled:opacity-50"
+        className="rc-cta w-full min-h-12 rounded-2xl px-6 py-4 text-sm sm:text-base font-bold tracking-wide shadow-lg disabled:opacity-50 touch-manipulation"
       >
         {loading ? (SKIP_OTP ? 'Linking student record…' : 'Sending verification code…') : (SKIP_OTP ? 'Link child & view result →' : 'Send verification code & unlock result →')}
       </button>

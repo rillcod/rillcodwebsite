@@ -120,6 +120,10 @@ function ParentClaimContent() {
               <input
                 id="student-code"
                 autoFocus
+                autoCapitalize="characters"
+                autoCorrect="off"
+                spellCheck={false}
+                enterKeyHint="search"
                 value={code}
                 onChange={(e) => {
                   const raw = e.target.value;
@@ -133,7 +137,7 @@ function ParentClaimContent() {
                 }}
                 placeholder="1234-5678"
                 maxLength={64}
-                className="w-full border-0 bg-transparent px-3 py-4 text-center text-xl font-bold tracking-[0.25em] outline-none placeholder:tracking-normal"
+                className="w-full min-h-12 border-0 bg-transparent px-3 py-4 text-center text-xl font-bold tracking-[0.25em] outline-none placeholder:tracking-normal touch-manipulation"
               />
             </div>
             {error && (

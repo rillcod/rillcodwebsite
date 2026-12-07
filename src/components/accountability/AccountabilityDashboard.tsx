@@ -659,6 +659,46 @@ export default function AccountabilityDashboard({
         </div>
       )}
 
+      {/* 1-Tap Urgent Attention Strip — visible on mobile & desktop across all tabs */}
+      {actionQueueItems.length > 0 && (
+        <div className="rounded-2xl border border-amber-500/30 bg-amber-500/[0.06] px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2 min-w-0">
+            <ExclamationTriangleIcon className="h-4 w-4 text-amber-600 dark:text-amber-400 shrink-0" />
+            <span className="text-xs font-black text-foreground">
+              {actionQueueItems.length} action item{actionQueueItems.length === 1 ? '' : 's'} need attention
+            </span>
+          </div>
+          <div className="flex flex-wrap items-center gap-1.5">
+            {actionQueueItems.slice(0, 4).map((item) =>
+              item.href ? (
+                <Link
+                  key={item.key}
+                  href={item.href}
+                  className="inline-flex min-h-8 items-center gap-1.5 rounded-lg border border-rose-500/30 bg-background px-2.5 py-1 text-[11px] font-bold text-rose-700 dark:text-rose-300 hover:bg-rose-500/10 transition-colors touch-manipulation"
+                >
+                  <span>{item.cta}</span>
+                  <span className="rounded-full bg-rose-500/15 px-1.5 py-0.5 text-[10px] font-black tabular-nums">{item.count}</span>
+                </Link>
+              ) : (
+                <button
+                  key={item.key}
+                  type="button"
+                  onClick={item.onClick}
+                  className={`inline-flex min-h-8 items-center gap-1.5 rounded-lg border bg-background px-2.5 py-1 text-[11px] font-bold transition-colors touch-manipulation ${
+                    item.tone === 'rose'
+                      ? 'border-rose-500/30 text-rose-700 dark:text-rose-300 hover:bg-rose-500/10'
+                      : 'border-amber-500/30 text-amber-800 dark:text-amber-200 hover:bg-amber-500/10'
+                  }`}
+                >
+                  <span>{item.cta}</span>
+                  <span className="rounded-full bg-muted px-1.5 py-0.5 text-[10px] font-black tabular-nums">{item.count}</span>
+                </button>
+              ),
+            )}
+          </div>
+        </div>
+      )}
+
       {/* Compact Session Scope + Quick Utilities Bar */}
       <div className="flex flex-wrap items-center justify-between gap-2.5 rounded-2xl border border-border bg-card px-3.5 py-2.5 shadow-sm">
         <div className="inline-flex flex-wrap rounded-xl border border-border bg-muted/40 p-1 gap-1">
