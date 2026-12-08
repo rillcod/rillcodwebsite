@@ -16,7 +16,7 @@ import { brandContact } from '@/config/brand';
 import { parseScoreAuthority, progressReportComplement } from '@/lib/reports/complement';
 import { formatHostMark, hostLearningEvidence, hostSchoolScoreboard } from '@/lib/academic/host-marks';
 import { resolveReportClassIdentity } from '@/lib/reports/class-identity';
-import { buildConsolidatedHabits, learningHabitBand, splitReportMetrics } from '@/lib/reports/clarity';
+import { allocateBalancedAcademicScores, buildConsolidatedHabits, learningHabitBand, splitReportMetrics } from '@/lib/reports/clarity';
 import { ReportScoreRing } from '@/components/reports/ReportScoreRing';
 
 interface PrintableReportProps {
@@ -214,12 +214,18 @@ export default function PrintableReport({ report, orgSettings }: PrintableReport
                         <h1 style={{ fontSize: '22px', fontWeight: 900, textTransform: 'uppercase', letterSpacing: '-0.04em', fontStyle: 'italic', lineHeight: 1, marginBottom: '4px', color: C.black }}>
                             {orgSettings?.org_name || 'Rillcod Technologies'}
                         </h1>
-                        <p style={{ fontSize: '10px', color: C.accent, fontWeight: 900, textTransform: 'uppercase', letterSpacing: '0.3em', marginBottom: '8px' }}>
-                            {orgSettings?.org_tagline || 'Excellence in Educational Technology'}
-                        </p>
-                        <div style={{ display: 'flex', gap: '16px', fontSize: '10px', fontWeight: 900, color: C.slate400, textTransform: 'uppercase', letterSpacing: '0.2em' }}>
+                        {report.school_name ? (
+                            <p style={{ fontSize: '11.5px', color: C.accent, fontWeight: 900, textTransform: 'uppercase', letterSpacing: '0.14em', marginBottom: '6px', lineHeight: 1.15 }}>
+                                {report.school_name}
+                            </p>
+                        ) : (
+                            <p style={{ fontSize: '10px', color: C.accent, fontWeight: 900, textTransform: 'uppercase', letterSpacing: '0.26em', marginBottom: '6px' }}>
+                                {orgSettings?.org_tagline || 'Excellence in Educational Technology'}
+                            </p>
+                        )}
+                        <div style={{ display: 'flex', gap: '16px', fontSize: '9.5px', fontWeight: 800, color: '#475569', textTransform: 'uppercase', letterSpacing: '0.16em' }}>
                             <span>ID: {report.id?.slice(0, 8) || 'PREVIEW'}</span>
-                            <div style={{ width: '6px', height: '6px', background: C.slate200, borderRadius: '50%', marginTop: '6px' }} />
+                            <div style={{ width: '5px', height: '5px', background: '#94a3b8', borderRadius: '50%', marginTop: '5px' }} />
                             <span>DATE: {today}</span>
                         </div>
                     </div>
@@ -241,7 +247,7 @@ export default function PrintableReport({ report, orgSettings }: PrintableReport
             <div style={{ position: 'relative', zIndex: 10, marginBottom: '8px' }}>
                 <div style={{ display: 'flex', alignItems: 'center', gap: '10px', marginBottom: '5px' }}>
                     <div style={{ width: '28px', height: '3px', background: C.accent }} />
-                    <p style={{ fontSize: '10px', fontWeight: 900, color: C.slate400, textTransform: 'uppercase', letterSpacing: '0.5em', fontStyle: 'italic' }}>Student</p>
+                    <p style={{ fontSize: '10px', fontWeight: 900, color: '#475569', textTransform: 'uppercase', letterSpacing: '0.4em', fontStyle: 'italic' }}>Student</p>
                 </div>
                 <h2 style={{ fontSize: '28px', fontWeight: 900, textTransform: 'uppercase', letterSpacing: '-0.03em', fontStyle: 'italic', borderBottom: `3px solid ${C.accent}`, paddingBottom: '6px', lineHeight: 1, color: C.black }}>
                     {report.student_name || 'Valued Learner'}
@@ -250,7 +256,7 @@ export default function PrintableReport({ report, orgSettings }: PrintableReport
                 <div style={{ display: 'grid', gridTemplateColumns: `repeat(${identityFields.length > 4 ? 3 : identityFields.length}, 1fr)`, columnGap: '16px', rowGap: '8px', paddingTop: '8px' }}>
                     {identityFields.map(f => (
                         <div key={f.label}>
-                            <p style={{ fontSize: '9px', fontWeight: 900, color: C.slate300, textTransform: 'uppercase', letterSpacing: '0.2em', marginBottom: '3px' }}>{f.label}</p>
+                            <p style={{ fontSize: '8.5px', fontWeight: 900, color: '#475569', textTransform: 'uppercase', letterSpacing: '0.16em', marginBottom: '2px' }}>{f.label}</p>
                             <p style={{ fontSize: '12px', fontWeight: 900, color: C.black, textTransform: 'uppercase', fontStyle: 'italic', lineHeight: 1.2 }}>{f.value}</p>
                         </div>
                     ))}
@@ -339,24 +345,25 @@ export default function PrintableReport({ report, orgSettings }: PrintableReport
                     </div>
 
                     <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', columnGap: '24px', rowGap: '10px' }}>
-                        {academicMetrics.map(m => {
-                            const maxMarks = Number(weight(m.key)) || 0;
-                            const actualScore = maxMarks > 0 ? Math.round(((m.value * maxMarks) / 100) * 10) / 10 : m.value;
-                            const formattedActual = Number.isInteger(actualScore) ? String(actualScore) : actualScore.toFixed(1);
-                            return (
-                                <div key={m.label}>
-                                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-end', marginBottom: '3px' }}>
-                                        <span style={{ fontSize: '8.5px', fontWeight: 900, color: '#1e293b', textTransform: 'uppercase', letterSpacing: '0.08em' }}>{m.label.replace(/\s*\(\d+%\)$/, '')}</span>
-                                        <span style={{ fontSize: '13px', fontWeight: 900, fontStyle: 'italic', fontVariantNumeric: 'tabular-nums', color: C.black }}>
-                                            {maxMarks > 0 ? `${formattedActual} / ${maxMarks}` : `${m.value} / 100`}
-                                        </span>
-                                    </div>
-                                    <div style={{ height: '6px', width: '100%', background: '#e2e8f0', border: '1px solid #cbd5e1' }}>
-                                        <div style={{ height: '100%', width: `${m.value}%`, background: m.bar }} />
-                                    </div>
+                        {allocateBalancedAcademicScores(
+                            academicMetrics.map((m) => ({
+                                ...m,
+                                weight: Number(weight(m.key)) || 0,
+                            })),
+                            overall,
+                        ).map(({ item: m, earned, maxMarks, percent }) => (
+                            <div key={m.label}>
+                                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-end', marginBottom: '3px' }}>
+                                    <span style={{ fontSize: '8.5px', fontWeight: 900, color: '#1e293b', textTransform: 'uppercase', letterSpacing: '0.08em' }}>{m.label.replace(/\s*\(\d+%\)$/, '')}</span>
+                                    <span style={{ fontSize: '13px', fontWeight: 900, fontStyle: 'italic', fontVariantNumeric: 'tabular-nums', color: C.black }}>
+                                        {earned} / {maxMarks}
+                                    </span>
                                 </div>
-                            );
-                        })}
+                                <div style={{ height: '6px', width: '100%', background: '#e2e8f0', border: '1px solid #cbd5e1' }}>
+                                    <div style={{ height: '100%', width: `${percent}%`, background: m.bar }} />
+                                </div>
+                            </div>
+                        ))}
                     </div>
 
                     {consolidatedHabits.length > 0 && (

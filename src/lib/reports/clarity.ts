@@ -102,3 +102,98 @@ export function buildConsolidatedHabits(input: {
   if (focus) pills.push({ label: 'Class Focus', value: focus, color: '#047857', bg: '#d1fae5' });
   return pills;
 }
+
+export interface BalancedAcademicRow<T> {
+  item: T;
+  earned: number;
+  maxMarks: number;
+  percent: number;
+}
+
+/**
+ * Allocates clean whole-number denominators (`maxMarks`, summing to 100) and
+ * clean whole-number earned scores (`earned`, summing to `targetTotal`) using
+ * Largest-Remainder apportionment so the printed fractions always add up
+ * transparently to the final /100 result with zero awkward decimals or drift.
+ */
+export function allocateBalancedAcademicScores<
+  T extends { value: number; weight: number },
+>(items: readonly T[], targetTotal: number): BalancedAcademicRow<T>[] {
+  if (items.length === 0) return [];
+  const totalTarget = Math.max(0, Math.min(100, Math.round(Number(targetTotal) || 0)));
+
+  // 1. Normalize raw weights to whole-number denominators summing to exactly 100
+  const rawWeights = items.map((it) => Math.max(0, Number(it.weight) || 0));
+  const rawSum = rawWeights.reduce((a, b) => a + b, 0);
+  const exactCaps = rawWeights.map((w) =>
+    rawSum > 0 ? (w / rawSum) * 100 : 100 / items.length,
+  );
+  const caps = exactCaps.map((c) => Math.floor(c));
+  let capRem = 100 - caps.reduce((a, b) => a + b, 0);
+  const capOrder = exactCaps
+    .map((c, idx) => ({ idx, frac: c - Math.floor(c) }))
+    .sort((a, b) => b.frac - a.frac);
+  for (let i = 0; i < capRem && i < capOrder.length; i++) {
+    caps[capOrder[i].idx] += 1;
+  }
+
+  // 2. Compute proportional earned scores capped at each component's maxMarks
+  const clampedPcts = items.map((it) => Math.max(0, Math.min(100, Number(it.value) || 0)));
+  const rawEarned = items.map((_, i) => (clampedPcts[i] / 100) * caps[i]);
+  const rawEarnedSum = rawEarned.reduce((a, b) => a + b, 0);
+
+  // Scale gently to match targetTotal so the whole-number fractions sum exactly to overall
+  const scaled = rawEarned.map((e, i) => {
+    if (totalTarget === 0) return 0;
+    if (rawEarnedSum <= 0) return (caps[i] / 100) * totalTarget;
+    return Math.min(caps[i], (e / rawEarnedSum) * totalTarget);
+  });
+
+  const earned = scaled.map((s, i) => Math.min(caps[i], Math.floor(s)));
+  let diff = totalTarget - earned.reduce((a, b) => a + b, 0);
+
+  if (diff > 0) {
+    const order = scaled
+      .map((s, idx) => ({ idx, frac: s - Math.floor(s), headroom: caps[idx] - earned[idx] }))
+      .sort((a, b) => b.frac - a.frac || b.headroom - a.headroom);
+    let guard = 0;
+    while (diff > 0 && guard < 200) {
+      let progressed = false;
+      for (const entry of order) {
+        if (diff <= 0) break;
+        if (earned[entry.idx] < caps[entry.idx]) {
+          earned[entry.idx] += 1;
+          diff -= 1;
+          progressed = true;
+        }
+      }
+      if (!progressed) break;
+      guard++;
+    }
+  } else if (diff < 0) {
+    const order = scaled
+      .map((s, idx) => ({ idx, frac: s - Math.floor(s) }))
+      .sort((a, b) => a.frac - b.frac);
+    let guard = 0;
+    while (diff < 0 && guard < 200) {
+      let progressed = false;
+      for (const entry of order) {
+        if (diff >= 0) break;
+        if (earned[entry.idx] > 0) {
+          earned[entry.idx] -= 1;
+          diff += 1;
+          progressed = true;
+        }
+      }
+      if (!progressed) break;
+      guard++;
+    }
+  }
+
+  return items.map((item, i) => ({
+    item,
+    earned: earned[i],
+    maxMarks: caps[i],
+    percent: caps[i] > 0 ? Math.round((earned[i] / caps[i]) * 100) : 0,
+  }));
+}

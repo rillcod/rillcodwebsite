@@ -22,7 +22,7 @@ import {
     hostSchoolScoreboard,
 } from '@/lib/academic/host-marks';
 import { resolveReportClassIdentity } from '@/lib/reports/class-identity';
-import { buildConsolidatedHabits, learningHabitBand, splitReportMetrics } from '@/lib/reports/clarity';
+import { allocateBalancedAcademicScores, buildConsolidatedHabits, learningHabitBand, splitReportMetrics } from '@/lib/reports/clarity';
 import { ReportScoreRing } from '@/components/reports/ReportScoreRing';
 
 export interface ReportCardData {
@@ -284,10 +284,16 @@ export default function ModernReportCard({ report, orgSettings }: {
                         <h1 style={{ fontSize: 20, fontWeight: 900, textTransform: 'uppercase', letterSpacing: '-0.04em', fontStyle: 'italic', lineHeight: 1, marginBottom: 4, color: isExecutive ? '#1A1A2E' : '#000' }}>
                             {org.org_name}
                         </h1>
-                        <p style={{ fontSize: 8, fontWeight: 900, textTransform: 'uppercase', letterSpacing: '0.3em', color: accent, marginBottom: 3 }}>
-                            {org.org_tagline}
-                        </p>
-                        <p style={{ fontSize: 8, fontWeight: 700, color: '#9ca3af' }}>
+                        {report.school_name ? (
+                            <p style={{ fontSize: 10.5, fontWeight: 900, textTransform: 'uppercase', letterSpacing: '0.12em', color: accent, marginBottom: 3, lineHeight: 1.2 }}>
+                                {report.school_name}
+                            </p>
+                        ) : (
+                            <p style={{ fontSize: 8.5, fontWeight: 900, textTransform: 'uppercase', letterSpacing: '0.25em', color: accent, marginBottom: 3 }}>
+                                {org.org_tagline}
+                            </p>
+                        )}
+                        <p style={{ fontSize: 8, fontWeight: 700, color: '#475569' }}>
                             {org.org_phone}{org.org_phone && org.org_email ? ' · ' : ''}{org.org_email}
                         </p>
                     </div>
@@ -345,7 +351,7 @@ export default function ModernReportCard({ report, orgSettings }: {
                                         { l: 'Status', v: reportStatusLabel, green: reportStatusGreen },
                                     ].filter(f => f.v).map(f => (
                                         <div key={f.l}>
-                                            <p style={{ fontSize: 7, fontWeight: 900, color: '#9ca3af', textTransform: 'uppercase', letterSpacing: '0.15em', marginBottom: 2 }}>{f.l}</p>
+                                            <p style={{ fontSize: 7.5, fontWeight: 900, color: '#475569', textTransform: 'uppercase', letterSpacing: '0.12em', marginBottom: 2 }}>{f.l}</p>
                                             <p style={{ fontSize: 11, fontWeight: 900, fontStyle: 'italic', textTransform: 'uppercase', color: f.green ? '#059669' : (isExecutive ? '#1A1A2E' : '#111827'), lineHeight: 1.2 }}>
                                                 {f.v || '—'}
                                             </p>
@@ -483,33 +489,28 @@ export default function ModernReportCard({ report, orgSettings }: {
                                             <span style={{ fontSize: 10, fontWeight: 900, color: accent, fontVariantNumeric: 'tabular-nums' }}>{overall} / 100</span>
                                         </div>
                                         <div style={{ display: 'flex', flexDirection: 'column', gap: 7 }}>
-                                            {academicMetrics.map(m => {
-                                                const maxMarks = parseFloat(String(m.weight).replace(/[^0-9.]/g, '')) || 0;
-                                                const actualScore = maxMarks > 0 ? Math.round(((m.value * maxMarks) / 100) * 10) / 10 : m.value;
-                                                const formattedActual = Number.isInteger(actualScore) ? String(actualScore) : actualScore.toFixed(1);
-                                                return (
-                                                    <div key={m.label}>
-                                                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', marginBottom: 2.5 }}>
-                                                            <span style={{ fontSize: 8, fontWeight: 900, textTransform: 'uppercase', letterSpacing: '0.08em', color: '#334155' }}>
-                                                                {m.label}
-                                                            </span>
-                                                            <span style={{ fontSize: 12, fontWeight: 900, color: isIndustrial ? '#000' : m.color, fontVariantNumeric: 'tabular-nums' }}>
-                                                                {maxMarks > 0 ? (
-                                                                    <>
-                                                                        {formattedActual}
-                                                                        <span style={{ fontSize: 9, fontWeight: 700, color: '#64748b' }}> / {maxMarks}</span>
-                                                                    </>
-                                                                ) : (
-                                                                    `${m.value} / 100`
-                                                                )}
-                                                            </span>
-                                                        </div>
-                                                        <div style={{ height: 5.5, width: '100%', background: isIndustrial ? '#f5f5f5' : isExecutive ? '#FFF8EC' : '#f1f5f9', border: isIndustrial ? '1px solid #000' : '1px solid #e2e8f0', borderRadius: isIndustrial ? 0 : 999, overflow: 'hidden' }}>
-                                                            <div style={{ height: '100%', width: `${m.value}%`, background: m.color, borderRadius: isIndustrial ? 0 : 999 }} />
-                                                        </div>
+                                            {allocateBalancedAcademicScores(
+                                                academicMetrics.map((m) => ({
+                                                    ...m,
+                                                    weight: parseFloat(String(m.weight).replace(/[^0-9.]/g, '')) || 0,
+                                                })),
+                                                overall,
+                                            ).map(({ item: m, earned, maxMarks, percent }) => (
+                                                <div key={m.label}>
+                                                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', marginBottom: 2.5 }}>
+                                                        <span style={{ fontSize: 8, fontWeight: 900, textTransform: 'uppercase', letterSpacing: '0.08em', color: '#1e293b' }}>
+                                                            {m.label}
+                                                        </span>
+                                                        <span style={{ fontSize: 12, fontWeight: 900, color: isIndustrial ? '#000' : m.color, fontVariantNumeric: 'tabular-nums' }}>
+                                                            {earned}
+                                                            <span style={{ fontSize: 9, fontWeight: 700, color: '#475569' }}> / {maxMarks}</span>
+                                                        </span>
                                                     </div>
-                                                );
-                                            })}
+                                                    <div style={{ height: 5.5, width: '100%', background: isIndustrial ? '#e2e8f0' : isExecutive ? '#F5EEDB' : '#e2e8f0', border: isIndustrial ? '1px solid #000' : '1px solid #cbd5e1', borderRadius: isIndustrial ? 0 : 999, overflow: 'hidden' }}>
+                                                        <div style={{ height: '100%', width: `${percent}%`, background: m.color, borderRadius: isIndustrial ? 0 : 999 }} />
+                                                    </div>
+                                                </div>
+                                            ))}
                                         </div>
 
                                         {/* Section 2 (SEPARATE): Non-Weighted Classroom Habits & Attendance */}

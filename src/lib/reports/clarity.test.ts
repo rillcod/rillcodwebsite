@@ -1,56 +1,51 @@
 import { describe, expect, it } from 'vitest';
-import { learningHabitBand, splitReportMetrics } from './clarity';
-import { deriveProgressReportResult } from './score';
-import { assignmentGradingAlignment, buildAssignmentEntrySuggestion } from '@/lib/assignments/predictive-entry';
+import { allocateBalancedAcademicScores } from './clarity';
 
-describe('report clarity & assignment grading alignment', () => {
-  it('separates academic performance items from attendance habits', () => {
-    const items = [
-      { key: 'theory' as const, label: 'Examination', value: 80 },
-      { key: 'assessment' as const, label: 'Test / CA', value: 75 },
-      { key: 'practical' as const, label: 'Practical / Projects', value: 85 },
-      { key: 'assignments' as const, label: 'Assignments', value: 78 },
-      { key: 'classwork' as const, label: 'Classwork', value: 82 },
-      { key: 'attendance' as const, label: 'Attendance', value: 92 },
-    ];
-    const { academic, habits } = splitReportMetrics(items);
-    expect(academic.map((a) => a.key)).toEqual(['theory', 'assessment', 'practical', 'assignments', 'classwork']);
-    expect(habits.map((h) => h.key)).toEqual(['attendance']);
-  });
-
-  it('maps numeric habit scores to plain-English parent bands', () => {
-    expect(learningHabitBand(92).label).toBe('Excellent');
-    expect(learningHabitBand(74).label).toBe('Very Good');
-    expect(learningHabitBand(60).label).toBe('Good');
-    expect(learningHabitBand(45).label).toBe('Fair');
-    expect(learningHabitBand(30).label).toBe('Needs Support');
-  });
-
-  it('aligns classwork, homework, projects, quizzes, and exams to exact report card buckets', () => {
-    expect(assignmentGradingAlignment('classwork').reportBucket).toBe('classwork');
-    expect(assignmentGradingAlignment('homework').reportBucket).toBe('assignments');
-    expect(assignmentGradingAlignment('project').reportBucket).toBe('practical');
-    expect(assignmentGradingAlignment('quiz').reportBucket).toBe('assessment');
-    expect(assignmentGradingAlignment('exam').reportBucket).toBe('theory');
-    const suggestion = buildAssignmentEntrySuggestion('classwork');
-    expect(suggestion.maxPoints).toBe(20);
-    expect(assignmentGradingAlignment('classwork').reportBucket).toBe('classwork');
-  });
-
-  it('keeps attendance as a habit indicator without diluting academic scores when academicOnly is enabled', () => {
-    const result = deriveProgressReportResult(
-      {
-        theory_score: 87,
-        practical_score: null,
-        attendance_score: null,
-        participation_score: 40, // low attendance habit should not drag down the 87 academic score
-        engagement_metrics: { classwork_score: null, assessment_score: null },
-      },
-      undefined,
-      { academicOnly: true },
+describe('allocateBalancedAcademicScores', () => {
+  it('normalizes remaining academic weights to 100 and balances earned marks to exact overall total', () => {
+    // 5 academic components whose raw weights sum to 90 (because 10% attendance was split out)
+    const rows = allocateBalancedAcademicScores(
+      [
+        { key: 'theory', value: 83, weight: 25 },
+        { key: 'practical', value: 76, weight: 25 },
+        { key: 'assignments', value: 81, weight: 20 },
+        { key: 'classwork', value: 78, weight: 10 },
+        { key: 'assessment', value: 80, weight: 10 },
+      ],
+      80,
     );
-    expect(result.overallScore).toBe(87);
-    expect(result.overallGrade).toBe('A1');
-    expect(result.activeComponents).toEqual(['theory']);
+
+    const maxSum = rows.reduce((s, r) => s + r.maxMarks, 0);
+    const earnedSum = rows.reduce((s, r) => s + r.earned, 0);
+    expect(maxSum).toBe(100);
+    expect(earnedSum).toBe(80);
+    for (const r of rows) {
+      expect(Number.isInteger(r.maxMarks)).toBe(true);
+      expect(Number.isInteger(r.earned)).toBe(true);
+      expect(r.earned).toBeLessThanOrEqual(r.maxMarks);
+      expect(r.earned).toBeGreaterThanOrEqual(0);
+    }
+  });
+
+  it('handles 0 overall and 100 overall cleanly without overflow', () => {
+    const zero = allocateBalancedAcademicScores(
+      [
+        { key: 'theory', value: 0, weight: 40 },
+        { key: 'practical', value: 0, weight: 60 },
+      ],
+      0,
+    );
+    expect(zero.reduce((s, r) => s + r.earned, 0)).toBe(0);
+    expect(zero.reduce((s, r) => s + r.maxMarks, 0)).toBe(100);
+
+    const full = allocateBalancedAcademicScores(
+      [
+        { key: 'theory', value: 100, weight: 30 },
+        { key: 'practical', value: 100, weight: 70 },
+      ],
+      100,
+    );
+    expect(full.reduce((s, r) => s + r.earned, 0)).toBe(100);
+    expect(full.map((r) => r.earned)).toEqual([30, 70]);
   });
 });

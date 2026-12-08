@@ -8,7 +8,7 @@ import { deriveProgressReportResult, reportHasDisplayableScores } from '@/lib/re
 import { parseScoreAuthority, progressReportComplement } from '@/lib/reports/complement';
 import { formatHostMark, hostLearningEvidence, hostSchoolScoreboard } from '@/lib/academic/host-marks';
 import { resolveReportClassIdentity } from '@/lib/reports/class-identity';
-import { buildConsolidatedHabits, splitReportMetrics } from '@/lib/reports/clarity';
+import { allocateBalancedAcademicScores, buildConsolidatedHabits, splitReportMetrics } from '@/lib/reports/clarity';
 import { ReportScoreRing } from '@/components/reports/ReportScoreRing';
 
 function SparklesIcon({ className }: { className?: string }) {
@@ -259,14 +259,20 @@ export default function ReportCard({ report, orgSettings }: {
                             onError={e => { (e.target as HTMLImageElement).src = '/logo.png'; }}
                         />
                         <div>
-                            <h1 className="text-xl font-black tracking-tighter uppercase leading-none mb-1 text-foreground">
+                            <h1 className="text-xl font-black tracking-tighter uppercase leading-none mb-1 text-slate-900">
                                 {org.org_name || 'Rillcod Technologies'}
                             </h1>
-                            <p className="text-[11px] font-bold text-primary uppercase tracking-[0.3em]">
-                                {org.org_tagline || 'Pioneering Technical Excellence'}
-                            </p>
+                            {report.school_name ? (
+                                <p className="text-xs font-black text-indigo-700 uppercase tracking-[0.14em] mt-1">
+                                    {report.school_name}
+                                </p>
+                            ) : (
+                                <p className="text-[11px] font-bold text-indigo-700 uppercase tracking-[0.25em]">
+                                    {org.org_tagline || 'Pioneering Technical Excellence'}
+                                </p>
+                            )}
                             {(org.org_phone || org.org_email) && (
-                                <p className="text-[10px] font-semibold text-muted-foreground/70 mt-1">
+                                <p className="text-[10px] font-semibold text-slate-600 mt-1">
                                     {org.org_phone && <>📞 {org.org_phone}</>}
                                     {org.org_phone && org.org_email && <span className="mx-1.5 opacity-40">·</span>}
                                     {org.org_email && <>✉ {org.org_email}</>}
@@ -330,14 +336,17 @@ export default function ReportCard({ report, orgSettings }: {
                     <div className="col-span-4 flex flex-col gap-2">
 
                         {/* Student Participant panel */}
-                        <div className="bg-card rounded-3xl px-5 py-3 border border-border" style={{ borderLeft: '5px solid #1a1a2e' }}>
-                            <p className="text-[10px] font-black uppercase tracking-[0.25em] text-muted-foreground/70 mb-2">Student Participant</p>
-                            <p className="text-lg font-black text-foreground leading-tight mb-1">{report.student_name ?? '—'}</p>
-                            <div className="h-px bg-muted my-2.5" />
+                        <div className="bg-white rounded-3xl px-5 py-3 border border-slate-300" style={{ borderLeft: '5px solid #1a1a2e' }}>
+                            <p className="text-[10px] font-black uppercase tracking-[0.2em] text-slate-600 mb-1.5">Student Participant</p>
+                            <p className="text-lg font-black text-slate-900 leading-tight mb-0.5">{report.student_name ?? '—'}</p>
+                            {report.school_name && (
+                                <p className="text-[11px] font-bold text-indigo-700 leading-snug">{report.school_name}</p>
+                            )}
+                            <div className="h-px bg-slate-200 my-2.5" />
                             <div className="space-y-1.5">
                                 <div>
-                                    <p className="text-[10px] font-black uppercase tracking-widest text-muted-foreground/70">Programme</p>
-                                    <p className="text-[13px] font-bold text-foreground/80">{report.course_name ?? '—'}</p>
+                                    <p className="text-[9.5px] font-black uppercase tracking-widest text-slate-600">Programme</p>
+                                    <p className="text-[13px] font-bold text-slate-900">{report.course_name ?? '—'}</p>
                                 </div>
                                 {(() => {
                                     const clsIdentity = resolveReportClassIdentity({
@@ -458,20 +467,21 @@ export default function ReportCard({ report, orgSettings }: {
                                             </div>
                                             <span className="text-xs font-black text-indigo-700 tabular-nums">{overall} / 100</span>
                                         </div>
-                                        {academicStandardMetrics.map((item) => {
-                                            const maxMarks = Number(item.pts) || 0;
-                                            const actualScore = maxMarks > 0 ? Math.round(((item.value * maxMarks) / 100) * 10) / 10 : item.value;
-                                            const formattedActual = Number.isInteger(actualScore) ? String(actualScore) : actualScore.toFixed(1);
-                                            return (
-                                                <MetricBar
-                                                    key={item.key}
-                                                    label={item.label}
-                                                    value={item.value}
-                                                    color={item.color}
-                                                    displayText={maxMarks > 0 ? `${formattedActual} / ${maxMarks}` : `${item.value} / 100`}
-                                                />
-                                            );
-                                        })}
+                                        {allocateBalancedAcademicScores(
+                                            academicStandardMetrics.map((item) => ({
+                                                ...item,
+                                                weight: Number(item.pts) || 0,
+                                            })),
+                                            overall,
+                                        ).map(({ item, earned, maxMarks, percent }) => (
+                                            <MetricBar
+                                                key={item.key}
+                                                label={item.label}
+                                                value={percent}
+                                                color={item.color}
+                                                displayText={`${earned} / ${maxMarks}`}
+                                            />
+                                        ))}
                                         {consolidatedHabits.length > 0 && (
                                             <div className="mt-2 rounded-xl border border-slate-300 bg-slate-50 p-2.5 space-y-1.5">
                                                 <div className="flex items-center justify-between">
