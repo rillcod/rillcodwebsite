@@ -1246,7 +1246,7 @@ function ReportBuilderInner() {
                 keyboardNavigationBusy.current = true;
                 (async () => {
                     try {
-                        if (isDirty && !(await handleSave(false))) return;
+                        if (autoSaveTimer.current) clearTimeout(autoSaveTimer.current);
                         await selectStudent(navList[currentStudentIdx + 1] as PortalUser, currentStudentIdx + 1);
                     } finally { keyboardNavigationBusy.current = false; }
                 })();
@@ -1256,7 +1256,7 @@ function ReportBuilderInner() {
                 keyboardNavigationBusy.current = true;
                 (async () => {
                     try {
-                        if (isDirty && !(await handleSave(false))) return;
+                        if (autoSaveTimer.current) clearTimeout(autoSaveTimer.current);
                         await selectStudent(navList[currentStudentIdx - 1] as PortalUser, currentStudentIdx - 1);
                     } finally { keyboardNavigationBusy.current = false; }
                 })();
@@ -1804,10 +1804,7 @@ function ReportBuilderInner() {
     // Open any saved report (from Recent, Search, History, or URL) directly in Write without page-reload traps.
     const openSavedReportDirectly = async (reportInput: Partial<StudentReport> & { id?: string | null; student_id?: string | null }) => {
         if (saving || publishing || openingReport.current) return;
-        if (selectedStudent && isDirty) {
-            const saved = await handleSave(false);
-            if (!saved) return;
-        }
+        if (autoSaveTimer.current) clearTimeout(autoSaveTimer.current);
         const db = createClient();
         let reportRow = reportInput;
         if (reportInput.id && (!reportInput.student_id || !reportInput.report_term)) {
@@ -1855,8 +1852,8 @@ function ReportBuilderInner() {
             teacherClasses.find((c) => c.name === (reportRow.section_class || targetStudent.section_class));
         const linkedCourse =
             courses.find((c) => c.id === reportRow.course_id) ||
-            (matchedClass ? resolveLinkedCourseForClass(matchedClass, courses) : null);
-        const resolvedProgramId = matchedClass?.program_id || linkedCourse?.program_id || sessionProgramId;
+            (matchedClass ? resolveClassCourseInherited(matchedClass, courses) : null);
+        const resolvedProgramId = linkedCourse?.program_id || matchedClass?.program_id || sessionProgramId;
         if (resolvedProgramId) setSessionProgramId(resolvedProgramId);
 
         const nextTerm = reportRow.report_term || sessionConfig.report_term || getCurrentTermLabel();
@@ -1917,17 +1914,14 @@ function ReportBuilderInner() {
     // Open any student directly from search (auto-filling their school, class, and course).
     const openStudentDirectly = async (student: PortalUser) => {
         if (saving || publishing || openingReport.current) return;
-        if (selectedStudent && isDirty) {
-            const saved = await handleSave(false);
-            if (!saved) return;
-        }
+        if (autoSaveTimer.current) clearTimeout(autoSaveTimer.current);
         const sAny = student as any;
         const matchedClass =
             teacherClasses.find((c) => c.id === sAny.class_id) ||
             teacherClasses.find((c) => c.name === sAny.section_class && (!sAny.school_id || c.school_id === sAny.school_id)) ||
             teacherClasses.find((c) => c.name === sAny.section_class);
-        const linkedCourse = matchedClass ? resolveLinkedCourseForClass(matchedClass, courses) : null;
-        const resolvedProgramId = matchedClass?.program_id || linkedCourse?.program_id || sessionProgramId || programs[0]?.id || '';
+        const linkedCourse = matchedClass ? resolveClassCourseInherited(matchedClass, courses) : null;
+        const resolvedProgramId = linkedCourse?.program_id || matchedClass?.program_id || sessionProgramId || programs[0]?.id || '';
         const fallbackCourse = linkedCourse || courses.find((c) => c.program_id === resolvedProgramId) || courses[0] || null;
         if (resolvedProgramId) setSessionProgramId(resolvedProgramId);
 
@@ -1946,8 +1940,8 @@ function ReportBuilderInner() {
             school_name: nextSchoolName,
             class_id: matchedClass?.id || sAny.class_id || prev.class_id || '',
             section_class: nextSection,
-            course_id: prev.course_id || fallbackCourse?.id || '',
-            course_name: prev.course_name || fallbackCourse?.title || '',
+            course_id: linkedCourse?.id || prev.course_id || fallbackCourse?.id || '',
+            course_name: linkedCourse?.title || (linkedCourse?.id ? '' : prev.course_name) || fallbackCourse?.title || '',
             report_term: nextTerm,
             report_period: nextPeriod,
             school_section: prev.school_section || 'school',
@@ -2182,16 +2176,14 @@ function ReportBuilderInner() {
 
     async function switchClassSmart(nextClassId: string) {
         if (!nextClassId || nextClassId === sessionConfig.class_id) return;
-        if (step === 'edit' && selectedStudent && isDirty) {
-            const saved = await handleSave(false);
-            if (!saved) return;
-        }
+        if (autoSaveTimer.current) clearTimeout(autoSaveTimer.current);
         selectReportSection(nextClassId);
         sessionStudents.current = [];
         skipAutoPickRef.current = true;
         setSelectedStudent(null);
         setExistingReport(null);
         setCurrentStudentIdx(-1);
+        setIsDirty(false);
         setEditSearch('');
         setDuplicateWarning(null);
         setCourseSyncNotice(null);
@@ -2278,6 +2270,12 @@ function ReportBuilderInner() {
                 course_name: linkedCourse.title || '',
                 learning_milestones: current.learning_milestones.length === 0 ? suggestedMilestones : current.learning_milestones,
             }));
+            setCourseConfirmationKey([
+                matchingClass.school_id || '',
+                matchingClass.id,
+                programId,
+                linkedCourse.id,
+            ].join(':'));
             return;
         }
         // Final fallback: inherit course_id from the class's active teaching lesson plan
@@ -2290,7 +2288,8 @@ function ReportBuilderInner() {
                 if (!planCourseId) return;
                 const found = courses.find((c) => c.id === planCourseId);
                 if (!found) return;
-                if (found.program_id) setSessionProgramId(found.program_id);
+                const nextPid = found.program_id || programId;
+                if (nextPid) setSessionProgramId(nextPid);
                 const suggestedMilestones = getMilestoneSuggestions(found.title || '').slice(0, 2);
                 setSessionConfig((current) => {
                     if (current.class_id !== matchingClass.id || current.course_id) return current;
@@ -2301,6 +2300,12 @@ function ReportBuilderInner() {
                         learning_milestones: current.learning_milestones.length === 0 ? suggestedMilestones : current.learning_milestones,
                     };
                 });
+                setCourseConfirmationKey([
+                    matchingClass.school_id || '',
+                    matchingClass.id,
+                    nextPid,
+                    found.id,
+                ].join(':'));
             });
         return () => { cancelled = true; };
     }, [courses, teacherClasses, sessionConfig.class_id, sessionConfig.course_id, sessionProgramId]);
@@ -2356,7 +2361,7 @@ function ReportBuilderInner() {
                 : null;
         }
         if (!report) {
-            const linked = resolveLinkedCourseForClass(classInput, courses);
+            const linked = resolveClassCourseInherited(classInput, courses);
             return linked ? { course_id: linked.id, course_name: linked.title || null } : null;
         }
         const reconciled = reconcileCourseWithClassSection(
@@ -3920,8 +3925,9 @@ function ReportBuilderInner() {
                         </Field>
                         <Field label="Section">
                             <p className="py-2 text-sm font-medium text-foreground">{sessionConfig.section_class || 'Not selected'}</p>
-                            <button type="button" onClick={async () => {
-                                if (isDirty) { const saved = await handleSave(false); if (!saved) return; }
+                            <button type="button" onClick={() => {
+                                if (autoSaveTimer.current) clearTimeout(autoSaveTimer.current);
+                                setIsDirty(false);
                                 prepareNextClass();
                                 setSuccessMsg('Choose the school and class for your next reports.');
                             }} className="min-h-11 rounded-lg border border-border px-3 text-sm font-medium text-foreground">Change school or class</button>
@@ -5326,7 +5332,7 @@ function ReportBuilderInner() {
                                                 const idx = activeNavList.findIndex((stu) => stu.id === targetId);
                                                 if (idx < 0) return;
                                                 void (async () => {
-                                                    if (isDirty && !(await handleSave(false))) return;
+                                                    if (autoSaveTimer.current) clearTimeout(autoSaveTimer.current);
                                                     await selectStudent(activeNavList[idx] as PortalUser, idx);
                                                     setEditSearch('');
                                                 })();
@@ -5354,7 +5360,7 @@ function ReportBuilderInner() {
                                                 disabled={saving || publishing}
                                                 onClick={() => {
                                                     void (async () => {
-                                                        if (isDirty && !(await handleSave(false))) return;
+                                                        if (autoSaveTimer.current) clearTimeout(autoSaveTimer.current);
                                                         await selectStudent(activeNavList[nextUngradedIdx] as PortalUser, nextUngradedIdx);
                                                         if (typeof window !== 'undefined') window.scrollTo({ top: 0, behavior: 'smooth' });
                                                         setEditSearch('');
@@ -6817,16 +6823,13 @@ function ReportBuilderInner() {
                                             disabled={currentStudentIdx <= 0 || saving || publishing}
                                             onClick={async () => {
                                                 if (saving || publishing || currentStudentIdx <= 0) return;
-                                                if (isDirty) {
-                                                    const saved = await handleSave(false);
-                                                    if (!saved) return;
-                                                }
+                                                if (autoSaveTimer.current) clearTimeout(autoSaveTimer.current);
                                                 await selectStudent(navList[currentStudentIdx - 1] as PortalUser, currentStudentIdx - 1);
                                                 if (typeof window !== 'undefined') { window.scrollTo({ top: 0, behavior: 'smooth' }); }
                                                 setEditSearch('');
                                             }}
                                             className="flex h-8 w-8 sm:h-9 sm:w-9 flex-shrink-0 items-center justify-center rounded-xl border border-border bg-card text-muted-foreground hover:text-foreground active:bg-muted transition-colors disabled:opacity-25 touch-manipulation"
-                                            title="Previous student (saves draft)"
+                                            title="Previous student"
                                         >
                                             <ChevronRightIcon className="h-3.5 w-3.5 rotate-180" />
                                         </button>
@@ -6870,10 +6873,7 @@ function ReportBuilderInner() {
                                                                     if (saving || publishing) return;
                                                                     if (isInActiveClass) {
                                                                         const realIdx = navList.findIndex((x: any) => x.id === ms.id);
-                                                                        if (isDirty) {
-                                                                            const saved = await handleSave(false);
-                                                                            if (!saved) return;
-                                                                        }
+                                                                        if (autoSaveTimer.current) clearTimeout(autoSaveTimer.current);
                                                                         await selectStudent(ms as PortalUser, realIdx >= 0 ? realIdx : 0);
                                                                         setEditSearch('');
                                                                     } else {
