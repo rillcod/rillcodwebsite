@@ -13,7 +13,10 @@ import {
   ClipboardDocumentCheckIcon,
   ClipboardDocumentListIcon,
   DocumentChartBarIcon,
+  DocumentTextIcon,
+  ExclamationTriangleIcon,
   MagnifyingGlassIcon,
+  PlusIcon,
 } from '@/lib/icons';
 import TeacherQuickMaterialsCard from '@/components/dashboard/TeacherQuickMaterialsCard';
 
@@ -26,9 +29,22 @@ interface TeacherClassCard {
   id: string;
   name: string;
   current_students: number | null;
+  confirmed_students: number;
+  unconfirmed_students: number;
   max_students: number | null;
   qa_grade_key: string | null;
+  school_id: string | null;
   school_name: string | null;
+  program_id: string | null;
+  current_course_id: string | null;
+}
+
+interface RecentExamItem {
+  id: string;
+  title: string;
+  kind: 'cbt' | 'written';
+  status?: string | null;
+  href: string;
 }
 
 interface TeacherDashboardProps {
@@ -62,6 +78,8 @@ export default function TeacherDashboard({
   const [myClasses, setMyClasses] = useState<TeacherClassCard[]>([]);
   const [classesLoading, setClassesLoading] = useState(true);
   const [classSearch, setClassSearch] = useState('');
+  const [examClassId, setExamClassId] = useState<string>('');
+  const [recentExams, setRecentExams] = useState<RecentExamItem[]>([]);
 
   const pending = (teacherActionCenter?.ungradedAssignments ?? 0) + (teacherActionCenter?.ungradedExams ?? 0);
   const firstName = (profile.full_name || 'Teacher').trim().split(/\s+/)[0];
@@ -77,23 +95,54 @@ export default function TeacherDashboard({
     const db = createClient();
     (async () => {
       try {
-        const { data } = await db
-          .from('classes')
-          .select('id, name, current_students, max_students, qa_grade_key, schools(name)')
-          .eq('teacher_id', teacherId)
-          .eq('status', 'active')
-          .order('name', { ascending: true })
-          .limit(30);
+        const [classesRes, cbtRes, writtenRes] = await Promise.all([
+          fetch('/api/classes?mine=true', { cache: 'no-store' }).then((r) => r.json().catch(() => ({ data: [] }))),
+          db
+            .from('cbt_exams')
+            .select('id, title, is_active, created_at')
+            .order('created_at', { ascending: false })
+            .limit(4),
+          db
+            .from('exams')
+            .select('id, title, is_published, created_at')
+            .order('created_at', { ascending: false })
+            .limit(4),
+        ]);
         if (cancelled) return;
-        const list: TeacherClassCard[] = (data ?? []).map((c: any) => ({
-          id: c.id,
-          name: c.name,
-          current_students: c.current_students ?? 0,
-          max_students: c.max_students ?? null,
-          qa_grade_key: c.qa_grade_key ?? null,
-          school_name: Array.isArray(c.schools) ? c.schools[0]?.name ?? null : c.schools?.name ?? null,
-        }));
+        const rawClasses = Array.isArray(classesRes?.data) ? classesRes.data : [];
+        const list: TeacherClassCard[] = rawClasses
+          .filter((c: any) => !c.status || c.status === 'active')
+          .map((c: any) => ({
+            id: c.id,
+            name: c.name,
+            current_students: c.current_students ?? 0,
+            confirmed_students: Number(c.confirmed_students ?? c.current_students ?? 0),
+            unconfirmed_students: Number(c.unconfirmed_students ?? 0),
+            max_students: c.max_students ?? null,
+            qa_grade_key: c.qa_grade_key ?? null,
+            school_id: c.school_id ?? null,
+            school_name: Array.isArray(c.schools) ? c.schools[0]?.name ?? null : c.schools?.name ?? null,
+            program_id: c.program_id ?? null,
+            current_course_id: c.current_course_id ?? null,
+          }));
         setMyClasses(list);
+        if (list.length > 0) setExamClassId((prev) => prev || list[0].id);
+
+        const cbtItems: RecentExamItem[] = (cbtRes.data ?? []).map((e: any) => ({
+          id: e.id,
+          title: e.title || 'Untitled CBT Exam',
+          kind: 'cbt',
+          status: e.is_active ? 'Live' : 'Draft',
+          href: `/dashboard/cbt/${e.id}`,
+        }));
+        const writtenItems: RecentExamItem[] = (writtenRes.data ?? []).map((e: any) => ({
+          id: e.id,
+          title: e.title || 'Untitled Written Exam',
+          kind: 'written',
+          status: e.is_published ? 'Published' : 'Draft',
+          href: `/dashboard/exams/${e.id}`,
+        }));
+        setRecentExams([...cbtItems, ...writtenItems].slice(0, 4));
       } catch {
         // Non-blocking on transient network errors
       } finally {
@@ -102,6 +151,27 @@ export default function TeacherDashboard({
     })();
     return () => { cancelled = true; };
   }, [authProfile?.id]);
+
+  const unconfirmedClasses = useMemo(
+    () => myClasses.filter((c) => c.unconfirmed_students > 0),
+    [myClasses],
+  );
+  const totalUnconfirmed = useMemo(
+    () => unconfirmedClasses.reduce((sum, c) => sum + c.unconfirmed_students, 0),
+    [unconfirmedClasses],
+  );
+  const selectedExamClass = useMemo(
+    () => myClasses.find((c) => c.id === examClassId) ?? null,
+    [myClasses, examClassId],
+  );
+  const examQueryString = useMemo(() => {
+    const p = new URLSearchParams();
+    if (selectedExamClass?.id) p.set('class_id', selectedExamClass.id);
+    if (selectedExamClass?.current_course_id) p.set('course_id', selectedExamClass.current_course_id);
+    if (selectedExamClass?.program_id) p.set('program_id', selectedExamClass.program_id);
+    const qs = p.toString();
+    return qs ? `?${qs}` : '';
+  }, [selectedExamClass]);
 
   const filteredClasses = useMemo(() => {
     const q = classSearch.trim().toLowerCase();
@@ -226,6 +296,52 @@ export default function TeacherDashboard({
             </div>
           </Link>
         </div>
+
+        {/* Smart "Today's Top Priority" Action Strip — guides teachers on what matters most right now */}
+        {!classesLoading && (totalUnconfirmed > 0 || pending > 0 || upcomingSlots.length > 0) && (
+          <div
+            className={`mt-4 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 rounded-xl border px-3.5 py-2.5 ${
+              totalUnconfirmed > 0
+                ? 'border-amber-500/35 bg-amber-500/[0.08]'
+                : pending > 0
+                  ? 'border-rose-500/30 bg-rose-500/[0.06]'
+                  : 'border-primary/25 bg-primary/[0.05]'
+            }`}
+          >
+            <div className="flex items-start sm:items-center gap-2 min-w-0">
+              {totalUnconfirmed > 0 ? (
+                <ExclamationTriangleIcon className="h-4 w-4 text-amber-600 dark:text-amber-400 shrink-0 mt-0.5 sm:mt-0" />
+              ) : (
+                <CheckCircleIcon className="h-4 w-4 text-primary shrink-0 mt-0.5 sm:mt-0" />
+              )}
+              <p className="text-xs font-bold text-foreground leading-snug">
+                {totalUnconfirmed > 0
+                  ? `New Session Action: ${totalUnconfirmed} returning student${totalUnconfirmed === 1 ? '' : 's'} waiting to be confirmed across ${unconfirmedClasses.length} class${unconfirmedClasses.length === 1 ? '' : 'es'}.`
+                  : pending > 0
+                    ? `Next Priority: ${pending} student submission${pending === 1 ? '' : 's'} waiting for your marks.`
+                    : `Today's First Class: ${upcomingSlots[0].subject} at ${upcomingSlots[0].start_time}.`}
+              </p>
+            </div>
+            <Link
+              href={
+                totalUnconfirmed > 0
+                  ? `/dashboard/classes/${unconfirmedClasses[0].id}?operation=roster`
+                  : pending > 0
+                    ? '/dashboard/grades'
+                    : '/dashboard/attendance'
+              }
+              className="inline-flex min-h-9 shrink-0 items-center justify-center gap-1 rounded-lg bg-foreground px-3 py-1.5 text-[11px] font-black text-background hover:opacity-90 transition-opacity touch-manipulation"
+            >
+              <span>
+                {totalUnconfirmed > 0
+                  ? `Confirm ${unconfirmedClasses[0].name} →`
+                  : pending > 0
+                    ? 'Mark Queue →'
+                    : 'Open Attendance →'}
+              </span>
+            </Link>
+          </div>
+        )}
       </div>
 
       {/* 2. Quick Retrieval — My Active Classes */}
@@ -287,9 +403,19 @@ export default function TeacherDashboard({
                       {cls.qa_grade_key ? ` · ${cls.qa_grade_key}` : ''}
                     </p>
                   </div>
-                  <span className="shrink-0 rounded-full bg-muted px-2 py-0.5 text-[10px] font-black text-foreground tabular-nums">
-                    {cls.current_students ?? 0}{cls.max_students ? `/${cls.max_students}` : ''}
-                  </span>
+                  <div className="flex flex-col items-end gap-1 shrink-0">
+                    <span className="rounded-full bg-muted px-2 py-0.5 text-[10px] font-black text-foreground tabular-nums">
+                      {cls.confirmed_students}{cls.max_students ? `/${cls.max_students}` : ''}
+                    </span>
+                    {cls.unconfirmed_students > 0 && (
+                      <Link
+                        href={`/dashboard/classes/${cls.id}?operation=roster`}
+                        className="rounded-full bg-amber-500/15 border border-amber-500/35 px-2 py-0.5 text-[9.5px] font-black text-amber-800 dark:text-amber-300 hover:bg-amber-500/25 tabular-nums"
+                      >
+                        +{cls.unconfirmed_students} confirm
+                      </Link>
+                    )}
+                  </div>
                 </div>
                 <div className="flex flex-wrap items-center gap-1.5 pt-1 border-t border-border/60">
                   <Link
@@ -305,10 +431,16 @@ export default function TeacherDashboard({
                     Attendance
                   </Link>
                   <Link
-                    href={`/dashboard/reports/builder?class_id=${cls.id}`}
-                    className="rounded-lg border border-border bg-background px-2.5 py-1 text-[11px] font-bold text-foreground hover:bg-muted transition-colors"
+                    href={`/dashboard/reports/builder?class_id=${cls.id}${cls.current_course_id ? `&course_id=${cls.current_course_id}` : ''}${cls.school_id ? `&school_id=${cls.school_id}` : ''}`}
+                    className="rounded-lg border border-emerald-500/30 bg-emerald-500/10 px-2.5 py-1 text-[11px] font-bold text-emerald-800 dark:text-emerald-200 hover:bg-emerald-500/20 transition-colors"
                   >
                     Results
+                  </Link>
+                  <Link
+                    href={`/dashboard/cbt/new?class_id=${cls.id}${cls.current_course_id ? `&course_id=${cls.current_course_id}` : ''}`}
+                    className="rounded-lg border border-border bg-background px-2.5 py-1 text-[11px] font-bold text-foreground hover:bg-muted transition-colors"
+                  >
+                    Exam
                   </Link>
                 </div>
               </div>
@@ -317,8 +449,144 @@ export default function TeacherDashboard({
         )}
       </section>
 
-      {/* 3. Structured Study Materials Publishing Console */}
-      <TeacherQuickMaterialsCard />
+      {/* 3. Quick Exam Studio + Quick Study Materials */}
+      <section
+        aria-label="Quick Exam Studio"
+        className="rounded-2xl border border-border bg-card shadow-sm overflow-hidden"
+      >
+        <div className="px-4 sm:px-5 py-3.5 bg-muted/30 border-b border-border flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+          <div className="flex items-start gap-2.5 min-w-0">
+            <div className="w-8 h-8 rounded-xl bg-amber-500/15 text-amber-700 dark:text-amber-300 border border-amber-500/30 flex items-center justify-center shrink-0">
+              <AcademicCapIcon className="w-4 h-4" />
+            </div>
+            <div className="min-w-0">
+              <h2 className="text-xs sm:text-sm font-black uppercase tracking-wider text-foreground">
+                Quick Exam Studio
+              </h2>
+              <p className="text-[11px] text-muted-foreground mt-0.5">
+                Pick a class below and launch a CBT (auto-graded) or Written Exam (printable PDF) with course pre-filled.
+              </p>
+            </div>
+          </div>
+          <div className="flex items-center gap-2 shrink-0">
+            <Link
+              href="/dashboard/cbt"
+              className="rounded-lg border border-border bg-background px-2.5 py-1.5 text-[11px] font-bold text-foreground hover:bg-muted transition-colors"
+            >
+              All CBT
+            </Link>
+            <Link
+              href="/dashboard/exams"
+              className="rounded-lg border border-border bg-background px-2.5 py-1.5 text-[11px] font-bold text-foreground hover:bg-muted transition-colors"
+            >
+              Written Exams
+            </Link>
+          </div>
+        </div>
+
+        <div className="p-4 sm:p-5 space-y-4">
+          {myClasses.length > 0 && (
+            <div className="space-y-1.5">
+              <p className="text-[10px] font-black uppercase tracking-widest text-muted-foreground">
+                1. Target Class
+              </p>
+              <div className="flex flex-wrap gap-1.5">
+                {myClasses.slice(0, 8).map((c) => {
+                  const active = examClassId === c.id;
+                  return (
+                    <button
+                      key={c.id}
+                      type="button"
+                      onClick={() => setExamClassId(c.id)}
+                      className={`min-h-8 rounded-lg border px-3 py-1 text-xs font-bold transition-colors touch-manipulation ${
+                        active
+                          ? 'border-primary bg-primary text-primary-foreground shadow-sm'
+                          : 'border-border bg-background text-foreground hover:border-primary/40'
+                      }`}
+                    >
+                      {c.name}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+            <Link
+              href={`/dashboard/cbt/new${examQueryString}`}
+              className="flex items-center justify-between gap-3 rounded-xl border border-emerald-500/35 bg-emerald-500/10 px-4 py-3 hover:bg-emerald-500/15 transition-colors touch-manipulation"
+            >
+              <div className="flex items-center gap-2.5 min-w-0">
+                <PlusIcon className="h-4 w-4 text-emerald-700 dark:text-emerald-300 shrink-0" />
+                <div className="min-w-0">
+                  <span className="block text-xs font-black text-emerald-900 dark:text-emerald-200 truncate">
+                    New CBT Exam (Auto-Graded)
+                  </span>
+                  <span className="block text-[10px] text-emerald-800/80 dark:text-emerald-300/80 truncate">
+                    {selectedExamClass ? `Pre-filled for ${selectedExamClass.name}` : 'Objective & theory online test'}
+                  </span>
+                </div>
+              </div>
+              <ArrowRightIcon className="h-4 w-4 text-emerald-700 dark:text-emerald-300 shrink-0" />
+            </Link>
+
+            <Link
+              href={`/dashboard/exams/new${examQueryString}`}
+              className="flex items-center justify-between gap-3 rounded-xl border border-indigo-500/35 bg-indigo-500/10 px-4 py-3 hover:bg-indigo-500/15 transition-colors touch-manipulation"
+            >
+              <div className="flex items-center gap-2.5 min-w-0">
+                <DocumentTextIcon className="h-4 w-4 text-indigo-700 dark:text-indigo-300 shrink-0" />
+                <div className="min-w-0">
+                  <span className="block text-xs font-black text-indigo-900 dark:text-indigo-200 truncate">
+                    New Written Exam (Printable PDF)
+                  </span>
+                  <span className="block text-[10px] text-indigo-800/80 dark:text-indigo-300/80 truncate">
+                    {selectedExamClass ? `Pre-filled for ${selectedExamClass.name}` : 'Paper exam sheet & marking guide'}
+                  </span>
+                </div>
+              </div>
+              <ArrowRightIcon className="h-4 w-4 text-indigo-700 dark:text-indigo-300 shrink-0" />
+            </Link>
+          </div>
+
+          {recentExams.length > 0 && (
+            <div className="pt-2 border-t border-border/60">
+              <p className="text-[10px] font-black uppercase tracking-widest text-muted-foreground mb-2">
+                Recent Exams — Quick Open &amp; Print
+              </p>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                {recentExams.map((ex) => (
+                  <Link
+                    key={`${ex.kind}-${ex.id}`}
+                    href={ex.href}
+                    className="flex items-center justify-between gap-2 rounded-xl border border-border bg-background px-3 py-2 hover:border-primary/40 transition-colors"
+                  >
+                    <div className="min-w-0">
+                      <p className="text-xs font-bold text-foreground truncate">{ex.title}</p>
+                      <p className="text-[10px] text-muted-foreground">
+                        {ex.kind === 'cbt' ? 'CBT Exam' : 'Written Exam'} · {ex.status}
+                      </p>
+                    </div>
+                    <span className="shrink-0 text-[10px] font-black text-primary">Open →</span>
+                  </Link>
+                ))}
+              </div>
+            </div>
+          )}
+        </div>
+      </section>
+
+      {/* 4. Structured Study Materials Publishing Console */}
+      <TeacherQuickMaterialsCard
+        teacherClasses={myClasses.map((c) => ({
+          id: c.id,
+          name: c.name,
+          current_course_id: c.current_course_id,
+          program_id: c.program_id,
+          school_name: c.school_name,
+        }))}
+      />
 
       {/* 4. Main 2-Column Area: Pending Grading + Recent Activity (Left) | Today's Timetable (Right) */}
       <div className="grid grid-cols-1 xl:grid-cols-3 gap-5">

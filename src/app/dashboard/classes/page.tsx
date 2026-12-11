@@ -533,7 +533,7 @@ export default function ClassesPage() {
                         <span className="truncate">Students &amp; Roster</span>
                       </span>
                       {Number(cls.unconfirmed_students ?? 0) > 0 && (
-                        <span className="shrink-0 rounded-full bg-amber-500 px-1.5 py-0.5 text-[10px] font-black text-white tabular-nums">
+                        <span className="shrink-0 rounded-full bg-amber-800 px-1.5 py-0.5 text-[10px] font-black text-white tabular-nums">
                           {cls.unconfirmed_students}
                         </span>
                       )}

@@ -62,7 +62,11 @@ type TeacherLessonOption = {
  * Channels uploads cleanly through Program -> Course -> Lesson with a live
  * target-class audience preview so staff always know exactly where each file goes.
  */
-export default function TeacherQuickMaterialsCard() {
+export default function TeacherQuickMaterialsCard({
+  teacherClasses,
+}: {
+  teacherClasses?: ClassAudienceOption[];
+} = {}) {
   const [programs, setPrograms] = useState<ProgramOption[]>([]);
   const [courses, setCourses] = useState<CourseOption[]>([]);
   const [lessons, setLessons] = useState<TeacherLessonOption[]>([]);
@@ -72,7 +76,10 @@ export default function TeacherQuickMaterialsCard() {
   const [selectedProgramId, setSelectedProgramId] = useState<string>('all');
   const [selectedCourseId, setSelectedCourseId] = useState<string>('');
   const [targetLessonId, setTargetLessonId] = useState<string>('');
+  const [activeQuickClassId, setActiveQuickClassId] = useState<string>('');
   const [customTitle, setCustomTitle] = useState<string>('');
+  const [linkUrl, setLinkUrl] = useState<string>('');
+  const [linkSaving, setLinkSaving] = useState<boolean>(false);
   const [pushToOverview, setPushToOverview] = useState(true);
   const [protectScreen, setProtectScreen] = useState(true);
   const [uploading, setUploading] = useState(false);
@@ -177,6 +184,78 @@ export default function TeacherQuickMaterialsCard() {
       ? lessons.find((l) => l.course_id === nextCourseId)
       : lessons[0];
     setTargetLessonId(nextLesson?.id ?? '');
+  };
+
+  /** 1-tap class chip: auto-selects Program, Course, and latest Lesson for that class. */
+  const handlePickClass = (cls: ClassAudienceOption) => {
+    setActiveQuickClassId(cls.id);
+    const courseMatch = cls.current_course_id
+      ? courses.find((c) => c.id === cls.current_course_id)
+      : cls.program_id
+        ? courses.find((c) => c.program_id === cls.program_id && lessons.some((l) => l.course_id === c.id)) ||
+          courses.find((c) => c.program_id === cls.program_id)
+        : null;
+    const nextProgramId = courseMatch?.program_id || cls.program_id || 'all';
+    setSelectedProgramId(nextProgramId);
+    const nextCourseId = courseMatch?.id || '';
+    setSelectedCourseId(nextCourseId);
+    const nextLesson = nextCourseId
+      ? lessons.find((l) => l.course_id === nextCourseId)
+      : lessons[0];
+    setTargetLessonId(nextLesson?.id ?? '');
+  };
+
+  /** Attach an external YouTube, Google Drive, or web study link directly to the selected lesson. */
+  const handleAttachLink = async () => {
+    const trimmed = linkUrl.trim();
+    if (!trimmed) return;
+    if (!/^https?:\/\//i.test(trimmed)) {
+      toast.error('Enter a full link starting with https://');
+      return;
+    }
+    if (!targetLessonId) {
+      toast.error('Pick a class or lesson first.');
+      return;
+    }
+    setLinkSaving(true);
+    setNotice(null);
+    try {
+      const fallbackTitle = (() => {
+        try {
+          const u = new URL(trimmed);
+          return u.hostname.replace(/^www\./, '') + (u.pathname.length > 1 ? ' resource' : '');
+        } catch {
+          return 'Study Link';
+        }
+      })();
+      const cleanName = customTitle.trim() || fallbackTitle;
+      const storedTitle = formatMaterialStoredTitle(cleanName, pushToOverview, protectScreen);
+      const res = await fetch(`/api/lessons/${targetLessonId}/materials`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ title: storedTitle, file_url: trimmed, file_type: 'link' }),
+      });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok || !json?.data) throw new Error(json?.error || 'Could not attach link');
+      setLessons((prev) =>
+        prev.map((l) =>
+          l.id === targetLessonId
+            ? { ...l, lesson_materials: [json.data, ...(l.lesson_materials ?? [])] }
+            : l,
+        ),
+      );
+      setLinkUrl('');
+      setCustomTitle('');
+      const msg = `Attached link "${cleanName}" to ${selectedLesson?.title || 'lesson'}.`;
+      setNotice({ type: 'success', text: msg });
+      toast.success(msg);
+    } catch (err: any) {
+      const msg = err?.message || 'Could not attach link';
+      setNotice({ type: 'error', text: msg });
+      toast.error(msg);
+    } finally {
+      setLinkSaving(false);
+    }
   };
 
   const selectedCourse = useMemo(
@@ -403,6 +482,34 @@ export default function TeacherQuickMaterialsCard() {
       </div>
 
       <div className="p-4 sm:p-5 space-y-4">
+        {/* Fast 1-Tap Class Picker for Teachers (auto-selects Program, Course & Lesson) */}
+        {teacherClasses && teacherClasses.length > 0 && (
+          <div className="space-y-1.5">
+            <p className="text-[10px] font-black uppercase tracking-widest text-muted-foreground">
+              Quick Pick — Tap Your Class
+            </p>
+            <div className="flex flex-wrap gap-1.5">
+              {teacherClasses.slice(0, 8).map((cls) => {
+                const active = activeQuickClassId === cls.id;
+                return (
+                  <button
+                    key={cls.id}
+                    type="button"
+                    onClick={() => handlePickClass(cls)}
+                    className={`min-h-8 rounded-lg border px-3 py-1 text-xs font-bold transition-colors touch-manipulation ${
+                      active
+                        ? 'border-primary bg-primary text-primary-foreground shadow-sm'
+                        : 'border-border bg-background text-foreground hover:border-primary/40'
+                    }`}
+                  >
+                    {cls.name}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        )}
+
         {/* Step 1: Structured Destination Selectors */}
         <div>
           <p className="text-[10px] font-black uppercase tracking-widest text-muted-foreground mb-2">
@@ -458,6 +565,27 @@ export default function TeacherQuickMaterialsCard() {
                 )}
               </select>
             </label>
+          </div>
+
+          {/* Quick Paste Resource Link (YouTube, Google Drive, Slides, Docs) */}
+          <div className="mt-3 flex flex-col sm:flex-row gap-2">
+            <input
+              type="url"
+              value={linkUrl}
+              onChange={(e) => setLinkUrl(e.target.value)}
+              placeholder="Or paste a YouTube / Google Drive / web resource link (https://…)"
+              aria-label="Paste study material URL"
+              className="flex-1 min-h-10 rounded-xl border border-border bg-background px-3 text-base sm:text-xs font-medium text-foreground focus:border-primary focus:outline-none touch-manipulation"
+            />
+            <button
+              type="button"
+              disabled={linkSaving || !linkUrl.trim() || !targetLessonId}
+              onClick={() => void handleAttachLink()}
+              className="inline-flex min-h-10 shrink-0 items-center justify-center gap-1.5 rounded-xl border border-primary/35 bg-primary/10 px-4 text-xs font-black text-primary hover:bg-primary/20 disabled:opacity-40 transition-colors touch-manipulation"
+            >
+              <PlusIcon className="h-3.5 w-3.5" />
+              <span>{linkSaving ? 'Attaching…' : 'Attach Link'}</span>
+            </button>
           </div>
         </div>
 
