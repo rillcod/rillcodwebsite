@@ -3574,6 +3574,63 @@ function ReportBuilderInner() {
             ? `${finishedClassName} finished. Select the next class in this school.`
             : 'Class finished. Select the next class in this school.');
     }
+
+    /** Completely clears cached browser seat and resets to the current term/session so a teacher can start afresh cleanly. */
+    function startFreshSession() {
+        if (autoSaveTimer.current) clearTimeout(autoSaveTimer.current);
+        ++selectionVersion.current;
+        if (typeof window !== 'undefined' && profile?.id) {
+            try {
+                localStorage.removeItem(writerSessionStorageKey(profile.id));
+            } catch {
+                /* ignore storage restrictions */
+            }
+        }
+        sessionStudents.current = [];
+        setSelectedStudent(null);
+        setExistingReport(null);
+        setCurrentStudentIdx(-1);
+        setIsDirty(false);
+        setQuickTableOpen(false);
+        setClassFilter('');
+        setGradeFilter('');
+        setSearch('');
+        setEditSearch('');
+        setOverrideFilters(false);
+        setSessionProgramId('');
+        setCourseConfirmationKey('');
+        setPeriodUnlocked(false);
+        setSessionDone(false);
+        setResumedSession(false);
+        setSessionExpanded(false);
+        setError('');
+        setStorageWarning(null);
+        skipAutoPickRef.current = false;
+        setSessionConfig({
+            school_id: '',
+            school_name: '',
+            class_id: '',
+            term_id: '',
+            section_class: '',
+            course_id: '',
+            course_name: '',
+            instructor_name: profile?.full_name || '',
+            report_term: getCurrentTermLabel(),
+            report_period: getCurrentAcademicYear(),
+            report_date: new Date().toISOString().split('T')[0],
+            current_module: '',
+            next_module: '',
+            learning_milestones: [],
+            school_section: 'school',
+            course_duration: '',
+            show_payment_notice: false,
+            fee_label: 'Term Fee',
+            fee_amount: '',
+        });
+        setStep('session');
+        router.replace('/dashboard/reports/builder', { scroll: false });
+        setSuccessMsg('Started fresh for the current term. Tap any class below to begin.');
+    }
     // ── Save & move to next student ───────────────────────────────────────────
     async function saveAndNext(publish = false) {
         if (isDirty || publish) {
@@ -4066,6 +4123,15 @@ function ReportBuilderInner() {
                             icon={DocumentTextIcon}
                             actions={
                                 <div className="flex w-full flex-wrap gap-2 sm:w-auto">
+                                    {sessionConfig.class_id && (
+                                        <Link
+                                            href={`/dashboard/classes/${sessionConfig.class_id}`}
+                                            className={`${MOBILE_TOUCH_BTN} border border-border bg-card text-foreground font-bold`}
+                                        >
+                                            <ArrowLeftIcon className="h-3.5 w-3.5" />
+                                            <span>Back to Class</span>
+                                        </Link>
+                                    )}
                                     <Link
                                         href={fromPrepare ? returnToPrepareHref : returnToResultsHref}
                                         className={`${MOBILE_TOUCH_BTN} border border-primary/40 bg-primary/10 text-primary font-bold`}
@@ -4073,6 +4139,16 @@ function ReportBuilderInner() {
                                         <ArrowLeftIcon className="h-3.5 w-3.5" />
                                         <span>{fromPrepare ? "Auto-fill" : "Results Roster"}</span>
                                     </Link>
+                                    {(sessionDone || sessionConfig.class_id) && (
+                                        <button
+                                            type="button"
+                                            onClick={startFreshSession}
+                                            className={`${MOBILE_TOUCH_BTN} border border-border bg-card text-muted-foreground hover:text-foreground font-bold`}
+                                        >
+                                            <ArrowPathIcon className="h-3.5 w-3.5" />
+                                            <span>Start Fresh</span>
+                                        </button>
+                                    )}
                                     <button
                                         type="button"
                                         onClick={() => setShowSettings(true)}
@@ -4092,11 +4168,33 @@ function ReportBuilderInner() {
                         <h1 className="truncate text-base font-extrabold sm:text-lg">
                             {sessionDone ? `${sessionConfig.section_class || 'Class'} · Write Reports` : 'Write Reports'}
                         </h1>
-                        <button type="button" onClick={() => setShowSettings(true)}
-                            className="inline-flex h-8 items-center gap-1 rounded-lg border border-border bg-card px-2.5 text-[11px] font-bold text-muted-foreground hover:bg-muted">
-                            <Cog6ToothIcon className="h-3.5 w-3.5" />
-                            <span>Branding</span>
-                        </button>
+                        <div className="flex items-center gap-2 shrink-0">
+                            {sessionConfig.class_id && (
+                                <Link
+                                    href={`/dashboard/classes/${sessionConfig.class_id}`}
+                                    className="inline-flex h-8 items-center gap-1 rounded-lg border border-border bg-card px-2.5 text-[11px] font-bold text-foreground hover:bg-muted"
+                                >
+                                    <ArrowLeftIcon className="h-3.5 w-3.5" />
+                                    <span>Back to Class</span>
+                                </Link>
+                            )}
+                            {(sessionDone || sessionConfig.class_id) && (
+                                <button
+                                    type="button"
+                                    onClick={startFreshSession}
+                                    className="inline-flex h-8 items-center gap-1 rounded-lg border border-border bg-card px-2.5 text-[11px] font-bold text-muted-foreground hover:bg-muted hover:text-foreground"
+                                    title="Clear saved class/term selection and start afresh"
+                                >
+                                    <ArrowPathIcon className="h-3.5 w-3.5" />
+                                    <span>Start Fresh</span>
+                                </button>
+                            )}
+                            <button type="button" onClick={() => setShowSettings(true)}
+                                className="inline-flex h-8 items-center gap-1 rounded-lg border border-border bg-card px-2.5 text-[11px] font-bold text-muted-foreground hover:bg-muted">
+                                <Cog6ToothIcon className="h-3.5 w-3.5" />
+                                <span>Branding</span>
+                            </button>
+                        </div>
                     </div>
                 )}
 
@@ -6097,7 +6195,7 @@ function ReportBuilderInner() {
                                                                                 const raw = e.target.value.replace(/[^0-9]/g, '');
                                                                                 updateInlineHostPaper(row.kind, raw, currentMax);
                                                                             }}
-                                                                            className="h-9 w-16 rounded-lg border border-border bg-card text-center text-sm font-black text-foreground focus:border-primary focus:outline-none tabular-nums"
+                                                                            className="h-10 w-16 rounded-lg border border-border bg-card text-center text-base sm:text-sm font-black text-foreground focus:border-primary focus:outline-none tabular-nums touch-manipulation"
                                                                         />
                                                                         <span className="text-xs font-bold text-muted-foreground">/</span>
                                                                         <input
@@ -6119,7 +6217,7 @@ function ReportBuilderInner() {
                                                                                     }));
                                                                                 }
                                                                             }}
-                                                                            className="h-9 w-12 rounded-lg border border-border bg-background text-center text-xs font-bold text-muted-foreground focus:border-primary focus:outline-none tabular-nums"
+                                                                            className="h-10 w-12 rounded-lg border border-border bg-background text-center text-base sm:text-xs font-bold text-muted-foreground focus:border-primary focus:outline-none tabular-nums touch-manipulation"
                                                                         />
                                                                     </div>
                                                                     <Link
@@ -6250,7 +6348,7 @@ function ReportBuilderInner() {
                                                                         }
                                                                     }}
                                                                     onFocus={e => { if (!e.target.value) e.target.select(); }}
-                                                                    className="h-7 w-11 flex-shrink-0 rounded-lg border border-border bg-card text-center text-xs font-black text-foreground focus:border-primary focus:outline-none"
+                                                                    className="h-9 sm:h-8 w-12 flex-shrink-0 rounded-lg border border-border bg-card text-center text-base sm:text-xs font-black text-foreground focus:border-primary focus:outline-none tabular-nums touch-manipulation"
                                                                     style={{ color: isUnset ? 'inherit' : color }}
                                                                 />
                                                                 {!isUnset && (
@@ -6280,10 +6378,10 @@ function ReportBuilderInner() {
                                                                 <>{formatHostMark(studentStats.hostTotalMark)}</>
                                                             ) : isPartiallyFilled ? (
                                                                 <span className="text-amber-600 dark:text-amber-400 text-lg font-bold">
-                                                                    ~{overallScore}% <span className="text-[10px] font-normal uppercase text-muted-foreground">(Draft)</span>
+                                                                    ~{overallScore} / 100 <span className="text-[10px] font-normal uppercase text-muted-foreground">(Draft)</span>
                                                                 </span>
                                                             ) : (
-                                                                <>{overallScore}<span className="ml-0.5 text-xs text-muted-foreground/50">%</span></>
+                                                                <>{overallScore}<span className="ml-0.5 text-xs text-muted-foreground">/ 100</span></>
                                                             )
                                                         ) : (
                                                             <span className="text-muted-foreground">—</span>
@@ -6314,11 +6412,46 @@ function ReportBuilderInner() {
                                                     )}
                                                 </div>
                                             </div>
+
+                                            {/* Smart Post-Score Next-Step Bar — 1-tap auto-fill of qualifiers + remarks & instant preview */}
+                                            {previewShowsScores && (
+                                                <div className="mt-2 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-primary/25 bg-primary/[0.05] px-3 py-2">
+                                                    <div className="min-w-0 text-[11px] font-bold text-foreground">
+                                                        {!form.key_strengths.trim() || !form.areas_for_growth.trim() ? (
+                                                            <span className="text-amber-800 dark:text-amber-200">
+                                                                Next: fill qualifiers &amp; teacher remarks to finish this report
+                                                            </span>
+                                                        ) : (
+                                                            <span className="text-emerald-700 dark:text-emerald-300">
+                                                                ✓ Scores &amp; remarks ready ({overallScore}/100 · {waecCode})
+                                                            </span>
+                                                        )}
+                                                    </div>
+                                                    <div className="flex flex-wrap items-center gap-1.5">
+                                                        <button
+                                                            type="button"
+                                                            disabled={generatingAll || saving || publishing}
+                                                            onClick={() => void handleGenerateAll()}
+                                                            className="inline-flex min-h-8 items-center gap-1 rounded-lg bg-primary px-2.5 py-1 text-[11px] font-black text-primary-foreground hover:opacity-95 disabled:opacity-50 touch-manipulation"
+                                                        >
+                                                            <SparklesIcon className="h-3.5 w-3.5" />
+                                                            <span>{generatingAll ? 'Writing…' : 'Auto-Fill Remarks & Qualifiers'}</span>
+                                                        </button>
+                                                        <button
+                                                            type="button"
+                                                            onClick={() => setShowPreview(true)}
+                                                            className="inline-flex min-h-8 items-center gap-1 rounded-lg border border-border bg-card px-2.5 py-1 text-[11px] font-bold text-foreground hover:bg-muted touch-manipulation"
+                                                        >
+                                                            Preview Card
+                                                        </button>
+                                                    </div>
+                                                </div>
+                                            )}
                                         </div>
                                     )}
                                 </EvidenceEditorPanel>
 
-                                {/* Activity Qualifiers — compact glanceable entry */}
+                                {/* Activity Qualifiers — compact glanceable entry (synced to overallScore when optional sub-scores are blank) */}
                                 <div className="rounded-xl border border-border bg-card p-3 shadow-sm">
                                     <div className="mb-2 flex items-center justify-between gap-2">
                                         <p className="text-xs font-black uppercase tracking-wider text-foreground">Activity Qualifiers</p>
@@ -6327,37 +6460,37 @@ function ReportBuilderInner() {
                                             onClick={() => {
                                                 setForm(f => {
                                                     const next = { ...f };
+                                                    const cwScore = !isUnsetScore(f.classwork_score) ? (parseFloat(String(f.classwork_score)) || 0) : overallScore;
+                                                    const prScore = !isUnsetScore(f.practical_score) ? (parseFloat(String(f.practical_score)) || 0) : overallScore;
+                                                    const hwScore = !isUnsetScore(f.attendance_score) ? (parseFloat(String(f.attendance_score)) || 0) : overallScore;
                                                     const rows: { key: 'participation_grade' | 'projects_grade' | 'homework_grade'; score: number; picks: string[] }[] = [
                                                         {
                                                             key: 'participation_grade',
-                                                            score: parseFloat(String(f.classwork_score)) || 0,
+                                                            score: cwScore,
                                                             picks: (() => {
-                                                                const s = parseFloat(String(f.classwork_score)) || 0;
-                                                                if (s >= 85) return ['Active Learner', 'Consistently Attentive', 'Shows Initiative'];
-                                                                if (s >= 70) return ['Improving Steadily', 'Asks Good Questions'];
-                                                                if (s >= 50) return ['Needs Encouragement', 'Helps Peers'];
+                                                                if (cwScore >= 85) return ['Active Learner', 'Consistently Attentive', 'Shows Initiative'];
+                                                                if (cwScore >= 70) return ['Improving Steadily', 'Asks Good Questions'];
+                                                                if (cwScore >= 50) return ['Needs Encouragement', 'Helps Peers'];
                                                                 return ['Rarely Participates', 'Easily Distracted'];
                                                             })(),
                                                         },
                                                         {
                                                             key: 'projects_grade',
-                                                            score: parseFloat(String(f.practical_score)) || 0,
+                                                            score: prScore,
                                                             picks: (() => {
-                                                                const s = parseFloat(String(f.practical_score)) || 0;
-                                                                if (s >= 85) return ['Strong Deliverables', 'Built & Deployed', 'Creative Solutions'];
-                                                                if (s >= 70) return ['Projects Complete', 'Mostly Complete', 'Creative Solutions'];
-                                                                if (s >= 50) return ['Partially Submitted', 'Requires Rework'];
+                                                                if (prScore >= 85) return ['Strong Deliverables', 'Built & Deployed', 'Creative Solutions'];
+                                                                if (prScore >= 70) return ['Projects Complete', 'Mostly Complete', 'Creative Solutions'];
+                                                                if (prScore >= 50) return ['Partially Submitted', 'Requires Rework'];
                                                                 return ['Needs Improvement', 'Incomplete Labs'];
                                                             })(),
                                                         },
                                                         {
                                                             key: 'homework_grade',
-                                                            score: parseFloat(String(f.attendance_score)) || 0,
+                                                            score: hwScore,
                                                             picks: (() => {
-                                                                const s = parseFloat(String(f.attendance_score)) || 0;
-                                                                if (s >= 85) return ['Always Submitted', 'Consistently On-time', 'Improving Pattern'];
-                                                                if (s >= 70) return ['Above Average', 'Needs Catch-up'];
-                                                                if (s >= 50) return ['Partially Complete', 'Improving Pattern', 'Inconsistent Effort'];
+                                                                if (hwScore >= 85) return ['Always Submitted', 'Consistently On-time', 'Improving Pattern'];
+                                                                if (hwScore >= 70) return ['Above Average', 'Needs Catch-up'];
+                                                                if (hwScore >= 50) return ['Partially Complete', 'Improving Pattern', 'Inconsistent Effort'];
                                                                 return ['Rarely Submitted', 'Below Expectation'];
                                                             })(),
                                                         },
@@ -6382,7 +6515,7 @@ function ReportBuilderInner() {
                                             { key: 'homework_grade' as const, short: 'Homework', scoreKey: 'attendance_score' as const, picks: HOMEWORK_PICKS, placeholder: 'e.g. Always Submitted' },
                                         ]).map(({ key, short, scoreKey, picks, placeholder }) => {
                                             const val = String(form[key] ?? '');
-                                            const score = parseFloat(String(form[scoreKey])) || 0;
+                                            const score = !isUnsetScore(form[scoreKey]) ? (parseFloat(String(form[scoreKey])) || 0) : overallScore;
                                             let suggestions: string[] = [];
                                             if (key === 'participation_grade') {
                                                 if (score >= 85) suggestions = ['Active Learner', 'Consistently Attentive', 'Shows Initiative'];

@@ -228,7 +228,7 @@ export function QuickClassScoreTable({
         recorded,
         overall: pct,
         grade: pct != null ? getWAECGrade(pct).code : null,
-        displayTotal: total ? `${formatHostMark(total)} (${total.percent}%)` : '—',
+        displayTotal: total ? formatHostMark(total) : '—',
         testPct: null,
         examPct: null,
       };
@@ -258,7 +258,7 @@ export function QuickClassScoreTable({
       recorded,
       overall: derived.overallScore,
       grade: derived.overallGrade,
-      displayTotal: `${derived.overallScore}%`,
+      displayTotal: `${derived.overallScore}/100`,
       testPct,
       examPct,
     };
@@ -369,9 +369,15 @@ export function QuickClassScoreTable({
         practical_score: parseOptionalScore(existing?.practical_score),
         attendance_score: parseOptionalScore(existing?.attendance_score),
         participation_score: parseOptionalScore(existing?.participation_score),
-        participation_grade: existing?.participation_grade || null,
-        projects_grade: existing?.projects_grade || null,
-        homework_grade: existing?.homework_grade || null,
+        participation_grade:
+          existing?.participation_grade ||
+          (preview.overall >= 85 ? 'Active Learner' : preview.overall >= 70 ? 'Improving Steadily' : preview.overall >= 50 ? 'Needs Encouragement' : 'Needs Support'),
+        projects_grade:
+          existing?.projects_grade ||
+          (preview.overall >= 85 ? 'Strong Deliverables' : preview.overall >= 70 ? 'Projects Complete' : preview.overall >= 50 ? 'Partially Submitted' : 'Needs Improvement'),
+        homework_grade:
+          existing?.homework_grade ||
+          (preview.overall >= 85 ? 'Always Submitted' : preview.overall >= 70 ? 'Above Average' : preview.overall >= 50 ? 'Partially Complete' : 'Needs Catch-up'),
         overall_grade: preview.grade,
         overall_score: preview.overall,
         key_strengths: resolvedStrengths,

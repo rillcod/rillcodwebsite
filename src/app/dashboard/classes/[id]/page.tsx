@@ -186,7 +186,7 @@ export default function ClassDetailPage() {
   const [pasteStep, setPasteStep] = useState<'paste' | 'review' | 'done'>('paste');
   const [pasteError, setPasteError] = useState<string | null>(null);
   const [rosterSearch, setRosterSearch] = useState(''); // Search/filter on the class roster itself
-  const [rosterFilter, setRosterFilter] = useState<'active' | 'current_session' | 'prior_session' | 'off_band' | 'needs_report' | 'withdrawn' | 'all'>('active');
+  const [rosterFilter, setRosterFilter] = useState<'active' | 'current_session' | 'prior_session' | 'off_band' | 'needs_report' | 'withdrawn' | 'all'>('current_session');
   const [showNeedsReportOnly, setShowNeedsReportOnly] = useState(false); // roster: only students needing a report
   const [schoolSuggestionsPool, setSchoolSuggestionsPool] = useState<any[]>([]);
   const [loadingSchoolPool, setLoadingSchoolPool] = useState(false);
@@ -3277,19 +3277,19 @@ export default function ClassDetailPage() {
                         {(() => {
                           const unconfirmedCnt = currentTermStudents.filter((s: any) => s.session_status === 'carryover_unconfirmed').length;
                           const basicChips: Array<{ id: typeof rosterFilter; label: string }> = [
-                            { id: 'active', label: `My Students (${currentTermStudents.length})` },
+                            {
+                              id: 'current_session',
+                              label: `Current Session (${currentTermStudents.length - unconfirmedCnt})`,
+                            },
                             ...(unconfirmedCnt > 0
                               ? [
-                                  {
-                                    id: 'current_session' as typeof rosterFilter,
-                                    label: `Confirmed (${currentTermStudents.length - unconfirmedCnt})`,
-                                  },
                                   {
                                     id: 'prior_session' as typeof rosterFilter,
                                     label: `Returning (${unconfirmedCnt})`,
                                   },
                                 ]
                               : []),
+                            { id: 'active', label: `All Active (${currentTermStudents.length})` },
                             ...(reportIndicatorEnabled && needsReportCount > 0
                               ? [{ id: 'needs_report' as typeof rosterFilter, label: `Needs Report (${needsReportCount})` }]
                               : []),
