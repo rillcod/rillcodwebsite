@@ -104,7 +104,7 @@ export default function TeacherDashboard({
             .limit(4),
           db
             .from('exams')
-            .select('id, title, is_published, created_at')
+            .select('id, title, is_active, created_at')
             .order('created_at', { ascending: false })
             .limit(4),
         ]);
@@ -139,7 +139,7 @@ export default function TeacherDashboard({
           id: e.id,
           title: e.title || 'Untitled Written Exam',
           kind: 'written',
-          status: e.is_published ? 'Published' : 'Draft',
+          status: e.is_active ? 'Active' : 'Draft',
           href: `/dashboard/exams/${e.id}`,
         }));
         setRecentExams([...cbtItems, ...writtenItems].slice(0, 4));
