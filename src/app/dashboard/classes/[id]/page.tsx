@@ -172,6 +172,7 @@ export default function ClassDetailPage() {
   const [quickAddInput, setQuickAddInput] = useState('');
   const [quickAddGrade, setQuickAddGrade] = useState('');
   const [savingSessionConfirm, setSavingSessionConfirm] = useState(false);
+  const [quickStartDismissed, setQuickStartDismissed] = useState(false);
   const [sessionConfirmNotice, setSessionConfirmNotice] = useState<{
     summary: string;
     added: Array<{ fullName: string; grade: string | null; mode: string; email?: string; password?: string | null }>;
@@ -998,6 +999,46 @@ export default function ClassDetailPage() {
       await fetchData();
     } catch (e: any) {
       alert(e?.message || 'Could not confirm returning students');
+    } finally {
+      setSavingSessionConfirm(false);
+    }
+  };
+
+  /**
+   * 1-tap "Start Afresh": remove all unconfirmed carryover students from this
+   * class roster (their historical reports & records stay untouched).
+   */
+  const clearReturningStudentsAfresh = async () => {
+    if (!id || savingSessionConfirm) return;
+    const targets = currentTermStudents.filter(
+      (s: any) => s.session_status === 'carryover_unconfirmed',
+    );
+    if (targets.length === 0) return;
+    const confirmed = window.confirm(
+      `Start afresh and remove ${targets.length} unconfirmed returning student${targets.length === 1 ? '' : 's'} from this class? Their past term reports stay completely safe.`,
+    );
+    if (!confirmed) return;
+    setSavingSessionConfirm(true);
+    setSessionConfirmNotice(null);
+    try {
+      const res = await fetch(`/api/classes/${id}/enroll`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          updates: [],
+          withdrawStudentIds: targets.map((s: any) => s.id),
+        }),
+      });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(json.error || 'Could not clear returning students');
+      setSessionConfirmNotice({
+        summary: `Cleared ${targets.length} returning student${targets.length === 1 ? '' : 's'}. You can now add fresh students for ${currentSessionLabel}.`,
+        added: [],
+        errors: [],
+      });
+      await fetchData();
+    } catch (e: any) {
+      alert(e?.message || 'Could not clear returning students');
     } finally {
       setSavingSessionConfirm(false);
     }
@@ -2649,11 +2690,15 @@ export default function ClassDetailPage() {
 
                     <NewSessionQuickStartBanner
                       visible={Boolean(rosterOpen && isStaff)}
+                      dismissed={quickStartDismissed}
+                      onDismissBanner={() => setQuickStartDismissed(true)}
+                      onReopenBanner={() => setQuickStartDismissed(false)}
                       currentSessionLabel={currentSessionLabel}
                       unconfirmedCount={unconfirmedCarryoverStudents.length}
                       saving={savingSessionConfirm}
                       onConfirmKeepGrade={() => void confirmAllReturningNow(false)}
                       onPromoteAndConfirm={() => void confirmAllReturningNow(true)}
+                      onStartAfreshClearReturning={() => void clearReturningStudentsAfresh()}
                       onOpenReviewModal={() => openSessionConfirm()}
                       onOpenAddFromSchool={() => {
                         setEnrolMode('current');

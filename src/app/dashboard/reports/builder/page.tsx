@@ -649,15 +649,17 @@ function ProgramCourseFields({ programs, courses, programId, setProgramId, cours
     const programmeCourses = coursesForProgramme(courses, programId);
     const selectedCourse = courseId ? courses.find(c => c.id === courseId) : undefined;
     // Always keep the class's resolved course selectable/visible even if its program_id
-    // differs or is null, and fall back to all courses if a class has no programme courses yet.
+    // differs or is null, and fall back to all courses if a programme has no mapped courses yet
+    // so teachers are never trapped by a disabled empty course dropdown.
     const visibleCourses = useMemo(() => {
-        const base = programmeCourses.length > 0 ? [...programmeCourses] : (!programId && programLocked ? [...courses] : []);
+        const base = programmeCourses.length > 0 ? [...programmeCourses] : [...courses];
         if (selectedCourse && !base.some(c => c.id === selectedCourse.id)) {
             base.unshift(selectedCourse);
         }
         return base;
-    }, [programmeCourses, programId, programLocked, courses, selectedCourse]);
-    const lockProgramme = programLocked && !!programId;
+    }, [programmeCourses, courses, selectedCourse]);
+    const hasSelectedProgramOption = Boolean(programId && programs.some(p => p.id === programId));
+    const lockProgramme = programLocked && hasSelectedProgramOption;
     const lockCourse = courseLocked && !!courseId;
     return (
         <>
@@ -1363,10 +1365,30 @@ function ReportBuilderInner() {
                 const processed = [...portalStudents];
                 setStudents(processed as any);
                 const loadedCourses = coursesJson.data ?? [];
+                const loadedClasses = classesJson.data ?? [];
+                const mergedProgramMap = new Map<string, { id: string; name: string }>();
+                (progJson.data ?? []).forEach((p: any) => {
+                    if (p?.id) mergedProgramMap.set(p.id, { id: p.id, name: p.name || 'Programme' });
+                });
+                loadedClasses.forEach((cls: any) => {
+                    const pObj = Array.isArray(cls?.programs) ? cls.programs[0] : cls?.programs;
+                    const pid = cls?.program_id || pObj?.id || cls?.academic_offerings?.programme_id;
+                    const pname = pObj?.name || cls?.academic_offerings?.programme_name;
+                    if (pid && !mergedProgramMap.has(pid)) {
+                        mergedProgramMap.set(pid, { id: pid, name: pname || 'Class Programme' });
+                    }
+                });
+                loadedCourses.forEach((c: any) => {
+                    const pObj = Array.isArray(c?.programs) ? c.programs[0] : c?.programs;
+                    const pid = c?.program_id || pObj?.id;
+                    if (pid && !mergedProgramMap.has(pid)) {
+                        mergedProgramMap.set(pid, { id: pid, name: pObj?.name || 'Programme' });
+                    }
+                });
                 setCourses(loadedCourses);
-                setPrograms(progJson.data ?? []);
+                setPrograms(Array.from(mergedProgramMap.values()));
                 setSchools(schoolsList);
-                setTeacherClasses(classesJson.data ?? []);
+                setTeacherClasses(loadedClasses);
                 setGradingSchemes(schemesJson.data ?? []);
 
                 // Background backfill: only look up shadow grades if any student is missing canonical grade.
@@ -2090,14 +2112,20 @@ function ReportBuilderInner() {
     function resolveClassCourseInherited(matchingClass: any, catalog: Course[]): Course | null {
         const direct = resolveLinkedCourseForClass(matchingClass, catalog);
         if (direct) return direct as Course;
-        if (matchingClass?.current_course_id) {
-            const byId = catalog.find((c) => c.id === matchingClass.current_course_id);
+        const explicitCourseId = matchingClass?.current_course_id || matchingClass?.academic_offerings?.course_id || '';
+        if (explicitCourseId) {
+            const byId = catalog.find((c) => c.id === explicitCourseId);
             if (byId) return byId;
         }
         const effectiveProgramId = matchingClass?.program_id || matchingClass?.academic_offerings?.programme_id || '';
         if (effectiveProgramId) {
             const scoped = coursesForProgramme(catalog, effectiveProgramId);
             if (scoped.length === 1) return scoped[0];
+            if (scoped.length > 1 && matchingClass?.name) {
+                const classNameLower = String(matchingClass.name).toLowerCase();
+                const nameMatch = scoped.find((c) => c.title && classNameLower.includes(c.title.toLowerCase()));
+                if (nameMatch) return nameMatch;
+            }
         }
         return null;
     }
@@ -2111,7 +2139,7 @@ function ReportBuilderInner() {
         const matchingSchool = matchingClass.school_id ? schools.find((school) => school.id === matchingClass.school_id) : null;
         const term = matchingClass.academic_terms;
         const linkedCourse = resolveClassCourseInherited(matchingClass, courses);
-        const programId = linkedCourse?.program_id || matchingClass.program_id || '';
+        const programId = linkedCourse?.program_id || matchingClass.program_id || (matchingClass as any)?.academic_offerings?.programme_id || '';
         setSessionProgramId(programId);
         const courseName = linkedCourse?.title || '';
         const suggestedMilestones = getMilestoneSuggestions(courseName).slice(0, 2);
@@ -4339,6 +4367,65 @@ function ReportBuilderInner() {
                                     })}
                                 </div>
                             )}
+
+                            {/* 1-Tap Course Picker: shown immediately when a class is selected without a pinned course */}
+                            {sessionConfig.class_id && !sessionConfig.course_id && courses.length > 0 && (() => {
+                                const progCourses = coursesForProgramme(courses, sessionProgramId);
+                                const quickCourses = progCourses.length > 0 ? progCourses : courses;
+                                const activeProgramName = programs.find((p) => p.id === sessionProgramId)?.name;
+                                return (
+                                    <div className="rounded-xl border border-amber-500/35 bg-amber-500/[0.06] p-3.5 space-y-2.5">
+                                        <div>
+                                            <p className="text-xs font-black text-foreground">
+                                                Pick the course for {sessionConfig.section_class || 'this class'} to open its students
+                                            </p>
+                                            <p className="text-[11px] text-muted-foreground">
+                                                {activeProgramName
+                                                    ? `Programme: ${activeProgramName} — tap a course below to start grading right away.`
+                                                    : 'Tap the course you are grading below to open the class roster right away.'}
+                                            </p>
+                                        </div>
+                                        <div className="flex flex-wrap gap-2">
+                                            {quickCourses.slice(0, 12).map((c) => (
+                                                <button
+                                                    key={c.id}
+                                                    type="button"
+                                                    onClick={() => {
+                                                        const nextPid = c.program_id || sessionProgramId;
+                                                        if (nextPid) setSessionProgramId(nextPid);
+                                                        const suggestedMilestones = getMilestoneSuggestions(c.title || '').slice(0, 2);
+                                                        setSessionConfig((s) => ({
+                                                            ...s,
+                                                            course_id: c.id,
+                                                            course_name: c.title || '',
+                                                            learning_milestones: suggestedMilestones,
+                                                        }));
+                                                        setCourseConfirmationKey([
+                                                            sessionConfig.school_id || '',
+                                                            sessionConfig.class_id || '',
+                                                            nextPid || '',
+                                                            c.id,
+                                                        ].join(':'));
+                                                        if (sessionConfig.instructor_name || profile?.full_name) {
+                                                            sessionStudents.current = [];
+                                                            setOverrideFilters(false);
+                                                            setSearch('');
+                                                            skipAutoPickRef.current = true;
+                                                            setSessionDone(true);
+                                                            setSessionExpanded(false);
+                                                            setClassFilter(sessionConfig.section_class || '');
+                                                            setStep('pick');
+                                                        }
+                                                    }}
+                                                    className="inline-flex min-h-10 items-center rounded-xl border border-primary/35 bg-card px-3.5 py-2 text-xs font-black text-foreground hover:border-primary hover:bg-primary hover:text-primary-foreground transition-colors touch-manipulation"
+                                                >
+                                                    {c.title}
+                                                </button>
+                                            ))}
+                                        </div>
+                                    </div>
+                                );
+                            })()}
 
                             {/* Manual School / Class / Subject selectors fold away once a class + course are selected */}
                             <details

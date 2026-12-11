@@ -43,6 +43,7 @@ export default function ClassesPage() {
   const [graduationModalOpen, setGraduationModalOpen] = useState(false);
   const [rolloverModalOpen, setRolloverModalOpen] = useState(false);
   const [rolloverInitialMode, setRolloverInitialMode] = useState<'confirm' | 'promote'>('confirm');
+  const [rolloverBannerDismissed, setRolloverBannerDismissed] = useState(false);
   const [promotionDue, setPromotionDue] = useState<{
     show_menu: boolean;
     total_due: number;
@@ -299,12 +300,22 @@ export default function ClassesPage() {
       />
 
       {/* School-Wide 1-Tap New Session Banner */}
-      {needsCleanSlateCount > 0 && profile?.role !== 'school' && (
+      {needsCleanSlateCount > 0 && profile?.role !== 'school' && !rolloverBannerDismissed && (
         <div className="rounded-2xl border-2 border-amber-500/35 bg-amber-500/[0.07] p-4 shadow-sm flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
-          <div className="min-w-0">
-            <p className="text-[10px] font-black uppercase tracking-widest text-amber-800 dark:text-amber-300">
-              New Session Rollover
-            </p>
+          <div className="min-w-0 flex-1">
+            <div className="flex items-center justify-between gap-2">
+              <p className="text-[10px] font-black uppercase tracking-widest text-amber-800 dark:text-amber-300">
+                New Session Rollover
+              </p>
+              <button
+                type="button"
+                onClick={() => setRolloverBannerDismissed(true)}
+                aria-label="Close new session rollover banner"
+                className="inline-flex items-center gap-1 rounded-lg px-2 py-1 text-[11px] font-bold text-muted-foreground hover:bg-muted hover:text-foreground transition-colors lg:hidden"
+              >
+                Close ×
+              </button>
+            </div>
             <h2 className="mt-0.5 text-sm sm:text-base font-black text-foreground">
               {totalUnconfirmedStudents > 0
                 ? `${totalUnconfirmedStudents} returning student${totalUnconfirmedStudents === 1 ? '' : 's'} across ${needsCleanSlateCount} ${needsCleanSlateCount === 1 ? 'class' : 'classes'} waiting for confirmation`
@@ -344,6 +355,14 @@ export default function ClassesPage() {
                 Show Only Unconfirmed ({needsCleanSlateCount})
               </button>
             )}
+            <button
+              type="button"
+              onClick={() => setRolloverBannerDismissed(true)}
+              aria-label="Close new session rollover banner"
+              className="hidden lg:inline-flex min-h-11 items-center justify-center rounded-xl border border-border bg-card px-3 py-2 text-xs font-bold text-muted-foreground hover:bg-muted hover:text-foreground transition-colors"
+            >
+              Close ×
+            </button>
           </div>
         </div>
       )}
