@@ -129,7 +129,7 @@ export function allocateBalancedAcademicScores<
     rawSum > 0 ? (w / rawSum) * 100 : 100 / items.length,
   );
   const caps = exactCaps.map((c) => Math.floor(c));
-  let capRem = 100 - caps.reduce((a, b) => a + b, 0);
+  const capRem = 100 - caps.reduce((a, b) => a + b, 0);
   const capOrder = exactCaps
     .map((c, idx) => ({ idx, frac: c - Math.floor(c) }))
     .sort((a, b) => b.frac - a.frac);
