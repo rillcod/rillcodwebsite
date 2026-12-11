@@ -16,7 +16,7 @@ import { SessionPromotionModal } from '@/components/classes/SessionPromotionModa
 import { SessionRolloverModal } from '@/components/classes/SessionRolloverModal';
 
 const STATUS_BADGE: Record<string, string> = {
-  active:    'bg-emerald-500/20 text-emerald-600 dark:text-emerald-400 border-emerald-500/30',
+  active: 'bg-emerald-500/20 text-emerald-600 dark:text-emerald-400 border-emerald-500/30',
   scheduled: 'bg-amber-500/20 text-amber-600 dark:text-amber-400 border-amber-500/30',
   completed: 'bg-primary/20 text-primary border-primary/30',
 };
@@ -42,6 +42,7 @@ export default function ClassesPage() {
   const [showMoreMenu, setShowMoreMenu] = useState(false);
   const [graduationModalOpen, setGraduationModalOpen] = useState(false);
   const [rolloverModalOpen, setRolloverModalOpen] = useState(false);
+  const [rolloverInitialMode, setRolloverInitialMode] = useState<'confirm' | 'promote'>('confirm');
   const [promotionDue, setPromotionDue] = useState<{
     show_menu: boolean;
     total_due: number;
@@ -297,6 +298,56 @@ export default function ClassesPage() {
         onComplete={reloadClasses}
       />
 
+      {/* School-Wide 1-Tap New Session Banner */}
+      {needsCleanSlateCount > 0 && profile?.role !== 'school' && (
+        <div className="rounded-2xl border-2 border-amber-500/35 bg-amber-500/[0.07] p-4 shadow-sm flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
+          <div className="min-w-0">
+            <p className="text-[10px] font-black uppercase tracking-widest text-amber-800 dark:text-amber-300">
+              New Session Rollover
+            </p>
+            <h2 className="mt-0.5 text-sm sm:text-base font-black text-foreground">
+              {totalUnconfirmedStudents > 0
+                ? `${totalUnconfirmedStudents} returning student${totalUnconfirmedStudents === 1 ? '' : 's'} across ${needsCleanSlateCount} ${needsCleanSlateCount === 1 ? 'class' : 'classes'} waiting for confirmation`
+                : `${needsCleanSlateCount} ${needsCleanSlateCount === 1 ? 'class' : 'classes'} have returning students waiting for confirmation`}
+            </h2>
+            <p className="mt-0.5 text-xs text-muted-foreground">
+              Confirm or promote all your classes at once instead of opening them one by one. Past term reports stay locked.
+            </p>
+          </div>
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={() => {
+                setRolloverInitialMode('confirm');
+                setRolloverModalOpen(true);
+              }}
+              className="inline-flex min-h-11 items-center justify-center gap-1.5 rounded-xl bg-emerald-700 hover:bg-emerald-800 px-4 py-2 text-xs font-black text-white shadow-sm transition-colors touch-manipulation"
+            >
+              Confirm All {needsCleanSlateCount} {needsCleanSlateCount === 1 ? 'Class' : 'Classes'} (Keep Grade)
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setRolloverInitialMode('promote');
+                setRolloverModalOpen(true);
+              }}
+              className="inline-flex min-h-11 items-center justify-center gap-1.5 rounded-xl bg-indigo-700 hover:bg-indigo-800 px-4 py-2 text-xs font-black text-white shadow-sm transition-colors touch-manipulation"
+            >
+              Promote +1 Grade &amp; Confirm All
+            </button>
+            {filterStatus !== 'needs_clean_slate' && (
+              <button
+                type="button"
+                onClick={() => setFilterStatus('needs_clean_slate')}
+                className="inline-flex min-h-11 items-center justify-center gap-1.5 rounded-xl border border-border bg-card px-3.5 py-2 text-xs font-bold text-foreground hover:bg-muted transition-colors touch-manipulation"
+              >
+                Show Only Unconfirmed ({needsCleanSlateCount})
+              </button>
+            )}
+          </div>
+        </div>
+      )}
+
       {/* Search & Filter */}
       <div className="space-y-3">
         {schoolOptions.length > 1 && (
@@ -304,11 +355,10 @@ export default function ClassesPage() {
             <button
               type="button"
               onClick={() => setFilterSchool('all')}
-              className={`shrink-0 inline-flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-bold transition-colors ${
-                filterSchool === 'all'
-                  ? 'border-primary bg-primary/10 text-primary'
-                  : 'border-border bg-card text-muted-foreground hover:text-foreground'
-              }`}
+              className={`shrink-0 inline-flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-bold transition-colors ${filterSchool === 'all'
+                ? 'border-primary bg-primary/10 text-primary'
+                : 'border-border bg-card text-muted-foreground hover:text-foreground'
+                }`}
             >
               <BuildingOfficeIcon className="h-3.5 w-3.5" />
               All Schools ({classes.length})
@@ -321,11 +371,10 @@ export default function ClassesPage() {
                   key={s}
                   type="button"
                   onClick={() => setFilterSchool(active ? 'all' : s)}
-                  className={`shrink-0 inline-flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-bold transition-colors ${
-                    active
-                      ? 'border-primary bg-primary text-primary-foreground shadow-sm'
-                      : 'border-border bg-card text-muted-foreground hover:border-primary/40 hover:text-foreground'
-                  }`}
+                  className={`shrink-0 inline-flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-bold transition-colors ${active
+                    ? 'border-primary bg-primary text-primary-foreground shadow-sm'
+                    : 'border-border bg-card text-muted-foreground hover:border-primary/40 hover:text-foreground'
+                    }`}
                 >
                   <span className="max-w-[180px] truncate">{s}</span>
                   <span className={`rounded-full px-1.5 py-0.2 text-[10px] font-black ${active ? 'bg-white/20' : 'bg-muted'}`}>
@@ -351,16 +400,14 @@ export default function ClassesPage() {
               type="button"
               onClick={() => setFilterStatus(pill.key)}
               aria-pressed={filterStatus === pill.key}
-              className={`inline-flex items-center gap-2 rounded-xl border px-3.5 py-2 text-xs font-black transition-all ${
-                filterStatus === pill.key
-                  ? 'border-primary bg-primary text-white shadow-sm'
-                  : 'border-border bg-card text-muted-foreground hover:border-primary/40 hover:text-foreground'
-              }`}
+              className={`inline-flex items-center gap-2 rounded-xl border px-3.5 py-2 text-xs font-black transition-all ${filterStatus === pill.key
+                ? 'border-primary bg-primary text-white shadow-sm'
+                : 'border-border bg-card text-muted-foreground hover:border-primary/40 hover:text-foreground'
+                }`}
             >
               <span>{pill.label}</span>
-              <span className={`rounded-full px-1.5 py-0.5 text-[10px] font-black ${
-                filterStatus === pill.key ? 'bg-white/20 text-white' : 'bg-muted text-muted-foreground'
-              }`}>
+              <span className={`rounded-full px-1.5 py-0.5 text-[10px] font-black ${filterStatus === pill.key ? 'bg-white/20 text-white' : 'bg-muted text-muted-foreground'
+                }`}>
                 {pill.count}
               </span>
             </button>
@@ -435,13 +482,12 @@ export default function ClassesPage() {
               <div key={cls.id} className="group relative flex flex-col overflow-hidden rounded-2xl border border-border bg-card shadow-sm transition-all duration-200 hover:-translate-y-0.5 hover:border-primary/40 hover:shadow-lg">
 
                 {/* Card top accent by status */}
-                <div className={`h-1.5 w-full ${
-                  cls.status === 'active'
-                    ? isFull
-                      ? 'bg-rose-500'
-                      : 'bg-emerald-500'
-                    : 'bg-primary'
-                }`} />
+                <div className={`h-1.5 w-full ${cls.status === 'active'
+                  ? isFull
+                    ? 'bg-rose-500'
+                    : 'bg-emerald-500'
+                  : 'bg-primary'
+                  }`} />
 
                 <div className="flex flex-1 flex-col gap-3.5 p-5">
 
@@ -458,9 +504,8 @@ export default function ClassesPage() {
                           : 'No term assigned'}
                       </p>
                     </Link>
-                    <span className={`flex-shrink-0 rounded-full border px-2.5 py-0.5 text-[10px] font-black uppercase tracking-wider capitalize ${
-                      STATUS_BADGE[cls.status] ?? 'bg-muted text-muted-foreground border-border'
-                    }`}>
+                    <span className={`flex-shrink-0 rounded-full border px-2.5 py-0.5 text-[10px] font-black uppercase tracking-wider capitalize ${STATUS_BADGE[cls.status] ?? 'bg-muted text-muted-foreground border-border'
+                      }`}>
                       {cls.status}
                     </span>
                   </div>
@@ -508,9 +553,8 @@ export default function ClassesPage() {
                       <div className="pt-1">
                         <div className="h-1.5 bg-muted rounded-full overflow-hidden">
                           <div
-                            className={`h-full rounded-full transition-all ${
-                              isFull ? 'bg-rose-500' : nearFull ? 'bg-amber-500' : 'bg-primary'
-                            }`}
+                            className={`h-full rounded-full transition-all ${isFull ? 'bg-rose-500' : nearFull ? 'bg-amber-500' : 'bg-primary'
+                              }`}
                             style={{ width: `${Math.min(100, Math.round((activeHeadcount / cls.max_students) * 100))}%` }}
                           />
                         </div>
@@ -522,11 +566,10 @@ export default function ClassesPage() {
                   <div className="grid grid-cols-2 gap-2 pt-0.5">
                     <Link
                       href={`/dashboard/classes/${cls.id}?operation=roster`}
-                      className={`flex items-center justify-between gap-1.5 rounded-xl border px-3 py-2.5 text-xs font-bold transition-colors ${
-                        Number(cls.unconfirmed_students ?? 0) > 0
-                          ? 'border-amber-500/40 bg-amber-500/10 text-amber-900 dark:text-amber-200 hover:bg-amber-500/15'
-                          : 'border-border bg-background text-foreground hover:border-primary/50 hover:bg-primary/5'
-                      }`}
+                      className={`flex items-center justify-between gap-1.5 rounded-xl border px-3 py-2.5 text-xs font-bold transition-colors ${Number(cls.unconfirmed_students ?? 0) > 0
+                        ? 'border-amber-500/40 bg-amber-500/10 text-amber-900 dark:text-amber-200 hover:bg-amber-500/15'
+                        : 'border-border bg-background text-foreground hover:border-primary/50 hover:bg-primary/5'
+                        }`}
                     >
                       <span className="flex items-center gap-2 min-w-0">
                         <UserGroupIcon className="h-4 w-4 shrink-0 text-primary" />
@@ -617,6 +660,7 @@ export default function ClassesPage() {
       {/* New Session Rollover Wizard */}
       <SessionRolloverModal
         open={rolloverModalOpen}
+        initialMode={rolloverInitialMode}
         classes={classes
           .filter((c) => (c.unconfirmed_students ?? 0) > 0)
           .map((c) => ({

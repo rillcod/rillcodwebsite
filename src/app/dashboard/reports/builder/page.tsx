@@ -1756,6 +1756,8 @@ function ReportBuilderInner() {
     const [showMoveTermModal, setShowMoveTermModal] = useState(false);
     const [hostPaperScope, setHostPaperScope] = useState<'auto' | 'three_papers' | 'one_test_exam' | 'exam_only' | 'one_test_only'>('auto');
     const [quickTableOpen, setQuickTableOpen] = useState(false);
+    const [notifyingParents, setNotifyingParents] = useState(false);
+    const [parentNotifySummary, setParentNotifySummary] = useState<string | null>(null);
     const [importedClassEntries, setImportedClassEntries] = useState<ParsedMarkSheetEntry[] | null>(null);
     const [globalRecordQuery, setGlobalRecordQuery] = useState('');
     const [globalRecordMatches, setGlobalRecordMatches] = useState<StudentReport[]>([]);
@@ -5098,6 +5100,53 @@ function ReportBuilderInner() {
                                             >
                                                 <span>{quickTableOpen ? '✓ Fast Class Sheet Open' : 'Score Whole Class (Fast Sheet)'}</span>
                                             </button>
+                                            {classPublishedCount > 0 && sessionConfig.class_id && sessionConfig.report_term && sessionConfig.report_period && (
+                                                <button
+                                                    type="button"
+                                                    disabled={notifyingParents}
+                                                    onClick={async () => {
+                                                        if (notifyingParents) return;
+                                                        setNotifyingParents(true);
+                                                        setParentNotifySummary(null);
+                                                        try {
+                                                            const res = await apiFetch('/api/progress-reports/notify-parents', {
+                                                                method: 'POST',
+                                                                headers: { 'Content-Type': 'application/json' },
+                                                                body: JSON.stringify({
+                                                                    classId: sessionConfig.class_id,
+                                                                    term: sessionConfig.report_term,
+                                                                    period: sessionConfig.report_period,
+                                                                }),
+                                                            });
+                                                            const j = await res.json().catch(() => ({}));
+                                                            if (!res.ok) {
+                                                                setParentNotifySummary(j.error || 'Could not notify parents.');
+                                                            } else {
+                                                                const parts: string[] = [];
+                                                                if (j.emailQueued) parts.push(`${j.emailQueued} email${j.emailQueued === 1 ? '' : 's'}`);
+                                                                if (j.whatsappQueued) parts.push(`${j.whatsappQueued} WhatsApp`);
+                                                                if (j.inAppCreated) parts.push(`${j.inAppCreated} portal alert${j.inAppCreated === 1 ? '' : 's'}`);
+                                                                const channelText = parts.length > 0 ? ` (${parts.join(', ')})` : '';
+                                                                const missingText = j.noContacts > 0
+                                                                    ? ` · ${j.noContacts} student${j.noContacts === 1 ? '' : 's'} missing parent contact`
+                                                                    : '';
+                                                                setParentNotifySummary(
+                                                                    j.notified > 0
+                                                                        ? `✓ Queued parent alerts for ${j.notified} published report${j.notified === 1 ? '' : 's'}${channelText}${missingText}.`
+                                                                        : j.message || `No parent contacts found for the ${classPublishedCount} published report${classPublishedCount === 1 ? '' : 's'}.`,
+                                                                );
+                                                            }
+                                                        } catch {
+                                                            setParentNotifySummary('Network error while notifying parents. Please try again.');
+                                                        } finally {
+                                                            setNotifyingParents(false);
+                                                        }
+                                                    }}
+                                                    className="inline-flex min-h-10 items-center gap-1.5 rounded-xl bg-indigo-700 hover:bg-indigo-800 px-3.5 py-2 text-xs font-black text-white shadow-sm transition-colors disabled:opacity-50 touch-manipulation"
+                                                >
+                                                    <span>{notifyingParents ? 'Notifying Parents…' : `Notify Parents (${classPublishedCount})`}</span>
+                                                </button>
+                                            )}
                                             {(() => {
                                                 const nextPending = classRoster.find((stu) => !reportedIds.has(stu.id));
                                                 if (!nextPending) return null;
@@ -5114,6 +5163,18 @@ function ReportBuilderInner() {
                                             })()}
                                         </div>
                                     </div>
+                                    {parentNotifySummary && (
+                                        <div className="mt-2.5 flex items-center justify-between gap-2 rounded-lg border border-indigo-500/30 bg-indigo-500/10 px-3 py-2 text-xs font-bold text-indigo-900 dark:text-indigo-200">
+                                            <span>{parentNotifySummary}</span>
+                                            <button
+                                                type="button"
+                                                onClick={() => setParentNotifySummary(null)}
+                                                className="shrink-0 text-[11px] font-black underline opacity-80 hover:opacity-100"
+                                            >
+                                                Dismiss
+                                            </button>
+                                        </div>
+                                    )}
                                 </div>
                             )}
 

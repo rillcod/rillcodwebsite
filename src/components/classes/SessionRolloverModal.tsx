@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from 'react';
 import { AcademicCapIcon, CheckCircleIcon, ExclamationTriangleIcon, XMarkIcon } from '@/lib/icons';
+import { parseBandLabel } from '@/lib/classes/naming';
 
 export interface RolloverClassItem {
   id: string;
@@ -13,6 +14,7 @@ export interface RolloverClassItem {
 
 interface SessionRolloverModalProps {
   open: boolean;
+  initialMode?: 'confirm' | 'promote';
   classes: RolloverClassItem[];
   onClose: () => void;
   onCompleted: () => Promise<void> | void;
@@ -20,12 +22,13 @@ interface SessionRolloverModalProps {
 
 export function SessionRolloverModal({
   open,
+  initialMode = 'confirm',
   classes,
   onClose,
   onCompleted,
 }: SessionRolloverModalProps) {
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
-  const [mode, setMode] = useState<'confirm' | 'promote'>('confirm');
+  const [mode, setMode] = useState<'confirm' | 'promote'>(initialMode);
   const [running, setRunning] = useState(false);
   const [progress, setProgress] = useState('');
   const [results, setResults] = useState<Record<string, { ok: boolean; message: string }>>({});
@@ -33,9 +36,10 @@ export function SessionRolloverModal({
   useEffect(() => {
     if (!open) return;
     setSelectedIds(new Set(classes.map((c) => c.id)));
+    setMode(initialMode);
     setResults({});
     setProgress('');
-  }, [open, classes]);
+  }, [open, classes, initialMode]);
 
   if (!open) return null;
 
@@ -94,7 +98,10 @@ export function SessionRolloverModal({
             grade?: string | null;
             session_status?: string | null;
           }>;
-          const unconfirmed = allStudents.filter((s) => s.session_status !== 'confirmed');
+          const carryover = allStudents.filter((s) => s.session_status === 'carryover_unconfirmed');
+          const unconfirmed = carryover.length > 0
+            ? carryover
+            : allStudents.filter((s) => s.session_status !== 'confirmed');
           if (unconfirmed.length === 0) {
             setResults((prev) => ({
               ...prev,
@@ -102,14 +109,18 @@ export function SessionRolloverModal({
             }));
             continue;
           }
+          const band = parseBandLabel(cls.name?.split('·').pop()?.trim());
+          const fallbackGrade = band ? `${band.lvl} ${band.low}` : '';
           const patchRes = await fetch(`/api/classes/${cls.id}/enroll`, {
             method: 'PATCH',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({
-              confirmUpdates: unconfirmed.map((s) => ({
+              updates: unconfirmed.map((s) => ({
                 studentId: s.id,
-                grade: s.grade || '',
-              })),
+                grade: (s.grade || '').trim() || fallbackGrade,
+              })).filter((u) => Boolean(u.grade)),
+              withdrawStudentIds: [],
+              defaultGrade: fallbackGrade || undefined,
             }),
           });
           const patchJson = await patchRes.json().catch(() => ({}));
@@ -119,11 +130,12 @@ export function SessionRolloverModal({
               [cls.id]: { ok: false, message: patchJson.error || 'Could not confirm returning students' },
             }));
           } else {
+            const count = typeof patchJson.updatedCount === 'number' ? patchJson.updatedCount : unconfirmed.length;
             setResults((prev) => ({
               ...prev,
               [cls.id]: {
                 ok: true,
-                message: `Confirmed ${unconfirmed.length} returning student${unconfirmed.length === 1 ? '' : 's'}`,
+                message: `Confirmed ${count} returning student${count === 1 ? '' : 's'}`,
               },
             }));
           }

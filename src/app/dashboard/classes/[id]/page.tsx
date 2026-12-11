@@ -25,6 +25,7 @@ import {
 import { learnerReportHref } from '@/components/reports/LearnerReportFlowStrip';
 import { getWAECGrade } from '@/lib/grading';
 import { parseBandLabel, bandCoversGrade, parseGrade, canonicalGrade, SINGLE_GRADES } from '@/lib/classes/naming';
+import { NewSessionQuickStartBanner } from '@/components/classes/NewSessionQuickStartBanner';
 import { fetchActionJson, fetchJsonWithTimeout, withTimeout } from '@/lib/async-timeout';
 import {
   buildAssignmentNewHref,
@@ -2646,96 +2647,28 @@ export default function ClassDetailPage() {
                       })()}
                     </div>
 
-                    {/* ── 1-Tap New Session Quick-Start Banner (returning students from last session) ── */}
-                    {rosterOpen && isStaff && unconfirmedCarryoverStudents.length > 0 && (
-                      <div className="rounded-2xl border-2 border-amber-500/40 bg-amber-500/[0.07] p-4 space-y-3 shadow-sm">
-                        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
-                          <div>
-                            <p className="text-[10px] font-black uppercase tracking-widest text-amber-800 dark:text-amber-300">
-                              New Session Setup · {currentSessionLabel}
-                            </p>
-                            <h4 className="text-sm font-black text-foreground mt-0.5">
-                              {unconfirmedCarryoverStudents.length} returning student{unconfirmedCarryoverStudents.length === 1 ? '' : 's'} from last session waiting for confirmation
-                            </h4>
-                            <p className="text-xs text-muted-foreground mt-0.5">
-                              Tap once below to bring them into {currentSessionLabel} so they appear ready in attendance, CBT, and Result Builder.
-                            </p>
-                          </div>
-                        </div>
-                        <div className="flex flex-wrap items-center gap-2">
-                          <button
-                            type="button"
-                            disabled={savingSessionConfirm}
-                            onClick={() => void confirmAllReturningNow(false)}
-                            className="inline-flex min-h-11 items-center justify-center gap-1.5 rounded-xl bg-emerald-700 hover:bg-emerald-800 px-4 py-2 text-xs font-black text-white shadow-sm transition-colors disabled:opacity-50 touch-manipulation"
-                          >
-                            <CheckCircleIcon className="h-4 w-4 shrink-0" />
-                            <span>
-                              {savingSessionConfirm
-                                ? 'Confirming…'
-                                : `Confirm All ${unconfirmedCarryoverStudents.length} (Keep Grade)`}
-                            </span>
-                          </button>
-                          <button
-                            type="button"
-                            disabled={savingSessionConfirm}
-                            onClick={() => void confirmAllReturningNow(true)}
-                            className="inline-flex min-h-11 items-center justify-center gap-1.5 rounded-xl bg-indigo-700 hover:bg-indigo-800 px-4 py-2 text-xs font-black text-white shadow-sm transition-colors disabled:opacity-50 touch-manipulation"
-                          >
-                            <AcademicCapIcon className="h-4 w-4 shrink-0" />
-                            <span>
-                              {savingSessionConfirm
-                                ? 'Promoting…'
-                                : 'Promote +1 Grade & Confirm All'}
-                            </span>
-                          </button>
-                          <button
-                            type="button"
-                            disabled={savingSessionConfirm}
-                            onClick={() => openSessionConfirm()}
-                            className="inline-flex min-h-11 items-center justify-center gap-1.5 rounded-xl border border-border bg-card px-3.5 py-2 text-xs font-bold text-foreground hover:bg-muted transition-colors touch-manipulation"
-                          >
-                            Review / Remove Leavers
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setEnrolMode('current');
-                              setShowStudentModal(true);
-                              void loadAvailableStudents();
-                            }}
-                            className="inline-flex min-h-11 items-center justify-center gap-1.5 rounded-xl border border-primary/35 bg-primary/10 px-3.5 py-2 text-xs font-bold text-primary hover:bg-primary/15 transition-colors touch-manipulation"
-                          >
-                            + Pull New Students from School
-                          </button>
-                        </div>
-                      </div>
-                    )}
-
-                    {rosterOpen && sessionConfirmNotice && !showSessionConfirm && !showIntakePanel && (
-                      <div className="rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-4 py-3 flex flex-wrap items-center justify-between gap-2 text-xs font-bold text-emerald-800 dark:text-emerald-200">
-                        <span>✓ {sessionConfirmNotice.summary}</span>
-                        <div className="flex items-center gap-2">
-                          {lastSavedGradeSnapshot && lastSavedGradeSnapshot.length > 0 && (
-                            <button
-                              type="button"
-                              disabled={savingSessionConfirm}
-                              onClick={() => void undoLastSessionConfirmSave()}
-                              className="rounded-lg border border-emerald-600/40 bg-background px-2.5 py-1 text-[11px] font-black text-foreground hover:bg-muted"
-                            >
-                              Undo Grade Change
-                            </button>
-                          )}
-                          <button
-                            type="button"
-                            onClick={() => setSessionConfirmNotice(null)}
-                            className="text-emerald-700 dark:text-emerald-300 underline"
-                          >
-                            Dismiss
-                          </button>
-                        </div>
-                      </div>
-                    )}
+                    <NewSessionQuickStartBanner
+                      visible={Boolean(rosterOpen && isStaff)}
+                      currentSessionLabel={currentSessionLabel}
+                      unconfirmedCount={unconfirmedCarryoverStudents.length}
+                      saving={savingSessionConfirm}
+                      onConfirmKeepGrade={() => void confirmAllReturningNow(false)}
+                      onPromoteAndConfirm={() => void confirmAllReturningNow(true)}
+                      onOpenReviewModal={() => openSessionConfirm()}
+                      onOpenAddFromSchool={() => {
+                        setEnrolMode('current');
+                        setShowStudentModal(true);
+                        void loadAvailableStudents();
+                      }}
+                      confirmNoticeSummary={
+                        rosterOpen && sessionConfirmNotice && !showSessionConfirm && !showIntakePanel
+                          ? sessionConfirmNotice.summary
+                          : null
+                      }
+                      canUndoGradeChange={Boolean(lastSavedGradeSnapshot && lastSavedGradeSnapshot.length > 0)}
+                      onUndoGradeChange={() => void undoLastSessionConfirmSave()}
+                      onDismissNotice={() => setSessionConfirmNotice(null)}
+                    />
 
                     {rosterOpen && showCredSheet && isStaff && (
                       <div className="rounded-2xl border border-primary/30 bg-card p-3.5 sm:p-4 space-y-3 shadow-sm">
