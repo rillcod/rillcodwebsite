@@ -4993,12 +4993,12 @@ function ReportBuilderInner() {
                                             <button
                                                 type="button"
                                                 onClick={() => setQuickTableOpen((v) => !v)}
-                                                className={`inline-flex min-h-9 items-center gap-1.5 rounded-xl border px-3.5 py-1.5 text-xs font-black transition-colors ${quickTableOpen
-                                                    ? 'border-primary bg-primary text-primary-foreground shadow-sm'
-                                                    : 'border-primary/30 bg-card text-primary hover:bg-primary/10'
+                                                className={`inline-flex min-h-10 items-center gap-1.5 rounded-xl border px-3.5 py-2 text-xs font-black transition-colors touch-manipulation ${quickTableOpen
+                                                    ? 'border-emerald-700 bg-emerald-700 text-white shadow-sm'
+                                                    : 'border-emerald-600/40 bg-emerald-500/10 text-emerald-800 dark:text-emerald-200 hover:bg-emerald-500/20'
                                                     }`}
                                             >
-                                                <span>{quickTableOpen ? '✓ Quick Class Table Open' : 'Quick Class Table'}</span>
+                                                <span>{quickTableOpen ? '✓ Fast Class Sheet Open' : 'Score Whole Class (Fast Sheet)'}</span>
                                             </button>
                                             {(() => {
                                                 const nextPending = classRoster.find((stu) => !reportedIds.has(stu.id));
@@ -5008,9 +5008,9 @@ function ReportBuilderInner() {
                                                     <button
                                                         type="button"
                                                         onClick={() => void selectStudent(nextPending as PortalUser, nextIdx >= 0 ? nextIdx : 0)}
-                                                        className="inline-flex min-h-9 items-center gap-1.5 rounded-xl bg-primary px-3.5 py-1.5 text-xs font-black text-primary-foreground shadow-sm hover:opacity-95 transition-opacity"
+                                                        className="inline-flex min-h-10 items-center gap-1.5 rounded-xl bg-primary px-3.5 py-2 text-xs font-black text-primary-foreground shadow-sm hover:opacity-95 transition-opacity touch-manipulation"
                                                     >
-                                                        <span>{classPublishedCount === 0 ? 'Start Grading Class' : `Next Ungraded (${classRoster.length - classPublishedCount} left)`} →</span>
+                                                        <span>{classPublishedCount === 0 ? 'Grade One-by-One' : `Next Ungraded (${classRoster.length - classPublishedCount} left)`} →</span>
                                                     </button>
                                                 );
                                             })()}

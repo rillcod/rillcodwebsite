@@ -522,10 +522,21 @@ export default function ClassesPage() {
                   <div className="grid grid-cols-2 gap-2 pt-0.5">
                     <Link
                       href={`/dashboard/classes/${cls.id}?operation=roster`}
-                      className="flex items-center gap-2 rounded-xl border border-border bg-background px-3 py-2.5 text-xs font-bold text-foreground hover:border-primary/50 hover:bg-primary/5 transition-colors"
+                      className={`flex items-center justify-between gap-1.5 rounded-xl border px-3 py-2.5 text-xs font-bold transition-colors ${
+                        Number(cls.unconfirmed_students ?? 0) > 0
+                          ? 'border-amber-500/40 bg-amber-500/10 text-amber-900 dark:text-amber-200 hover:bg-amber-500/15'
+                          : 'border-border bg-background text-foreground hover:border-primary/50 hover:bg-primary/5'
+                      }`}
                     >
-                      <UserGroupIcon className="h-4 w-4 shrink-0 text-primary" />
-                      <span className="truncate">Students &amp; Roster</span>
+                      <span className="flex items-center gap-2 min-w-0">
+                        <UserGroupIcon className="h-4 w-4 shrink-0 text-primary" />
+                        <span className="truncate">Students &amp; Roster</span>
+                      </span>
+                      {Number(cls.unconfirmed_students ?? 0) > 0 && (
+                        <span className="shrink-0 rounded-full bg-amber-500 px-1.5 py-0.5 text-[10px] font-black text-white tabular-nums">
+                          {cls.unconfirmed_students}
+                        </span>
+                      )}
                     </Link>
                     <Link
                       href={`/dashboard/classes/${cls.id}/cards`}

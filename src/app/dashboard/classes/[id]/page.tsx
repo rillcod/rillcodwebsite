@@ -3277,17 +3277,26 @@ export default function ClassDetailPage() {
                         {(() => {
                           const unconfirmedCnt = currentTermStudents.filter((s: any) => s.session_status === 'carryover_unconfirmed').length;
                           const basicChips: Array<{ id: typeof rosterFilter; label: string }> = [
-                            {
-                              id: 'current_session',
-                              label: `Current Session (${currentTermStudents.length - unconfirmedCnt})`,
-                            },
-                            { id: 'active', label: `All Active (${currentTermStudents.length})` },
-                            ...(inactiveTermStudents.length > 0 ? [{ id: 'withdrawn' as typeof rosterFilter, label: `Archived (${inactiveTermStudents.length})` }] : []),
+                            { id: 'active', label: `My Students (${currentTermStudents.length})` },
+                            ...(unconfirmedCnt > 0
+                              ? [
+                                  {
+                                    id: 'current_session' as typeof rosterFilter,
+                                    label: `Confirmed (${currentTermStudents.length - unconfirmedCnt})`,
+                                  },
+                                  {
+                                    id: 'prior_session' as typeof rosterFilter,
+                                    label: `Returning (${unconfirmedCnt})`,
+                                  },
+                                ]
+                              : []),
+                            ...(reportIndicatorEnabled && needsReportCount > 0
+                              ? [{ id: 'needs_report' as typeof rosterFilter, label: `Needs Report (${needsReportCount})` }]
+                              : []),
+                            ...(inactiveTermStudents.length > 0 ? [{ id: 'withdrawn' as typeof rosterFilter, label: `Past / Archived (${inactiveTermStudents.length})` }] : []),
                           ];
                           const extraChips: Array<{ id: typeof rosterFilter; label: string }> = [
-                            ...(unconfirmedCnt > 0 ? [{ id: 'prior_session' as typeof rosterFilter, label: `3rd-Term Carryover (${unconfirmedCnt})` }] : []),
-                            ...(reportIndicatorEnabled && needsReportCount > 0 ? [{ id: 'needs_report' as typeof rosterFilter, label: `Needs Report (${needsReportCount})` }] : []),
-                            ...(offBandCount > 0 ? [{ id: 'off_band' as typeof rosterFilter, label: `Off-band (${offBandCount})` }] : []),
+                            ...(offBandCount > 0 ? [{ id: 'off_band' as typeof rosterFilter, label: `Grade mismatch (${offBandCount})` }] : []),
                           ];
                           const activeIsExtra = extraChips.some((c) => c.id === rosterFilter);
                           const showExtra = activeIsExtra || showMoreStudents;
