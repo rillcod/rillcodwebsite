@@ -186,7 +186,7 @@ export default function ClassDetailPage() {
   const [pasteStep, setPasteStep] = useState<'paste' | 'review' | 'done'>('paste');
   const [pasteError, setPasteError] = useState<string | null>(null);
   const [rosterSearch, setRosterSearch] = useState(''); // Search/filter on the class roster itself
-  const [rosterFilter, setRosterFilter] = useState<'active' | 'current_session' | 'prior_session' | 'off_band' | 'needs_report' | 'withdrawn' | 'all'>('current_session');
+  const [rosterFilter, setRosterFilter] = useState<'active' | 'current_session' | 'prior_session' | 'off_band' | 'needs_report' | 'withdrawn' | 'all'>('active');
   const [showNeedsReportOnly, setShowNeedsReportOnly] = useState(false); // roster: only students needing a report
   const [schoolSuggestionsPool, setSchoolSuggestionsPool] = useState<any[]>([]);
   const [loadingSchoolPool, setLoadingSchoolPool] = useState(false);
@@ -936,6 +936,67 @@ export default function ClassDetailPage() {
       await fetchData();
     } catch (e: any) {
       alert(e?.message || 'Could not revert saved grades');
+    } finally {
+      setSavingSessionConfirm(false);
+    }
+  };
+
+  /**
+   * One-tap New Session confirmation for returning carryover students.
+   * Teachers no longer have to open a multi-step modal just to bring last
+   * session's students into the new session.
+   */
+  const confirmAllReturningNow = async (promoteOneGrade: boolean) => {
+    if (!id || savingSessionConfirm) return;
+    const targets = currentTermStudents.filter(
+      (s: any) => s.session_status === 'carryover_unconfirmed',
+    );
+    if (targets.length === 0) return;
+    setSavingSessionConfirm(true);
+    setSessionConfirmNotice(null);
+    try {
+      const fallbackGrade = defaultEntryGradeForClass() || '';
+      const updates: Array<{ studentId: string; grade: string }> = [];
+      const previousSnapshot: Array<{ studentId: string; grade: string }> = [];
+      for (const s of targets) {
+        const cur = (canonicalGrade(s.grade) || s.grade || '').trim();
+        const promoted = promoteOneGrade ? (nextStepGradeLabel(cur) || cur) : cur;
+        const targetG = promoted || fallbackGrade;
+        if (targetG) {
+          updates.push({ studentId: s.id, grade: targetG });
+          if (cur && cur !== targetG) {
+            previousSnapshot.push({ studentId: s.id, grade: cur });
+          }
+        }
+      }
+      if (updates.length === 0) {
+        openSessionConfirm();
+        return;
+      }
+      const res = await fetch(`/api/classes/${id}/enroll`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          updates,
+          withdrawStudentIds: [],
+          defaultGrade: fallbackGrade || undefined,
+        }),
+      });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(json.error || 'Could not confirm returning students');
+      if (previousSnapshot.length > 0) {
+        setLastSavedGradeSnapshot(previousSnapshot);
+      }
+      setSessionConfirmNotice({
+        summary: promoteOneGrade
+          ? `Promoted & confirmed ${json.updatedCount ?? updates.length} returning student${updates.length === 1 ? '' : 's'} for ${currentSessionLabel}.`
+          : `Confirmed ${json.updatedCount ?? updates.length} returning student${updates.length === 1 ? '' : 's'} for ${currentSessionLabel}.`,
+        added: [],
+        errors: [],
+      });
+      await fetchData();
+    } catch (e: any) {
+      alert(e?.message || 'Could not confirm returning students');
     } finally {
       setSavingSessionConfirm(false);
     }
@@ -2370,12 +2431,7 @@ export default function ClassDetailPage() {
                               className="inline-flex min-h-10 items-center justify-center gap-1.5 rounded-xl bg-emerald-700 hover:bg-emerald-800 px-3.5 py-2 text-xs font-black text-white transition-colors shadow-sm"
                             >
                               <UserPlusIcon className="h-3.5 w-3.5 shrink-0" />
-                              <span>{showIntakePanel ? 'Hide Intake Hub' : '+ Add / Paste & Adopt'}</span>
-                              {unconfirmedCnt > 0 && (
-                                <span className="rounded-full bg-amber-400 px-1.5 py-0.5 text-[10px] font-black text-black">
-                                  {unconfirmedCnt}
-                                </span>
-                              )}
+                              <span>{showIntakePanel ? 'Hide Add Panel' : '+ Add / Paste Students'}</span>
                             </button>
                             <button
                               type="button"
@@ -2387,7 +2443,7 @@ export default function ClassDetailPage() {
                               className="inline-flex min-h-10 items-center justify-center gap-1.5 rounded-xl bg-primary px-3.5 py-2 text-xs font-black text-primary-foreground hover:opacity-95 transition-opacity shadow-sm"
                             >
                               <UserGroupIcon className="h-3.5 w-3.5 shrink-0" />
-                              <span>Smart Adopt Pool</span>
+                              <span>Pull from School</span>
                             </button>
                             <button
                               type="button"
@@ -2401,7 +2457,7 @@ export default function ClassDetailPage() {
                                 }`}
                             >
                               <CheckCircleIcon className="h-3.5 w-3.5 shrink-0" />
-                              <span>Confirm Session</span>
+                              <span>Review Roster</span>
                               {(offBandCount > 0 || unconfirmedCnt > 0) && (
                                 <span className="rounded-full bg-amber-800 px-1.5 py-0.5 text-[10px] font-black text-white">
                                   {unconfirmedCnt || offBandCount}
@@ -2421,7 +2477,7 @@ export default function ClassDetailPage() {
                                 }`}
                             >
                               <PrinterIcon className="h-3.5 w-3.5 shrink-0 text-primary" />
-                              <span>Logins &amp; Exam Sync</span>
+                              <span>Student Logins</span>
                             </button>
                             <Link
                               href={`/dashboard/classes/${id}/cards`}
@@ -2589,6 +2645,97 @@ export default function ClassDetailPage() {
                         );
                       })()}
                     </div>
+
+                    {/* ── 1-Tap New Session Quick-Start Banner (returning students from last session) ── */}
+                    {rosterOpen && isStaff && unconfirmedCarryoverStudents.length > 0 && (
+                      <div className="rounded-2xl border-2 border-amber-500/40 bg-amber-500/[0.07] p-4 space-y-3 shadow-sm">
+                        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
+                          <div>
+                            <p className="text-[10px] font-black uppercase tracking-widest text-amber-800 dark:text-amber-300">
+                              New Session Setup · {currentSessionLabel}
+                            </p>
+                            <h4 className="text-sm font-black text-foreground mt-0.5">
+                              {unconfirmedCarryoverStudents.length} returning student{unconfirmedCarryoverStudents.length === 1 ? '' : 's'} from last session waiting for confirmation
+                            </h4>
+                            <p className="text-xs text-muted-foreground mt-0.5">
+                              Tap once below to bring them into {currentSessionLabel} so they appear ready in attendance, CBT, and Result Builder.
+                            </p>
+                          </div>
+                        </div>
+                        <div className="flex flex-wrap items-center gap-2">
+                          <button
+                            type="button"
+                            disabled={savingSessionConfirm}
+                            onClick={() => void confirmAllReturningNow(false)}
+                            className="inline-flex min-h-11 items-center justify-center gap-1.5 rounded-xl bg-emerald-700 hover:bg-emerald-800 px-4 py-2 text-xs font-black text-white shadow-sm transition-colors disabled:opacity-50 touch-manipulation"
+                          >
+                            <CheckCircleIcon className="h-4 w-4 shrink-0" />
+                            <span>
+                              {savingSessionConfirm
+                                ? 'Confirming…'
+                                : `Confirm All ${unconfirmedCarryoverStudents.length} (Keep Grade)`}
+                            </span>
+                          </button>
+                          <button
+                            type="button"
+                            disabled={savingSessionConfirm}
+                            onClick={() => void confirmAllReturningNow(true)}
+                            className="inline-flex min-h-11 items-center justify-center gap-1.5 rounded-xl bg-indigo-700 hover:bg-indigo-800 px-4 py-2 text-xs font-black text-white shadow-sm transition-colors disabled:opacity-50 touch-manipulation"
+                          >
+                            <AcademicCapIcon className="h-4 w-4 shrink-0" />
+                            <span>
+                              {savingSessionConfirm
+                                ? 'Promoting…'
+                                : 'Promote +1 Grade & Confirm All'}
+                            </span>
+                          </button>
+                          <button
+                            type="button"
+                            disabled={savingSessionConfirm}
+                            onClick={() => openSessionConfirm()}
+                            className="inline-flex min-h-11 items-center justify-center gap-1.5 rounded-xl border border-border bg-card px-3.5 py-2 text-xs font-bold text-foreground hover:bg-muted transition-colors touch-manipulation"
+                          >
+                            Review / Remove Leavers
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setEnrolMode('current');
+                              setShowStudentModal(true);
+                              void loadAvailableStudents();
+                            }}
+                            className="inline-flex min-h-11 items-center justify-center gap-1.5 rounded-xl border border-primary/35 bg-primary/10 px-3.5 py-2 text-xs font-bold text-primary hover:bg-primary/15 transition-colors touch-manipulation"
+                          >
+                            + Pull New Students from School
+                          </button>
+                        </div>
+                      </div>
+                    )}
+
+                    {rosterOpen && sessionConfirmNotice && !showSessionConfirm && !showIntakePanel && (
+                      <div className="rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-4 py-3 flex flex-wrap items-center justify-between gap-2 text-xs font-bold text-emerald-800 dark:text-emerald-200">
+                        <span>✓ {sessionConfirmNotice.summary}</span>
+                        <div className="flex items-center gap-2">
+                          {lastSavedGradeSnapshot && lastSavedGradeSnapshot.length > 0 && (
+                            <button
+                              type="button"
+                              disabled={savingSessionConfirm}
+                              onClick={() => void undoLastSessionConfirmSave()}
+                              className="rounded-lg border border-emerald-600/40 bg-background px-2.5 py-1 text-[11px] font-black text-foreground hover:bg-muted"
+                            >
+                              Undo Grade Change
+                            </button>
+                          )}
+                          <button
+                            type="button"
+                            onClick={() => setSessionConfirmNotice(null)}
+                            className="text-emerald-700 dark:text-emerald-300 underline"
+                          >
+                            Dismiss
+                          </button>
+                        </div>
+                      </div>
+                    )}
 
                     {rosterOpen && showCredSheet && isStaff && (
                       <div className="rounded-2xl border border-primary/30 bg-card p-3.5 sm:p-4 space-y-3 shadow-sm">
