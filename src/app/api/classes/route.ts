@@ -161,7 +161,10 @@ export async function GET(request: NextRequest) {
     const missingCourseClassIds = classData
       .filter((c: any) => !c.current_course_id)
       .map((c: any) => c.id as string);
-    const [directStudentsRes, { data: canonicalTerm }, allRostersRes, planCoursesRes] = await Promise.all([
+    const existingCourseIds = Array.from(
+      new Set(classData.map((c: any) => c.current_course_id).filter(Boolean) as string[]),
+    );
+    const [directStudentsRes, { data: canonicalTerm }, allRostersRes, planCoursesRes, directCoursesRes] = await Promise.all([
       fetchAllSupabaseRows<any>((from, to) =>
         admin
           .from('portal_users')
@@ -193,14 +196,33 @@ export async function GET(request: NextRequest) {
             .not('course_id', 'is', null)
             .order('updated_at', { ascending: false })
         : Promise.resolve({ data: [] as any[] }),
+      existingCourseIds.length > 0
+        ? admin
+            .from('courses')
+            .select('id, title, program_id, is_active')
+            .in('id', existingCourseIds)
+        : Promise.resolve({ data: [] as any[] }),
     ]);
 
-    const planCourseByClassId = new Map<string, { course_id: string; program_id: string | null }>();
+    const directCourseById = new Map<string, { id: string; title: string; program_id: string | null; is_active?: boolean | null }>();
+    for (const row of (directCoursesRes?.data ?? []) as any[]) {
+      if (row?.id) {
+        directCourseById.set(String(row.id), {
+          id: String(row.id),
+          title: String(row.title || ''),
+          program_id: row.program_id ? String(row.program_id) : null,
+          is_active: row.is_active ?? true,
+        });
+      }
+    }
+
+    const planCourseByClassId = new Map<string, { course_id: string; title: string; program_id: string | null }>();
     for (const row of (planCoursesRes?.data ?? []) as any[]) {
       if (!row?.class_id || !row?.course_id || planCourseByClassId.has(row.class_id)) continue;
       const courseObj = Array.isArray(row.courses) ? row.courses[0] : row.courses;
       planCourseByClassId.set(row.class_id, {
         course_id: String(row.course_id),
+        title: String(courseObj?.title || ''),
         program_id: courseObj?.program_id ? String(courseObj.program_id) : null,
       });
     }
@@ -259,10 +281,17 @@ export async function GET(request: NextRequest) {
         ),
       );
       const planCourse = planCourseByClassId.get(c.id) ?? null;
+      const resolvedCourseId = c.current_course_id || planCourse?.course_id || null;
+      const directCourse = resolvedCourseId ? directCourseById.get(String(resolvedCourseId)) ?? null : null;
+      const resolvedCourse = directCourse
+        ?? (planCourse?.course_id && planCourse?.title
+          ? { id: planCourse.course_id, title: planCourse.title, program_id: planCourse.program_id, is_active: true }
+          : null);
       return {
         ...c,
-        current_course_id: c.current_course_id || planCourse?.course_id || null,
-        program_id: c.program_id || planCourse?.program_id || c.academic_offerings?.programme_id || null,
+        current_course_id: resolvedCourseId,
+        current_course: resolvedCourse,
+        program_id: c.program_id || resolvedCourse?.program_id || planCourse?.program_id || c.academic_offerings?.programme_id || null,
         academic_terms: staleTerm ? canonicalTermObj : c.academic_terms,
         term_id: staleTerm && canonicalTermObj?.id ? canonicalTermObj.id : c.term_id,
         current_students: confirmedMap[c.id] ?? 0,

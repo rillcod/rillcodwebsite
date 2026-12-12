@@ -62,12 +62,25 @@ export async function GET(request: NextRequest) {
     // this they'd see the flagship catalogue (e.g. Young Innovators / Scratch) and
     // NOT their own programme. Scope enrolled students to their enrolled programmes.
     let enrolledProgramIds = new Set<string>();
+    let teacherClassProgramIds = new Set<string>();
     if (callerRole === 'student' && user) {
       const { data: enr } = await adminClient()
         .from('enrollments')
         .select('program_id')
         .eq('user_id', user.id);
       enrolledProgramIds = new Set((enr ?? []).map((e: any) => e.program_id).filter(Boolean));
+    } else if (callerRole === 'teacher' && user) {
+      const { data: tClasses } = await adminClient()
+        .from('classes')
+        .select('program_id, academic_offerings(programme_id)')
+        .eq('teacher_id', user.id);
+      const pids: string[] = [];
+      for (const tc of (tClasses ?? []) as any[]) {
+        if (tc?.program_id) pids.push(String(tc.program_id));
+        const off = Array.isArray(tc?.academic_offerings) ? tc.academic_offerings[0] : tc?.academic_offerings;
+        if (off?.programme_id) pids.push(String(off.programme_id));
+      }
+      teacherClassProgramIds = new Set(pids);
     }
 
     let query = adminClient()
@@ -101,6 +114,7 @@ export async function GET(request: NextRequest) {
 
     const rows = (data ?? [])
       .filter((row: any) => {
+        if (isTeacher && teacherClassProgramIds.has(row.id)) return true;
         if (row.is_active === false) return false;
         if (isAdmin) return true;
         if (isPublicVisitor) return true;           // public sees all active programs

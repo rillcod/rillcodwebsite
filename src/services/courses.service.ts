@@ -1,4 +1,5 @@
 import { createClient } from '@/lib/supabase/server';
+import { createAdminClient } from '@/lib/supabase/admin';
 import { redisCache } from '@/lib/redis';
 import { AppError, NotFoundError, ValidationError } from '@/lib/errors';
 import type { Database } from '@/types/supabase';
@@ -30,6 +31,7 @@ export interface CourseFilters {
     page?: number;
     limit?: number;
     isPublished?: boolean;
+    useAdmin?: boolean;
 }
 
 type CourseInsert = Database['public']['Tables']['courses']['Insert'];
@@ -75,18 +77,18 @@ export class CoursesService {
         const offset = (page - 1) * limit;
 
         const schoolIdsKey = filters.schoolIds ? filters.schoolIds.join(',') : 'all';
-        const cacheKey = `courses:${schoolIdsKey}:p${filters.programId || 'all'}:pg${page}:l${limit}:pub${filters.isPublished}`;
+        const cacheKey = `v2:courses:${filters.useAdmin ? 'staff' : 'user'}:${schoolIdsKey}:p${filters.programId || 'all'}:pg${page}:l${limit}:pub${filters.isPublished}`;
 
         const cached = await redisCache.get<{ data: any[], metadata: any }>(cacheKey);
         if (cached) {
             return cached;
         }
 
-        const supabase = await createClient();
+        const supabase = filters.useAdmin ? (createAdminClient() as any) : await createClient();
 
         let query = supabase
             .from('courses')
-            .select('*, programs!inner(id, name)', { count: 'exact' });
+            .select('*, programs(id, name)', { count: 'exact' });
 
         const ids = Array.isArray(filters.schoolIds) ? filters.schoolIds : (filters.schoolIds ? [filters.schoolIds] : []);
         if (ids.length > 0) {

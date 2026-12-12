@@ -41,12 +41,14 @@ async function getHandler(req: Request, ctx: ApiContext) {
         sids.forEach(id => { if (!schoolIds.includes(id)) schoolIds.push(id); });
     }
 
+    const isStaff = ctx.user?.role === 'admin' || ctx.user?.role === 'teacher' || ctx.user?.role === 'school';
     const result = await coursesService.listCourses({
         schoolIds,
         programId,
         page,
         limit,
-        isPublished
+        isPublished,
+        useAdmin: isStaff,
     });
 
     return NextResponse.json({

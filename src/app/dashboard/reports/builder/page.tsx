@@ -801,7 +801,7 @@ function ReportBuilderInner() {
             next_module: '',
             course_duration: 'Termly',
             learning_milestones: [],
-            school_section: '',
+            school_section: 'school',
             fee_label: '',
             fee_amount: '',
             show_payment_notice: false,
@@ -1364,8 +1364,37 @@ function ReportBuilderInner() {
 
                 const processed = [...portalStudents];
                 setStudents(processed as any);
-                const loadedCourses = coursesJson.data ?? [];
                 const loadedClasses = classesJson.data ?? [];
+                const mergedCourseMap = new Map<string, any>();
+                (coursesJson.data ?? []).forEach((c: any) => {
+                    if (c?.id) mergedCourseMap.set(c.id, c);
+                });
+                (progJson.data ?? []).forEach((p: any) => {
+                    const nested = Array.isArray(p?.courses) ? p.courses : [];
+                    nested.forEach((c: any) => {
+                        if (c?.id && !mergedCourseMap.has(c.id)) {
+                            mergedCourseMap.set(c.id, {
+                                ...c,
+                                program_id: c.program_id || p.id,
+                                programs: { id: p.id, name: p.name },
+                            });
+                        }
+                    });
+                });
+                loadedClasses.forEach((cls: any) => {
+                    const cc = cls?.current_course;
+                    if (cc?.id && !mergedCourseMap.has(cc.id)) {
+                        const pObj = Array.isArray(cls?.programs) ? cls.programs[0] : cls?.programs;
+                        mergedCourseMap.set(cc.id, {
+                            id: cc.id,
+                            title: cc.title || 'Class Course',
+                            program_id: cc.program_id || cls.program_id || pObj?.id || null,
+                            is_active: cc.is_active ?? true,
+                            programs: pObj ? { id: pObj.id, name: pObj.name } : undefined,
+                        });
+                    }
+                });
+                const loadedCourses = Array.from(mergedCourseMap.values());
                 const mergedProgramMap = new Map<string, { id: string; name: string }>();
                 (progJson.data ?? []).forEach((p: any) => {
                     if (p?.id) mergedProgramMap.set(p.id, { id: p.id, name: p.name || 'Programme' });
@@ -2112,10 +2141,17 @@ function ReportBuilderInner() {
     function resolveClassCourseInherited(matchingClass: any, catalog: Course[]): Course | null {
         const direct = resolveLinkedCourseForClass(matchingClass, catalog);
         if (direct) return direct as Course;
-        const explicitCourseId = matchingClass?.current_course_id || matchingClass?.academic_offerings?.course_id || '';
+        const explicitCourseId = matchingClass?.current_course_id || matchingClass?.current_course?.id || matchingClass?.academic_offerings?.course_id || '';
         if (explicitCourseId) {
             const byId = catalog.find((c) => c.id === explicitCourseId);
             if (byId) return byId;
+            if (matchingClass?.current_course?.id) {
+                return {
+                    id: matchingClass.current_course.id,
+                    title: matchingClass.current_course.title || 'Class Course',
+                    program_id: matchingClass.current_course.program_id || matchingClass.program_id || null,
+                } as Course;
+            }
         }
         const effectiveProgramId = matchingClass?.program_id || matchingClass?.academic_offerings?.programme_id || '';
         if (effectiveProgramId) {
@@ -4368,7 +4404,7 @@ function ReportBuilderInner() {
                                 </div>
                             )}
 
-                            {/* 1-Tap Course Picker: shown immediately when a class is selected without a pinned course */}
+                                            {/* 1-Tap Course Picker: shown immediately when a class is selected without a pinned course */}
                             {sessionConfig.class_id && !sessionConfig.course_id && courses.length > 0 && (() => {
                                 const progCourses = coursesForProgramme(courses, sessionProgramId);
                                 const quickCourses = progCourses.length > 0 ? progCourses : courses;
@@ -4391,11 +4427,13 @@ function ReportBuilderInner() {
                                                     key={c.id}
                                                     type="button"
                                                     onClick={() => {
-                                                        const nextPid = c.program_id || sessionProgramId;
+                                                        const nextPid = c.program_id || sessionProgramId || programs[0]?.id || '';
                                                         if (nextPid) setSessionProgramId(nextPid);
                                                         const suggestedMilestones = getMilestoneSuggestions(c.title || '').slice(0, 2);
                                                         setSessionConfig((s) => ({
                                                             ...s,
+                                                            instructor_name: s.instructor_name || profile?.full_name || 'Instructor',
+                                                            school_section: s.school_section || 'school',
                                                             course_id: c.id,
                                                             course_name: c.title || '',
                                                             learning_milestones: suggestedMilestones,
@@ -4406,16 +4444,14 @@ function ReportBuilderInner() {
                                                             nextPid || '',
                                                             c.id,
                                                         ].join(':'));
-                                                        if (sessionConfig.instructor_name || profile?.full_name) {
-                                                            sessionStudents.current = [];
-                                                            setOverrideFilters(false);
-                                                            setSearch('');
-                                                            skipAutoPickRef.current = true;
-                                                            setSessionDone(true);
-                                                            setSessionExpanded(false);
-                                                            setClassFilter(sessionConfig.section_class || '');
-                                                            setStep('pick');
-                                                        }
+                                                        sessionStudents.current = [];
+                                                        setOverrideFilters(false);
+                                                        setSearch('');
+                                                        skipAutoPickRef.current = true;
+                                                        setSessionDone(true);
+                                                        setSessionExpanded(false);
+                                                        setClassFilter(sessionConfig.section_class || '');
+                                                        setStep('pick');
                                                     }}
                                                     className="inline-flex min-h-10 items-center rounded-xl border border-primary/35 bg-card px-3.5 py-2 text-xs font-black text-foreground hover:border-primary hover:bg-primary hover:text-primary-foreground transition-colors touch-manipulation"
                                                 >
