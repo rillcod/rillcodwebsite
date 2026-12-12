@@ -26,6 +26,7 @@ import { learnerReportHref } from '@/components/reports/LearnerReportFlowStrip';
 import { getWAECGrade } from '@/lib/grading';
 import { parseBandLabel, bandCoversGrade, parseGrade, canonicalGrade, SINGLE_GRADES } from '@/lib/classes/naming';
 import { NewSessionQuickStartBanner } from '@/components/classes/NewSessionQuickStartBanner';
+import { IssuedCredentialsCard } from '@/components/classes/IssuedCredentialsCard';
 import { fetchActionJson, fetchJsonWithTimeout, withTimeout } from '@/lib/async-timeout';
 import {
   buildAssignmentNewHref,
@@ -172,7 +173,7 @@ export default function ClassDetailPage() {
   const [quickAddInput, setQuickAddInput] = useState('');
   const [quickAddGrade, setQuickAddGrade] = useState('');
   const [savingSessionConfirm, setSavingSessionConfirm] = useState(false);
-  const [quickStartDismissed, setQuickStartDismissed] = useState(false);
+  const [onboardOpenSignal, setOnboardOpenSignal] = useState(0);
   const [sessionConfirmNotice, setSessionConfirmNotice] = useState<{
     summary: string;
     added: Array<{ fullName: string; grade: string | null; mode: string; email?: string; password?: string | null }>;
@@ -2298,8 +2299,9 @@ export default function ClassDetailPage() {
                         onClick={() => {
                           selectOperation('roster');
                           setRosterOpen(true);
-                          setQuickStartDismissed(false);
+                          setOnboardOpenSignal((n) => n + 1);
                           setShowIntakePanel(false);
+                          setShowSessionConfirm(false);
                           setTimeout(() => {
                             document.getElementById('new-session-assistant')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
                           }, 80);
@@ -2693,10 +2695,9 @@ export default function ClassDetailPage() {
 
                     <NewSessionQuickStartBanner
                       visible={Boolean(rosterOpen && isStaff && !showSessionConfirm && !showIntakePanel)}
-                      dismissed={quickStartDismissed}
-                      onDismissBanner={() => setQuickStartDismissed(true)}
-                      onReopenBanner={() => setQuickStartDismissed(false)}
+                      classId={id}
                       currentSessionLabel={currentSessionLabel}
+                      defaultGradeLabel={defaultEntryGradeForClass()}
                       confirmedCount={confirmedCurrentStudents.length}
                       unconfirmedCount={unconfirmedCarryoverStudents.length}
                       saving={savingSessionConfirm}
@@ -2707,6 +2708,7 @@ export default function ClassDetailPage() {
                         setShowIntakePanel(false);
                         openSessionConfirm();
                       }}
+                      onQuickAddNames={(rawNames, targetGrade) => submitSessionConfirm(true, rawNames, targetGrade)}
                       onOpenAddFromSchool={() => {
                         setEnrolMode('current');
                         setShowStudentModal(true);
@@ -2721,6 +2723,7 @@ export default function ClassDetailPage() {
                       canUndoGradeChange={Boolean(lastSavedGradeSnapshot && lastSavedGradeSnapshot.length > 0)}
                       onUndoGradeChange={() => void undoLastSessionConfirmSave()}
                       onDismissNotice={() => setSessionConfirmNotice(null)}
+                      externalOpenSignal={onboardOpenSignal}
                     />
 
                     {rosterOpen && showCredSheet && isStaff && (
@@ -3116,73 +3119,12 @@ export default function ClassDetailPage() {
                       </div>
                     )}
 
-                    {rosterOpen && issuedCredentials.length > 0 && isStaff && (
-                      <div className="rounded-2xl border border-indigo-500/35 bg-indigo-500/[0.06] p-3.5 space-y-2.5">
-                        <div className="flex flex-wrap items-center justify-between gap-2">
-                          <div>
-                            <p className="text-xs font-black text-indigo-900 dark:text-indigo-200">
-                              Auto-Generated Student Logins Ready ({issuedCredentials.length})
-                            </p>
-                            <p className="text-[11px] text-muted-foreground">
-                              Synced to student accounts and Credentials Vault. Share or print before dismissing.
-                            </p>
-                          </div>
-                          <div className="flex flex-wrap items-center gap-1.5">
-                            <button
-                              type="button"
-                              onClick={() => {
-                                const text = issuedCredentials
-                                  .map((c, idx) => `${idx + 1}. ${c.fullName}${c.grade ? ` (${c.grade})` : ''}\n   Email: ${c.email}\n   Password: ${c.password}`)
-                                  .join('\n\n');
-                                void navigator.clipboard?.writeText(text);
-                                alert(`Copied ${issuedCredentials.length} student login(s) to clipboard.`);
-                              }}
-                              className="rounded-lg border border-indigo-500/40 bg-card px-2.5 py-1.5 text-[10px] font-black uppercase text-indigo-700 dark:text-indigo-300 hover:bg-indigo-500/10"
-                            >
-                              Copy All Logins
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => printIssuedCredentials(issuedCredentials)}
-                              className="rounded-lg bg-indigo-600 px-3 py-1.5 text-[10px] font-black uppercase text-white hover:bg-indigo-700"
-                            >
-                              Print Login Slips (A4)
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => setIssuedCredentials([])}
-                              className="rounded-lg border border-border bg-card px-2.5 py-1.5 text-[10px] font-bold text-muted-foreground hover:text-foreground"
-                            >
-                              Dismiss
-                            </button>
-                          </div>
-                        </div>
-                        <div className="max-h-44 overflow-y-auto rounded-xl border border-border bg-card divide-y divide-border text-xs">
-                          {issuedCredentials.map((c) => (
-                            <div key={c.studentId} className="flex flex-wrap items-center justify-between gap-2 px-3 py-2">
-                              <div className="min-w-0">
-                                <span className="font-bold text-foreground">{c.fullName}</span>
-                                {c.grade ? <span className="ml-1.5 text-[10px] font-black text-muted-foreground">· {c.grade}</span> : null}
-                                <p className="font-mono text-[11px] text-muted-foreground break-all">{c.email}</p>
-                              </div>
-                              <div className="flex items-center gap-2 shrink-0">
-                                <span className="rounded-md border border-emerald-500/35 bg-emerald-500/10 px-2 py-0.5 font-mono text-xs font-black text-emerald-700 dark:text-emerald-300">
-                                  {c.password}
-                                </span>
-                                <button
-                                  type="button"
-                                  onClick={() => {
-                                    void navigator.clipboard?.writeText(`${c.fullName}\nEmail: ${c.email}\nPassword: ${c.password}`);
-                                  }}
-                                  className="rounded border border-border px-2 py-0.5 text-[10px] font-bold text-muted-foreground hover:text-foreground"
-                                >
-                                  Copy
-                                </button>
-                              </div>
-                            </div>
-                          ))}
-                        </div>
-                      </div>
+                    {rosterOpen && isStaff && (
+                      <IssuedCredentialsCard
+                        credentials={issuedCredentials}
+                        onPrint={printIssuedCredentials}
+                        onDismiss={() => setIssuedCredentials([])}
+                      />
                     )}
 
                     {rosterOpen && (isStaff || rosterShowSearch || currentTermStudents.length + inactiveTermStudents.length > 0) && (
