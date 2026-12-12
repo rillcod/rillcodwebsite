@@ -5,6 +5,7 @@ import { describe, expect, it } from 'vitest';
 const read = (path: string) => readFileSync(join(process.cwd(), path), 'utf8');
 
 const classPage = read('src/app/dashboard/classes/[id]/page.tsx');
+const assessmentHub = read('src/components/classes/ClassAssessmentResultsHub.tsx');
 const teachingWorkspace = read('src/components/classes/ClassTeachingWorkspace.tsx');
 const teachingRoute = read('src/app/api/classes/[id]/teaching-workspace/route.ts');
 const assessmentRoute = read('src/app/api/classes/[id]/assessment-workspace/route.ts');
@@ -35,7 +36,7 @@ describe('class workspace resilience and focus', () => {
     expect(classPage).toContain("label: assessmentCopy?.workLabel ?? 'Assessment work'");
     expect(classPage).not.toContain("{ id: 'cbt'");
     expect(classPage).toContain("a.assignment_type === 'project' ? `/dashboard/projects/${a.id}` : `/dashboard/assignments/${a.id}`");
-    expect(classPage).toContain('buildProjectNewHref');
+    expect(`${classPage}\n${assessmentHub}`).toContain('buildProjectNewHref');
     expect(classPage).not.toContain('> New Assignment');
     expect(classPage).not.toContain('Full Gradebook →');
   });

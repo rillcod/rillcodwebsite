@@ -2,6 +2,7 @@
 'use client';
 
 import { useState, useEffect } from 'react';
+import { createPortal } from 'react-dom';
 import Link from 'next/link';
 import { useAuth } from '@/contexts/auth-context';
 import {
@@ -70,6 +71,25 @@ export default function ClassesPage() {
       setError(j.error || 'Delete failed');
     } else {
       setClasses(prev => prev.filter(c => c.id !== deleteTarget.id));
+    }
+    setDeleting(null);
+  };
+
+  const handleArchiveClass = async () => {
+    if (!deleteTarget) return;
+    const targetId = deleteTarget.id;
+    setDeleting(targetId);
+    setDeleteTarget(null);
+    const res = await fetch(`/api/classes/${targetId}`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ status: 'completed' }),
+    });
+    if (!res.ok) {
+      const j = await res.json().catch(() => ({}));
+      setError(j.error || 'Could not archive class');
+    } else {
+      setClasses(prev => prev.map(c => (c.id === targetId ? { ...c, status: 'completed' } : c)));
     }
     setDeleting(null);
   };
@@ -684,36 +704,58 @@ export default function ClassesPage() {
         onCompleted={reloadClasses}
       />
 
-      {/* Delete confirmation modal */}
-      {deleteTarget && (
-        <div className="mobile-native-dialog fixed inset-0 z-[130] bg-foreground/35 backdrop-blur-sm flex items-center justify-center p-4 pb-[calc(env(safe-area-inset-bottom)+1rem)]" onClick={() => setDeleteTarget(null)}>
-          <div role="dialog" aria-modal="true" className="bg-card border border-border rounded-2xl overflow-hidden w-full max-w-sm shadow-2xl max-h-[85dvh] overflow-y-auto overscroll-contain" onClick={e => e.stopPropagation()}>
-            <div className="h-1 w-full bg-rose-600" />
+      {/* Archive or Delete Class modal — portaled to document.body so mobile overflow/stacking never hides it */}
+      {deleteTarget && typeof document !== 'undefined' && createPortal(
+        <div className="mobile-native-dialog fixed inset-0 z-[220] bg-foreground/45 backdrop-blur-sm flex items-center justify-center p-4 pb-[calc(env(safe-area-inset-bottom)+1rem)]" onClick={() => setDeleteTarget(null)}>
+          <div role="dialog" aria-modal="true" className="bg-card border border-border rounded-2xl overflow-hidden w-full max-w-md shadow-2xl max-h-[85dvh] overflow-y-auto overscroll-contain" onClick={e => e.stopPropagation()}>
+            <div className="h-1 w-full bg-amber-600" />
             <div className="p-6 space-y-4">
               <div className="flex items-start gap-3">
-                <div className="w-10 h-10 bg-rose-500/10 border border-rose-500/20 flex items-center justify-center flex-shrink-0">
-                  <ExclamationTriangleIcon className="w-5 h-5 text-rose-600 dark:text-rose-400" />
+                <div className="w-10 h-10 rounded-xl bg-amber-500/10 border border-amber-500/25 flex items-center justify-center flex-shrink-0">
+                  <ExclamationTriangleIcon className="w-5 h-5 text-amber-700 dark:text-amber-300" />
                 </div>
                 <div>
-                  <p className="text-sm font-black text-foreground uppercase tracking-tight">Delete Class</p>
+                  <p className="text-sm font-black text-foreground">Archive or Delete Class</p>
                   <p className="text-xs text-muted-foreground mt-1">
-                    Delete <span className="text-foreground font-bold">"{deleteTarget.name}"</span>? All sessions, enrolments, and related data will be permanently removed.
+                    What would you like to do with <span className="text-foreground font-bold">&ldquo;{deleteTarget.name}&rdquo;</span>?
                   </p>
                 </div>
               </div>
-              <div className="flex gap-3 pt-2">
-                <button onClick={() => setDeleteTarget(null)}
-                  className="flex-1 py-2.5 text-xs font-black uppercase tracking-widest text-muted-foreground border border-border hover:bg-muted transition-all">
-                  Cancel
+              <div className="rounded-xl border border-emerald-500/30 bg-emerald-500/[0.06] p-3 text-[11px] text-emerald-900 dark:text-emerald-200 space-y-1">
+                <p className="font-black">Your student records are safe:</p>
+                <p>
+                  Student accounts and past reports are <strong>never deleted</strong>. Classes with reports, grades, or submissions are automatically protected from hard deletion.
+                </p>
+              </div>
+              <div className="flex flex-col gap-2 pt-1">
+                <button
+                  type="button"
+                  onClick={handleArchiveClass}
+                  className="w-full min-h-11 rounded-xl bg-emerald-700 hover:bg-emerald-800 px-4 py-2.5 text-xs font-black text-white shadow-sm transition-colors"
+                >
+                  Archive / Mark Completed (Recommended)
                 </button>
-                <button onClick={handleDelete}
-                  className="flex-1 py-2.5 bg-destructive hover:bg-destructive/90 text-destructive-foreground text-xs font-black uppercase tracking-widest transition-all">
-                  Delete Permanently
-                </button>
+                <div className="flex gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setDeleteTarget(null)}
+                    className="flex-1 min-h-10 rounded-xl border border-border bg-background px-3 py-2 text-xs font-bold text-foreground hover:bg-muted transition-colors"
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleDelete}
+                    className="flex-1 min-h-10 rounded-xl border border-rose-500/35 bg-rose-500/10 px-3 py-2 text-xs font-black text-rose-700 dark:text-rose-300 hover:bg-rose-500/20 transition-colors"
+                  >
+                    Delete Empty Class
+                  </button>
+                </div>
               </div>
             </div>
           </div>
-        </div>
+        </div>,
+        document.body,
       )}
 
     </div>

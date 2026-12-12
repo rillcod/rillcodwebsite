@@ -3383,6 +3383,40 @@ export default function ClassDetailPage() {
                                 </div>
                               )}
                             </>
+                          ) : !rosterSearch.trim() && rosterFilter === 'current_session' && confirmedCurrentStudents.length === 0 && unconfirmedCarryoverStudents.length === 0 ? (
+                            <div className="mx-auto max-w-md space-y-2.5 py-2">
+                              <p className="text-sm font-black text-foreground">
+                                Ready for {currentSessionLabel}
+                              </p>
+                              <p className="text-xs text-muted-foreground">
+                                Add your students for this term by pulling from a previous class, pasting names, or registering a new student.
+                              </p>
+                              {isStaff && (
+                                <div className="flex flex-wrap items-center justify-center gap-2 pt-1">
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      setShowSessionConfirm(false);
+                                      setOnboardOpenSignal((n) => n + 1);
+                                      setTimeout(() => {
+                                        document.getElementById('new-session-assistant')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+                                      }, 60);
+                                    }}
+                                    className="inline-flex min-h-9 items-center gap-1.5 rounded-xl bg-emerald-700 hover:bg-emerald-800 px-3.5 py-1.5 text-xs font-black text-white shadow-sm transition-colors"
+                                  >
+                                    <UserPlusIcon className="h-3.5 w-3.5" />
+                                    Pull from Class / Paste Names
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => setShowRegisterModal(true)}
+                                    className="inline-flex min-h-9 items-center gap-1.5 rounded-xl border border-border bg-card px-3.5 py-1.5 text-xs font-bold text-foreground hover:bg-muted transition-colors"
+                                  >
+                                    + Register New Student
+                                  </button>
+                                </div>
+                              )}
+                            </div>
                           ) : (
                             <p className="text-sm font-semibold text-muted-foreground">
                               {rosterSearch.trim()

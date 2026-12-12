@@ -1,5 +1,6 @@
 'use client';
 
+import { createPortal } from 'react-dom';
 import { ArrowPathIcon } from '@/lib/icons';
 
 export interface BroadcastFormState {
@@ -35,10 +36,10 @@ export function ClassBroadcastModal({
   onClose,
   onSubmit,
 }: ClassBroadcastModalProps) {
-  if (!open) return null;
+  if (!open || typeof document === 'undefined') return null;
 
-  return (
-    <div className="mobile-native-dialog fixed inset-0 z-[120] flex items-center justify-center p-4 sm:p-6">
+  return createPortal(
+    <div className="mobile-native-dialog fixed inset-0 z-[220] flex items-center justify-center p-4 sm:p-6">
       <div
         className="absolute inset-0 bg-black/80 backdrop-blur-md animate-fade-in"
         onClick={() => {
@@ -229,6 +230,7 @@ export function ClassBroadcastModal({
           </button>
         </div>
       </div>
-    </div>
+    </div>,
+    document.body,
   );
 }

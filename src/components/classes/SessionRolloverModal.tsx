@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { AcademicCapIcon, CheckCircleIcon, ExclamationTriangleIcon, XMarkIcon } from '@/lib/icons';
 import { parseBandLabel } from '@/lib/classes/naming';
 
@@ -41,7 +42,7 @@ export function SessionRolloverModal({
     setProgress('');
   }, [open, classes, initialMode]);
 
-  if (!open) return null;
+  if (!open || typeof document === 'undefined') return null;
 
   const toggleClass = (id: string) => {
     setSelectedIds((prev) => {
@@ -153,9 +154,9 @@ export function SessionRolloverModal({
     await onCompleted();
   };
 
-  return (
+  return createPortal(
     <div
-      className="mobile-native-dialog fixed inset-0 z-[130] flex items-center justify-center bg-foreground/40 p-4 pb-[calc(env(safe-area-inset-bottom)+1rem)] backdrop-blur-sm"
+      className="mobile-native-dialog fixed inset-0 z-[220] flex items-center justify-center bg-foreground/45 p-4 pb-[calc(env(safe-area-inset-bottom)+1rem)] backdrop-blur-sm"
       onClick={() => !running && onClose()}
     >
       <div
@@ -332,6 +333,7 @@ export function SessionRolloverModal({
           </div>
         </div>
       </div>
-    </div>
+    </div>,
+    document.body,
   );
 }
