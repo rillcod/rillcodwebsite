@@ -8,6 +8,7 @@ import {
   AcademicCapIcon,
   ArrowRightIcon,
   ArrowPathIcon,
+  BookOpenIcon,
   CalendarDaysIcon,
   CheckCircleIcon,
   ClipboardDocumentCheckIcon,
@@ -80,6 +81,7 @@ export default function TeacherDashboard({
   const [classSearch, setClassSearch] = useState('');
   const [examClassId, setExamClassId] = useState<string>('');
   const [recentExams, setRecentExams] = useState<RecentExamItem[]>([]);
+  const [studioTab, setStudioTab] = useState<'exams' | 'materials'>('exams');
 
   const pending = (teacherActionCenter?.ungradedAssignments ?? 0) + (teacherActionCenter?.ungradedExams ?? 0);
   const firstName = (profile.full_name || 'Teacher').trim().split(/\s+/)[0];
@@ -449,144 +451,180 @@ export default function TeacherDashboard({
         )}
       </section>
 
-      {/* 3. Quick Exam Studio + Quick Study Materials */}
+      {/* 3. Merged Exams & Study Materials Studio */}
       <section
-        aria-label="Quick Exam Studio"
+        aria-label="Exams and Study Materials Studio"
         className="rounded-2xl border border-border bg-card shadow-sm overflow-hidden"
       >
-        <div className="px-4 sm:px-5 py-3.5 bg-muted/30 border-b border-border flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
-          <div className="flex items-start gap-2.5 min-w-0">
-            <div className="w-8 h-8 rounded-xl bg-amber-500/15 text-amber-700 dark:text-amber-300 border border-amber-500/30 flex items-center justify-center shrink-0">
-              <AcademicCapIcon className="w-4 h-4" />
+        <div className="px-4 sm:px-5 py-3.5 bg-muted/30 border-b border-border flex flex-col gap-3">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+            <div className="flex items-start gap-2.5 min-w-0">
+              <div className="w-8 h-8 rounded-xl bg-amber-500/15 text-amber-700 dark:text-amber-300 border border-amber-500/30 flex items-center justify-center shrink-0">
+                <AcademicCapIcon className="w-4 h-4" />
+              </div>
+              <div className="min-w-0">
+                <h2 className="text-xs sm:text-sm font-black uppercase tracking-wider text-foreground">
+                  Exams &amp; Study Materials Studio
+                </h2>
+                <p className="text-[11px] text-muted-foreground mt-0.5">
+                  Pick your class once to launch CBT/Written exams or publish lesson study materials (PDF, slides, links).
+                </p>
+              </div>
             </div>
-            <div className="min-w-0">
-              <h2 className="text-xs sm:text-sm font-black uppercase tracking-wider text-foreground">
-                Quick Exam Studio
-              </h2>
-              <p className="text-[11px] text-muted-foreground mt-0.5">
-                Pick a class below and launch a CBT (auto-graded) or Written Exam (printable PDF) with course pre-filled.
-              </p>
+            <div className="flex items-center gap-2 shrink-0">
+              <Link
+                href="/dashboard/cbt"
+                className="rounded-lg border border-border bg-background px-2.5 py-1.5 text-[11px] font-bold text-foreground hover:bg-muted transition-colors"
+              >
+                All CBT
+              </Link>
+              <Link
+                href="/dashboard/exams"
+                className="rounded-lg border border-border bg-background px-2.5 py-1.5 text-[11px] font-bold text-foreground hover:bg-muted transition-colors"
+              >
+                Written Exams
+              </Link>
             </div>
           </div>
-          <div className="flex items-center gap-2 shrink-0">
-            <Link
-              href="/dashboard/cbt"
-              className="rounded-lg border border-border bg-background px-2.5 py-1.5 text-[11px] font-bold text-foreground hover:bg-muted transition-colors"
+
+          {/* Unified 2-tab switcher */}
+          <div className="flex flex-wrap items-center gap-1.5">
+            <button
+              type="button"
+              onClick={() => setStudioTab('exams')}
+              aria-pressed={studioTab === 'exams'}
+              className={`inline-flex min-h-9 items-center gap-1.5 rounded-xl px-3.5 py-1.5 text-xs font-black transition-colors touch-manipulation ${
+                studioTab === 'exams'
+                  ? 'bg-primary text-primary-foreground shadow-sm'
+                  : 'border border-border bg-background text-muted-foreground hover:text-foreground'
+              }`}
             >
-              All CBT
-            </Link>
-            <Link
-              href="/dashboard/exams"
-              className="rounded-lg border border-border bg-background px-2.5 py-1.5 text-[11px] font-bold text-foreground hover:bg-muted transition-colors"
+              <AcademicCapIcon className="h-3.5 w-3.5 shrink-0" />
+              <span>Quick Exams (CBT &amp; Written)</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setStudioTab('materials')}
+              aria-pressed={studioTab === 'materials'}
+              className={`inline-flex min-h-9 items-center gap-1.5 rounded-xl px-3.5 py-1.5 text-xs font-black transition-colors touch-manipulation ${
+                studioTab === 'materials'
+                  ? 'bg-primary text-primary-foreground shadow-sm'
+                  : 'border border-border bg-background text-muted-foreground hover:text-foreground'
+              }`}
             >
-              Written Exams
-            </Link>
+              <BookOpenIcon className="h-3.5 w-3.5 shrink-0" />
+              <span>Study &amp; Lesson Materials</span>
+            </button>
           </div>
         </div>
 
-        <div className="p-4 sm:p-5 space-y-4">
-          {myClasses.length > 0 && (
-            <div className="space-y-1.5">
-              <p className="text-[10px] font-black uppercase tracking-widest text-muted-foreground">
-                1. Target Class
-              </p>
-              <div className="flex flex-wrap gap-1.5">
-                {myClasses.slice(0, 8).map((c) => {
-                  const active = examClassId === c.id;
-                  return (
-                    <button
-                      key={c.id}
-                      type="button"
-                      onClick={() => setExamClassId(c.id)}
-                      className={`min-h-8 rounded-lg border px-3 py-1 text-xs font-bold transition-colors touch-manipulation ${
-                        active
-                          ? 'border-primary bg-primary text-primary-foreground shadow-sm'
-                          : 'border-border bg-background text-foreground hover:border-primary/40'
-                      }`}
-                    >
-                      {c.name}
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
-          )}
-
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-            <Link
-              href={`/dashboard/cbt/new${examQueryString}`}
-              className="flex items-center justify-between gap-3 rounded-xl border border-emerald-500/35 bg-emerald-500/10 px-4 py-3 hover:bg-emerald-500/15 transition-colors touch-manipulation"
-            >
-              <div className="flex items-center gap-2.5 min-w-0">
-                <PlusIcon className="h-4 w-4 text-emerald-700 dark:text-emerald-300 shrink-0" />
-                <div className="min-w-0">
-                  <span className="block text-xs font-black text-emerald-900 dark:text-emerald-200 truncate">
-                    New CBT Exam (Auto-Graded)
-                  </span>
-                  <span className="block text-[10px] text-emerald-800/80 dark:text-emerald-300/80 truncate">
-                    {selectedExamClass ? `Pre-filled for ${selectedExamClass.name}` : 'Objective & theory online test'}
-                  </span>
-                </div>
-              </div>
-              <ArrowRightIcon className="h-4 w-4 text-emerald-700 dark:text-emerald-300 shrink-0" />
-            </Link>
-
-            <Link
-              href={`/dashboard/exams/new${examQueryString}`}
-              className="flex items-center justify-between gap-3 rounded-xl border border-indigo-500/35 bg-indigo-500/10 px-4 py-3 hover:bg-indigo-500/15 transition-colors touch-manipulation"
-            >
-              <div className="flex items-center gap-2.5 min-w-0">
-                <DocumentTextIcon className="h-4 w-4 text-indigo-700 dark:text-indigo-300 shrink-0" />
-                <div className="min-w-0">
-                  <span className="block text-xs font-black text-indigo-900 dark:text-indigo-200 truncate">
-                    New Written Exam (Printable PDF)
-                  </span>
-                  <span className="block text-[10px] text-indigo-800/80 dark:text-indigo-300/80 truncate">
-                    {selectedExamClass ? `Pre-filled for ${selectedExamClass.name}` : 'Paper exam sheet & marking guide'}
-                  </span>
-                </div>
-              </div>
-              <ArrowRightIcon className="h-4 w-4 text-indigo-700 dark:text-indigo-300 shrink-0" />
-            </Link>
-          </div>
-
-          {recentExams.length > 0 && (
-            <div className="pt-2 border-t border-border/60">
-              <p className="text-[10px] font-black uppercase tracking-widest text-muted-foreground mb-2">
-                Recent Exams — Quick Open &amp; Print
-              </p>
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                {recentExams.map((ex) => (
-                  <Link
-                    key={`${ex.kind}-${ex.id}`}
-                    href={ex.href}
-                    className="flex items-center justify-between gap-2 rounded-xl border border-border bg-background px-3 py-2 hover:border-primary/40 transition-colors"
+        {/* Shared Target Class Strip (syncs across both Exams and Materials tabs) */}
+        {myClasses.length > 0 && (
+          <div className="px-4 sm:px-5 pt-3.5 pb-1 space-y-1.5">
+            <p className="text-[10px] font-black uppercase tracking-widest text-muted-foreground">
+              Target Class
+            </p>
+            <div className="flex flex-wrap gap-1.5">
+              {myClasses.slice(0, 8).map((c) => {
+                const active = examClassId === c.id;
+                return (
+                  <button
+                    key={c.id}
+                    type="button"
+                    onClick={() => setExamClassId(c.id)}
+                    className={`min-h-8 rounded-lg border px-3 py-1 text-xs font-bold transition-colors touch-manipulation ${
+                      active
+                        ? 'border-primary bg-primary text-primary-foreground shadow-sm'
+                        : 'border-border bg-background text-foreground hover:border-primary/40'
+                    }`}
                   >
-                    <div className="min-w-0">
-                      <p className="text-xs font-bold text-foreground truncate">{ex.title}</p>
-                      <p className="text-[10px] text-muted-foreground">
-                        {ex.kind === 'cbt' ? 'CBT Exam' : 'Written Exam'} · {ex.status}
-                      </p>
-                    </div>
-                    <span className="shrink-0 text-[10px] font-black text-primary">Open →</span>
-                  </Link>
-                ))}
-              </div>
+                    {c.name}
+                  </button>
+                );
+              })}
             </div>
-          )}
-        </div>
-      </section>
+          </div>
+        )}
 
-      {/* 4. Structured Study Materials Publishing Console */}
-      <TeacherQuickMaterialsCard
-        teacherClasses={myClasses.map((c) => ({
-          id: c.id,
-          name: c.name,
-          current_course_id: c.current_course_id,
-          program_id: c.program_id,
-          school_name: c.school_name,
-        }))}
-      />
+        {studioTab === 'exams' ? (
+          <div className="p-4 sm:p-5 space-y-4">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+              <Link
+                href={`/dashboard/cbt/new${examQueryString}`}
+                className="flex items-center justify-between gap-3 rounded-xl border border-emerald-500/35 bg-emerald-500/10 px-4 py-3 hover:bg-emerald-500/15 transition-colors touch-manipulation"
+              >
+                <div className="flex items-center gap-2.5 min-w-0">
+                  <PlusIcon className="h-4 w-4 text-emerald-700 dark:text-emerald-300 shrink-0" />
+                  <div className="min-w-0">
+                    <span className="block text-xs font-black text-emerald-900 dark:text-emerald-200 truncate">
+                      New CBT Exam (Auto-Graded)
+                    </span>
+                    <span className="block text-[10px] text-emerald-800/80 dark:text-emerald-300/80 truncate">
+                      {selectedExamClass ? `Pre-filled for ${selectedExamClass.name}` : 'Objective & theory online test'}
+                    </span>
+                  </div>
+                </div>
+                <ArrowRightIcon className="h-4 w-4 text-emerald-700 dark:text-emerald-300 shrink-0" />
+              </Link>
+
+              <Link
+                href={`/dashboard/exams/new${examQueryString}`}
+                className="flex items-center justify-between gap-3 rounded-xl border border-indigo-500/35 bg-indigo-500/10 px-4 py-3 hover:bg-indigo-500/15 transition-colors touch-manipulation"
+              >
+                <div className="flex items-center gap-2.5 min-w-0">
+                  <DocumentTextIcon className="h-4 w-4 text-indigo-700 dark:text-indigo-300 shrink-0" />
+                  <div className="min-w-0">
+                    <span className="block text-xs font-black text-indigo-900 dark:text-indigo-200 truncate">
+                      New Written Exam (Printable PDF)
+                    </span>
+                    <span className="block text-[10px] text-indigo-800/80 dark:text-indigo-300/80 truncate">
+                      {selectedExamClass ? `Pre-filled for ${selectedExamClass.name}` : 'Paper exam sheet & marking guide'}
+                    </span>
+                  </div>
+                </div>
+                <ArrowRightIcon className="h-4 w-4 text-indigo-700 dark:text-indigo-300 shrink-0" />
+              </Link>
+            </div>
+
+            {recentExams.length > 0 && (
+              <div className="pt-2 border-t border-border/60">
+                <p className="text-[10px] font-black uppercase tracking-widest text-muted-foreground mb-2">
+                  Recent Exams — Quick Open &amp; Print
+                </p>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                  {recentExams.map((ex) => (
+                    <Link
+                      key={`${ex.kind}-${ex.id}`}
+                      href={ex.href}
+                      className="flex items-center justify-between gap-2 rounded-xl border border-border bg-background px-3 py-2 hover:border-primary/40 transition-colors"
+                    >
+                      <div className="min-w-0">
+                        <p className="text-xs font-bold text-foreground truncate">{ex.title}</p>
+                        <p className="text-[10px] text-muted-foreground">
+                          {ex.kind === 'cbt' ? 'CBT Exam' : 'Written Exam'} · {ex.status}
+                        </p>
+                      </div>
+                      <span className="shrink-0 text-[10px] font-black text-primary">Open →</span>
+                    </Link>
+                  ))}
+                </div>
+              </div>
+            )}
+          </div>
+        ) : (
+          <TeacherQuickMaterialsCard
+            embedded
+            selectedClassId={examClassId}
+            teacherClasses={myClasses.map((c) => ({
+              id: c.id,
+              name: c.name,
+              current_course_id: c.current_course_id,
+              program_id: c.program_id,
+              school_name: c.school_name,
+            }))}
+          />
+        )}
+      </section>
 
       {/* 4. Main 2-Column Area: Pending Grading + Recent Activity (Left) | Today's Timetable (Right) */}
       <div className="grid grid-cols-1 xl:grid-cols-3 gap-5">

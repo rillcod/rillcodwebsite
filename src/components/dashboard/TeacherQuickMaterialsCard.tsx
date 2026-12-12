@@ -64,8 +64,12 @@ type TeacherLessonOption = {
  */
 export default function TeacherQuickMaterialsCard({
   teacherClasses,
+  embedded = false,
+  selectedClassId,
 }: {
   teacherClasses?: ClassAudienceOption[];
+  embedded?: boolean;
+  selectedClassId?: string;
 } = {}) {
   const [programs, setPrograms] = useState<ProgramOption[]>([]);
   const [courses, setCourses] = useState<CourseOption[]>([]);
@@ -440,50 +444,41 @@ export default function TeacherQuickMaterialsCard({
       .map((m) => ({ ...m, lessonId: selectedLesson.id, lessonTitle: selectedLesson.title }));
   }, [selectedLesson]);
 
-  if (loading || lessons.length === 0) return null;
+  // Sync external Target Class selection from merged Teaching Studio
+  useEffect(() => {
+    if (!selectedClassId || !teacherClasses?.length) return;
+    const cls = teacherClasses.find((c) => c.id === selectedClassId);
+    if (!cls) return;
+    setActiveQuickClassId(cls.id);
+    if (cls.program_id) setSelectedProgramId(cls.program_id);
+    else setSelectedProgramId('all');
+    if (cls.current_course_id) {
+      setSelectedCourseId(cls.current_course_id);
+      const firstLesson = lessons.find((l) => l.course_id === cls.current_course_id);
+      if (firstLesson) setTargetLessonId(firstLesson.id);
+    }
+  }, [selectedClassId, teacherClasses, lessons]);
 
-  return (
-    <section
-      aria-label="Study Materials Publishing Console"
-      className="rounded-2xl border border-border bg-card shadow-sm overflow-hidden"
-    >
-      {/* Header */}
-      <div className="px-4 sm:px-5 py-3.5 bg-muted/30 border-b border-border flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-        <div className="flex items-start gap-2.5 min-w-0">
-          <div className="w-8 h-8 rounded-xl bg-primary text-primary-foreground flex items-center justify-center shrink-0 shadow-sm">
-            <SparklesIcon className="w-4 h-4" />
-          </div>
-          <div className="min-w-0">
-            <h2 className="text-xs sm:text-sm font-black uppercase tracking-wider text-foreground">
-              Publish Exam &amp; Lesson Study Materials
-            </h2>
-            <p className="text-[11px] text-muted-foreground mt-0.5">
-              Channel PDFs, PPTX slides, DOCX notes, or images directly to a Program, Course &amp; Lesson — auto-locks during live exams.
-            </p>
-          </div>
-        </div>
-        <div className="flex items-center gap-2 shrink-0">
-          {selectedLesson && (
-            <Link
-              href={`/dashboard/lessons/${selectedLesson.id}`}
-              className="inline-flex items-center gap-1 rounded-lg border border-border bg-background px-2.5 py-1.5 text-[11px] font-bold text-foreground hover:bg-muted transition-colors"
-            >
-              <ArrowTopRightOnSquareIcon className="w-3.5 h-3.5 text-primary" />
-              Open Lesson
-            </Link>
-          )}
-          <Link
-            href="/dashboard/cbt/new"
-            className="inline-flex items-center gap-1 rounded-lg bg-primary/10 border border-primary/25 px-2.5 py-1.5 text-[11px] font-black text-primary hover:bg-primary/20 transition-colors"
-          >
-            Create Exam →
-          </Link>
-        </div>
+  if (loading) {
+    return embedded ? (
+      <div className="p-5 text-xs font-bold text-muted-foreground">Loading study materials…</div>
+    ) : null;
+  }
+  if (lessons.length === 0) {
+    return embedded ? (
+      <div className="p-5 flex flex-wrap items-center justify-between gap-3 text-xs text-muted-foreground">
+        <span>No lessons available yet to attach study materials.</span>
+        <Link href="/dashboard/lessons" className="font-black text-primary hover:underline">
+          Open Lessons →
+        </Link>
       </div>
+    ) : null;
+  }
 
-      <div className="p-4 sm:p-5 space-y-4">
-        {/* Fast 1-Tap Class Picker for Teachers (auto-selects Program, Course & Lesson) */}
-        {teacherClasses && teacherClasses.length > 0 && (
+  const content = (
+    <div className="p-4 sm:p-5 space-y-4">
+      {/* Fast 1-Tap Class Picker for Teachers (shown only in standalone mode; embedded mode uses shared Studio picker) */}
+      {!embedded && teacherClasses && teacherClasses.length > 0 && (
           <div className="space-y-1.5">
             <p className="text-[10px] font-black uppercase tracking-widest text-muted-foreground">
               Quick Pick — Tap Your Class
@@ -757,7 +752,51 @@ export default function TeacherQuickMaterialsCard({
             </div>
           </div>
         )}
+    </div>
+  );
+
+  if (embedded) return content;
+
+  return (
+    <section
+      aria-label="Study Materials Publishing Console"
+      className="rounded-2xl border border-border bg-card shadow-sm overflow-hidden"
+    >
+      {/* Header */}
+      <div className="px-4 sm:px-5 py-3.5 bg-muted/30 border-b border-border flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div className="flex items-start gap-2.5 min-w-0">
+          <div className="w-8 h-8 rounded-xl bg-primary text-primary-foreground flex items-center justify-center shrink-0 shadow-sm">
+            <SparklesIcon className="w-4 h-4" />
+          </div>
+          <div className="min-w-0">
+            <h2 className="text-xs sm:text-sm font-black uppercase tracking-wider text-foreground">
+              Publish Exam &amp; Lesson Study Materials
+            </h2>
+            <p className="text-[11px] text-muted-foreground mt-0.5">
+              Channel PDFs, PPTX slides, DOCX notes, or images directly to a Program, Course &amp; Lesson — auto-locks during live exams.
+            </p>
+          </div>
+        </div>
+        <div className="flex items-center gap-2 shrink-0">
+          {selectedLesson && (
+            <Link
+              href={`/dashboard/lessons/${selectedLesson.id}`}
+              className="inline-flex items-center gap-1 rounded-lg border border-border bg-background px-2.5 py-1.5 text-[11px] font-bold text-foreground hover:bg-muted transition-colors"
+            >
+              <ArrowTopRightOnSquareIcon className="w-3.5 h-3.5 text-primary" />
+              Open Lesson
+            </Link>
+          )}
+          <Link
+            href="/dashboard/cbt/new"
+            className="inline-flex items-center gap-1 rounded-lg bg-primary/10 border border-primary/25 px-2.5 py-1.5 text-[11px] font-black text-primary hover:bg-primary/20 transition-colors"
+          >
+            Create Exam →
+          </Link>
+        </div>
       </div>
+
+      {content}
     </section>
   );
 }
