@@ -27,6 +27,7 @@ import { getWAECGrade } from '@/lib/grading';
 import { parseBandLabel, bandCoversGrade, parseGrade, canonicalGrade, SINGLE_GRADES } from '@/lib/classes/naming';
 import { NewSessionQuickStartBanner } from '@/components/classes/NewSessionQuickStartBanner';
 import { IssuedCredentialsCard } from '@/components/classes/IssuedCredentialsCard';
+import { ClassCredentialsSheetCard } from '@/components/classes/ClassCredentialsSheetCard';
 import { fetchActionJson, fetchJsonWithTimeout, withTimeout } from '@/lib/async-timeout';
 import {
   buildAssignmentNewHref,
@@ -2667,147 +2668,22 @@ export default function ClassDetailPage() {
                     />
 
                     {rosterOpen && showCredSheet && isStaff && (
-                      <div className="rounded-2xl border border-primary/30 bg-card p-3.5 sm:p-4 space-y-3 shadow-sm">
-                        <div className="flex flex-wrap items-start justify-between gap-2">
-                          <div>
-                            <h3 className="text-sm font-black text-foreground">
-                              Student Username &amp; Password List{credIncludeRc ? ' (+ RC)' : ''}
-                            </h3>
-                            <p className="text-xs text-muted-foreground mt-0.5">
-                              Straight printable list for every active student in this class — RC number is optional so parent result-check keys stay protected.
-                            </p>
-                          </div>
-                          <div className="flex flex-wrap items-center gap-1.5">
-                            <label className="inline-flex min-h-9 cursor-pointer items-center gap-1.5 rounded-xl border border-border bg-background px-3 py-1.5 text-xs font-bold text-foreground hover:bg-muted">
-                              <input
-                                type="checkbox"
-                                checked={credIncludeRc}
-                                onChange={(e) => setCredIncludeRc(e.target.checked)}
-                                className="h-4 w-4 accent-primary"
-                              />
-                              Include RC
-                            </label>
-                            <button
-                              type="button"
-                              disabled={credSheetLoading || credSheetBusy || credSheetRows.length === 0}
-                              onClick={() => void downloadClassCredPdf()}
-                              className="inline-flex min-h-9 items-center gap-1.5 rounded-xl bg-primary px-3.5 py-1.5 text-xs font-black text-primary-foreground hover:opacity-90 disabled:opacity-40"
-                            >
-                              <CloudArrowDownIcon className="h-3.5 w-3.5" />
-                              Download PDF ({credSheetRows.length})
-                            </button>
-                            <button
-                              type="button"
-                              disabled={credSheetLoading || credSheetRows.length === 0}
-                              onClick={printClassCredSheet}
-                              className="inline-flex min-h-9 items-center gap-1.5 rounded-xl bg-emerald-700 px-3.5 py-1.5 text-xs font-black text-white hover:bg-emerald-800 disabled:opacity-40"
-                            >
-                              <PrinterIcon className="h-3.5 w-3.5" />
-                              Print List
-                            </button>
-                            <button
-                              type="button"
-                              disabled={credSheetLoading || credSheetRows.length === 0}
-                              onClick={() => void copyClassCredSheet()}
-                              className="inline-flex min-h-9 items-center gap-1.5 rounded-xl border border-border bg-background px-3 py-1.5 text-xs font-bold text-foreground hover:bg-muted disabled:opacity-40"
-                            >
-                              <ClipboardIcon className="h-3.5 w-3.5" />
-                              Copy List
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => setShowCredSheet(false)}
-                              className="inline-flex min-h-9 items-center rounded-xl border border-border bg-background px-2.5 py-1.5 text-xs font-bold text-muted-foreground hover:text-foreground"
-                            >
-                              Close
-                            </button>
-                          </div>
-                        </div>
-
-                        {(() => {
-                          const legacyCount = credSheetRows.filter((s) => String(s.email || '').toLowerCase().endsWith('@student.rillcod.com')).length;
-                          const missingPwCount = credSheetRows.filter((s) => !s.temp_password).length;
-                          if (!credSheetRows.length) return null;
-                          return (
-                            <div className="flex flex-wrap items-center gap-2 rounded-xl border border-primary/25 bg-primary/5 px-3 py-2 text-xs">
-                              <button
-                                type="button"
-                                disabled={credSheetBusy}
-                                onClick={() => void syncAllClassLogins()}
-                                title="Sync current session placement, retire stale exam allocations, and push shown passwords directly into Auth so students log in without resets"
-                                className="inline-flex min-h-9 items-center gap-1.5 rounded-lg bg-emerald-700 hover:bg-emerald-800 px-3 py-1.5 text-[11px] font-black text-white disabled:opacity-50"
-                              >
-                                {credSheetBusy ? 'Syncing Class Access…' : 'Sync All Logins & Current Exam Access'}
-                              </button>
-                              {legacyCount > 0 && (
-                                <button
-                                  type="button"
-                                  disabled={credSheetBusy}
-                                  onClick={() => void fixOrGenerateClassCreds(false)}
-                                  className="inline-flex min-h-9 items-center gap-1 rounded-lg bg-primary px-3 py-1.5 text-[11px] font-black text-primary-foreground hover:opacity-90 disabled:opacity-50"
-                                >
-                                  {credSheetBusy ? 'Updating…' : `Fix ${legacyCount} @student.rillcod.com email${legacyCount === 1 ? '' : 's'}`}
-                                </button>
-                              )}
-                              {missingPwCount > 0 && (
-                                <button
-                                  type="button"
-                                  disabled={credSheetBusy}
-                                  onClick={() => void fixOrGenerateClassCreds(true)}
-                                  className="inline-flex min-h-9 items-center gap-1 rounded-lg border border-emerald-600/40 bg-emerald-500/10 px-3 py-1.5 text-[11px] font-black text-emerald-800 dark:text-emerald-200 hover:bg-emerald-500/20 disabled:opacity-50"
-                                >
-                                  {credSheetBusy ? 'Generating…' : `Generate password for ${missingPwCount} missing`}
-                                </button>
-                              )}
-                            </div>
-                          );
-                        })()}
-
-                        {credSheetNotice && (
-                          <p className="rounded-xl border border-emerald-500/35 bg-emerald-500/10 px-3 py-2 text-xs font-bold text-emerald-800 dark:text-emerald-200">
-                            {credSheetNotice}
-                          </p>
-                        )}
-
-                        {credSheetLoading ? (
-                          <div className="py-6 text-center text-xs text-muted-foreground">Loading student usernames &amp; passwords…</div>
-                        ) : credSheetRows.length === 0 ? (
-                          <div className="py-6 text-center text-xs text-muted-foreground">No active students in this class yet.</div>
-                        ) : (
-                          <div className="max-h-80 overflow-auto rounded-xl border border-border bg-background">
-                            <table className="w-full min-w-[560px] text-left text-xs">
-                              <thead className="sticky top-0 bg-muted/80 backdrop-blur text-[10px] font-black uppercase tracking-wider text-muted-foreground">
-                                <tr>
-                                  <th className="px-3 py-2 w-8 text-center">#</th>
-                                  <th className="px-3 py-2">Student</th>
-                                  <th className="px-3 py-2">Username (Email)</th>
-                                  <th className="px-3 py-2">Password</th>
-                                  {credIncludeRc && <th className="px-3 py-2">Result RC</th>}
-                                </tr>
-                              </thead>
-                              <tbody className="divide-y divide-border/60">
-                                {credSheetRows.map((s, idx) => {
-                                  const rc = credIncludeRc ? formatAccessCardCodeDisplay(accessCardCodeForStudent(s.id)) : '';
-                                  return (
-                                    <tr key={`cred-${s.id}`} className="hover:bg-muted/30">
-                                      <td className="px-3 py-2 text-center font-semibold text-muted-foreground">{idx + 1}</td>
-                                      <td className="px-3 py-2">
-                                        <p className="font-bold text-foreground">{s.full_name}</p>
-                                        {s.grade && <p className="text-[10px] text-muted-foreground">{s.grade}</p>}
-                                      </td>
-                                      <td className="px-3 py-2 font-mono text-[11px] text-foreground select-all">{s.email || '—'}</td>
-                                      <td className="px-3 py-2 font-mono text-[11px] font-bold text-emerald-700 dark:text-emerald-300 select-all">
-                                        {s.temp_password || <span className="font-sans font-normal text-muted-foreground">Not archived</span>}
-                                      </td>
-                                      {credIncludeRc && <td className="px-3 py-2 font-mono text-[11px] font-black text-primary select-all">{rc}</td>}
-                                    </tr>
-                                  );
-                                })}
-                              </tbody>
-                            </table>
-                          </div>
-                        )}
-                      </div>
+                      <ClassCredentialsSheetCard
+                        rows={credSheetRows}
+                        loading={credSheetLoading}
+                        busy={credSheetBusy}
+                        notice={credSheetNotice}
+                        includeRc={credIncludeRc}
+                        onToggleIncludeRc={setCredIncludeRc}
+                        getRcCode={(sid) => formatAccessCardCodeDisplay(accessCardCodeForStudent(sid))}
+                        onDownloadPdf={() => void downloadClassCredPdf()}
+                        onPrint={printClassCredSheet}
+                        onCopy={() => void copyClassCredSheet()}
+                        onSyncAllLogins={() => void syncAllClassLogins()}
+                        onFixLegacyEmails={() => void fixOrGenerateClassCreds(false)}
+                        onGenerateMissingPasswords={() => void fixOrGenerateClassCreds(true)}
+                        onClose={() => setShowCredSheet(false)}
+                      />
                     )}
 
                     {rosterOpen && showIntakePanel && isStaff && (
@@ -3240,50 +3116,6 @@ export default function ClassDetailPage() {
                         </div>
                       )}
 
-                      {/* Unified Quick-Add / Fuzzy Duplicate-Guard Feedback Banner (when triggered from search) */}
-                      {isStaff && !showSessionConfirm && sessionConfirmNotice && (
-                        <div className="rounded-xl border border-emerald-500/35 bg-emerald-500/10 px-3.5 py-2.5 text-xs space-y-1.5">
-                          <div className="flex items-center justify-between gap-2">
-                            <p className="font-black text-emerald-800 dark:text-emerald-200">{sessionConfirmNotice.summary}</p>
-                            <button
-                              type="button"
-                              onClick={() => setSessionConfirmNotice(null)}
-                              aria-label="Dismiss quick-add notice"
-                              className="px-1 text-base leading-none opacity-70 hover:opacity-100"
-                            >
-                              ×
-                            </button>
-                          </div>
-                          {sessionConfirmNotice.ambiguous && sessionConfirmNotice.ambiguous.length > 0 && (
-                            <div className="space-y-1 pt-1">
-                              <p className="text-[11px] font-bold text-amber-800 dark:text-amber-200">
-                                Existing student(s) found in this school — click to adopt instead of creating a duplicate:
-                              </p>
-                              <div className="flex flex-wrap gap-1.5">
-                                {sessionConfirmNotice.ambiguous.flatMap((row) =>
-                                  row.candidates.map((c) => (
-                                    <button
-                                      key={c.id}
-                                      type="button"
-                                      disabled={!!processingStudent}
-                                      onClick={() => void assignStudent(c.id, 'promote', schoolAdoptTargetGrade && schoolAdoptTargetGrade !== '__retain__' ? schoolAdoptTargetGrade : undefined)}
-                                      className="rounded-lg border border-primary/35 bg-card px-2.5 py-1 text-[10px] font-black text-primary hover:bg-primary/10"
-                                    >
-                                      + Adopt {c.full_name}{c.grade ? ` (${c.grade})` : ''}{c.current_class_name ? ` · ${c.current_class_name}` : ''}
-                                    </button>
-                                  )),
-                                )}
-                              </div>
-                            </div>
-                          )}
-                          {sessionConfirmNotice.errors.length > 0 && (
-                            <p className="text-[11px] font-bold text-rose-700 dark:text-rose-300">
-                              {sessionConfirmNotice.errors.map((e) => `${e.input}: ${e.error}`).join(' · ')}
-                            </p>
-                          )}
-                        </div>
-                      )}
-
                       {/* Unified Smart Search & Multi-Search Adopt Basket (Feeder-prioritized + Sister-School aware + 1-click New Student creation) */}
                       {isStaff && !showIntakePanel && (checkedSchoolAdoptIds.size > 0 || schoolSearchMatches.length > 0) && (() => {
                         const adoptableMatches = schoolSearchMatches.filter((s: any) => !s.requires_transfer_request);
@@ -3505,28 +3337,24 @@ export default function ClassDetailPage() {
                                   <button
                                     type="button"
                                     onClick={() => {
-                                      setIntakePanelTab('hygiene');
-                                      setShowIntakePanel(true);
+                                      setShowIntakePanel(false);
+                                      setShowSessionConfirm(false);
+                                      setOnboardOpenSignal((n) => n + 1);
+                                      setTimeout(() => {
+                                        document.getElementById('new-session-assistant')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+                                      }, 60);
                                     }}
                                     className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-700 hover:bg-emerald-800 px-4 py-2 text-xs font-black text-white shadow-sm transition-colors"
                                   >
                                     <ClipboardDocumentCheckIcon className="h-3.5 w-3.5" />
-                                    Review &amp; Confirm {unconfirmedCarryoverStudents.length} Returning Students
-                                  </button>
-                                  <button
-                                    type="button"
-                                    onClick={() => openSessionConfirm()}
-                                    className="inline-flex items-center gap-1.5 rounded-xl border border-primary/40 bg-primary/10 hover:bg-primary/20 px-3.5 py-2 text-xs font-black text-primary transition-colors"
-                                  >
-                                    <CheckCircleIcon className="h-3.5 w-3.5" />
-                                    Confirm Grades Here ({unconfirmedCarryoverStudents.length})
+                                    Open New Session Setup ({unconfirmedCarryoverStudents.length})
                                   </button>
                                   <button
                                     type="button"
                                     onClick={() => setRosterFilter('prior_session')}
                                     className="inline-flex items-center gap-1.5 rounded-xl border border-border bg-card hover:border-primary/40 px-3.5 py-2 text-xs font-bold text-foreground transition-colors"
                                   >
-                                    View Last-Term Students ({unconfirmedCarryoverStudents.length})
+                                    View Returning Students ({unconfirmedCarryoverStudents.length})
                                   </button>
                                 </div>
                               )}
@@ -3550,16 +3378,6 @@ export default function ClassDetailPage() {
                                 {savingSessionConfirm
                                   ? 'Registering…'
                                   : `Register “${rosterSearch.trim()}” as New Student (${(schoolAdoptTargetGrade && schoolAdoptTargetGrade !== '__retain__' ? schoolAdoptTargetGrade : defaultEntryGradeForClass()) || 'auto grade'})`}
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  setIntakePanelTab('intake');
-                                  setShowIntakePanel(true);
-                                }}
-                                className="inline-flex items-center gap-1.5 rounded-xl border border-border bg-card hover:border-primary/40 px-3.5 py-2 text-xs font-bold text-foreground transition-colors"
-                              >
-                                Open Bulk Intake &amp; Pass-Around
                               </button>
                             </div>
                           )}
