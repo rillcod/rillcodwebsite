@@ -2701,6 +2701,10 @@ export default function ClassDetailPage() {
                       confirmedCount={confirmedCurrentStudents.length}
                       unconfirmedCount={unconfirmedCarryoverStudents.length}
                       saving={savingSessionConfirm}
+                      processingStudent={processingStudent}
+                      availableStudents={availableStudents}
+                      onLoadAvailableStudents={loadAvailableStudents}
+                      onAdoptStudent={(studentId, action, targetGrade) => assignStudent(studentId, action, targetGrade)}
                       onConfirmKeepGrade={() => void confirmAllReturningNow(false)}
                       onPromoteAndConfirm={() => void confirmAllReturningNow(true)}
                       onStartAfreshClearReturning={() => void clearReturningStudentsAfresh()}
@@ -2715,9 +2719,9 @@ export default function ClassDetailPage() {
                         void loadAvailableStudents();
                       }}
                       onOpenRegisterNew={() => setShowRegisterModal(true)}
-                      confirmNoticeSummary={
+                      confirmNotice={
                         rosterOpen && sessionConfirmNotice && !showSessionConfirm && !showIntakePanel
-                          ? sessionConfirmNotice.summary
+                          ? sessionConfirmNotice
                           : null
                       }
                       canUndoGradeChange={Boolean(lastSavedGradeSnapshot && lastSavedGradeSnapshot.length > 0)}
