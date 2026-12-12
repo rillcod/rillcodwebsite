@@ -338,7 +338,10 @@ interface RecentDoc {
   ref: string;
   type: DocType;
   school: string;
+  schoolId?: string;
   term: string;
+  academicYear?: string;
+  termNumber?: string;
   amount?: number;
   currency?: string;
   invoiceNumber?: string;
@@ -346,6 +349,20 @@ interface RecentDoc {
   archiveId?: string;
   /** True when full printable HTML is stored in the archive. */
   hasHtml?: boolean;
+}
+
+function parseSessionFromTermLabel(label?: string | null): { academicYear?: string; termNumber?: string } {
+  const text = String(label || '');
+  if (!text) return {};
+  const yearMatch = text.match(/\b(20\d{2})\b/);
+  let termNumber: string | undefined;
+  if (/\b(1st|first|term\s*1)\b/i.test(text)) termNumber = '1';
+  else if (/\b(2nd|second|term\s*2)\b/i.test(text)) termNumber = '2';
+  else if (/\b(3rd|third|term\s*3)\b/i.test(text)) termNumber = '3';
+  return {
+    academicYear: yearMatch?.[1],
+    termNumber,
+  };
 }
 
 interface StudentBillingData {
@@ -423,6 +440,8 @@ export function SchoolBillingDocsPanel() {
   const [creatingInvoice, setCreatingInvoice] = useState(false);
   const [invoiceCreated, setInvoiceCreated] = useState<{ id: string; invoice_number: string } | null>(null);
   const [recentDocs, setRecentDocs] = useState<RecentDoc[]>([]);
+  const [archiveQuery, setArchiveQuery] = useState('');
+  const [archiveTypeFilter, setArchiveTypeFilter] = useState<'all' | DocType>('all');
   const [overdueSchools, setOverdueSchools] = useState<OverdueSchool[]>([]);
   const [lastStatement, setLastStatement] = useState<LastStatement | null>(null);
   const [lastStudents, setLastStudents] = useState<StudentBillingData[]>([]);
@@ -631,16 +650,21 @@ export function SchoolBillingDocsPanel() {
       } catch { /* ignore */ }
 
       try {
-        const r = await fetch('/api/billing/docs/archive?limit=12', { cache: 'no-store' });
+        const r = await fetch('/api/billing/docs/archive?limit=40', { cache: 'no-store' });
         const j = r.ok ? await r.json() : { data: [] };
         const rows = (j.data ?? []).map((d: any) => {
           const variant = d.metadata?.variant;
           const type = (variant === 'fee_slips' ? 'fee_slips' : d.doc_type) as DocType;
+          const termText = d.term_label ?? d.period_label ?? '';
+          const parsed = parseSessionFromTermLabel(termText);
           return {
             ref: d.doc_ref,
             type,
             school: d.school_name ?? '',
-            term: d.term_label ?? d.period_label ?? '',
+            schoolId: d.school_id ?? undefined,
+            term: termText,
+            academicYear: d.metadata?.academic_year || parsed.academicYear,
+            termNumber: d.metadata?.term_number || parsed.termNumber,
             amount: d.amount != null ? Number(d.amount) : undefined,
             currency: d.currency ?? 'NGN',
             invoiceNumber: d.invoice_number ?? undefined,
@@ -730,7 +754,10 @@ export function SchoolBillingDocsPanel() {
       ref: entry.ref,
       type: entry.type,
       school: entry.school,
+      schoolId: entry.schoolId || schoolId || undefined,
       term: entry.term,
+      academicYear,
+      termNumber,
       amount: entry.amount,
       currency: entry.currency,
       invoiceNumber: entry.invoiceNumber,
@@ -738,7 +765,7 @@ export function SchoolBillingDocsPanel() {
       hasHtml: Boolean(entry.html),
     };
     setRecentDocs(prev => {
-      const updated = [localEntry, ...prev.filter(d => !(d.ref === entry.ref && d.type === entry.type))].slice(0, 12);
+      const updated = [localEntry, ...prev.filter(d => !(d.ref === entry.ref && d.type === entry.type))].slice(0, 40);
       try {
         // Keep local list light — full HTML lives in the server archive.
         localStorage.setItem(DOCS_STORAGE_KEY, JSON.stringify(updated.map(({ hasHtml, archiveId, ...rest }) => rest)));
@@ -767,6 +794,8 @@ export function SchoolBillingDocsPanel() {
           variant: entry.type,
           document_title: DOC_META[entry.type].title,
           document_code: DOC_META[entry.type].code,
+          academic_year: academicYear,
+          term_number: termNumber,
         },
       }),
     })
@@ -787,7 +816,7 @@ export function SchoolBillingDocsPanel() {
       if (!r.ok) throw new Error(j.error || 'Could not open document');
       const html = j.data?.html_body || j.data?.metadata?.html;
       if (!html || typeof html !== 'string') {
-        alert('This older document only saved a summary (logo/ref), not the full page. Generate it again to keep a copy you can reopen.');
+        alert('This older document only saved a summary (logo/ref), not the full page. Use "Load Session" to regenerate it in full.');
         return;
       }
       const w = window.open('', '_blank', 'width=960,height=820');
@@ -801,6 +830,44 @@ export function SchoolBillingDocsPanel() {
       alert(e.message ?? 'Failed to open document');
     }
   }, []);
+
+  /**
+   * Restore a published/saved document's School + Session + Term back into the
+   * generator above, optionally switching its document type (e.g. from Payment
+   * Register -> Billing Statement or Fee Slips) so staff can regenerate or edit cleanly.
+   */
+  const loadArchivedDocIntoSession = useCallback((doc: RecentDoc, targetType?: DocType) => {
+    const nextType = targetType ?? doc.type;
+    const matchedSchool =
+      (doc.schoolId ? schools.find((s) => s.id === doc.schoolId) : undefined)
+      ?? schools.find((s) => s.name.trim().toLowerCase() === doc.school.trim().toLowerCase());
+    if (matchedSchool) {
+      setSchoolId(matchedSchool.id);
+    }
+    const parsed = parseSessionFromTermLabel(doc.term);
+    const nextYear = doc.academicYear || parsed.academicYear;
+    const nextTerm = doc.termNumber || parsed.termNumber;
+    if (nextYear) setAcademicYear(nextYear);
+    if (nextTerm) setTermNumber(nextTerm);
+    const isPastSession =
+      (nextYear && nextYear !== LIVE_SCHOOL_TERM.academicYear)
+      || (nextTerm && nextTerm !== LIVE_SCHOOL_TERM.termNumber);
+    if (isPastSession) {
+      setIncludeHistorical(true);
+      setCurrentSessionOnly(false);
+    }
+    if (doc.currency) setCurrency(doc.currency);
+    setDocType(nextType);
+    setSelectedClassId('');
+    setRosterResult(null);
+    setPreviewHtml(null);
+    if (typeof window !== 'undefined') {
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    }
+    toast.success(
+      `Loaded ${matchedSchool?.name || doc.school || 'school'} (${doc.term || 'session'}) as ${DOC_META[nextType]?.short || nextType}.`,
+    );
+  }, [schools]);
 
   const deleteArchivedDoc = useCallback(async (doc: RecentDoc) => {
     if (!confirm(`Archive ${doc.ref}? Its financial history will be preserved.`)) return;
@@ -2716,76 +2783,150 @@ body{background:#fff;color:#111;-webkit-print-color-adjust:exact;print-color-adj
         </div>
       )}
 
-      {/* ── Recent Documents ───────────────────────────────────────── */}
-      {recentDocs.length > 0 && (
-        <div className="pt-2">
-          <div className="flex items-center gap-2 mb-3">
-            <ClockIcon className="w-4 h-4 text-muted-foreground" />
-            <p className="text-[10px] font-black uppercase tracking-widest text-muted-foreground">Saved Documents</p>
-            <button
-              onClick={() => void clearRecentDocs()}
-              className="ml-auto text-[9px] text-rose-600 dark:text-rose-400 hover:text-rose-700 dark:hover:text-rose-300 uppercase tracking-widest font-black"
-            >
-              Delete all
-            </button>
-          </div>
-          <div className="space-y-2">
-            {recentDocs.map(doc => {
-              const meta = DOC_META[doc.type] ?? DOC_META.billing_statement;
-              const tone =
-                doc.type === 'payment_register' ? 'bg-emerald-500/10 text-emerald-600 dark:text-emerald-400' :
-                  doc.type === 'attendance_roster' ? 'bg-sky-500/10 text-sky-600 dark:text-sky-400' :
-                    doc.type === 'fee_slips' ? 'bg-fuchsia-500/10 text-fuchsia-600 dark:text-fuchsia-400' :
-                      'bg-violet-500/10 text-violet-600 dark:text-violet-400';
-              return (
-                <div key={`${doc.ref}-${doc.type}-${doc.date}`} className="flex items-center gap-3 px-3 py-2.5 bg-card border border-border rounded-lg">
-                  <div className={`w-9 h-9 rounded-md flex flex-col items-center justify-center ${tone}`}>
-                    <span className="text-xs leading-none">{meta.emoji}</span>
-                    <span className="text-[7px] font-black tracking-wider mt-0.5">{meta.code}</span>
-                  </div>
-                  <div className="flex-1 min-w-0">
-                    <div className="flex items-center gap-2 flex-wrap">
-                      <p className="text-xs font-black text-foreground">{meta.title}</p>
-                      <span className="text-[9px] font-mono font-bold text-muted-foreground">{doc.ref}</span>
-                      {doc.invoiceNumber && doc.invoiceNumber !== doc.ref && (
-                        <span className="text-[9px] font-black text-emerald-600 dark:text-emerald-400 bg-emerald-500/10 border border-emerald-500/20 px-1.5 py-0.5 rounded-full uppercase tracking-widest">
-                          → {doc.invoiceNumber}
-                        </span>
-                      )}
-                      {!doc.hasHtml && (
-                        <span className="text-[9px] font-bold text-amber-600/90 dark:text-amber-400/90 uppercase tracking-widest">summary only</span>
-                      )}
+      {/* ── Saved & Published Documents (Retrieve, Load Session, Change Type) ── */}
+      {recentDocs.length > 0 && (() => {
+        const q = archiveQuery.trim().toLowerCase();
+        const filteredDocs = recentDocs.filter((doc) => {
+          const matchType = archiveTypeFilter === 'all' || doc.type === archiveTypeFilter;
+          const matchQuery = !q
+            || doc.school.toLowerCase().includes(q)
+            || doc.ref.toLowerCase().includes(q)
+            || doc.term.toLowerCase().includes(q)
+            || (doc.invoiceNumber || '').toLowerCase().includes(q)
+            || (DOC_META[doc.type]?.title || '').toLowerCase().includes(q);
+          return matchType && matchQuery;
+        });
+        return (
+          <div className="pt-2 space-y-3">
+            <div className="flex flex-wrap items-center gap-2">
+              <ClockIcon className="w-4 h-4 text-muted-foreground" />
+              <p className="text-[10px] font-black uppercase tracking-widest text-muted-foreground">
+                Saved &amp; Published Documents ({filteredDocs.length} of {recentDocs.length})
+              </p>
+              <button
+                type="button"
+                onClick={() => void clearRecentDocs()}
+                className="ml-auto text-[9px] text-rose-600 dark:text-rose-400 hover:text-rose-700 dark:hover:text-rose-300 uppercase tracking-widest font-black"
+              >
+                Delete all
+              </button>
+            </div>
+
+            {/* Search & Document Type filter */}
+            <div className="flex flex-col sm:flex-row gap-2">
+              <input
+                type="text"
+                aria-label="Search saved finance documents"
+                value={archiveQuery}
+                onChange={(e) => setArchiveQuery(e.target.value)}
+                placeholder="Retrieve by school, ref number, invoice #, or term…"
+                className="flex-1 min-h-9 rounded-lg border border-border bg-card px-3 py-1.5 text-xs text-foreground placeholder:text-muted-foreground outline-none focus:border-primary"
+              />
+              <select
+                aria-label="Filter saved documents by type"
+                value={archiveTypeFilter}
+                onChange={(e) => setArchiveTypeFilter(e.target.value as 'all' | DocType)}
+                className="min-h-9 rounded-lg border border-border bg-card px-3 py-1.5 text-xs font-bold text-foreground outline-none focus:border-primary"
+              >
+                <option value="all">All Document Types</option>
+                {(Object.keys(DOC_META) as DocType[]).map((k) => (
+                  <option key={`arch-filter-${k}`} value={k}>{DOC_META[k].short}</option>
+                ))}
+              </select>
+            </div>
+
+            {filteredDocs.length === 0 ? (
+              <p className="py-4 text-center text-xs text-muted-foreground border border-dashed border-border rounded-xl">
+                No saved documents match your filter.
+              </p>
+            ) : (
+              <div className="space-y-2">
+                {filteredDocs.map(doc => {
+                  const meta = DOC_META[doc.type] ?? DOC_META.billing_statement;
+                  const tone =
+                    doc.type === 'payment_register' ? 'bg-emerald-500/10 text-emerald-600 dark:text-emerald-400' :
+                      doc.type === 'attendance_roster' ? 'bg-sky-500/10 text-sky-600 dark:text-sky-400' :
+                        doc.type === 'fee_slips' ? 'bg-fuchsia-500/10 text-fuchsia-600 dark:text-fuchsia-400' :
+                          'bg-violet-500/10 text-violet-600 dark:text-violet-400';
+                  return (
+                    <div key={`${doc.ref}-${doc.type}-${doc.date}`} className="flex flex-col sm:flex-row sm:items-center gap-2.5 px-3 py-2.5 bg-card border border-border rounded-xl">
+                      <div className="flex items-center gap-3 flex-1 min-w-0">
+                        <div className={`w-9 h-9 rounded-md flex flex-col items-center justify-center shrink-0 ${tone}`}>
+                          <span className="text-xs leading-none">{meta.emoji}</span>
+                          <span className="text-[7px] font-black tracking-wider mt-0.5">{meta.code}</span>
+                        </div>
+                        <div className="flex-1 min-w-0">
+                          <div className="flex items-center gap-2 flex-wrap">
+                            <p className="text-xs font-black text-foreground">{meta.title}</p>
+                            <span className="text-[9px] font-mono font-bold text-muted-foreground">{doc.ref}</span>
+                            {doc.invoiceNumber && doc.invoiceNumber !== doc.ref && (
+                              <span className="text-[9px] font-black text-emerald-600 dark:text-emerald-400 bg-emerald-500/10 border border-emerald-500/20 px-1.5 py-0.5 rounded-full uppercase tracking-widest">
+                                → {doc.invoiceNumber}
+                              </span>
+                            )}
+                            {!doc.hasHtml && (
+                              <span className="text-[9px] font-bold text-amber-600/90 dark:text-amber-400/90 uppercase tracking-widest">summary only</span>
+                            )}
+                          </div>
+                          <p className="text-[10px] text-muted-foreground truncate">
+                            {doc.school} · {doc.term}
+                            {doc.amount && doc.currency ? ` · ${doc.currency === 'USD' ? '$' : '₦'}${doc.amount.toLocaleString('en-NG')}` : ''}
+                          </p>
+                        </div>
+                      </div>
+                      <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+                        <button
+                          type="button"
+                          onClick={() => void openArchivedDoc(doc)}
+                          className="px-2.5 py-1.5 rounded-lg text-[10px] font-black uppercase tracking-wider bg-primary/10 text-primary border border-primary/25 hover:bg-primary/20"
+                        >
+                          Open
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => loadArchivedDocIntoSession(doc)}
+                          title="Load this school, term, and session back into the generator above"
+                          className="px-2.5 py-1.5 rounded-lg text-[10px] font-black uppercase tracking-wider bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 border border-emerald-500/25 hover:bg-emerald-500/20"
+                        >
+                          Load Session
+                        </button>
+                        <select
+                          aria-label={`Change document type for ${doc.ref}`}
+                          value=""
+                          onChange={(e) => {
+                            const next = e.target.value as DocType;
+                            if (next) loadArchivedDocIntoSession(doc, next);
+                          }}
+                          className="rounded-lg border border-border bg-background px-2 py-1.5 text-[10px] font-bold text-foreground outline-none focus:border-primary"
+                        >
+                          <option value="">Switch Type…</option>
+                          {(Object.keys(DOC_META) as DocType[])
+                            .filter((k) => k !== doc.type)
+                            .map((k) => (
+                              <option key={`sw-${doc.ref}-${k}`} value={k}>
+                                → {DOC_META[k].short}
+                              </option>
+                            ))}
+                        </select>
+                        <button
+                          type="button"
+                          onClick={() => void deleteArchivedDoc(doc)}
+                          className="px-2.5 py-1.5 rounded-lg text-[10px] font-black uppercase tracking-wider bg-rose-500/10 text-rose-600 dark:text-rose-400 border border-rose-500/20 hover:bg-rose-500/20"
+                        >
+                          Delete
+                        </button>
+                      </div>
                     </div>
-                    <p className="text-[10px] text-muted-foreground truncate">
-                      {doc.school} · {doc.term}
-                      {doc.amount && doc.currency ? ` · ${doc.currency === 'USD' ? '$' : '₦'}${doc.amount.toLocaleString('en-NG')}` : ''}
-                    </p>
-                  </div>
-                  <div className="flex items-center gap-1.5 shrink-0">
-                    <button
-                      type="button"
-                      onClick={() => void openArchivedDoc(doc)}
-                      className="px-2.5 py-1.5 rounded-lg text-[9px] font-black uppercase tracking-widest bg-primary/10 text-primary border border-primary/20 hover:bg-primary/20"
-                    >
-                      Open
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => void deleteArchivedDoc(doc)}
-                      className="px-2.5 py-1.5 rounded-lg text-[9px] font-black uppercase tracking-widest bg-rose-500/10 text-rose-600 dark:text-rose-400 border border-rose-500/20 hover:bg-rose-500/20"
-                    >
-                      Delete
-                    </button>
-                  </div>
-                </div>
-              );
-            })}
+                  );
+                })}
+              </div>
+            )}
+            <p className="text-[10px] text-muted-foreground">
+              <strong>Open</strong> reopens the saved printable PDF/HTML · <strong>Load Session</strong> restores that school &amp; term into the form above · <strong>Switch Type</strong> converts that same session into another finance document type.
+            </p>
           </div>
-          <p className="text-[9px] text-muted-foreground mt-2">
-            Open reopens the full printable document. Delete removes it permanently.
-          </p>
-        </div>
-      )}
+        );
+      })()}
     </div>
   );
 }
