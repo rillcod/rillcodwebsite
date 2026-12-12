@@ -29,6 +29,7 @@ import { getSessionBoundary } from '@/lib/academic/session-scope';
 import { NewSessionQuickStartBanner } from '@/components/classes/NewSessionQuickStartBanner';
 import { IssuedCredentialsCard } from '@/components/classes/IssuedCredentialsCard';
 import { ClassCredentialsSheetCard } from '@/components/classes/ClassCredentialsSheetCard';
+import { ClassAssessmentResultsHub } from '@/components/classes/ClassAssessmentResultsHub';
 import { fetchActionJson, fetchJsonWithTimeout, withTimeout } from '@/lib/async-timeout';
 import {
   buildAssignmentNewHref,
@@ -4036,192 +4037,50 @@ export default function ClassDetailPage() {
 
               {/* Focused Assessment Bar — create work on the left, mark & sync on the right (zero header repetition) */}
               {activeOperation === 'assessment' && (
-                <div className="min-w-0 space-y-3">
-                  <div className="flex flex-wrap items-center justify-between gap-2.5 rounded-2xl border border-border bg-muted/20 p-3">
-                    {!isSchool && (
-                      <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label="Issue new assessment">
-                        <span className="text-[10px] font-black uppercase tracking-wider text-muted-foreground mr-1">
-                          New:
-                        </span>
-                        <Link
-                          href={buildAssignmentNewHref({
-                            classId: id,
-                            courseId: searchParams.get('course_id') || cls?.current_course_id,
-                          })}
-                          className="inline-flex min-h-9 items-center gap-1 rounded-xl bg-primary px-3 py-1.5 text-xs font-black text-primary-foreground shadow-sm hover:opacity-90"
-                        >
-                          <PlusIcon className="h-3.5 w-3.5" />
-                          Assignment
-                        </Link>
-                        <Link
-                          href={buildCbtNewHref({
-                            classId: id,
-                            courseId: searchParams.get('course_id') || cls?.current_course_id,
-                            programId: cls?.program_id,
-                            schoolId: cls?.school_id,
-                          })}
-                          className="inline-flex min-h-9 items-center gap-1 rounded-xl border border-amber-500/40 bg-amber-500/10 px-3 py-1.5 text-xs font-black text-amber-800 dark:text-amber-300 hover:bg-amber-500/20"
-                        >
-                          <PlusIcon className="h-3.5 w-3.5" />
-                          {assessmentPolicy?.usesHostEvaluation ? 'Practice CBT' : 'CBT Exam'}
-                        </Link>
-                        <Link
-                          href={buildProjectNewHref({
-                            classId: id,
-                            courseId: searchParams.get('course_id') || cls?.current_course_id,
-                          })}
-                          className="inline-flex min-h-9 items-center gap-1 rounded-xl border border-border bg-card px-3 py-1.5 text-xs font-bold text-foreground hover:border-primary/40"
-                        >
-                          <PlusIcon className="h-3.5 w-3.5 text-primary" />
-                          Project
-                        </Link>
-                        <Link
-                          href={`/dashboard/exams/new?class_id=${id}${searchParams.get('course_id') || cls?.current_course_id
-                            ? `&course_id=${searchParams.get('course_id') || cls?.current_course_id}`
-                            : ''
-                            }${cls?.program_id ? `&program_id=${cls.program_id}` : ''}`}
-                          className="inline-flex min-h-9 items-center gap-1 rounded-xl border border-border bg-card px-3 py-1.5 text-xs font-bold text-foreground hover:border-primary/40"
-                        >
-                          <PlusIcon className="h-3.5 w-3.5 text-primary" />
-                          Written Exam
-                        </Link>
-                      </div>
-                    )}
-
-                    <div className="flex flex-wrap items-center gap-2" role="group" aria-label="Mark and view results">
-                      {!isSchool && (
-                        <Link
-                          href={`/dashboard/grades?class_id=${id}`}
-                          className="inline-flex min-h-9 items-center gap-1.5 rounded-xl bg-emerald-700 hover:bg-emerald-800 px-3.5 py-1.5 text-xs font-black text-white shadow-sm transition-colors"
-                        >
-                          <AcademicCapIcon className="h-3.5 w-3.5" />
-                          Mark Work
-                          {assessmentSummary.awaiting_review > 0 && (
-                            <span className="rounded-full bg-amber-400 px-1.5 py-0.5 text-[10px] font-black text-black">
-                              {assessmentSummary.awaiting_review}
-                            </span>
-                          )}
-                        </Link>
-                      )}
-                      {assessmentPolicy?.usesHostEvaluation && (
-                        <Link
-                          href={buildResultsHref({
-                            classId: id,
-                            courseId: searchParams.get('course_id') || cls?.current_course_id,
-                          })}
-                          className="inline-flex min-h-9 items-center rounded-xl border border-primary/40 bg-primary/10 px-3 py-1.5 text-xs font-black text-primary hover:bg-primary/20"
-                        >
-                          {assessmentCopy?.resultsAction ?? 'School Scores'}
-                        </Link>
-                      )}
-                    </div>
-                  </div>
-
-                  {!isSchool && assessmentPolicy?.usesHostEvaluation ? (
-                    <div className="rounded-2xl border border-primary/20 bg-primary/[0.03] p-3.5 sm:p-4 space-y-3">
-                      <div className="flex flex-wrap items-center justify-between gap-2">
-                        <div>
-                          <h3 className="text-xs font-black uppercase tracking-wider text-foreground">
-                            Record official school papers
-                          </h3>
-                          <p className="mt-0.5 text-[11px] font-semibold text-muted-foreground">
-                            First Test + Second Test + Examination · live 3-paper sync · mobile entry &amp; official broadsheet PDF
-                          </p>
-                        </div>
-                        <div className="flex flex-wrap items-center gap-2">
-                          {currentTermStudents.length > 0 && (
-                            <button
-                              type="button"
-                              onClick={() =>
-                                printBlankClassMarkSheet({
-                                  students: currentTermStudents.map((s: any) => ({
-                                    id: s.id,
-                                    full_name: s.full_name || 'Student',
-                                    grade: s.grade ?? null,
-                                    section_class: s.section_class || cls?.name || null,
-                                  })),
-                                  className: cls?.name || 'Class',
-                                  courseName: cls?.programs?.name || 'Coding & STEM',
-                                  schoolName: cls?.schools?.name ?? null,
-                                  instructorName: cls?.portal_users?.full_name || profile?.full_name || null,
-                                  scoringMode: 'host_papers',
-                                })
-                              }
-                              className="inline-flex min-h-9 items-center gap-1.5 rounded-xl border border-border bg-card px-3 py-1.5 text-[11px] font-black text-foreground hover:border-primary/40"
-                            >
-                              <PrinterIcon className="h-3.5 w-3.5 text-primary" /> Blank Paper Sheet
-                            </button>
-                          )}
-                          {profile?.role === 'admin' && cls?.school_id && (
-                            <button
-                              type="button"
-                              onClick={async () => {
-                                if (!confirm('Switch this school from Official 3-Paper mode (1st Test, 2nd Test, Exam) to the 6-Component WAEC continuous assessment model?')) return;
-                                const res = await fetch(`/api/schools/${cls.school_id}`, {
-                                  method: 'PATCH',
-                                  headers: { 'Content-Type': 'application/json' },
-                                  body: JSON.stringify({ programme_standing: 'optional' }),
-                                });
-                                if (res.ok) await fetchData();
-                              }}
-                              className="inline-flex min-h-9 items-center rounded-xl border border-border bg-background px-2.5 py-1 text-[10px] font-bold text-muted-foreground hover:text-foreground"
-                            >
-                              Switch to 6-Box WAEC
-                            </button>
-                          )}
-                        </div>
-                      </div>
-                      <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
-                        {(['first_test', 'second_test', 'examination'] as const).map((kind) => (
-                          <Link
-                            key={kind}
-                            href={hostPaperDatasheetHref({
-                              kind,
-                              classId: id,
-                              courseId: searchParams.get('course_id') || cls?.current_course_id,
-                              programId: cls?.program_id,
-                              schoolId: cls?.school_id,
-                            })}
-                            className="inline-flex min-h-12 items-center justify-between rounded-xl border border-border bg-card px-3.5 py-2 text-xs font-black text-foreground shadow-sm transition-all hover:border-primary/50 hover:text-primary"
-                          >
-                            <span className="flex flex-col">
-                              <span>{kind === 'first_test' ? 'First Test' : kind === 'second_test' ? 'Second Test' : 'Examination'}</span>
-                              <span className="text-[10px] font-semibold text-muted-foreground">
-                                {kind === 'examination' ? 'Suggested /60 · Hall or CBT' : 'Suggested /20 · Hall or CBT'}
-                              </span>
-                            </span>
-                            <ChevronRightIcon className="h-4 w-4 shrink-0" />
-                          </Link>
-                        ))}
-                      </div>
-                    </div>
-                  ) : !isSchool && profile?.role === 'admin' && cls?.school_id ? (
-                    <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-border bg-card/70 px-4 py-3">
-                      <div className="min-w-0">
-                        <p className="text-xs font-black text-foreground">
-                          Active Pathway: 6-Component WAEC Continuous Assessment
-                        </p>
-                        <p className="mt-0.5 text-[11px] text-muted-foreground">
-                          Does {cls?.schools?.name || 'this school'} grade by <strong>First Test + Second Test + Examination</strong> instead? Enable Official School Papers in one click.
-                        </p>
-                      </div>
-                      <button
-                        type="button"
-                        onClick={async () => {
-                          const res = await fetch(`/api/schools/${cls.school_id}`, {
-                            method: 'PATCH',
-                            headers: { 'Content-Type': 'application/json' },
-                            body: JSON.stringify({ programme_standing: 'compulsory' }),
-                          });
-                          if (res.ok) await fetchData();
-                        }}
-                        className="inline-flex min-h-10 shrink-0 items-center gap-1.5 rounded-xl border border-primary/35 bg-primary/10 px-3.5 py-2 text-xs font-black text-primary hover:bg-primary/20"
-                      >
-                        Enable 1st Test · 2nd Test · Exam
-                      </button>
-                    </div>
-                  ) : null}
-                </div>
+                <ClassAssessmentResultsHub
+                  classId={id}
+                  className={cls?.name || 'Class'}
+                  courseId={searchParams.get('course_id') || cls?.current_course_id}
+                  programId={cls?.program_id}
+                  schoolId={cls?.school_id}
+                  schoolName={cls?.schools?.name}
+                  termLabel={cls?.academic_terms?.term_label || liveSessionBoundary.termLabel}
+                  academicYear={cls?.academic_terms?.academic_year || liveSessionBoundary.periodLabel}
+                  isSchool={isSchool}
+                  isAdmin={profile?.role === 'admin'}
+                  awaitingReviewCount={assessmentSummary.awaiting_review}
+                  students={confirmedCurrentStudents}
+                  assessmentPolicy={assessmentPolicy}
+                  resultsActionLabel={assessmentCopy?.resultsAction}
+                  onPrintBlankSheet={() => {
+                    const sheetStudents = confirmedCurrentStudents.length > 0 ? confirmedCurrentStudents : currentTermStudents;
+                    printBlankClassMarkSheet({
+                      students: sheetStudents.map((s: any) => ({
+                        id: s.id,
+                        full_name: s.full_name || 'Student',
+                        grade: s.grade ?? null,
+                        section_class: s.section_class || cls?.name || null,
+                      })),
+                      className: cls?.name || 'Class',
+                      courseName: cls?.programs?.name || 'Coding & STEM',
+                      schoolName: cls?.schools?.name ?? null,
+                      schoolLogoUrl: cls?.schools?.logo_url ?? null,
+                      term: cls?.academic_terms?.term_label || liveSessionBoundary.termLabel,
+                      academicYear: cls?.academic_terms?.academic_year || liveSessionBoundary.periodLabel,
+                      instructorName: cls?.portal_users?.full_name || profile?.full_name || null,
+                      scoringMode: assessmentPolicy?.usesHostEvaluation ? 'host_papers' : 'rillcod_weighted',
+                    });
+                  }}
+                  onToggleHostPapers={async (nextStanding) => {
+                    if (!cls?.school_id) return;
+                    const res = await fetch(`/api/schools/${cls.school_id}`, {
+                      method: 'PATCH',
+                      headers: { 'Content-Type': 'application/json' },
+                      body: JSON.stringify({ programme_standing: nextStanding }),
+                    });
+                    if (res.ok) await fetchData();
+                  }}
+                />
               )}
 
               {/* Compact 1-line bar for sessions & parent broadcast */}
