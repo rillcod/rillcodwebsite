@@ -719,8 +719,13 @@ export default function DashboardNavigation() {
 
           { divider: true, label: "Reports" },
           {
+            name: "Write Reports",
+            href: "/dashboard/reports/builder",
+            icon: ClipboardDocumentListIcon,
+          },
+          {
             name: "Results",
-            href: "/dashboard/academic/results",
+            href: "/dashboard/results",
             icon: DocumentChartBarIcon,
           },
 
@@ -1043,7 +1048,7 @@ export default function DashboardNavigation() {
     student: ["Dashboard", "Learning Center", "Assignments", "Grades"],
     school: ["Dashboard", "Classes", "Finance Center", "WhatsApp Inbox"],
     admin: ["Dashboard", "Office Center", "Records", "Write"],
-    teacher: ["Dashboard", "My Classes", "Mark work", "Class progress"],
+    teacher: ["Dashboard", "My Classes", "Mark work", "Results"],
     parent: ["Dashboard", "My Children", "Report Cards", "Finance Center"],
   };
   const bottomNavNames = bottomNavByRole[profile?.role ?? ""] ?? ["Dashboard"];
