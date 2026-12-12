@@ -7,6 +7,7 @@ import {
   emptyHostPaperMarks,
   formatHostMark,
   HOST_PAPER_SCALE_PRESETS,
+  hostAssessmentKindFromExam,
   hostAssessmentMetricFields,
   hostPaperLabel,
   hostPapersFromMetrics,
@@ -95,6 +96,7 @@ export function QuickClassScoreTable({
   const [exMax, setExMax] = useState(60);
   const [rowsById, setRowsById] = useState<Record<string, RowDraft>>({});
   const [loadingExisting, setLoadingExisting] = useState(true);
+  const [autoFilling, setAutoFilling] = useState(false);
   const [batchBusy, setBatchBusy] = useState<'save' | 'publish' | null>(null);
   const [progressText, setProgressText] = useState('');
   const [tableError, setTableError] = useState('');
@@ -613,6 +615,124 @@ export function QuickClassScoreTable({
     }
   };
 
+  const runAutoFillRecorded = async () => {
+    if (autoFilling || batchBusy || students.length === 0) return;
+    setAutoFilling(true);
+    setTableError('');
+    setProgressText('Pulling recorded CBT, test, assignment & attendance marks…');
+    try {
+      const db = createClient();
+      const studentIds = students.map((s) => s.id).filter((id) => !id.startsWith('manual-') && !id.startsWith('students-'));
+      if (studentIds.length === 0) return;
+
+      const [cbtRes, subRes, attRes] = await Promise.all([
+        db
+          .from('cbt_sessions')
+          .select('user_id, score, status, cbt_exams(title, metadata, class_id, course_id)')
+          .in('user_id', studentIds)
+          .in('status', ['completed', 'passed', 'failed', 'pending_grading']),
+        db
+          .from('assignment_submissions')
+          .select('portal_user_id, grade, status')
+          .in('portal_user_id', studentIds)
+          .eq('status', 'graded'),
+        db
+          .from('attendance')
+          .select('user_id, status')
+          .in('user_id', studentIds),
+      ]);
+
+      const cbtByStudent = new Map<string, { t1?: number; t2?: number; exam?: number; fallbackExam?: number }>();
+      for (const row of (cbtRes.data ?? []) as any[]) {
+        const uid = row.user_id as string | undefined;
+        const pct = Number(row.score);
+        if (!uid || !Number.isFinite(pct)) continue;
+        const exam = Array.isArray(row.cbt_exams) ? row.cbt_exams[0] : row.cbt_exams;
+        if (sessionConfig.course_id && exam?.course_id && exam.course_id !== sessionConfig.course_id) continue;
+        const kind = hostAssessmentKindFromExam(exam ?? {});
+        const entry = cbtByStudent.get(uid) ?? {};
+        if (kind === 'first_test') entry.t1 = Math.max(entry.t1 ?? -1, Math.round((pct * t1Max) / 100));
+        else if (kind === 'second_test') entry.t2 = Math.max(entry.t2 ?? -1, Math.round((pct * t2Max) / 100));
+        else if (kind === 'examination') entry.exam = Math.max(entry.exam ?? -1, Math.round((pct * exMax) / 100));
+        else entry.fallbackExam = Math.max(entry.fallbackExam ?? -1, Math.round((pct * exMax) / 100));
+        cbtByStudent.set(uid, entry);
+      }
+
+      const subByStudent = new Map<string, number[]>();
+      for (const row of (subRes.data ?? []) as any[]) {
+        const uid = row.portal_user_id as string | undefined;
+        const g = Number(row.grade);
+        if (!uid || !Number.isFinite(g)) continue;
+        const arr = subByStudent.get(uid) ?? [];
+        arr.push(Math.max(0, Math.min(100, Math.round(g))));
+        subByStudent.set(uid, arr);
+      }
+
+      const attByStudent = new Map<string, { present: number; total: number }>();
+      for (const row of (attRes.data ?? []) as any[]) {
+        const uid = row.user_id as string | undefined;
+        if (!uid) continue;
+        const cur = attByStudent.get(uid) ?? { present: 0, total: 0 };
+        cur.total += 1;
+        if (row.status === 'present' || row.status === 'late') cur.present += 1;
+        attByStudent.set(uid, cur);
+      }
+
+      let filledStudents = 0;
+      setRowsById((prev) => {
+        const next = { ...prev };
+        for (const stu of students) {
+          const cur = next[stu.id];
+          if (!cur || cur.existingReport?.is_published) continue;
+          const cbt = cbtByStudent.get(stu.id);
+          const subs = subByStudent.get(stu.id);
+          const att = attByStudent.get(stu.id);
+
+          let changed = false;
+          const updated: RowDraft = { ...cur };
+          if (paperMode !== 'exam_only' && !updated.t1 && cbt?.t1 != null) {
+            updated.t1 = String(Math.min(t1Max, cbt.t1));
+            changed = true;
+          }
+          if (paperMode === 'three_papers' && !updated.t2 && cbt?.t2 != null) {
+            updated.t2 = String(Math.min(t2Max, cbt.t2));
+            changed = true;
+          }
+          const pulledExam = cbt?.exam ?? cbt?.fallbackExam;
+          if (!updated.exam && pulledExam != null) {
+            updated.exam = String(Math.min(exMax, pulledExam));
+            changed = true;
+          }
+          if (!updated.assignments && subs && subs.length > 0) {
+            updated.assignments = String(Math.round(subs.reduce((a, b) => a + b, 0) / subs.length));
+            changed = true;
+          }
+          if (!updated.attendance && att && att.total > 0) {
+            updated.attendance = String(Math.round((att.present / att.total) * 100));
+            changed = true;
+          }
+          if (changed) {
+            updated.dirty = true;
+            next[stu.id] = updated;
+            filledStudents += 1;
+          }
+        }
+        return next;
+      });
+
+      setProgressText(
+        filledStudents > 0
+          ? `Auto-filled recorded marks for ${filledStudents} student${filledStudents === 1 ? '' : 's'} — review and tap Save Drafts or Save & Publish All.`
+          : 'No new recorded CBT, exam, or assignment marks found for blank cells.',
+      );
+    } catch (err: any) {
+      setTableError(err?.message || 'Could not pull recorded class marks.');
+      setProgressText('');
+    } finally {
+      setAutoFilling(false);
+    }
+  };
+
   const toggleRowUnlock = (studentId: string) => {
     setUnlockedIds((prev) => {
       const next = new Set(prev);
@@ -641,6 +761,15 @@ export function QuickClassScoreTable({
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
+          <button
+            type="button"
+            disabled={autoFilling || Boolean(batchBusy) || loadingExisting}
+            onClick={() => void runAutoFillRecorded()}
+            className="inline-flex items-center gap-1 rounded-lg bg-primary px-2.5 py-1 font-black text-primary-foreground shadow-sm hover:opacity-95 disabled:opacity-50 transition-opacity"
+            title="Pull recorded CBT, test, assignment & attendance marks into blank cells for this whole class"
+          >
+            <span>{autoFilling ? 'Pulling…' : '✨ Auto-Fill Recorded'}</span>
+          </button>
           <button
             type="button"
             onClick={() => setShowActivities((v) => !v)}
