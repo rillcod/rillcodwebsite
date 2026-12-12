@@ -323,7 +323,7 @@ export default function PrintableReport({ report, orgSettings }: PrintableReport
                                                         <span style={{ fontSize: '8px', fontWeight: 900, color: '#1e293b', textTransform: 'uppercase' }}>{row.label}</span>
                                                         <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
                                                             <span style={{ fontSize: '7.5px', fontWeight: 900, color: band.color, background: band.bg, padding: '1px 5px' }}>{band.label}</span>
-                                                            <span style={{ fontSize: '10.5px', fontWeight: 900, color: C.black, fontVariantNumeric: 'tabular-nums' }}>{row.value != null ? `${row.value}/100` : '—'}</span>
+                                                            <span style={{ fontSize: '10.5px', fontWeight: 900, color: C.black, fontVariantNumeric: 'tabular-nums' }}>{row.value != null ? `${row.value}%` : '—'}</span>
                                                         </span>
                                                     </div>
                                                     <div style={{ height: '5.5px', width: '100%', background: '#e2e8f0', border: '1px solid #cbd5e1' }}>

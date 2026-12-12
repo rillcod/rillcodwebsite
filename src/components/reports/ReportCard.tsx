@@ -446,7 +446,7 @@ export default function ReportCard({ report, orgSettings }: {
                                                 </div>
                                                 <div className="grid grid-cols-2 gap-x-4 gap-y-2">
                                                     {activeLearningItems.map((item) => (
-                                                        <MetricBar key={item.label} label={item.label} value={item.value} color={item.color} displayText={`${item.value}/100`} />
+                                                        <MetricBar key={item.label} label={item.label} value={item.value} color={item.color} displayText={`${item.value}%`} />
                                                     ))}
                                                 </div>
                                             </div>

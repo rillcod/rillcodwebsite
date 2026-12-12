@@ -468,7 +468,7 @@ export default function ModernReportCard({ report, orgSettings }: {
                                                                     <span style={{ fontSize: 7.5, fontWeight: 900, textTransform: 'uppercase', letterSpacing: '0.06em', color: '#334155' }}>{row.label}</span>
                                                                     <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
                                                                         <span style={{ fontSize: 7, fontWeight: 800, color: band.color, background: band.bg, padding: '1px 5px', borderRadius: isIndustrial ? 0 : 999 }}>{band.label}</span>
-                                                                        <span style={{ fontSize: 10, fontWeight: 900, color: '#0f172a', fontVariantNumeric: 'tabular-nums' }}>{row.value != null ? `${row.value}/100` : '—'}</span>
+                                                                        <span style={{ fontSize: 10, fontWeight: 900, color: '#0f172a', fontVariantNumeric: 'tabular-nums' }}>{row.value != null ? `${row.value}%` : '—'}</span>
                                                                     </span>
                                                                 </div>
                                                                 <div style={{ height: 5, width: '100%', background: '#e2e8f0', border: isIndustrial ? '1px solid #000' : 'none', borderRadius: isIndustrial ? 0 : 999, overflow: 'hidden' }}>

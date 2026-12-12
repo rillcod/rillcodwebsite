@@ -506,11 +506,15 @@ export type HostSchoolScoreboard = {
 };
 
 export function hostSchoolScoreboard(metrics: unknown): HostSchoolScoreboard | null {
-  if (parseScoreAuthority(metrics) !== "host_school") return null;
   const rec =
     metrics && typeof metrics === "object" && !Array.isArray(metrics)
       ? (metrics as Record<string, unknown>)
       : {};
+  const hasRecordedPapers =
+    rec.first_test_earned != null ||
+    rec.second_test_earned != null ||
+    rec.examination_earned != null;
+  if (parseScoreAuthority(metrics) !== "host_school" && !hasRecordedPapers) return null;
   const hasExplicitScope = Array.isArray(rec.active_papers) && rec.active_papers.length > 0;
   const activeKinds = parseActiveHostPapers(rec);
   const allMarks: HostPaperMarks = {

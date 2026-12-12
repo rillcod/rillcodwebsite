@@ -238,52 +238,20 @@ export function QuickClassScoreTable({
       return { papers, recorded, overall: null, grade: null, displayTotal: '—', testPct: null, examPct: null };
     }
 
-    if (scoreAuthority === 'host_school') {
-      const total = hostSchoolTotal(papers, recorded);
-      const pct = total?.percent ?? null;
-      return {
-        papers,
-        recorded,
-        overall: pct,
-        grade: pct != null ? getWAECGrade(pct).code : null,
-        displayTotal: total ? formatHostMark(total) : '—',
-        testPct: null,
-        examPct: null,
-      };
-    }
-
+    const total = hostSchoolTotal(papers, recorded);
+    const pct = total?.percent ?? null;
     const tEarned = (papers.first_test?.earned ?? 0) + (papers.second_test?.earned ?? 0);
     const tMax = (papers.first_test ? papers.first_test.max : 0) + (papers.second_test ? papers.second_test.max : 0);
     const testPct = tMax > 0 ? Math.round((tEarned / tMax) * 100) : null;
     const examPct = papers.examination ? papers.examination.percent : null;
-    const existing = draft.existingReport;
-    const existingEm = existing?.engagement_metrics ?? {};
-    const draftPractical = draft.practical.trim() !== '' ? Number(draft.practical) : parseOptionalScore(existing?.practical_score);
-    const draftAssignments = draft.assignments.trim() !== '' ? Number(draft.assignments) : parseOptionalScore(existing?.attendance_score);
-    const draftAttendance = draft.attendance.trim() !== '' ? Number(draft.attendance) : parseOptionalScore(existing?.participation_score);
-    const draftClasswork = draft.classwork.trim() !== '' ? Number(draft.classwork) : parseOptionalScore(existingEm.classwork_score);
-    const derived = deriveProgressReportResult(
-      {
-        theory_score: examPct,
-        practical_score: draftPractical,
-        attendance_score: draftAssignments,
-        participation_score: draftAttendance,
-        engagement_metrics: {
-          classwork_score: draftClasswork,
-          assessment_score: testPct,
-        },
-      },
-      weights,
-      { academicOnly: true },
-    );
     return {
       papers,
       recorded,
-      overall: derived.overallScore,
-      grade: derived.overallGrade,
-      displayTotal: `${derived.overallScore}/100`,
-      testPct,
-      examPct,
+      overall: pct,
+      grade: pct != null ? getWAECGrade(pct).code : null,
+      displayTotal: total ? formatHostMark(total) : '—',
+      testPct: scoreAuthority === 'host_school' ? null : testPct,
+      examPct: scoreAuthority === 'host_school' ? null : examPct,
     };
   };
 
