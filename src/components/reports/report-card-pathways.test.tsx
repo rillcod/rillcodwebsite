@@ -62,11 +62,11 @@ describe('progress report pathway rendering used by PDF capture', () => {
       expect(html).toContain('50/60');
       expect(html).toContain('80/100');
       expect(html).toContain('School paper total');
-      expect(html).toContain('Learning we taught');
-      expect(html).toContain('Assignments');
-      expect(html).toContain('Practical / Projects');
-      expect(html).toContain('Classwork');
-      expect(html).toContain('Attendance');
+      expect(html).toContain('Class Activities &amp; Projects (Non-Calculative)');
+      expect(html).toContain('Homework &amp; Assignments');
+      expect(html).toContain('Hands-On Practical &amp; Projects');
+      expect(html).toContain('In-Class Exercises');
+      expect(html).toContain('Class Attendance');
     });
 
     it(`${name} names missing school papers without assigning a failing grade`, () => {
@@ -89,21 +89,21 @@ describe('progress report pathway rendering used by PDF capture', () => {
   }
 
   for (const [name, render] of templates) {
-  it(`${name} keeps the optional Rillcod evidence pathway on its weighted report layout`, () => {
-    const rillcodReport = {
-      ...baseReport,
-      engagement_metrics: {
-        classwork_score: 78,
-        assessment_score: 80,
-        score_authority: 'rillcod',
-        programme_standing: 'optional',
-      },
-    };
-    const html = renderToStaticMarkup(render(rillcodReport));
+    it(`${name} keeps the optional Rillcod evidence pathway on its weighted report layout`, () => {
+      const rillcodReport = {
+        ...baseReport,
+        engagement_metrics: {
+          classwork_score: 78,
+          assessment_score: 80,
+          score_authority: 'rillcod',
+          programme_standing: 'optional',
+        },
+      };
+      const html = renderToStaticMarkup(render(rillcodReport));
 
     expect(html).toContain('Progress Report');
-    expect(html).toContain('Examination');
-    expect(html).toContain('Test / CA');
+    expect(html).toContain('Term Examination');
+    expect(html).toContain('Continuous Assessment (Tests)');
     expect(html).not.toContain('14/20');
     expect(html).not.toContain('First Test + Second Test + Examination');
   });

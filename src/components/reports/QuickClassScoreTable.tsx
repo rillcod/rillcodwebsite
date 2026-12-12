@@ -36,10 +36,17 @@ interface RowDraft {
   t1: string;
   t2: string;
   exam: string;
+  classwork: string;
+  practical: string;
+  assignments: string;
+  attendance: string;
   dirty: boolean;
   existingReport: any | null;
   importedRemark?: string;
 }
+
+type BatchFilter = 'all' | 'missing' | 'unsaved' | 'saved';
+type ScoreColKey = 't1' | 't2' | 'exam' | 'classwork' | 'practical' | 'assignments' | 'attendance';
 
 interface QuickClassScoreTableProps {
   students: QuickClassStudent[];
@@ -88,6 +95,12 @@ export function QuickClassScoreTable({
   const [batchBusy, setBatchBusy] = useState<'save' | 'publish' | null>(null);
   const [progressText, setProgressText] = useState('');
   const [tableError, setTableError] = useState('');
+  /** Finger-bump protection: saved draft rows start locked until tapped to unlock. */
+  const [lockSavedRows, setLockSavedRows] = useState(true);
+  const [unlockedIds, setUnlockedIds] = useState<Set<string>>(new Set());
+  const [rowFilter, setRowFilter] = useState<BatchFilter>('all');
+  const [searchQuery, setSearchQuery] = useState('');
+  const [showActivities, setShowActivities] = useState(false);
 
   const studentIdsKey = useMemo(() => students.map((s) => s.id).join(','), [students]);
 
@@ -154,6 +167,10 @@ export function QuickClassScoreTable({
             t1,
             t2,
             exam,
+            classwork: !isUnsetScore(em.classwork_score) ? String(Math.round(Number(em.classwork_score))) : '',
+            practical: !isUnsetScore(existing?.practical_score) ? String(Math.round(Number(existing.practical_score))) : '',
+            assignments: !isUnsetScore(existing?.participation_score) ? String(Math.round(Number(existing.participation_score))) : '',
+            attendance: !isUnsetScore(existing?.attendance_score) ? String(Math.round(Number(existing.attendance_score))) : '',
             dirty: false,
             existingReport: existing,
           };
@@ -286,10 +303,26 @@ export function QuickClassScoreTable({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [students, rowsById, t1Max, t2Max, exMax, scoreAuthority]);
 
-  const focusNextRowInput = (currentRowIdx: number, colName: 't1' | 't2' | 'exam') => {
-    for (let next = currentRowIdx + 1; next < students.length; next += 1) {
+  const focusCellInput = (currentRowIdx: number, colName: ScoreColKey, deltaRow: number, deltaCol = 0) => {
+    const activeCols: ScoreColKey[] = showActivities
+      ? ['t1', 't2', 'exam', 'classwork', 'practical', 'assignments', 'attendance']
+      : ['t1', 't2', 'exam'];
+    const colIdx = activeCols.indexOf(colName);
+    const targetCol = activeCols[colIdx + deltaCol] ?? colName;
+    if (deltaCol !== 0) {
       const el = document.querySelector<HTMLInputElement>(
-        `input[data-qrow="${next}"][data-qcol="${colName}"]:not(:disabled)`,
+        `input[data-qrow="${currentRowIdx}"][data-qcol="${targetCol}"]:not(:disabled)`,
+      );
+      if (el) {
+        el.focus();
+        el.select();
+      }
+      return;
+    }
+    const step = deltaRow >= 0 ? 1 : -1;
+    for (let next = currentRowIdx + step; next >= 0 && next < students.length; next += step) {
+      const el = document.querySelector<HTMLInputElement>(
+        `input[data-qrow="${next}"][data-qcol="${targetCol}"]:not(:disabled)`,
       );
       if (el) {
         el.focus();
@@ -366,9 +399,9 @@ export function QuickClassScoreTable({
         learning_milestones: existing?.learning_milestones ?? sessionConfig.learning_milestones ?? [],
         course_duration: sessionConfig.course_duration || null,
         theory_score: scoreAuthority === 'host_school' ? null : preview.examPct,
-        practical_score: parseOptionalScore(existing?.practical_score),
-        attendance_score: parseOptionalScore(existing?.attendance_score),
-        participation_score: parseOptionalScore(existing?.participation_score),
+        practical_score: draft.practical.trim() !== '' ? Number(draft.practical) : parseOptionalScore(existing?.practical_score),
+        attendance_score: draft.attendance.trim() !== '' ? Number(draft.attendance) : parseOptionalScore(existing?.attendance_score),
+        participation_score: draft.assignments.trim() !== '' ? Number(draft.assignments) : parseOptionalScore(existing?.participation_score),
         participation_grade:
           existing?.participation_grade ||
           (preview.overall >= 85 ? 'Active Learner' : preview.overall >= 70 ? 'Improving Steadily' : preview.overall >= 50 ? 'Needs Encouragement' : 'Needs Support'),
@@ -394,7 +427,7 @@ export function QuickClassScoreTable({
         show_payment_notice: sessionConfig.show_payment_notice,
         engagement_metrics: {
           ...existingEm,
-          classwork_score: parseOptionalScore(existingEm.classwork_score),
+          classwork_score: draft.classwork.trim() !== '' ? Number(draft.classwork) : parseOptionalScore(existingEm.classwork_score),
           assessment_score: scoreAuthority === 'host_school' ? null : preview.testPct,
           score_authority: scoreAuthority,
           programme_standing: scoreAuthority === 'host_school' ? 'compulsory' : 'optional',
@@ -473,8 +506,113 @@ export function QuickClassScoreTable({
       ? `Published ${publishedIds.length} report${publishedIds.length === 1 ? '' : 's'}${draftedIds.length > 0 ? ` (${draftedIds.length} saved as draft)` : ''}!`
       : `Saved ${draftedIds.length} draft report${draftedIds.length === 1 ? '' : 's'}!`;
     if (publishedIds.length > 0 || draftedIds.length > 0) {
+      // Re-lock newly saved rows so accidental finger-scrolls can't alter them
+      setUnlockedIds((prev) => {
+        const next = new Set(prev);
+        for (const sid of [...publishedIds, ...draftedIds]) next.delete(sid);
+        return next;
+      });
       onBatchSaved({ publishedIds, draftedIds, message: summary });
     }
+  };
+
+  const classStats = useMemo(() => {
+    const totals: number[] = [];
+    for (const stu of students) {
+      const d = rowsById[stu.id];
+      const p = computeRowPreview(d);
+      const val = d?.existingReport?.is_published
+        ? Number(d.existingReport.overall_score ?? p.overall)
+        : p.overall;
+      if (val !== null && Number.isFinite(val)) totals.push(val);
+    }
+    if (totals.length === 0) return { scored: 0, avg: null as number | null, highest: null as number | null, passRate: null as number | null };
+    const avg = Math.round(totals.reduce((a, b) => a + b, 0) / totals.length);
+    const highest = Math.max(...totals);
+    const passRate = Math.round((totals.filter((v) => v >= 50).length / totals.length) * 100);
+    return { scored: totals.length, avg, highest, passRate };
+  }, [students, rowsById, t1Max, t2Max, exMax, scoreAuthority, weights]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const savedDraftCount = useMemo(
+    () => students.filter((s) => rowsById[s.id]?.existingReport?.id && !rowsById[s.id]?.existingReport?.is_published).length,
+    [students, rowsById],
+  );
+
+  const filterCounts = useMemo(() => {
+    let missing = 0;
+    let unsaved = 0;
+    let saved = 0;
+    for (const stu of students) {
+      const d = rowsById[stu.id];
+      if (d?.dirty) unsaved += 1;
+      if (d?.existingReport?.id) saved += 1;
+      const p = computeRowPreview(d);
+      if (p.overall === null && !d?.existingReport?.is_published) missing += 1;
+    }
+    return { all: students.length, missing, unsaved, saved };
+  }, [students, rowsById, t1Max, t2Max, exMax, scoreAuthority, weights]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const filteredStudents = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    return students.filter((stu) => {
+      if (q && !(stu.full_name || '').toLowerCase().includes(q)) return false;
+      const d = rowsById[stu.id];
+      if (rowFilter === 'missing') {
+        const p = computeRowPreview(d);
+        return p.overall === null && !d?.existingReport?.is_published;
+      }
+      if (rowFilter === 'unsaved') return Boolean(d?.dirty);
+      if (rowFilter === 'saved') return Boolean(d?.existingReport?.id);
+      return true;
+    });
+  }, [students, rowsById, rowFilter, searchQuery, t1Max, t2Max, exMax, scoreAuthority, weights]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const updateCell = (studentId: string, col: ScoreColKey, rawValue: string, maxForCol: number) => {
+    const digits = rawValue.replace(/[^0-9]/g, '');
+    const clamped = digits === '' ? '' : String(Math.min(maxForCol, parseInt(digits, 10) || 0));
+    setRowsById((prev) => ({
+      ...prev,
+      [studentId]: {
+        ...(prev[studentId] ?? {
+          t1: '',
+          t2: '',
+          exam: '',
+          classwork: '',
+          practical: '',
+          assignments: '',
+          attendance: '',
+          dirty: true,
+          existingReport: null,
+        }),
+        [col]: clamped,
+        dirty: true,
+      },
+    }));
+  };
+
+  const handleCellKeyDown = (e: React.KeyboardEvent<HTMLInputElement>, rowIdx: number, col: ScoreColKey) => {
+    if (e.key === 'Enter' || e.key === 'ArrowDown') {
+      e.preventDefault();
+      focusCellInput(rowIdx, col, 1, 0);
+    } else if (e.key === 'ArrowUp') {
+      e.preventDefault();
+      focusCellInput(rowIdx, col, -1, 0);
+    } else if (e.key === 'ArrowRight' && e.currentTarget.selectionStart === e.currentTarget.value.length) {
+      e.preventDefault();
+      focusCellInput(rowIdx, col, 0, 1);
+    } else if (e.key === 'ArrowLeft' && e.currentTarget.selectionStart === 0) {
+      e.preventDefault();
+      focusCellInput(rowIdx, col, 0, -1);
+    }
+  };
+
+  const toggleRowUnlock = (studentId: string) => {
+    setUnlockedIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(studentId)) next.delete(studentId);
+      else next.add(studentId);
+      return next;
+    });
   };
 
   return (
@@ -482,13 +620,40 @@ export function QuickClassScoreTable({
       <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border bg-primary/5 px-3 py-2.5">
         <div>
           <p className="text-xs font-black uppercase tracking-wider text-foreground">
-            Quick Class Score Sheet · {students.length} Learners
+            Batch Class Score Sheet · {students.length} Learners
           </p>
           <p className="text-[11px] text-muted-foreground">
-            Type 1st Test, 2nd Test, or Exam — leave unused columns blank! Press <strong>Enter</strong> to jump down to the next student.
+            <strong>3 Priority Academic Metrics (1st Test + 2nd Test + Term Exam = /100)</strong> — Use <strong>Enter / Arrows</strong> to move fast.
           </p>
         </div>
-        <div className="flex flex-wrap items-center gap-2 text-[11px]">
+        <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
+          <button
+            type="button"
+            onClick={() => setShowActivities((v) => !v)}
+            className={`inline-flex items-center gap-1 rounded-lg border px-2.5 py-1 font-black transition-colors ${
+              showActivities
+                ? 'border-primary/40 bg-primary/15 text-primary'
+                : 'border-border bg-card text-muted-foreground hover:text-foreground'
+            }`}
+          >
+            <span>{showActivities ? '− Hide Activity Scores' : '+ Activity Scores'}</span>
+          </button>
+          {savedDraftCount > 0 && (
+            <button
+              type="button"
+              onClick={() => {
+                setLockSavedRows((v) => !v);
+                setUnlockedIds(new Set());
+              }}
+              className={`inline-flex items-center gap-1 rounded-lg border px-2.5 py-1 font-black transition-colors ${
+                lockSavedRows
+                  ? 'border-emerald-600/40 bg-emerald-500/15 text-emerald-800 dark:text-emerald-200'
+                  : 'border-amber-500/40 bg-amber-500/15 text-amber-900 dark:text-amber-200'
+              }`}
+            >
+              <span>{lockSavedRows ? '🔒 Saved Rows Locked' : '🔓 Editing Unlocked'}</span>
+            </button>
+          )}
           <label className="inline-flex items-center gap-1 rounded-lg border border-border bg-card px-2 py-1 font-bold text-muted-foreground">
             1st Max:
             <input
@@ -525,6 +690,49 @@ export function QuickClassScoreTable({
         </div>
       </div>
 
+      {/* Filter pills + quick search + live class summary */}
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border bg-muted/20 px-3 py-2 text-[11px]">
+        <div className="flex flex-wrap items-center gap-1.5">
+          {([
+            { id: 'all', label: `All (${filterCounts.all})` },
+            { id: 'missing', label: `Needs Scores (${filterCounts.missing})` },
+            { id: 'unsaved', label: `Unsaved (${filterCounts.unsaved})` },
+            { id: 'saved', label: `Saved (${filterCounts.saved})` },
+          ] as const).map((tab) => (
+            <button
+              key={tab.id}
+              type="button"
+              onClick={() => setRowFilter(tab.id)}
+              className={`rounded-lg px-2.5 py-1 font-black transition-colors ${
+                rowFilter === tab.id
+                  ? 'bg-primary text-primary-foreground shadow-sm'
+                  : 'border border-border bg-card text-muted-foreground hover:text-foreground'
+              }`}
+            >
+              {tab.label}
+            </button>
+          ))}
+          {students.length > 6 && (
+            <input
+              type="search"
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              placeholder="Find student…"
+              aria-label="Filter students in batch score sheet"
+              className="h-7 w-36 rounded-lg border border-border bg-background px-2.5 text-[11px] font-semibold text-foreground placeholder:text-muted-foreground focus:border-primary focus:outline-none"
+            />
+          )}
+        </div>
+        {classStats.scored > 0 && (
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-1 font-bold text-muted-foreground tabular-nums">
+            <span>Scored: <strong className="text-foreground">{classStats.scored}/{students.length}</strong></span>
+            <span>Avg: <strong className="text-foreground">{classStats.avg}/100</strong></span>
+            <span>Top: <strong className="text-emerald-700 dark:text-emerald-400">{classStats.highest}/100</strong></span>
+            <span>Pass: <strong className="text-foreground">{classStats.passRate}%</strong></span>
+          </div>
+        )}
+      </div>
+
       {tableError && (
         <div className="border-b border-rose-500/30 bg-rose-500/10 px-3 py-2 text-xs font-bold text-rose-700 dark:text-rose-300">
           {tableError}
@@ -535,110 +743,238 @@ export function QuickClassScoreTable({
         <div className="py-8 text-center text-xs font-semibold text-muted-foreground">
           Loading class scores…
         </div>
+      ) : filteredStudents.length === 0 ? (
+        <div className="py-8 text-center text-xs font-semibold text-muted-foreground">
+          No students match this filter.{' '}
+          <button
+            type="button"
+            onClick={() => {
+              setRowFilter('all');
+              setSearchQuery('');
+            }}
+            className="font-black text-primary underline"
+          >
+            Show all {students.length}
+          </button>
+        </div>
       ) : (
-        <div className="max-h-[440px] overflow-auto">
-          <table className="w-full border-collapse text-left text-xs">
-            <thead className="sticky top-0 z-10 border-b border-border bg-muted/90 backdrop-blur">
-              <tr>
-                <th className="w-8 px-2.5 py-2 text-center font-black text-muted-foreground">#</th>
-                <th className="px-2.5 py-2 font-black text-foreground">Student</th>
-                <th className="w-24 px-2 py-2 text-center font-black text-foreground">1st Test (/{t1Max})</th>
-                <th className="w-24 px-2 py-2 text-center font-black text-foreground">2nd Test (/{t2Max})</th>
-                <th className="w-24 px-2 py-2 text-center font-black text-foreground">Exam (/{exMax})</th>
-                <th className="w-32 px-2.5 py-2 text-center font-black text-foreground">Total &amp; Grade</th>
-                <th className="w-28 px-2.5 py-2 text-right font-black text-foreground">Status</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-border/60">
-              {students.map((stu, rowIdx) => {
-                const draft = rowsById[stu.id];
-                const locked = Boolean(draft?.existingReport?.is_published);
-                const preview = computeRowPreview(draft);
-                return (
-                  <tr key={stu.id} className={locked ? 'bg-emerald-500/[0.04]' : draft?.dirty ? 'bg-primary/[0.04]' : 'hover:bg-muted/30'}>
-                    <td className="px-2.5 py-1.5 text-center font-mono text-[11px] text-muted-foreground">{rowIdx + 1}</td>
-                    <td className="px-2.5 py-1.5">
-                      <button
-                        type="button"
-                        onClick={() => onOpenStudent(stu)}
-                        className="text-left font-bold text-foreground hover:text-primary hover:underline"
-                      >
-                        {stu.full_name || 'Unnamed'}
-                      </button>
-                    </td>
-                    {(['t1', 't2', 'exam'] as const).map((col) => {
-                      const maxForCol = col === 't1' ? t1Max : col === 't2' ? t2Max : exMax;
-                      const colLabel = col === 't1' ? '1st Test' : col === 't2' ? '2nd Test' : 'Exam';
-                      return (
-                        <td key={col} className="px-2 py-1.5 text-center">
+        <>
+          {/* Mobile-native card list (no horizontal table scrolling on phones) */}
+          <div className="divide-y divide-border/70 sm:hidden max-h-[520px] overflow-y-auto">
+            {filteredStudents.map((stu, rowIdx) => {
+              const draft = rowsById[stu.id];
+              const isPublished = Boolean(draft?.existingReport?.is_published);
+              const isSavedDraft = Boolean(draft?.existingReport?.id && !isPublished);
+              const rowLocked = isPublished || (lockSavedRows && isSavedDraft && !draft?.dirty && !unlockedIds.has(stu.id));
+              const preview = computeRowPreview(draft);
+              return (
+                <div
+                  key={stu.id}
+                  className={`p-3 space-y-2 ${isPublished ? 'bg-emerald-500/[0.04]' : rowLocked ? 'bg-muted/25' : draft?.dirty ? 'bg-primary/[0.04]' : ''}`}
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <button
+                      type="button"
+                      onClick={() => onOpenStudent(stu)}
+                      className="text-left text-xs font-black text-foreground hover:text-primary truncate"
+                    >
+                      {rowIdx + 1}. {stu.full_name || 'Unnamed'}
+                    </button>
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      {preview.overall !== null && (
+                        <span className="rounded-md bg-primary/10 px-1.5 py-0.5 text-[10px] font-black text-primary tabular-nums">
+                          {preview.displayTotal} · {preview.grade}
+                        </span>
+                      )}
+                      {isPublished ? (
+                        <span className="rounded border border-emerald-500/30 bg-emerald-500/15 px-1.5 py-0.5 text-[10px] font-black text-emerald-700 dark:text-emerald-300">
+                          🔒 Done
+                        </span>
+                      ) : isSavedDraft && !draft?.dirty ? (
+                        <button
+                          type="button"
+                          onClick={() => toggleRowUnlock(stu.id)}
+                          className="rounded border border-amber-500/35 bg-amber-500/15 px-2 py-0.5 text-[10px] font-black text-amber-800 dark:text-amber-300"
+                        >
+                          {rowLocked ? '🔒 Unlock' : '🔓 Lock'}
+                        </button>
+                      ) : null}
+                    </div>
+                  </div>
+                  <div className="grid grid-cols-3 gap-2">
+                    {([
+                      { col: 't1' as const, label: `1st Test /${t1Max}`, max: t1Max },
+                      { col: 't2' as const, label: `2nd Test /${t2Max}`, max: t2Max },
+                      { col: 'exam' as const, label: `Exam /${exMax}`, max: exMax },
+                    ]).map((f) => (
+                      <label key={f.col} className="block">
+                        <span className="mb-1 block text-[10px] font-bold text-muted-foreground">{f.label}</span>
+                        <input
+                          type="text"
+                          inputMode="numeric"
+                          disabled={rowLocked || Boolean(batchBusy)}
+                          onWheel={(e) => e.currentTarget.blur()}
+                          value={draft ? draft[f.col] : ''}
+                          placeholder="—"
+                          onChange={(e) => updateCell(stu.id, f.col, e.target.value, f.max)}
+                          className="h-9 w-full rounded-lg border border-border bg-background text-center text-sm font-black text-foreground focus:border-primary focus:outline-none disabled:opacity-55 tabular-nums"
+                        />
+                      </label>
+                    ))}
+                  </div>
+                  {showActivities && (
+                    <div className="grid grid-cols-2 gap-2 pt-1 border-t border-border/50">
+                      {([
+                        { col: 'classwork' as const, label: 'Classwork /100' },
+                        { col: 'practical' as const, label: 'Practical /100' },
+                        { col: 'assignments' as const, label: 'Assignments /100' },
+                        { col: 'attendance' as const, label: 'Attendance %' },
+                      ]).map((f) => (
+                        <label key={f.col} className="block">
+                          <span className="mb-0.5 block text-[10px] font-semibold text-muted-foreground">{f.label}</span>
                           <input
                             type="text"
                             inputMode="numeric"
-                            data-qrow={rowIdx}
-                            data-qcol={col}
-                            disabled={locked || Boolean(batchBusy)}
-                            aria-label={`${stu.full_name || 'Student'} ${colLabel} out of ${maxForCol}`}
-                            value={draft ? draft[col] : ''}
+                            disabled={rowLocked || Boolean(batchBusy)}
+                            onWheel={(e) => e.currentTarget.blur()}
+                            value={draft ? draft[f.col] : ''}
                             placeholder="—"
-                            onChange={(e) => {
-                              const raw = e.target.value.replace(/[^0-9]/g, '');
-                              const clamped = raw === '' ? '' : String(Math.min(maxForCol, parseInt(raw, 10) || 0));
-                              setRowsById((prev) => ({
-                                ...prev,
-                                [stu.id]: {
-                                  ...(prev[stu.id] ?? { t1: '', t2: '', exam: '', dirty: true, existingReport: null }),
-                                  [col]: clamped,
-                                  dirty: true,
-                                },
-                              }));
-                            }}
-                            onKeyDown={(e) => {
-                              if (e.key === 'Enter' || e.key === 'ArrowDown') {
-                                e.preventDefault();
-                                focusNextRowInput(rowIdx, col);
-                              }
-                            }}
-                            className="h-8 w-16 rounded-lg border border-border bg-background text-center text-xs font-black text-foreground focus:border-primary focus:outline-none disabled:opacity-50 tabular-nums"
+                            onChange={(e) => updateCell(stu.id, f.col, e.target.value, 100)}
+                            className="h-8 w-full rounded-lg border border-border bg-background text-center text-xs font-bold text-foreground focus:border-primary focus:outline-none disabled:opacity-55 tabular-nums"
                           />
-                        </td>
-                      );
-                    })}
-                    <td className="px-2.5 py-1.5 text-center font-black tabular-nums">
-                      {locked ? (
-                        <span className="text-emerald-700 dark:text-emerald-300">
-                          {draft?.existingReport?.overall_score ?? preview.overall ?? '—'}% · {draft?.existingReport?.overall_grade ?? preview.grade ?? '—'}
-                        </span>
-                      ) : preview.overall !== null ? (
-                        <span className="text-foreground">
-                          {preview.displayTotal} · <span className="text-primary">{preview.grade}</span>
-                        </span>
-                      ) : (
-                        <span className="text-muted-foreground">—</span>
-                      )}
-                    </td>
-                    <td className="px-2.5 py-1.5 text-right">
-                      {locked ? (
-                        <span className="inline-block rounded border border-emerald-500/30 bg-emerald-500/15 px-2 py-0.5 text-[10px] font-black uppercase text-emerald-700 dark:text-emerald-300">
-                          Published
-                        </span>
-                      ) : draft?.dirty ? (
-                        <span className="inline-block rounded border border-primary/30 bg-primary/15 px-2 py-0.5 text-[10px] font-black uppercase text-primary">
-                          Edited
-                        </span>
-                      ) : draft?.existingReport?.id ? (
-                        <span className="inline-block rounded border border-amber-500/30 bg-amber-500/15 px-2 py-0.5 text-[10px] font-black uppercase text-amber-800 dark:text-amber-300">
-                          Draft
-                        </span>
-                      ) : (
-                        <span className="text-[10px] font-semibold text-muted-foreground">Pending</span>
-                      )}
-                    </td>
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
-        </div>
+                        </label>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+
+          {/* Desktop / tablet fast spreadsheet table */}
+          <div className="hidden sm:block max-h-[440px] overflow-auto">
+            <table className="w-full border-collapse text-left text-xs">
+              <thead className="sticky top-0 z-10 border-b border-border bg-muted/90 backdrop-blur">
+                <tr>
+                  <th className="w-8 px-2.5 py-2 text-center font-black text-muted-foreground">#</th>
+                  <th className="px-2.5 py-2 font-black text-foreground">Student</th>
+                  <th className="w-24 bg-primary/[0.06] px-2 py-2 text-center font-black text-foreground">1st Test (/{t1Max})</th>
+                  <th className="w-24 bg-primary/[0.06] px-2 py-2 text-center font-black text-foreground">2nd Test (/{t2Max})</th>
+                  <th className="w-24 bg-primary/[0.06] px-2 py-2 text-center font-black text-foreground">Term Exam (/{exMax})</th>
+                  {showActivities && (
+                    <>
+                      <th className="w-20 px-1.5 py-2 text-center font-bold text-muted-foreground">Classwork</th>
+                      <th className="w-20 px-1.5 py-2 text-center font-bold text-muted-foreground">Practical</th>
+                      <th className="w-20 px-1.5 py-2 text-center font-bold text-muted-foreground">Assign.</th>
+                      <th className="w-20 px-1.5 py-2 text-center font-bold text-muted-foreground">Attend.</th>
+                    </>
+                  )}
+                  <th className="w-32 px-2.5 py-2 text-center font-black text-foreground">Total &amp; Grade</th>
+                  <th className="w-28 px-2.5 py-2 text-right font-black text-foreground">Status</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-border/60">
+                {filteredStudents.map((stu, rowIdx) => {
+                  const draft = rowsById[stu.id];
+                  const isPublished = Boolean(draft?.existingReport?.is_published);
+                  const isSavedDraft = Boolean(draft?.existingReport?.id && !isPublished);
+                  const rowLocked = isPublished || (lockSavedRows && isSavedDraft && !draft?.dirty && !unlockedIds.has(stu.id));
+                  const preview = computeRowPreview(draft);
+                  return (
+                    <tr key={stu.id} className={isPublished ? 'bg-emerald-500/[0.04]' : rowLocked ? 'bg-muted/25' : draft?.dirty ? 'bg-primary/[0.04]' : 'hover:bg-muted/30'}>
+                      <td className="px-2.5 py-1.5 text-center font-mono text-[11px] text-muted-foreground">{rowIdx + 1}</td>
+                      <td className="px-2.5 py-1.5">
+                        <button
+                          type="button"
+                          onClick={() => onOpenStudent(stu)}
+                          className="text-left font-bold text-foreground hover:text-primary hover:underline"
+                        >
+                          {stu.full_name || 'Unnamed'}
+                        </button>
+                      </td>
+                      {(['t1', 't2', 'exam'] as const).map((col) => {
+                        const maxForCol = col === 't1' ? t1Max : col === 't2' ? t2Max : exMax;
+                        const colLabel = col === 't1' ? '1st Test' : col === 't2' ? '2nd Test' : 'Exam';
+                        return (
+                          <td key={col} className="bg-primary/[0.02] px-2 py-1.5 text-center">
+                            <input
+                              type="text"
+                              inputMode="numeric"
+                              data-qrow={rowIdx}
+                              data-qcol={col}
+                              disabled={rowLocked || Boolean(batchBusy)}
+                              onWheel={(e) => e.currentTarget.blur()}
+                              aria-label={`${stu.full_name || 'Student'} ${colLabel} out of ${maxForCol}`}
+                              value={draft ? draft[col] : ''}
+                              placeholder="—"
+                              onChange={(e) => updateCell(stu.id, col, e.target.value, maxForCol)}
+                              onKeyDown={(e) => handleCellKeyDown(e, rowIdx, col)}
+                              className="h-8 w-16 rounded-lg border border-border bg-background text-center text-xs font-black text-foreground focus:border-primary focus:outline-none disabled:opacity-55 tabular-nums"
+                            />
+                          </td>
+                        );
+                      })}
+                      {showActivities &&
+                        (['classwork', 'practical', 'assignments', 'attendance'] as const).map((col) => (
+                          <td key={col} className="px-1.5 py-1.5 text-center">
+                            <input
+                              type="text"
+                              inputMode="numeric"
+                              data-qrow={rowIdx}
+                              data-qcol={col}
+                              disabled={rowLocked || Boolean(batchBusy)}
+                              onWheel={(e) => e.currentTarget.blur()}
+                              aria-label={`${stu.full_name || 'Student'} ${col} out of 100`}
+                              value={draft ? draft[col] : ''}
+                              placeholder="—"
+                              onChange={(e) => updateCell(stu.id, col, e.target.value, 100)}
+                              onKeyDown={(e) => handleCellKeyDown(e, rowIdx, col)}
+                              className="h-8 w-14 rounded-lg border border-border/80 bg-background text-center text-[11px] font-bold text-foreground focus:border-primary focus:outline-none disabled:opacity-55 tabular-nums"
+                            />
+                          </td>
+                        ))}
+                      <td className="px-2.5 py-1.5 text-center font-black tabular-nums">
+                        {isPublished ? (
+                          <span className="text-emerald-700 dark:text-emerald-300">
+                            {draft?.existingReport?.overall_score ?? preview.overall ?? '—'}/100 · {draft?.existingReport?.overall_grade ?? preview.grade ?? '—'}
+                          </span>
+                        ) : preview.overall !== null ? (
+                          <span className="text-foreground">
+                            {preview.displayTotal} · <span className="text-primary">{preview.grade}</span>
+                          </span>
+                        ) : (
+                          <span className="text-muted-foreground">—</span>
+                        )}
+                      </td>
+                      <td className="px-2.5 py-1.5 text-right">
+                        {isPublished ? (
+                          <span className="inline-block rounded border border-emerald-500/30 bg-emerald-500/15 px-2 py-0.5 text-[10px] font-black uppercase text-emerald-700 dark:text-emerald-300">
+                            🔒 Published
+                          </span>
+                        ) : draft?.dirty ? (
+                          <span className="inline-block rounded border border-primary/30 bg-primary/15 px-2 py-0.5 text-[10px] font-black uppercase text-primary">
+                            Edited
+                          </span>
+                        ) : isSavedDraft ? (
+                          <button
+                            type="button"
+                            onClick={() => toggleRowUnlock(stu.id)}
+                            title={rowLocked ? 'Tap to unlock and edit this saved draft' : 'Tap to lock this row'}
+                            className="inline-flex items-center gap-1 rounded border border-amber-500/35 bg-amber-500/15 px-2 py-0.5 text-[10px] font-black uppercase text-amber-800 dark:text-amber-300 hover:bg-amber-500/25"
+                          >
+                            <span>{rowLocked ? '🔒 Draft' : '🔓 Edit'}</span>
+                          </button>
+                        ) : (
+                          <span className="text-[10px] font-semibold text-muted-foreground">Pending</span>
+                        )}
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        </>
       )}
 
       <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border bg-muted/25 px-3 py-2.5">

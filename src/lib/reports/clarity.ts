@@ -41,8 +41,27 @@ export interface SplitReportMetrics<T extends { key: ReportMetricKey }> {
 }
 
 /**
- * Separates academic performance bars from attendance/habit indicators so
- * parents immediately see the /100 academic breakdown without over-splitting.
+ * Display priority order for academic metrics so the 3 core pillars
+ * (Tests/CA, Term Examination, Hands-On Practical & Projects) always lead
+ * the chart before supporting coursework items.
+ */
+export const ACADEMIC_METRIC_PRIORITY: Record<ReportMetricKey, number> = {
+  assessment: 1,
+  theory: 2,
+  practical: 3,
+  classwork: 4,
+  assignments: 5,
+  attendance: 6,
+};
+
+export function isCorePriorityMetric(key: ReportMetricKey): boolean {
+  return key === 'assessment' || key === 'theory' || key === 'practical';
+}
+
+/**
+ * Separates academic performance bars from attendance/habit indicators and
+ * orders academic rows so the 3 core priority metrics (Tests/CA, Examination,
+ * Practical/Projects) always appear first in the chart.
  */
 export function splitReportMetrics<T extends { key: ReportMetricKey }>(
   items: readonly T[],
@@ -56,6 +75,7 @@ export function splitReportMetrics<T extends { key: ReportMetricKey }>(
       academic.push(item);
     }
   }
+  academic.sort((a, b) => ACADEMIC_METRIC_PRIORITY[a.key] - ACADEMIC_METRIC_PRIORITY[b.key]);
   return { academic, habits };
 }
 

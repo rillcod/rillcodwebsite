@@ -157,6 +157,9 @@ export function HostPaperDatasheet(props: {
   const [sortMode, setSortMode] = useState<SortMode>('name');
   const [showPasteBox, setShowPasteBox] = useState(false);
   const [pasteRaw, setPasteRaw] = useState('');
+  /** Finger-bump protection: saved paper marks lock automatically so scrolling never overwrites them. */
+  const [lockSavedMarks, setLockSavedMarks] = useState(true);
+  const [unlockedStudentIds, setUnlockedStudentIds] = useState<Set<string>>(new Set());
 
   const mobileInputRefs = useRef<Record<string, HTMLInputElement | null>>({});
   const desktopInputRefs = useRef<Record<string, HTMLInputElement | null>>({});
@@ -1239,6 +1242,20 @@ export function HostPaperDatasheet(props: {
                 {chip.label}
               </button>
             ))}
+            <button
+              type="button"
+              onClick={() => {
+                setLockSavedMarks((v) => !v);
+                setUnlockedStudentIds(new Set());
+              }}
+              className={`ml-auto rounded-full border px-3 py-1 text-[11px] font-black transition-colors ${
+                lockSavedMarks
+                  ? 'border-emerald-600/40 bg-emerald-500/15 text-emerald-800 dark:text-emerald-200'
+                  : 'border-amber-500/40 bg-amber-500/15 text-amber-900 dark:text-amber-200'
+              }`}
+            >
+              {lockSavedMarks ? '🔒 Saved Marks Locked' : '🔓 All Unlocked'}
+            </button>
           </div>
 
           {invalidRows.length > 0 || clearedRows.length > 0 ? (
@@ -1277,7 +1294,10 @@ export function HostPaperDatasheet(props: {
         <div className="divide-y divide-border md:hidden">
           {visibleRoster.map((student, index) => {
             const m = studentMetrics[student.id];
-            const locked = Boolean(m?.isCbt);
+            const isCbtLocked = Boolean(m?.isCbt);
+            const hasSavedMark = String(baselineDraft[student.id] ?? '').trim() !== '';
+            const isSavedLocked = !isCbtLocked && lockSavedMarks && hasSavedMark && !dirtyStudentIds.has(student.id) && !unlockedStudentIds.has(student.id);
+            const locked = isCbtLocked || isSavedLocked;
             const current = props.studentId === student.id;
             const inputError = hallMarkDraftError(hallDraft[student.id], paperMaxError ? null : hallMax);
             const cleared = String(baselineDraft[student.id] ?? '').trim() !== '' && String(hallDraft[student.id] ?? '').trim() === '';
@@ -1326,6 +1346,7 @@ export function HostPaperDatasheet(props: {
                     max={hallMax}
                     step={1}
                     disabled={locked || saving || preparing}
+                    onWheel={(e) => e.currentTarget.blur()}
                     value={hallDraft[student.id] ?? ''}
                     onChange={(event) => updateHallDraft(student.id, event.target.value)}
                     onKeyDown={(e) => handleInputKeyDown(e, index, 'mobile')}
@@ -1368,7 +1389,19 @@ export function HostPaperDatasheet(props: {
                   </div>
                 )}
 
-                {locked ? <p className="text-xs text-muted-foreground">Online CBT sitting recorded; review it in CBT grading.</p> : null}
+                {isCbtLocked ? <p className="text-xs text-muted-foreground">Online CBT sitting recorded; review it in CBT grading.</p> : null}
+                {isSavedLocked ? (
+                  <div className="flex items-center justify-between gap-2 text-xs">
+                    <span className="font-semibold text-emerald-700 dark:text-emerald-300">🔒 Saved mark locked (finger-safe)</span>
+                    <button
+                      type="button"
+                      onClick={() => setUnlockedStudentIds((prev) => new Set(prev).add(student.id))}
+                      className="rounded-lg border border-border bg-card px-2.5 py-1 text-[11px] font-black text-foreground hover:bg-muted"
+                    >
+                      🔓 Unlock to Edit
+                    </button>
+                  </div>
+                ) : null}
                 {inputError || cleared ? <p className="text-xs font-semibold text-rose-600 dark:text-rose-400">{inputError || 'Enter a corrected score; blank does not delete a saved mark.'}</p> : null}
                 {feedback ? <p className={`text-xs font-semibold ${feedback.tone === 'saved' ? 'text-emerald-600 dark:text-emerald-400' : feedback.tone === 'warning' ? 'text-amber-700 dark:text-amber-300' : 'text-rose-600 dark:text-rose-400'}`}>{feedback.message}</p> : null}
                 {!feedback && dirtyStudentIds.has(student.id) && !inputError ? <p className="text-xs font-semibold text-primary">Unsaved change</p> : null}

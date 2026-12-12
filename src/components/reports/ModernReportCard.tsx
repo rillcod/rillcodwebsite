@@ -22,7 +22,7 @@ import {
     hostSchoolScoreboard,
 } from '@/lib/academic/host-marks';
 import { resolveReportClassIdentity } from '@/lib/reports/class-identity';
-import { allocateBalancedAcademicScores, buildConsolidatedHabits, learningHabitBand, splitReportMetrics } from '@/lib/reports/clarity';
+import { allocateBalancedAcademicScores, buildConsolidatedHabits, isCorePriorityMetric, learningHabitBand, splitReportMetrics } from '@/lib/reports/clarity';
 import { ReportScoreRing } from '@/components/reports/ReportScoreRing';
 
 export interface ReportCardData {
@@ -341,7 +341,6 @@ export default function ModernReportCard({ report, orgSettings }: {
                                         { l: 'Class', v: clsIdentity.classLabel },
                                         { l: clsIdentity.classLabel ? 'Section' : 'Cohort / Section', v: clsIdentity.sectionLabel },
                                         { l: 'Gender', v: report.gender ? (report.gender.charAt(0).toUpperCase() + report.gender.slice(1)) : null },
-                                        { l: 'School', v: report.school_name },
                                         {
                                             l: ['basic', 'secondary', 'unified', 'school'].includes(report.school_section ?? '') ? 'Term' : 'Duration',
                                             v: ['basic', 'secondary', 'unified', 'school'].includes(report.school_section ?? '')
@@ -495,22 +494,28 @@ export default function ModernReportCard({ report, orgSettings }: {
                                                     weight: parseFloat(String(m.weight).replace(/[^0-9.]/g, '')) || 0,
                                                 })),
                                                 overall,
-                                            ).map(({ item: m, earned, maxMarks, percent }) => (
-                                                <div key={m.label}>
-                                                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', marginBottom: 2.5 }}>
-                                                        <span style={{ fontSize: 8, fontWeight: 900, textTransform: 'uppercase', letterSpacing: '0.08em', color: '#1e293b' }}>
-                                                            {m.label}
-                                                        </span>
-                                                        <span style={{ fontSize: 12, fontWeight: 900, color: isIndustrial ? '#000' : m.color, fontVariantNumeric: 'tabular-nums' }}>
-                                                            {earned}
-                                                            <span style={{ fontSize: 9, fontWeight: 700, color: '#475569' }}> / {maxMarks}</span>
-                                                        </span>
+                                            ).map(({ item: m, earned, maxMarks, percent }) => {
+                                                const isPriority = isCorePriorityMetric(m.key);
+                                                return (
+                                                    <div key={m.label}>
+                                                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', marginBottom: 2.5 }}>
+                                                            <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5, fontSize: isPriority ? 8.5 : 7.5, fontWeight: 900, textTransform: 'uppercase', letterSpacing: '0.08em', color: isPriority ? '#0f172a' : '#475569' }}>
+                                                                {m.label}
+                                                                {isPriority && (
+                                                                    <span style={{ fontSize: 6.5, fontWeight: 900, color: accent, background: accentLight, padding: '0.5px 4px', borderRadius: isIndustrial ? 0 : 999, letterSpacing: '0.06em' }}>CORE</span>
+                                                                )}
+                                                            </span>
+                                                            <span style={{ fontSize: isPriority ? 12.5 : 11, fontWeight: 900, color: isIndustrial ? '#000' : m.color, fontVariantNumeric: 'tabular-nums' }}>
+                                                                {earned}
+                                                                <span style={{ fontSize: 9, fontWeight: 700, color: '#475569' }}> / {maxMarks}</span>
+                                                            </span>
+                                                        </div>
+                                                        <div style={{ height: isPriority ? 7 : 4.5, width: '100%', background: isIndustrial ? '#e2e8f0' : isExecutive ? '#F5EEDB' : '#e2e8f0', border: isIndustrial ? '1px solid #000' : '1px solid #cbd5e1', borderRadius: isIndustrial ? 0 : 999, overflow: 'hidden' }}>
+                                                            <div style={{ height: '100%', width: `${percent}%`, background: m.color, borderRadius: isIndustrial ? 0 : 999 }} />
+                                                        </div>
                                                     </div>
-                                                    <div style={{ height: 5.5, width: '100%', background: isIndustrial ? '#e2e8f0' : isExecutive ? '#F5EEDB' : '#e2e8f0', border: isIndustrial ? '1px solid #000' : '1px solid #cbd5e1', borderRadius: isIndustrial ? 0 : 999, overflow: 'hidden' }}>
-                                                        <div style={{ height: '100%', width: `${percent}%`, background: m.color, borderRadius: isIndustrial ? 0 : 999 }} />
-                                                    </div>
-                                                </div>
-                                            ))}
+                                                );
+                                            })}
                                         </div>
 
                                         {/* Section 2 (SEPARATE): Non-Weighted Classroom Habits & Attendance */}

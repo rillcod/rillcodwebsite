@@ -16,7 +16,7 @@ import { brandContact } from '@/config/brand';
 import { parseScoreAuthority, progressReportComplement } from '@/lib/reports/complement';
 import { formatHostMark, hostLearningEvidence, hostSchoolScoreboard } from '@/lib/academic/host-marks';
 import { resolveReportClassIdentity } from '@/lib/reports/class-identity';
-import { allocateBalancedAcademicScores, buildConsolidatedHabits, learningHabitBand, splitReportMetrics } from '@/lib/reports/clarity';
+import { allocateBalancedAcademicScores, buildConsolidatedHabits, isCorePriorityMetric, learningHabitBand, splitReportMetrics } from '@/lib/reports/clarity';
 import { ReportScoreRing } from '@/components/reports/ReportScoreRing';
 
 interface PrintableReportProps {
@@ -108,7 +108,6 @@ export default function PrintableReport({ report, orgSettings }: PrintableReport
             ? [{ label: clsIdentity.classLabel ? 'Section' : 'Class / Section', value: clsIdentity.sectionLabel || clsIdentity.rawSection || '—' }]
             : []),
         ...(report.gender ? [{ label: 'Gender', value: report.gender.charAt(0).toUpperCase() + report.gender.slice(1) }] : []),
-        { label: 'School', value: report.school_name || '—' },
     ];
 
     const allMetrics = [
@@ -351,19 +350,27 @@ export default function PrintableReport({ report, orgSettings }: PrintableReport
                                 weight: Number(weight(m.key)) || 0,
                             })),
                             overall,
-                        ).map(({ item: m, earned, maxMarks, percent }) => (
-                            <div key={m.label}>
-                                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-end', marginBottom: '3px' }}>
-                                    <span style={{ fontSize: '8.5px', fontWeight: 900, color: '#1e293b', textTransform: 'uppercase', letterSpacing: '0.08em' }}>{m.label.replace(/\s*\(\d+%\)$/, '')}</span>
-                                    <span style={{ fontSize: '13px', fontWeight: 900, fontStyle: 'italic', fontVariantNumeric: 'tabular-nums', color: C.black }}>
-                                        {earned} / {maxMarks}
-                                    </span>
+                        ).map(({ item: m, earned, maxMarks, percent }) => {
+                            const isPriority = isCorePriorityMetric(m.key);
+                            return (
+                                <div key={m.label}>
+                                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-end', marginBottom: '3px' }}>
+                                        <span style={{ display: 'inline-flex', alignItems: 'center', gap: '4px', fontSize: isPriority ? '9px' : '8px', fontWeight: 900, color: isPriority ? C.black : '#475569', textTransform: 'uppercase', letterSpacing: '0.08em' }}>
+                                            {m.label.replace(/\s*\(\d+%\)$/, '')}
+                                            {isPriority && (
+                                                <span style={{ fontSize: '6.5px', fontWeight: 900, color: C.white, background: C.black, padding: '0.5px 4px', letterSpacing: '0.06em' }}>CORE</span>
+                                            )}
+                                        </span>
+                                        <span style={{ fontSize: isPriority ? '13.5px' : '12px', fontWeight: 900, fontStyle: 'italic', fontVariantNumeric: 'tabular-nums', color: C.black }}>
+                                            {earned} / {maxMarks}
+                                        </span>
+                                    </div>
+                                    <div style={{ height: isPriority ? '7.5px' : '5px', width: '100%', background: '#e2e8f0', border: '1px solid #cbd5e1' }}>
+                                        <div style={{ height: '100%', width: `${percent}%`, background: m.bar }} />
+                                    </div>
                                 </div>
-                                <div style={{ height: '6px', width: '100%', background: '#e2e8f0', border: '1px solid #cbd5e1' }}>
-                                    <div style={{ height: '100%', width: `${percent}%`, background: m.bar }} />
-                                </div>
-                            </div>
-                        ))}
+                            );
+                        })}
                     </div>
 
                     {consolidatedHabits.length > 0 && (

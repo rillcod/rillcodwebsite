@@ -300,12 +300,6 @@ export default function ReportCard({ report, orgSettings }: {
                         <p className="text-[9px] font-black text-muted-foreground/70 uppercase tracking-widest mb-0.5">Date</p>
                         <p className="text-[12px] font-black text-foreground">{today}</p>
                     </div>
-                    {report.school_name && (
-                        <div>
-                            <p className="text-[9px] font-black text-muted-foreground/70 uppercase tracking-widest mb-0.5">School</p>
-                            <p className="text-[12px] font-black text-foreground">{report.school_name}</p>
-                        </div>
-                    )}
                 </div>
                 <div className="flex items-center gap-6">
                     {hasPayment && feeStyle && (
@@ -339,9 +333,6 @@ export default function ReportCard({ report, orgSettings }: {
                         <div className="bg-white rounded-3xl px-5 py-3 border border-slate-300" style={{ borderLeft: '5px solid #1a1a2e' }}>
                             <p className="text-[10px] font-black uppercase tracking-[0.2em] text-slate-600 mb-1.5">Student Participant</p>
                             <p className="text-lg font-black text-slate-900 leading-tight mb-0.5">{report.student_name ?? '—'}</p>
-                            {report.school_name && (
-                                <p className="text-[11px] font-bold text-indigo-700 leading-snug">{report.school_name}</p>
-                            )}
                             <div className="h-px bg-slate-200 my-2.5" />
                             <div className="space-y-1.5">
                                 <div>

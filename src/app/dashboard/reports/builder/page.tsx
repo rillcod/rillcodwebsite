@@ -1623,6 +1623,7 @@ function ReportBuilderInner() {
     const [showMoveTermModal, setShowMoveTermModal] = useState(false);
     const [hostPaperScope, setHostPaperScope] = useState<'auto' | 'three_papers' | 'one_test_exam' | 'exam_only' | 'one_test_only'>('auto');
     const [quickTableOpen, setQuickTableOpen] = useState(false);
+    const [scoresLocked, setScoresLocked] = useState(false);
     const [notifyingParents, setNotifyingParents] = useState(false);
     const [parentNotifySummary, setParentNotifySummary] = useState<string | null>(null);
     const [importedClassEntries, setImportedClassEntries] = useState<ParsedMarkSheetEntry[] | null>(null);
@@ -5950,6 +5951,24 @@ function ReportBuilderInner() {
                                         <ScorePanelSkeleton />
                                     ) : (
                                         <div className="space-y-2">
+                                            {/* Finger-safe Score Lock Bar + Nigerian Core vs Non-Calculative clarity */}
+                                            <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-border bg-muted/25 px-3 py-2 text-xs">
+                                                <span className="font-bold text-muted-foreground">
+                                                    <strong className="text-foreground">Tests &amp; Exam</strong> build the official /100 total · <strong className="text-foreground">Classwork, Practical, Project &amp; Assignment</strong> show as Non-Calculative indicators.
+                                                </span>
+                                                <button
+                                                    type="button"
+                                                    onClick={() => setScoresLocked((v) => !v)}
+                                                    className={`inline-flex min-h-8 shrink-0 items-center gap-1.5 rounded-lg border px-3 py-1 text-xs font-black transition-colors touch-manipulation ${
+                                                        scoresLocked
+                                                            ? 'border-emerald-600/40 bg-emerald-500/15 text-emerald-800 dark:text-emerald-200'
+                                                            : 'border-border bg-card text-foreground hover:bg-muted'
+                                                    }`}
+                                                >
+                                                    <span>{scoresLocked ? '🔒 Scores Locked — Tap to Edit' : '🔓 Lock Scores'}</span>
+                                                </button>
+                                            </div>
+                                            <fieldset disabled={scoresLocked} className={scoresLocked ? 'space-y-2 opacity-80' : 'space-y-2'}>
                                             {/* Honest Pull Recorded Class Scores + Universal 1st/2nd Test + Exam Converter */}
                                             <div className="rounded-xl border border-primary/25 bg-primary/5 p-2.5 space-y-2">
                                                 <div className="flex flex-wrap items-center justify-between gap-2">
@@ -6447,6 +6466,7 @@ function ReportBuilderInner() {
                                                     </div>
                                                 </div>
                                             )}
+                                            </fieldset>
                                         </div>
                                     )}
                                 </EvidenceEditorPanel>
