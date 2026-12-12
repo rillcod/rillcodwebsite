@@ -169,8 +169,9 @@ export function QuickClassScoreTable({
             exam,
             classwork: !isUnsetScore(em.classwork_score) ? String(Math.round(Number(em.classwork_score))) : '',
             practical: !isUnsetScore(existing?.practical_score) ? String(Math.round(Number(existing.practical_score))) : '',
-            assignments: !isUnsetScore(existing?.participation_score) ? String(Math.round(Number(existing.participation_score))) : '',
-            attendance: !isUnsetScore(existing?.attendance_score) ? String(Math.round(Number(existing.attendance_score))) : '',
+            // DB column mapping (see score.ts): attendance_score = Assignments, participation_score = Attendance
+            assignments: !isUnsetScore(existing?.attendance_score) ? String(Math.round(Number(existing.attendance_score))) : '',
+            attendance: !isUnsetScore(existing?.participation_score) ? String(Math.round(Number(existing.participation_score))) : '',
             dirty: false,
             existingReport: existing,
           };
@@ -257,18 +258,23 @@ export function QuickClassScoreTable({
     const examPct = papers.examination ? papers.examination.percent : null;
     const existing = draft.existingReport;
     const existingEm = existing?.engagement_metrics ?? {};
+    const draftPractical = draft.practical.trim() !== '' ? Number(draft.practical) : parseOptionalScore(existing?.practical_score);
+    const draftAssignments = draft.assignments.trim() !== '' ? Number(draft.assignments) : parseOptionalScore(existing?.attendance_score);
+    const draftAttendance = draft.attendance.trim() !== '' ? Number(draft.attendance) : parseOptionalScore(existing?.participation_score);
+    const draftClasswork = draft.classwork.trim() !== '' ? Number(draft.classwork) : parseOptionalScore(existingEm.classwork_score);
     const derived = deriveProgressReportResult(
       {
         theory_score: examPct,
-        practical_score: parseOptionalScore(existing?.practical_score),
-        attendance_score: parseOptionalScore(existing?.attendance_score),
-        participation_score: parseOptionalScore(existing?.participation_score),
+        practical_score: draftPractical,
+        attendance_score: draftAssignments,
+        participation_score: draftAttendance,
         engagement_metrics: {
-          classwork_score: parseOptionalScore(existingEm.classwork_score),
+          classwork_score: draftClasswork,
           assessment_score: testPct,
         },
       },
       weights,
+      { academicOnly: true },
     );
     return {
       papers,
@@ -371,9 +377,28 @@ export function QuickClassScoreTable({
         recordedLabels,
       });
 
-      const resolvedStrengths = String(draft.importedRemark || existing?.key_strengths || '').trim() || smartRemarks.keyStrengths;
-      const resolvedGrowth = String(existing?.areas_for_growth || '').trim() || smartRemarks.areasForGrowth;
+      // Regenerate remarks & habit badges whenever score changed so Words Intelligence
+      // never stays stuck on an old score band (e.g. "42% Needs Support" on an 88% card).
+      const prevOverall = existing?.overall_score != null ? Math.round(Number(existing.overall_score)) : null;
+      const scoreChanged = prevOverall === null || prevOverall !== preview.overall;
+      const resolvedStrengths =
+        String(draft.importedRemark || '').trim() ||
+        (!scoreChanged ? String(existing?.key_strengths || '').trim() : '') ||
+        smartRemarks.keyStrengths;
+      const resolvedGrowth =
+        (!scoreChanged ? String(existing?.areas_for_growth || '').trim() : '') ||
+        smartRemarks.areasForGrowth;
       const sectionClass = stu.section_class || sessionConfig.section_class || existing?.section_class || null;
+
+      const resolvedParticipationGrade =
+        (!scoreChanged ? existing?.participation_grade : null) ||
+        (preview.overall >= 85 ? 'Active Learner' : preview.overall >= 70 ? 'Improving Steadily' : preview.overall >= 50 ? 'Needs Encouragement' : 'Needs Support');
+      const resolvedProjectsGrade =
+        (!scoreChanged ? existing?.projects_grade : null) ||
+        (preview.overall >= 85 ? 'Strong Deliverables' : preview.overall >= 70 ? 'Projects Complete' : preview.overall >= 50 ? 'Partially Submitted' : 'Needs Improvement');
+      const resolvedHomeworkGrade =
+        (!scoreChanged ? existing?.homework_grade : null) ||
+        (preview.overall >= 85 ? 'Always Submitted' : preview.overall >= 70 ? 'Above Average' : preview.overall >= 50 ? 'Partially Complete' : 'Needs Catch-up');
 
       const payload = {
         student_id: stu.id,
@@ -400,17 +425,12 @@ export function QuickClassScoreTable({
         course_duration: sessionConfig.course_duration || null,
         theory_score: scoreAuthority === 'host_school' ? null : preview.examPct,
         practical_score: draft.practical.trim() !== '' ? Number(draft.practical) : parseOptionalScore(existing?.practical_score),
-        attendance_score: draft.attendance.trim() !== '' ? Number(draft.attendance) : parseOptionalScore(existing?.attendance_score),
-        participation_score: draft.assignments.trim() !== '' ? Number(draft.assignments) : parseOptionalScore(existing?.participation_score),
-        participation_grade:
-          existing?.participation_grade ||
-          (preview.overall >= 85 ? 'Active Learner' : preview.overall >= 70 ? 'Improving Steadily' : preview.overall >= 50 ? 'Needs Encouragement' : 'Needs Support'),
-        projects_grade:
-          existing?.projects_grade ||
-          (preview.overall >= 85 ? 'Strong Deliverables' : preview.overall >= 70 ? 'Projects Complete' : preview.overall >= 50 ? 'Partially Submitted' : 'Needs Improvement'),
-        homework_grade:
-          existing?.homework_grade ||
-          (preview.overall >= 85 ? 'Always Submitted' : preview.overall >= 70 ? 'Above Average' : preview.overall >= 50 ? 'Partially Complete' : 'Needs Catch-up'),
+        // DB column mapping (see score.ts): attendance_score = Assignments, participation_score = Attendance
+        attendance_score: draft.assignments.trim() !== '' ? Number(draft.assignments) : parseOptionalScore(existing?.attendance_score),
+        participation_score: draft.attendance.trim() !== '' ? Number(draft.attendance) : parseOptionalScore(existing?.participation_score),
+        participation_grade: resolvedParticipationGrade,
+        projects_grade: resolvedProjectsGrade,
+        homework_grade: resolvedHomeworkGrade,
         overall_grade: preview.grade,
         overall_score: preview.overall,
         key_strengths: resolvedStrengths,
@@ -431,9 +451,8 @@ export function QuickClassScoreTable({
           assessment_score: scoreAuthority === 'host_school' ? null : preview.testPct,
           score_authority: scoreAuthority,
           programme_standing: scoreAuthority === 'host_school' ? 'compulsory' : 'optional',
-          ...(scoreAuthority === 'host_school'
-            ? hostAssessmentMetricFields(preview.papers, preview.recorded)
-            : {}),
+          // Always preserve entered paper splits so re-opening Batch Entry shows exact typed marks
+          ...hostAssessmentMetricFields(preview.papers, preview.recorded),
         },
         existing_id: existing?.id ?? null,
         expected_updated_at: existing?.updated_at ?? null,
@@ -630,11 +649,10 @@ export function QuickClassScoreTable({
           <button
             type="button"
             onClick={() => setShowActivities((v) => !v)}
-            className={`inline-flex items-center gap-1 rounded-lg border px-2.5 py-1 font-black transition-colors ${
-              showActivities
-                ? 'border-primary/40 bg-primary/15 text-primary'
-                : 'border-border bg-card text-muted-foreground hover:text-foreground'
-            }`}
+            className={`inline-flex items-center gap-1 rounded-lg border px-2.5 py-1 font-black transition-colors ${showActivities
+              ? 'border-primary/40 bg-primary/15 text-primary'
+              : 'border-border bg-card text-muted-foreground hover:text-foreground'
+              }`}
           >
             <span>{showActivities ? '− Hide Activity Scores' : '+ Activity Scores'}</span>
           </button>
@@ -645,11 +663,10 @@ export function QuickClassScoreTable({
                 setLockSavedRows((v) => !v);
                 setUnlockedIds(new Set());
               }}
-              className={`inline-flex items-center gap-1 rounded-lg border px-2.5 py-1 font-black transition-colors ${
-                lockSavedRows
-                  ? 'border-emerald-600/40 bg-emerald-500/15 text-emerald-800 dark:text-emerald-200'
-                  : 'border-amber-500/40 bg-amber-500/15 text-amber-900 dark:text-amber-200'
-              }`}
+              className={`inline-flex items-center gap-1 rounded-lg border px-2.5 py-1 font-black transition-colors ${lockSavedRows
+                ? 'border-emerald-600/40 bg-emerald-500/15 text-emerald-800 dark:text-emerald-200'
+                : 'border-amber-500/40 bg-amber-500/15 text-amber-900 dark:text-amber-200'
+                }`}
             >
               <span>{lockSavedRows ? '🔒 Saved Rows Locked' : '🔓 Editing Unlocked'}</span>
             </button>
@@ -703,11 +720,10 @@ export function QuickClassScoreTable({
               key={tab.id}
               type="button"
               onClick={() => setRowFilter(tab.id)}
-              className={`rounded-lg px-2.5 py-1 font-black transition-colors ${
-                rowFilter === tab.id
-                  ? 'bg-primary text-primary-foreground shadow-sm'
-                  : 'border border-border bg-card text-muted-foreground hover:text-foreground'
-              }`}
+              className={`rounded-lg px-2.5 py-1 font-black transition-colors ${rowFilter === tab.id
+                ? 'bg-primary text-primary-foreground shadow-sm'
+                : 'border border-border bg-card text-muted-foreground hover:text-foreground'
+                }`}
             >
               {tab.label}
             </button>

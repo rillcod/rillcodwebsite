@@ -77,10 +77,13 @@ export default function PrintableReport({ report, orgSettings }: PrintableReport
     const board = hostSchoolScoreboard(em);
     const learning = hostLearningEvidence(report);
 
-    const derived = deriveProgressReportResult(report, weights);
+    const derived = deriveProgressReportResult(report, weights, { academicOnly: true });
     const computed = derived.overallScore;
     const activeSet = new Set(derived.activeComponents);
-    const showOnlyActive = derived.activeComponents.length > 0 && derived.activeComponents.length < 6;
+    if (report.participation_score != null && Number.isFinite(Number(report.participation_score))) {
+        activeSet.add('attendance');
+    }
+    const showOnlyActive = derived.activeComponents.length > 0 && derived.activeComponents.length < 5;
     const activeLearningRows = [
         { label: copy.assignments, value: learning.assignments },
         { label: copy.practical, value: learning.practical },

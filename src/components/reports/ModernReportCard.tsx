@@ -134,10 +134,14 @@ export default function ModernReportCard({ report, orgSettings }: {
     const copy = progressReportComplement(parseScoreAuthority(report.engagement_metrics));
     const board = hostSchoolScoreboard(em);
     const learning = hostLearningEvidence(report);
-    const derived = deriveProgressReportResult(report, weights);
+    const derived = deriveProgressReportResult(report, weights, { academicOnly: true });
     const computed = derived.overallScore;
     const activeSet = new Set(derived.activeComponents);
-    const showOnlyActive = derived.activeComponents.length > 0 && derived.activeComponents.length < 6;
+    // Keep attendance visible in Habits whenever recorded, while academicOnly keeps it from diluting overall_score
+    if (report.participation_score != null && Number.isFinite(Number(report.participation_score))) {
+        activeSet.add('attendance');
+    }
+    const showOnlyActive = derived.activeComponents.length > 0 && derived.activeComponents.length < 5;
     const activeLearningRows = [
         { label: copy.assignments, value: learning.assignments },
         { label: copy.practical, value: learning.practical },

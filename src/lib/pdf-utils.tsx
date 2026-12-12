@@ -229,7 +229,14 @@ async function buildPdf(element: HTMLElement, isLandscape = false, pixelRatio = 
     const clone = element.cloneNode(true) as HTMLElement;
     clone.style.width = `${W}px`;
     clone.style.maxWidth = 'none';
-    // Undo the responsive ScaledReportCard shrink so the clone lays out at full A4 width
+    // Undo the responsive ScaledReportCard shrink on both the root clone and any descendants
+    if (clone.hasAttribute('data-scaled-card')) {
+        clone.style.height = 'auto';
+        clone.style.overflow = 'visible';
+    }
+    if (clone.hasAttribute('data-scaled-inner')) {
+        clone.style.transform = 'none';
+    }
     clone.querySelectorAll<HTMLElement>('[data-scaled-card]').forEach(el => {
         el.style.height = 'auto';
         el.style.overflow = 'visible';
@@ -237,6 +244,13 @@ async function buildPdf(element: HTMLElement, isLandscape = false, pixelRatio = 
     clone.querySelectorAll<HTMLElement>('[data-scaled-inner]').forEach(el => {
         el.style.transform = 'none';
     });
+    // Ensure report card roots expand cleanly instead of hard-clipping overflowing footers
+    const cardRoot = clone.querySelector<HTMLElement>('#modern-report-card, #report-card, .printable-modern') ?? clone;
+    cardRoot.style.width = `${W}px`;
+    if (!isLandscape) {
+        cardRoot.style.minHeight = '1123px';
+        cardRoot.style.height = 'auto';
+    }
     const wrapper = document.createElement('div');
     wrapper.style.cssText =
         `position:fixed;left:0;top:0;width:${W}px;background:#fff;z-index:99999;pointer-events:none;opacity:0.001;`;
@@ -244,7 +258,13 @@ async function buildPdf(element: HTMLElement, isLandscape = false, pixelRatio = 
     document.body.appendChild(wrapper);
 
     try {
-        // One layout pass so scrollHeight reflects the full-size clone
+        // Wait for web fonts & two animation frames so scrollHeight and typography are crisp
+        if (typeof document !== 'undefined' && 'fonts' in document) {
+            await Promise.race([
+                (document as Document & { fonts?: { ready: Promise<unknown> } }).fonts?.ready ?? Promise.resolve(),
+                new Promise(res => setTimeout(res, 1200)),
+            ]);
+        }
         await new Promise<void>(r => requestAnimationFrame(() => requestAnimationFrame(() => r())));
 
         const imgs = clone.querySelectorAll('img');
@@ -256,7 +276,7 @@ async function buildPdf(element: HTMLElement, isLandscape = false, pixelRatio = 
             )
         );
 
-        const H = isLandscape ? 794 : clone.scrollHeight;
+        const H = isLandscape ? 794 : Math.max(1123, clone.scrollHeight);
 
         const pngUrl = await toPng(clone, {
             pixelRatio,
@@ -285,8 +305,17 @@ async function buildPdf(element: HTMLElement, isLandscape = false, pixelRatio = 
             img.src = pngUrl;
         });
 
-        const pdf = new jsPDF({ orientation: isLandscape ? 'landscape' : 'portrait', unit: 'px', format: [W, H] });
-        pdf.addImage(jpegUrl, 'JPEG', 0, 0, W, H);
+        // Render onto exact ISO A4 geometry (210mm × 297mm portrait, 297mm × 210mm landscape)
+        // preserving aspect ratio so the entire report fits crisply on one printable A4 sheet.
+        const pageW = isLandscape ? 297 : 210;
+        const pageH = isLandscape ? 210 : 297;
+        const pdf = new jsPDF({ orientation: isLandscape ? 'landscape' : 'portrait', unit: 'mm', format: 'a4' });
+        const scale = Math.min(pageW / W, pageH / H);
+        const drawW = W * scale;
+        const drawH = H * scale;
+        const offsetX = (pageW - drawW) / 2;
+        const offsetY = (pageH - drawH) / 2;
+        pdf.addImage(jpegUrl, 'JPEG', offsetX, offsetY, drawW, drawH, undefined, 'FAST');
         return pdf;
     } finally {
         document.body.removeChild(wrapper);

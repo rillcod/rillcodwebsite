@@ -168,10 +168,13 @@ export default function ReportCard({ report, orgSettings }: {
     const copy = progressReportComplement(parseScoreAuthority(em));
     const board = hostSchoolScoreboard(em);
     const learning = hostLearningEvidence(report);
-    const derived = deriveProgressReportResult(report, weights);
+    const derived = deriveProgressReportResult(report, weights, { academicOnly: true });
     const computed = derived.overallScore;
     const activeSet = new Set(derived.activeComponents);
-    const showOnlyActive = derived.activeComponents.length > 0 && derived.activeComponents.length < 6;
+    if (report.participation_score != null && Number.isFinite(Number(report.participation_score))) {
+        activeSet.add('attendance');
+    }
+    const showOnlyActive = derived.activeComponents.length > 0 && derived.activeComponents.length < 5;
     const activeLearningItems = [
         { label: copy.assignments, value: learning.assignments, color: '#10b981' },
         { label: copy.practical, value: learning.practical, color: '#06b6d4' },
