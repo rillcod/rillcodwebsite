@@ -33,7 +33,7 @@ interface PullFromClassPanelProps {
   schoolClasses: SourceSchoolClassOption[];
   availableStudents: PullableStudentOption[];
   loading: boolean;
-  onPullComplete: (summary: string) => Promise<void> | void;
+  onPullComplete: (summary: string, enrolledIds: string[]) => Promise<void> | void;
   onOpenRegisterNew?: () => void;
 }
 
@@ -157,7 +157,8 @@ export function PullFromClassPanel({
       if (!res.ok) {
         throw new Error(json.error || 'Could not pull students from this class.');
       }
-      const enrolledCount = Array.isArray(json.enrolledIds) ? json.enrolledIds.length : ids.length;
+      const enrolledIds: string[] = Array.isArray(json.enrolledIds) ? json.enrolledIds : ids;
+      const enrolledCount = enrolledIds.length;
       const sourceLabel =
         selectedSourceId === '__all__'
           ? 'School Directory'
@@ -170,6 +171,7 @@ export function PullFromClassPanel({
           : '';
       await onPullComplete(
         `Pulled ${enrolledCount} student${enrolledCount === 1 ? '' : 's'} from ${sourceLabel} into ${className} for ${currentSessionLabel}${skippedText}. Past session reports stayed locked.`,
+        enrolledIds,
       );
     } catch (e: any) {
       setErrorMsg(e?.message || 'Could not pull students.');

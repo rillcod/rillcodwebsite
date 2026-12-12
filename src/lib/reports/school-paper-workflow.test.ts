@@ -6,7 +6,10 @@ const read = (path: string) => readFileSync(join(process.cwd(), path), 'utf8');
 
 describe('school paper entry and report display workflow', () => {
   it('gives teachers explicit class-level entry for every official paper', () => {
-    const classPage = read('src/app/dashboard/classes/[id]/page.tsx');
+    const classPage = [
+      read('src/app/dashboard/classes/[id]/page.tsx'),
+      read('src/components/classes/ClassAssessmentResultsHub.tsx'),
+    ].join('\n');
     const sheet = read('src/components/academic/HostPaperDatasheet.tsx');
     const topNavigation = read('src/components/layout/DesktopTopNavbar.tsx');
     const shell = read('src/components/layout/DashboardShell.tsx');

@@ -11,10 +11,10 @@ import {
   PencilIcon, CheckCircleIcon, AcademicCapIcon,
   ClipboardDocumentCheckIcon, PlusIcon, ExclamationTriangleIcon,
   ChevronDownIcon, ArrowPathIcon, TrashIcon, ChartBarIcon,
-  ClipboardDocumentListIcon, ChevronRightIcon,
+  ClipboardDocumentListIcon,
   CloudArrowDownIcon,
   PencilSquareIcon as PencilSquareIconOutline, CheckIcon as CheckIconOutline,
-  CloudArrowUpIcon, UserPlusIcon, MagnifyingGlassIcon, ArrowsRightLeftIcon, PrinterIcon, ClipboardIcon
+  CloudArrowUpIcon, UserPlusIcon, MagnifyingGlassIcon, ArrowsRightLeftIcon, PrinterIcon
 } from '@/lib/icons';
 import { accessCardCodeForStudent, formatAccessCardCodeDisplay } from '@/lib/access-card-code';
 import {
@@ -35,9 +35,7 @@ import { fetchActionJson, fetchJsonWithTimeout, withTimeout } from '@/lib/async-
 import {
   buildAssignmentNewHref,
   buildCbtNewHref,
-  buildProjectNewHref,
   buildResultsHref,
-  hostPaperDatasheetHref,
 } from '@/lib/curriculum/href';
 import MobileScrollStrip from '@/components/mobile/MobileScrollStrip';
 import { MOBILE_PAGE_BOTTOM } from '@/components/mobile/mobile-styles';
@@ -342,6 +340,7 @@ export default function ClassDetailPage() {
         setOperationLoadState('loading');
         setOperationLoadError(null);
         const isRosterWork = activeOperation === 'roster';
+        const needsReportCoverage = isRosterWork || activeOperation === 'assessment';
         const studentPromise = fetchActionJson<{
           students: any[];
           former_students: any[];
@@ -350,7 +349,7 @@ export default function ClassDetailPage() {
           paste_claim_enabled: boolean;
           error: string;
         }>(
-          `/api/classes/${id}/students${isRosterWork ? '' : '?light=1'}`,
+          `/api/classes/${id}/students${needsReportCoverage ? '' : '?light=1'}`,
           { cache: 'no-store' },
           'Student records are taking longer than expected. Please retry this work area.',
           30_000,
@@ -1000,6 +999,7 @@ export default function ClassDetailPage() {
         errors: [],
       });
       await fetchData();
+      setRosterFilter('current_session');
     } catch (e: any) {
       alert(e?.message || 'Could not confirm returning students');
     } finally {
@@ -1042,6 +1042,7 @@ export default function ClassDetailPage() {
         errors: [],
       });
       await fetchData();
+      setRosterFilter('current_session');
     } catch (e: any) {
       alert(e?.message || 'Could not clear returning students');
     } finally {
@@ -2673,8 +2674,14 @@ export default function ClassDetailPage() {
                       schoolClasses={modalSchoolClasses}
                       availableStudents={availableStudents}
                       onLoadAvailableStudents={loadAvailableStudents}
-                      onPullFromClassComplete={async (summary) => {
-                        setSessionConfirmNotice({ summary, added: [], errors: [] });
+                      onPullFromClassComplete={async (summary, enrolledIds) => {
+                        setSessionConfirmNotice(null);
+                        setAdoptFeedback({
+                          type: 'success',
+                          text: summary,
+                          undoIds: enrolledIds,
+                        });
+                        setRosterFilter('current_session');
                         await fetchData();
                         await loadAvailableStudents();
                       }}

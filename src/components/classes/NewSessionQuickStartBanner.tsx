@@ -50,7 +50,7 @@ interface NewSessionQuickStartBannerProps {
   schoolClasses: SourceSchoolClassOption[];
   availableStudents: AdoptableSchoolStudent[];
   onLoadAvailableStudents: () => Promise<void> | void;
-  onPullFromClassComplete: (summary: string) => Promise<void> | void;
+  onPullFromClassComplete: (summary: string, enrolledIds: string[]) => Promise<void> | void;
   onAdoptStudent: (studentId: string, action: 'promote' | 'retain', targetGrade?: string) => Promise<void> | void;
   onConfirmKeepGrade: () => void;
   onPromoteAndConfirm: () => void;
