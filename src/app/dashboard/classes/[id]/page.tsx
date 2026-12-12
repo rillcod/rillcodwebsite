@@ -25,6 +25,7 @@ import {
 import { learnerReportHref } from '@/components/reports/LearnerReportFlowStrip';
 import { getWAECGrade } from '@/lib/grading';
 import { parseBandLabel, bandCoversGrade, parseGrade, canonicalGrade, SINGLE_GRADES } from '@/lib/classes/naming';
+import { getSessionBoundary } from '@/lib/academic/session-scope';
 import { NewSessionQuickStartBanner } from '@/components/classes/NewSessionQuickStartBanner';
 import { IssuedCredentialsCard } from '@/components/classes/IssuedCredentialsCard';
 import { ClassCredentialsSheetCard } from '@/components/classes/ClassCredentialsSheetCard';
@@ -161,7 +162,7 @@ export default function ClassDetailPage() {
   const [showSessionConfirm, setShowSessionConfirm] = useState(false);
   const [showIntakePanel, setShowIntakePanel] = useState(false);
   const [intakePanelTab, setIntakePanelTab] = useState<'intake' | 'hygiene'>('intake');
-  const [currentSessionLabel, setCurrentSessionLabel] = useState<string>('2026/2027');
+  const [currentSessionLabel, setCurrentSessionLabel] = useState<string>(() => getSessionBoundary().periodLabel);
   const [showCredSheet, setShowCredSheet] = useState(false);
   const [credSheetRows, setCredSheetRows] = useState<CredentialSheetStudent[]>([]);
   const [credSheetLoading, setCredSheetLoading] = useState(false);
@@ -171,6 +172,7 @@ export default function ClassDetailPage() {
   const [confirmKeepIds, setConfirmKeepIds] = useState<Set<string>>(new Set());
   const [confirmGrades, setConfirmGrades] = useState<Record<string, string>>({});
   const [lastSavedGradeSnapshot, setLastSavedGradeSnapshot] = useState<Array<{ studentId: string; grade: string }> | null>(null);
+  const [lastClearedReturningIds, setLastClearedReturningIds] = useState<string[]>([]);
   const [quickAddInput, setQuickAddInput] = useState('');
   const [quickAddGrade, setQuickAddGrade] = useState('');
   const [savingSessionConfirm, setSavingSessionConfirm] = useState(false);
@@ -1033,6 +1035,8 @@ export default function ClassDetailPage() {
       });
       const json = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(json.error || 'Could not clear returning students');
+      const clearedIds = targets.map((s: any) => s.id as string).filter(Boolean);
+      setLastClearedReturningIds(clearedIds);
       setSessionConfirmNotice({
         summary: `Cleared ${targets.length} returning student${targets.length === 1 ? '' : 's'}. You can now add fresh students for ${currentSessionLabel}.`,
         added: [],
@@ -1041,6 +1045,32 @@ export default function ClassDetailPage() {
       await fetchData();
     } catch (e: any) {
       alert(e?.message || 'Could not clear returning students');
+    } finally {
+      setSavingSessionConfirm(false);
+    }
+  };
+
+  const undoLastClearReturning = async () => {
+    if (!id || savingSessionConfirm || lastClearedReturningIds.length === 0) return;
+    setSavingSessionConfirm(true);
+    try {
+      const res = await fetch(`/api/classes/${id}/enroll`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ reinstateStudentIds: lastClearedReturningIds }),
+      });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(json.error || 'Could not restore cleared students');
+      const restoredCount = lastClearedReturningIds.length;
+      setLastClearedReturningIds([]);
+      setSessionConfirmNotice({
+        summary: `Restored ${restoredCount} cleared student${restoredCount === 1 ? '' : 's'} back into this class.`,
+        added: [],
+        errors: [],
+      });
+      await fetchData();
+    } catch (e: any) {
+      alert(e?.message || 'Could not restore cleared students');
     } finally {
       setSavingSessionConfirm(false);
     }
@@ -1952,13 +1982,14 @@ export default function ClassDetailPage() {
       : enrollmentType === 'in_person'
         ? 'In-person Programme'
         : 'Regular School';
+  const liveSessionBoundary = getSessionBoundary();
   const termLabel = isTermBased
     ? (cls.academic_terms
       ? `${cls.academic_terms.term_label} ${cls.academic_terms.academic_year}`
-      : cls.academic_offering_periods?.label || 'No term assigned')
+      : cls.academic_offering_periods?.label || `${liveSessionBoundary.termLabel} ${liveSessionBoundary.periodLabel}`)
     : (cls.academic_offering_periods?.label
       || (cls.academic_terms ? `${cls.academic_terms.term_label} ${cls.academic_terms.academic_year}` : null)
-      || 'Delivery period not assigned');
+      || `${liveSessionBoundary.termLabel} ${liveSessionBoundary.periodLabel}`);
   /**
    * Per-learner signal for the roster, built from the submissions and CBT sessions the
    * page already loads — no extra queries. Deliberately shallow: enough to spot who is
@@ -2208,6 +2239,9 @@ export default function ClassDetailPage() {
                         classId: id,
                         schoolId: cls?.school_id ?? undefined,
                         courseId: cls?.current_course_id ?? undefined,
+                        term: cls?.academic_terms?.term_label ?? liveSessionBoundary.termLabel,
+                        period: cls?.academic_terms?.academic_year ?? liveSessionBoundary.periodLabel,
+                        from: 'class',
                       })}
                       className="inline-flex h-9 items-center justify-center gap-1.5 rounded-xl bg-emerald-700 px-3 text-xs font-bold text-white shadow-sm transition-colors hover:bg-emerald-800"
                     >
@@ -2663,7 +2697,13 @@ export default function ClassDetailPage() {
                       }
                       canUndoGradeChange={Boolean(lastSavedGradeSnapshot && lastSavedGradeSnapshot.length > 0)}
                       onUndoGradeChange={() => void undoLastSessionConfirmSave()}
-                      onDismissNotice={() => setSessionConfirmNotice(null)}
+                      canUndoClearReturning={lastClearedReturningIds.length > 0}
+                      clearedReturningCount={lastClearedReturningIds.length}
+                      onUndoClearReturning={() => void undoLastClearReturning()}
+                      onDismissNotice={() => {
+                        setSessionConfirmNotice(null);
+                        setLastClearedReturningIds([]);
+                      }}
                       externalOpenSignal={onboardOpenSignal}
                     />
 

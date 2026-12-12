@@ -55,6 +55,9 @@ interface NewSessionQuickStartBannerProps {
   confirmNotice: OnboardConfirmNotice | null;
   canUndoGradeChange: boolean;
   onUndoGradeChange: () => void;
+  canUndoClearReturning?: boolean;
+  clearedReturningCount?: number;
+  onUndoClearReturning?: () => void;
   onDismissNotice: () => void;
   externalOpenSignal?: number;
 }
@@ -83,6 +86,9 @@ export function NewSessionQuickStartBanner({
   confirmNotice,
   canUndoGradeChange,
   onUndoGradeChange,
+  canUndoClearReturning = false,
+  clearedReturningCount = 0,
+  onUndoClearReturning,
   onDismissNotice,
   externalOpenSignal = 0,
 }: NewSessionQuickStartBannerProps) {
@@ -601,6 +607,16 @@ export function NewSessionQuickStartBanner({
           <div className="flex flex-wrap items-center justify-between gap-2 font-bold text-emerald-800 dark:text-emerald-200">
             <span>✓ {confirmNotice.summary}</span>
             <div className="flex items-center gap-2">
+              {canUndoClearReturning && onUndoClearReturning && (
+                <button
+                  type="button"
+                  disabled={saving}
+                  onClick={onUndoClearReturning}
+                  className="rounded-lg border border-amber-600/40 bg-background px-2.5 py-1 text-[11px] font-black text-foreground hover:bg-muted"
+                >
+                  Undo Clear (Restore {clearedReturningCount})
+                </button>
+              )}
               {canUndoGradeChange && (
                 <button
                   type="button"
