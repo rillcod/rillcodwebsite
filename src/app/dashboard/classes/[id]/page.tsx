@@ -2297,13 +2297,16 @@ export default function ClassDetailPage() {
                         type="button"
                         onClick={() => {
                           selectOperation('roster');
-                          setIntakePanelTab('hygiene');
-                          setShowIntakePanel(true);
                           setRosterOpen(true);
+                          setQuickStartDismissed(false);
+                          setShowIntakePanel(false);
+                          setTimeout(() => {
+                            document.getElementById('new-session-assistant')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+                          }, 80);
                         }}
                         className="rounded-full border border-amber-500/40 bg-amber-500/15 px-2.5 py-1 text-amber-900 dark:text-amber-200 hover:bg-amber-500/25 transition-colors tabular-nums"
                       >
-                        {unconfirmedCnt} from last term — confirm →
+                        {unconfirmedCnt} returning — set up session →
                       </button>
                     )}
                   </div>
@@ -2448,7 +2451,7 @@ export default function ClassDetailPage() {
                           <p className="mt-0.5 break-words text-xs text-muted-foreground">
                             <span className="font-bold text-foreground">{confirmedCurrentStudents.length} confirmed</span> ({currentSessionLabel})
                             {unconfirmedCarryoverStudents.length > 0 ? (
-                              <span className="text-amber-600 dark:text-amber-400"> · {unconfirmedCarryoverStudents.length} unconfirmed (3rd-term)</span>
+                              <span className="text-amber-600 dark:text-amber-400"> · {unconfirmedCarryoverStudents.length} returning from last session</span>
                             ) : ''}
                             {inactiveTermStudents.length ? ` · ${inactiveTermStudents.length} withdrawn` : ''}
                             {offBandCount ? <span className="text-amber-600 dark:text-amber-400"> · {offBandCount} off-band</span> : ''}
@@ -2689,22 +2692,27 @@ export default function ClassDetailPage() {
                     </div>
 
                     <NewSessionQuickStartBanner
-                      visible={Boolean(rosterOpen && isStaff)}
+                      visible={Boolean(rosterOpen && isStaff && !showSessionConfirm && !showIntakePanel)}
                       dismissed={quickStartDismissed}
                       onDismissBanner={() => setQuickStartDismissed(true)}
                       onReopenBanner={() => setQuickStartDismissed(false)}
                       currentSessionLabel={currentSessionLabel}
+                      confirmedCount={confirmedCurrentStudents.length}
                       unconfirmedCount={unconfirmedCarryoverStudents.length}
                       saving={savingSessionConfirm}
                       onConfirmKeepGrade={() => void confirmAllReturningNow(false)}
                       onPromoteAndConfirm={() => void confirmAllReturningNow(true)}
                       onStartAfreshClearReturning={() => void clearReturningStudentsAfresh()}
-                      onOpenReviewModal={() => openSessionConfirm()}
+                      onOpenReviewModal={() => {
+                        setShowIntakePanel(false);
+                        openSessionConfirm();
+                      }}
                       onOpenAddFromSchool={() => {
                         setEnrolMode('current');
                         setShowStudentModal(true);
                         void loadAvailableStudents();
                       }}
+                      onOpenRegisterNew={() => setShowRegisterModal(true)}
                       confirmNoticeSummary={
                         rosterOpen && sessionConfirmNotice && !showSessionConfirm && !showIntakePanel
                           ? sessionConfirmNotice.summary
@@ -3201,7 +3209,7 @@ export default function ClassDetailPage() {
                               }}
                               placeholder={
                                 isStaff
-                                  ? 'Search roster, find & adopt returning students (comma-separated supported), or type a new name…'
+                                  ? 'Search student name, or type a new name and press Enter to add…'
                                   : 'Search name, grade, email…'
                               }
                               className="min-h-11 w-full rounded-xl border border-border bg-card py-2.5 pl-9 pr-9 text-sm text-foreground outline-none focus:border-primary/50"
