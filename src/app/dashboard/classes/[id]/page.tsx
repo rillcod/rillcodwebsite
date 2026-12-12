@@ -44,7 +44,6 @@ import { assessmentExperience, type AssessmentExperience } from '@/lib/academic/
 import { resolveSchoolProgrammePolicy, type SchoolProgrammePolicy } from '@/lib/academic/school-programme-standing';
 
 import { ClassPromotionPanel } from '@/components/classes/ClassPromotionPanel';
-import { ClassIntakeAndSessionPanel } from '@/components/classes/ClassIntakeAndSessionPanel';
 import { ClassTeachingWorkspace } from '@/components/classes/ClassTeachingWorkspace';
 import { AddStudentModal } from '@/features/students/components/AddStudentModal';
 import { printBlankClassMarkSheet } from '@/lib/reports/office-printables';
@@ -159,10 +158,8 @@ export default function ClassDetailPage() {
   const [modalTargetGrade, setModalTargetGrade] = useState('');
   const [modalStudentActions, setModalStudentActions] = useState<Record<string, 'promote' | 'demote' | 'retain'>>({});
   const [modalSchoolClasses, setModalSchoolClasses] = useState<Array<{ id: string; name: string; qa_grade_key: string | null; teacher_name: string | null; student_count: number }>>([]);
-  // Session Roster Confirmation + Digital Intake & Session Hygiene
+  // Session Roster Confirmation
   const [showSessionConfirm, setShowSessionConfirm] = useState(false);
-  const [showIntakePanel, setShowIntakePanel] = useState(false);
-  const [intakePanelTab, setIntakePanelTab] = useState<'intake' | 'hygiene'>('intake');
   const [currentSessionLabel, setCurrentSessionLabel] = useState<string>(() => getSessionBoundary().periodLabel);
   const [showCredSheet, setShowCredSheet] = useState(false);
   const [credSheetRows, setCredSheetRows] = useState<CredentialSheetStudent[]>([]);
@@ -296,7 +293,7 @@ export default function ClassDetailPage() {
 
   const fetchData = async (opts?: { silent?: boolean }) => {
     if (!id || !profile) return;
-    const silent = Boolean(opts?.silent) || (Boolean(cls) && showIntakePanel);
+    const silent = Boolean(opts?.silent);
     if (!silent) setLoading(true);
     setError(null);
     const supabase = createClient();
@@ -2336,7 +2333,6 @@ export default function ClassDetailPage() {
                           selectOperation('roster');
                           setRosterOpen(true);
                           setOnboardOpenSignal((n) => n + 1);
-                          setShowIntakePanel(false);
                           setShowSessionConfirm(false);
                           setTimeout(() => {
                             document.getElementById('new-session-assistant')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
@@ -2508,7 +2504,6 @@ export default function ClassDetailPage() {
                               type="button"
                               onClick={() => {
                                 setRosterOpen(true);
-                                setShowIntakePanel(false);
                                 setShowSessionConfirm(false);
                                 setOnboardOpenSignal((n) => n + 1);
                               }}
@@ -2574,7 +2569,6 @@ export default function ClassDetailPage() {
                                       type="button"
                                       onClick={() => {
                                         setShowRosterActions(false);
-                                        setShowIntakePanel(false);
                                         if (showSessionConfirm) setShowSessionConfirm(false);
                                         else openSessionConfirm();
                                       }}
@@ -2666,33 +2660,32 @@ export default function ClassDetailPage() {
                     </div>
 
                     <NewSessionQuickStartBanner
-                      visible={Boolean(rosterOpen && isStaff && !showSessionConfirm && !showIntakePanel)}
+                      visible={Boolean(rosterOpen && isStaff && !showSessionConfirm)}
                       classId={id}
+                      className={cls?.name || 'Class'}
                       currentSessionLabel={currentSessionLabel}
                       defaultGradeLabel={defaultEntryGradeForClass()}
                       confirmedCount={confirmedCurrentStudents.length}
                       unconfirmedCount={unconfirmedCarryoverStudents.length}
                       saving={savingSessionConfirm}
                       processingStudent={processingStudent}
+                      schoolClasses={modalSchoolClasses}
                       availableStudents={availableStudents}
                       onLoadAvailableStudents={loadAvailableStudents}
+                      onPullFromClassComplete={async (summary) => {
+                        setSessionConfirmNotice({ summary, added: [], errors: [] });
+                        await fetchData();
+                        await loadAvailableStudents();
+                      }}
                       onAdoptStudent={(studentId, action, targetGrade) => assignStudent(studentId, action, targetGrade)}
                       onConfirmKeepGrade={() => void confirmAllReturningNow(false)}
                       onPromoteAndConfirm={() => void confirmAllReturningNow(true)}
                       onStartAfreshClearReturning={() => void clearReturningStudentsAfresh()}
-                      onOpenReviewModal={() => {
-                        setShowIntakePanel(false);
-                        openSessionConfirm();
-                      }}
+                      onOpenReviewModal={() => openSessionConfirm()}
                       onQuickAddNames={(rawNames, targetGrade) => submitSessionConfirm(true, rawNames, targetGrade)}
-                      onOpenAddFromSchool={() => {
-                        setEnrolMode('current');
-                        setShowStudentModal(true);
-                        void loadAvailableStudents();
-                      }}
                       onOpenRegisterNew={() => setShowRegisterModal(true)}
                       confirmNotice={
-                        rosterOpen && sessionConfirmNotice && !showSessionConfirm && !showIntakePanel
+                        rosterOpen && sessionConfirmNotice && !showSessionConfirm
                           ? sessionConfirmNotice
                           : null
                       }
@@ -2724,23 +2717,6 @@ export default function ClassDetailPage() {
                         onFixLegacyEmails={() => void fixOrGenerateClassCreds(false)}
                         onGenerateMissingPasswords={() => void fixOrGenerateClassCreds(true)}
                         onClose={() => setShowCredSheet(false)}
-                      />
-                    )}
-
-                    {rosterOpen && showIntakePanel && isStaff && (
-                      <ClassIntakeAndSessionPanel
-                        classId={id}
-                        className={cls?.name || 'Class'}
-                        schoolName={cls?.schools?.name}
-                        classGradeKey={cls?.qa_grade_key}
-                        classGradeBand={cls?.qa_grade_band}
-                        currentSession={currentSessionLabel}
-                        students={currentTermStudents}
-                        formerStudents={inactiveTermStudents}
-                        destinationClasses={destinationClasses}
-                        initialTab={intakePanelTab}
-                        onClose={() => setShowIntakePanel(false)}
-                        onRefresh={() => fetchData({ silent: true })}
                       />
                     )}
 
@@ -3158,7 +3134,7 @@ export default function ClassDetailPage() {
                       )}
 
                       {/* Unified Smart Search & Multi-Search Adopt Basket (Feeder-prioritized + Sister-School aware + 1-click New Student creation) */}
-                      {isStaff && !showIntakePanel && (checkedSchoolAdoptIds.size > 0 || schoolSearchMatches.length > 0) && (() => {
+                      {isStaff && (checkedSchoolAdoptIds.size > 0 || schoolSearchMatches.length > 0) && (() => {
                         const adoptableMatches = schoolSearchMatches.filter((s: any) => !s.requires_transfer_request);
                         const allMatchesTicked = adoptableMatches.length > 0 && adoptableMatches.every((s: any) => checkedSchoolAdoptIds.has(s.id));
                         const basketStudents = schoolSuggestionsPool.filter((s: any) => checkedSchoolAdoptIds.has(s.id));
@@ -3378,7 +3354,6 @@ export default function ClassDetailPage() {
                                   <button
                                     type="button"
                                     onClick={() => {
-                                      setShowIntakePanel(false);
                                       setShowSessionConfirm(false);
                                       setOnboardOpenSignal((n) => n + 1);
                                       setTimeout(() => {

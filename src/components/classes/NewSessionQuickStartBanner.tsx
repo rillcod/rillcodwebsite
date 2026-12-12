@@ -5,13 +5,13 @@ import {
   AcademicCapIcon,
   CheckCircleIcon,
   ClipboardDocumentCheckIcon,
-  MagnifyingGlassIcon,
   PlusIcon,
   TrashIcon,
-  UserPlusIcon,
+  UserGroupIcon,
   XMarkIcon,
 } from '@/lib/icons';
 import { SINGLE_GRADES } from '@/lib/classes/naming';
+import { PullFromClassPanel, type SourceSchoolClassOption } from '@/components/classes/PullFromClassPanel';
 
 export interface OnboardConfirmNotice {
   summary: string;
@@ -26,31 +26,37 @@ export interface OnboardConfirmNotice {
 export interface AdoptableSchoolStudent {
   id: string;
   full_name: string;
+  class_id?: string | null;
   grade?: string | null;
+  suggested_grade?: string | null;
   current_class_name?: string | null;
   class_name?: string | null;
   section_class?: string | null;
   email?: string | null;
+  is_feeder_promotion?: boolean;
+  requires_transfer_request?: boolean;
 }
 
 interface NewSessionQuickStartBannerProps {
   visible: boolean;
   classId: string;
+  className: string;
   currentSessionLabel: string;
   defaultGradeLabel: string;
   confirmedCount: number;
   unconfirmedCount: number;
   saving: boolean;
   processingStudent: string | null;
+  schoolClasses: SourceSchoolClassOption[];
   availableStudents: AdoptableSchoolStudent[];
   onLoadAvailableStudents: () => Promise<void> | void;
+  onPullFromClassComplete: (summary: string) => Promise<void> | void;
   onAdoptStudent: (studentId: string, action: 'promote' | 'retain', targetGrade?: string) => Promise<void> | void;
   onConfirmKeepGrade: () => void;
   onPromoteAndConfirm: () => void;
   onStartAfreshClearReturning: () => void;
   onOpenReviewModal: () => void;
   onQuickAddNames: (rawNames: string, targetGrade: string) => Promise<void> | void;
-  onOpenAddFromSchool: () => void;
   onOpenRegisterNew: () => void;
   confirmNotice: OnboardConfirmNotice | null;
   canUndoGradeChange: boolean;
@@ -62,26 +68,28 @@ interface NewSessionQuickStartBannerProps {
   externalOpenSignal?: number;
 }
 
-type OnboardTab = 'returning' | 'paste' | 'adopt';
+type OnboardTab = 'returning' | 'pull_class' | 'paste';
 
 export function NewSessionQuickStartBanner({
   visible,
   classId,
+  className,
   currentSessionLabel,
   defaultGradeLabel,
   confirmedCount,
   unconfirmedCount,
   saving,
   processingStudent,
+  schoolClasses,
   availableStudents,
   onLoadAvailableStudents,
+  onPullFromClassComplete,
   onAdoptStudent,
   onConfirmKeepGrade,
   onPromoteAndConfirm,
   onStartAfreshClearReturning,
   onOpenReviewModal,
   onQuickAddNames,
-  onOpenAddFromSchool,
   onOpenRegisterNew,
   confirmNotice,
   canUndoGradeChange,
@@ -110,8 +118,6 @@ export function NewSessionQuickStartBanner({
   );
   const [pasteText, setPasteText] = useState('');
   const [selectedGrade, setSelectedGrade] = useState(defaultGradeLabel || '');
-  const [adoptQuery, setAdoptQuery] = useState('');
-  const [adoptGradeMode, setAdoptGradeMode] = useState<'auto' | 'retain' | string>('auto');
   const [requestedSchoolList, setRequestedSchoolList] = useState(false);
 
   useEffect(() => {
@@ -139,9 +145,9 @@ export function NewSessionQuickStartBanner({
     }
   }, [externalOpenSignal, unconfirmedCount, storageKey]);
 
-  // Auto-load school directory when teacher switches to "Adopt from School"
+  // Auto-load school directory when teacher switches to "Pull from Class"
   useEffect(() => {
-    if (activeTab === 'adopt' && availableStudents.length === 0 && !requestedSchoolList) {
+    if (activeTab === 'pull_class' && availableStudents.length === 0 && !requestedSchoolList) {
       setRequestedSchoolList(true);
       void onLoadAvailableStudents();
     }
@@ -153,20 +159,6 @@ export function NewSessionQuickStartBanner({
       .map((s) => s.trim())
       .filter((s) => s.length >= 2).length;
   }, [pasteText]);
-
-  const filteredAdoptable = useMemo(() => {
-    const q = adoptQuery.trim().toLowerCase();
-    const list = q
-      ? availableStudents.filter(
-          (s) =>
-            (s.full_name || '').toLowerCase().includes(q)
-            || (s.grade || '').toLowerCase().includes(q)
-            || (s.current_class_name || s.class_name || s.section_class || '').toLowerCase().includes(q)
-            || (s.email || '').toLowerCase().includes(q),
-        )
-      : availableStudents;
-    return list.slice(0, 12);
-  }, [availableStudents, adoptQuery]);
 
   const handleHide = () => {
     setDismissed(true);
@@ -230,19 +222,19 @@ export function NewSessionQuickStartBanner({
             )}
             <button
               type="button"
+              onClick={() => handleReopen('pull_class')}
+              className="inline-flex items-center gap-1 rounded-lg border border-emerald-600/35 bg-emerald-500/10 px-2.5 py-1 text-[11px] font-black text-emerald-800 dark:text-emerald-200 hover:bg-emerald-500/15 transition-colors"
+            >
+              <UserGroupIcon className="h-3.5 w-3.5" />
+              <span>Pull from Class</span>
+            </button>
+            <button
+              type="button"
               onClick={() => handleReopen('paste')}
               className="inline-flex items-center gap-1 rounded-lg border border-primary/35 bg-primary/10 px-2.5 py-1 text-[11px] font-black text-primary hover:bg-primary/15 transition-colors"
             >
               <PlusIcon className="h-3.5 w-3.5" />
               <span>Add / Paste Names</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => handleReopen('adopt')}
-              className="inline-flex items-center gap-1 rounded-lg border border-border bg-card px-2.5 py-1 text-[11px] font-bold text-foreground hover:bg-muted transition-colors"
-            >
-              <UserPlusIcon className="h-3.5 w-3.5 text-primary" />
-              <span>Adopt from School</span>
             </button>
           </div>
         </div>
@@ -316,6 +308,19 @@ export function NewSessionQuickStartBanner({
             )}
             <button
               type="button"
+              onClick={() => setActiveTab('pull_class')}
+              aria-pressed={activeTab === 'pull_class'}
+              className={`inline-flex min-h-9 items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-black transition-colors touch-manipulation ${
+                activeTab === 'pull_class'
+                  ? 'bg-primary text-primary-foreground shadow-sm'
+                  : 'border border-border bg-background text-muted-foreground hover:text-foreground'
+              }`}
+            >
+              <UserGroupIcon className="h-3.5 w-3.5 shrink-0" />
+              <span>Pull from Class</span>
+            </button>
+            <button
+              type="button"
               onClick={() => setActiveTab('paste')}
               aria-pressed={activeTab === 'paste'}
               className={`inline-flex min-h-9 items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-black transition-colors touch-manipulation ${
@@ -326,19 +331,6 @@ export function NewSessionQuickStartBanner({
             >
               <PlusIcon className="h-3.5 w-3.5 shrink-0" />
               <span>Add / Paste Names</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => setActiveTab('adopt')}
-              aria-pressed={activeTab === 'adopt'}
-              className={`inline-flex min-h-9 items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-black transition-colors touch-manipulation ${
-                activeTab === 'adopt'
-                  ? 'bg-primary text-primary-foreground shadow-sm'
-                  : 'border border-border bg-background text-muted-foreground hover:text-foreground'
-              }`}
-            >
-              <UserPlusIcon className="h-3.5 w-3.5 shrink-0" />
-              <span>Adopt from School</span>
             </button>
           </div>
 
@@ -427,6 +419,21 @@ export function NewSessionQuickStartBanner({
             </div>
           )}
 
+          {/* TAB: Pull Entire Class or School Directory into This Session */}
+          {activeTab === 'pull_class' && (
+            <PullFromClassPanel
+              classId={classId}
+              className={className}
+              currentSessionLabel={currentSessionLabel}
+              defaultGradeLabel={defaultGradeLabel}
+              schoolClasses={schoolClasses}
+              availableStudents={availableStudents}
+              loading={processingStudent === 'loading'}
+              onPullComplete={onPullFromClassComplete}
+              onOpenRegisterNew={onOpenRegisterNew}
+            />
+          )}
+
           {/* TAB 2: Type / Paste Names — fastest way to add or auto-adopt 1 to 50 students */}
           {activeTab === 'paste' && (
             <div className="space-y-3">
@@ -483,117 +490,6 @@ export function NewSessionQuickStartBanner({
                         ? `Add / Adopt ${parsedNameCount} ${parsedNameCount === 1 ? 'Student' : 'Students'}`
                         : 'Add / Adopt to Class'}
                   </span>
-                </button>
-              </div>
-            </div>
-          )}
-
-          {/* TAB 3: Inline Live School Search & 1-Tap Adopt + Full Registration */}
-          {activeTab === 'adopt' && (
-            <div className="space-y-3">
-              <div className="flex flex-col sm:flex-row gap-2">
-                <div className="relative flex-1">
-                  <MagnifyingGlassIcon className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
-                  <input
-                    aria-label="Search school students to adopt"
-                    value={adoptQuery}
-                    onChange={(e) => setAdoptQuery(e.target.value)}
-                    placeholder="Search any student in your school by name, grade, or class…"
-                    className="min-h-10 w-full rounded-xl border border-border bg-background py-2 pl-9 pr-3 text-xs text-foreground outline-none focus:border-primary"
-                  />
-                </div>
-                <select
-                  aria-label="Grade when adopting student"
-                  value={adoptGradeMode}
-                  onChange={(e) => setAdoptGradeMode(e.target.value)}
-                  className="min-h-10 shrink-0 rounded-xl border border-border bg-background px-3 text-xs font-bold text-foreground outline-none focus:border-primary"
-                >
-                  <option value="auto">Grade: Auto ({defaultGradeLabel || 'Class grade'})</option>
-                  <option value="retain">Grade: Keep Student&apos;s Current</option>
-                  {SINGLE_GRADES.map((g) => (
-                    <option key={`adopt-g-${g}`} value={g}>Set Grade: {g}</option>
-                  ))}
-                </select>
-              </div>
-
-              {processingStudent === 'loading' ? (
-                <p className="py-4 text-center text-xs font-semibold text-muted-foreground">
-                  Loading school student directory…
-                </p>
-              ) : filteredAdoptable.length === 0 ? (
-                <div className="rounded-xl border border-border bg-background p-3.5 text-center space-y-2">
-                  <p className="text-xs font-semibold text-muted-foreground">
-                    {adoptQuery.trim()
-                      ? `No matching students found in school directory for "${adoptQuery.trim()}".`
-                      : 'All school students are already in this class, or none are unassigned yet.'}
-                  </p>
-                  {adoptQuery.trim().length >= 2 && (
-                    <button
-                      type="button"
-                      disabled={saving}
-                      onClick={async () => {
-                        await onQuickAddNames(adoptQuery.trim(), selectedGrade);
-                        setAdoptQuery('');
-                      }}
-                      className="inline-flex min-h-9 items-center gap-1.5 rounded-lg bg-emerald-700 hover:bg-emerald-800 px-3.5 py-1.5 text-xs font-black text-white"
-                    >
-                      <PlusIcon className="h-3.5 w-3.5" />
-                      <span>Create &amp; Add &ldquo;{adoptQuery.trim()}&rdquo; as New Student</span>
-                    </button>
-                  )}
-                </div>
-              ) : (
-                <div className="max-h-56 overflow-y-auto rounded-xl border border-border bg-background divide-y divide-border">
-                  {filteredAdoptable.map((stu) => {
-                    const busy = processingStudent === stu.id;
-                    const clsLabel = stu.current_class_name || stu.class_name || stu.section_class;
-                    return (
-                      <div
-                        key={`inline-adopt-${stu.id}`}
-                        className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 text-xs hover:bg-muted/30"
-                      >
-                        <div className="min-w-0">
-                          <p className="font-bold text-foreground truncate">{stu.full_name}</p>
-                          <p className="text-[11px] text-muted-foreground truncate">
-                            {[stu.grade || 'No grade', clsLabel ? `Currently in ${clsLabel}` : 'Unassigned'].join(' · ')}
-                          </p>
-                        </div>
-                        <button
-                          type="button"
-                          disabled={Boolean(processingStudent)}
-                          onClick={() => {
-                            const action = adoptGradeMode === 'retain' ? 'retain' : 'promote';
-                            const gradeArg =
-                              adoptGradeMode !== 'auto' && adoptGradeMode !== 'retain'
-                                ? adoptGradeMode
-                                : defaultGradeLabel || undefined;
-                            void onAdoptStudent(stu.id, action, gradeArg);
-                          }}
-                          className="inline-flex min-h-8 shrink-0 items-center gap-1 rounded-lg bg-primary px-3 py-1 text-[11px] font-black text-primary-foreground hover:opacity-95 disabled:opacity-45 touch-manipulation"
-                        >
-                          <span>{busy ? 'Adopting…' : '+ Adopt'}</span>
-                        </button>
-                      </div>
-                    );
-                  })}
-                </div>
-              )}
-
-              <div className="flex flex-wrap items-center justify-between gap-2 pt-1 text-xs">
-                <button
-                  type="button"
-                  onClick={onOpenAddFromSchool}
-                  className="font-bold text-primary hover:underline"
-                >
-                  Open Bulk School Picker ({availableStudents.length}) →
-                </button>
-                <button
-                  type="button"
-                  onClick={onOpenRegisterNew}
-                  className="inline-flex items-center gap-1 rounded-lg border border-border bg-background px-3 py-1.5 text-[11px] font-bold text-foreground hover:bg-muted transition-colors"
-                >
-                  <PlusIcon className="h-3.5 w-3.5 text-primary" />
-                  <span>Full Registration Form (with Parent Info)</span>
                 </button>
               </div>
             </div>

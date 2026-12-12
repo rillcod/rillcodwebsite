@@ -346,15 +346,6 @@ export default function ClassesPage() {
             >
               Promote +1 Grade &amp; Confirm All
             </button>
-            {filterStatus !== 'needs_clean_slate' && (
-              <button
-                type="button"
-                onClick={() => setFilterStatus('needs_clean_slate')}
-                className="inline-flex min-h-11 items-center justify-center gap-1.5 rounded-xl border border-border bg-card px-3.5 py-2 text-xs font-bold text-foreground hover:bg-muted transition-colors touch-manipulation"
-              >
-                Show Only Unconfirmed ({needsCleanSlateCount})
-              </button>
-            )}
             <button
               type="button"
               onClick={() => setRolloverBannerDismissed(true)}
