@@ -18,8 +18,8 @@ describe('class workspace resilience and focus', () => {
     expect(classPage).toContain(`/api/classes/${'${id}'}/assessment-workspace`);
     expect(classPage).toContain("activeOperation === 'roster'");
     expect(classPage).toContain("?light=1");
-    expect(classPage).toContain('Open to load students');
-    expect(classPage).toContain('Open to load class work');
+    expect(classPage).toContain('View class roster');
+    expect(classPage).toContain('Tests, CBT & results');
     expect(classPage).not.toContain("supabase.from('assignments')");
     expect(classPage).not.toContain("supabase.from('cbt_exams')");
   });
