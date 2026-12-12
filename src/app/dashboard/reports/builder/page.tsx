@@ -87,7 +87,7 @@ import { LearnerReportFlowStrip, learnerReportHref } from '@/components/reports/
 import { automaticResultHasNoEvidence, deriveProgressReportResult, isUnsetScore, parseOptionalScore, parseScoreForDisplay, scoreFieldToFormValue } from '@/lib/reports/score';
 import { scoreAuthorityFromStanding } from '@/lib/reports/complement';
 import { applyHostAssessmentToReportScores, hostAssessmentMetricFields } from '@/lib/academic/taught-assessment';
-import { ALL_HOST_ASSESSMENT_KINDS, emptyHostPaperExamIds, emptyHostPaperMarks, formatHostMark, HOST_PAPER_SCALE_PRESETS, hostPaperLabel, hostPapersComplete, hostPapersFromMetrics, hostSchoolTotal, inferRecordedHostPapers, markFromEarned, mergeHostPaperExamIds, mergeHostPaperMarks, parseActiveHostPapers, pickHostPaperExamIds, SUGGESTED_HOST_PAPER_MAX, type HostAssessmentKind, type HostMark, type HostPaperExamIds, type HostPaperMarks } from '@/lib/academic/host-marks';
+import { ALL_HOST_ASSESSMENT_KINDS, emptyHostPaperExamIds, emptyHostPaperMarks, formatHostMark, formatHostTotalWithPercent, HOST_PAPER_SCALE_PRESETS, hostPaperLabel, hostPapersComplete, hostPapersFromMetrics, hostSchoolTotal, inferRecordedHostPapers, markFromEarned, mergeHostPaperExamIds, mergeHostPaperMarks, parseActiveHostPapers, pickHostPaperExamIds, SUGGESTED_HOST_PAPER_MAX, type HostAssessmentKind, type HostMark, type HostPaperExamIds, type HostPaperMarks } from '@/lib/academic/host-marks';
 import { hostPaperEntryHref, hostPaperEntryLabel } from '@/lib/curriculum/href';
 import { resolveReportClassIdentity } from '@/lib/reports/class-identity';
 import { buildSmartStudentRemarks } from '@/lib/reports/smart-remarks';
@@ -5958,11 +5958,11 @@ function ReportBuilderInner() {
                             </div>
                         )}
 
-                        {/* Per-student form — scores first */}
-                        <div className="grid grid-cols-1 gap-3 xl:grid-cols-2">
+                        {/* Per-student form — spacious 7/5 desktop split, clean single-column mobile */}
+                        <div className="grid grid-cols-1 gap-4 xl:grid-cols-12 xl:items-start">
 
-                            {/* Left column */}
-                            <div className="space-y-3">
+                            {/* Left column (7/12): Scores & Learning Habits */}
+                            <div className="space-y-3 xl:col-span-7">
 
                                 {/* Scores */}
                                 <EvidenceEditorPanel title="Scores & Performance">
@@ -5971,13 +5971,13 @@ function ReportBuilderInner() {
                                     ) : (
                                         <div className="space-y-3">
                                             {/* Single clean top strip: Live Score + Pull Recorded + Finger-Safe Lock */}
-                                            <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-border bg-muted/25 px-3 py-2">
-                                                <div className="flex items-center gap-2.5">
+                                            <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-border bg-muted/25 px-3 py-2.5">
+                                                <div className="flex flex-wrap items-center gap-2">
                                                     <span className="text-lg font-black tabular-nums text-foreground leading-none">
                                                         {previewShowsScores ? (
-                                                            reportScoreAuthority === 'host_school' && effectiveHostTotalMark
-                                                                ? formatHostMark(effectiveHostTotalMark)
-                                                                : `${overallScore}/100`
+                                                            useActualPaperBoard && effectiveHostTotalMark
+                                                                ? formatHostTotalWithPercent(effectiveHostTotalMark)
+                                                                : `${overallScore}/100 (${overallScore.toFixed(2)}%)`
                                                         ) : '—'}
                                                     </span>
                                                     {previewShowsScores ? (
@@ -6001,29 +6001,29 @@ function ReportBuilderInner() {
                                                         onClick={() => {
                                                             guardAutomaticScoreEdit(() => {
                                                                 let filledAny = false;
-                                                                if (reportScoreAuthority === 'host_school') {
-                                                                    setStudentStats((prev) => {
-                                                                        const nextPapers: HostPaperMarks = { ...prev.hostPapers };
-                                                                        if (!nextPapers.first_test && prev.evalScore > 0) {
-                                                                            nextPapers.first_test = markFromEarned(Math.round((prev.evalScore * 20) / 100), 20);
-                                                                            filledAny = true;
-                                                                        }
-                                                                        if (!nextPapers.examination && prev.cbtScore > 0) {
-                                                                            nextPapers.examination = markFromEarned(Math.round((prev.cbtScore * 60) / 100), 60);
-                                                                            filledAny = true;
-                                                                        }
-                                                                        const nextTotal = hostSchoolTotal(nextPapers);
-                                                                        return {
-                                                                            ...prev,
-                                                                            hostPapers: nextPapers,
-                                                                            firstTest: nextPapers.first_test?.percent ?? null,
-                                                                            secondTest: nextPapers.second_test?.percent ?? null,
-                                                                            examination: nextPapers.examination?.percent ?? null,
-                                                                            hostTotal: nextTotal?.percent ?? null,
-                                                                            hostTotalMark: nextTotal,
-                                                                        };
-                                                                    });
-                                                                }
+                                                                setStudentStats((prev) => {
+                                                                    const nextPapers: HostPaperMarks = { ...prev.hostPapers };
+                                                                    const t1Cap = paperMaxOverrides.first_test ?? SUGGESTED_HOST_PAPER_MAX.first_test;
+                                                                    const exCap = paperMaxOverrides.examination ?? SUGGESTED_HOST_PAPER_MAX.examination;
+                                                                    if (!nextPapers.first_test && prev.evalScore > 0) {
+                                                                        nextPapers.first_test = markFromEarned(Math.round((prev.evalScore * t1Cap) / 100), t1Cap);
+                                                                        filledAny = true;
+                                                                    }
+                                                                    if (!nextPapers.examination && prev.cbtScore > 0) {
+                                                                        nextPapers.examination = markFromEarned(Math.round((prev.cbtScore * exCap) / 100), exCap);
+                                                                        filledAny = true;
+                                                                    }
+                                                                    const nextTotal = hostSchoolTotal(nextPapers);
+                                                                    return {
+                                                                        ...prev,
+                                                                        hostPapers: nextPapers,
+                                                                        firstTest: nextPapers.first_test?.percent ?? null,
+                                                                        secondTest: nextPapers.second_test?.percent ?? null,
+                                                                        examination: nextPapers.examination?.percent ?? null,
+                                                                        hostTotal: nextTotal?.percent ?? null,
+                                                                        hostTotalMark: nextTotal,
+                                                                    };
+                                                                });
                                                                 const autoExam = smartExamScore != null ? String(smartExamScore) : '';
                                                                 const autoTest = combinedTestAvg != null ? String(combinedTestAvg) : '';
                                                                 const autoClasswork = studentStats.assignmentAvg > 0 ? String(studentStats.assignmentAvg) : '';
@@ -6102,50 +6102,61 @@ function ReportBuilderInner() {
                                                             Core Academic Papers (Actual Marks · /100)
                                                         </span>
                                                         <div className="flex flex-wrap items-center gap-1">
-                                                            {HOST_PAPER_SCALE_PRESETS.map((preset) => (
-                                                                <button
-                                                                    key={preset.id}
-                                                                    type="button"
-                                                                    onClick={() => {
-                                                                        const nextScope =
-                                                                            preset.papers.length === 3
-                                                                                ? 'three_papers'
-                                                                                : preset.papers.length === 2
-                                                                                    ? 'one_test_exam'
-                                                                                    : 'exam_only';
-                                                                        setHostPaperScope(nextScope);
-                                                                        setPaperMaxOverrides(preset.maxByKind);
-                                                                        setStudentStats((prev) => {
-                                                                            const nextHostPapers: HostPaperMarks = {
-                                                                                first_test: null,
-                                                                                second_test: null,
-                                                                                examination: null,
-                                                                            };
-                                                                            for (const kind of preset.papers) {
-                                                                                const ceiling = preset.maxByKind[kind] ?? SUGGESTED_HOST_PAPER_MAX[kind];
-                                                                                const existingEarned = prev.hostPapers[kind]?.earned;
-                                                                                if (existingEarned != null) {
-                                                                                    nextHostPapers[kind] = markFromEarned(Math.min(existingEarned, ceiling), ceiling);
+                                                            {HOST_PAPER_SCALE_PRESETS.map((preset) => {
+                                                                const presetScope =
+                                                                    preset.papers.length === 3
+                                                                        ? 'three_papers'
+                                                                        : preset.papers.length === 2
+                                                                            ? 'one_test_exam'
+                                                                            : 'exam_only';
+                                                                const activeExMax = studentStats.hostPapers.examination?.max ?? paperMaxOverrides.examination ?? 60;
+                                                                const activeT1Max = studentStats.hostPapers.first_test?.max ?? paperMaxOverrides.first_test ?? 20;
+                                                                const isSelected =
+                                                                    (hostPaperScope === presetScope || (hostPaperScope === 'auto' && preset.id === '20_20_60' && Object.keys(paperMaxOverrides).length === 0)) &&
+                                                                    activeExMax === (preset.maxByKind.examination ?? 60) &&
+                                                                    (preset.papers.length === 1 || activeT1Max === (preset.maxByKind.first_test ?? 20));
+                                                                return (
+                                                                    <button
+                                                                        key={preset.id}
+                                                                        type="button"
+                                                                        onClick={() => {
+                                                                            setHostPaperScope(presetScope);
+                                                                            setPaperMaxOverrides(preset.maxByKind);
+                                                                            setStudentStats((prev) => {
+                                                                                const nextHostPapers: HostPaperMarks = {
+                                                                                    first_test: null,
+                                                                                    second_test: null,
+                                                                                    examination: null,
+                                                                                };
+                                                                                for (const kind of preset.papers) {
+                                                                                    const ceiling = preset.maxByKind[kind] ?? SUGGESTED_HOST_PAPER_MAX[kind];
+                                                                                    const existingEarned = prev.hostPapers[kind]?.earned;
+                                                                                    if (existingEarned != null) {
+                                                                                        nextHostPapers[kind] = markFromEarned(Math.min(existingEarned, ceiling), ceiling);
+                                                                                    }
                                                                                 }
-                                                                            }
-                                                                            const nextTotal = hostSchoolTotal(nextHostPapers, preset.papers);
-                                                                            return {
-                                                                                ...prev,
-                                                                                hostPapers: nextHostPapers,
-                                                                                firstTest: nextHostPapers.first_test?.percent ?? null,
-                                                                                secondTest: nextHostPapers.second_test?.percent ?? null,
-                                                                                examination: nextHostPapers.examination?.percent ?? null,
-                                                                                hostTotal: nextTotal?.percent ?? null,
-                                                                                hostTotalMark: nextTotal,
-                                                                            };
-                                                                        });
-                                                                        setIsDirty(true);
-                                                                    }}
-                                                                    className="rounded-md border border-border bg-card px-2 py-0.5 text-[10px] font-bold text-foreground hover:border-primary/50 hover:text-primary transition-colors"
-                                                                >
-                                                                    {preset.label}
-                                                                </button>
-                                                            ))}
+                                                                                const nextTotal = hostSchoolTotal(nextHostPapers, preset.papers);
+                                                                                return {
+                                                                                    ...prev,
+                                                                                    hostPapers: nextHostPapers,
+                                                                                    firstTest: nextHostPapers.first_test?.percent ?? null,
+                                                                                    secondTest: nextHostPapers.second_test?.percent ?? null,
+                                                                                    examination: nextHostPapers.examination?.percent ?? null,
+                                                                                    hostTotal: nextTotal?.percent ?? null,
+                                                                                    hostTotalMark: nextTotal,
+                                                                                };
+                                                                            });
+                                                                            setIsDirty(true);
+                                                                        }}
+                                                                        className={`rounded-md px-2 py-0.5 text-[10px] font-black transition-colors ${isSelected
+                                                                            ? 'bg-primary text-primary-foreground shadow-sm'
+                                                                            : 'border border-border bg-card text-foreground hover:border-primary/50 hover:text-primary'
+                                                                            }`}
+                                                                    >
+                                                                        {preset.label}
+                                                                    </button>
+                                                                );
+                                                            })}
                                                         </div>
                                                     </div>
                                                     <div className={`grid grid-cols-1 gap-2 p-2.5 ${hostPaperRows.length === 1 ? 'sm:grid-cols-1' : hostPaperRows.length === 2 ? 'sm:grid-cols-2' : 'sm:grid-cols-3'}`}>
@@ -6160,7 +6171,9 @@ function ReportBuilderInner() {
                                                                     <div className="flex items-center justify-between gap-1">
                                                                         <div className="flex items-center gap-1.5 min-w-0">
                                                                             <span className="h-2 w-2 rounded-full shrink-0" style={{ background: paperColor }} />
-                                                                            <span className="truncate text-[11px] font-black uppercase tracking-wider text-foreground">{row.label}</span>
+                                                                            <span className="truncate text-[11px] font-black uppercase tracking-wider text-foreground">
+                                                                                {hostPaperRows.length === 2 && row.kind === 'first_test' ? 'Test (CA)' : row.label}
+                                                                            </span>
                                                                         </div>
                                                                         <div className="flex items-center gap-1 shrink-0">
                                                                             {pct != null && (
@@ -6487,8 +6500,8 @@ function ReportBuilderInner() {
                                 </EvidenceEditorPanel>
                             </div>
 
-                            {/* Right column */}
-                            <div className="space-y-3">
+                            {/* Right column (5/12): Remarks & Proficiency */}
+                            <div className="space-y-3 xl:col-span-5">
                                 {/* Proficiency level quick-set */}
                                 <Section title="Proficiency Level" priority="secondary" collapsible defaultOpen={false}>
                                     <div className="grid grid-cols-3 gap-2">
@@ -6576,7 +6589,7 @@ function ReportBuilderInner() {
                                             </div>
                                         </div>
 
-                                        <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+                                        <div className="grid grid-cols-1 gap-4">
                                             {(['key_strengths', 'areas_for_growth'] as const).map(field => {
                                                 const isStrength = field === 'key_strengths';
                                                 const val = String((form as any)[field] || '');

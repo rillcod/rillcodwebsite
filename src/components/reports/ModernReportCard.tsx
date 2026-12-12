@@ -144,11 +144,11 @@ export default function ModernReportCard({ report, orgSettings }: {
     }
     const showOnlyActive = derived.activeComponents.length > 0 && derived.activeComponents.length < 5;
     const activeLearningRows = [
-        { label: copy.assignments, value: learning.assignments },
-        { label: copy.practical, value: learning.practical },
-        { label: copy.classwork, value: learning.classwork },
-        { label: copy.attendance, value: learning.attendance },
-    ].filter((row) => row.value != null);
+        { label: copy.classwork, value: learning.classwork, note: report.participation_grade?.trim() || null },
+        { label: copy.practical, value: learning.practical, note: report.projects_grade?.trim() || null },
+        { label: copy.assignments, value: learning.assignments, note: report.homework_grade?.trim() || null },
+        { label: copy.attendance, value: learning.attendance, note: null },
+    ].filter((row) => row.value != null || Boolean(row.note));
     const overall = board
         ? (board.total?.percent ?? 0)
         : (report.overall_score != null && Number.isFinite(Number(report.overall_score))
@@ -387,9 +387,9 @@ export default function ModernReportCard({ report, orgSettings }: {
                     </div>
                 </div>
 
-                {/* ── ASSESSMENT MATRIX ──────────────────────────────────────── */}
+                {/* ── ASSESSMENT MATRIX (Primary Centerpiece) ───────────────── */}
                 {showScores ? (
-                    <div>
+                    <div style={{ flex: 1, display: 'flex', flexDirection: 'column', justifyContent: 'center' }}>
                         <div style={{ display: 'flex', alignItems: 'center', gap: 12, marginBottom: 8 }}>
                             <div style={{ height: 1, flex: 1, background: isIndustrial ? '#000' : isExecutive ? '#C5A059' : '#e5e7eb' }} />
                             <p style={{ fontSize: 9, fontWeight: 900, textTransform: 'uppercase', letterSpacing: '0.5em', fontStyle: 'italic', color: isIndustrial ? '#000' : isExecutive ? '#C5A059' : '#9ca3af', flexShrink: 0 }}>Assessment Matrix</p>
@@ -462,18 +462,23 @@ export default function ModernReportCard({ report, orgSettings }: {
                                                 <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '7px 12px' }}>
                                                     {activeLearningRows.map((row) => {
                                                         const band = learningHabitBand(row.value);
+                                                        const metricText = row.note || band.label;
                                                         return (
                                                             <div key={row.label} style={{ background: '#fff', border: '1px solid #e2e8f0', borderRadius: isIndustrial ? 0 : 8, padding: '5px 7px' }}>
-                                                                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 3, gap: 4 }}>
+                                                                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: row.value != null ? 3 : 0, gap: 4 }}>
                                                                     <span style={{ fontSize: 7.5, fontWeight: 900, textTransform: 'uppercase', letterSpacing: '0.06em', color: '#334155' }}>{row.label}</span>
                                                                     <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
-                                                                        <span style={{ fontSize: 7, fontWeight: 800, color: band.color, background: band.bg, padding: '1px 5px', borderRadius: isIndustrial ? 0 : 999 }}>{band.label}</span>
-                                                                        <span style={{ fontSize: 10, fontWeight: 900, color: '#0f172a', fontVariantNumeric: 'tabular-nums' }}>{row.value != null ? `${row.value}%` : '—'}</span>
+                                                                        <span style={{ fontSize: 7, fontWeight: 800, color: band.color, background: band.bg, padding: '1px 5px', borderRadius: isIndustrial ? 0 : 999 }}>{metricText}</span>
+                                                                        {row.value != null && (
+                                                                            <span style={{ fontSize: 10, fontWeight: 900, color: '#0f172a', fontVariantNumeric: 'tabular-nums' }}>{row.value}%</span>
+                                                                        )}
                                                                     </span>
                                                                 </div>
-                                                                <div style={{ height: 5, width: '100%', background: '#e2e8f0', border: isIndustrial ? '1px solid #000' : 'none', borderRadius: isIndustrial ? 0 : 999, overflow: 'hidden' }}>
-                                                                    <div style={{ height: '100%', width: `${row.value ?? 0}%`, background: isIndustrial ? '#000' : band.color, borderRadius: isIndustrial ? 0 : 999 }} />
-                                                                </div>
+                                                                {row.value != null && (
+                                                                    <div style={{ height: 5, width: '100%', background: '#e2e8f0', border: isIndustrial ? '1px solid #000' : 'none', borderRadius: isIndustrial ? 0 : 999, overflow: 'hidden' }}>
+                                                                        <div style={{ height: '100%', width: `${row.value}%`, background: isIndustrial ? '#000' : band.color, borderRadius: isIndustrial ? 0 : 999 }} />
+                                                                    </div>
+                                                                )}
                                                             </div>
                                                         );
                                                     })}
@@ -599,21 +604,21 @@ export default function ModernReportCard({ report, orgSettings }: {
                     </div>
                 )}
 
-                {/* ── QUALITATIVE ASSESSMENT — grows to fill remaining space ── */}
-                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10, flex: 1, minHeight: 0 }}>
-                    <div style={{ background: isExecutive ? '#FFFDF7' : '#f0fdf4', border: isIndustrial ? '2px solid #000' : isExecutive ? '1px solid #C5A059' : '1px solid #bbf7d0', borderRadius: radius, padding: '10px 14px', display: 'flex', flexDirection: 'column' }}>
-                        <p style={{ fontSize: 8, fontWeight: 900, textTransform: 'uppercase', letterSpacing: '0.3em', color: '#059669', marginBottom: 5, display: 'flex', alignItems: 'center', gap: 4, fontStyle: 'italic' }}>
+                {/* ── QUALITATIVE ASSESSMENT — compact, proportionate jurisdiction ── */}
+                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10, flexShrink: 0 }}>
+                    <div style={{ background: isExecutive ? '#FFFDF7' : '#f0fdf4', border: isIndustrial ? '2px solid #000' : isExecutive ? '1px solid #C5A059' : '1px solid #bbf7d0', borderRadius: radius, padding: '8px 12px', display: 'flex', flexDirection: 'column' }}>
+                        <p style={{ fontSize: 7.5, fontWeight: 900, textTransform: 'uppercase', letterSpacing: '0.26em', color: '#059669', marginBottom: 4, display: 'flex', alignItems: 'center', gap: 4, fontStyle: 'italic' }}>
                             <SparklesIcon className="w-3 h-3 shrink-0" /> Key Strengths
                         </p>
-                        <p style={{ fontSize: 11, lineHeight: 1.55, color: '#166534', fontWeight: 500, fontStyle: 'italic', flex: 1 }}>
+                        <p style={{ fontSize: 10.5, lineHeight: 1.45, color: '#166534', fontWeight: 500, fontStyle: 'italic', margin: 0 }}>
                             {report.key_strengths || 'The student shows steady effort, good understanding, and positive engagement during learning activities.'}
                         </p>
                     </div>
-                    <div style={{ background: isExecutive ? '#FFFDF7' : '#fff7ed', border: isIndustrial ? '2px solid #000' : isExecutive ? '1px solid #C5A059' : '1px solid #fed7aa', borderRadius: radius, padding: '10px 14px', display: 'flex', flexDirection: 'column' }}>
-                        <p style={{ fontSize: 8, fontWeight: 900, textTransform: 'uppercase', letterSpacing: '0.3em', color: '#dc2626', marginBottom: 5, display: 'flex', alignItems: 'center', gap: 4, fontStyle: 'italic' }}>
+                    <div style={{ background: isExecutive ? '#FFFDF7' : '#fff7ed', border: isIndustrial ? '2px solid #000' : isExecutive ? '1px solid #C5A059' : '1px solid #fed7aa', borderRadius: radius, padding: '8px 12px', display: 'flex', flexDirection: 'column' }}>
+                        <p style={{ fontSize: 7.5, fontWeight: 900, textTransform: 'uppercase', letterSpacing: '0.26em', color: '#dc2626', marginBottom: 4, display: 'flex', alignItems: 'center', gap: 4, fontStyle: 'italic' }}>
                             <BoltIcon className="w-3 h-3 shrink-0" /> Areas for Growth
                         </p>
-                        <p style={{ fontSize: 11, lineHeight: 1.55, color: '#7c2d12', fontWeight: 500, fontStyle: 'italic', flex: 1 }}>
+                        <p style={{ fontSize: 10.5, lineHeight: 1.45, color: '#7c2d12', fontWeight: 500, fontStyle: 'italic', margin: 0 }}>
                             {report.areas_for_growth || 'Regular practice, careful revision, and active participation will help the student make stronger progress.'}
                         </p>
                     </div>

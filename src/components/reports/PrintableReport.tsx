@@ -85,11 +85,11 @@ export default function PrintableReport({ report, orgSettings }: PrintableReport
     }
     const showOnlyActive = derived.activeComponents.length > 0 && derived.activeComponents.length < 5;
     const activeLearningRows = [
-        { label: copy.assignments, value: learning.assignments },
-        { label: copy.practical, value: learning.practical },
-        { label: copy.classwork, value: learning.classwork },
-        { label: copy.attendance, value: learning.attendance },
-    ].filter((row) => row.value != null);
+        { label: copy.classwork, value: learning.classwork, note: report.participation_grade?.trim() || null },
+        { label: copy.practical, value: learning.practical, note: report.projects_grade?.trim() || null },
+        { label: copy.assignments, value: learning.assignments, note: report.homework_grade?.trim() || null },
+        { label: copy.attendance, value: learning.attendance, note: null },
+    ].filter((row) => row.value != null || Boolean(row.note));
     const overall = board
         ? (board.total?.percent ?? 0)
         : (report.overall_score != null && Number.isFinite(Number(report.overall_score))
@@ -316,18 +316,23 @@ export default function PrintableReport({ report, orgSettings }: PrintableReport
                                     <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', columnGap: '14px', rowGap: '8px' }}>
                                         {activeLearningRows.map((row) => {
                                             const band = learningHabitBand(row.value);
+                                            const metricText = row.note || band.label;
                                             return (
                                                 <div key={row.label} style={{ background: '#fff', border: '1px solid #cbd5e1', padding: '5px 7px' }}>
-                                                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 3, gap: 4 }}>
+                                                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: row.value != null ? 3 : 0, gap: 4 }}>
                                                         <span style={{ fontSize: '8px', fontWeight: 900, color: '#1e293b', textTransform: 'uppercase' }}>{row.label}</span>
                                                         <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
-                                                            <span style={{ fontSize: '7.5px', fontWeight: 900, color: band.color, background: band.bg, padding: '1px 5px' }}>{band.label}</span>
-                                                            <span style={{ fontSize: '10.5px', fontWeight: 900, color: C.black, fontVariantNumeric: 'tabular-nums' }}>{row.value != null ? `${row.value}%` : '—'}</span>
+                                                            <span style={{ fontSize: '7.5px', fontWeight: 900, color: band.color, background: band.bg, padding: '1px 5px' }}>{metricText}</span>
+                                                            {row.value != null && (
+                                                                <span style={{ fontSize: '10.5px', fontWeight: 900, color: C.black, fontVariantNumeric: 'tabular-nums' }}>{row.value}%</span>
+                                                            )}
                                                         </span>
                                                     </div>
-                                                    <div style={{ height: '5.5px', width: '100%', background: '#e2e8f0', border: '1px solid #cbd5e1' }}>
-                                                        <div style={{ height: '100%', width: `${row.value ?? 0}%`, background: band.color }} />
-                                                    </div>
+                                                    {row.value != null && (
+                                                        <div style={{ height: '5.5px', width: '100%', background: '#e2e8f0', border: '1px solid #cbd5e1' }}>
+                                                            <div style={{ height: '100%', width: `${row.value}%`, background: band.color }} />
+                                                        </div>
+                                                    )}
                                                 </div>
                                             );
                                         })}

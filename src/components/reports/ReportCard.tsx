@@ -176,11 +176,11 @@ export default function ReportCard({ report, orgSettings }: {
     }
     const showOnlyActive = derived.activeComponents.length > 0 && derived.activeComponents.length < 5;
     const activeLearningItems = [
-        { label: copy.assignments, value: learning.assignments, color: '#10b981' },
-        { label: copy.practical, value: learning.practical, color: '#06b6d4' },
-        { label: copy.classwork, value: learning.classwork, color: '#f97316' },
-        { label: copy.attendance, value: learning.attendance, color: '#8b5cf6' },
-    ].filter((item): item is { label: string; value: number; color: string } => item.value != null);
+        { label: copy.classwork, value: learning.classwork, note: report.participation_grade?.trim() || null, color: '#f97316' },
+        { label: copy.practical, value: learning.practical, note: report.projects_grade?.trim() || null, color: '#06b6d4' },
+        { label: copy.assignments, value: learning.assignments, note: report.homework_grade?.trim() || null, color: '#10b981' },
+        { label: copy.attendance, value: learning.attendance, note: null, color: '#8b5cf6' },
+    ].filter((item) => item.value != null || Boolean(item.note));
     const standardMetrics = [
         { key: 'theory' as const, short: 'Exam', label: copy.theory, pts: weight('theory'), value: theory, color: '#6366f1' },
         { key: 'practical' as const, short: 'Practical', label: copy.practical, pts: weight('practical'), value: practical, color: '#06b6d4' },
@@ -445,7 +445,13 @@ export default function ReportCard({ report, orgSettings }: {
                                                 </div>
                                                 <div className="grid grid-cols-2 gap-x-4 gap-y-2">
                                                     {activeLearningItems.map((item) => (
-                                                        <MetricBar key={item.label} label={item.label} value={item.value} color={item.color} displayText={`${item.value}%`} />
+                                                        <MetricBar
+                                                            key={item.label}
+                                                            label={item.label}
+                                                            value={item.value ?? 100}
+                                                            color={item.color}
+                                                            displayText={item.note ? (item.value != null ? `${item.note} · ${item.value}%` : item.note) : `${item.value}%`}
+                                                        />
                                                     ))}
                                                 </div>
                                             </div>
@@ -536,36 +542,20 @@ export default function ReportCard({ report, orgSettings }: {
                 </div>
 
 
-                {/* QUALIFIERS ROW — only on host-school view where habits strip isn't shown */}
-                {board && (report.projects_grade || report.homework_grade || report.participation_grade) && (
-                    <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginBottom: 2 }}>
-                        {[
-                            { label: 'Project Work', value: report.projects_grade, color: '#8b5cf6', bg: '#ede9fe' },
-                            { label: 'Homework', value: report.homework_grade, color: '#0891b2', bg: '#e0f2fe' },
-                            { label: 'Participation', value: report.participation_grade, color: '#059669', bg: '#d1fae5' },
-                        ].filter(q => q.value).map(q => (
-                            <div key={q.label} style={{ flex: 1, minWidth: 0, backgroundColor: q.bg, border: `1px solid ${q.color}30`, borderRadius: 12, padding: '5px 10px', display: 'flex', flexDirection: 'column', gap: 2 }}>
-                                <p style={{ fontSize: 8.5, fontWeight: 900, color: q.color, textTransform: 'uppercase', letterSpacing: '0.1em', opacity: 0.7 }}>{q.label}</p>
-                                <p style={{ fontSize: 11, fontWeight: 700, color: '#1e293b', lineHeight: 1.3, overflow: 'hidden', display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical' }}>{q.value}</p>
-                            </div>
-                        ))}
-                    </div>
-                )}
-
-                {/* EVALUATION */}
-                <div className="flex-1 grid grid-cols-2 gap-4 overflow-hidden" style={{ minHeight: 0, maxHeight: 150 }}>
-                    <div className="flex flex-col gap-1.5">
+                {/* EVALUATION — proportionate jurisdiction so Performance leads the card */}
+                <div className="shrink-0 grid grid-cols-2 gap-3 overflow-hidden" style={{ maxHeight: 122 }}>
+                    <div className="flex flex-col gap-1">
                         <SectionHeaderPremium title="Core Strengths" />
-                        <div className="flex-1 p-4 bg-emerald-50/50 border border-emerald-100 rounded-2xl">
-                            <p className="text-[12px] leading-relaxed text-emerald-900/80 font-medium line-clamp-6">
+                        <div className="p-3 bg-emerald-50/50 border border-emerald-100 rounded-2xl">
+                            <p className="text-[11px] leading-snug text-emerald-900/85 font-medium line-clamp-4">
                                 {report.key_strengths || 'The student shows consistent effort and a dedicated approach to theoretical concepts, displaying high focus during complex sessions.'}
                             </p>
                         </div>
                     </div>
-                    <div className="flex flex-col gap-1.5">
+                    <div className="flex flex-col gap-1">
                         <SectionHeaderPremium title="Growth Focus" />
-                        <div className="flex-1 p-4 bg-amber-50/50 border border-amber-100 rounded-2xl">
-                            <p className="text-[12px] leading-relaxed text-amber-900/80 font-medium line-clamp-6">
+                        <div className="p-3 bg-amber-50/50 border border-amber-100 rounded-2xl">
+                            <p className="text-[11px] leading-snug text-amber-900/85 font-medium line-clamp-4">
                                 {report.areas_for_growth || 'Further immersion in practical projects will help build implementation confidence and speed in real-world environments.'}
                             </p>
                         </div>
