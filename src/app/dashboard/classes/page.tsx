@@ -228,8 +228,8 @@ export default function ClassesPage() {
             </button>
             {showMoreMenu && (
               <>
-                <div className="fixed inset-0 z-[125] bg-black/50 backdrop-blur-[1px] sm:bg-transparent sm:backdrop-blur-none" onClick={() => setShowMoreMenu(false)} />
-                <div className="fixed inset-x-3 bottom-3 z-[130] max-h-[75vh] overflow-y-auto rounded-2xl border border-border bg-card p-2 pb-[calc(env(safe-area-inset-bottom)+0.75rem)] shadow-2xl space-y-1 sm:absolute sm:inset-auto sm:right-0 sm:top-full sm:mt-1.5 sm:w-56 sm:rounded-xl sm:p-1.5 sm:space-y-0.5">
+                <div className="fixed inset-0 z-[215] bg-black/50 backdrop-blur-[1px] sm:bg-transparent sm:backdrop-blur-none" onClick={() => setShowMoreMenu(false)} />
+                <div className="fixed inset-x-3 bottom-[calc(var(--app-bottom-nav-height,64px)+0.75rem)] z-[220] max-h-[72dvh] overflow-y-auto overscroll-contain rounded-2xl border border-border bg-card p-2 shadow-2xl space-y-1 sm:absolute sm:inset-auto sm:right-0 sm:top-full sm:mt-1.5 sm:w-56 sm:rounded-xl sm:p-1.5 sm:space-y-0.5">
                   <div className="flex items-center justify-between border-b border-border px-3 py-2 sm:hidden">
                     <span className="text-xs font-black uppercase tracking-wider text-muted-foreground">Class Actions</span>
                     <button type="button" onClick={() => setShowMoreMenu(false)} className="rounded-lg px-2 py-1 text-xs font-black text-muted-foreground hover:bg-muted">Close</button>

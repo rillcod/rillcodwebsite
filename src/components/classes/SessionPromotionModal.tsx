@@ -1,6 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { AcademicCapIcon, ArrowPathIcon, XMarkIcon } from '@/lib/icons';
 
 type TrackId = 'basic5_to_6' | 'young_to_teen' | 'jss_to_ss';
@@ -199,10 +200,10 @@ export function SessionPromotionModal({ open, onClose, dueSnapshot, onComplete }
     }
   };
 
-  if (!open) return null;
+  if (!open || typeof document === 'undefined') return null;
 
-  return (
-    <div className="fixed inset-0 z-[100] flex items-end justify-center p-4 sm:items-center">
+  return createPortal(
+    <div className="mobile-native-dialog fixed inset-0 z-[220] flex items-end justify-center p-4 sm:items-center">
       <button
         type="button"
         aria-label="Close"
@@ -325,6 +326,7 @@ export function SessionPromotionModal({ open, onClose, dueSnapshot, onComplete }
           ) : null}
         </div>
       </div>
-    </div>
+    </div>,
+    document.body,
   );
 }
