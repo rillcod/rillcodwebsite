@@ -189,7 +189,7 @@ export default function ClassesPage() {
           </div>
         </div>
         <div className="flex w-full flex-wrap items-center gap-2 sm:w-auto sm:justify-end">
-          {needsCleanSlateCount > 0 && profile?.role !== 'school' && (
+          {needsCleanSlateCount > 0 && profile?.role !== 'school' && rolloverBannerDismissed && (
             <button
               type="button"
               onClick={() => setRolloverModalOpen(true)}

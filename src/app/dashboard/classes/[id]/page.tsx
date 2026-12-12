@@ -2471,43 +2471,18 @@ export default function ClassDetailPage() {
                             <button
                               type="button"
                               onClick={() => {
-                                setIntakePanelTab(unconfirmedCnt > 0 ? 'hygiene' : 'intake');
-                                setShowIntakePanel((v) => !v);
                                 setRosterOpen(true);
+                                setShowIntakePanel(false);
+                                setShowSessionConfirm(false);
+                                setOnboardOpenSignal((n) => n + 1);
                               }}
-                              className="inline-flex min-h-10 items-center justify-center gap-1.5 rounded-xl bg-emerald-700 hover:bg-emerald-800 px-3.5 py-2 text-xs font-black text-white transition-colors shadow-sm"
+                              className="inline-flex min-h-10 items-center justify-center gap-1.5 rounded-xl bg-emerald-700 hover:bg-emerald-800 px-3.5 py-2 text-xs font-black text-white transition-colors shadow-sm touch-manipulation"
                             >
                               <UserPlusIcon className="h-3.5 w-3.5 shrink-0" />
-                              <span>{showIntakePanel ? 'Hide Add Panel' : '+ Add / Paste Students'}</span>
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => {
-                                setEnrolMode('current');
-                                setShowStudentModal(true);
-                                void loadAvailableStudents();
-                              }}
-                              className="inline-flex min-h-10 items-center justify-center gap-1.5 rounded-xl bg-primary px-3.5 py-2 text-xs font-black text-primary-foreground hover:opacity-95 transition-opacity shadow-sm"
-                            >
-                              <UserGroupIcon className="h-3.5 w-3.5 shrink-0" />
-                              <span>Pull from School</span>
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => {
-                                if (showSessionConfirm) setShowSessionConfirm(false);
-                                else openSessionConfirm();
-                              }}
-                              className={`inline-flex min-h-10 items-center justify-center gap-1.5 rounded-xl border px-3.5 py-2 text-xs font-black transition-colors ${showSessionConfirm || offBandCount > 0 || unconfirmedCnt > 0
-                                ? 'border-amber-500/40 bg-amber-500/15 text-amber-900 dark:text-amber-200 hover:bg-amber-500/25'
-                                : 'border-border bg-card text-foreground hover:border-primary/50'
-                                }`}
-                            >
-                              <CheckCircleIcon className="h-3.5 w-3.5 shrink-0" />
-                              <span>Review Roster</span>
-                              {(offBandCount > 0 || unconfirmedCnt > 0) && (
-                                <span className="rounded-full bg-amber-800 px-1.5 py-0.5 text-[10px] font-black text-white">
-                                  {unconfirmedCnt || offBandCount}
+                              <span>{unconfirmedCnt > 0 ? 'Session Setup & Onboard' : '+ Add & Adopt Students'}</span>
+                              {unconfirmedCnt > 0 && (
+                                <span className="rounded-full bg-white/20 px-1.5 py-0.5 text-[10px] font-black text-white">
+                                  {unconfirmedCnt}
                                 </span>
                               )}
                             </button>
@@ -2518,13 +2493,13 @@ export default function ClassDetailPage() {
                                 if (showCredSheet) setShowCredSheet(false);
                                 else openCredSheet();
                               }}
-                              className={`inline-flex min-h-10 items-center justify-center gap-1.5 rounded-xl border px-3.5 py-2 text-xs font-black transition-colors ${showCredSheet
+                              className={`inline-flex min-h-10 items-center justify-center gap-1.5 rounded-xl border px-3.5 py-2 text-xs font-black transition-colors touch-manipulation ${showCredSheet
                                 ? 'border-primary/40 bg-primary/10 text-primary'
                                 : 'border-border bg-card text-foreground hover:border-primary/50'
                                 }`}
                             >
                               <PrinterIcon className="h-3.5 w-3.5 shrink-0 text-primary" />
-                              <span>Student Logins</span>
+                              <span>{showCredSheet ? 'Hide Logins' : 'Student Logins'}</span>
                             </button>
                             <Link
                               href={`/dashboard/classes/${id}/cards`}
@@ -2532,26 +2507,6 @@ export default function ClassDetailPage() {
                             >
                               <span>RC Cards</span>
                             </Link>
-                            <button
-                              type="button"
-                              onClick={() => {
-                                printBlankClassMarkSheet({
-                                  students: confirmedCurrentStudents.length > 0 ? confirmedCurrentStudents : currentTermStudents,
-                                  className: cls?.name,
-                                  courseName: cls?.programs?.name,
-                                  schoolName: cls?.schools?.name,
-                                  schoolLogoUrl: cls?.schools?.logo_url,
-                                  term: cls?.academic_terms?.term_label,
-                                  academicYear: cls?.academic_terms?.academic_year,
-                                  instructorName: cls?.portal_users?.full_name,
-                                  scoringMode: assessmentPolicy?.usesHostEvaluation ? 'host_papers' : 'rillcod_weighted',
-                                });
-                              }}
-                              className="inline-flex min-h-10 items-center justify-center gap-1.5 rounded-xl border border-border bg-card px-3 py-2 text-xs font-bold text-foreground transition-colors hover:bg-muted"
-                            >
-                              <ClipboardDocumentListIcon className="h-3.5 w-3.5 shrink-0 text-indigo-600 dark:text-indigo-400" />
-                              <span>Mark Sheet</span>
-                            </button>
                             <div className="relative">
                               <button
                                 type="button"
@@ -2559,7 +2514,7 @@ export default function ClassDetailPage() {
                                 aria-expanded={showRosterActions}
                                 className="inline-flex min-h-10 items-center justify-center gap-1.5 rounded-xl border border-border bg-card px-3 py-2 text-xs font-bold text-muted-foreground hover:text-foreground transition-colors hover:border-primary/50"
                               >
-                                Admin &amp; Move
+                                More Tools
                                 <ChevronDownIcon className={`h-3.5 w-3.5 transition-transform ${showRosterActions ? 'rotate-180' : ''}`} />
                               </button>
                               {showRosterActions && (
@@ -2579,46 +2534,19 @@ export default function ClassDetailPage() {
                                         Close
                                       </button>
                                     </div>
-                                    <Link
-                                      href={`/dashboard/classes/${id}/enroll`}
-                                      onClick={() => setShowRosterActions(false)}
-                                      className="flex min-h-11 items-center gap-2.5 w-full px-3 py-2.5 text-left text-sm font-bold text-primary rounded-lg hover:bg-primary/10 transition-colors"
-                                    >
-                                      <PlusIcon className="h-4 w-4 shrink-0" />
-                                      Full Enroll / Directory Page
-                                    </Link>
                                     <button
                                       type="button"
                                       onClick={() => {
                                         setShowRosterActions(false);
+                                        setShowIntakePanel(false);
                                         if (showSessionConfirm) setShowSessionConfirm(false);
                                         else openSessionConfirm();
                                       }}
                                       className="flex min-h-11 items-center gap-2.5 w-full px-3 py-2.5 text-left text-sm font-bold text-emerald-700 dark:text-emerald-300 rounded-lg hover:bg-emerald-500/10 transition-colors"
                                     >
                                       <CheckCircleIcon className="h-4 w-4 shrink-0" />
-                                      {showSessionConfirm ? 'Close Grade Confirm' : 'Confirm Session & Grades'}
+                                      {showSessionConfirm ? 'Close Student Checklist' : 'Student Checklist & Grades'}
                                     </button>
-                                    <button
-                                      type="button"
-                                      onClick={() => {
-                                        setShowRosterActions(false);
-                                        if (showCredSheet) setShowCredSheet(false);
-                                        else openCredSheet();
-                                      }}
-                                      className="flex min-h-11 items-center gap-2.5 w-full px-3 py-2.5 text-left text-sm font-bold text-foreground rounded-lg hover:bg-muted/60 transition-colors"
-                                    >
-                                      <PrinterIcon className="h-4 w-4 shrink-0 text-primary" />
-                                      {showCredSheet ? 'Hide Login & RC List' : 'Login & RC List'}
-                                    </button>
-                                    <Link
-                                      href={`/dashboard/classes/${id}/cards`}
-                                      onClick={() => setShowRosterActions(false)}
-                                      className="flex min-h-11 items-center gap-2.5 w-full px-3 py-2.5 text-left text-sm font-bold text-foreground rounded-lg hover:bg-muted/60 transition-colors"
-                                    >
-                                      <UserGroupIcon className="h-4 w-4 shrink-0 text-primary" />
-                                      Student ID / RC Cards
-                                    </Link>
                                     <button
                                       type="button"
                                       onClick={() => { setShowRosterActions(false); setShowRegisterModal(true); }}
@@ -2628,32 +2556,12 @@ export default function ClassDetailPage() {
                                       Register New Student
                                     </button>
                                     <Link
-                                      href={`/dashboard/classes/transfer?from=${id}`}
+                                      href={`/dashboard/classes/${id}/enroll`}
                                       onClick={() => setShowRosterActions(false)}
-                                      className="flex min-h-11 items-center gap-2.5 w-full px-3 py-2.5 text-sm font-bold text-foreground rounded-lg hover:bg-muted/60 transition-colors"
+                                      className="flex min-h-11 items-center gap-2.5 w-full px-3 py-2.5 text-left text-sm font-bold text-primary rounded-lg hover:bg-primary/10 transition-colors"
                                     >
-                                      <ArrowsRightLeftIcon className="h-4 w-4 shrink-0 text-primary" />
-                                      Transfer / Move
-                                    </Link>
-                                    <button
-                                      type="button"
-                                      onClick={() => {
-                                        setShowRosterActions(false);
-                                        setRosterOpen(true);
-                                        document.getElementById('class-promotion-panel')?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
-                                      }}
-                                      className="flex min-h-11 items-center gap-2.5 w-full px-3 py-2.5 text-left text-sm font-bold text-emerald-700 dark:text-emerald-300 rounded-lg hover:bg-emerald-500/10 transition-colors"
-                                    >
-                                      <AcademicCapIcon className="h-4 w-4 shrink-0" />
-                                      Promote to Next Grade
-                                    </button>
-                                    <Link
-                                      href={`/dashboard/classes/transfer-requests?class=${id}`}
-                                      onClick={() => setShowRosterActions(false)}
-                                      className="flex min-h-11 items-center gap-2.5 w-full px-3 py-2.5 text-sm font-bold text-amber-600 dark:text-amber-400 rounded-lg hover:bg-amber-500/10 transition-colors"
-                                    >
-                                      <ArrowsRightLeftIcon className="h-4 w-4 shrink-0" />
-                                      Ownership Requests
+                                      <PlusIcon className="h-4 w-4 shrink-0" />
+                                      Full Enroll / Directory Page
                                     </Link>
                                     <button
                                       type="button"
@@ -2684,6 +2592,34 @@ export default function ClassDetailPage() {
                                       <ClipboardDocumentListIcon className="h-4 w-4 shrink-0 text-indigo-600 dark:text-indigo-400" />
                                       Blank Mark Sheet (PDF)
                                     </button>
+                                    <Link
+                                      href={`/dashboard/classes/transfer?from=${id}`}
+                                      onClick={() => setShowRosterActions(false)}
+                                      className="flex min-h-11 items-center gap-2.5 w-full px-3 py-2.5 text-sm font-bold text-foreground rounded-lg hover:bg-muted/60 transition-colors"
+                                    >
+                                      <ArrowsRightLeftIcon className="h-4 w-4 shrink-0 text-primary" />
+                                      Transfer / Move Students
+                                    </Link>
+                                    <button
+                                      type="button"
+                                      onClick={() => {
+                                        setShowRosterActions(false);
+                                        setRosterOpen(true);
+                                        document.getElementById('class-promotion-panel')?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+                                      }}
+                                      className="flex min-h-11 items-center gap-2.5 w-full px-3 py-2.5 text-left text-sm font-bold text-emerald-700 dark:text-emerald-300 rounded-lg hover:bg-emerald-500/10 transition-colors"
+                                    >
+                                      <AcademicCapIcon className="h-4 w-4 shrink-0" />
+                                      Promote to Next Grade
+                                    </button>
+                                    <Link
+                                      href={`/dashboard/classes/transfer-requests?class=${id}`}
+                                      onClick={() => setShowRosterActions(false)}
+                                      className="flex min-h-11 items-center gap-2.5 w-full px-3 py-2.5 text-sm font-bold text-amber-600 dark:text-amber-400 rounded-lg hover:bg-amber-500/10 transition-colors"
+                                    >
+                                      <ArrowsRightLeftIcon className="h-4 w-4 shrink-0" />
+                                      Ownership Requests
+                                    </Link>
                                   </div>
                                 </>
                               )}
