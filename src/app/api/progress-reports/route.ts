@@ -303,9 +303,10 @@ export async function POST(request: NextRequest) {
     }
   }
 
-  if (compulsorySchoolPapers) {
-    const hostResult = deriveHostSchoolReportResult(updatePayload.engagement_metrics)
-      ?? deriveHostSchoolReportResult(insertPayload.engagement_metrics);
+  const hostResult = deriveHostSchoolReportResult(updatePayload.engagement_metrics)
+    ?? deriveHostSchoolReportResult(insertPayload.engagement_metrics);
+
+  if (compulsorySchoolPapers || hostResult) {
     if (hostResult) {
       updatePayload.overall_score = hostResult.overallScore;
       updatePayload.overall_grade = hostResult.overallGrade;
@@ -325,7 +326,7 @@ export async function POST(request: NextRequest) {
         courseId: String(updatePayload.course_id ?? insertPayload.course_id ?? '') || null,
         termId: String(updatePayload.term_id ?? insertPayload.term_id ?? '') || null,
       });
-      const result = deriveProgressReportResult(updatePayload as Record<string, unknown>, weighting.weights);
+      const result = deriveProgressReportResult(updatePayload as Record<string, unknown>, weighting.weights, { academicOnly: true });
       updatePayload.overall_score = result.overallScore;
       updatePayload.overall_grade = result.overallGrade;
       insertPayload.overall_score = result.overallScore;

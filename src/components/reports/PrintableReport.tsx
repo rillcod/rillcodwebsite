@@ -14,7 +14,7 @@ import { scoreWeightPercent, scoreWeightsFromReportMetrics } from '@/lib/grading
 import { deriveProgressReportResult, reportHasDisplayableScores } from '@/lib/reports/score';
 import { brandContact } from '@/config/brand';
 import { parseScoreAuthority, progressReportComplement } from '@/lib/reports/complement';
-import { formatHostMark, hostLearningEvidence, hostSchoolScoreboard } from '@/lib/academic/host-marks';
+import { formatHostMark, formatHostTotalWithPercent, hostLearningEvidence, hostSchoolScoreboard } from '@/lib/academic/host-marks';
 import { resolveReportClassIdentity } from '@/lib/reports/class-identity';
 import { allocateBalancedAcademicScores, buildConsolidatedHabits, isCorePriorityMetric, learningHabitBand, splitReportMetrics } from '@/lib/reports/clarity';
 import { ReportScoreRing } from '@/components/reports/ReportScoreRing';
@@ -304,15 +304,14 @@ export default function PrintableReport({ report, orgSettings }: PrintableReport
                             </div>
                             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', background: C.black, color: C.white, padding: '6px 10px' }}>
                                 <span style={{ fontSize: '9px', fontWeight: 900, textTransform: 'uppercase', letterSpacing: '0.15em' }}>School paper total</span>
-                                <span style={{ fontSize: '16px', fontWeight: 900, fontStyle: 'italic', color: C.accent, fontVariantNumeric: 'tabular-nums' }}>
-                                    {formatHostMark(board.total)}
+                                <span style={{ fontSize: '15px', fontWeight: 900, fontStyle: 'italic', color: C.accent, fontVariantNumeric: 'tabular-nums' }}>
+                                    {formatHostTotalWithPercent(board.total)}
                                 </span>
                             </div>
                             {activeLearningRows.length > 0 && (
                                 <div style={{ marginTop: 8, padding: '8px 10px', background: '#f8fafc', border: '1.5px solid #cbd5e1' }}>
                                     <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 6, gap: 8 }}>
                                         <p style={{ fontSize: '8.5px', fontWeight: 900, color: C.black, textTransform: 'uppercase', letterSpacing: '0.14em', flexShrink: 0 }}>{copy.learningCaption}</p>
-                                        <span style={{ fontSize: '7px', fontWeight: 900, color: '#334155', background: '#e2e8f0', padding: '1px 6px', textTransform: 'uppercase', letterSpacing: '0.08em' }}>Non-Weighted</span>
                                     </div>
                                     <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', columnGap: '14px', rowGap: '8px' }}>
                                         {activeLearningRows.map((row) => {
@@ -382,7 +381,6 @@ export default function PrintableReport({ report, orgSettings }: PrintableReport
                                 <p style={{ fontSize: '8px', fontWeight: 900, color: C.black, textTransform: 'uppercase', letterSpacing: '0.14em' }}>
                                     Classroom Habits &amp; Attendance
                                 </p>
-                                <span style={{ fontSize: '7px', fontWeight: 900, color: '#334155', background: '#e2e8f0', padding: '1px 6px', textTransform: 'uppercase', letterSpacing: '0.08em' }}>Non-Weighted</span>
                             </div>
                             <div style={{ display: 'grid', gridTemplateColumns: `repeat(${Math.min(consolidatedHabits.length, 2)}, 1fr)`, gap: '6px' }}>
                                 {consolidatedHabits.map(h => (

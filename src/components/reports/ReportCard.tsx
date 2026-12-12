@@ -6,7 +6,7 @@ import { brandContact } from '@/config/brand';
 import { scoreWeightPercent, scoreWeightsFromReportMetrics } from '@/lib/grading-scheme';
 import { deriveProgressReportResult, reportHasDisplayableScores } from '@/lib/reports/score';
 import { parseScoreAuthority, progressReportComplement } from '@/lib/reports/complement';
-import { formatHostMark, hostLearningEvidence, hostSchoolScoreboard } from '@/lib/academic/host-marks';
+import { formatHostMark, formatHostTotalWithPercent, hostLearningEvidence, hostSchoolScoreboard } from '@/lib/academic/host-marks';
 import { resolveReportClassIdentity } from '@/lib/reports/class-identity';
 import { allocateBalancedAcademicScores, buildConsolidatedHabits, splitReportMetrics } from '@/lib/reports/clarity';
 import { ReportScoreRing } from '@/components/reports/ReportScoreRing';
@@ -434,15 +434,14 @@ export default function ReportCard({ report, orgSettings }: {
                                         </div>
                                         <div className="flex justify-between items-center rounded-xl bg-indigo-50 border border-indigo-300 px-3 py-1.5">
                                             <span className="text-[10px] font-black uppercase tracking-widest text-indigo-950">School paper total</span>
-                                            <span className="text-base font-black text-indigo-950 tabular-nums">
-                                                {formatHostMark(board.total)}
+                                            <span className="text-sm font-black text-indigo-950 tabular-nums">
+                                                {formatHostTotalWithPercent(board.total)}
                                             </span>
                                         </div>
                                         {activeLearningItems.length > 0 && (
                                             <div className="mt-2 rounded-xl border border-slate-300 bg-slate-50 p-2.5 space-y-2">
                                                 <div className="flex items-center justify-between gap-2">
                                                     <p className="text-[10px] font-black text-slate-800 uppercase tracking-widest">{copy.learningCaption}</p>
-                                                    <span className="rounded-full bg-slate-200 px-2 py-0.5 text-[8px] font-black uppercase tracking-wider text-slate-700">Non-Weighted</span>
                                                 </div>
                                                 <div className="grid grid-cols-2 gap-x-4 gap-y-2">
                                                     {activeLearningItems.map((item) => (
@@ -480,7 +479,6 @@ export default function ReportCard({ report, orgSettings }: {
                                             <div className="mt-2 rounded-xl border border-slate-300 bg-slate-50 p-2.5 space-y-1.5">
                                                 <div className="flex items-center justify-between">
                                                     <p className="text-[9.5px] font-black uppercase tracking-widest text-slate-800">Classroom Habits &amp; Attendance</p>
-                                                    <span className="rounded-full bg-slate-200 px-2 py-0.5 text-[8px] font-black uppercase tracking-wider text-slate-700">Non-Weighted</span>
                                                 </div>
                                                 <div className={`grid gap-1.5 ${consolidatedHabits.length > 1 ? 'grid-cols-2' : 'grid-cols-1'}`}>
                                                     {consolidatedHabits.map((h) => (

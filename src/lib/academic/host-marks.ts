@@ -191,6 +191,12 @@ export function formatHostMark(mark: HostMark | null | undefined): string {
   return `${mark.earned}/${mark.max}`;
 }
 
+export function formatHostTotalWithPercent(mark: HostMark | null | undefined): string {
+  if (!mark || mark.max <= 0) return "—";
+  const pct = ((mark.earned / mark.max) * 100).toFixed(2);
+  return `${mark.earned}/${mark.max} (${pct}%)`;
+}
+
 export function parsePaperMarkAnswers(answers: unknown): HostMark | null {
   if (!answers || typeof answers !== "object" || Array.isArray(answers)) return null;
   const rec = answers as Record<string, unknown>;

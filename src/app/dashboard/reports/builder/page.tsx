@@ -46,7 +46,7 @@ import { SINGLE_GRADES } from '@/lib/classes/naming';
 import {
     ArrowLeftIcon, CheckIcon, ArrowPathIcon, ExclamationTriangleIcon,
     UserGroupIcon, DocumentTextIcon, EyeIcon, XMarkIcon,
-    Cog6ToothIcon, ArrowUpTrayIcon, ArrowDownTrayIcon, ChevronDownIcon, ChevronUpIcon,
+    Cog6ToothIcon, ArrowUpTrayIcon, ChevronDownIcon, ChevronUpIcon,
     PhotoIcon, RocketLaunchIcon, CloudArrowUpIcon, ChevronRightIcon,
     CheckCircleIcon, PrinterIcon, SparklesIcon, PlusIcon, MagnifyingGlassIcon, TrashIcon,
     ClockIcon, DocumentDuplicateIcon,
@@ -1623,6 +1623,7 @@ function ReportBuilderInner() {
 
     const [showMoveTermModal, setShowMoveTermModal] = useState(false);
     const [hostPaperScope, setHostPaperScope] = useState<'auto' | 'three_papers' | 'one_test_exam' | 'exam_only' | 'one_test_only'>('auto');
+    const [paperMaxOverrides, setPaperMaxOverrides] = useState<Partial<Record<HostAssessmentKind, number>>>({});
     const [quickTableOpen, setQuickTableOpen] = useState(false);
     const [scoresLocked, setScoresLocked] = useState(false);
     const [notifyingParents, setNotifyingParents] = useState(false);
@@ -3005,7 +3006,7 @@ function ReportBuilderInner() {
     const updateInlineHostPaper = (kind: HostAssessmentKind, earnedRaw: string, maxOverride?: number) => {
         guardAutomaticScoreEdit(() => {
             const currentMark = studentStats.hostPapers[kind];
-            const ceiling = maxOverride ?? currentMark?.max ?? SUGGESTED_HOST_PAPER_MAX[kind];
+            const ceiling = maxOverride ?? currentMark?.max ?? paperMaxOverrides[kind] ?? SUGGESTED_HOST_PAPER_MAX[kind];
             const trimmed = earnedRaw.trim();
             const nextMark = trimmed === '' ? null : markFromEarned(Number(trimmed), ceiling);
             const nextPapers: HostPaperMarks = {
@@ -4239,7 +4240,7 @@ function ReportBuilderInner() {
                                 </div>
                             )}
 
-                                            {/* 1-Tap Course Picker: shown immediately when a class is selected without a pinned course */}
+                            {/* 1-Tap Course Picker: shown immediately when a class is selected without a pinned course */}
                             {sessionConfig.class_id && !sessionConfig.course_id && courses.length > 0 && (() => {
                                 const progCourses = coursesForProgramme(courses, sessionProgramId);
                                 const quickCourses = progCourses.length > 0 ? progCourses : courses;
@@ -6064,11 +6065,10 @@ function ReportBuilderInner() {
                                                     <button
                                                         type="button"
                                                         onClick={() => setScoresLocked((v) => !v)}
-                                                        className={`inline-flex min-h-8 items-center gap-1 rounded-lg border px-2.5 py-1 text-[11px] font-black transition-colors touch-manipulation ${
-                                                            scoresLocked
-                                                                ? 'border-emerald-600/40 bg-emerald-500/15 text-emerald-800 dark:text-emerald-200'
-                                                                : 'border-border bg-card text-foreground hover:bg-muted'
-                                                        }`}
+                                                        className={`inline-flex min-h-8 items-center gap-1 rounded-lg border px-2.5 py-1 text-[11px] font-black transition-colors touch-manipulation ${scoresLocked
+                                                            ? 'border-emerald-600/40 bg-emerald-500/15 text-emerald-800 dark:text-emerald-200'
+                                                            : 'border-border bg-card text-foreground hover:bg-muted'
+                                                            }`}
                                                     >
                                                         <span>{scoresLocked ? '🔒 Locked' : '🔓 Lock'}</span>
                                                     </button>
@@ -6113,8 +6113,13 @@ function ReportBuilderInner() {
                                                                                     ? 'one_test_exam'
                                                                                     : 'exam_only';
                                                                         setHostPaperScope(nextScope);
+                                                                        setPaperMaxOverrides(preset.maxByKind);
                                                                         setStudentStats((prev) => {
-                                                                            const nextHostPapers = { ...prev.hostPapers };
+                                                                            const nextHostPapers: HostPaperMarks = {
+                                                                                first_test: null,
+                                                                                second_test: null,
+                                                                                examination: null,
+                                                                            };
                                                                             for (const kind of preset.papers) {
                                                                                 const ceiling = preset.maxByKind[kind] ?? SUGGESTED_HOST_PAPER_MAX[kind];
                                                                                 const existingEarned = prev.hostPapers[kind]?.earned;
@@ -6126,6 +6131,9 @@ function ReportBuilderInner() {
                                                                             return {
                                                                                 ...prev,
                                                                                 hostPapers: nextHostPapers,
+                                                                                firstTest: nextHostPapers.first_test?.percent ?? null,
+                                                                                secondTest: nextHostPapers.second_test?.percent ?? null,
+                                                                                examination: nextHostPapers.examination?.percent ?? null,
                                                                                 hostTotal: nextTotal?.percent ?? null,
                                                                                 hostTotalMark: nextTotal,
                                                                             };
@@ -6142,7 +6150,7 @@ function ReportBuilderInner() {
                                                     <div className={`grid grid-cols-1 gap-2 p-2.5 ${hostPaperRows.length === 1 ? 'sm:grid-cols-1' : hostPaperRows.length === 2 ? 'sm:grid-cols-2' : 'sm:grid-cols-3'}`}>
                                                         {hostPaperRows.map((row) => {
                                                             const pct = row.mark?.percent ?? null;
-                                                            const currentMax = row.mark?.max ?? row.suggestedMax;
+                                                            const currentMax = row.mark?.max ?? paperMaxOverrides[row.kind] ?? row.suggestedMax;
                                                             const currentEarned = row.mark ? String(row.mark.earned) : '';
                                                             const sliderVal = row.mark ? row.mark.earned : 0;
                                                             const paperColor = row.kind === 'examination' ? '#6366f1' : row.kind === 'first_test' ? '#f43f5e' : '#0ea5e9';
@@ -6221,16 +6229,9 @@ function ReportBuilderInner() {
                                                                             onWheel={(e) => e.currentTarget.blur()}
                                                                             onChange={(e) => {
                                                                                 const rawMax = Math.max(1, parseInt(e.target.value.replace(/[^0-9]/g, ''), 10) || row.suggestedMax);
+                                                                                setPaperMaxOverrides((prev) => ({ ...prev, [row.kind]: rawMax }));
                                                                                 if (currentEarned !== '') {
                                                                                     updateInlineHostPaper(row.kind, currentEarned, rawMax);
-                                                                                } else {
-                                                                                    setStudentStats((prev) => ({
-                                                                                        ...prev,
-                                                                                        hostPapers: {
-                                                                                            ...prev.hostPapers,
-                                                                                            [row.kind]: markFromEarned(0, rawMax),
-                                                                                        },
-                                                                                    }));
                                                                                 }
                                                                             }}
                                                                             className="h-9 w-12 rounded-lg border border-border bg-background text-center text-sm sm:text-xs font-bold text-muted-foreground focus:border-primary focus:outline-none tabular-nums touch-manipulation"
@@ -6803,12 +6804,6 @@ function ReportBuilderInner() {
                                         )}
                                         <div className="ml-auto flex items-center gap-1.5">
                                             <button type="button"
-                                                disabled={isGeneratingPdf}
-                                                onClick={() => void downloadPDF()}
-                                                className="flex items-center gap-1 px-2.5 py-1 bg-card border border-border hover:bg-muted text-foreground text-[10px] font-bold rounded-lg transition-colors disabled:opacity-50">
-                                                <ArrowDownTrayIcon className="w-3 h-3" /> {isGeneratingPdf ? 'PDF…' : 'PDF'}
-                                            </button>
-                                            <button type="button"
                                                 onClick={() => pdfRef.current && printElement(pdfRef.current)}
                                                 className="flex items-center gap-1 px-2 py-1 bg-card border border-border hover:bg-muted text-muted-foreground text-[10px] font-bold rounded-lg transition-colors">
                                                 <PrinterIcon className="w-3 h-3" /> Print
@@ -6876,24 +6871,22 @@ function ReportBuilderInner() {
                                     (selectedStudent as any)?.grade_level || (selectedStudent as any)?.grade || '',
                                 ).trim();
                                 return (
-                                    <div className="mx-auto flex max-w-7xl items-center gap-1 sm:gap-1.5 px-2 sm:px-2.5 py-1.5 min-h-[48px]" aria-label="Student navigation">
+                                    <div className="mx-auto flex max-w-7xl items-center gap-1.5 px-2.5 py-1.5 min-h-[44px]" aria-label="Student navigation">
                                         <button
                                             type="button"
                                             disabled={saving || publishing}
                                             onClick={() => void returnToRoster()}
-                                            aria-label={fromPrepare ? 'Save draft and return to Auto-fill' : fromResults ? 'Save draft and return to Results' : 'Save draft and return to Roster'}
-                                            className="flex h-9 w-9 sm:w-auto flex-shrink-0 items-center justify-center sm:gap-1.5 rounded-xl border border-border bg-card sm:px-3 text-xs font-bold text-foreground hover:bg-muted active:bg-muted/80 transition-colors disabled:opacity-50 shadow-sm touch-manipulation"
+                                            className="flex h-8 sm:h-9 flex-shrink-0 items-center gap-1.5 rounded-xl border border-border bg-card px-2.5 sm:px-3 text-xs font-bold text-foreground hover:bg-muted active:bg-muted/80 transition-colors disabled:opacity-50 shadow-sm touch-manipulation"
                                             title={fromPrepare ? 'Save draft and return to Auto-fill' : fromResults ? 'Save draft and return to Results' : 'Save draft and return to student list'}
                                         >
-                                            <ArrowLeftIcon className="h-4 w-4 sm:h-3.5 sm:w-3.5 text-primary" />
-                                            <span className="hidden sm:inline">
+                                            <ArrowLeftIcon className="h-3.5 w-3.5 text-primary" />
+                                            <span>
                                                 {fromPrepare ? 'Auto-fill' : fromResults ? 'Results' : 'Roster'}
                                             </span>
                                         </button>
                                         <button
                                             type="button"
                                             disabled={currentStudentIdx <= 0 || saving || publishing}
-                                            aria-label="Previous student"
                                             onClick={async () => {
                                                 if (saving || publishing || currentStudentIdx <= 0) return;
                                                 if (autoSaveTimer.current) clearTimeout(autoSaveTimer.current);
@@ -6901,14 +6894,14 @@ function ReportBuilderInner() {
                                                 if (typeof window !== 'undefined') { window.scrollTo({ top: 0, behavior: 'smooth' }); }
                                                 setEditSearch('');
                                             }}
-                                            className="flex h-9 w-8 sm:w-9 flex-shrink-0 items-center justify-center rounded-xl border border-border bg-card text-muted-foreground hover:text-foreground active:bg-muted transition-colors disabled:opacity-25 touch-manipulation"
+                                            className="flex h-8 w-8 sm:h-9 sm:w-9 flex-shrink-0 items-center justify-center rounded-xl border border-border bg-card text-muted-foreground hover:text-foreground active:bg-muted transition-colors disabled:opacity-25 touch-manipulation"
                                             title="Previous student"
                                         >
                                             <ChevronRightIcon className="h-3.5 w-3.5 rotate-180" />
                                         </button>
 
                                         <div className="relative min-w-0 flex-1">
-                                            <MagnifyingGlassIcon className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground" />
+                                            <MagnifyingGlassIcon className="pointer-events-none absolute left-2 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground" />
                                             <input
                                                 type="search"
                                                 aria-label="Search or jump to student"
@@ -6922,9 +6915,9 @@ function ReportBuilderInner() {
                                                 value={editSearch}
                                                 disabled={saving || publishing}
                                                 onChange={(e) => setEditSearch(e.target.value)}
-                                                className="h-9 w-full rounded-xl border border-border bg-background py-0 pl-8 pr-12 text-xs font-bold text-foreground placeholder:font-bold placeholder:text-foreground/85 disabled:opacity-50 touch-manipulation"
+                                                className="h-8 sm:h-9 w-full rounded-xl border border-border bg-background py-0 pl-7 pr-10 text-xs font-semibold text-foreground placeholder:font-medium placeholder:text-muted-foreground/70 disabled:opacity-50 touch-manipulation"
                                             />
-                                            <span className="pointer-events-none absolute right-2 top-1/2 flex -translate-y-1/2 items-center gap-1 tabular-nums text-[10px] font-black text-muted-foreground">
+                                            <span className="pointer-events-none absolute right-2 top-1/2 flex -translate-y-1/2 items-center gap-1 tabular-nums text-[10px] font-bold text-muted-foreground">
                                                 {selectedStudent && reportedIds.has(selectedStudent.id) ? (
                                                     <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" title="Published" aria-label="Published" />
                                                 ) : selectedStudent && draftedIds.has(selectedStudent.id) ? (
@@ -6933,7 +6926,7 @@ function ReportBuilderInner() {
                                                 {currentStudentIdx + 1}/{navList.length}
                                             </span>
                                             {editMatches.length > 0 && (
-                                                <div className="absolute bottom-full left-0 right-0 z-50 mb-1 min-w-[260px] max-h-60 overflow-y-auto rounded-xl border border-border bg-card shadow-2xl">
+                                                <div className="absolute bottom-full left-0 right-0 z-50 mb-1 max-h-56 overflow-y-auto rounded-xl border border-border bg-card shadow-2xl">
                                                     {editMatches.map((ms: any) => {
                                                         const published = reportedIds.has(ms.id);
                                                         const draft = !published && draftedIds.has(ms.id);
@@ -6953,7 +6946,7 @@ function ReportBuilderInner() {
                                                                         await openStudentDirectly(ms as PortalUser);
                                                                     }
                                                                 }}
-                                                                className="flex w-full items-center gap-2 border-b border-border px-3 py-2 text-left text-xs last:border-0 hover:bg-muted active:bg-muted/80 touch-manipulation min-h-[42px]"
+                                                                className="flex w-full items-center gap-2 border-b border-border px-3 py-2 text-left text-xs last:border-0 hover:bg-muted active:bg-muted/80 touch-manipulation min-h-[40px]"
                                                             >
                                                                 <span className="flex h-6 w-6 flex-shrink-0 items-center justify-center rounded-full bg-primary/20 text-[10px] font-black text-primary">
                                                                     {ms.full_name?.[0] ?? '?'}
@@ -6996,10 +6989,10 @@ function ReportBuilderInner() {
                                             }}
                                             disabled={saving || publishing || reportIsPublished}
                                             title={reportIsPublished ? 'Already published — manage it in Publish & Share' : !canPublishReport ? (publishQualityIssues[0] || 'Finish required items to publish') : 'Publish and move to next'}
-                                            className={`inline-flex h-9 w-9 sm:w-auto sm:min-h-[40px] flex-shrink-0 items-center justify-center sm:gap-1.5 rounded-xl bg-emerald-700 hover:bg-emerald-800 sm:px-3 text-xs font-black text-white disabled:opacity-50 touch-manipulation transition-colors shadow-sm ${!canPublishReport ? 'opacity-60' : ''}`}
+                                            className={`inline-flex min-h-[40px] flex-shrink-0 items-center justify-center gap-1.5 rounded-xl bg-emerald-700 hover:bg-emerald-800 px-3 text-xs font-black text-white disabled:opacity-50 touch-manipulation transition-colors shadow-sm ${!canPublishReport ? 'opacity-60' : ''}`}
                                         >
-                                            {publishing ? <ArrowPathIcon className="h-4 w-4 sm:h-3.5 sm:w-3.5 animate-spin" /> : <RocketLaunchIcon className="h-4 w-4 sm:h-3.5 sm:w-3.5" />}
-                                            <span className="hidden sm:inline">{publishing ? 'Publishing…' : 'Publish'}</span>
+                                            {publishing ? <ArrowPathIcon className="h-3.5 w-3.5 animate-spin" /> : <RocketLaunchIcon className="h-3.5 w-3.5" />}
+                                            <span>{publishing ? 'Publishing…' : 'Publish'}</span>
                                         </button>
 
                                         <button
@@ -7020,12 +7013,9 @@ function ReportBuilderInner() {
                                                 setEditSearch('');
                                             }}
                                             title={currentStudentIdx < navList.length - 1 ? 'Save draft and open next student' : 'Finish class and pick another'}
-                                            className="inline-flex h-9 sm:min-h-[40px] flex-shrink-0 items-center gap-1 rounded-xl bg-primary hover:bg-primary/90 px-2.5 sm:px-3.5 text-xs font-black text-primary-foreground disabled:opacity-50 touch-manipulation transition-colors shadow-sm"
+                                            className="inline-flex min-h-[40px] flex-shrink-0 items-center gap-1 rounded-xl bg-primary hover:bg-primary/90 px-3.5 text-xs font-black text-primary-foreground disabled:opacity-50 touch-manipulation transition-colors shadow-sm"
                                         >
-                                            <span className="sm:hidden">
-                                                {currentStudentIdx < navList.length - 1 ? 'Next' : 'Done'}
-                                            </span>
-                                            <span className="hidden sm:inline">
+                                            <span>
                                                 {currentStudentIdx < navList.length - 1 ? 'Save & Next' : 'Done'}
                                             </span>
                                             {currentStudentIdx < navList.length - 1
@@ -7084,344 +7074,4 @@ function ReportBuilderInner() {
                                                     formData.append('studentName', branding.org_name || 'org_logo');
 
                                                     const res = await fetch('/api/upload/report-photo', {
-                                                        method: 'POST',
-                                                        body: formData
-                                                    });
-
-                                                    if (!res.ok) {
-                                                        const errJson = await res.json();
-                                                        throw new Error(errJson.error || 'Upload failed');
-                                                    }
-
-                                                    const json = await res.json();
-                                                    setBranding(b => ({ ...b, logo_url: json.url }));
-                                                } catch (err: any) {
-                                                    setError(err.message);
-                                                } finally {
-                                                    setUploading(false);
-                                                }
-                                            }} />
-                                        </label>
-                                    </div>
-                                    <div className="flex-1 space-y-1">
-                                        <h4 className="text-sm font-bold text-foreground">Organization Logo</h4>
-                                        <p className="text-xs text-muted-foreground">PNG with transparent background works best.</p>
-                                    </div>
-                                </div>
-
-                                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                                    <Field label="Organization Name">
-                                        <input value={branding.org_name} onChange={e => setBranding(b => ({ ...b, org_name: e.target.value }))}
-                                            className={INPUT} placeholder="e.g. Rillcod Technologies" />
-                                    </Field>
-                                    <Field label="Tagline / Motto">
-                                        <input value={branding.org_tagline} onChange={e => setBranding(b => ({ ...b, org_tagline: e.target.value }))}
-                                            className={INPUT} placeholder="e.g. Learning Reimagined" />
-                                    </Field>
-                                    <Field label="Business Email">
-                                        <input value={branding.org_email} onChange={e => setBranding(b => ({ ...b, org_email: e.target.value }))}
-                                            className={INPUT} placeholder="contact@rillcod.com" />
-                                    </Field>
-                                    <Field label="Business Phone">
-                                        <input value={branding.org_phone} onChange={e => setBranding(b => ({ ...b, org_phone: e.target.value }))}
-                                            className={INPUT} placeholder="+234..." />
-                                    </Field>
-                                    <Field label="Website URL">
-                                        <input value={branding.org_website} onChange={e => setBranding(b => ({ ...b, org_website: e.target.value }))}
-                                            className={INPUT} placeholder="www.rillcod.com" />
-                                    </Field>
-                                    <Field label="Full Address">
-                                        <input value={branding.org_address} onChange={e => setBranding(b => ({ ...b, org_address: e.target.value }))}
-                                            className={INPUT} placeholder="26 Ogiesoba Avenue..." />
-                                    </Field>
-                                </div>
-                            </div>
-
-                            <div className="p-6 bg-muted/20 border-t border-border flex justify-end gap-3">
-                                <button onClick={() => setShowSettings(false)}
-                                    className="px-5 py-2.5 text-sm font-bold text-muted-foreground hover:text-foreground transition-colors">
-                                    Cancel
-                                </button>
-                                <button onClick={async () => {
-                                    setSaving(true);
-                                    try {
-                                        const res = await fetch('/api/report-settings', {
-                                            method: 'POST',
-                                            headers: { 'Content-Type': 'application/json' },
-                                            body: JSON.stringify(branding),
-                                        });
-                                        if (!res.ok) { const j = await res.json(); throw new Error(j.error || 'Failed to save'); }
-                                        setSuccessMsg('Branding settings saved!');
-                                        setShowSettings(false);
-                                    } catch (err: any) {
-                                        setError(err.message);
-                                    } finally {
-                                        setSaving(false);
-                                    }
-                                }} className="flex items-center gap-2 px-6 py-2.5 bg-primary hover:bg-primary text-white text-sm font-bold rounded-xl transition-all shadow-lg shadow-primary/40">
-                                    <CheckIcon className="w-4 h-4" /> Save Branding
-                                </button>
-                            </div>
-                        </div>
-                    </div>
-                )
-            }
-
-            {/* ── Live Preview Modal ── */}
-            {showPreview && (
-                <>
-                    <div id="builder-preview-root" className="fixed inset-0 z-[10050] flex flex-col bg-background" style={{ paddingTop: 'max(0px, env(safe-area-inset-top, 0px))' }}>
-                        <div className="no-print flex flex-wrap items-center gap-2 px-3 sm:px-6 py-3 border-b border-border bg-card overflow-x-auto">
-                            <button onClick={() => setShowPreview(false)} className="min-h-10 min-w-10 inline-flex items-center justify-center p-2 hover:bg-muted rounded-xl transition-colors flex-shrink-0" aria-label="Close preview">
-                                <ArrowLeftIcon className="w-5 h-5 text-muted-foreground" />
-                            </button>
-                            <div className="min-w-0 mr-2">
-                                <h3 className="text-foreground font-black text-sm truncate">{form.student_name}</h3>
-                                <p className="text-[11px] text-muted-foreground uppercase tracking-[0.2em] font-bold hidden sm:block">Report Card Preview</p>
-                            </div>
-                            <div className="flex bg-muted/30 border border-border p-0.5 rounded-lg flex-shrink-0">
-                                <button onClick={() => setReportStyle('standard')}
-                                    className={`px-2 sm:px-4 py-1.5 text-[11px] font-black uppercase transition-all rounded-md ${reportStyle === 'standard' ? 'bg-primary text-white' : 'text-muted-foreground hover:text-foreground'}`}>
-                                    Standard
-                                </button>
-                                <button onClick={() => setReportStyle('modern')}
-                                    className={`px-2 sm:px-4 py-1.5 text-[11px] font-black uppercase transition-all rounded-md ${reportStyle === 'modern' ? 'bg-primary text-white' : 'text-muted-foreground hover:text-foreground'}`}>
-                                    Modern
-                                </button>
-                                <button onClick={() => setReportStyle('printable')}
-                                    className={`px-2 sm:px-4 py-1.5 text-[11px] font-black uppercase transition-all rounded-md ${reportStyle === 'printable' ? 'bg-primary text-white' : 'text-muted-foreground hover:text-foreground'}`}>
-                                    Printable
-                                </button>
-                            </div>
-
-                            {reportStyle === 'modern' && (
-                                <div className="flex bg-muted/30 border border-border p-0.5 gap-1 flex-shrink-0">
-                                    {[
-                                        { id: 'industrial', name: 'Industrial', color: 'bg-slate-900', border: 'border-primary' },
-                                        { id: 'executive', name: 'Executive', color: 'bg-[#FDFBF2]', border: 'border-slate-800' },
-                                        { id: 'futuristic', name: 'Futuristic', color: 'bg-[#050510]', border: 'border-cyan-500' }
-                                    ].map((t) => (
-                                        <button
-                                            key={t.id}
-                                            onClick={() => setModernTemplateId(t.id as any)}
-                                            className={cn(
-                                                "group relative w-14 sm:w-20 h-8 sm:h-10 flex flex-col items-center justify-center transition-all overflow-hidden",
-                                                modernTemplateId === t.id ? "ring-2 ring-primary ring-offset-1 ring-offset-card" : "opacity-40 hover:opacity-100"
-                                            )}
-                                        >
-                                            <div className={cn("absolute inset-0", t.color)} />
-                                            <div className={cn("absolute inset-1 border-[0.5px]", t.border, "opacity-40")} />
-                                            <span className={cn(
-                                                "relative z-10 text-[10px] font-black uppercase tracking-tighter",
-                                                t.id === 'executive' ? "text-slate-800 dark:text-slate-200" : "text-white"
-                                            )}>{t.name}</span>
-                                            {modernTemplateId === t.id && (
-                                                <div className="absolute top-0 right-0 bg-primary text-white p-0.5">
-                                                    <CheckIcon className="w-2 h-2" />
-                                                </div>
-                                            )}
-                                        </button>
-                                    ))}
-                                </div>
-                            )}
-                            <div className="flex items-center gap-1.5 ml-auto flex-shrink-0">
-                                <button
-                                    onClick={() => pdfRef.current && printElement(pdfRef.current)}
-                                    className="flex items-center gap-1.5 px-3 sm:px-5 py-2 bg-card border border-border hover:bg-muted text-foreground text-xs font-black rounded-xl transition-all"
-                                >
-                                    <PrinterIcon className="w-3.5 h-3.5" /> <span className="hidden sm:inline">Print</span>
-                                </button>
-                                <button onClick={downloadPDF} disabled={isGeneratingPdf}
-                                    className="flex items-center gap-1.5 px-3 sm:px-5 py-2 bg-primary hover:bg-primary text-white text-xs font-black rounded-xl shadow-lg shadow-primary/30 transition-all disabled:opacity-50">
-                                    {isGeneratingPdf ? <ArrowPathIcon className="w-3.5 h-3.5 animate-spin" /> : <PrinterIcon className="w-3.5 h-3.5" />}
-                                    <span>{isGeneratingPdf ? 'Processing...' : 'PDF'}</span>
-                                </button>
-                                {/* Share report card PDF via Web Share / WhatsApp */}
-                                <button
-                                    disabled={isSharingPdf || !form.student_name}
-                                    onClick={async () => {
-                                        if (!pdfRef.current) { setError('Open Live Preview first, then share.'); return; }
-                                        setIsSharingPdf(true); setError('');
-                                        try {
-                                            const name = form.student_name.replace(/\s+/g, '_') || 'Student';
-                                            const term = sessionConfig.report_term.replace(/\s+/g, '_') || 'Report';
-                                            const result = await shareReportCard(
-                                                pdfRef.current,
-                                                `${name}_${term}.pdf`,
-                                                `Progress report for ${form.student_name} — ${sessionConfig.report_term} — Rillcod Technologies`,
-                                            );
-                                            if (result === 'downloaded') {
-                                                setError('Web Share not supported on this browser — PDF downloaded instead.');
-                                            }
-                                        } catch (err: unknown) {
-                                            const msg = err instanceof Error ? err.message : '';
-                                            if (!msg.toLowerCase().includes('cancel') && !msg.toLowerCase().includes('abort')) {
-                                                setError('Could not share: ' + msg);
-                                            }
-                                        } finally { setIsSharingPdf(false); }
-                                    }}
-                                    className="flex items-center gap-1.5 px-3 sm:px-5 py-2 min-h-10 bg-emerald-700 hover:bg-emerald-800 disabled:opacity-50 text-white text-xs font-black rounded-xl shadow-sm transition-all"
-                                >
-                                    {isSharingPdf
-                                        ? <div className="w-3.5 h-3.5 border-2 border-current border-t-transparent rounded-full animate-spin" />
-                                        : <WhatsAppIcon className="w-3.5 h-3.5" />}
-                                    <span className="hidden sm:inline">{isSharingPdf ? 'Preparing…' : 'Share'}</span>
-                                </button>
-                            </div>
-                        </div>
-                        <div ref={previewContainerRef} className="flex-1 overflow-auto p-2 sm:p-6 bg-black/40">
-                            {/* Outer wrapper sized to scaled A4 dimensions so scroll area is correct */}
-                            <div style={{ width: Math.round(794 * previewScale), minHeight: Math.round(1122 * previewScale), margin: '0 auto' }}>
-                                <div className="overflow-hidden bg-white shadow-2xl"
-                                    style={{ width: '210mm', minHeight: '297mm', transform: `scale(${previewScale})`, transformOrigin: 'top left' }}>
-                                    {reportStyle === 'modern' ? (
-                                        <ModernReportCard report={deferredPreviewData} orgSettings={branding as any} />
-                                    ) : reportStyle === 'printable' ? (
-                                        <PrintableReport report={deferredPreviewData} orgSettings={branding as any} />
-                                    ) : (
-                                        <ReportCard report={deferredPreviewData} orgSettings={branding as any} />
-                                    )}
-                                </div>
-                            </div>
-                        </div>
-                    </div>
-                </>
-            )}
-
-            {/* ── Viewing Past Historical Report Modal ── */}
-            {viewingHistoryReport && (
-                <div className="fixed inset-0 z-[10050] flex flex-col bg-background" style={{ paddingTop: 'max(0px, env(safe-area-inset-top, 0px))' }}>
-                    <div className="no-print flex items-center justify-between gap-3 px-4 sm:px-6 py-3 border-b border-border bg-card shadow-sm">
-                        <div className="flex items-center gap-2 min-w-0">
-                            <button
-                                type="button"
-                                onClick={() => setViewingHistoryReport(null)}
-                                className="p-2 hover:bg-muted rounded-xl transition-colors flex-shrink-0"
-                                title="Close past report view"
-                            >
-                                <ArrowLeftIcon className="w-5 h-5 text-muted-foreground" />
-                            </button>
-                            <div className="min-w-0">
-                                <h3 className="text-foreground font-black text-sm truncate">
-                                    Past Record: {viewingHistoryReport.student_name}
-                                </h3>
-                                <p className="text-[11px] text-muted-foreground font-bold uppercase tracking-wider">
-                                    {viewingHistoryReport.report_term || 'Term'} · {viewingHistoryReport.report_period || 'Session'} · {viewingHistoryReport.course_name || viewingHistoryReport.section_class}
-                                </p>
-                            </div>
-                        </div>
-
-                        <div className="flex items-center gap-1.5 sm:gap-2 flex-shrink-0">
-                            {(viewingHistoryReport.key_strengths || viewingHistoryReport.areas_for_growth) && viewingHistoryReport.id !== existingReport?.id && (
-                                <button
-                                    type="button"
-                                    onClick={() => reusePastReportRemarks(viewingHistoryReport)}
-                                    className="inline-flex items-center gap-1.5 px-3 sm:px-4 py-2 min-h-10 sm:min-h-9 bg-primary text-white text-xs font-black rounded-xl shadow-md transition-colors"
-                                >
-                                    <DocumentDuplicateIcon className="w-3.5 h-3.5" />
-                                    <span>Reuse Remarks <span className="hidden sm:inline">in Current Draft</span></span>
-                                </button>
-                            )}
-                            <button
-                                type="button"
-                                onClick={() => setViewingHistoryReport(null)}
-                                className="p-2 min-h-10 min-w-10 inline-flex items-center justify-center hover:bg-muted rounded-xl transition-colors text-muted-foreground hover:text-foreground"
-                                title="Close"
-                            >
-                                <XMarkIcon className="w-5 h-5" />
-                            </button>
-                        </div>
-                    </div>
-
-                    <div className="flex-1 overflow-y-auto p-4 sm:p-6 bg-muted/20 flex justify-center">
-                        <div className="w-full max-w-4xl">
-                            <ScaledReportCard report={viewingHistoryReport as any} responsive>
-                                {reportStyle === 'modern' ? (
-                                    <ModernReportCard report={viewingHistoryReport as any} orgSettings={branding as any} />
-                                ) : reportStyle === 'printable' ? (
-                                    <PrintableReport report={viewingHistoryReport as any} orgSettings={branding as any} />
-                                ) : (
-                                    <ReportCard report={viewingHistoryReport as any} orgSettings={branding as any} />
-                                )}
-                            </ScaledReportCard>
-                        </div>
-                    </div>
-                </div>
-            )}
-
-            {selectedStudent ? <div id="pdf-print-target" aria-hidden="true" style={{ position: 'fixed', left: -9999, top: 0, width: '210mm', pointerEvents: 'none', zIndex: -1 }}>
-                <div ref={pdfRef} data-theme="light" style={{ background: '#ffffff', color: '#111827', colorScheme: 'light' }}>
-                    {reportStyle === 'modern' ? (
-                        <ModernReportCard report={previewData} orgSettings={branding as any} />
-                    ) : reportStyle === 'printable' ? (
-                        <PrintableReport report={previewData} orgSettings={branding as any} />
-                    ) : (
-                        <ReportCard report={previewData} orgSettings={branding as any} />
-                    )}
-                </div>
-            </div> : null}
-
-            <AutoFillEditConfirmDialog
-                open={autoFillEditPromptOpen}
-                studentName={form.student_name || selectedStudent?.full_name}
-                onConfirm={confirmAutomaticScoreEdit}
-                onCancel={cancelAutomaticScoreEdit}
-            />
-
-            <MoveReportTermModal
-                open={showMoveTermModal && Boolean(existingReport?.id)}
-                report={existingReport}
-                studentName={form.student_name || selectedStudent?.full_name}
-                onClose={() => setShowMoveTermModal(false)}
-                onMoved={(moved) => {
-                    setShowMoveTermModal(false);
-                    setExistingReport((prev) =>
-                        prev
-                            ? ({
-                                ...prev,
-                                course_name: moved.course_name,
-                                report_term: moved.report_term,
-                                report_period: moved.report_period,
-                                is_published: moved.is_published,
-                                updated_at: moved.updated_at ?? prev.updated_at,
-                            } as StudentReport)
-                            : prev,
-                    );
-                    setStudentHistoryReports((prev) =>
-                        prev.map((item) =>
-                            item.id === moved.id
-                                ? ({
-                                    ...item,
-                                    course_name: moved.course_name,
-                                    report_term: moved.report_term,
-                                    report_period: moved.report_period,
-                                    is_published: moved.is_published,
-                                    updated_at: moved.updated_at ?? item.updated_at,
-                                } as StudentReport)
-                                : item,
-                        ),
-                    );
-                    if (moved.sessionChanged) {
-                        setPeriodUnlocked(true);
-                        setSessionConfig((prev) => ({
-                            ...prev,
-                            course_name: moved.course_name,
-                            report_term: moved.report_term,
-                            report_period: moved.report_period,
-                            term_id: '',
-                        }));
-                        const params = new URLSearchParams(searchParams.toString());
-                        params.set('report_term', moved.report_term);
-                        params.set('report_period', moved.report_period);
-                        params.set('report', moved.id);
-                        router.replace(`/dashboard/reports/builder?${params.toString()}`, { scroll: false });
-                        setSuccessMsg(`Moved report cleanly to ${moved.report_term} · ${moved.report_period}.`);
-                    } else {
-                        setSessionConfig((prev) => ({ ...prev, course_name: moved.course_name }));
-                        setSuccessMsg(`Updated report course title to "${moved.course_name}".`);
-                    }
-                }}
-            />
-        </div >
-    );
-}
+                                                        ...[truncated for diff preview]

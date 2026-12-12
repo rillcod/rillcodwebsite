@@ -6,12 +6,14 @@ import { getWAECGrade, type ScoreWeights } from '@/lib/grading';
 import {
   emptyHostPaperMarks,
   formatHostMark,
+  HOST_PAPER_SCALE_PRESETS,
   hostAssessmentMetricFields,
   hostPaperLabel,
   hostPapersFromMetrics,
   hostSchoolTotal,
   inferRecordedHostPapers,
   markFromEarned,
+  parseActiveHostPapers,
   type HostPaperMarks,
 } from '@/lib/academic/host-marks';
 import { deriveProgressReportResult, isUnsetScore, parseOptionalScore } from '@/lib/reports/score';
@@ -87,6 +89,7 @@ export function QuickClassScoreTable({
   onOpenStudent,
   onBatchSaved,
 }: QuickClassScoreTableProps) {
+  const [paperMode, setPaperMode] = useState<'three_papers' | 'one_test_exam' | 'exam_only'>('three_papers');
   const [t1Max, setT1Max] = useState(20);
   const [t2Max, setT2Max] = useState(20);
   const [exMax, setExMax] = useState(60);
@@ -140,6 +143,7 @@ export function QuickClassScoreTable({
         let detectedT1Max = 20;
         let detectedT2Max = 20;
         let detectedExMax = 60;
+        let detectedMode: 'three_papers' | 'one_test_exam' | 'exam_only' = 'three_papers';
         const nextRows: Record<string, RowDraft> = {};
 
         for (const stu of students) {
@@ -149,6 +153,11 @@ export function QuickClassScoreTable({
           if (storedPapers.first_test?.max) detectedT1Max = storedPapers.first_test.max;
           if (storedPapers.second_test?.max) detectedT2Max = storedPapers.second_test.max;
           if (storedPapers.examination?.max) detectedExMax = storedPapers.examination.max;
+          if (Array.isArray(em.active_papers) && em.active_papers.length > 0) {
+            const activeKinds = parseActiveHostPapers(em);
+            if (activeKinds.length === 1 && activeKinds[0] === 'examination') detectedMode = 'exam_only';
+            else if (activeKinds.length === 2 && !activeKinds.includes('second_test')) detectedMode = 'one_test_exam';
+          }
 
           let t1 = storedPapers.first_test ? String(storedPapers.first_test.earned) : '';
           const t2 = storedPapers.second_test ? String(storedPapers.second_test.earned) : '';
@@ -177,6 +186,7 @@ export function QuickClassScoreTable({
           };
         }
 
+        setPaperMode(detectedMode);
         setT1Max(detectedT1Max);
         setT2Max(detectedT2Max);
         setExMax(detectedExMax);
@@ -226,11 +236,21 @@ export function QuickClassScoreTable({
     onClearImported?.();
   }, [importedEntries, loadingExisting, t1Max, exMax, onClearImported]);
 
+  const activeCoreCols = useMemo<Array<'t1' | 't2' | 'exam'>>(
+    () =>
+      paperMode === 'exam_only'
+        ? ['exam']
+        : paperMode === 'one_test_exam'
+          ? ['t1', 'exam']
+          : ['t1', 't2', 'exam'],
+    [paperMode],
+  );
+
   const computeRowPreview = (draft: RowDraft | undefined) => {
     if (!draft) return { papers: emptyHostPaperMarks(), recorded: [], overall: null as number | null, grade: null as string | null, displayTotal: '—', testPct: null as number | null, examPct: null as number | null };
     const papers: HostPaperMarks = {
-      first_test: draft.t1.trim() !== '' ? markFromEarned(Number(draft.t1), t1Max) : null,
-      second_test: draft.t2.trim() !== '' ? markFromEarned(Number(draft.t2), t2Max) : null,
+      first_test: paperMode !== 'exam_only' && draft.t1.trim() !== '' ? markFromEarned(Number(draft.t1), t1Max) : null,
+      second_test: paperMode === 'three_papers' && draft.t2.trim() !== '' ? markFromEarned(Number(draft.t2), t2Max) : null,
       examination: draft.exam.trim() !== '' ? markFromEarned(Number(draft.exam), exMax) : null,
     };
     const recorded = inferRecordedHostPapers(papers);
@@ -279,8 +299,8 @@ export function QuickClassScoreTable({
 
   const focusCellInput = (currentRowIdx: number, colName: ScoreColKey, deltaRow: number, deltaCol = 0) => {
     const activeCols: ScoreColKey[] = showActivities
-      ? ['t1', 't2', 'exam', 'classwork', 'practical', 'assignments', 'attendance']
-      : ['t1', 't2', 'exam'];
+      ? [...activeCoreCols, 'classwork', 'practical', 'assignments', 'attendance']
+      : [...activeCoreCols];
     const colIdx = activeCols.indexOf(colName);
     const targetCol = activeCols[colIdx + deltaCol] ?? colName;
     if (deltaCol !== 0) {
@@ -610,7 +630,14 @@ export function QuickClassScoreTable({
             Batch Class Score Sheet · {students.length} Learners
           </p>
           <p className="text-[11px] text-muted-foreground">
-            <strong>3 Priority Academic Metrics (1st Test + 2nd Test + Term Exam = /100)</strong> — Use <strong>Enter / Arrows</strong> to move fast.
+            <strong>
+              {paperMode === 'exam_only'
+                ? `Exam Only (/${exMax})`
+                : paperMode === 'one_test_exam'
+                  ? `Single Test (/${t1Max}) + Term Exam (/${exMax}) = /${t1Max + exMax}`
+                  : `1st Test (/${t1Max}) + 2nd Test (/${t2Max}) + Term Exam (/${exMax}) = /${t1Max + t2Max + exMax}`}
+            </strong>{' '}
+            — Press <strong>Enter / Arrows</strong> to move fast.
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
@@ -639,28 +666,32 @@ export function QuickClassScoreTable({
               <span>{lockSavedRows ? '🔒 Saved Rows Locked' : '🔓 Editing Unlocked'}</span>
             </button>
           )}
-          <label className="inline-flex items-center gap-1 rounded-lg border border-border bg-card px-2 py-1 font-bold text-muted-foreground">
-            1st Max:
-            <input
-              type="text"
-              inputMode="numeric"
-              aria-label="First Test maximum score"
-              value={String(t1Max)}
-              onChange={(e) => setT1Max(Math.max(1, parseInt(e.target.value.replace(/[^0-9]/g, ''), 10) || 20))}
-              className="w-9 rounded border border-border bg-background text-center text-xs font-black text-foreground"
-            />
-          </label>
-          <label className="inline-flex items-center gap-1 rounded-lg border border-border bg-card px-2 py-1 font-bold text-muted-foreground">
-            2nd Max:
-            <input
-              type="text"
-              inputMode="numeric"
-              aria-label="Second Test maximum score"
-              value={String(t2Max)}
-              onChange={(e) => setT2Max(Math.max(1, parseInt(e.target.value.replace(/[^0-9]/g, ''), 10) || 20))}
-              className="w-9 rounded border border-border bg-background text-center text-xs font-black text-foreground"
-            />
-          </label>
+          {paperMode !== 'exam_only' && (
+            <label className="inline-flex items-center gap-1 rounded-lg border border-border bg-card px-2 py-1 font-bold text-muted-foreground">
+              {paperMode === 'one_test_exam' ? 'Test Max:' : '1st Max:'}
+              <input
+                type="text"
+                inputMode="numeric"
+                aria-label="First Test maximum score"
+                value={String(t1Max)}
+                onChange={(e) => setT1Max(Math.max(1, parseInt(e.target.value.replace(/[^0-9]/g, ''), 10) || 20))}
+                className="w-9 rounded border border-border bg-background text-center text-xs font-black text-foreground"
+              />
+            </label>
+          )}
+          {paperMode === 'three_papers' && (
+            <label className="inline-flex items-center gap-1 rounded-lg border border-border bg-card px-2 py-1 font-bold text-muted-foreground">
+              2nd Max:
+              <input
+                type="text"
+                inputMode="numeric"
+                aria-label="Second Test maximum score"
+                value={String(t2Max)}
+                onChange={(e) => setT2Max(Math.max(1, parseInt(e.target.value.replace(/[^0-9]/g, ''), 10) || 20))}
+                className="w-9 rounded border border-border bg-background text-center text-xs font-black text-foreground"
+              />
+            </label>
+          )}
           <label className="inline-flex items-center gap-1 rounded-lg border border-border bg-card px-2 py-1 font-bold text-muted-foreground">
             Exam Max:
             <input
@@ -673,6 +704,45 @@ export function QuickClassScoreTable({
             />
           </label>
         </div>
+      </div>
+
+      {/* 1-Tap School Paper Pathway Presets (3 papers, Single Test + Exam, or Exam Only) */}
+      <div className="flex flex-wrap items-center gap-1.5 border-b border-border bg-card px-3 py-1.5 text-[11px]">
+        <span className="text-[10px] font-black uppercase tracking-wider text-muted-foreground mr-0.5">Scale:</span>
+        {HOST_PAPER_SCALE_PRESETS.map((preset) => {
+          const isSelected =
+            (preset.papers.length === 3 && paperMode === 'three_papers' && t1Max === (preset.maxByKind.first_test ?? 20) && exMax === (preset.maxByKind.examination ?? 60)) ||
+            (preset.papers.length === 2 && paperMode === 'one_test_exam' && t1Max === (preset.maxByKind.first_test ?? 30) && exMax === (preset.maxByKind.examination ?? 70)) ||
+            (preset.papers.length === 1 && paperMode === 'exam_only' && exMax === (preset.maxByKind.examination ?? 100));
+          return (
+            <button
+              key={preset.id}
+              type="button"
+              onClick={() => {
+                if (preset.papers.length === 3) {
+                  setPaperMode('three_papers');
+                  setT1Max(preset.maxByKind.first_test ?? 20);
+                  setT2Max(preset.maxByKind.second_test ?? 20);
+                  setExMax(preset.maxByKind.examination ?? 60);
+                } else if (preset.papers.length === 2) {
+                  setPaperMode('one_test_exam');
+                  setT1Max(preset.maxByKind.first_test ?? 30);
+                  setExMax(preset.maxByKind.examination ?? 70);
+                } else {
+                  setPaperMode('exam_only');
+                  setExMax(preset.maxByKind.examination ?? 100);
+                }
+              }}
+              className={`rounded-lg px-2.5 py-0.5 text-[10px] font-black transition-colors ${
+                isSelected
+                  ? 'bg-primary text-primary-foreground shadow-sm'
+                  : 'border border-border bg-background text-foreground hover:border-primary/50 hover:text-primary'
+              }`}
+            >
+              {preset.label}
+            </button>
+          );
+        })}
       </div>
 
       {/* Filter pills + quick search + live class summary */}
@@ -785,26 +855,31 @@ export function QuickClassScoreTable({
                       ) : null}
                     </div>
                   </div>
-                  <div className="grid grid-cols-3 gap-2">
-                    {([
-                      { col: 't1' as const, label: `1st Test /${t1Max}`, max: t1Max },
-                      { col: 't2' as const, label: `2nd Test /${t2Max}`, max: t2Max },
-                      { col: 'exam' as const, label: `Exam /${exMax}`, max: exMax },
-                    ]).map((f) => (
-                      <label key={f.col} className="block">
-                        <span className="mb-1 block text-[10px] font-bold text-muted-foreground">{f.label}</span>
-                        <input
-                          type="text"
-                          inputMode="numeric"
-                          disabled={rowLocked || Boolean(batchBusy)}
-                          onWheel={(e) => e.currentTarget.blur()}
-                          value={draft ? draft[f.col] : ''}
-                          placeholder="—"
-                          onChange={(e) => updateCell(stu.id, f.col, e.target.value, f.max)}
-                          className="h-9 w-full rounded-lg border border-border bg-background text-center text-sm font-black text-foreground focus:border-primary focus:outline-none disabled:opacity-55 tabular-nums"
-                        />
-                      </label>
-                    ))}
+                  <div className={`grid gap-2 ${activeCoreCols.length === 1 ? 'grid-cols-1' : activeCoreCols.length === 2 ? 'grid-cols-2' : 'grid-cols-3'}`}>
+                    {activeCoreCols.map((col) => {
+                      const label =
+                        col === 't1'
+                          ? `${paperMode === 'one_test_exam' ? 'Test' : '1st Test'} /${t1Max}`
+                          : col === 't2'
+                            ? `2nd Test /${t2Max}`
+                            : `Exam /${exMax}`;
+                      const max = col === 't1' ? t1Max : col === 't2' ? t2Max : exMax;
+                      return (
+                        <label key={col} className="block">
+                          <span className="mb-1 block text-[10px] font-bold text-muted-foreground">{label}</span>
+                          <input
+                            type="text"
+                            inputMode="numeric"
+                            disabled={rowLocked || Boolean(batchBusy)}
+                            onWheel={(e) => e.currentTarget.blur()}
+                            value={draft ? draft[col] : ''}
+                            placeholder="—"
+                            onChange={(e) => updateCell(stu.id, col, e.target.value, max)}
+                            className="h-9 w-full rounded-lg border border-border bg-background text-center text-sm font-black text-foreground focus:border-primary focus:outline-none disabled:opacity-55 tabular-nums"
+                          />
+                        </label>
+                      );
+                    })}
                   </div>
                   {showActivities && (
                     <div className="grid grid-cols-2 gap-2 pt-1 border-t border-border/50">
@@ -842,8 +917,14 @@ export function QuickClassScoreTable({
                 <tr>
                   <th className="w-8 px-2.5 py-2 text-center font-black text-muted-foreground">#</th>
                   <th className="px-2.5 py-2 font-black text-foreground">Student</th>
-                  <th className="w-24 bg-primary/[0.06] px-2 py-2 text-center font-black text-foreground">1st Test (/{t1Max})</th>
-                  <th className="w-24 bg-primary/[0.06] px-2 py-2 text-center font-black text-foreground">2nd Test (/{t2Max})</th>
+                  {paperMode !== 'exam_only' && (
+                    <th className="w-24 bg-primary/[0.06] px-2 py-2 text-center font-black text-foreground">
+                      {paperMode === 'one_test_exam' ? `Test (/${t1Max})` : `1st Test (/${t1Max})`}
+                    </th>
+                  )}
+                  {paperMode === 'three_papers' && (
+                    <th className="w-24 bg-primary/[0.06] px-2 py-2 text-center font-black text-foreground">2nd Test (/{t2Max})</th>
+                  )}
                   <th className="w-24 bg-primary/[0.06] px-2 py-2 text-center font-black text-foreground">Term Exam (/{exMax})</th>
                   {showActivities && (
                     <>
@@ -876,9 +957,9 @@ export function QuickClassScoreTable({
                           {stu.full_name || 'Unnamed'}
                         </button>
                       </td>
-                      {(['t1', 't2', 'exam'] as const).map((col) => {
+                      {activeCoreCols.map((col) => {
                         const maxForCol = col === 't1' ? t1Max : col === 't2' ? t2Max : exMax;
-                        const colLabel = col === 't1' ? '1st Test' : col === 't2' ? '2nd Test' : 'Exam';
+                        const colLabel = col === 't1' ? (paperMode === 'one_test_exam' ? 'Test' : '1st Test') : col === 't2' ? '2nd Test' : 'Exam';
                         return (
                           <td key={col} className="bg-primary/[0.02] px-2 py-1.5 text-center">
                             <input

@@ -37,7 +37,7 @@ export function progressReportComplement(authority: ReportScoreAuthority) {
         'This is your Rillcod progress report. First Test, Second Test and Examination each use the total the teacher set for that paper, and they add together here. Classwork, assignments and projects from what we taught sit beside them so you see the full picture.',
       overallCaption: 'First Test + Second Test + Examination',
       schoolTestsCaption: 'First Test, Second Test and Examination',
-      learningCaption: 'Class Activities & Projects (Non-Calculative)',
+      learningCaption: 'Class Activities & Learning Habits',
       learningNote:
         'Classwork, assignments and projects complete the picture. They are not mixed into First Test, Second Test and Examination.',
       theory: 'Term Examination',
@@ -55,7 +55,7 @@ export function progressReportComplement(authority: ReportScoreAuthority) {
     parentNotice: null as string | null,
     overallCaption: 'Overall',
     schoolTestsCaption: 'Core Academic Scores (Tests & Exam)',
-    learningCaption: 'Class Activities & Projects (Non-Calculative)',
+    learningCaption: 'Class Activities & Learning Habits',
     learningNote: null as string | null,
     theory: 'Term Examination',
     assessment: 'Continuous Assessment (Tests)',

@@ -18,6 +18,7 @@ import { deriveProgressReportResult, reportHasDisplayableScores } from '@/lib/re
 import { parseScoreAuthority, progressReportComplement } from '@/lib/reports/complement';
 import {
     formatHostMark,
+    formatHostTotalWithPercent,
     hostLearningEvidence,
     hostSchoolScoreboard,
 } from '@/lib/academic/host-marks';
@@ -449,15 +450,14 @@ export default function ModernReportCard({ report, orgSettings }: {
                                             <span style={{ fontSize: 8.5, fontWeight: 900, textTransform: 'uppercase', letterSpacing: '0.14em', color: isIndustrial || isExecutive ? '#fff' : '#1e1b4b' }}>
                                                 School paper total
                                             </span>
-                                            <span style={{ fontSize: 16, fontWeight: 900, fontStyle: 'italic', color: isIndustrial ? '#fff' : isExecutive ? '#C5A059' : '#312e81', fontVariantNumeric: 'tabular-nums' }}>
-                                                {formatHostMark(board.total)}
+                                            <span style={{ fontSize: 15, fontWeight: 900, fontStyle: 'italic', color: isIndustrial ? '#fff' : isExecutive ? '#C5A059' : '#312e81', fontVariantNumeric: 'tabular-nums' }}>
+                                                {formatHostTotalWithPercent(board.total)}
                                             </span>
                                         </div>
                                         {activeLearningRows.length > 0 && (
                                             <div style={{ marginTop: 10, padding: '8px 10px', background: isIndustrial ? '#fafafa' : '#f8fafc', border: isIndustrial ? '1.5px solid #000' : '1px solid #cbd5e1', borderRadius: radiusSm }}>
                                                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 6, gap: 8 }}>
                                                     <p style={{ fontSize: 8, fontWeight: 900, textTransform: 'uppercase', letterSpacing: '0.14em', color: '#0f172a', flexShrink: 0 }}>{copy.learningCaption}</p>
-                                                    <span style={{ fontSize: 6.8, fontWeight: 800, color: '#475569', background: '#e2e8f0', padding: '1px 6px', borderRadius: isIndustrial ? 0 : 999, textTransform: 'uppercase', letterSpacing: '0.08em' }}>Non-Weighted</span>
                                                 </div>
                                                 <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '7px 12px' }}>
                                                     {activeLearningRows.map((row) => {
@@ -529,7 +529,6 @@ export default function ModernReportCard({ report, orgSettings }: {
                                                     <p style={{ fontSize: 7.5, fontWeight: 900, color: '#475569', textTransform: 'uppercase', letterSpacing: '0.14em' }}>
                                                         Classroom Habits &amp; Attendance
                                                     </p>
-                                                    <span style={{ fontSize: 6.8, fontWeight: 700, color: '#94a3b8', textTransform: 'uppercase', letterSpacing: '0.08em' }}>Non-Weighted</span>
                                                 </div>
                                                 <div style={{ display: 'grid', gridTemplateColumns: `repeat(${Math.min(consolidatedHabits.length, 2)}, 1fr)`, gap: 6 }}>
                                                     {consolidatedHabits.map(h => (
