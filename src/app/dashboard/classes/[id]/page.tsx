@@ -37,7 +37,6 @@ import {
   buildCbtNewHref,
   buildResultsHref,
 } from '@/lib/curriculum/href';
-import MobileScrollStrip from '@/components/mobile/MobileScrollStrip';
 import { MOBILE_PAGE_BOTTOM } from '@/components/mobile/mobile-styles';
 import { assessmentExperience, type AssessmentExperience } from '@/lib/academic/assessment-experience';
 import { resolveSchoolProgrammePolicy, type SchoolProgrammePolicy } from '@/lib/academic/school-programme-standing';
@@ -85,9 +84,9 @@ export default function ClassDetailPage() {
   const [assessmentSummary, setAssessmentSummary] = useState({ open: 0, marked: 0, awaiting_review: 0 });
 
   const [activeTab, setActiveTab] = useState<'overview' | 'assignments' | 'gradebook' | 'sessions'>('overview');
-  // Teaching is the class's daily job. Roster administration stays available,
-  // but it must not be the first thing a teacher sees on every visit.
-  const [activeOperation, setActiveOperation] = useState<'roster' | 'teaching' | 'assessment' | 'communication'>('teaching');
+  // Students first: new teachers opening a class immediately see their learners,
+  // while deep links (?operation=teaching or ?course_id=...) still jump straight to Teaching.
+  const [activeOperation, setActiveOperation] = useState<'roster' | 'teaching' | 'assessment' | 'communication'>('roster');
   const [teachingAttention, setTeachingAttention] = useState({
     weeksNeedingWork: 0,
     weeksFullyLive: 0,
@@ -2108,74 +2107,29 @@ export default function ClassDetailPage() {
       })
       .slice(0, 25);
   })();
-  // Each mode carries its own numbers, so the page header does not have to repeat them.
+  // Ordered by real daily teacher priority: Students first, then Exams & Reports, Teaching, and Attendance.
   // `attention` is work waiting on a person — it is the only thing that gets a red badge.
   const operationCards = [
     {
-      id: 'teaching' as const,
-      title: 'Teaching',
-      desc: 'Curriculum weeks, lessons, class sessions',
-      icon: BookOpenIcon,
-      // Weeks taught says how far the class has actually got; the lesson count only
-      // says how much material exists. Fall back until the coverage read lands.
-      stat: teachingAttention.readyToShare > 0
-        ? `${teachingAttention.readyToShare} ready to review`
-        : coverage && coverage.planned > 0
-          ? `${coverage.delivered}/${coverage.planned} sessions taught`
-          : 'Open class plan',
-      progress: coverage && coverage.planned > 0
-        ? Math.round((coverage.delivered / coverage.planned) * 100)
-        : null,
-      // A complete package awaiting the teacher is normal workflow, not an
-      // alarm. Reserve the red badge for genuine missing learning items.
-      attention: teachingAttention.missingContent,
-      attentionLabel: 'Teaching sessions still missing learning items',
-      tone: 'text-cyan-600 dark:text-cyan-400',
-    },
-    {
-      id: 'assessment' as const,
-      title: assessmentPolicy?.usesHostEvaluation ? 'School results' : 'Assessment',
-      desc: assessmentCopy?.resultLabel ?? 'Class work, grading and results',
-      icon: ChartBarIcon,
-      stat: assessmentRecordsLoaded
-        ? `${assessmentSummary.open} open · ${assessmentSummary.marked} marked`
-        : 'Open to load class work',
-      progress: null as number | null,
-      attention: assessmentSummary.awaiting_review,
-      attentionLabel: 'Submissions still to mark',
-      tone: 'text-amber-600 dark:text-amber-400',
-    },
-    {
-      id: 'communication' as const,
-      title: 'Attendance & Updates',
-      desc: 'Mark attendance, class sessions and parent broadcasts',
-      icon: ClipboardDocumentCheckIcon,
-      stat: `${sessions.length} session${sessions.length === 1 ? '' : 's'}`,
-      progress: null as number | null,
-      attention: 0,
-      attentionLabel: '',
-      tone: 'text-emerald-600 dark:text-emerald-400',
-    },
-    {
       id: 'roster' as const,
       title: 'Students',
-      desc: 'Roster, enrollment, grades and transfers',
+      desc: 'Roster, enrollment, login cards & transfers',
       icon: UserGroupIcon,
       stat: (() => {
         if (!studentRecordsLoaded) {
           if (typeof cls?.confirmed_students === 'number') {
             const unconf = typeof cls?.unconfirmed_students === 'number' ? cls.unconfirmed_students : 0;
             return unconf > 0
-              ? `${cls.confirmed_students} confirmed · ${unconf} from last term`
-              : `${cls.confirmed_students} confirmed`;
+              ? `${cls.confirmed_students} active · ${unconf} returning`
+              : `${cls.confirmed_students} students`;
           }
-          return 'Open to load students';
+          return 'View class roster';
         }
         const unconfirmedCnt = currentTermStudents.filter((s: any) => s.session_status === 'carryover_unconfirmed').length;
         const confirmedCnt = Math.max(0, currentTermStudents.length - unconfirmedCnt);
         return unconfirmedCnt > 0
-          ? `${confirmedCnt} confirmed · ${unconfirmedCnt} from last term`
-          : `${confirmedCnt} confirmed${inactiveTermStudents.length > 0 ? ` · ${inactiveTermStudents.length} archived` : ''}`;
+          ? `${confirmedCnt} active · ${unconfirmedCnt} returning`
+          : `${confirmedCnt} student${confirmedCnt === 1 ? '' : 's'}${inactiveTermStudents.length > 0 ? ` · ${inactiveTermStudents.length} archived` : ''}`;
       })(),
       progress: null as number | null,
       attention:
@@ -2184,6 +2138,47 @@ export default function ClassDetailPage() {
         + offBandCount,
       attentionLabel: 'Learners needing a report, placement check or transfer decision',
       tone: 'text-primary',
+    },
+    {
+      id: 'assessment' as const,
+      title: assessmentPolicy?.usesHostEvaluation ? 'Exams & Results' : 'Exams & Reports',
+      desc: assessmentCopy?.resultLabel ?? 'Tests, grading & report cards',
+      icon: ChartBarIcon,
+      stat: assessmentRecordsLoaded
+        ? `${assessmentSummary.open} open · ${assessmentSummary.marked} marked`
+        : 'Tests, CBT & results',
+      progress: null as number | null,
+      attention: assessmentSummary.awaiting_review,
+      attentionLabel: 'Submissions still to mark',
+      tone: 'text-amber-600 dark:text-amber-400',
+    },
+    {
+      id: 'teaching' as const,
+      title: 'Teaching',
+      desc: 'Course plan, lessons & materials',
+      icon: BookOpenIcon,
+      stat: teachingAttention.readyToShare > 0
+        ? `${teachingAttention.readyToShare} ready to review`
+        : coverage && coverage.planned > 0
+          ? `${coverage.delivered}/${coverage.planned} taught`
+          : 'Open course plan',
+      progress: coverage && coverage.planned > 0
+        ? Math.round((coverage.delivered / coverage.planned) * 100)
+        : null,
+      attention: teachingAttention.missingContent,
+      attentionLabel: 'Teaching sessions still missing learning items',
+      tone: 'text-cyan-600 dark:text-cyan-400',
+    },
+    {
+      id: 'communication' as const,
+      title: 'Attendance',
+      desc: 'Roll call, sessions & parent updates',
+      icon: ClipboardDocumentCheckIcon,
+      stat: `${sessions.length} session${sessions.length === 1 ? '' : 's'}`,
+      progress: null as number | null,
+      attention: 0,
+      attentionLabel: '',
+      tone: 'text-emerald-700 dark:text-emerald-400',
     },
   ];
   const selectedOperation = operationCards.find(card => card.id === activeOperation) ?? operationCards[0];
@@ -2361,58 +2356,44 @@ export default function ClassDetailPage() {
         {/* ── Single Unified Class Workspace (1 clean 4-tab bar on mobile & desktop, full-width content) ── */}
         <div className="rounded-3xl border border-border bg-card shadow-sm overflow-hidden">
 
-          {/* Mobile work modes */}
-          <div className="border-b border-border p-2 sm:p-3 lg:hidden">
-            <MobileScrollStrip
-              label="Class work"
-              ariaLabel="Class work modes"
-              items={operationCards.map((card) => ({
-                id: card.id,
-                label: card.title,
-                hint: card.attention > 0
-                  ? `${card.attention} need attention`
-                  : card.stat,
-                icon: card.icon,
-                selected: activeOperation === card.id,
-                onClick: () => selectOperation(card.id),
-              }))}
-            />
-          </div>
-
-          {/* Desktop unified 4-tab workspace bar (replaces competing sidebar for full-width clarity) */}
-          <div className="hidden lg:grid lg:grid-cols-4 gap-2 border-b border-border bg-muted/20 p-3">
-            {operationCards.map((card, idx) => (
-              <button
-                key={card.id}
-                type="button"
-                onClick={() => selectOperation(card.id)}
-                className={`rounded-2xl border p-3 text-left transition-all ${activeOperation === card.id
-                  ? 'border-primary/50 bg-card shadow-sm ring-1 ring-primary/20'
-                  : 'border-transparent bg-transparent hover:border-border hover:bg-card/60'
-                  }`}
-              >
-                <div className="flex items-center gap-2.5">
-                  <div className={`flex h-9 w-9 flex-shrink-0 items-center justify-center rounded-xl border ${activeOperation === card.id ? 'border-primary/30 bg-primary/10' : 'border-border bg-card'}`}>
-                    <card.icon className={`h-4 w-4 ${card.tone}`} />
-                  </div>
-                  <div className="min-w-0 flex-1">
-                    <div className="flex items-center gap-1.5">
-                      <span className="text-[10px] font-black text-muted-foreground">{idx + 1}.</span>
-                      <p className="text-sm font-black text-foreground truncate">{card.title}</p>
-                      {card.attention > 0 && (
-                        <span
-                          title={card.attentionLabel}
-                          className="rounded-full bg-rose-700 px-1.5 py-0.5 text-[9px] font-black leading-none text-white"
-                        >
-                          {card.attention}
-                        </span>
-                      )}
+          {/* Unified 2x2 mobile / 4-col desktop workspace grid — ALL 4 tabs visible at once, zero horizontal swiping */}
+          <div className="grid grid-cols-2 lg:grid-cols-4 gap-2 border-b border-border bg-muted/20 p-2.5 sm:p-3" role="tablist" aria-label="Class work modes">
+            {operationCards.map((card) => {
+              const active = activeOperation === card.id;
+              return (
+                <button
+                  key={card.id}
+                  type="button"
+                  role="tab"
+                  aria-selected={active}
+                  onClick={() => selectOperation(card.id)}
+                  className={`rounded-2xl border p-2.5 sm:p-3 text-left transition-all touch-manipulation ${active
+                    ? 'border-primary bg-card shadow-sm ring-1 ring-primary/30'
+                    : 'border-border/70 bg-card/60 hover:border-border hover:bg-card'
+                    }`}
+                >
+                  <div className="flex items-center gap-2 sm:gap-2.5">
+                    <div className={`flex h-8 w-8 sm:h-9 sm:w-9 flex-shrink-0 items-center justify-center rounded-xl border ${active ? 'border-primary/40 bg-primary/10' : 'border-border bg-background'}`}>
+                      <card.icon className={`h-4 w-4 ${card.tone}`} />
                     </div>
-                    <p className="truncate text-[11px] text-muted-foreground mt-0.5">{card.stat}</p>
+                    <div className="min-w-0 flex-1">
+                      <div className="flex items-center gap-1.5">
+                        <p className="text-xs sm:text-sm font-black text-foreground truncate">{card.title}</p>
+                        {card.attention > 0 && (
+                          <span
+                            title={card.attentionLabel}
+                            className="shrink-0 rounded-full bg-rose-700 px-1.5 py-0.5 text-[9px] font-black leading-none text-white"
+                          >
+                            {card.attention}
+                          </span>
+                        )}
+                      </div>
+                      <p className="truncate text-[10px] sm:text-[11px] font-semibold text-muted-foreground mt-0.5">{card.stat}</p>
+                    </div>
                   </div>
-                </div>
-              </button>
-            ))}
+                </button>
+              );
+            })}
           </div>
 
           <div className="min-w-0">

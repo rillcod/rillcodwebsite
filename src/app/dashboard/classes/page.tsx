@@ -629,9 +629,9 @@ export default function ClassesPage() {
                     {profile?.role !== 'school' ? (
                       <Link
                         href={`/dashboard/reports/builder?class_id=${cls.id}${cls.current_course_id ? `&course_id=${cls.current_course_id}` : ''}${cls.school_id ? `&school_id=${cls.school_id}` : ''}${cls.academic_terms?.term_label ? `&term=${encodeURIComponent(cls.academic_terms.term_label)}` : ''}${cls.academic_terms?.academic_year ? `&period=${encodeURIComponent(cls.academic_terms.academic_year)}` : ''}&from=class`}
-                        className="flex items-center gap-2 rounded-xl border border-emerald-500/35 bg-emerald-500/10 px-3 py-2.5 text-xs font-bold text-emerald-800 dark:text-emerald-200 hover:bg-emerald-500/20 transition-colors"
+                        className="flex items-center gap-2 rounded-xl bg-emerald-700 hover:bg-emerald-800 px-3 py-2.5 text-xs font-black text-white shadow-sm transition-colors"
                       >
-                        <DocumentTextIcon className="h-4 w-4 shrink-0" />
+                        <DocumentTextIcon className="h-4 w-4 shrink-0 text-white" />
                         <span className="truncate">Write Reports</span>
                       </Link>
                     ) : (
