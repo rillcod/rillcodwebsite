@@ -554,11 +554,6 @@ export default function DashboardNavigation() {
             icon: DocumentChartBarIcon,
           },
           {
-            name: "Auto-fill",
-            href: "/dashboard/academic/results",
-            icon: DocumentChartBarIcon,
-          },
-          {
             name: "Accountability",
             href: "/dashboard/accountability",
             icon: ClipboardDocumentListIcon,
@@ -1246,9 +1241,8 @@ export default function DashboardNavigation() {
             className="flex items-center gap-3 w-full px-5 py-4 text-[12px] font-black uppercase tracking-[0.25em] text-rose-600 dark:text-rose-400 hover:text-white hover:bg-rose-600 transition-all group active:scale-[0.98] disabled:opacity-60 disabled:pointer-events-none"
           >
             <ArrowRightOnRectangleIcon
-              className={`w-5 h-5 flex-shrink-0 transition-transform ${
-                signingOut ? "animate-pulse" : "group-hover:translate-x-1"
-              }`}
+              className={`w-5 h-5 flex-shrink-0 transition-transform ${signingOut ? "animate-pulse" : "group-hover:translate-x-1"
+                }`}
             />
             {signingOut ? "Signing out…" : "Sign Out"}
           </button>
@@ -1257,63 +1251,63 @@ export default function DashboardNavigation() {
 
       {/* ── Mobile Bottom Navigation (hidden during active CBT / Exam for distraction-free focus) ── */}
       {!/^\/dashboard\/(?:cbt|exams)\/[^/]+\/take$/.test(pathname ?? '') && (
-      <div
-        role="navigation"
-        aria-label="Primary app navigation"
-        className="app-mobile-bottom-nav md:hidden fixed bottom-0 left-0 right-0 z-50 flex items-start justify-around border-t border-border bg-card/95 px-1 pt-1.5 shadow-[0_-8px_32px_rgba(15,23,42,0.12)] backdrop-blur-2xl"
-        style={{ paddingBottom: 'max(0.5rem, env(safe-area-inset-bottom))' }}
-      >
-        {bottomNavItems.map(({ name, href, icon: Icon }) => {
-          const active = isNavActive(pathname, href);
-          const shortName =
-            name === "My Classes"
-              ? "Classes"
-              : name === "Report Cards" || name === "Write"
-                ? "Reports"
-                : name === "Learning Center"
-                  ? "Learn"
-                  : name === "Finance Center"
-                    ? "Finance"
-                    : name;
-
-          return (
-            <Link
-              key={`mobile-${name}`}
-              href={href}
-              aria-current={active ? "page" : undefined}
-              onClick={() => setMobileOpen(false)}
-              className="flex min-h-14 flex-1 min-w-0 flex-col items-center justify-start gap-0.5 px-0.5 py-0.5 transition-transform active:scale-95"
-            >
-              <span className={`relative flex h-8 min-w-12 items-center justify-center rounded-full px-3 transition-colors ${active ? "bg-primary/10 text-primary shadow-sm" : "text-muted-foreground"}`}>
-                <Icon className="w-5 h-5" />
-                {(name === "WhatsApp Inbox" || name === "Office Center") && unreadCount > 0 && (
-                  <span className="absolute -top-0.5 right-1 h-4 min-w-4 rounded-full bg-brand-red-accent px-1 text-[9px] font-bold leading-4 text-white ring-2 ring-card">
-                    {unreadCount > 9 ? "9+" : unreadCount}
-                  </span>
-                )}
-              </span>
-              <span className={`max-w-full truncate text-[10px] leading-4 ${active ? "font-bold text-primary" : "font-medium text-muted-foreground"}`}>
-                {shortName}
-              </span>
-            </Link>
-          );
-        })}
-
-        <button
-          type="button"
-          onClick={() => setMobileOpen(true)}
-          aria-expanded={mobileOpen}
-          aria-label="Open app menu"
-          className="flex min-h-14 flex-1 min-w-0 flex-col items-center justify-start gap-0.5 px-0.5 py-0.5 active:scale-95"
+        <div
+          role="navigation"
+          aria-label="Primary app navigation"
+          className="app-mobile-bottom-nav md:hidden fixed bottom-0 left-0 right-0 z-50 flex items-start justify-around border-t border-border bg-card/95 px-1 pt-1.5 shadow-[0_-8px_32px_rgba(15,23,42,0.12)] backdrop-blur-2xl"
+          style={{ paddingBottom: 'max(0.5rem, env(safe-area-inset-bottom))' }}
         >
-          <span className={`flex h-8 min-w-12 items-center justify-center rounded-full px-3 transition-colors ${menuActive || mobileOpen ? "bg-primary/10 text-primary shadow-sm" : "text-muted-foreground"}`}>
-            <Bars3Icon className="w-5 h-5" />
-          </span>
-          <span className={`text-[10px] leading-4 ${menuActive || mobileOpen ? "font-bold text-primary" : "font-medium text-muted-foreground"}`}>
-            Menu
-          </span>
-        </button>
-      </div>
+          {bottomNavItems.map(({ name, href, icon: Icon }) => {
+            const active = isNavActive(pathname, href);
+            const shortName =
+              name === "My Classes"
+                ? "Classes"
+                : name === "Report Cards" || name === "Write"
+                  ? "Reports"
+                  : name === "Learning Center"
+                    ? "Learn"
+                    : name === "Finance Center"
+                      ? "Finance"
+                      : name;
+
+            return (
+              <Link
+                key={`mobile-${name}`}
+                href={href}
+                aria-current={active ? "page" : undefined}
+                onClick={() => setMobileOpen(false)}
+                className="flex min-h-14 flex-1 min-w-0 flex-col items-center justify-start gap-0.5 px-0.5 py-0.5 transition-transform active:scale-95"
+              >
+                <span className={`relative flex h-8 min-w-12 items-center justify-center rounded-full px-3 transition-colors ${active ? "bg-primary/10 text-primary shadow-sm" : "text-muted-foreground"}`}>
+                  <Icon className="w-5 h-5" />
+                  {(name === "WhatsApp Inbox" || name === "Office Center") && unreadCount > 0 && (
+                    <span className="absolute -top-0.5 right-1 h-4 min-w-4 rounded-full bg-brand-red-accent px-1 text-[9px] font-bold leading-4 text-white ring-2 ring-card">
+                      {unreadCount > 9 ? "9+" : unreadCount}
+                    </span>
+                  )}
+                </span>
+                <span className={`max-w-full truncate text-[10px] leading-4 ${active ? "font-bold text-primary" : "font-medium text-muted-foreground"}`}>
+                  {shortName}
+                </span>
+              </Link>
+            );
+          })}
+
+          <button
+            type="button"
+            onClick={() => setMobileOpen(true)}
+            aria-expanded={mobileOpen}
+            aria-label="Open app menu"
+            className="flex min-h-14 flex-1 min-w-0 flex-col items-center justify-start gap-0.5 px-0.5 py-0.5 active:scale-95"
+          >
+            <span className={`flex h-8 min-w-12 items-center justify-center rounded-full px-3 transition-colors ${menuActive || mobileOpen ? "bg-primary/10 text-primary shadow-sm" : "text-muted-foreground"}`}>
+              <Bars3Icon className="w-5 h-5" />
+            </span>
+            <span className={`text-[10px] leading-4 ${menuActive || mobileOpen ? "font-bold text-primary" : "font-medium text-muted-foreground"}`}>
+              Menu
+            </span>
+          </button>
+        </div>
       )}
     </>
   );
@@ -1336,23 +1330,20 @@ function NavLink({
       href={href}
       aria-current={active ? "page" : undefined}
       onClick={() => setMobileOpen(false)}
-      className={`relative flex items-center gap-3 px-3.5 py-2.5 text-[12px] font-black tracking-[0.08em] uppercase transition-all duration-200 group rounded-xl ${
-        active
-          ? "bg-primary/10 text-primary border-l-4 border-l-brand-red-500 shadow-sm"
-          : "text-muted-foreground/75 hover:text-foreground hover:bg-muted/70"
-      } ${sub ? "ml-3 py-2" : "py-2.5"} focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary`}
+      className={`relative flex items-center gap-3 px-3.5 py-2.5 text-[12px] font-black tracking-[0.08em] uppercase transition-all duration-200 group rounded-xl ${active
+        ? "bg-primary/10 text-primary border-l-4 border-l-brand-red-500 shadow-sm"
+        : "text-muted-foreground/75 hover:text-foreground hover:bg-muted/70"
+        } ${sub ? "ml-3 py-2" : "py-2.5"} focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary`}
     >
       <div
-        className={`w-8 h-8 rounded-lg flex items-center justify-center transition-all duration-200 ${
-          active
-            ? "bg-primary text-white shadow-md shadow-primary/30 scale-105"
-            : "bg-muted/40 group-hover:bg-muted group-hover:text-foreground"
-        }`}
+        className={`w-8 h-8 rounded-lg flex items-center justify-center transition-all duration-200 ${active
+          ? "bg-primary text-white shadow-md shadow-primary/30 scale-105"
+          : "bg-muted/40 group-hover:bg-muted group-hover:text-foreground"
+          }`}
       >
         <Icon
-          className={`w-4 h-4 flex-shrink-0 transition-colors ${
-            active ? "text-white" : "text-muted-foreground group-hover:text-foreground"
-          }`}
+          className={`w-4 h-4 flex-shrink-0 transition-colors ${active ? "text-white" : "text-muted-foreground group-hover:text-foreground"
+            }`}
         />
       </div>
       <span className="truncate font-bold">{name}</span>
@@ -1386,9 +1377,8 @@ function NavSection({
           {label}
         </p>
         <ChevronDownIcon
-          className={`w-3 h-3 text-sidebar-foreground/20 group-hover:text-sidebar-foreground/40 transition-all ${
-            isOpen ? "rotate-180" : ""
-          }`}
+          className={`w-3 h-3 text-sidebar-foreground/20 group-hover:text-sidebar-foreground/40 transition-all ${isOpen ? "rotate-180" : ""
+            }`}
         />
       </button>
 
