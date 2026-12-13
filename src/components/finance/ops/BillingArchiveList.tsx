@@ -1,0 +1,243 @@
+'use client';
+
+import React from 'react';
+import { ClockIcon } from '@/lib/icons';
+
+export interface BillingArchiveDocMeta {
+  title: string;
+  short: string;
+  code: string;
+  emoji: string;
+}
+
+export interface BillingArchiveDocItem<TDocType extends string = string> {
+  ref: string;
+  type: TDocType;
+  school: string;
+  term: string;
+  amount?: number;
+  currency?: string;
+  invoiceNumber?: string;
+  studentCount?: number;
+  date: string;
+  updatedAt?: string;
+  hasHtml?: boolean;
+  hasSnapshot?: boolean;
+}
+
+export interface BillingArchiveListProps<TDocType extends string> {
+  docs: BillingArchiveDocItem<TDocType>[];
+  docMeta: Record<TDocType, BillingArchiveDocMeta>;
+  archiveQuery: string;
+  onChangeQuery: (q: string) => void;
+  archiveTypeFilter: 'all' | TDocType;
+  onChangeTypeFilter: (t: 'all' | TDocType) => void;
+  editingRef?: string | null;
+  recallingRef?: string | null;
+  onOpen: (doc: BillingArchiveDocItem<TDocType>) => void;
+  onEdit: (doc: BillingArchiveDocItem<TDocType>) => void;
+  onSwitchType: (doc: BillingArchiveDocItem<TDocType>, nextType: TDocType) => void;
+  onArchive: (doc: BillingArchiveDocItem<TDocType>) => void;
+  onArchiveAll: () => void;
+}
+
+/**
+ * Extracted Saved & Published Billing Documents archive list with search,
+ * type filter, and full CRUD controls (View/Re-Pull, Edit, Switch Type, Archive).
+ */
+export function BillingArchiveList<TDocType extends string>({
+  docs,
+  docMeta,
+  archiveQuery,
+  onChangeQuery,
+  archiveTypeFilter,
+  onChangeTypeFilter,
+  editingRef,
+  recallingRef,
+  onOpen,
+  onEdit,
+  onSwitchType,
+  onArchive,
+  onArchiveAll,
+}: BillingArchiveListProps<TDocType>) {
+  if (docs.length === 0) return null;
+
+  const docTypes = Object.keys(docMeta) as TDocType[];
+  const q = archiveQuery.trim().toLowerCase();
+  const filteredDocs = docs.filter((doc) => {
+    const matchType = archiveTypeFilter === 'all' || doc.type === archiveTypeFilter;
+    const matchQuery =
+      !q ||
+      doc.school.toLowerCase().includes(q) ||
+      doc.ref.toLowerCase().includes(q) ||
+      doc.term.toLowerCase().includes(q) ||
+      (doc.invoiceNumber || '').toLowerCase().includes(q) ||
+      (docMeta[doc.type]?.title || '').toLowerCase().includes(q);
+    return matchType && matchQuery;
+  });
+
+  return (
+    <div className="pt-2 space-y-3">
+      <div className="flex flex-wrap items-center gap-2">
+        <ClockIcon className="w-4 h-4 text-muted-foreground" />
+        <p className="text-[10px] font-black uppercase tracking-widest text-muted-foreground">
+          Saved &amp; Published Documents ({filteredDocs.length} of {docs.length})
+        </p>
+        <button
+          type="button"
+          onClick={onArchiveAll}
+          className="ml-auto text-[9px] text-rose-600 dark:text-rose-400 hover:text-rose-700 dark:hover:text-rose-300 uppercase tracking-widest font-black"
+        >
+          Archive all
+        </button>
+      </div>
+
+      {/* Search & Document Type filter */}
+      <div className="flex flex-col sm:flex-row gap-2">
+        <input
+          type="text"
+          aria-label="Search saved finance documents"
+          value={archiveQuery}
+          onChange={(e) => onChangeQuery(e.target.value)}
+          placeholder="Retrieve by school, ref number, invoice #, or term…"
+          className="flex-1 min-h-9 rounded-lg border border-border bg-card px-3 py-1.5 text-xs text-foreground placeholder:text-muted-foreground outline-none focus:border-primary"
+        />
+        <select
+          aria-label="Filter saved documents by type"
+          value={archiveTypeFilter}
+          onChange={(e) => onChangeTypeFilter(e.target.value as 'all' | TDocType)}
+          className="min-h-9 rounded-lg border border-border bg-card px-3 py-1.5 text-xs font-bold text-foreground outline-none focus:border-primary"
+        >
+          <option value="all">All Document Types</option>
+          {docTypes.map((k) => (
+            <option key={`arch-filter-${k}`} value={k}>
+              {docMeta[k].short}
+            </option>
+          ))}
+        </select>
+      </div>
+
+      {filteredDocs.length === 0 ? (
+        <p className="py-4 text-center text-xs text-muted-foreground border border-dashed border-border rounded-xl">
+          No saved documents match your filter.
+        </p>
+      ) : (
+        <div className="space-y-2">
+          {filteredDocs.map((doc) => {
+            const meta = docMeta[doc.type] ?? Object.values(docMeta)[0];
+            const isEditingThis = editingRef === doc.ref;
+            const isRecallingThis = recallingRef === doc.ref;
+            const tone =
+              doc.type === 'payment_register'
+                ? 'bg-emerald-500/10 text-emerald-600 dark:text-emerald-400'
+                : doc.type === 'attendance_roster'
+                  ? 'bg-sky-500/10 text-sky-600 dark:text-sky-400'
+                  : doc.type === 'fee_slips'
+                    ? 'bg-fuchsia-500/10 text-fuchsia-600 dark:text-fuchsia-400'
+                    : doc.type === 'manual_sheet'
+                      ? 'bg-amber-500/10 text-amber-700 dark:text-amber-300'
+                      : 'bg-violet-500/10 text-violet-600 dark:text-violet-400';
+
+            return (
+              <div
+                key={`${doc.ref}-${doc.type}-${doc.date}`}
+                className={`flex flex-col sm:flex-row sm:items-center gap-2.5 px-3 py-2.5 bg-card border rounded-xl transition-colors ${
+                  isEditingThis
+                    ? 'border-primary ring-2 ring-primary/25 bg-primary/[0.03]'
+                    : 'border-border'
+                }`}
+              >
+                <div className="flex items-center gap-3 flex-1 min-w-0">
+                  <div className={`w-9 h-9 rounded-md flex flex-col items-center justify-center shrink-0 ${tone}`}>
+                    <span className="text-xs leading-none">{meta.emoji}</span>
+                    <span className="text-[7px] font-black tracking-wider mt-0.5">{meta.code}</span>
+                  </div>
+                  <div className="flex-1 min-w-0">
+                    <div className="flex items-center gap-1.5 flex-wrap">
+                      <p className="text-xs font-black text-foreground">{meta.title}</p>
+                      <span className="text-[9px] font-mono font-bold text-muted-foreground">{doc.ref}</span>
+                      {doc.invoiceNumber && doc.invoiceNumber !== doc.ref && (
+                        <span className="text-[9px] font-black text-emerald-700 dark:text-emerald-300 bg-emerald-500/10 border border-emerald-500/20 px-1.5 py-0.5 rounded-full uppercase tracking-widest">
+                          → {doc.invoiceNumber}
+                        </span>
+                      )}
+                      {doc.hasSnapshot ? (
+                        <span className="text-[9px] font-bold text-sky-700 dark:text-sky-300 bg-sky-500/10 px-1.5 py-0.5 rounded-full">
+                          Full Entry
+                        </span>
+                      ) : (
+                        <span className="text-[9px] font-bold text-amber-700 dark:text-amber-300 bg-amber-500/10 px-1.5 py-0.5 rounded-full">
+                          Auto Re-Pull
+                        </span>
+                      )}
+                      {isEditingThis && (
+                        <span className="text-[9px] font-black text-primary uppercase tracking-wider">
+                          ● Editing
+                        </span>
+                      )}
+                    </div>
+                    <p className="text-[10px] text-muted-foreground truncate">
+                      {doc.school} · {doc.term}
+                      {doc.studentCount ? ` · ${doc.studentCount} students` : ''}
+                      {doc.amount && doc.currency
+                        ? ` · ${doc.currency === 'USD' ? '$' : '₦'}${doc.amount.toLocaleString('en-NG')}`
+                        : ''}
+                      {doc.updatedAt ? ' · Updated' : ''}
+                    </p>
+                  </div>
+                </div>
+                <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => onOpen(doc)}
+                    className="min-h-8 px-2.5 py-1 rounded-lg text-[10px] font-black uppercase tracking-wider bg-primary/10 text-primary border border-primary/25 hover:bg-primary/20"
+                  >
+                    {doc.hasHtml ? 'View' : 'Re-Pull'}
+                  </button>
+                  <button
+                    type="button"
+                    disabled={isRecallingThis}
+                    onClick={() => onEdit(doc)}
+                    title="Recall full saved entry and receipts into the editor above to edit or update"
+                    className="min-h-8 px-2.5 py-1 rounded-lg text-[10px] font-black uppercase tracking-wider bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 border border-emerald-500/25 hover:bg-emerald-500/20 disabled:opacity-50"
+                  >
+                    {isRecallingThis ? 'Loading…' : 'Edit'}
+                  </button>
+                  <select
+                    aria-label={`Change document type for ${doc.ref}`}
+                    value=""
+                    disabled={isRecallingThis}
+                    onChange={(e) => {
+                      const next = e.target.value as TDocType;
+                      if (next) onSwitchType(doc, next);
+                    }}
+                    className="min-h-8 rounded-lg border border-border bg-background px-2 py-1 text-[10px] font-bold text-foreground outline-none focus:border-primary"
+                  >
+                    <option value="">Switch Type…</option>
+                    {docTypes
+                      .filter((k) => k !== doc.type)
+                      .map((k) => (
+                        <option key={`sw-${doc.ref}-${k}`} value={k}>
+                          → {docMeta[k].short}
+                        </option>
+                      ))}
+                  </select>
+                  <button
+                    type="button"
+                    onClick={() => onArchive(doc)}
+                    className="min-h-8 px-2.5 py-1 rounded-lg text-[10px] font-black uppercase tracking-wider bg-rose-500/10 text-rose-600 dark:text-rose-400 border border-rose-500/20 hover:bg-rose-500/20"
+                  >
+                    Archive
+                  </button>
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      )}
+      <p className="text-[10px] text-muted-foreground">
+        <strong>View</strong> opens the printable copy · <strong>Edit</strong> restores every saved setting &amp; receipt for in-place updates (or auto-pulls live records on older docs) · <strong>Switch Type</strong> converts the document into another format.
+      </p>
+    </div>
+  );
+}

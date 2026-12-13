@@ -23,6 +23,7 @@ import { isStaleAcademicSession } from '@/lib/reports/academic-period';
 import { resolveReportClassIdentity } from '@/lib/reports/class-identity';
 import { buildSmartStudentRemarks } from '@/lib/reports/smart-remarks';
 import type { ParsedMarkSheetEntry } from '@/lib/reports/office-printables';
+import { TermReadinessStrip } from '@/components/reports/TermReadinessStrip';
 
 export interface QuickClassStudent {
   id: string;
@@ -940,47 +941,23 @@ export function QuickClassScoreTable({
         )}
       </div>
 
-      {/* Filter pills + quick search + live class summary */}
-      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border bg-muted/20 px-3 py-2 text-[11px]">
-        <div className="flex flex-wrap items-center gap-1.5">
-          {([
-            { id: 'all', label: `All (${filterCounts.all})` },
-            { id: 'missing', label: `Needs Scores (${filterCounts.missing})` },
-            { id: 'unsaved', label: `Unsaved (${filterCounts.unsaved})` },
-            { id: 'saved', label: `Saved (${filterCounts.saved})` },
-          ] as const).map((tab) => (
-            <button
-              key={tab.id}
-              type="button"
-              onClick={() => setRowFilter(tab.id)}
-              className={`rounded-lg px-2.5 py-1 font-black transition-colors ${rowFilter === tab.id
-                ? 'bg-primary text-primary-foreground shadow-sm'
-                : 'border border-border bg-card text-muted-foreground hover:text-foreground'
-                }`}
-            >
-              {tab.label}
-            </button>
-          ))}
-          {students.length > 6 && (
-            <input
-              type="search"
-              value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="Find student…"
-              aria-label="Filter students in batch score sheet"
-              className="h-7 w-36 rounded-lg border border-border bg-background px-2.5 text-[11px] font-semibold text-foreground placeholder:text-muted-foreground focus:border-primary focus:outline-none"
-            />
-          )}
-        </div>
-        {classStats.scored > 0 && (
-          <div className="flex flex-wrap items-center gap-x-3 gap-y-1 font-bold text-muted-foreground tabular-nums">
-            <span>Scored: <strong className="text-foreground">{classStats.scored}/{students.length}</strong></span>
-            <span>Avg: <strong className="text-foreground">{classStats.avg}/100</strong></span>
-            <span>Top: <strong className="text-emerald-700 dark:text-emerald-400">{classStats.highest}/100</strong></span>
-            <span>Pass: <strong className="text-foreground">{classStats.passRate}%</strong></span>
-          </div>
-        )}
-      </div>
+      {/* 1-Glance End-of-Term Readiness Strip + Filter Pills + Search */}
+      <TermReadinessStrip
+        totalStudents={students.length}
+        scoredCount={classStats.scored}
+        publishedCount={students.filter((s) => Boolean(rowsById[s.id]?.existingReport?.is_published)).length}
+        missingCount={filterCounts.missing}
+        unsavedCount={filterCounts.unsaved}
+        savedCount={filterCounts.saved}
+        avgScore={classStats.avg ?? 0}
+        highestScore={classStats.highest ?? 0}
+        passRate={classStats.passRate ?? 0}
+        activeFilter={rowFilter}
+        onChangeFilter={setRowFilter}
+        searchQuery={searchQuery}
+        onChangeSearch={setSearchQuery}
+        showSearch={students.length > 6}
+      />
 
       {tableError && (
         <div className="border-b border-rose-500/30 bg-rose-500/10 px-3 py-2 text-xs font-bold text-rose-700 dark:text-rose-300">

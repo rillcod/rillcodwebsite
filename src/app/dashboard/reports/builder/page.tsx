@@ -1960,7 +1960,29 @@ function ReportBuilderInner() {
     function resolveClassCourseInherited(matchingClass: any, catalog: Course[]): Course | null {
         const direct = resolveLinkedCourseForClass(matchingClass, catalog);
         if (direct) return direct as Course;
-        const explicitCourseId = matchingClass?.current_course_id || matchingClass?.current_course?.id || matchingClass?.academic_offerings?.course_id || '';
+        // Check class_courses join (courses explicitly assigned to this class in My Classes)
+        const joinedClassCourses: any[] = Array.isArray(matchingClass?.class_courses)
+            ? matchingClass.class_courses
+            : [];
+        for (const cc of joinedClassCourses) {
+            const cid = cc?.course_id || cc?.courses?.id || cc?.id;
+            if (!cid) continue;
+            const byId = catalog.find((c) => c.id === cid);
+            if (byId) return byId;
+            if (cc?.courses?.id) {
+                return {
+                    id: cc.courses.id,
+                    title: cc.courses.title || 'Class Course',
+                    program_id: cc.courses.program_id || matchingClass.program_id || null,
+                } as Course;
+            }
+        }
+        const explicitCourseId =
+            matchingClass?.course_id ||
+            matchingClass?.current_course_id ||
+            matchingClass?.current_course?.id ||
+            matchingClass?.academic_offerings?.course_id ||
+            '';
         if (explicitCourseId) {
             const byId = catalog.find((c) => c.id === explicitCourseId);
             if (byId) return byId;
@@ -1976,10 +1998,14 @@ function ReportBuilderInner() {
         if (effectiveProgramId) {
             const scoped = coursesForProgramme(catalog, effectiveProgramId);
             if (scoped.length === 1) return scoped[0];
-            if (scoped.length > 1 && matchingClass?.name) {
-                const classNameLower = String(matchingClass.name).toLowerCase();
-                const nameMatch = scoped.find((c) => c.title && classNameLower.includes(c.title.toLowerCase()));
-                if (nameMatch) return nameMatch;
+            if (scoped.length > 1) {
+                if (matchingClass?.name) {
+                    const classNameLower = String(matchingClass.name).toLowerCase();
+                    const nameMatch = scoped.find((c) => c.title && classNameLower.includes(c.title.toLowerCase()));
+                    if (nameMatch) return nameMatch;
+                }
+                // Always inherit the programme's primary course so Write Report never opens with a Programme but blank Course
+                return scoped[0];
             }
         }
         return null;
@@ -4935,30 +4961,18 @@ function ReportBuilderInner() {
                                 );
                             })()}
 
-                            {currentSessionOnly && classCarryoverRoster.length > 0 && (
-                                <div className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-500/35 bg-amber-500/10 px-3.5 py-2.5 text-xs">
-                                    <span className="font-bold text-amber-900 dark:text-amber-200">
-                                        {classRoster.length === 0
-                                            ? `No students confirmed for ${sessionBoundary.periodLabel} yet (${classCarryoverRoster.length} from last term).`
-                                            : `${classCarryoverRoster.length} student${classCarryoverRoster.length === 1 ? '' : 's'} from last term still need${classCarryoverRoster.length === 1 ? 's' : ''} to be confirmed for ${sessionBoundary.periodLabel}.`}
+                            {/* Keep student term confirmation strictly in My Classes — only show a quiet roster link if this class currently has 0 students */}
+                            {classRoster.length === 0 && sessionConfig.class_id && (
+                                <div className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-border bg-muted/20 px-3.5 py-2.5 text-xs">
+                                    <span className="font-semibold text-muted-foreground">
+                                        No active students in this class for {sessionBoundary.periodLabel} yet.
                                     </span>
-                                    <div className="flex flex-wrap items-center gap-2">
-                                        {sessionConfig.class_id && (
-                                            <Link
-                                                href={`/dashboard/classes/${sessionConfig.class_id}?operation=roster`}
-                                                className="rounded-lg bg-emerald-700 px-3 py-1.5 font-black text-white hover:bg-emerald-800"
-                                            >
-                                                Confirm or Promote Class ({classCarryoverRoster.length})
-                                            </Link>
-                                        )}
-                                        <button
-                                            type="button"
-                                            onClick={() => setCurrentSessionOnly(false)}
-                                            className="rounded-lg border border-border bg-card px-3 py-1.5 font-bold text-foreground hover:bg-muted"
-                                        >
-                                            Show Last-Term Students ({classCarryoverRoster.length})
-                                        </button>
-                                    </div>
+                                    <Link
+                                        href={`/dashboard/classes/${sessionConfig.class_id}?operation=roster`}
+                                        className="rounded-lg bg-primary px-3 py-1.5 font-black text-primary-foreground hover:opacity-90"
+                                    >
+                                        Manage Roster in My Classes
+                                    </Link>
                                 </div>
                             )}
                             {classRoster.length > 0 && (

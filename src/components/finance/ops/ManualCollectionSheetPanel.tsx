@@ -95,6 +95,8 @@ interface ManualCollectionSheetPanelProps {
   logoSrc: string;
   selectedGrade?: string;
   onSheetPrinted?: (info: { ref: string; amount: number; studentCount: number; html: string }) => void;
+  /** Mirrors student-linked payment rows into the parent billing panel's shared receipt ledger. */
+  onSyncToSharedReceipts?: (entries: ManualSheetEntry[]) => void;
 }
 
 function escapeHtml(text: string): string {
@@ -129,6 +131,7 @@ export function ManualCollectionSheetPanel({
   logoSrc,
   selectedGrade = '',
   onSheetPrinted,
+  onSyncToSharedReceipts,
 }: ManualCollectionSheetPanelProps) {
   const [systemStudents, setSystemStudents] = useState<SystemStudent[]>([]);
   const [loadingStudents, setLoadingStudents] = useState(false);
@@ -136,6 +139,11 @@ export function ManualCollectionSheetPanel({
 
   // Entries (auto-persisted per school + year + term)
   const [entries, setEntries] = useState<ManualSheetEntry[]>([]);
+  useEffect(() => {
+    if (onSyncToSharedReceipts && entries.length > 0) {
+      onSyncToSharedReceipts(entries);
+    }
+  }, [entries, onSyncToSharedReceipts]);
   const [lastSavedAt, setLastSavedAt] = useState<string>('');
   const [sheetSearch, setSheetSearch] = useState('');
   const [activeClassFilter, setActiveClassFilter] = useState(selectedGrade || '');
