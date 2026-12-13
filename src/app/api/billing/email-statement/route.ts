@@ -1,8 +1,10 @@
 import { createClient } from '@/lib/supabase/server';
+import { createAdminClient } from '@/lib/supabase/admin';
 import { NextResponse } from 'next/server';
 import { notificationsService } from '@/services/notifications.service';
 import { buildRillcodTransactionalEmailHtml, escapeHtml } from '@/lib/email/rillcod-transactional-email';
 import { SMTP_FROM_EMAIL, SMTP_FROM_NAME } from '@/config/brand';
+import { logAudit } from '@/lib/audit/log';
 
 export async function POST(req: Request) {
   try {
@@ -104,6 +106,25 @@ export async function POST(req: Request) {
     } else if (!existing.representative_email) {
       await (supabase as any).from('billing_contacts').update({ representative_email: toEmail }).eq('id', existing.id);
     }
+
+    await logAudit(createAdminClient() as any, {
+      action: 'billing_statement_emailed',
+      actorId: caller.id,
+      resourceType: 'school_billing_doc',
+      resourceId: String(schoolId),
+      tableName: 'school_billing_docs',
+      newValue: `${schoolName} · ${ref} (${fmtAmt})`,
+      newValues: {
+        summary: `Emailed billing statement ${ref} (${fmtAmt}) to ${toEmail}`,
+        school_name: schoolName,
+        invoice_number: ref,
+        amount: Number(amount) || 0,
+        currency: currency || 'NGN',
+        email: toEmail,
+        term: period,
+      },
+      request: req,
+    });
 
     return NextResponse.json({ success: true, message: `Statement sent to ${toEmail}` });
   } catch (err: any) {

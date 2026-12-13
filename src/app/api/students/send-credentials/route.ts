@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import { createClient } from '@/lib/supabase/server';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { deliverPortalCredentials } from '@/lib/credentials/deliver-portal-credentials';
+import { logAudit } from '@/lib/audit/log';
 
 export const dynamic = 'force-dynamic';
 
@@ -162,6 +163,22 @@ export async function POST(req: Request) {
         { status: 502 },
       );
     }
+
+    await logAudit(admin, {
+      action: 'student_credentials_sent',
+      actorId: user.id,
+      resourceType: 'student',
+      resourceId: row.id,
+      tableName: 'students',
+      newValue: [delivery.email ? 'Email' : null, delivery.whatsapp ? 'WhatsApp' : null].filter(Boolean).join(' + '),
+      newValues: {
+        summary: `Sent portal login credentials for ${row.full_name || 'student'} via ${[delivery.email ? 'Email' : null, delivery.whatsapp ? 'WhatsApp' : null].filter(Boolean).join(' & ')}`,
+        student_name: row.full_name ?? null,
+        school_name: schoolName ?? null,
+        email: parentEmail,
+      },
+      request: req,
+    });
 
     return NextResponse.json({
       success: true,

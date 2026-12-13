@@ -7,6 +7,7 @@ import { Database } from '@/types/supabase';
 import { SMTP_FROM_EMAIL, brandContact } from '@/config/brand';
 import { isSpecialEnrollment, SPECIAL_BALANCE_PATH } from '@/lib/registration/enrollment-types';
 import { registeredProgrammeName } from '@/lib/registration/programme-label';
+import { logAudit } from '@/lib/audit/log';
 
 const bodySchema = z.object({
   studentId: z.string().uuid('Invalid student ID format'),
@@ -209,6 +210,24 @@ export async function POST(req: NextRequest) {
       html,
       fromName: 'Rillcod Technologies',
       fromEmail: SMTP_FROM_EMAIL
+    });
+
+    await logAudit(supabaseAdmin, {
+      action: 'student_balance_reminder_sent',
+      actorId: user.id,
+      resourceType: 'student',
+      resourceId: student.id,
+      tableName: 'students',
+      newValue: `₦${balanceDue.toLocaleString()} due · sent to ${parentEmail}`,
+      newValues: {
+        summary: `Sent tuition balance reminder (₦${balanceDue.toLocaleString()}) for ${student.full_name || student.name} to ${parentEmail}`,
+        student_name: student.full_name || student.name,
+        school_name: student.school_name ?? null,
+        amount: balanceDue,
+        currency: 'NGN',
+        email: parentEmail,
+      },
+      request: req,
     });
 
     return NextResponse.json({

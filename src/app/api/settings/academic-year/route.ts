@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { createClient } from '@/lib/supabase/server';
 import { getCurrentAcademicYear, liveAcademicSession } from '@/lib/reports/academic-period';
+import { logAudit } from '@/lib/audit/log';
 
 export const dynamic = 'force-dynamic';
 
@@ -203,6 +204,23 @@ export async function PATCH(req: NextRequest) {
   const results = await Promise.all(ops);
   const err = results.find((r: any) => r.error);
   if (err) return NextResponse.json({ error: (err as any).error.message }, { status: 500 });
+
+  await logAudit(admin, {
+    action: 'academic_year_updated',
+    actorId: user.id,
+    resourceType: 'academic_settings',
+    resourceId: school_id ? String(school_id) : 'platform',
+    tableName: 'app_settings',
+    newValue: [year ? `Year ${year}` : null, current_term_id ? 'Updated active term' : null, term_calendar ? 'Updated term calendar' : null].filter(Boolean).join(' · ') || 'Updated academic settings',
+    newValues: {
+      summary: `Updated ${isSchoolLevel ? 'school' : 'platform'} academic year/term settings${year ? ` (${year})` : ''}`,
+      scope: isSchoolLevel ? 'school' : 'platform',
+      year: year ?? null,
+      current_term_id: current_term_id ?? null,
+      updated_calendar: Boolean(term_calendar),
+    },
+    request: req,
+  });
 
   return NextResponse.json({ success: true });
 }

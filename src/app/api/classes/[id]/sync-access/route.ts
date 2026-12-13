@@ -4,6 +4,7 @@ import { createEngagementAdminClient } from '@/lib/supabase/admin';
 import { getTeacherSchoolIds } from '@/lib/auth-utils';
 import { syncStudentAccessAndAllocation } from '@/lib/students/student-access-sync';
 import { classifyStudentSessionStatus } from '@/lib/academic/session-scope';
+import { logAudit } from '@/lib/audit/log';
 
 export const dynamic = 'force-dynamic';
 
@@ -112,6 +113,21 @@ export async function POST(
       classId,
       actorId: caller.id,
       syncAuth: true,
+    });
+
+    await logAudit(admin as any, {
+      action: 'class_access_synced',
+      actorId: caller.id,
+      resourceType: 'class',
+      resourceId: classId,
+      tableName: 'classes',
+      newValue: `${cls.name || 'Class'} · ${targetStudentIds.length} students synced`,
+      newValues: {
+        summary: `Synced learning & exam access for ${targetStudentIds.length} students in ${cls.name || 'class'}`,
+        class_name: cls.name ?? null,
+        students_synced: targetStudentIds.length,
+      },
+      request,
     });
 
     return NextResponse.json({

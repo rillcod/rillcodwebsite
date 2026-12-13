@@ -18,6 +18,7 @@ import {
 } from '@/lib/classes/naming';
 import { cleanStudentName } from '@/lib/students/clean-name';
 import { parseBulkGrade, stripBulkGrade } from '@/lib/students/bulk-grade';
+import { logAudit } from '@/lib/audit/log';
 import {
   loadSchoolStudentsForClaim,
   matchPastedNamesToStudents,
@@ -873,6 +874,24 @@ export async function PUT(
     }
   })().catch(console.error);
 
+  if (enrolledIds.length > 0) {
+    await logAudit(admin as any, {
+      action: 'class_students_enrolled',
+      actorId: caller.id,
+      resourceType: 'class',
+      resourceId: classId,
+      tableName: 'classes',
+      newValue: `${cls.name} · +${enrolledIds.length} student${enrolledIds.length === 1 ? '' : 's'}`,
+      newValues: {
+        summary: `Enrolled ${enrolledIds.length} student${enrolledIds.length === 1 ? '' : 's'} into ${cls.name}`,
+        class_name: cls.name,
+        enrolled: enrolledIds.length,
+        skipped: studentIds.length - enrolledIds.length,
+      },
+      request,
+    });
+  }
+
   return NextResponse.json({
     enrolled: enrolledIds.length,
     enrolledIds,
@@ -905,7 +924,7 @@ export async function DELETE(
   const admin = adminClient();
 
   // Fetch class school for the access guard
-  const { data: cls } = await admin.from('classes').select('id, school_id, program_id, term_id').eq('id', classId).single();
+  const { data: cls } = await admin.from('classes').select('id, name, school_id, program_id, term_id').eq('id', classId).single();
 
   // ── Caller school/class access guard ─────────────────────────────────────
   const hasAccess = await callerHasClassAccess(caller, cls?.school_id ?? null);
@@ -949,6 +968,20 @@ export async function DELETE(
     // Resync count and return — the accounts no longer exist, so no roster/enrolment steps.
     const { data: afterCount } = await (admin as any).rpc('active_class_student_count', { p_class_id: classId });
     await admin.from('classes').update({ current_students: afterCount ?? 0 }).eq('id', classId);
+    await logAudit(admin as any, {
+      action: 'students.bulk_delete',
+      actorId: caller.id,
+      resourceType: 'class',
+      resourceId: classId,
+      tableName: 'portal_users',
+      newValue: `Permanently deleted ${wiped} student account${wiped === 1 ? '' : 's'} from class`,
+      newValues: {
+        summary: `Permanently deleted ${wiped} student account${wiped === 1 ? '' : 's'} from ${cls?.name || 'class'}`,
+        class_name: cls?.name ?? null,
+        deleted: wiped,
+      },
+      request,
+    });
     return NextResponse.json({ success: true, hardDeleted: wiped });
   }
 
@@ -985,6 +1018,21 @@ export async function DELETE(
   // Resync class count (exact — never drift)
   const { data: afterCount } = await (admin as any).rpc('active_class_student_count', { p_class_id: classId });
   await admin.from('classes').update({ current_students: afterCount ?? 0 }).eq('id', classId);
+
+  await logAudit(admin as any, {
+    action: 'class_student_removed',
+    actorId: caller.id,
+    resourceType: 'class',
+    resourceId: classId,
+    tableName: 'class_term_rosters',
+    newValue: `Withdrew ${ids.length} student${ids.length === 1 ? '' : 's'} from ${cls?.name || 'class'}`,
+    newValues: {
+      summary: `Withdrew ${ids.length} student${ids.length === 1 ? '' : 's'} from ${cls?.name || 'class'} (history & reports preserved)`,
+      class_name: cls?.name ?? null,
+      removed: ids.length,
+    },
+    request,
+  });
 
   return NextResponse.json({
     success: true,

@@ -31,6 +31,16 @@ describe("audit categories", () => {
     expect(categoryForAction("delete_user")?.id).toBe("accounts");
   });
 
+  it("classifies newly covered class, report, finance, and settings actions", () => {
+    expect(categoryForAction("class_students_enrolled")?.id).toBe("classes");
+    expect(categoryForAction("class_access_synced")?.id).toBe("classes");
+    expect(categoryForAction("reports_evidence_synced")?.id).toBe("results");
+    expect(categoryForAction("billing_statement_emailed")?.id).toBe("finance");
+    expect(categoryForAction("student_credentials_sent")?.id).toBe("students");
+    expect(categoryForAction("school_updated")?.id).toBe("accounts");
+    expect(categoryForAction("academic_year_updated")?.id).toBe("accounts");
+  });
+
   it("returns nothing rather than guessing for an unknown event", () => {
     expect(categoryForAction("something_new_entirely")).toBeNull();
     expect(categoryForAction(null)).toBeNull();

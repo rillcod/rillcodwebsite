@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { createClient } from '@/lib/supabase/server';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { getTeacherSchoolIds } from '@/lib/auth-utils';
+import { logAudit } from '@/lib/audit/log';
 import {
   hostAssessmentKindFromExam,
   hostMaxFromExam,
@@ -349,6 +350,21 @@ export async function POST(req: NextRequest) {
         sourcesSummary: summaryParts.join(' · '),
       };
     }
+
+    await logAudit(db, {
+      action: 'reports_evidence_synced',
+      actorId: profile.id,
+      resourceType: classId ? 'class' : 'progress_report',
+      resourceId: classId ?? allowedStudentIds[0] ?? null,
+      tableName: 'student_progress_reports',
+      newValue: `Synced evidence for ${studentsWithEvidence}/${allowedStudentIds.length} students`,
+      newValues: {
+        summary: `Synced CBT & classwork evidence for ${studentsWithEvidence} of ${allowedStudentIds.length} students`,
+        students_checked: allowedStudentIds.length,
+        students_with_evidence: studentsWithEvidence,
+      },
+      request: req,
+    });
 
     return NextResponse.json({
       data: result,

@@ -21,9 +21,26 @@ export interface AuditEntry {
   /** Structured before/after snapshots. */
   oldValues?: Record<string, unknown> | null;
   newValues?: Record<string, unknown> | null;
-  /** Request context (for public / unauthenticated events). */
+  /** Request context (for public / unauthenticated events, or pass `request` directly). */
   ip?: string | null;
   userAgent?: string | null;
+  /** Optional HTTP Request — automatically populates ip and userAgent when not explicitly supplied. */
+  request?: Request | null;
+}
+
+/** Extract client IP and User-Agent from a Next.js / Fetch Request safely. */
+export function requestAuditContext(request?: Request | null): {
+  ip: string | null;
+  userAgent: string | null;
+} {
+  if (!request?.headers) return { ip: null, userAgent: null };
+  const cfIp = request.headers.get('cf-connecting-ip')?.trim();
+  const forwarded = request.headers.get('x-forwarded-for')?.split(',')[0]?.trim();
+  const realIp = request.headers.get('x-real-ip')?.trim();
+  const ip = (cfIp || forwarded || realIp || null)?.slice(0, 64) ?? null;
+  const rawUa = request.headers.get('user-agent')?.trim() || null;
+  const userAgent = rawUa ? rawUa.slice(0, 300) : null;
+  return { ip, userAgent };
 }
 
 /**
@@ -37,6 +54,7 @@ export interface AuditEntry {
 export async function logAudit(admin: AnySupabase, entry: AuditEntry): Promise<boolean> {
   try {
     const actor = entry.actorId ?? null;
+    const reqCtx = entry.request ? requestAuditContext(entry.request) : { ip: null, userAgent: null };
     const { error } = await admin.from('audit_logs').insert({
       action: entry.action,
       actor_id: actor,
@@ -49,8 +67,8 @@ export async function logAudit(admin: AnySupabase, entry: AuditEntry): Promise<b
       new_value: entry.newValue ?? null,
       old_values: (entry.oldValues ?? null) as any,
       new_values: (entry.newValues ?? null) as any,
-      ip_address: entry.ip ?? null,
-      user_agent: entry.userAgent ?? null,
+      ip_address: entry.ip ?? reqCtx.ip ?? null,
+      user_agent: entry.userAgent ?? reqCtx.userAgent ?? null,
       created_at: new Date().toISOString(),
     });
     if (error) {

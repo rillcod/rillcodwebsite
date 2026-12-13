@@ -12,14 +12,54 @@ export type AuditLike = {
   new_value?: string | null;
   old_values?: Record<string, unknown> | null;
   new_values?: Record<string, unknown> | null;
+  ip_address?: string | null;
+  user_agent?: string | null;
 };
+
+/** Turn a raw User-Agent header into a concise device + browser label. */
+export function summarizeUserAgent(ua: string | null | undefined): string | null {
+  if (!ua || !ua.trim()) return null;
+  const s = ua.trim();
+  const browser =
+    /Edg\//i.test(s) ? 'Edge'
+    : /OPR\/|Opera/i.test(s) ? 'Opera'
+    : /Chrome\/|CriOS\//i.test(s) && !/Edg\//i.test(s) ? 'Chrome'
+    : /Firefox\/|FxiOS\//i.test(s) ? 'Firefox'
+    : /Safari\//i.test(s) && !/Chrome\//i.test(s) ? 'Safari'
+    : null;
+  const os =
+    /iPhone/i.test(s) ? 'iPhone'
+    : /iPad/i.test(s) ? 'iPad'
+    : /Android/i.test(s) ? 'Android'
+    : /Windows/i.test(s) ? 'Windows'
+    : /Mac OS X|Macintosh/i.test(s) ? 'macOS'
+    : /Linux/i.test(s) ? 'Linux'
+    : null;
+  if (browser && os) return `${browser} on ${os}`;
+  if (browser) return browser;
+  if (os) return os;
+  return s.slice(0, 60);
+}
 
 const ACTION_PHRASES: Record<string, string> = {
   // Accounts / schools
   delete_school: 'Deleted a school',
+  school_created: 'Registered a partner school',
+  school_updated: 'Updated partner school details',
+  school_notified: 'Sent a partner school notice',
+  academic_year_updated: 'Updated active academic year or term',
   delete_user: 'Deleted an account',
   create_class: 'Created a class',
   delete_class: 'Deleted a class',
+  class_students_enrolled: 'Enrolled students into a class',
+  class_student_removed: 'Removed a student from a class',
+  class_access_synced: 'Synced class learning access',
+  student_registered: 'Registered a new student',
+  student_activated: 'Activated a student account',
+  students_bulk_enrolled: 'Bulk-enrolled students into a class',
+  student_credentials_sent: 'Sent student portal credentials',
+  student_receipt_sent: 'Sent a student payment receipt',
+  student_balance_reminder_sent: 'Sent a student balance reminder',
   'students.delete': 'Deleted a student',
   'students.bulk_delete': 'Deleted students in bulk',
   'student.registration_approved': 'Approved a student registration',
@@ -61,6 +101,8 @@ const ACTION_PHRASES: Record<string, string> = {
   finalize_written_exam_grade: 'Completed a written-exam review',
   save_written_exam_review: 'Saved written-exam marking progress',
   publish_progress_reports: 'Published progress reports',
+  reports_batch_scores_saved: 'Batch-saved class report scores',
+  reports_evidence_synced: 'Synced CBT and classwork evidence into reports',
   queue_class_broadcast: 'Queued a class broadcast',
 
   // Operations and recovery
@@ -118,6 +160,12 @@ const ACTION_PHRASES: Record<string, string> = {
   invoice_created: 'Created an invoice',
   invoice_updated: 'Updated an invoice',
   invoice_reminder_sent: 'Sent an invoice reminder',
+  billing_notice_sent: 'Sent a billing notice',
+  billing_statement_emailed: 'Emailed a billing statement',
+  instalment_plan_created: 'Created a payment instalment plan',
+  instalment_plan_updated: 'Updated a payment instalment plan',
+  billing_doc_archived: 'Archived a school billing document',
+  billing_doc_updated: 'Updated a school billing document',
   delete_receipt: 'Deleted a receipt',
   receipt_issued: 'Issued a receipt',
   receipt_resent: 'Resent a receipt',
@@ -646,8 +694,16 @@ export function formatAuditFacts(
 
   const detail = formatAuditDetail(log);
   if (detail) facts.push({ label: 'Details', value: detail });
+  if (log.old_value && log.new_value && !looksTechnical(log.old_value) && !looksTechnical(log.new_value) && log.old_value !== log.new_value) {
+    facts.push({ label: 'Change', value: `${log.old_value} → ${log.new_value}` });
+  }
   const target = formatAuditItem(log);
   if (target && target !== '—') facts.push({ label: 'Target', value: target });
+  if (log.resource_type) {
+    facts.push({ label: 'Record type', value: log.resource_type.replace(/[_./]+/g, ' ') });
+  }
   if (log.portal_users?.email) facts.push({ label: 'Account email', value: log.portal_users.email });
+  const device = summarizeUserAgent(log.user_agent);
+  if (device) facts.push({ label: 'Device / browser', value: device });
   return facts;
 }

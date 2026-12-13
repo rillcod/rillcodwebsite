@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { createClient } from '@/lib/supabase/server';
 import { createAdminClient } from '@/lib/supabase/admin';
+import { logAudit } from '@/lib/audit/log';
 
 async function getCaller() {
   const supabase = await createClient();
@@ -66,6 +67,16 @@ export async function PATCH(request: Request) {
     .eq('id', body.id);
 
   if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+  await logAudit(db as any, {
+    action: 'billing_notice_sent',
+    actorId: caller.id,
+    resourceType: 'billing_notice',
+    resourceId: String(body.id),
+    tableName: 'billing_notices',
+    newValue: 'Resolved sticky billing notice',
+    newValues: { summary: 'Resolved sticky billing notice after payment confirmation', status: 'resolved' },
+    request,
+  });
   return NextResponse.json({ success: true, id: body.id });
 }
 

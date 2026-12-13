@@ -33,15 +33,15 @@ export const AUDIT_CATEGORIES: AuditCategory[] = [
   {
     id: "classes",
     label: "Class changes",
-    purpose: "Classes moved between programmes, offerings or periods.",
-    pattern: "class.*,create_class,delete_class",
+    purpose: "Classes created, moved, synced, or roster enrollment changes.",
+    pattern: "class.*,class_*,create_class,delete_class",
     accountable: true,
   },
   {
     id: "results",
-    label: "Results",
-    purpose: "Results published, withdrawn or recalculated from evidence.",
-    pattern: "result.published,result.withdrawn,result.recalculated,*progress_report*,override_grade",
+    label: "Results & grading",
+    purpose: "Results published, withdrawn, recalculated, batch-saved, or graded.",
+    pattern: "result.published,result.withdrawn,result.recalculated,*progress_report*,override_grade,reports_*,grade_*,finalize_written_exam_grade,record_paper_cbt_scores",
     accountable: true,
   },
   {
@@ -60,8 +60,8 @@ export const AUDIT_CATEGORIES: AuditCategory[] = [
   {
     id: "students",
     label: "Students",
-    purpose: "Registrations, transfers, deletions and duplicate decisions.",
-    pattern: "student*,students.*",
+    purpose: "Registrations, activations, bulk enrollments, communications and deletions.",
+    pattern: "student*,students.*,students_*",
   },
   {
     id: "parents",
@@ -78,15 +78,16 @@ export const AUDIT_CATEGORIES: AuditCategory[] = [
   {
     id: "finance",
     label: "Finance",
-    purpose: "Invoices, payments, refunds and reconciliation.",
+    purpose: "Invoices, billing notices, statements, payments, receipts, refunds and reconciliation.",
     pattern:
-      "*invoice*,*payment*,*refund*,mark_paid,*marked_paid*,*reconciliation*,*settlement*,*billing_cycle*,*proof*",
+      "*invoice*,*payment*,*refund*,mark_paid,*marked_paid*,*reconciliation*,*settlement*,*billing*,*instalment*,*proof*,*receipt*",
   },
   {
     id: "accounts",
     label: "Accounts and settings",
-    purpose: "Account removals, school changes and platform settings.",
-    pattern: "delete_user,delete_school,update_platform_settings,program.*,academic.*",
+    purpose: "Account changes, partner schools, academic year and platform settings.",
+    pattern:
+      "delete_user,delete_school,school_*,update_platform*,academic_year_*,program.*,academic.*,reset_user_password,archive_user,update_user",
   },
 ];
 

@@ -7,6 +7,7 @@ import { getTeacherSchoolIds } from '@/lib/auth-utils';
 import { issueReceiptForTransaction } from '@/lib/finance/issue';
 import { SMTP_FROM_EMAIL } from '@/config/brand';
 import { registeredProgrammeName } from '@/lib/registration/programme-label';
+import { logAudit } from '@/lib/audit/log';
 
 const bodySchema = z.object({
   studentId: z.string().uuid('Invalid student ID format'),
@@ -209,6 +210,25 @@ export async function POST(req: NextRequest) {
       fromName: 'Rillcod Technologies',
       fromEmail: SMTP_FROM_EMAIL,
       ...(attachments ? { attachments } : {}),
+    });
+
+    await logAudit(supabaseAdmin, {
+      action: 'student_receipt_sent',
+      actorId: caller.id,
+      resourceType: 'student',
+      resourceId: student.id,
+      tableName: 'students',
+      newValue: `${docRef} sent to ${emailNorm}`,
+      newValues: {
+        summary: `Sent payment receipt ${docRef} for ${student.full_name || student.name} to ${emailNorm}`,
+        student_name: student.full_name || student.name,
+        school_name: student.school_name ?? null,
+        receipt_number: docRef,
+        amount: amt,
+        currency: 'NGN',
+        email: emailNorm,
+      },
+      request: req,
     });
 
     return NextResponse.json({

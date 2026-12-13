@@ -4,11 +4,14 @@ import { createAdminClient } from '@/lib/supabase/admin';
 import { getTeacherSchoolIds } from '@/lib/auth-utils';
 import { parseLogQuery, postgrestEventFilter } from '@/lib/audit/log-query';
 import { exportPageRanges, resolveLogScope } from '@/lib/audit/log-scope';
+import { categoryForAction } from '@/lib/audit/categories';
 import {
   formatAuditDetail,
+  formatAuditItem,
   formatAuditWho,
   getAuditAccessMethod,
   humanizeAuditAction,
+  summarizeUserAgent,
 } from '@/lib/audit/humanize';
 
 const MAX_EXPORT_ROWS = 50_000;
@@ -92,6 +95,9 @@ export async function GET(request: Request) {
     if (filters.type === 'audit' && filters.accessMethod) {
       output = output.filter('new_values->>access_method', 'eq', filters.accessMethod);
     }
+    if (filters.type === 'audit' && filters.resourceType) {
+      output = output.eq('resource_type', filters.resourceType);
+    }
     if (filters.from) output = output.gte('created_at', filters.from);
     if (filters.to) output = output.lte('created_at', filters.to);
     return output;
@@ -127,7 +133,7 @@ export async function GET(request: Request) {
   }
 
   const headers = filters.type === 'audit'
-    ? ['Timestamp', 'What happened', 'How accessed', 'Who opened', 'Student / target', 'Summary', 'IP Address']
+    ? ['Timestamp', 'Category', 'What happened', 'Record Type', 'How accessed', 'Who', 'Role', 'Student / target', 'Before', 'After', 'Summary', 'IP Address', 'Device / Browser']
     : ['Timestamp', 'Event / Action', 'User Name', 'User Email', 'User Role', 'Details / Metadata', 'IP Address'];
 
   const csvRows = [
@@ -136,21 +142,26 @@ export async function GET(request: Request) {
       const user = row.portal_users;
       if (filters.type === 'audit') {
         const who = formatAuditWho(row);
+        const cat = categoryForAction(row.action);
         // Not `access` — that name now holds the authorization decision for the
         // whole request, and shadowing it inside the row mapper is the kind of
         // thing that reads as scoped when it is not.
         const accessMethod = getAuditAccessMethod(row);
-        const student = typeof row.new_values?.student_name === 'string'
-          ? [row.new_values.student_name, row.new_values.school_name].filter(Boolean).join(' - ')
-          : '';
+        const target = formatAuditItem(row);
         return [
           row.created_at,
+          cat?.label || 'General',
           humanizeAuditAction(row.action || '', row),
+          row.resource_type || row.table_name || '',
           accessMethod.label,
           who.title,
-          student,
+          user?.role || '',
+          target === '—' ? '' : target,
+          row.old_value || '',
+          row.new_value || '',
           formatAuditDetail(row),
           row.ip_address,
+          summarizeUserAgent(row.user_agent) || '',
         ].map(csvCell).join(',');
       }
       return [

@@ -1,7 +1,7 @@
 // @refresh reset
 "use client";
 
-import { useState, useEffect, useCallback } from "react";
+import { useState, useEffect, useCallback, useRef } from "react";
 import Link from "next/link";
 import { useAuth } from "@/contexts/auth-context";
 import {
@@ -22,9 +22,10 @@ import {
   LinkIcon,
   UserIcon,
   UserGroupIcon,
+  ClipboardIcon,
 } from "@/lib/icons";
 import { toast } from "sonner";
-import { ACCOUNTABLE_CATEGORIES } from "@/lib/audit/categories";
+import { ACCOUNTABLE_CATEGORIES, categoryForAction } from "@/lib/audit/categories";
 import { motion, AnimatePresence } from "framer-motion";
 import {
   formatAuditDetail,
@@ -36,6 +37,7 @@ import {
   humanizeAuditAction,
   humanizeAuditActionBase,
   isResultCheckAction,
+  summarizeUserAgent,
 } from "@/lib/audit/humanize";
 import { brandContact } from "@/config/brand";
 
@@ -52,8 +54,26 @@ interface AuditLog {
   old_values: Record<string, any> | null;
   new_values: Record<string, any> | null;
   ip_address: string | null;
+  user_agent?: string | null;
   created_at: string;
   portal_users?: { full_name: string; email: string; role: string } | null;
+}
+
+function CategoryChip({ action }: { action: string }) {
+  const cat = categoryForAction(action);
+  if (!cat) return null;
+  const tone = cat.accountable
+    ? "bg-primary/10 text-primary border-primary/25"
+    : cat.id === "finance"
+    ? "bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 border-emerald-500/25"
+    : cat.id === "students"
+    ? "bg-sky-500/10 text-sky-700 dark:text-sky-300 border-sky-500/25"
+    : "bg-muted text-muted-foreground border-border";
+  return (
+    <span className={`inline-flex items-center px-1.5 py-0.5 rounded-md text-[10px] font-bold border ${tone}`}>
+      {cat.label}
+    </span>
+  );
 }
 
 function AccessMethodChip({
@@ -185,7 +205,7 @@ const AUDIT_QUICK_FILTERS: Array<{
     id: "finance",
     label: "Finance",
     eventType:
-      "*payment*,*refund*,mark_paid,*marked_paid*,*reconciliation*,*settlement*,*billing_cycle*,*proof*",
+      "*payment*,*refund*,mark_paid,*marked_paid*,*reconciliation*,*settlement*,*billing*,*instalment*,*proof*,*receipt*",
     accessMethod: "",
   },
   {
@@ -195,9 +215,27 @@ const AUDIT_QUICK_FILTERS: Array<{
     accessMethod: "",
   },
   {
+    id: "classes_roster",
+    label: "Classes & Roster",
+    eventType: "class.*,class_*,create_class,delete_class",
+    accessMethod: "",
+  },
+  {
+    id: "scores_grading",
+    label: "Scores & Grading",
+    eventType: "reports_*,grade_*,override_grade,finalize_written_exam_grade,record_paper_cbt_scores",
+    accessMethod: "",
+  },
+  {
     id: "students",
     label: "Students",
-    eventType: "student*",
+    eventType: "student*,students.*,students_*",
+    accessMethod: "",
+  },
+  {
+    id: "schools_settings",
+    label: "Schools & Settings",
+    eventType: "school_*,delete_school,academic_year_*,update_platform*",
     accessMethod: "",
   },
   { id: "consent", label: "Consent", eventType: "consent_*", accessMethod: "" },
@@ -226,6 +264,18 @@ function resolveAuditResourceLink(log: AuditLog): { href: string; label: string 
   }
   if ((resType.includes("student") || resType.includes("progress_report")) && resId) {
     return { href: `/dashboard/students/${resId}/report`, label: "Open Student Report →" };
+  }
+  if ((resType === "class" || resType === "classes") && resId) {
+    return { href: `/dashboard/classes/${resId}`, label: "Open Class →" };
+  }
+  if (resType === "school_billing_doc") {
+    return { href: `/dashboard/finance?tab=billing${resId ? `&schoolId=${encodeURIComponent(resId)}` : ""}`, label: "Open School Billing Docs →" };
+  }
+  if (resType === "school" || resType === "schools") {
+    return { href: "/dashboard/schools", label: "Open Schools →" };
+  }
+  if (resType === "academic_settings") {
+    return { href: "/dashboard/settings", label: "Open Academic Settings →" };
   }
   if (resType.includes("invoice") || resType.includes("payment") || resType.includes("billing")) {
     return { href: "/dashboard/finance?workspace=invoices", label: "Open Finance Invoices →" };
@@ -283,6 +333,22 @@ function AuditInspectorModal({
   const isResult = isResultCheckAction(log.action);
   const resourceLink = resolveAuditResourceLink(log);
   const changedFields = !isResult ? extractChangedFields(log.old_values, log.new_values) : [];
+  const deviceLabel = summarizeUserAgent(log.user_agent);
+
+  const handleCopySummary = async () => {
+    const lines = [
+      `Audit ID: ${log.id}`,
+      `Time: ${new Date(log.created_at).toLocaleString()}`,
+      ...facts.map((f) => `${f.label}: ${f.value}`),
+      ...(log.ip_address ? [`IP: ${log.ip_address}`] : []),
+    ];
+    try {
+      await navigator.clipboard.writeText(lines.join("\n"));
+      toast.success("Audit record summary copied");
+    } catch {
+      toast.error("Could not copy to clipboard");
+    }
+  };
 
   return (
     <motion.div
@@ -308,6 +374,7 @@ function AuditInspectorModal({
                 {humanizeAuditActionBase(log.action, log)}
               </h3>
               <div className="flex flex-wrap items-center gap-1.5">
+                <CategoryChip action={log.action} />
                 <ViewerRoleChip role={role} />
                 {access && (
                   <AccessMethodChip
@@ -352,7 +419,12 @@ function AuditInspectorModal({
               </p>
               {log.ip_address && (
                 <p className="text-muted-foreground font-mono text-[11px] mt-0.5">
-                  {log.ip_address}
+                  IP: {log.ip_address}
+                </p>
+              )}
+              {deviceLabel && (
+                <p className="text-muted-foreground text-[11px] mt-0.5">
+                  Device: {deviceLabel}
                 </p>
               )}
             </div>
@@ -432,13 +504,23 @@ function AuditInspectorModal({
           ) : (
             <span />
           )}
-          <button
-            type="button"
-            onClick={onClose}
-            className="px-6 py-2.5 bg-primary text-primary-foreground rounded-xl text-xs font-black uppercase tracking-widest hover:opacity-90 transition-opacity"
-          >
-            Close
-          </button>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={handleCopySummary}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2.5 bg-muted hover:bg-muted/80 text-foreground border border-border rounded-xl text-xs font-bold transition-colors"
+            >
+              <ClipboardIcon className="w-3.5 h-3.5" />
+              Copy Summary
+            </button>
+            <button
+              type="button"
+              onClick={onClose}
+              className="px-6 py-2.5 bg-primary text-primary-foreground rounded-xl text-xs font-black uppercase tracking-widest hover:opacity-90 transition-opacity"
+            >
+              Close
+            </button>
+          </div>
         </div>
       </motion.div>
     </motion.div>
@@ -451,6 +533,8 @@ export default function ActivityLogsPage({
   const { profile, loading: authLoading } = useAuth();
   const [logs, setLogs] = useState<AuditLog[]>([]);
   const [loading, setLoading] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
+  const hasLoadedRef = useRef(false);
   const [search, setSearch] = useState("");
   const [eventFilter, setEventFilter] = useState("result_check_*");
   const [accessMethodFilter, setAccessMethodFilter] = useState("");
@@ -473,7 +557,8 @@ export default function ActivityLogsPage({
 
   const load = useCallback(async () => {
     if (!canViewAuditTrail) return;
-    setLoading(true);
+    if (hasLoadedRef.current) setRefreshing(true);
+    else setLoading(true);
     try {
       const params = new URLSearchParams({
         type: "audit",
@@ -495,10 +580,12 @@ export default function ActivityLogsPage({
       }));
       setLogs(mappedLogs);
       setTotal(json.total ?? 0);
+      hasLoadedRef.current = true;
     } catch {
       toast.error("Failed to load logs");
     } finally {
       setLoading(false);
+      setRefreshing(false);
     }
   }, [canViewAuditTrail, page, eventFilter, accessMethodFilter, from, to]);
 
@@ -685,9 +772,9 @@ export default function ActivityLogsPage({
             className="flex items-center gap-1.5 px-3 py-2 min-h-10 bg-primary text-primary-foreground rounded-xl text-xs font-bold transition-all shadow-sm hover:opacity-90"
           >
             <ArrowPathIcon
-              className={`w-4 h-4 ${loading ? "animate-spin" : ""}`}
+              className={`w-4 h-4 ${loading || refreshing ? "animate-spin" : ""}`}
             />
-            <span>Refresh</span>
+            <span>{refreshing ? "Syncing…" : "Refresh"}</span>
           </button>
         </div>
       </div>
@@ -705,6 +792,37 @@ export default function ActivityLogsPage({
             <span className="w-2 h-2 rounded-full bg-emerald-500 animate-ping" />
           )}
         </label>
+      </div>
+
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 print:hidden">
+        <div className="rounded-2xl border border-border bg-card p-3.5">
+          <p className="text-[10px] font-black uppercase tracking-widest text-muted-foreground">Matching Events</p>
+          <p className="text-xl font-black text-foreground tabular-nums mt-1">{total.toLocaleString()}</p>
+          <p className="text-[11px] text-muted-foreground mt-0.5">Across current filter</p>
+        </div>
+        <div className="rounded-2xl border border-border bg-card p-3.5">
+          <p className="text-[10px] font-black uppercase tracking-widest text-primary">Accountable Decisions</p>
+          <p className="text-xl font-black text-foreground tabular-nums mt-1">
+            {filteredLogs.filter((l) => categoryForAction(l.action)?.accountable).length}
+          </p>
+          <p className="text-[11px] text-muted-foreground mt-0.5">On this page</p>
+        </div>
+        <div className="rounded-2xl border border-border bg-card p-3.5">
+          <p className="text-[10px] font-black uppercase tracking-widest text-emerald-700 dark:text-emerald-400">Staff Actions</p>
+          <p className="text-xl font-black text-foreground tabular-nums mt-1">
+            {filteredLogs.filter((l) => ["admin", "teacher", "school", "staff"].includes(getAuditViewerRole(l))).length}
+          </p>
+          <p className="text-[11px] text-muted-foreground mt-0.5">
+            vs {filteredLogs.filter((l) => !["admin", "teacher", "school", "staff"].includes(getAuditViewerRole(l))).length} parent / public / auto
+          </p>
+        </div>
+        <div className="rounded-2xl border border-border bg-card p-3.5">
+          <p className="text-[10px] font-black uppercase tracking-widest text-muted-foreground">Unique Actors</p>
+          <p className="text-xl font-black text-foreground tabular-nums mt-1">
+            {new Set(filteredLogs.map((l) => l.user_id || formatAuditWho(l).title)).size}
+          </p>
+          <p className="text-[11px] text-muted-foreground mt-0.5">On this page</p>
+        </div>
       </div>
 
       <div className="rounded-2xl border border-border bg-card/60 p-3 sm:p-4 space-y-3 print:hidden mobile-page-root">
@@ -910,6 +1028,7 @@ export default function ActivityLogsPage({
                   </div>
 
                   <div className="flex flex-wrap items-center gap-1.5">
+                    <CategoryChip action={log.action} />
                     {access?.method && access.method !== "unknown" && (
                       <AccessMethodChip
                         method={access.method}
@@ -1028,13 +1147,14 @@ export default function ActivityLogsPage({
                       >
                         {timeLabel}
                       </td>
-                      <td className="px-3 py-2.5 align-top">
+                      <td className="px-3 py-2.5 align-top space-y-1">
                         <span
-                          className="text-xs font-semibold text-foreground leading-snug break-words [overflow-wrap:anywhere]"
+                          className="block text-xs font-semibold text-foreground leading-snug break-words [overflow-wrap:anywhere]"
                           title={label}
                         >
                           {label}
                         </span>
+                        <CategoryChip action={log.action} />
                       </td>
                       <td className="px-3 py-2.5 align-top">
                         {access?.method && access.method !== "unknown" ? (

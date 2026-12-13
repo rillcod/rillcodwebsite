@@ -80,6 +80,9 @@ export async function GET(request: Request) {
     if (filters.type === 'audit' && filters.accessMethod) {
       output = output.filter('new_values->>access_method', 'eq', filters.accessMethod);
     }
+    if (filters.type === 'audit' && filters.resourceType) {
+      output = output.eq('resource_type', filters.resourceType);
+    }
     if (filters.from) output = output.gte('created_at', filters.from);
     if (filters.to) output = output.lte('created_at', filters.to);
     return output;

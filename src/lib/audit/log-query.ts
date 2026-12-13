@@ -5,6 +5,7 @@ export type ParsedLogQuery = {
   userId: string | null;
   eventPatterns: string[];
   accessMethod: 'qr' | 'typed' | 'link' | null;
+  resourceType: string | null;
   from: string | null;
   to: string | null;
 };
@@ -15,6 +16,7 @@ export type ParsedLogQueryResult =
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const EVENT_PATTERN = /^[a-zA-Z0-9_.:*\-]{1,100}$/;
+const RESOURCE_TYPE = /^[a-zA-Z0-9_.-]{1,64}$/;
 
 function validDate(value: string | null, field: string) {
   if (!value) return { ok: true as const, value: null };
@@ -32,7 +34,7 @@ export function parseLogQuery(searchParams: URLSearchParams): ParsedLogQueryResu
 
   const rawPatterns = searchParams.get('event_type') || '';
   const eventPatterns = rawPatterns.split(',').map((value) => value.trim()).filter(Boolean);
-  if (eventPatterns.length > 10 || eventPatterns.some((value) => !EVENT_PATTERN.test(value))) {
+  if (eventPatterns.length > 20 || eventPatterns.some((value) => !EVENT_PATTERN.test(value))) {
     return { ok: false, error: 'event_type contains an unsupported filter pattern' };
   }
 
@@ -44,6 +46,12 @@ export function parseLogQuery(searchParams: URLSearchParams): ParsedLogQueryResu
     return { ok: false, error: 'access_method must be qr, typed, or link' };
   }
 
+  const resourceTypeRaw = (searchParams.get('resource_type') || '').trim();
+  if (resourceTypeRaw && !RESOURCE_TYPE.test(resourceTypeRaw)) {
+    return { ok: false, error: 'resource_type contains unsupported characters' };
+  }
+  const resourceType = resourceTypeRaw || null;
+
   const from = validDate(searchParams.get('from'), 'from');
   if (!from.ok) return from;
   const to = validDate(searchParams.get('to'), 'to');
@@ -54,7 +62,7 @@ export function parseLogQuery(searchParams: URLSearchParams): ParsedLogQueryResu
 
   return {
     ok: true,
-    value: { type, userId, eventPatterns, accessMethod, from: from.value, to: to.value },
+    value: { type, userId, eventPatterns, accessMethod, resourceType, from: from.value, to: to.value },
   };
 }
 

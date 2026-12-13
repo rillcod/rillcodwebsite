@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { createClient } from '@supabase/supabase-js';
 import { createClient as createServerClient } from '@/lib/supabase/server';
+import { logAudit } from '@/lib/audit/log';
 
 function adminClient() {
   return createClient(
@@ -64,6 +65,19 @@ export async function PATCH(
       .select('*, portal_users!teacher_schools_teacher_id_fkey(id, full_name, email)')
       .single();
     if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+    await logAudit(adminClient() as any, {
+      action: 'school_updated',
+      actorId: caller.id,
+      resourceType: 'school',
+      resourceId: id,
+      tableName: 'teacher_schools',
+      newValue: `Assigned teacher ${data?.portal_users?.full_name || teacher_id}`,
+      newValues: {
+        summary: `Assigned teacher ${data?.portal_users?.full_name || 'staff member'} to school`,
+        teacher_name: data?.portal_users?.full_name ?? null,
+      },
+      request,
+    });
     return NextResponse.json({ data });
   }
 
@@ -75,6 +89,17 @@ export async function PATCH(
       .select('id, name')
       .single();
     if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+    await logAudit(adminClient() as any, {
+      action: 'school_updated',
+      actorId: caller.id,
+      resourceType: 'school',
+      resourceId: id,
+      tableName: 'schools',
+      oldValue: 'Archived',
+      newValue: `Restored ${data?.name || 'school'}`,
+      newValues: { summary: `Restored archived school ${data?.name || ''}`.trim(), school_name: data?.name ?? null, status: 'active' },
+      request,
+    });
     return NextResponse.json({ data, restored: true });
   }
 
@@ -86,6 +111,16 @@ export async function PATCH(
       .delete()
       .eq('id', assignment_id);
     if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+    await logAudit(adminClient() as any, {
+      action: 'school_updated',
+      actorId: caller.id,
+      resourceType: 'school',
+      resourceId: id,
+      tableName: 'teacher_schools',
+      newValue: 'Removed teacher assignment',
+      newValues: { summary: 'Removed teacher assignment from school' },
+      request,
+    });
     return NextResponse.json({ success: true });
   }
 
@@ -110,7 +145,14 @@ export async function PATCH(
     update.test_capture = update.test_capture === 'cbt' ? 'cbt' : 'physical';
   }
 
-  const { data, error } = await adminClient()
+  const adminDb = adminClient();
+  const { data: beforeSchool } = await adminDb
+    .from('schools')
+    .select('name, status, school_type, contact_person, phone, email, is_active, programme_standing, sessions_per_week, exam_capture, test_capture')
+    .eq('id', id)
+    .maybeSingle();
+
+  const { data, error } = await adminDb
     .from('schools')
     .update(update)
     .eq('id', id)
@@ -118,6 +160,21 @@ export async function PATCH(
     .single();
 
   if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+  const changedKeys = Object.keys(update).filter((k) => k !== 'updated_at');
+  await logAudit(adminDb as any, {
+    action: 'school_updated',
+    actorId: caller.id,
+    resourceType: 'school',
+    resourceId: id,
+    tableName: 'schools',
+    oldValues: beforeSchool ?? null,
+    newValues: {
+      ...update,
+      school_name: data?.name ?? beforeSchool?.name ?? null,
+      summary: `Updated ${data?.name || 'partner school'} (${changedKeys.join(', ')})`,
+    },
+    request,
+  });
   return NextResponse.json({ data });
 }
 
@@ -128,7 +185,7 @@ export async function PATCH(
 // `is_deleted` flag the school lists already respect — the school disappears from every
 // picker, all data is preserved, and it can be restored by clearing the flag.
 export async function DELETE(
-  _req: NextRequest,
+  req: NextRequest,
   context: { params: Promise<{ id: string }> },
 ) {
   const caller = await requireAdmin();
@@ -138,6 +195,7 @@ export async function DELETE(
 
   const { id } = await context.params;
   const admin = adminClient();
+  const { data: schoolRow } = await admin.from('schools').select('name').eq('id', id).maybeSingle();
 
   const { error } = await admin
     .from('schools')
@@ -145,5 +203,16 @@ export async function DELETE(
     .eq('id', id);
 
   if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+  await logAudit(admin as any, {
+    action: 'delete_school',
+    actorId: caller.id,
+    resourceType: 'school',
+    resourceId: id,
+    tableName: 'schools',
+    oldValue: schoolRow?.name ?? 'Active school',
+    newValue: 'Archived (soft-deleted)',
+    newValues: { summary: `Archived partner school ${schoolRow?.name || ''}`.trim(), school_name: schoolRow?.name ?? null, status: 'archived' },
+    request: req,
+  });
   return NextResponse.json({ success: true, archived: true });
 }

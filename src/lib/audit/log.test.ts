@@ -43,4 +43,31 @@ describe('logAudit', () => {
       'audit unavailable',
     );
   });
+
+  it('extracts IP and User-Agent automatically when request is passed', async () => {
+    let inserted: Record<string, unknown> | null = null;
+    const db = {
+      from: () => ({
+        insert: async (value: Record<string, unknown>) => {
+          inserted = value;
+          return { error: null };
+        },
+      }),
+    };
+    const req = new Request('https://rillcod.com/api/test', {
+      headers: {
+        'cf-connecting-ip': '102.89.10.5',
+        'user-agent': 'Mozilla/5.0 (Windows NT 10.0) Chrome/126.0.0.0',
+      },
+    });
+    await logAudit(db as any, {
+      action: 'school_updated',
+      actorId: 'admin-1',
+      request: req,
+    });
+    expect(inserted).toMatchObject({
+      ip_address: '102.89.10.5',
+      user_agent: 'Mozilla/5.0 (Windows NT 10.0) Chrome/126.0.0.0',
+    });
+  });
 });
