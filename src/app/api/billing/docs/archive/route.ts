@@ -9,9 +9,25 @@ import { logAudit } from '@/lib/audit/log';
  * School: only their school's docs.
  * Optional ?ref=DOC-REF returns a single doc (with html_body).
  *
- * POST /api/billing/docs/archive — admin only, upsert by doc_ref (stores html_body).
- * DELETE /api/billing/docs/archive?ref=… or ?id=… — admin only, permanent delete.
+ * POST /api/billing/docs/archive — admin only, create/upsert by doc_ref (stores html_body + entry_snapshot).
+ * PATCH /api/billing/docs/archive — admin only, update existing doc in-place (including changing doc_type/variant & entry_snapshot).
+ * DELETE /api/billing/docs/archive?ref=… or ?id=… — admin only, soft-archive (preserves financial history).
  */
+const DB_DOC_TYPES = ['payment_register', 'attendance_roster', 'billing_statement'] as const;
+
+function normalizeDocTypeForDb(rawType: string): { dbType: string; variant: string } | null {
+  const t = rawType.trim();
+  if ((DB_DOC_TYPES as readonly string[]).includes(t)) {
+    return { dbType: t, variant: t };
+  }
+  if (t === 'fee_slips') {
+    return { dbType: 'billing_statement', variant: 'fee_slips' };
+  }
+  if (t === 'manual_sheet') {
+    return { dbType: 'payment_register', variant: 'manual_sheet' };
+  }
+  return null;
+}
 export async function GET(req: NextRequest) {
   const caller = await requireBillingDocsCaller();
   if (!caller) return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
@@ -86,11 +102,12 @@ export async function POST(req: NextRequest) {
 
   const body = await req.json().catch(() => ({}));
   const docRef = String(body.doc_ref || body.ref || '').trim();
-  const docType = String(body.doc_type || body.type || '').trim();
-  if (!docRef || !docType) {
+  const rawDocType = String(body.doc_type || body.type || '').trim();
+  if (!docRef || !rawDocType) {
     return NextResponse.json({ error: 'doc_ref and doc_type are required' }, { status: 400 });
   }
-  if (!['payment_register', 'attendance_roster', 'billing_statement'].includes(docType)) {
+  const normalized = normalizeDocTypeForDb(rawDocType);
+  if (!normalized) {
     return NextResponse.json({ error: 'Invalid doc_type' }, { status: 400 });
   }
 
@@ -103,7 +120,7 @@ export async function POST(req: NextRequest) {
   const baseMeta = body.metadata && typeof body.metadata === 'object' ? body.metadata as Record<string, unknown> : {};
   const row: Record<string, unknown> = {
     doc_ref: docRef,
-    doc_type: docType,
+    doc_type: normalized.dbType,
     school_id: body.school_id || null,
     school_name: body.school_name || body.school || null,
     term_label: body.term_label || body.term || null,
@@ -115,6 +132,7 @@ export async function POST(req: NextRequest) {
     due_date: body.due_date || body.dueDate || null,
     metadata: {
       ...baseMeta,
+      variant: typeof baseMeta.variant === 'string' && baseMeta.variant ? baseMeta.variant : normalized.variant,
       has_html: Boolean(htmlBody),
     },
     created_by: caller.id,
@@ -153,6 +171,151 @@ export async function POST(req: NextRequest) {
     }
     return NextResponse.json({ error: error.message }, { status: 500 });
   }
+  return NextResponse.json({ data });
+}
+
+export async function PATCH(req: NextRequest) {
+  const caller = await requireBillingDocsCaller({ adminOnly: true });
+  if (!caller) return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
+
+  const body = await req.json().catch(() => ({}));
+  const id = typeof body.id === 'string' ? body.id.trim() : '';
+  const docRef = String(body.doc_ref || body.ref || '').trim();
+  if (!id && !docRef) {
+    return NextResponse.json({ error: 'id or doc_ref is required' }, { status: 400 });
+  }
+
+  const db = billingDocsDb();
+  const lookup = id
+    ? await db.from('billing_document_archive').select('id, doc_ref, doc_type, metadata').eq('id', id).maybeSingle()
+    : await db.from('billing_document_archive').select('id, doc_ref, doc_type, metadata').eq('doc_ref', docRef).maybeSingle();
+
+  if (lookup.error) {
+    if (lookup.error.code === '42P01' || /does not exist/i.test(lookup.error.message)) {
+      return NextResponse.json({ error: 'Archive table not migrated yet', code: 'NOT_MIGRATED' }, { status: 503 });
+    }
+    return NextResponse.json({ error: lookup.error.message }, { status: 500 });
+  }
+  const existing = lookup.data;
+  if (!existing) {
+    return NextResponse.json({ error: 'Document not found' }, { status: 404 });
+  }
+
+  const existingMeta = existing.metadata && typeof existing.metadata === 'object'
+    ? existing.metadata as Record<string, unknown>
+    : {};
+  const incomingMeta = body.metadata && typeof body.metadata === 'object'
+    ? body.metadata as Record<string, unknown>
+    : {};
+
+  const patchRow: Record<string, unknown> = {};
+  let nextVariant = typeof incomingMeta.variant === 'string' && incomingMeta.variant
+    ? incomingMeta.variant
+    : (typeof existingMeta.variant === 'string' && existingMeta.variant ? existingMeta.variant : existing.doc_type);
+
+  const rawDocType = typeof body.doc_type === 'string' ? body.doc_type.trim()
+    : (typeof body.type === 'string' ? body.type.trim() : '');
+  if (rawDocType) {
+    const normalized = normalizeDocTypeForDb(rawDocType);
+    if (!normalized) {
+      return NextResponse.json({ error: 'Invalid doc_type' }, { status: 400 });
+    }
+    patchRow.doc_type = normalized.dbType;
+    nextVariant = typeof incomingMeta.variant === 'string' && incomingMeta.variant
+      ? incomingMeta.variant
+      : normalized.variant;
+  }
+
+  if (typeof body.new_doc_ref === 'string' && body.new_doc_ref.trim()) {
+    patchRow.doc_ref = body.new_doc_ref.trim();
+  }
+  if (body.school_id !== undefined) patchRow.school_id = body.school_id || null;
+  if (body.school_name !== undefined || body.school !== undefined) {
+    patchRow.school_name = body.school_name ?? body.school ?? null;
+  }
+  if (body.term_label !== undefined || body.term !== undefined) {
+    patchRow.term_label = body.term_label ?? body.term ?? null;
+  }
+  if (body.amount !== undefined) {
+    patchRow.amount = body.amount != null && body.amount !== '' ? Number(body.amount) : null;
+  }
+  if (body.currency !== undefined) patchRow.currency = body.currency || 'NGN';
+  if (body.invoice_number !== undefined || body.invoiceNumber !== undefined) {
+    patchRow.invoice_number = body.invoice_number ?? body.invoiceNumber ?? null;
+  }
+  if (body.student_count !== undefined) {
+    patchRow.student_count = body.student_count != null ? Number(body.student_count) : null;
+  }
+  if (body.period_label !== undefined || body.period !== undefined) {
+    patchRow.period_label = body.period_label ?? body.period ?? null;
+  }
+  if (body.due_date !== undefined || body.dueDate !== undefined) {
+    patchRow.due_date = body.due_date ?? body.dueDate ?? null;
+  }
+
+  const htmlRaw = typeof body.html === 'string' ? body.html : (typeof body.html_body === 'string' ? body.html_body : null);
+  const htmlBody = htmlRaw
+    ? htmlRaw.replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi, '')
+    : null;
+  if (htmlBody != null) {
+    patchRow.html_body = htmlBody;
+  }
+
+  const updatedAt = new Date().toISOString();
+  patchRow.metadata = {
+    ...existingMeta,
+    ...incomingMeta,
+    variant: nextVariant,
+    has_html: htmlBody != null ? true : Boolean(existingMeta.has_html),
+    updated_at: updatedAt,
+    updated_by: caller.id,
+  };
+
+  let { data, error } = await db
+    .from('billing_document_archive')
+    .update(patchRow)
+    .eq('id', existing.id)
+    .select('id, doc_ref, doc_type, school_id, school_name, term_label, amount, currency, invoice_number, student_count, period_label, due_date, created_at, metadata')
+    .maybeSingle();
+
+  if (error && htmlBody && /html_body|column/i.test(error.message)) {
+    const fallback = {
+      ...patchRow,
+      metadata: {
+        ...(patchRow.metadata as Record<string, unknown>),
+        html: htmlBody,
+      },
+    };
+    delete (fallback as { html_body?: string }).html_body;
+    const retry = await db
+      .from('billing_document_archive')
+      .update(fallback)
+      .eq('id', existing.id)
+      .select('id, doc_ref, doc_type, school_id, school_name, term_label, amount, currency, invoice_number, student_count, period_label, due_date, created_at, metadata')
+      .maybeSingle();
+    data = retry.data;
+    error = retry.error;
+  }
+
+  if (error) {
+    return NextResponse.json({ error: error.message }, { status: 500 });
+  }
+
+  await logAudit(db as any, {
+    action: 'update_billing_document',
+    actorId: caller.id,
+    resourceType: 'billing_document',
+    resourceId: existing.id,
+    oldValue: String(existingMeta.variant || existing.doc_type),
+    newValue: String(nextVariant),
+    newValues: {
+      doc_ref: (patchRow.doc_ref as string) || existing.doc_ref,
+      doc_type: (patchRow.doc_type as string) || existing.doc_type,
+      variant: nextVariant,
+      updated_at: updatedAt,
+    },
+  });
+
   return NextResponse.json({ data });
 }
 

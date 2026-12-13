@@ -334,6 +334,36 @@ interface RosterResult {
   rate: number | null;
 }
 
+interface BillingEntrySnapshot {
+  docType: DocType;
+  schoolId: string;
+  schoolName?: string;
+  academicYear: string;
+  termNumber: string;
+  currency: string;
+  flatRate: string;
+  sessionRate: string;
+  dateFrom: string;
+  dateTo: string;
+  gradeFilter: string;
+  selectedClassId: string;
+  includeHistorical: boolean;
+  currentSessionOnly: boolean;
+  billStyle: 'payment' | 'attendance';
+  printMode: 'combined' | 'individual' | 'preview';
+  showColSection: boolean;
+  showColReceipt: boolean;
+  showColDate: boolean;
+  showColStatus: boolean;
+  groupPdfByClass: boolean;
+  showDocSplit: boolean;
+  docRillcodPct: string;
+  manualDocRef: string;
+  blankFillLines: boolean;
+  manualReceipts: Record<string, { receiptNo: string; datePaid?: string; amount?: string }>;
+  recipientEmail?: string;
+}
+
 interface RecentDoc {
   ref: string;
   type: DocType;
@@ -345,10 +375,15 @@ interface RecentDoc {
   amount?: number;
   currency?: string;
   invoiceNumber?: string;
+  studentCount?: number;
   date: string;
+  updatedAt?: string;
   archiveId?: string;
   /** True when full printable HTML is stored in the archive. */
   hasHtml?: boolean;
+  /** True when full form inputs + receipts are saved for 1-click recall. */
+  hasSnapshot?: boolean;
+  entrySnapshot?: BillingEntrySnapshot;
 }
 
 function parseSessionFromTermLabel(label?: string | null): { academicYear?: string; termNumber?: string } {
@@ -440,6 +475,8 @@ export function SchoolBillingDocsPanel() {
   const [creatingInvoice, setCreatingInvoice] = useState(false);
   const [invoiceCreated, setInvoiceCreated] = useState<{ id: string; invoice_number: string } | null>(null);
   const [recentDocs, setRecentDocs] = useState<RecentDoc[]>([]);
+  const [editingDoc, setEditingDoc] = useState<RecentDoc | null>(null);
+  const [recallingRef, setRecallingRef] = useState<string | null>(null);
   const [archiveQuery, setArchiveQuery] = useState('');
   const [archiveTypeFilter, setArchiveTypeFilter] = useState<'all' | DocType>('all');
   const [overdueSchools, setOverdueSchools] = useState<OverdueSchool[]>([]);
@@ -463,6 +500,9 @@ export function SchoolBillingDocsPanel() {
   const receiptInputRefs = useRef<Record<string, HTMLInputElement | null>>({});
   const resultRef = useRef<HTMLDivElement>(null);
   const iframeRef = useRef<HTMLIFrameElement>(null);
+  const skipNextSchoolResetsRef = useRef(false);
+  const skipNextReceiptResetRef = useRef(false);
+  const saveAsNewCopyRef = useRef(false);
 
   const manualReceiptStorageKey = schoolId
     ? `rillcod_manual_receipts_${schoolId}_${academicYear}_T${termNumber}`
@@ -470,6 +510,10 @@ export function SchoolBillingDocsPanel() {
 
   // Restore saved manual receipt numbers whenever school / academic year / term changes
   useEffect(() => {
+    if (skipNextReceiptResetRef.current) {
+      skipNextReceiptResetRef.current = false;
+      return;
+    }
     if (!manualReceiptStorageKey || typeof window === 'undefined') {
       setManualReceipts({});
       return;
@@ -504,7 +548,9 @@ export function SchoolBillingDocsPanel() {
 
   // Load school classes (active + archived/old) whenever school changes so user can pull any class onto a statement
   useEffect(() => {
-    setSelectedClassId('');
+    if (!skipNextSchoolResetsRef.current) {
+      setSelectedClassId('');
+    }
     if (!schoolId) {
       setSchoolClasses([]);
       return;
@@ -654,23 +700,30 @@ export function SchoolBillingDocsPanel() {
         const j = r.ok ? await r.json() : { data: [] };
         const rows = (j.data ?? []).map((d: any) => {
           const variant = d.metadata?.variant;
-          const type = (variant === 'fee_slips' ? 'fee_slips' : d.doc_type) as DocType;
+          const type = (variant === 'fee_slips' || variant === 'manual_sheet' ? variant : d.doc_type) as DocType;
           const termText = d.term_label ?? d.period_label ?? '';
           const parsed = parseSessionFromTermLabel(termText);
+          const snap = d.metadata?.entry_snapshot && typeof d.metadata.entry_snapshot === 'object'
+            ? (d.metadata.entry_snapshot as BillingEntrySnapshot)
+            : undefined;
           return {
             ref: d.doc_ref,
             type,
             school: d.school_name ?? '',
             schoolId: d.school_id ?? undefined,
             term: termText,
-            academicYear: d.metadata?.academic_year || parsed.academicYear,
-            termNumber: d.metadata?.term_number || parsed.termNumber,
+            academicYear: d.metadata?.academic_year || snap?.academicYear || parsed.academicYear,
+            termNumber: d.metadata?.term_number || snap?.termNumber || parsed.termNumber,
             amount: d.amount != null ? Number(d.amount) : undefined,
             currency: d.currency ?? 'NGN',
             invoiceNumber: d.invoice_number ?? undefined,
+            studentCount: d.student_count != null ? Number(d.student_count) : undefined,
             date: d.created_at,
+            updatedAt: typeof d.metadata?.updated_at === 'string' ? d.metadata.updated_at : undefined,
             archiveId: d.id,
             hasHtml: Boolean(d.metadata?.has_html) || Boolean(d.html_body) || Boolean(d.metadata?.html),
+            hasSnapshot: Boolean(snap),
+            entrySnapshot: snap,
           };
         });
         if (rows.length) {
@@ -690,6 +743,10 @@ export function SchoolBillingDocsPanel() {
   // Auto-sync agreed Rillcod share % when partner school changes
   useEffect(() => {
     if (!schoolId) return;
+    if (skipNextSchoolResetsRef.current) {
+      skipNextSchoolResetsRef.current = false;
+      return;
+    }
     const selected = schools.find((s) => s.id === schoolId);
     const rate =
       (selected?.rillcod_quota_percent && selected.rillcod_quota_percent > 0 ? selected.rillcod_quota_percent : null) ??
@@ -749,7 +806,54 @@ export function SchoolBillingDocsPanel() {
       .catch(() => setLookingUp(false));
   }, [schoolId, termNumber, academicYear, docType]);
 
+  const buildEntrySnapshot = useCallback((resolvedType: DocType, resolvedSchoolName?: string): BillingEntrySnapshot => ({
+    docType: resolvedType,
+    schoolId,
+    schoolName: resolvedSchoolName,
+    academicYear,
+    termNumber,
+    currency,
+    flatRate,
+    sessionRate,
+    dateFrom,
+    dateTo,
+    gradeFilter,
+    selectedClassId,
+    includeHistorical,
+    currentSessionOnly,
+    billStyle,
+    printMode,
+    showColSection,
+    showColReceipt,
+    showColDate,
+    showColStatus,
+    groupPdfByClass,
+    showDocSplit,
+    docRillcodPct,
+    manualDocRef,
+    blankFillLines,
+    manualReceipts,
+    recipientEmail,
+  }), [
+    schoolId, academicYear, termNumber, currency, flatRate, sessionRate, dateFrom, dateTo,
+    gradeFilter, selectedClassId, includeHistorical, currentSessionOnly, billStyle, printMode,
+    showColSection, showColReceipt, showColDate, showColStatus, groupPdfByClass, showDocSplit,
+    docRillcodPct, manualDocRef, blankFillLines, manualReceipts, recipientEmail,
+  ]);
+
+  const exitEditMode = useCallback(() => {
+    setEditingDoc(null);
+    setManualDocRef('');
+    saveAsNewCopyRef.current = false;
+    toast.info('Switched to new document mode.');
+  }, []);
+
   const saveRecentDoc = useCallback((entry: RecentDoc & { schoolId?: string; studentCount?: number; dueDate?: string; period?: string; html?: string }) => {
+    const isUpdatingExisting = Boolean(editingDoc) && !saveAsNewCopyRef.current;
+    saveAsNewCopyRef.current = false;
+    const snapshot = buildEntrySnapshot(entry.type, entry.school);
+    const nowIso = new Date().toISOString();
+
     const localEntry: RecentDoc = {
       ref: entry.ref,
       type: entry.type,
@@ -761,53 +865,217 @@ export function SchoolBillingDocsPanel() {
       amount: entry.amount,
       currency: entry.currency,
       invoiceNumber: entry.invoiceNumber,
-      date: entry.date,
+      studentCount: entry.studentCount,
+      date: isUpdatingExisting && editingDoc?.date ? editingDoc.date : entry.date,
+      updatedAt: isUpdatingExisting ? nowIso : undefined,
+      archiveId: isUpdatingExisting ? editingDoc?.archiveId : entry.archiveId,
       hasHtml: Boolean(entry.html),
+      hasSnapshot: true,
+      entrySnapshot: snapshot,
     };
+
     setRecentDocs(prev => {
-      const updated = [localEntry, ...prev.filter(d => !(d.ref === entry.ref && d.type === entry.type))].slice(0, 40);
+      const filtered = prev.filter((d) => {
+        if (isUpdatingExisting && editingDoc) {
+          if (editingDoc.archiveId && d.archiveId === editingDoc.archiveId) return false;
+          if (d.ref === editingDoc.ref) return false;
+        }
+        return !(d.ref === entry.ref && d.type === entry.type);
+      });
+      const updated = [localEntry, ...filtered].slice(0, 40);
       try {
-        // Keep local list light — full HTML lives in the server archive.
-        localStorage.setItem(DOCS_STORAGE_KEY, JSON.stringify(updated.map(({ hasHtml, archiveId, ...rest }) => rest)));
+        // Keep local list light — full HTML & snapshots live in the server archive.
+        localStorage.setItem(
+          DOCS_STORAGE_KEY,
+          JSON.stringify(updated.map(({ hasHtml, archiveId, entrySnapshot, ...rest }) => rest)),
+        );
       } catch { /* ignore */ }
       return updated;
     });
-    // DB check constraint only allows the three base types; fee_slips is stored as billing_statement + metadata.variant.
-    const apiDocType = entry.type === 'fee_slips' ? 'billing_statement' : entry.type;
-    void fetch('/api/billing/docs/archive', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
+
+    if (isUpdatingExisting) {
+      setEditingDoc(localEntry);
+    }
+
+    const apiDocType = entry.type === 'fee_slips'
+      ? 'billing_statement'
+      : entry.type === 'manual_sheet'
+        ? 'payment_register'
+        : entry.type;
+
+    const payload = {
+      ...(isUpdatingExisting && editingDoc ? {
+        id: editingDoc.archiveId || undefined,
+        doc_ref: editingDoc.ref,
+        new_doc_ref: entry.ref !== editingDoc.ref ? entry.ref : undefined,
+      } : {
         doc_ref: entry.ref,
-        doc_type: apiDocType,
-        school_id: entry.schoolId || schoolId || null,
-        school_name: entry.school,
-        term_label: entry.term,
-        amount: entry.amount,
-        currency: entry.currency,
-        invoice_number: entry.invoiceNumber,
-        student_count: entry.studentCount,
-        period_label: entry.period || entry.term,
-        due_date: entry.dueDate || null,
-        html: entry.html || null,
-        metadata: {
-          variant: entry.type,
-          document_title: DOC_META[entry.type].title,
-          document_code: DOC_META[entry.type].code,
-          academic_year: academicYear,
-          term_number: termNumber,
-        },
       }),
+      doc_type: apiDocType,
+      school_id: entry.schoolId || schoolId || null,
+      school_name: entry.school,
+      term_label: entry.term,
+      amount: entry.amount,
+      currency: entry.currency,
+      invoice_number: entry.invoiceNumber,
+      student_count: entry.studentCount,
+      period_label: entry.period || entry.term,
+      due_date: entry.dueDate || null,
+      html: entry.html || null,
+      metadata: {
+        variant: entry.type,
+        document_title: DOC_META[entry.type].title,
+        document_code: DOC_META[entry.type].code,
+        academic_year: academicYear,
+        term_number: termNumber,
+        entry_snapshot: snapshot,
+      },
+    };
+
+    void fetch('/api/billing/docs/archive', {
+      method: isUpdatingExisting ? 'PATCH' : 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
     })
       .then(async (r) => {
         if (!r.ok) return;
         const j = await r.json().catch(() => ({}));
         const id = j?.data?.id;
+        if (isUpdatingExisting) {
+          toast.success(`Updated ${entry.ref} as ${DOC_META[entry.type]?.short || entry.type}.`);
+        }
         if (!id) return;
-        setRecentDocs(prev => prev.map(d => d.ref === entry.ref ? { ...d, archiveId: id, hasHtml: Boolean(entry.html) } : d));
+        setRecentDocs(prev => prev.map(d => d.ref === entry.ref ? { ...d, archiveId: id, hasHtml: Boolean(entry.html), hasSnapshot: true } : d));
+        if (isUpdatingExisting) {
+          setEditingDoc(prev => prev ? { ...prev, archiveId: id } : prev);
+        }
       })
       .catch(() => { /* archive is best-effort until migration applied */ });
-  }, [schoolId]);
+  }, [schoolId, academicYear, termNumber, editingDoc, buildEntrySnapshot]);
+
+  /**
+   * Recall a saved/published document's FULL entry back into the generator
+   * (all rates, dates, class filters, PDF toggles, revenue split, and manual
+   * receipts), or intelligently auto-re-pull live data for older documents
+   * created before snapshots existed. Optionally converts the document type in-place.
+   */
+  const recallArchivedDoc = useCallback(async (doc: RecentDoc, targetType?: DocType) => {
+    setRecallingRef(doc.ref);
+    try {
+      let snapshot: BillingEntrySnapshot | undefined = doc.entrySnapshot;
+      let serverRecord: Record<string, any> | null = null;
+      try {
+        const r = await fetch(`/api/billing/docs/archive?ref=${encodeURIComponent(doc.ref)}`, { cache: 'no-store' });
+        if (r.ok) {
+          const j = await r.json().catch(() => ({}));
+          serverRecord = j?.data ?? null;
+          const srvSnap = serverRecord?.metadata?.entry_snapshot;
+          if (srvSnap && typeof srvSnap === 'object') {
+            snapshot = srvSnap as BillingEntrySnapshot;
+          }
+        }
+      } catch { /* fall back to local metadata */ }
+
+      const rawDesiredType = targetType ?? snapshot?.docType ?? doc.type;
+      const effectiveDocType: DocType = rawDesiredType === 'fee_slips' ? 'billing_statement' : rawDesiredType;
+
+      const resolvedSchoolId = snapshot?.schoolId || serverRecord?.school_id || doc.schoolId || '';
+      const resolvedSchoolName = snapshot?.schoolName || serverRecord?.school_name || doc.school || '';
+      const matchedSchool =
+        (resolvedSchoolId ? schools.find((s) => s.id === resolvedSchoolId) : undefined)
+        ?? schools.find((s) => s.name.trim().toLowerCase() === resolvedSchoolName.trim().toLowerCase());
+
+      skipNextSchoolResetsRef.current = true;
+      skipNextReceiptResetRef.current = true;
+
+      if (matchedSchool) {
+        setSchoolId(matchedSchool.id);
+      } else if (resolvedSchoolId) {
+        setSchoolId(resolvedSchoolId);
+      }
+
+      if (snapshot) {
+        if (snapshot.academicYear) setAcademicYear(snapshot.academicYear);
+        if (snapshot.termNumber) setTermNumber(snapshot.termNumber);
+        if (snapshot.currency) setCurrency(snapshot.currency);
+        setFlatRate(snapshot.flatRate ?? '');
+        setSessionRate(snapshot.sessionRate ?? '');
+        setDateFrom(snapshot.dateFrom ?? '');
+        setDateTo(snapshot.dateTo ?? '');
+        setGradeFilter(snapshot.gradeFilter ?? '');
+        setSelectedClassId(snapshot.selectedClassId ?? '');
+        setIncludeHistorical(Boolean(snapshot.includeHistorical));
+        setCurrentSessionOnly(snapshot.currentSessionOnly ?? true);
+        setBillStyle(snapshot.billStyle ?? 'payment');
+        setPrintMode(rawDesiredType === 'fee_slips' ? 'individual' : (snapshot.printMode ?? 'combined'));
+        setShowColSection(snapshot.showColSection ?? true);
+        setShowColReceipt(snapshot.showColReceipt ?? true);
+        setShowColDate(snapshot.showColDate ?? true);
+        setShowColStatus(snapshot.showColStatus ?? false);
+        setGroupPdfByClass(snapshot.groupPdfByClass ?? true);
+        setShowDocSplit(snapshot.showDocSplit ?? true);
+        if (snapshot.docRillcodPct) setDocRillcodPct(snapshot.docRillcodPct);
+        setManualDocRef(snapshot.manualDocRef || doc.ref);
+        setBlankFillLines(Boolean(snapshot.blankFillLines));
+        setManualReceipts(snapshot.manualReceipts ?? {});
+        if (snapshot.recipientEmail) setRecipientEmail(snapshot.recipientEmail);
+        if (Object.keys(snapshot.manualReceipts ?? {}).length > 0 && effectiveDocType !== 'attendance_roster') {
+          setShowReceiptEditor(true);
+        }
+      } else {
+        // Smart Auto-Re-Pull for older documents without a stored entry_snapshot
+        const parsed = parseSessionFromTermLabel(serverRecord?.term_label || doc.term);
+        const nextYear = serverRecord?.metadata?.academic_year || doc.academicYear || parsed.academicYear;
+        const nextTerm = serverRecord?.metadata?.term_number || doc.termNumber || parsed.termNumber;
+        if (nextYear) setAcademicYear(nextYear);
+        if (nextTerm) setTermNumber(nextTerm);
+        const isPastSession =
+          (nextYear && nextYear !== LIVE_SCHOOL_TERM.academicYear)
+          || (nextTerm && nextTerm !== LIVE_SCHOOL_TERM.termNumber);
+        setIncludeHistorical(Boolean(isPastSession));
+        setCurrentSessionOnly(!isPastSession);
+        if (serverRecord?.currency || doc.currency) setCurrency(serverRecord?.currency || doc.currency || 'NGN');
+        setManualDocRef(doc.ref);
+        setSelectedClassId('');
+        setPrintMode(rawDesiredType === 'fee_slips' ? 'individual' : 'combined');
+        if (effectiveDocType === 'payment_register' || effectiveDocType === 'billing_statement') {
+          setShowReceiptEditor(true);
+        }
+      }
+
+      // Smart date auto-fill when converting into Attendance Roster with no dates set
+      if (effectiveDocType === 'attendance_roster' && !(snapshot?.dateFrom && snapshot?.dateTo)) {
+        const end = new Date();
+        const start = new Date();
+        start.setDate(end.getDate() - 90);
+        setDateFrom(start.toISOString().split('T')[0]);
+        setDateTo(end.toISOString().split('T')[0]);
+      }
+
+      setDocType(effectiveDocType);
+      setEditingDoc({
+        ...doc,
+        archiveId: serverRecord?.id || doc.archiveId,
+        hasSnapshot: Boolean(snapshot),
+        entrySnapshot: snapshot,
+      });
+      setRosterResult(null);
+      setInvoiceCreated(null);
+      setPreviewHtml(null);
+
+      if (typeof window !== 'undefined') {
+        window.scrollTo({ top: 0, behavior: 'smooth' });
+      }
+      const targetLabel = DOC_META[rawDesiredType]?.short || rawDesiredType;
+      toast.success(
+        snapshot
+          ? `Restored full saved entry for ${doc.ref} (${targetLabel}). Edit anything and click Save & Update.`
+          : `Auto-pulled live records for ${doc.ref} (${targetLabel}). Review and click Save & Update to upgrade it.`,
+      );
+    } finally {
+      setRecallingRef(null);
+    }
+  }, [schools]);
 
   const openArchivedDoc = useCallback(async (doc: RecentDoc) => {
     try {
@@ -816,58 +1084,21 @@ export function SchoolBillingDocsPanel() {
       if (!r.ok) throw new Error(j.error || 'Could not open document');
       const html = j.data?.html_body || j.data?.metadata?.html;
       if (!html || typeof html !== 'string') {
-        alert('This older document only saved a summary (logo/ref), not the full page. Use "Load Session" to regenerate it in full.');
+        toast.info('This older document has no saved print layout yet — recalling its records into the editor so you can regenerate it.');
+        void recallArchivedDoc(doc);
         return;
       }
       const w = window.open('', '_blank', 'width=960,height=820');
       if (!w) {
-        alert('Pop-up blocked — please allow pop-ups to view the document.');
+        toast.error('Pop-up blocked — please allow pop-ups to view the document.');
         return;
       }
       w.document.write(html);
       w.document.close();
     } catch (e: any) {
-      alert(e.message ?? 'Failed to open document');
+      toast.error(e.message ?? 'Failed to open document');
     }
-  }, []);
-
-  /**
-   * Restore a published/saved document's School + Session + Term back into the
-   * generator above, optionally switching its document type (e.g. from Payment
-   * Register -> Billing Statement or Fee Slips) so staff can regenerate or edit cleanly.
-   */
-  const loadArchivedDocIntoSession = useCallback((doc: RecentDoc, targetType?: DocType) => {
-    const nextType = targetType ?? doc.type;
-    const matchedSchool =
-      (doc.schoolId ? schools.find((s) => s.id === doc.schoolId) : undefined)
-      ?? schools.find((s) => s.name.trim().toLowerCase() === doc.school.trim().toLowerCase());
-    if (matchedSchool) {
-      setSchoolId(matchedSchool.id);
-    }
-    const parsed = parseSessionFromTermLabel(doc.term);
-    const nextYear = doc.academicYear || parsed.academicYear;
-    const nextTerm = doc.termNumber || parsed.termNumber;
-    if (nextYear) setAcademicYear(nextYear);
-    if (nextTerm) setTermNumber(nextTerm);
-    const isPastSession =
-      (nextYear && nextYear !== LIVE_SCHOOL_TERM.academicYear)
-      || (nextTerm && nextTerm !== LIVE_SCHOOL_TERM.termNumber);
-    if (isPastSession) {
-      setIncludeHistorical(true);
-      setCurrentSessionOnly(false);
-    }
-    if (doc.currency) setCurrency(doc.currency);
-    setDocType(nextType);
-    setSelectedClassId('');
-    setRosterResult(null);
-    setPreviewHtml(null);
-    if (typeof window !== 'undefined') {
-      window.scrollTo({ top: 0, behavior: 'smooth' });
-    }
-    toast.success(
-      `Loaded ${matchedSchool?.name || doc.school || 'school'} (${doc.term || 'session'}) as ${DOC_META[nextType]?.short || nextType}.`,
-    );
-  }, [schools]);
+  }, [recallArchivedDoc]);
 
   const deleteArchivedDoc = useCallback(async (doc: RecentDoc) => {
     if (!confirm(`Archive ${doc.ref}? Its financial history will be preserved.`)) return;
@@ -880,13 +1111,18 @@ export function SchoolBillingDocsPanel() {
       if (!r.ok) throw new Error(j.error || 'Archive failed');
       setRecentDocs(prev => {
         const updated = prev.filter(d => d.ref !== doc.ref);
-        try { localStorage.setItem(DOCS_STORAGE_KEY, JSON.stringify(updated)); } catch { /* ignore */ }
+        try { localStorage.setItem(DOCS_STORAGE_KEY, JSON.stringify(updated.map(({ hasHtml, archiveId, entrySnapshot, ...rest }) => rest))); } catch { /* ignore */ }
         return updated;
       });
+      if (editingDoc?.ref === doc.ref) {
+        setEditingDoc(null);
+        setManualDocRef('');
+      }
+      toast.success(`Archived ${doc.ref}.`);
     } catch (e: any) {
-      alert(e.message ?? 'Failed to archive document');
+      toast.error(e.message ?? 'Failed to archive document');
     }
-  }, []);
+  }, [editingDoc]);
 
   const clearRecentDocs = useCallback(async () => {
     if (recentDocs.length === 0) return;
@@ -900,7 +1136,10 @@ export function SchoolBillingDocsPanel() {
       }),
     );
     setRecentDocs([]);
+    setEditingDoc(null);
+    setManualDocRef('');
     try { localStorage.removeItem(DOCS_STORAGE_KEY); } catch { /* ignore */ }
+    toast.success('All saved billing documents archived.');
   }, [recentDocs]);
 
   const fmt = (n: number, cur = 'NGN') =>
@@ -1003,7 +1242,8 @@ export function SchoolBillingDocsPanel() {
       const rate = parseFloat(flatRate) || null;
       const fmtDate = (d: string) => new Date(d).toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' });
       const today = new Date().toLocaleDateString('en-GB', { day: '2-digit', month: 'long', year: 'numeric' });
-      const docRef = manualDocRef.trim() || `${DOC_META.payment_register.code}-${Date.now().toString(36).toUpperCase().slice(-6)}`;
+      const docRef = (!saveAsNewCopyRef.current && (manualDocRef.trim() || editingDoc?.ref))
+        || `${DOC_META.payment_register.code}-${Date.now().toString(36).toUpperCase().slice(-6)}`;
       const invRef = linkedInvoice?.invoice_number ?? null;
       const writeLine = '<span style="display:inline-block;width:85%;border-bottom:1px solid #9ca3af;height:13px">&nbsp;</span>';
 
@@ -1256,7 +1496,8 @@ ${brandFooterContact(docRef)}
       const rate = parseFloat(sessionRate) || null;
       const fmtDate = (d: string) => new Date(d).toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' });
       const today = new Date().toLocaleDateString('en-GB', { day: '2-digit', month: 'long', year: 'numeric' });
-      const docRef = `${DOC_META.attendance_roster.code}-${Date.now().toString(36).toUpperCase().slice(-6)}`;
+      const docRef = (!saveAsNewCopyRef.current && (manualDocRef.trim() || editingDoc?.ref))
+        || `${DOC_META.attendance_roster.code}-${Date.now().toString(36).toUpperCase().slice(-6)}`;
 
       const attGroups = groupBillingRowsByClass(students, {
         getClass: (s) => normalizeCollectionClass(s.grade) || s.grade || 'Unassigned',
@@ -1469,7 +1710,8 @@ ${brandFooterContact(docRef)}
 
       const fmtDate = (d: string) => new Date(d).toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' });
       const today = new Date().toLocaleDateString('en-GB', { day: '2-digit', month: 'long', year: 'numeric' });
-      const docRef = manualDocRef.trim() || `${printMode === 'individual' ? DOC_META.fee_slips.code : DOC_META.billing_statement.code}-${Date.now().toString(36).toUpperCase().slice(-6)}`;
+      const docRef = (!saveAsNewCopyRef.current && (manualDocRef.trim() || editingDoc?.ref))
+        || `${printMode === 'individual' ? DOC_META.fee_slips.code : DOC_META.billing_statement.code}-${Date.now().toString(36).toUpperCase().slice(-6)}`;
 
       // Look up school invoice
       const linkedRes = await fetch('/api/billing/docs/data?mode=linked&schoolId=' + encodeURIComponent(schoolId) + '&academicYear=' + encodeURIComponent(academicYear) + '&termNumber=' + encodeURIComponent(termNumber), { cache: 'no-store' });
@@ -1930,6 +2172,76 @@ body{background:#fff;color:#111;-webkit-print-color-adjust:exact;print-color-adj
           </div>
         )}
       </div>
+
+      {/* Active Edit Mode Banner (in-place CRUD & Document Type Conversion) */}
+      {editingDoc && (() => {
+        const currentEffectiveType: DocType =
+          docType === 'billing_statement' && printMode === 'individual' ? 'fee_slips' : docType;
+        const typeChanged = currentEffectiveType !== editingDoc.type;
+        return (
+          <div className="rounded-xl border-2 border-primary/40 bg-primary/[0.06] px-3.5 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+            <div className="min-w-0 space-y-0.5">
+              <div className="flex items-center gap-2 flex-wrap">
+                <span className="text-[10px] font-black uppercase tracking-widest px-2 py-0.5 rounded-md bg-primary text-primary-foreground">
+                  Editing {editingDoc.ref}
+                </span>
+                <span className="text-xs font-bold text-foreground truncate">
+                  {editingDoc.school}
+                </span>
+                {typeChanged && (
+                  <span className="text-[10px] font-black text-emerald-700 dark:text-emerald-300 bg-emerald-500/15 border border-emerald-500/30 px-2 py-0.5 rounded-full">
+                    {DOC_META[editingDoc.type]?.short} → {DOC_META[currentEffectiveType]?.short}
+                  </span>
+                )}
+              </div>
+              <p className="text-[11px] text-muted-foreground">
+                Changes will update <span className="font-mono font-bold text-foreground">{editingDoc.ref}</span> in-place, or use <strong className="text-foreground">Save as New Copy</strong> below.
+              </p>
+            </div>
+            <div className="flex items-center gap-2 shrink-0 flex-wrap">
+              <select
+                aria-label="Convert active document type"
+                value={currentEffectiveType}
+                onChange={(e) => {
+                  const next = e.target.value as DocType;
+                  if (next === 'fee_slips') {
+                    setDocType('billing_statement');
+                    setPrintMode('individual');
+                  } else {
+                    setDocType(next);
+                    if (next === 'billing_statement' && printMode === 'individual') {
+                      setPrintMode('combined');
+                    }
+                    if (next === 'attendance_roster' && (!dateFrom || !dateTo)) {
+                      const end = new Date();
+                      const start = new Date();
+                      start.setDate(end.getDate() - 90);
+                      setDateFrom(start.toISOString().split('T')[0]);
+                      setDateTo(end.toISOString().split('T')[0]);
+                    }
+                  }
+                  setRosterResult(null);
+                  setPreviewHtml(null);
+                }}
+                className="min-h-8 rounded-lg border border-border bg-card px-2.5 py-1 text-xs font-bold text-foreground outline-none focus:border-primary"
+              >
+                {(Object.keys(DOC_META) as DocType[]).map((k) => (
+                  <option key={`edit-type-${k}`} value={k}>
+                    Type: {DOC_META[k].short}
+                  </option>
+                ))}
+              </select>
+              <button
+                type="button"
+                onClick={exitEditMode}
+                className="min-h-8 px-3 py-1 rounded-lg border border-border bg-card text-[10px] font-black uppercase tracking-wider text-muted-foreground hover:text-foreground transition-colors"
+              >
+                Start Fresh
+              </button>
+            </div>
+          </div>
+        );
+      })()}
 
       {/* Step 2 — Fill in details */}
       <div>
@@ -2590,8 +2902,8 @@ body{background:#fff;color:#111;-webkit-print-color-adjust:exact;print-color-adj
           onSheetPrinted={(info) => {
             if (!isAdmin) return;
             saveRecentDoc({
-              ref: info.ref,
-              type: 'payment_register',
+              ref: (!saveAsNewCopyRef.current && editingDoc?.ref) || info.ref,
+              type: 'manual_sheet',
               school: school?.name ?? (schoolId || 'Partner School'),
               term: termLabel,
               amount: info.amount,
@@ -2604,21 +2916,44 @@ body{background:#fff;color:#111;-webkit-print-color-adjust:exact;print-color-adj
         />
       ) : (
         <div>
-          <p className="text-[10px] font-black uppercase tracking-widest text-primary mb-2">Step 3 — Generate &amp; Print</p>
+          <p className="text-[10px] font-black uppercase tracking-widest text-primary mb-2">
+            {editingDoc ? `Step 3 — Save Changes to ${editingDoc.ref}` : 'Step 3 — Generate & Print'}
+          </p>
           <div className="flex items-center gap-3 flex-wrap">
             <button
-              onClick={docType === 'payment_register' ? generatePaymentRegister : docType === 'attendance_roster' ? generateAttendanceRoster : generateBillingStatement}
+              onClick={() => {
+                saveAsNewCopyRef.current = false;
+                if (docType === 'payment_register') void generatePaymentRegister();
+                else if (docType === 'attendance_roster') void generateAttendanceRoster();
+                else void generateBillingStatement();
+              }}
               disabled={!canGenerate || loading}
               className="flex items-center gap-2 px-6 py-3 bg-primary hover:bg-primary/90 text-primary-foreground rounded-xl text-[10px] font-black uppercase tracking-widest disabled:opacity-40 transition-all shadow-lg shadow-primary/20"
             >
               {loading ? <ArrowPathIcon className="w-4 h-4 animate-spin" /> : <PrinterIcon className="w-4 h-4" />}
-              {loading ? 'Generating…' : (() => {
-                if (docType === 'payment_register') return `Generate ${DOC_META.payment_register.title}`;
-                if (docType === 'attendance_roster') return `Generate ${DOC_META.attendance_roster.title}`;
-                if (printMode === 'individual') return `Generate ${DOC_META.fee_slips.title}`;
-                return `Generate ${DOC_META.billing_statement.title}`;
+              {loading ? (editingDoc ? 'Updating…' : 'Generating…') : (() => {
+                const verb = editingDoc ? 'Save & Update' : 'Generate';
+                if (docType === 'payment_register') return `${verb} ${DOC_META.payment_register.title}`;
+                if (docType === 'attendance_roster') return `${verb} ${DOC_META.attendance_roster.title}`;
+                if (printMode === 'individual') return `${verb} ${DOC_META.fee_slips.title}`;
+                return `${verb} ${DOC_META.billing_statement.title}`;
               })()}
             </button>
+            {editingDoc && (
+              <button
+                type="button"
+                onClick={() => {
+                  saveAsNewCopyRef.current = true;
+                  if (docType === 'payment_register') void generatePaymentRegister();
+                  else if (docType === 'attendance_roster') void generateAttendanceRoster();
+                  else void generateBillingStatement();
+                }}
+                disabled={!canGenerate || loading}
+                className="flex items-center gap-1.5 px-4 py-3 rounded-xl border border-primary/40 bg-primary/10 text-primary text-[10px] font-black uppercase tracking-widest hover:bg-primary/20 disabled:opacity-40 transition-colors"
+              >
+                <PlusIcon className="w-3.5 h-3.5" /> Save as New Copy
+              </button>
+            )}
             {lastStudents.length > 0 && docType === 'billing_statement' && (
               <button
                 onClick={downloadCsv}
@@ -2843,34 +3178,56 @@ body{background:#fff;color:#111;-webkit-print-color-adjust:exact;print-color-adj
               <div className="space-y-2">
                 {filteredDocs.map(doc => {
                   const meta = DOC_META[doc.type] ?? DOC_META.billing_statement;
+                  const isEditingThis = editingDoc?.ref === doc.ref;
+                  const isRecallingThis = recallingRef === doc.ref;
                   const tone =
                     doc.type === 'payment_register' ? 'bg-emerald-500/10 text-emerald-600 dark:text-emerald-400' :
                       doc.type === 'attendance_roster' ? 'bg-sky-500/10 text-sky-600 dark:text-sky-400' :
                         doc.type === 'fee_slips' ? 'bg-fuchsia-500/10 text-fuchsia-600 dark:text-fuchsia-400' :
-                          'bg-violet-500/10 text-violet-600 dark:text-violet-400';
+                          doc.type === 'manual_sheet' ? 'bg-amber-500/10 text-amber-700 dark:text-amber-300' :
+                            'bg-violet-500/10 text-violet-600 dark:text-violet-400';
                   return (
-                    <div key={`${doc.ref}-${doc.type}-${doc.date}`} className="flex flex-col sm:flex-row sm:items-center gap-2.5 px-3 py-2.5 bg-card border border-border rounded-xl">
+                    <div
+                      key={`${doc.ref}-${doc.type}-${doc.date}`}
+                      className={`flex flex-col sm:flex-row sm:items-center gap-2.5 px-3 py-2.5 bg-card border rounded-xl transition-colors ${isEditingThis
+                        ? 'border-primary ring-2 ring-primary/25 bg-primary/[0.03]'
+                        : 'border-border'
+                        }`}
+                    >
                       <div className="flex items-center gap-3 flex-1 min-w-0">
                         <div className={`w-9 h-9 rounded-md flex flex-col items-center justify-center shrink-0 ${tone}`}>
                           <span className="text-xs leading-none">{meta.emoji}</span>
                           <span className="text-[7px] font-black tracking-wider mt-0.5">{meta.code}</span>
                         </div>
                         <div className="flex-1 min-w-0">
-                          <div className="flex items-center gap-2 flex-wrap">
+                          <div className="flex items-center gap-1.5 flex-wrap">
                             <p className="text-xs font-black text-foreground">{meta.title}</p>
                             <span className="text-[9px] font-mono font-bold text-muted-foreground">{doc.ref}</span>
                             {doc.invoiceNumber && doc.invoiceNumber !== doc.ref && (
-                              <span className="text-[9px] font-black text-emerald-600 dark:text-emerald-400 bg-emerald-500/10 border border-emerald-500/20 px-1.5 py-0.5 rounded-full uppercase tracking-widest">
+                              <span className="text-[9px] font-black text-emerald-700 dark:text-emerald-300 bg-emerald-500/10 border border-emerald-500/20 px-1.5 py-0.5 rounded-full uppercase tracking-widest">
                                 → {doc.invoiceNumber}
                               </span>
                             )}
-                            {!doc.hasHtml && (
-                              <span className="text-[9px] font-bold text-amber-600/90 dark:text-amber-400/90 uppercase tracking-widest">summary only</span>
+                            {doc.hasSnapshot ? (
+                              <span className="text-[9px] font-bold text-sky-700 dark:text-sky-300 bg-sky-500/10 px-1.5 py-0.5 rounded-full">
+                                Full Entry
+                              </span>
+                            ) : (
+                              <span className="text-[9px] font-bold text-amber-700 dark:text-amber-300 bg-amber-500/10 px-1.5 py-0.5 rounded-full">
+                                Auto Re-Pull
+                              </span>
+                            )}
+                            {isEditingThis && (
+                              <span className="text-[9px] font-black text-primary uppercase tracking-wider">
+                                ● Editing
+                              </span>
                             )}
                           </div>
                           <p className="text-[10px] text-muted-foreground truncate">
                             {doc.school} · {doc.term}
+                            {doc.studentCount ? ` · ${doc.studentCount} students` : ''}
                             {doc.amount && doc.currency ? ` · ${doc.currency === 'USD' ? '$' : '₦'}${doc.amount.toLocaleString('en-NG')}` : ''}
+                            {doc.updatedAt ? ' · Updated' : ''}
                           </p>
                         </div>
                       </div>
@@ -2878,26 +3235,28 @@ body{background:#fff;color:#111;-webkit-print-color-adjust:exact;print-color-adj
                         <button
                           type="button"
                           onClick={() => void openArchivedDoc(doc)}
-                          className="px-2.5 py-1.5 rounded-lg text-[10px] font-black uppercase tracking-wider bg-primary/10 text-primary border border-primary/25 hover:bg-primary/20"
+                          className="min-h-8 px-2.5 py-1 rounded-lg text-[10px] font-black uppercase tracking-wider bg-primary/10 text-primary border border-primary/25 hover:bg-primary/20"
                         >
-                          Open
+                          {doc.hasHtml ? 'View' : 'Re-Pull'}
                         </button>
                         <button
                           type="button"
-                          onClick={() => loadArchivedDocIntoSession(doc)}
-                          title="Load this school, term, and session back into the generator above"
-                          className="px-2.5 py-1.5 rounded-lg text-[10px] font-black uppercase tracking-wider bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 border border-emerald-500/25 hover:bg-emerald-500/20"
+                          disabled={isRecallingThis}
+                          onClick={() => void recallArchivedDoc(doc)}
+                          title="Recall full saved entry and receipts into the editor above to edit or update"
+                          className="min-h-8 px-2.5 py-1 rounded-lg text-[10px] font-black uppercase tracking-wider bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 border border-emerald-500/25 hover:bg-emerald-500/20 disabled:opacity-50"
                         >
-                          Load Session
+                          {isRecallingThis ? 'Loading…' : 'Edit'}
                         </button>
                         <select
                           aria-label={`Change document type for ${doc.ref}`}
                           value=""
+                          disabled={isRecallingThis}
                           onChange={(e) => {
                             const next = e.target.value as DocType;
-                            if (next) loadArchivedDocIntoSession(doc, next);
+                            if (next) void recallArchivedDoc(doc, next);
                           }}
-                          className="rounded-lg border border-border bg-background px-2 py-1.5 text-[10px] font-bold text-foreground outline-none focus:border-primary"
+                          className="min-h-8 rounded-lg border border-border bg-background px-2 py-1 text-[10px] font-bold text-foreground outline-none focus:border-primary"
                         >
                           <option value="">Switch Type…</option>
                           {(Object.keys(DOC_META) as DocType[])
@@ -2911,9 +3270,9 @@ body{background:#fff;color:#111;-webkit-print-color-adjust:exact;print-color-adj
                         <button
                           type="button"
                           onClick={() => void deleteArchivedDoc(doc)}
-                          className="px-2.5 py-1.5 rounded-lg text-[10px] font-black uppercase tracking-wider bg-rose-500/10 text-rose-600 dark:text-rose-400 border border-rose-500/20 hover:bg-rose-500/20"
+                          className="min-h-8 px-2.5 py-1 rounded-lg text-[10px] font-black uppercase tracking-wider bg-rose-500/10 text-rose-600 dark:text-rose-400 border border-rose-500/20 hover:bg-rose-500/20"
                         >
-                          Delete
+                          Archive
                         </button>
                       </div>
                     </div>
@@ -2922,7 +3281,7 @@ body{background:#fff;color:#111;-webkit-print-color-adjust:exact;print-color-adj
               </div>
             )}
             <p className="text-[10px] text-muted-foreground">
-              <strong>Open</strong> reopens the saved printable PDF/HTML · <strong>Load Session</strong> restores that school &amp; term into the form above · <strong>Switch Type</strong> converts that same session into another finance document type.
+              <strong>View</strong> opens the printable copy · <strong>Edit</strong> restores every saved setting &amp; receipt for in-place updates (or auto-pulls live records on older docs) · <strong>Switch Type</strong> converts the document into another format.
             </p>
           </div>
         );
