@@ -289,6 +289,17 @@ export async function POST(
             { status: 500 },
           );
         }
+        // Keep unpublished draft progress reports in sync with regraded CBT marks
+        import('@/lib/reports/auto-sync-cbt')
+          .then(({ syncCbtScoreToDraftReport }) =>
+            syncCbtScoreToDraftReport(admin, {
+              studentId: session.user_id,
+              examRow: exam,
+              scorePercent: newScore,
+              answers: session.answers,
+            }),
+          )
+          .catch(() => {});
       }
 
       const studentName =

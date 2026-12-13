@@ -621,6 +621,17 @@ export async function POST(request: NextRequest) {
       oldValues: { status: existing.status ?? null },
       newValues: { exam_id, status: data.status, score: data.score, needs_grading: data.needs_grading },
     }).catch(() => {});
+    // Auto-sync completed CBT mark into the student's unpublished draft report (best-effort)
+    import('@/lib/reports/auto-sync-cbt')
+      .then(({ syncCbtScoreToDraftReport }) =>
+        syncCbtScoreToDraftReport(admin, {
+          studentId: caller.id,
+          examRow,
+          scorePercent: Number(data.score),
+          answers: cleanAnswers,
+        }),
+      )
+      .catch(() => {});
     return NextResponse.json({
       data: {
         ...data,
