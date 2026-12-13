@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { createClient } from '@/lib/supabase/client';
 import { getWAECGrade, type ScoreWeights } from '@/lib/grading';
 import {
@@ -122,16 +122,21 @@ export function QuickClassScoreTable({
   const [showCustomMax, setShowCustomMax] = useState(false);
 
   const studentIdsKey = useMemo(() => students.map((s) => s.id).join(','), [students]);
+  const lastScoreContextRef = useRef<string>('');
 
   useEffect(() => {
     let cancelled = false;
+    const contextKey = `${studentIdsKey}|${sessionConfig.report_term}|${sessionConfig.report_period}|${sessionConfig.course_id}`;
+    const isSameContext = lastScoreContextRef.current === contextKey;
     const loadExisting = async () => {
       if (students.length === 0) {
         setRowsById({});
         setLoadingExisting(false);
         return;
       }
-      setLoadingExisting(true);
+      // Only show loading placeholder when switching to a brand-new class/course/term;
+      // same-context background syncs keep the score sheet live and interactive.
+      if (!isSameContext) setLoadingExisting(true);
       try {
         const db = createClient();
         let q = db
@@ -206,7 +211,16 @@ export function QuickClassScoreTable({
         setT1Max(detectedT1Max);
         setT2Max(detectedT2Max);
         setExMax(detectedExMax);
-        setRowsById(nextRows);
+        lastScoreContextRef.current = contextKey;
+        setRowsById((prev) => {
+          if (!isSameContext) return nextRows;
+          // Preserve any unsaved dirty edits during a silent background refresh
+          const merged: Record<string, RowDraft> = { ...nextRows };
+          for (const [sid, cur] of Object.entries(prev)) {
+            if (cur?.dirty && merged[sid]) merged[sid] = cur;
+          }
+          return merged;
+        });
       } finally {
         if (!cancelled) setLoadingExisting(false);
       }

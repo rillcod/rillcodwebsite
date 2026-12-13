@@ -361,6 +361,8 @@ function ResultsPageInner() {
         syncStudentQuery(null);
     };
 
+    const lastLoadedPeriodKeyRef = useRef<string | null>(null);
+
     // ── Data loading ───────────────────────────────────────────────────────────
     useEffect(() => {
         if (authLoading || !profile) return;
@@ -377,15 +379,23 @@ function ResultsPageInner() {
             setSelectedReport(null);
             setReportHistory([]);
             setLoading(false);
+            lastLoadedPeriodKeyRef.current = null;
             return;
         }
 
-        // Reset stale state immediately so the UI shows spinner, not cached data
-        setStudents([]);
-        setReportsMap({});
-        setSelectedStudent(null);
-        setSelectedReport(null);
-        setLoading(true);
+        const periodKey = `${profile.id}|${confirmedPeriod?.year ?? ''}|${confirmedPeriod?.term ?? ''}|${prefCourseId ?? ''}`;
+        const isSilentRefresh = lastLoadedPeriodKeyRef.current === periodKey;
+        lastLoadedPeriodKeyRef.current = periodKey;
+
+        // Only wipe state & show full-page spinner on first load or when switching to a different term/year.
+        // Background refreshes (after Bulk Publish, Move Term, or Refresh) keep the current roster & card on screen!
+        if (!isSilentRefresh) {
+            setStudents([]);
+            setReportsMap({});
+            setSelectedStudent(null);
+            setSelectedReport(null);
+            setLoading(true);
+        }
         setUnloadedGradeIds(new Set());
 
         let aborted = false;

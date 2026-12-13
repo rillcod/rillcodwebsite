@@ -1,7 +1,7 @@
 // @refresh reset
 'use client';
 
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import Link from 'next/link';
 import { useAuth } from '@/contexts/auth-context';
@@ -94,17 +94,22 @@ export default function ClassesPage() {
     setDeleting(null);
   };
 
+  const hasLoadedClassesRef = useRef(false);
+
   useEffect(() => {
     if (authLoading || !profile) return;
     let cancelled = false;
     async function load() {
-      setLoading(true);
+      if (!hasLoadedClassesRef.current) setLoading(true);
       setError(null);
       try {
         const res = await fetch('/api/classes', { cache: 'no-store' });
         if (!res.ok) { const j = await res.json(); throw new Error(j.error || 'Failed to load classes'); }
         const { data } = await res.json();
-        if (!cancelled) setClasses(data ?? []);
+        if (!cancelled) {
+          setClasses(data ?? []);
+          hasLoadedClassesRef.current = true;
+        }
       } catch (e: any) {
         if (!cancelled) setError(e.message ?? 'Failed to load classes');
       } finally {

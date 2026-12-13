@@ -1119,6 +1119,8 @@ function ReportBuilderInner() {
         setExistingReport(null);
     }, [sessionDone, sessionConfig.class_id, teacherClasses]);
 
+    const hasBootstrappedRef = useRef(false);
+
     // ── Load students, courses, branding ─────────────────────────────────────
     useEffect(() => {
         if (authLoading) return;
@@ -1133,7 +1135,8 @@ function ReportBuilderInner() {
         const db = createClient();
 
         async function loadData() {
-            setLoading(true);
+            // Only show full-page loading skeleton on first mount; subsequent re-syncs run silently in background
+            if (!hasBootstrappedRef.current) setLoading(true);
             try {
                 const isTeacher = profile?.role === 'teacher';
                 const [
@@ -1387,6 +1390,7 @@ function ReportBuilderInner() {
                 console.error('Failed to load builder data:', err);
                 setError('Failed to initialize report builder: ' + err.message);
             } finally {
+                hasBootstrappedRef.current = true;
                 setLoading(false);
             }
         }
