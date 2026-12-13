@@ -2739,12 +2739,17 @@ function ReportBuilderInner() {
                     mapIntoSixBox: statsAuthority !== 'host_school',
                 });
                 const savedHostPapers = hostPapersFromMetrics(existingMetrics);
-                const hostPapers = hydratedReport?.calculation_mode === 'manual'
-                    ? mergeHostPaperMarks(hostApplied.papers, savedHostPapers)
-                    : mergeHostPaperMarks(savedHostPapers, hostApplied.papers);
+                // Saved progress report marks are always the single source of truth;
+                // CBT sessions only fill papers that haven't been saved on this report yet.
+                const hostPapers = mergeHostPaperMarks(hostApplied.papers, savedHostPapers);
                 const savedActiveList = Array.isArray((existingMetrics as any)?.active_papers)
                     ? parseActiveHostPapers(existingMetrics)
                     : null;
+                setPaperMaxOverrides({
+                    ...(savedHostPapers.first_test?.max ? { first_test: savedHostPapers.first_test.max } : {}),
+                    ...(savedHostPapers.second_test?.max ? { second_test: savedHostPapers.second_test.max } : {}),
+                    ...(savedHostPapers.examination?.max ? { examination: savedHostPapers.examination.max } : {}),
+                });
                 if (savedActiveList && savedActiveList.length === 1 && savedActiveList[0] === 'examination') {
                     setHostPaperScope('exam_only');
                 } else if (savedActiveList && savedActiveList.length === 1) {

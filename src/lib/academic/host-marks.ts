@@ -458,7 +458,11 @@ export function mergeHostSchoolMetrics(stored: unknown, incoming: unknown): Reco
   const storedRec = metricsRecord(stored);
   const incomingRec = metricsRecord(incoming);
   const merged = { ...storedRec, ...incomingRec };
-  if (parseScoreAuthority(merged) !== 'host_school') return merged;
+
+  const hasIncomingPaperKeys =
+    Array.isArray(incomingRec.active_papers) ||
+    HOST_PAPER_METRIC_KEYS.some((key) => key in incomingRec);
+  if (parseScoreAuthority(merged) !== 'host_school' && !hasIncomingPaperKeys) return merged;
 
   const hasIncomingScope = Array.isArray(incomingRec.active_papers) && incomingRec.active_papers.length > 0;
   const hasStoredScope = Array.isArray(storedRec.active_papers) && storedRec.active_papers.length > 0;
@@ -468,7 +472,31 @@ export function mergeHostSchoolMetrics(stored: unknown, incoming: unknown): Reco
       ? parseActiveHostPapers(storedRec)
       : undefined;
 
-  const papers = mergeHostPaperMarks(hostPapersFromMetrics(storedRec), hostPapersFromMetrics(incomingRec));
+  const storedPapers = hostPapersFromMetrics(storedRec);
+  const incomingPapers = hostPapersFromMetrics(incomingRec);
+  const anyIncomingEarned = Boolean(
+    incomingPapers.first_test || incomingPapers.second_test || incomingPapers.examination,
+  );
+  // If incoming explicitly specifies active_papers or saves paper marks with an explicit clear,
+  // respect removals (e.g. switching 3-paper -> 30/70 or clearing one paper) while keeping
+  // stored hall marks intact when an optional-evidence-only save carries no paper marks.
+  const activeSet = activeKinds ? new Set(activeKinds) : null;
+  const resolvePaper = (kind: HostAssessmentKind, earnedKey: string): HostMark | null => {
+    if (activeSet && hasIncomingScope && !activeSet.has(kind)) return null;
+    if (incomingPapers[kind]) return incomingPapers[kind];
+    if (anyIncomingEarned) {
+      if (earnedKey in incomingRec && incomingRec[earnedKey] === null) return null;
+      if (hasIncomingScope) return null;
+    }
+    return storedPapers[kind];
+  };
+
+  const papers: HostPaperMarks = {
+    first_test: resolvePaper("first_test", "first_test_earned"),
+    second_test: resolvePaper("second_test", "second_test_earned"),
+    examination: resolvePaper("examination", "examination_earned"),
+  };
+
   for (const key of HOST_PAPER_METRIC_KEYS) {
     delete merged[key];
   }

@@ -442,9 +442,17 @@ export function QuickClassScoreTable({
           assessment_score: scoreAuthority === 'host_school' ? null : preview.testPct,
           score_authority: scoreAuthority,
           programme_standing: scoreAuthority === 'host_school' ? 'compulsory' : 'optional',
-          // Always preserve entered paper splits so re-opening Batch Entry shows exact typed marks
-          ...hostAssessmentMetricFields(preview.papers, preview.recorded),
+          // Always preserve entered paper splits + explicit active_papers for single-source-of-truth sync
+          ...hostAssessmentMetricFields(
+            preview.papers,
+            paperMode === 'exam_only'
+              ? ['examination']
+              : paperMode === 'one_test_exam'
+                ? ['first_test', 'examination']
+                : preview.recorded,
+          ),
         },
+        calculation_mode: 'manual',
         existing_id: existing?.id ?? null,
         expected_updated_at: existing?.updated_at ?? null,
         allow_backfill: isStaleAcademicSession(sessionConfig.report_term, sessionConfig.report_period),

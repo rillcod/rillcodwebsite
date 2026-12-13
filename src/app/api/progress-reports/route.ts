@@ -418,10 +418,10 @@ export async function POST(request: NextRequest) {
         storedMetrics,
         updatePayload.engagement_metrics,
       ) as any;
-      if (compulsorySchoolPapers) {
-        const hostResult = deriveHostSchoolReportResult(updatePayload.engagement_metrics);
-        updatePayload.overall_score = hostResult?.overallScore ?? null;
-        updatePayload.overall_grade = hostResult?.overallGrade ?? null;
+      const mergedHostResult = deriveHostSchoolReportResult(updatePayload.engagement_metrics);
+      if (compulsorySchoolPapers || mergedHostResult) {
+        updatePayload.overall_score = mergedHostResult?.overallScore ?? null;
+        updatePayload.overall_grade = mergedHostResult?.overallGrade ?? null;
       }
     }
 
