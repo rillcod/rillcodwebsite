@@ -4825,7 +4825,10 @@ function ReportBuilderInner() {
                                     )}
                                     <button
                                         type="button"
-                                        onClick={() => setSessionDone(false)}
+                                        onClick={() => {
+                                            setSessionExpanded(true);
+                                            setSessionDone(false);
+                                        }}
                                         className="inline-flex min-h-10 items-center justify-center rounded-xl border border-border bg-background px-3 py-2 text-xs font-bold text-muted-foreground hover:bg-muted hover:text-foreground"
                                     >
                                         Class Settings
