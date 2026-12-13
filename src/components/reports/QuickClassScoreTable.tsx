@@ -106,6 +106,7 @@ export function QuickClassScoreTable({
   const [rowFilter, setRowFilter] = useState<BatchFilter>('all');
   const [searchQuery, setSearchQuery] = useState('');
   const [showActivities, setShowActivities] = useState(false);
+  const [showCustomMax, setShowCustomMax] = useState(false);
 
   const studentIdsKey = useMemo(() => students.map((s) => s.id).join(','), [students]);
 
@@ -743,21 +744,22 @@ export function QuickClassScoreTable({
   };
 
   return (
-    <div className="mb-4 overflow-hidden rounded-xl border border-primary/30 bg-card shadow-sm">
+    <div className="mb-4 max-w-full overflow-hidden rounded-2xl border border-primary/30 bg-card shadow-sm">
+      {/* Row 1: Compact Header + Primary Actions only (no cluttered max inputs) */}
       <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border bg-primary/5 px-3 py-2.5">
-        <div>
-          <p className="text-xs font-black uppercase tracking-wider text-foreground">
-            Batch Class Score Sheet · {students.length} Learners
+        <div className="min-w-0">
+          <p className="text-xs font-black uppercase tracking-wider text-foreground truncate">
+            Fast Class Score Sheet · {students.length}
           </p>
-          <p className="text-[11px] text-muted-foreground">
+          <p className="text-[11px] text-muted-foreground truncate">
             <strong>
               {paperMode === 'exam_only'
-                ? `Exam Only (/${exMax})`
+                ? `Exam /${exMax}`
                 : paperMode === 'one_test_exam'
-                  ? `Single Test (/${t1Max}) + Term Exam (/${exMax}) = /${t1Max + exMax}`
-                  : `1st Test (/${t1Max}) + 2nd Test (/${t2Max}) + Term Exam (/${exMax}) = /${t1Max + t2Max + exMax}`}
-            </strong>{' '}
-            — Press <strong>Enter / Arrows</strong> to move fast.
+                  ? `Test /${t1Max} + Exam /${exMax}`
+                  : `1st /${t1Max} + 2nd /${t2Max} + Exam /${exMax}`}
+            </strong>
+            <span className="hidden sm:inline"> · Press Enter / Arrows to jump</span>
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
@@ -765,20 +767,20 @@ export function QuickClassScoreTable({
             type="button"
             disabled={autoFilling || Boolean(batchBusy) || loadingExisting}
             onClick={() => void runAutoFillRecorded()}
-            className="inline-flex items-center gap-1 rounded-lg bg-primary px-2.5 py-1 font-black text-primary-foreground shadow-sm hover:opacity-95 disabled:opacity-50 transition-opacity"
+            className="inline-flex min-h-8 items-center gap-1 rounded-lg bg-primary px-2.5 py-1 font-black text-primary-foreground shadow-sm hover:opacity-95 disabled:opacity-50 touch-manipulation"
             title="Pull recorded CBT, test, assignment & attendance marks into blank cells for this whole class"
           >
-            <span>{autoFilling ? 'Pulling…' : '✨ Auto-Fill Recorded'}</span>
+            <span>{autoFilling ? 'Pulling…' : '✨ Auto-Fill'}</span>
           </button>
           <button
             type="button"
             onClick={() => setShowActivities((v) => !v)}
-            className={`inline-flex items-center gap-1 rounded-lg border px-2.5 py-1 font-black transition-colors ${showActivities
+            className={`inline-flex min-h-8 items-center gap-1 rounded-lg border px-2.5 py-1 font-black transition-colors touch-manipulation ${showActivities
               ? 'border-primary/40 bg-primary/15 text-primary'
               : 'border-border bg-card text-muted-foreground hover:text-foreground'
               }`}
           >
-            <span>{showActivities ? '− Hide Activity Scores' : '+ Activity Scores'}</span>
+            <span>{showActivities ? '− Habits' : '+ Habits'}</span>
           </button>
           {savedDraftCount > 0 && (
             <button
@@ -787,91 +789,103 @@ export function QuickClassScoreTable({
                 setLockSavedRows((v) => !v);
                 setUnlockedIds(new Set());
               }}
-              className={`inline-flex items-center gap-1 rounded-lg border px-2.5 py-1 font-black transition-colors ${lockSavedRows
+              className={`inline-flex min-h-8 items-center gap-1 rounded-lg border px-2.5 py-1 font-black transition-colors touch-manipulation ${lockSavedRows
                 ? 'border-emerald-600/40 bg-emerald-500/15 text-emerald-800 dark:text-emerald-200'
                 : 'border-amber-500/40 bg-amber-500/15 text-amber-900 dark:text-amber-200'
                 }`}
             >
-              <span>{lockSavedRows ? '🔒 Saved Rows Locked' : '🔓 Editing Unlocked'}</span>
+              <span>{lockSavedRows ? '🔒 Locked' : '🔓 Unlocked'}</span>
             </button>
           )}
-          {paperMode !== 'exam_only' && (
-            <label className="inline-flex items-center gap-1 rounded-lg border border-border bg-card px-2 py-1 font-bold text-muted-foreground">
-              {paperMode === 'one_test_exam' ? 'Test Max:' : '1st Max:'}
-              <input
-                type="text"
-                inputMode="numeric"
-                aria-label="First Test maximum score"
-                value={String(t1Max)}
-                onChange={(e) => setT1Max(Math.max(1, parseInt(e.target.value.replace(/[^0-9]/g, ''), 10) || 20))}
-                className="w-9 rounded border border-border bg-background text-center text-xs font-black text-foreground"
-              />
-            </label>
-          )}
-          {paperMode === 'three_papers' && (
-            <label className="inline-flex items-center gap-1 rounded-lg border border-border bg-card px-2 py-1 font-bold text-muted-foreground">
-              2nd Max:
-              <input
-                type="text"
-                inputMode="numeric"
-                aria-label="Second Test maximum score"
-                value={String(t2Max)}
-                onChange={(e) => setT2Max(Math.max(1, parseInt(e.target.value.replace(/[^0-9]/g, ''), 10) || 20))}
-                className="w-9 rounded border border-border bg-background text-center text-xs font-black text-foreground"
-              />
-            </label>
-          )}
-          <label className="inline-flex items-center gap-1 rounded-lg border border-border bg-card px-2 py-1 font-bold text-muted-foreground">
-            Exam Max:
-            <input
-              type="text"
-              inputMode="numeric"
-              aria-label="Examination maximum score"
-              value={String(exMax)}
-              onChange={(e) => setExMax(Math.max(1, parseInt(e.target.value.replace(/[^0-9]/g, ''), 10) || 60))}
-              className="w-10 rounded border border-border bg-background text-center text-xs font-black text-foreground"
-            />
-          </label>
         </div>
       </div>
 
-      {/* 1-Tap School Paper Pathway Presets (3 papers, Single Test + Exam, or Exam Only) */}
-      <div className="flex flex-wrap items-center gap-1.5 border-b border-border bg-card px-3 py-1.5 text-[11px]">
-        <span className="text-[10px] font-black uppercase tracking-wider text-muted-foreground mr-0.5">Scale:</span>
-        {HOST_PAPER_SCALE_PRESETS.map((preset) => {
-          const isSelected =
-            (preset.papers.length === 3 && paperMode === 'three_papers' && t1Max === (preset.maxByKind.first_test ?? 20) && exMax === (preset.maxByKind.examination ?? 60)) ||
-            (preset.papers.length === 2 && paperMode === 'one_test_exam' && t1Max === (preset.maxByKind.first_test ?? 30) && exMax === (preset.maxByKind.examination ?? 70)) ||
-            (preset.papers.length === 1 && paperMode === 'exam_only' && exMax === (preset.maxByKind.examination ?? 100));
-          return (
-            <button
-              key={preset.id}
-              type="button"
-              onClick={() => {
-                if (preset.papers.length === 3) {
-                  setPaperMode('three_papers');
-                  setT1Max(preset.maxByKind.first_test ?? 20);
-                  setT2Max(preset.maxByKind.second_test ?? 20);
-                  setExMax(preset.maxByKind.examination ?? 60);
-                } else if (preset.papers.length === 2) {
-                  setPaperMode('one_test_exam');
-                  setT1Max(preset.maxByKind.first_test ?? 30);
-                  setExMax(preset.maxByKind.examination ?? 70);
-                } else {
-                  setPaperMode('exam_only');
-                  setExMax(preset.maxByKind.examination ?? 100);
-                }
-              }}
-              className={`rounded-lg px-2.5 py-0.5 text-[10px] font-black transition-colors ${
-                isSelected
-                  ? 'bg-primary text-primary-foreground shadow-sm'
-                  : 'border border-border bg-background text-foreground hover:border-primary/50 hover:text-primary'
-              }`}
-            >
-              {preset.label}
-            </button>
-          );
-        })}
+      {/* Row 2: 1-Tap Scale Presets + optional Custom Max toggle */}
+      <div className="flex flex-wrap items-center justify-between gap-1.5 border-b border-border bg-card px-3 py-2 text-[11px]">
+        <div className="flex flex-wrap items-center gap-1.5">
+          {HOST_PAPER_SCALE_PRESETS.map((preset) => {
+            const isSelected =
+              (preset.papers.length === 3 && paperMode === 'three_papers' && t1Max === (preset.maxByKind.first_test ?? 20) && exMax === (preset.maxByKind.examination ?? 60)) ||
+              (preset.papers.length === 2 && paperMode === 'one_test_exam' && t1Max === (preset.maxByKind.first_test ?? 30) && exMax === (preset.maxByKind.examination ?? 70)) ||
+              (preset.papers.length === 1 && paperMode === 'exam_only' && exMax === (preset.maxByKind.examination ?? 100));
+            return (
+              <button
+                key={preset.id}
+                type="button"
+                onClick={() => {
+                  if (preset.papers.length === 3) {
+                    setPaperMode('three_papers');
+                    setT1Max(preset.maxByKind.first_test ?? 20);
+                    setT2Max(preset.maxByKind.second_test ?? 20);
+                    setExMax(preset.maxByKind.examination ?? 60);
+                  } else if (preset.papers.length === 2) {
+                    setPaperMode('one_test_exam');
+                    setT1Max(preset.maxByKind.first_test ?? 30);
+                    setExMax(preset.maxByKind.examination ?? 70);
+                  } else {
+                    setPaperMode('exam_only');
+                    setExMax(preset.maxByKind.examination ?? 100);
+                  }
+                }}
+                className={`min-h-7 rounded-lg px-2.5 py-1 text-[10px] font-black transition-colors touch-manipulation ${
+                  isSelected
+                    ? 'bg-primary text-primary-foreground shadow-sm'
+                    : 'border border-border bg-background text-foreground hover:border-primary/50 hover:text-primary'
+                }`}
+              >
+                {preset.label}
+              </button>
+            );
+          })}
+          <button
+            type="button"
+            onClick={() => setShowCustomMax((v) => !v)}
+            className="min-h-7 rounded-lg border border-border/80 bg-muted/30 px-2 py-1 text-[10px] font-bold text-muted-foreground hover:text-foreground touch-manipulation"
+          >
+            {showCustomMax ? 'Hide Max' : 'Custom'}
+          </button>
+        </div>
+        {showCustomMax && (
+          <div className="flex flex-wrap items-center gap-1.5 pt-1 w-full sm:w-auto sm:pt-0">
+            {paperMode !== 'exam_only' && (
+              <label className="inline-flex items-center gap-1 rounded-lg border border-border bg-background px-2 py-0.5 text-[10px] font-bold text-muted-foreground">
+                {paperMode === 'one_test_exam' ? 'Test:' : '1st:'}
+                <input
+                  type="text"
+                  inputMode="numeric"
+                  aria-label="First Test maximum score"
+                  value={String(t1Max)}
+                  onChange={(e) => setT1Max(Math.max(1, parseInt(e.target.value.replace(/[^0-9]/g, ''), 10) || 20))}
+                  className="w-8 rounded border border-border bg-card text-center text-xs font-black text-foreground"
+                />
+              </label>
+            )}
+            {paperMode === 'three_papers' && (
+              <label className="inline-flex items-center gap-1 rounded-lg border border-border bg-background px-2 py-0.5 text-[10px] font-bold text-muted-foreground">
+                2nd:
+                <input
+                  type="text"
+                  inputMode="numeric"
+                  aria-label="Second Test maximum score"
+                  value={String(t2Max)}
+                  onChange={(e) => setT2Max(Math.max(1, parseInt(e.target.value.replace(/[^0-9]/g, ''), 10) || 20))}
+                  className="w-8 rounded border border-border bg-card text-center text-xs font-black text-foreground"
+                />
+              </label>
+            )}
+            <label className="inline-flex items-center gap-1 rounded-lg border border-border bg-background px-2 py-0.5 text-[10px] font-bold text-muted-foreground">
+              Exam:
+              <input
+                type="text"
+                inputMode="numeric"
+                aria-label="Examination maximum score"
+                value={String(exMax)}
+                onChange={(e) => setExMax(Math.max(1, parseInt(e.target.value.replace(/[^0-9]/g, ''), 10) || 60))}
+                className="w-9 rounded border border-border bg-card text-center text-xs font-black text-foreground"
+              />
+            </label>
+          </div>
+        )}
       </div>
 
       {/* Filter pills + quick search + live class summary */}
@@ -942,8 +956,8 @@ export function QuickClassScoreTable({
         </div>
       ) : (
         <>
-          {/* Mobile-native card list (no horizontal table scrolling on phones) */}
-          <div className="divide-y divide-border/70 sm:hidden max-h-[520px] overflow-y-auto">
+          {/* Mobile-native card list (no nested scroll trap, zero horizontal bleed) */}
+          <div className="divide-y divide-border/70 sm:hidden">
             {filteredStudents.map((stu, rowIdx) => {
               const draft = rowsById[stu.id];
               const isPublished = Boolean(draft?.existingReport?.is_published);
@@ -999,12 +1013,28 @@ export function QuickClassScoreTable({
                           <input
                             type="text"
                             inputMode="numeric"
+                            enterKeyHint="next"
+                            data-mcell="true"
                             disabled={rowLocked || Boolean(batchBusy)}
                             onWheel={(e) => e.currentTarget.blur()}
+                            onFocus={(e) => e.currentTarget.select()}
                             value={draft ? draft[col] : ''}
                             placeholder="—"
                             onChange={(e) => updateCell(stu.id, col, e.target.value, max)}
-                            className="h-9 w-full rounded-lg border border-border bg-background text-center text-sm font-black text-foreground focus:border-primary focus:outline-none disabled:opacity-55 tabular-nums"
+                            onKeyDown={(e) => {
+                              if (e.key === 'Enter') {
+                                e.preventDefault();
+                                const all = Array.from(document.querySelectorAll<HTMLInputElement>('input[data-mcell="true"]:not(:disabled)'));
+                                const idx = all.indexOf(e.currentTarget);
+                                if (idx >= 0 && idx < all.length - 1) {
+                                  all[idx + 1].focus();
+                                  all[idx + 1].select();
+                                } else {
+                                  e.currentTarget.blur();
+                                }
+                              }
+                            }}
+                            className="h-10 w-full min-w-0 rounded-lg border border-border bg-background text-center text-base font-black text-foreground focus:border-primary focus:outline-none disabled:opacity-55 tabular-nums touch-manipulation"
                           />
                         </label>
                       );
@@ -1171,16 +1201,16 @@ export function QuickClassScoreTable({
         </>
       )}
 
-      <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border bg-muted/25 px-3 py-2.5">
-        <span className="text-xs font-semibold text-muted-foreground">
-          {progressText || `${actionableStudents.length} unsaved · ${publishableStudents.length} ready to publish (smart remarks auto-included)`}
+      <div className="sticky bottom-0 z-20 flex flex-wrap items-center justify-between gap-2 border-t border-border bg-card/95 backdrop-blur px-3 py-2.5">
+        <span className="text-[11px] sm:text-xs font-semibold text-muted-foreground min-w-0 truncate">
+          {progressText || `${actionableStudents.length} unsaved · ${publishableStudents.length} ready`}
         </span>
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="flex items-center gap-2 w-full sm:w-auto">
           <button
             type="button"
             disabled={Boolean(batchBusy) || actionableStudents.length === 0}
             onClick={() => void runBatchSave(false)}
-            className="inline-flex min-h-9 items-center gap-1.5 rounded-xl border border-border bg-card px-3.5 py-1.5 text-xs font-black text-foreground hover:bg-muted disabled:opacity-50"
+            className="inline-flex min-h-10 flex-1 sm:flex-none items-center justify-center gap-1.5 rounded-xl border border-border bg-background px-3 py-1.5 text-xs font-black text-foreground hover:bg-muted disabled:opacity-50 touch-manipulation"
           >
             {batchBusy === 'save' ? 'Saving…' : `Save Drafts (${actionableStudents.length})`}
           </button>
@@ -1188,9 +1218,9 @@ export function QuickClassScoreTable({
             type="button"
             disabled={Boolean(batchBusy) || publishableStudents.length === 0}
             onClick={() => void runBatchSave(true)}
-            className="inline-flex min-h-9 items-center gap-1.5 rounded-xl bg-emerald-700 hover:bg-emerald-800 px-3.5 py-1.5 text-xs font-black text-white shadow-sm disabled:opacity-50"
+            className="inline-flex min-h-10 flex-1 sm:flex-none items-center justify-center gap-1.5 rounded-xl bg-emerald-700 hover:bg-emerald-800 px-3 py-1.5 text-xs font-black text-white shadow-sm disabled:opacity-50 touch-manipulation"
           >
-            {batchBusy === 'publish' ? 'Publishing…' : `Save & Publish All (${publishableStudents.length})`}
+            {batchBusy === 'publish' ? 'Publishing…' : `Publish All (${publishableStudents.length})`}
           </button>
         </div>
       </div>

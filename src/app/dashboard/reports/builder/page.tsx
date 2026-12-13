@@ -6207,15 +6207,17 @@ function ReportBuilderInner() {
                                                                                 : 'rgba(148,163,184,0.25)',
                                                                         }}
                                                                     />
-                                                                    <div className="flex items-center gap-1.5">
+                                                                    <div className="flex items-center gap-1.5 min-w-0">
                                                                         <input
                                                                             type="text"
                                                                             inputMode="numeric"
+                                                                            enterKeyHint="next"
                                                                             data-score-input="true"
                                                                             aria-label={`${row.label} score earned`}
                                                                             value={currentEarned}
                                                                             placeholder="—"
                                                                             onWheel={(e) => e.currentTarget.blur()}
+                                                                            onFocus={(e) => e.currentTarget.select()}
                                                                             onChange={(e) => {
                                                                                 const raw = e.target.value.replace(/[^0-9]/g, '');
                                                                                 updateInlineHostPaper(row.kind, raw, currentMax);
@@ -6231,16 +6233,17 @@ function ReportBuilderInner() {
                                                                                     }
                                                                                 }
                                                                             }}
-                                                                            className="h-9 flex-1 rounded-lg border border-border bg-card text-center text-base sm:text-sm font-black focus:border-primary focus:outline-none tabular-nums touch-manipulation"
+                                                                            className="h-10 min-w-0 w-full flex-1 rounded-lg border border-border bg-card text-center text-base sm:text-sm font-black focus:border-primary focus:outline-none tabular-nums touch-manipulation"
                                                                             style={{ color: row.mark ? paperColor : undefined }}
                                                                         />
-                                                                        <span className="text-xs font-bold text-muted-foreground">/</span>
+                                                                        <span className="shrink-0 text-xs font-bold text-muted-foreground">/</span>
                                                                         <input
                                                                             type="text"
                                                                             inputMode="numeric"
                                                                             aria-label={`${row.label} maximum marks`}
                                                                             value={String(currentMax)}
                                                                             onWheel={(e) => e.currentTarget.blur()}
+                                                                            onFocus={(e) => e.currentTarget.select()}
                                                                             onChange={(e) => {
                                                                                 const rawMax = Math.max(1, parseInt(e.target.value.replace(/[^0-9]/g, ''), 10) || row.suggestedMax);
                                                                                 setPaperMaxOverrides((prev) => ({ ...prev, [row.kind]: rawMax }));
@@ -6248,7 +6251,7 @@ function ReportBuilderInner() {
                                                                                     updateInlineHostPaper(row.kind, currentEarned, rawMax);
                                                                                 }
                                                                             }}
-                                                                            className="h-9 w-12 rounded-lg border border-border bg-background text-center text-sm sm:text-xs font-bold text-muted-foreground focus:border-primary focus:outline-none tabular-nums touch-manipulation"
+                                                                            className="h-10 w-12 shrink-0 rounded-lg border border-border bg-background text-center text-sm sm:text-xs font-bold text-muted-foreground focus:border-primary focus:outline-none tabular-nums touch-manipulation"
                                                                         />
                                                                     </div>
                                                                 </div>
@@ -6405,7 +6408,7 @@ function ReportBuilderInner() {
                                                                                     </button>
                                                                                 )}
                                                                             </div>
-                                                                            <div className="flex items-center gap-1.5">
+                                                                            <div className="flex items-center gap-1.5 min-w-0">
                                                                                 <input
                                                                                     type="range"
                                                                                     min="0"
@@ -6413,7 +6416,7 @@ function ReportBuilderInner() {
                                                                                     value={isUnset ? '0' : String(val)}
                                                                                     aria-label={`${label} percentage slider`}
                                                                                     onChange={(e) => applyActivityScore(key, e.target.value, qualifierKey)}
-                                                                                    className="h-1.5 flex-1 cursor-pointer appearance-none rounded-full bg-muted/50 outline-none touch-none [&::-webkit-slider-thumb]:h-4 [&::-webkit-slider-thumb]:w-4 [&::-webkit-slider-thumb]:appearance-none [&::-webkit-slider-thumb]:rounded-full [&::-webkit-slider-thumb]:border-2 [&::-webkit-slider-thumb]:border-white [&::-webkit-slider-thumb]:shadow-sm"
+                                                                                    className="h-1.5 min-w-0 flex-1 cursor-pointer appearance-none rounded-full bg-muted/50 outline-none touch-none [&::-webkit-slider-thumb]:h-4 [&::-webkit-slider-thumb]:w-4 [&::-webkit-slider-thumb]:appearance-none [&::-webkit-slider-thumb]:rounded-full [&::-webkit-slider-thumb]:border-2 [&::-webkit-slider-thumb]:border-white [&::-webkit-slider-thumb]:shadow-sm"
                                                                                     style={{
                                                                                         touchAction: 'none',
                                                                                         background: isUnset
@@ -6424,17 +6427,19 @@ function ReportBuilderInner() {
                                                                                 <input
                                                                                     type="text"
                                                                                     inputMode="numeric"
+                                                                                    enterKeyHint="next"
                                                                                     pattern="[0-9]*"
                                                                                     data-score-input="true"
                                                                                     aria-label={`${label} percentage`}
                                                                                     value={isUnset ? '' : String(form[key])}
                                                                                     placeholder="—%"
                                                                                     onWheel={(e) => e.currentTarget.blur()}
+                                                                                    onFocus={(e) => e.currentTarget.select()}
                                                                                     onChange={(e) => {
                                                                                         const raw = e.target.value.replace(/[^0-9]/g, '');
                                                                                         applyActivityScore(key, raw === '' ? '' : String(Math.min(100, parseInt(raw, 10))), qualifierKey);
                                                                                     }}
-                                                                                    className="h-8 w-12 shrink-0 rounded-lg border border-border bg-background text-center text-xs font-black focus:border-primary focus:outline-none tabular-nums touch-manipulation"
+                                                                                    className="h-9 w-12 shrink-0 rounded-lg border border-border bg-background text-center text-sm sm:text-xs font-black focus:border-primary focus:outline-none tabular-nums touch-manipulation"
                                                                                     style={{ color: isUnset ? 'inherit' : color }}
                                                                                 />
                                                                                 {!isUnset && (
