@@ -353,6 +353,7 @@ export default function ModernReportCard({ report, orgSettings }: {
                                                 : (report.course_duration || report.report_term),
                                         },
                                         { l: 'Status', v: reportStatusLabel, green: reportStatusGreen },
+                                        ...(report.instructor_name ? [{ l: 'Instructor', v: report.instructor_name }] : []),
                                     ].filter(f => f.v).map(f => (
                                         <div key={f.l}>
                                             <p style={{ fontSize: 7.5, fontWeight: 900, color: '#475569', textTransform: 'uppercase', letterSpacing: '0.12em', marginBottom: 2 }}>{f.l}</p>
@@ -602,21 +603,21 @@ export default function ModernReportCard({ report, orgSettings }: {
                     </div>
                 )}
 
-                {/* ── QUALITATIVE ASSESSMENT — balanced height without dead gaps ── */}
-                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10, flex: showCertificate ? '0 0 auto' : 1, minHeight: 84 }}>
-                    <div style={{ background: isExecutive ? '#FFFDF7' : '#f0fdf4', border: isIndustrial ? '2px solid #000' : isExecutive ? '1px solid #C5A059' : '1px solid #bbf7d0', borderRadius: radius, padding: '8px 12px', display: 'flex', flexDirection: 'column' }}>
-                        <p style={{ fontSize: 7.5, fontWeight: 900, textTransform: 'uppercase', letterSpacing: '0.26em', color: '#059669', marginBottom: 4, display: 'flex', alignItems: 'center', gap: 4, fontStyle: 'italic' }}>
+                {/* ── QUALITATIVE ASSESSMENT — crisp high-contrast ink on white paper ── */}
+                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10, flex: showCertificate ? '0 0 auto' : 1, minHeight: 88 }}>
+                    <div style={{ background: isExecutive ? '#FFFDF7' : '#ffffff', border: isIndustrial ? '2px solid #000' : isExecutive ? '1px solid #C5A059' : '1px solid #cbd5e1', borderLeft: isIndustrial ? '4px solid #000' : '4px solid #059669', borderRadius: radius, padding: '9px 12px', display: 'flex', flexDirection: 'column' }}>
+                        <p style={{ fontSize: 8, fontWeight: 900, textTransform: 'uppercase', letterSpacing: '0.2em', color: '#065f46', marginBottom: 5, display: 'flex', alignItems: 'center', gap: 4 }}>
                             <SparklesIcon className="w-3 h-3 shrink-0" /> Key Strengths
                         </p>
-                        <p style={{ fontSize: 10.5, lineHeight: 1.45, color: '#166534', fontWeight: 500, fontStyle: 'italic', margin: 0 }}>
+                        <p style={{ fontSize: 10.5, lineHeight: 1.5, color: '#0f172a', fontWeight: 500, margin: 0 }}>
                             {report.key_strengths || 'The student shows steady effort, good understanding, and positive engagement during learning activities.'}
                         </p>
                     </div>
-                    <div style={{ background: isExecutive ? '#FFFDF7' : '#fff7ed', border: isIndustrial ? '2px solid #000' : isExecutive ? '1px solid #C5A059' : '1px solid #fed7aa', borderRadius: radius, padding: '8px 12px', display: 'flex', flexDirection: 'column' }}>
-                        <p style={{ fontSize: 7.5, fontWeight: 900, textTransform: 'uppercase', letterSpacing: '0.26em', color: '#dc2626', marginBottom: 4, display: 'flex', alignItems: 'center', gap: 4, fontStyle: 'italic' }}>
+                    <div style={{ background: isExecutive ? '#FFFDF7' : '#ffffff', border: isIndustrial ? '2px solid #000' : isExecutive ? '1px solid #C5A059' : '1px solid #cbd5e1', borderLeft: isIndustrial ? '4px solid #000' : '4px solid #d97706', borderRadius: radius, padding: '9px 12px', display: 'flex', flexDirection: 'column' }}>
+                        <p style={{ fontSize: 8, fontWeight: 900, textTransform: 'uppercase', letterSpacing: '0.2em', color: '#9a3412', marginBottom: 5, display: 'flex', alignItems: 'center', gap: 4 }}>
                             <BoltIcon className="w-3 h-3 shrink-0" /> Areas for Growth
                         </p>
-                        <p style={{ fontSize: 10.5, lineHeight: 1.45, color: '#7c2d12', fontWeight: 500, fontStyle: 'italic', margin: 0 }}>
+                        <p style={{ fontSize: 10.5, lineHeight: 1.5, color: '#0f172a', fontWeight: 500, margin: 0 }}>
                             {report.areas_for_growth || 'Regular practice, careful revision, and active participation will help the student make stronger progress.'}
                         </p>
                     </div>
@@ -659,22 +660,17 @@ export default function ModernReportCard({ report, orgSettings }: {
                     borderTop: isIndustrial ? '4px solid #000' : isExecutive ? '2px solid #C5A059' : '1px solid #e5e7eb',
                 }}>
                     <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-end', gap: 14 }}>
-                        {/* Signature block */}
+                        {/* Signature block — strictly ONE signatory name under the signature line */}
                         <div>
-                            <p style={{ fontSize: 8, fontWeight: 900, color: '#9ca3af', textTransform: 'uppercase', letterSpacing: '0.15em', marginBottom: 4 }}>Signatory Authority</p>
+                            <p style={{ fontSize: 8, fontWeight: 900, color: '#64748b', textTransform: 'uppercase', letterSpacing: '0.15em', marginBottom: 4 }}>Signatory Authority</p>
                             <img
                                 src={brandContact.signatureImage}
                                 alt="Signature"
                                 style={{ height: 38, objectFit: 'contain', mixBlendMode: 'multiply', marginBottom: 3 }}
                             />
-                            <div style={{ width: 160, height: isIndustrial ? 2 : 1, background: isExecutive ? '#C5A059' : '#111827', marginBottom: 4 }} />
-                            <p style={{ fontSize: 11, fontWeight: 900, textTransform: 'uppercase', fontStyle: 'italic', color: isExecutive ? '#1A1A2E' : '#111' }}>{brandContact.signatory}</p>
-                            <p style={{ fontSize: 8, fontWeight: 700, color: '#9ca3af', textTransform: 'uppercase', letterSpacing: '0.15em' }}>{brandContact.signatoryRole}</p>
-                            {report.instructor_name && (
-                                <p style={{ fontSize: 8, fontWeight: 900, color: accent, textTransform: 'uppercase', letterSpacing: '0.15em', marginTop: 2, fontStyle: 'italic' }}>
-                                    {report.instructor_name}
-                                </p>
-                            )}
+                            <div style={{ width: 165, height: isIndustrial ? 2 : 1.5, background: isExecutive ? '#C5A059' : '#0f172a', marginBottom: 4 }} />
+                            <p style={{ fontSize: 11, fontWeight: 900, textTransform: 'uppercase', color: isExecutive ? '#1A1A2E' : '#0f172a' }}>{brandContact.signatory}</p>
+                            <p style={{ fontSize: 8, fontWeight: 700, color: '#64748b', textTransform: 'uppercase', letterSpacing: '0.12em' }}>{brandContact.signatoryRole}</p>
                         </div>
 
                         {/* Payment notice (optional) */}

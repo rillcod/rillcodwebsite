@@ -69,10 +69,10 @@ function GradeRow({ label, value }: { label: string; value: string | null | unde
 
 function SectionHeaderPremium({ title }: { title: string }) {
     return (
-        <div className="flex items-center gap-4">
-            <h3 className="text-[12px] font-black text-foreground uppercase tracking-[0.15em] shrink-0">{title}</h3>
-            <div className="h-[2px] w-full bg-background flex items-center">
-                <div className="h-[2px] w-8 bg-primary/30" />
+        <div className="flex items-center gap-3">
+            <h3 className="text-[11px] font-black text-slate-900 uppercase tracking-[0.16em] shrink-0">{title}</h3>
+            <div className="h-[1.5px] w-full bg-slate-200 flex items-center">
+                <div className="h-[2px] w-10 bg-indigo-600" />
             </div>
         </div>
     );
@@ -247,35 +247,35 @@ export default function ReportCard({ report, orgSettings }: {
             {/* Background */}
             <div className="absolute top-0 right-0 w-[400px] h-[400px] bg-indigo-50/50 rounded-full blur-3xl -z-10 -mr-40 -mt-40 print:opacity-100" />
             <div className="absolute bottom-0 left-0 w-[500px] h-[500px] bg-violet-50/50 rounded-full blur-3xl -z-10 -ml-40 -mb-40 print:opacity-100" />
-            <div className="absolute inset-0 border-[1px] border-border m-4 pointer-events-none" />
+            <div className="absolute inset-0 border border-slate-200 m-3.5 pointer-events-none" />
 
-            {/* HEADER */}
-            <div className="relative pt-5 pb-3 px-10 bg-card border-b border-border" style={{ borderBottom: '2px solid #e5e7eb', borderLeft: '6px solid #1a1a2e' }}>
+            {/* HEADER — locked to crisp white-paper ink colors */}
+            <div className="relative pt-3.5 pb-2.5 px-8 bg-white" style={{ borderBottom: '2px solid #e2e8f0', borderLeft: '6px solid #1a1a2e' }}>
                 <div className="absolute top-0 right-0 w-32 h-32 bg-indigo-50 skew-x-12 -mr-16" />
                 <div className="flex items-center justify-between relative z-10">
-                    <div className="flex items-center gap-6">
+                    <div className="flex items-center gap-5">
                         <img
                             src={org.logo_url!}
                             alt="Logo"
                             crossOrigin="anonymous"
-                            className="w-16 h-16 object-contain"
+                            className="w-14 h-14 object-contain"
                             onError={e => { (e.target as HTMLImageElement).src = '/logo.png'; }}
                         />
                         <div>
-                            <h1 className="text-xl font-black tracking-tighter uppercase leading-none mb-1 text-slate-900">
+                            <h1 className="text-lg font-black tracking-tighter uppercase leading-none mb-1 text-slate-900">
                                 {org.org_name || 'Rillcod Technologies'}
                             </h1>
                             {report.school_name ? (
-                                <p className="text-xs font-black text-indigo-700 uppercase tracking-[0.14em] mt-1">
+                                <p className="text-xs font-black text-indigo-700 uppercase tracking-[0.14em] mt-0.5">
                                     {report.school_name}
                                 </p>
                             ) : (
-                                <p className="text-[11px] font-bold text-indigo-700 uppercase tracking-[0.25em]">
+                                <p className="text-[10.5px] font-bold text-indigo-700 uppercase tracking-[0.22em]">
                                     {org.org_tagline || 'Pioneering Technical Excellence'}
                                 </p>
                             )}
                             {(org.org_phone || org.org_email) && (
-                                <p className="text-[10px] font-semibold text-slate-600 mt-1">
+                                <p className="text-[9.5px] font-semibold text-slate-600 mt-0.5">
                                     {org.org_phone && <>📞 {org.org_phone}</>}
                                     {org.org_phone && org.org_email && <span className="mx-1.5 opacity-40">·</span>}
                                     {org.org_email && <>✉ {org.org_email}</>}
@@ -284,33 +284,39 @@ export default function ReportCard({ report, orgSettings }: {
                         </div>
                     </div>
                     <div className="text-right">
-                        <div className="inline-block px-3 py-1 bg-amber-50 border border-amber-200 rounded-full mb-2">
-                            <span className="text-[11px] font-black text-amber-700 uppercase tracking-widest">Rillcod Record</span>
+                        <div className="inline-block px-2.5 py-0.5 bg-amber-50 border border-amber-300 rounded-full mb-1">
+                            <span className="text-[10px] font-black text-amber-800 uppercase tracking-widest">Rillcod Record</span>
                         </div>
-                        <h2 className="text-2xl font-black text-foreground uppercase tracking-tighter">{copy.documentTitle}</h2>
+                        <h2 className="text-xl font-black text-slate-900 uppercase tracking-tighter">{copy.documentTitle}</h2>
                     </div>
                 </div>
             </div>
 
-            {/* STATS BAR */}
-            <div className="bg-background border-y border-border px-10 py-2 flex justify-between items-center">
-                <div className="flex gap-8">
+            {/* STATS BAR — crisp slate surface on white paper */}
+            <div className="bg-slate-50 border-y border-slate-200 px-8 py-1.5 flex justify-between items-center">
+                <div className="flex gap-6">
                     <div>
-                        <p className="text-[9px] font-black text-muted-foreground/70 uppercase tracking-widest mb-0.5">ID</p>
-                        <p className="text-[12px] font-black text-foreground">{report.id?.slice(0, 8).toUpperCase() ?? 'PREVIEW'}</p>
+                        <p className="text-[8.5px] font-black text-slate-500 uppercase tracking-widest">ID</p>
+                        <p className="text-[11px] font-black text-slate-900">{report.id?.slice(0, 8).toUpperCase() ?? 'PREVIEW'}</p>
                     </div>
                     <div>
-                        <p className="text-[9px] font-black text-muted-foreground/70 uppercase tracking-widest mb-0.5">Date</p>
-                        <p className="text-[12px] font-black text-foreground">{today}</p>
+                        <p className="text-[8.5px] font-black text-slate-500 uppercase tracking-widest">Date</p>
+                        <p className="text-[11px] font-black text-slate-900">{today}</p>
                     </div>
+                    {report.instructor_name && (
+                        <div>
+                            <p className="text-[8.5px] font-black text-slate-500 uppercase tracking-widest">Instructor</p>
+                            <p className="text-[11px] font-black text-indigo-800">{report.instructor_name}</p>
+                        </div>
+                    )}
                 </div>
-                <div className="flex items-center gap-6">
+                <div className="flex items-center gap-5">
                     {hasPayment && feeStyle && (
                         <div>
-                            <p className="text-[9px] font-black text-muted-foreground/70 uppercase tracking-widest mb-0.5">{report.fee_label || 'Fee'}</p>
+                            <p className="text-[8.5px] font-black text-slate-500 uppercase tracking-widest">{report.fee_label || 'Fee'}</p>
                             <div className="flex items-center gap-1.5">
-                                {report.fee_amount && <span className="text-[12px] font-black text-foreground">₦{report.fee_amount}</span>}
-                                <span className="px-2 py-0.5 rounded-full text-[10px] font-black"
+                                {report.fee_amount && <span className="text-[11px] font-black text-slate-900">₦{report.fee_amount}</span>}
+                                <span className="px-2 py-0.5 rounded-full text-[9.5px] font-black"
                                     style={{ backgroundColor: feeStyle.bg, color: feeStyle.text }}>
                                     {feeStyle.label}
                                 </span>
@@ -318,28 +324,33 @@ export default function ReportCard({ report, orgSettings }: {
                         </div>
                     )}
                     <div>
-                        <p className="text-[9px] font-black text-muted-foreground/70 uppercase tracking-widest mb-0.5">Verify</p>
-                        <p className="text-[12px] font-black text-foreground">
+                        <p className="text-[8.5px] font-black text-slate-500 uppercase tracking-widest">Verify</p>
+                        <p className="text-[11px] font-black text-slate-900">
                             rillcod.com/result-check/{report.verification_code ?? '—'}
                         </p>
                     </div>
                 </div>
             </div>
 
-            <div className="flex-1 px-8 py-4 flex flex-col gap-3.5" style={{ minHeight: 0 }}>
-                {/* ROW 1: BALANCED STUDENT IDENTITY & MODULES BAND (zero dead sidebar gap) */}
-                <div className="grid grid-cols-12 gap-4 items-stretch">
+            <div className="flex-1 px-8 py-3 flex flex-col gap-3" style={{ minHeight: 0 }}>
+                {/* ROW 1: COMPACT STUDENT IDENTITY & MODULES BAND (leaves generous room for Certificate) */}
+                <div className="grid grid-cols-12 gap-3.5 items-stretch">
                     {/* Student Participant panel */}
-                    <div className="col-span-7 bg-white rounded-2xl px-4 py-3 border border-slate-300 flex flex-col justify-between" style={{ borderLeft: '5px solid #1a1a2e' }}>
-                        <div>
-                            <p className="text-[9px] font-black uppercase tracking-[0.2em] text-slate-500 mb-0.5">Student Participant</p>
-                            <p className="text-base font-black text-slate-900 leading-tight">{report.student_name ?? '—'}</p>
+                    <div className="col-span-7 bg-white rounded-2xl px-4 py-2.5 border border-slate-300 flex flex-col justify-between" style={{ borderLeft: '5px solid #1a1a2e' }}>
+                        <div className="flex items-baseline justify-between gap-2">
+                            <p className="text-[8.5px] font-black uppercase tracking-[0.2em] text-slate-500">Student Participant</p>
+                            <p className="text-[10px] font-bold text-indigo-700 truncate">
+                                {['basic', 'secondary', 'unified', 'school'].includes(report.school_section ?? '')
+                                    ? `${report.report_term ?? '—'}${report.report_period ? ` · ${report.report_period}` : ''}`
+                                    : (report.course_duration ?? report.report_term ?? '—')}
+                            </p>
                         </div>
-                        <div className="h-px bg-slate-200 my-2" />
-                        <div className="grid grid-cols-2 gap-x-4 gap-y-1.5">
-                            <div className="col-span-2">
-                                <p className="text-[8.5px] font-black uppercase tracking-widest text-slate-500">Programme</p>
-                                <p className="text-[12px] font-bold text-slate-900 leading-snug">{report.course_name ?? '—'}</p>
+                        <p className="text-[15px] font-black text-slate-900 leading-tight mt-0.5">{report.student_name ?? '—'}</p>
+                        <div className="h-px bg-slate-200 my-1.5" />
+                        <div className="grid grid-cols-3 gap-x-3 gap-y-1">
+                            <div className="col-span-3">
+                                <p className="text-[8px] font-black uppercase tracking-widest text-slate-500">Programme / Course</p>
+                                <p className="text-[11.5px] font-bold text-slate-900 leading-snug truncate">{report.course_name ?? '—'}</p>
                             </div>
                             {(() => {
                                 const clsIdentity = resolveReportClassIdentity({
@@ -350,14 +361,14 @@ export default function ReportCard({ report, orgSettings }: {
                                     <>
                                         {clsIdentity.classLabel && (
                                             <div>
-                                                <p className="text-[8.5px] font-black uppercase tracking-widest text-slate-500">Class</p>
-                                                <p className="text-[11.5px] font-bold text-slate-800">{clsIdentity.classLabel}</p>
+                                                <p className="text-[8px] font-black uppercase tracking-widest text-slate-500">Class</p>
+                                                <p className="text-[11px] font-bold text-slate-800 truncate">{clsIdentity.classLabel}</p>
                                             </div>
                                         )}
                                         {(clsIdentity.sectionLabel || !clsIdentity.classLabel) && (
                                             <div>
-                                                <p className="text-[8.5px] font-black uppercase tracking-widest text-slate-500">{clsIdentity.classLabel ? 'Section' : 'Class / Section'}</p>
-                                                <p className="text-[11.5px] font-bold text-slate-800">{clsIdentity.sectionLabel || clsIdentity.rawSection || '—'}</p>
+                                                <p className="text-[8px] font-black uppercase tracking-widest text-slate-500">{clsIdentity.classLabel ? 'Section' : 'Class / Section'}</p>
+                                                <p className="text-[11px] font-bold text-slate-800 truncate">{clsIdentity.sectionLabel || clsIdentity.rawSection || '—'}</p>
                                             </div>
                                         )}
                                     </>
@@ -365,32 +376,22 @@ export default function ReportCard({ report, orgSettings }: {
                             })()}
                             {report.gender && (
                                 <div>
-                                    <p className="text-[8.5px] font-black uppercase tracking-widest text-slate-500">Gender</p>
-                                    <p className="text-[11.5px] font-bold text-slate-800 capitalize">{report.gender}</p>
+                                    <p className="text-[8px] font-black uppercase tracking-widest text-slate-500">Gender</p>
+                                    <p className="text-[11px] font-bold text-slate-800 capitalize">{report.gender}</p>
                                 </div>
                             )}
-                            <div>
-                                <p className="text-[8.5px] font-black uppercase tracking-widest text-slate-500">
-                                    {['basic', 'secondary', 'unified', 'school'].includes(report.school_section ?? '') ? 'Academic Term' : 'Duration'}
-                                </p>
-                                <p className="text-[11.5px] font-bold text-slate-800">
-                                    {['basic', 'secondary', 'unified', 'school'].includes(report.school_section ?? '')
-                                        ? `${report.report_term ?? '—'}${report.report_period ? ` · ${report.report_period}` : ''}`
-                                        : (report.course_duration ?? report.report_term ?? '—')}
-                                </p>
-                            </div>
                         </div>
                     </div>
 
-                    {/* Modules — matched height beside identity */}
-                    <div className="col-span-5 flex flex-col gap-2">
-                        <div className="flex-1 flex flex-col justify-center" style={{ backgroundColor: '#f1f5f9', border: '1px solid #cbd5e1', borderRadius: 14, padding: '8px 14px' }}>
-                            <p style={{ fontSize: 8.5, fontWeight: 900, color: '#64748b', textTransform: 'uppercase', letterSpacing: '0.12em', marginBottom: 3 }}>Current Module</p>
-                            <p style={{ fontSize: 12.5, fontWeight: 700, color: '#1e293b', lineHeight: 1.3 }}>{report.current_module || '—'}</p>
+                    {/* Modules — compact matched height beside identity */}
+                    <div className="col-span-5 flex flex-col gap-1.5">
+                        <div className="flex-1 flex flex-col justify-center" style={{ backgroundColor: '#f8fafc', border: '1px solid #cbd5e1', borderRadius: 12, padding: '6px 12px' }}>
+                            <p style={{ fontSize: 8, fontWeight: 900, color: '#475569', textTransform: 'uppercase', letterSpacing: '0.12em', marginBottom: 2 }}>Current Module</p>
+                            <p style={{ fontSize: 11.5, fontWeight: 700, color: '#0f172a', lineHeight: 1.25 }}>{report.current_module || '—'}</p>
                         </div>
-                        <div className="flex-1 flex flex-col justify-center" style={{ backgroundColor: '#ede9fe', border: '1px solid #c4b5fd', borderRadius: 14, padding: '8px 14px' }}>
-                            <p style={{ fontSize: 8.5, fontWeight: 900, color: '#7c3aed', textTransform: 'uppercase', letterSpacing: '0.12em', marginBottom: 3 }}>Upcoming Module</p>
-                            <p style={{ fontSize: 12.5, fontWeight: 700, color: '#4c1d95', lineHeight: 1.3 }}>{report.next_module || '—'}</p>
+                        <div className="flex-1 flex flex-col justify-center" style={{ backgroundColor: '#f5f3ff', border: '1px solid #c4b5fd', borderRadius: 12, padding: '6px 12px' }}>
+                            <p style={{ fontSize: 8, fontWeight: 900, color: '#6d28d9', textTransform: 'uppercase', letterSpacing: '0.12em', marginBottom: 2 }}>Upcoming Module</p>
+                            <p style={{ fontSize: 11.5, fontWeight: 700, color: '#3b0764', lineHeight: 1.25 }}>{report.next_module || '—'}</p>
                         </div>
                     </div>
                 </div>
@@ -401,8 +402,8 @@ export default function ReportCard({ report, orgSettings }: {
                     {showScores ? (
                     <div className="grid grid-cols-12 gap-4 items-stretch">
 
-                        {/* Left — scores & non-calc activities */}
-                        <div className="col-span-8 bg-background border border-border rounded-2xl px-4 py-3.5 flex flex-col gap-2.5">
+                        {/* Left — scores & non-calc activities (locked white-paper colors) */}
+                        <div className="col-span-8 bg-white border border-slate-300 rounded-2xl px-4 py-3 flex flex-col gap-2">
                             {board ? (
                                 <>
                                     <div className="flex items-center justify-between gap-2">
@@ -532,8 +533,8 @@ export default function ReportCard({ report, orgSettings }: {
                                     subTextColor="#475569"
                                     size={116}
                                 />
-                                <div className="inline-block px-3.5 py-1 bg-card rounded-full border border-border">
-                                    <span className="text-[11px] font-black uppercase tracking-widest text-foreground/80">
+                                <div className="inline-block px-3.5 py-1 bg-white rounded-full border border-slate-300">
+                                    <span className="text-[10.5px] font-black uppercase tracking-widest text-slate-900">
                                         {board && !board.complete ? 'Awaiting all papers' : grade.label}
                                     </span>
                                 </div>
@@ -552,64 +553,54 @@ export default function ReportCard({ report, orgSettings }: {
                 </div>
 
 
-                {/* ROW 3: EVALUATION — balanced proportion with clean breathing room */}
-                <div className={`grid grid-cols-2 gap-4 ${showCertificate ? 'shrink-0' : 'flex-1'}`} style={{ minHeight: 92 }}>
-                    <div className="flex flex-col gap-1.5">
-                        <SectionHeaderPremium title="Core Strengths" />
-                        <div className="flex-1 p-3 bg-emerald-50/50 border border-emerald-200/80 rounded-2xl">
-                            <p className="text-[11px] leading-relaxed text-emerald-900/90 font-medium">
-                                {report.key_strengths || 'The student shows consistent effort and a dedicated approach to theoretical concepts, displaying high focus during complex sessions.'}
-                            </p>
-                        </div>
+                {/* ROW 3: EVALUATION — crisp white-paper contrast (no washed-out text in light or dark mode) */}
+                <div className={`grid grid-cols-2 gap-3.5 ${showCertificate ? 'shrink-0' : 'flex-1'}`} style={{ minHeight: 86 }}>
+                    <div className="flex flex-col rounded-xl bg-white border border-slate-300 p-3" style={{ borderLeft: '4px solid #059669' }}>
+                        <p className="text-[9.5px] font-black uppercase tracking-[0.16em] text-emerald-800 mb-1.5">Core Strengths</p>
+                        <p className="text-[11px] leading-relaxed text-slate-800 font-medium">
+                            {report.key_strengths || 'The student shows consistent effort and a dedicated approach to theoretical concepts, displaying high focus during complex sessions.'}
+                        </p>
                     </div>
-                    <div className="flex flex-col gap-1.5">
-                        <SectionHeaderPremium title="Growth Focus" />
-                        <div className="flex-1 p-3 bg-amber-50/50 border border-amber-200/80 rounded-2xl">
-                            <p className="text-[11px] leading-relaxed text-amber-900/90 font-medium">
-                                {report.areas_for_growth || 'Further immersion in practical projects will help build implementation confidence and speed in real-world environments.'}
-                            </p>
-                        </div>
+                    <div className="flex flex-col rounded-xl bg-white border border-slate-300 p-3" style={{ borderLeft: '4px solid #d97706' }}>
+                        <p className="text-[9.5px] font-black uppercase tracking-[0.16em] text-amber-800 mb-1.5">Areas for Growth</p>
+                        <p className="text-[11px] leading-relaxed text-slate-800 font-medium">
+                            {report.areas_for_growth || 'Further immersion in practical projects will help build implementation confidence and speed in real-world environments.'}
+                        </p>
                     </div>
                 </div>
 
-                {/* CERTIFICATE */}
+                {/* CERTIFICATE — compact, fits comfortably on A4 */}
                 {showCertificate && (
-                    <div style={{ background: 'linear-gradient(135deg, #fffbeb 0%, #fef9e7 100%)', border: '1px solid #fde68a', borderRadius: 24, padding: '10px 20px', textAlign: 'center', position: 'relative', overflow: 'hidden', marginTop: 2 }}>
-                        <div style={{ position: 'absolute', inset: 0, borderRadius: 24, background: 'linear-gradient(135deg, rgba(253,230,138,0.25) 0%, transparent 60%)', pointerEvents: 'none' }} />
-                        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 8, marginBottom: 8 }}>
-                            <div style={{ height: 1, width: 32, background: 'linear-gradient(to right, transparent, #e4a817)', opacity: 0.6 }} />
-                            <div style={{ width: 40, height: 40, borderRadius: '50%', background: 'linear-gradient(135deg, #fef08a 0%, #fcd34d 100%)', display: 'flex', alignItems: 'center', justifyContent: 'center', boxShadow: '0 2px 8px rgba(234,168,23,0.3), inset 0 1px 0 rgba(255,255,255,0.6)' }}>
-                                <CrownIcon className="w-5 h-5" style={{ color: '#92400e' }} />
+                    <div style={{ background: 'linear-gradient(135deg, #fffbeb 0%, #fef9e7 100%)', border: '1.5px solid #f59e0b', borderRadius: 16, padding: '8px 16px', textAlign: 'center', position: 'relative', overflow: 'hidden' }}>
+                        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 8, marginBottom: 4 }}>
+                            <div style={{ height: 1, width: 28, background: 'linear-gradient(to right, transparent, #d97706)', opacity: 0.6 }} />
+                            <div style={{ width: 28, height: 28, borderRadius: '50%', background: 'linear-gradient(135deg, #fef08a 0%, #fcd34d 100%)', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+                                <CrownIcon className="w-4 h-4" style={{ color: '#92400e' }} />
                             </div>
-                            <div style={{ height: 1, width: 32, background: 'linear-gradient(to left, transparent, #e4a817)', opacity: 0.6 }} />
+                            <div style={{ height: 1, width: 28, background: 'linear-gradient(to left, transparent, #d97706)', opacity: 0.6 }} />
                         </div>
-                        <h4 style={{ fontSize: 13, fontWeight: 800, textTransform: 'uppercase', letterSpacing: '0.14em', color: '#a16207', marginBottom: 3 }}>Academic Excellence Award</h4>
-                        <p style={{ fontSize: 10.5, color: '#b45309', lineHeight: 1.5, fontStyle: 'italic', fontWeight: 400, maxWidth: 500, margin: '0 auto', opacity: 0.85 }}>
+                        <h4 style={{ fontSize: 11.5, fontWeight: 900, textTransform: 'uppercase', letterSpacing: '0.14em', color: '#92400e', marginBottom: 2 }}>Academic Excellence Award</h4>
+                        <p style={{ fontSize: 10, color: '#78350f', lineHeight: 1.4, fontWeight: 600, maxWidth: 520, margin: '0 auto' }}>
                             {report.certificate_text || `This document officially recognizes that ${report.student_name} has successfully completed the intensive study programme in ${report.course_name}.`}
                         </p>
                     </div>
                 )}
 
-                {/* SIGNATURES & QR — anchored cleanly to bottom of A4 */}
-                <div className="mt-auto pt-3 border-t-2 border-border">
+                {/* SIGNATURES & QR — strictly ONE signatory name under the signature line */}
+                <div className="mt-auto pt-2.5 border-t-2 border-slate-200">
                     <div style={{ display: 'flex', alignItems: 'flex-end', justifyContent: 'space-between', gap: 16 }}>
 
-                        {/* Left — signature */}
+                        {/* Left — single official signatory */}
                         <div style={{ flexShrink: 0 }}>
-                            <p style={{ fontSize: 10, fontWeight: 900, color: '#9ca3af', textTransform: 'uppercase', letterSpacing: '0.1em', marginBottom: 4 }}>Signatory Authority</p>
+                            <p style={{ fontSize: 9, fontWeight: 900, color: '#64748b', textTransform: 'uppercase', letterSpacing: '0.12em', marginBottom: 3 }}>Signatory Authority</p>
                             <img
                                 src={brandContact.signatureImage}
                                 alt="Official Signature"
-                                style={{ height: 56, width: 'auto', objectFit: 'contain', mixBlendMode: 'multiply' }}
+                                style={{ height: 48, width: 'auto', objectFit: 'contain', mixBlendMode: 'multiply' }}
                             />
-                            <div style={{ width: 180, height: 1, backgroundColor: '#111827', marginBottom: 2 }} />
-                            <p style={{ fontSize: 12, fontWeight: 900, color: '#111827' }}>{brandContact.signatory}</p>
-                            <p style={{ fontSize: 10, fontWeight: 700, color: '#9ca3af', textTransform: 'uppercase' }}>{brandContact.signatoryRole}</p>
-                            {report.instructor_name && (
-                                <p style={{ fontSize: 9, fontWeight: 800, color: '#4f46e5', textTransform: 'uppercase', letterSpacing: '0.1em', marginTop: 2 }}>
-                                    Instructor: {report.instructor_name}
-                                </p>
-                            )}
+                            <div style={{ width: 170, height: 1.5, backgroundColor: '#0f172a', marginBottom: 3 }} />
+                            <p style={{ fontSize: 11.5, fontWeight: 900, color: '#0f172a' }}>{brandContact.signatory}</p>
+                            <p style={{ fontSize: 9.5, fontWeight: 700, color: '#64748b', textTransform: 'uppercase', letterSpacing: '0.08em' }}>{brandContact.signatoryRole}</p>
                         </div>
 
                         {/* Centre — payment notice, 3 lines, centred */}

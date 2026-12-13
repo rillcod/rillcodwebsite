@@ -435,27 +435,23 @@ export default function PrintableReport({ report, orgSettings }: PrintableReport
             </div>
             )}
 
-            {/* Qualitative Insights */}
-            <div style={{ position: 'relative', zIndex: 10, display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '10px', marginBottom: '8px', flex: (showScores && (overall >= 45 || report.has_certificate)) ? '0 0 auto' : 1, minHeight: '90px' }}>
-                <div style={{ padding: '10px 12px', background: C.slate50, border: `1px solid ${C.slate200}` }}>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '6px' }}>
-                        <div style={{ padding: '5px', background: 'rgba(255,145,77,0.1)', border: `1px solid rgba(255,145,77,0.2)`, flexShrink: 0 }}>
-                            <SparklesIcon style={{ width: '14px', height: '14px', color: C.accent }} />
-                        </div>
-                        <h4 style={{ fontSize: '10px', fontWeight: 900, textTransform: 'uppercase', letterSpacing: '0.25em', color: C.black, fontStyle: 'italic' }}>Identified Strengths</h4>
+            {/* Qualitative Insights — crisp white-paper contrast, balanced A4 fill */}
+            <div style={{ position: 'relative', zIndex: 10, display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '10px', marginBottom: '10px', flex: (showScores && (overall >= 45 || report.has_certificate)) ? '0 0 auto' : 1, minHeight: '94px' }}>
+                <div style={{ padding: '10px 12px', background: '#ffffff', border: '1px solid #cbd5e1', borderLeft: '4px solid #059669' }}>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '6px', marginBottom: '5px' }}>
+                        <SparklesIcon style={{ width: '13px', height: '13px', color: '#059669', flexShrink: 0 }} />
+                        <h4 style={{ fontSize: '9.5px', fontWeight: 900, textTransform: 'uppercase', letterSpacing: '0.18em', color: '#065f46' }}>Identified Strengths</h4>
                     </div>
-                    <p style={{ fontSize: '11px', lineHeight: 1.5, color: C.slate600, fontWeight: 700, fontStyle: 'italic' }}>
+                    <p style={{ fontSize: '11px', lineHeight: 1.5, color: '#0f172a', fontWeight: 500 }}>
                         {report.key_strengths || 'The student demonstrates exceptional aptitude in problem-solving and practical work.'}
                     </p>
                 </div>
-                <div style={{ padding: '10px 12px', background: C.slate50, border: `1px solid ${C.slate200}` }}>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '6px' }}>
-                        <div style={{ padding: '5px', background: 'rgba(18,18,18,0.05)', border: `1px solid rgba(18,18,18,0.1)`, flexShrink: 0 }}>
-                            <BoltIcon style={{ width: '14px', height: '14px', color: C.black }} />
-                        </div>
-                        <h4 style={{ fontSize: '10px', fontWeight: 900, textTransform: 'uppercase', letterSpacing: '0.25em', color: C.black, fontStyle: 'italic' }}>Areas for Improvement</h4>
+                <div style={{ padding: '10px 12px', background: '#ffffff', border: '1px solid #cbd5e1', borderLeft: '4px solid #d97706' }}>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '6px', marginBottom: '5px' }}>
+                        <BoltIcon style={{ width: '13px', height: '13px', color: '#d97706', flexShrink: 0 }} />
+                        <h4 style={{ fontSize: '9.5px', fontWeight: 900, textTransform: 'uppercase', letterSpacing: '0.18em', color: '#9a3412' }}>Areas for Improvement</h4>
                     </div>
-                    <p style={{ fontSize: '11px', lineHeight: 1.5, color: C.slate600, fontWeight: 700, fontStyle: 'italic' }}>
+                    <p style={{ fontSize: '11px', lineHeight: 1.5, color: '#0f172a', fontWeight: 500 }}>
                         {report.areas_for_growth || 'Focus on continued practice and revision will strengthen overall performance.'}
                     </p>
                 </div>
@@ -477,18 +473,13 @@ export default function PrintableReport({ report, orgSettings }: PrintableReport
             {/* Signature · Payment Details · QR */}
             <div style={{ position: 'relative', zIndex: 10, marginTop: 'auto', display: 'flex', justifyContent: 'space-between', alignItems: 'flex-end', gap: 16, paddingTop: '14px', borderTop: `2px solid ${C.slate100}` }}>
 
-                {/* Left — single signature */}
+                {/* Left — strictly ONE signatory name under the official signature line */}
                 <div style={{ flexShrink: 0, textAlign: 'center' }}>
-                    <p style={{ fontSize: '8px', fontWeight: 900, color: C.slate400, textTransform: 'uppercase', letterSpacing: '0.15em', marginBottom: 4 }}>Signatory Authority</p>
-                    <img src={brandContact.signatureImage} alt="Official Signature" crossOrigin="anonymous" style={{ height: '40px', margin: '0 auto 8px', opacity: 0.85, filter: 'contrast(1.25)', mixBlendMode: 'multiply' }} />
-                    <div style={{ width: '160px', height: '2.5px', background: C.black, margin: '0 auto 6px' }} />
-                    <p style={{ fontSize: '12px', fontWeight: 900, color: C.black, textTransform: 'uppercase', fontStyle: 'italic' }}>{brandContact.signatory}</p>
-                    <p style={{ fontSize: '9px', fontWeight: 900, color: C.slate400, textTransform: 'uppercase', letterSpacing: '0.1em' }}>{brandContact.signatoryRole}</p>
-                    {report.instructor_name && (
-                        <p style={{ fontSize: '8px', fontWeight: 900, color: C.accent, textTransform: 'uppercase', letterSpacing: '0.12em', marginTop: 2, fontStyle: 'italic' }}>
-                            {report.instructor_name}
-                        </p>
-                    )}
+                    <p style={{ fontSize: '8px', fontWeight: 900, color: '#64748b', textTransform: 'uppercase', letterSpacing: '0.15em', marginBottom: 4 }}>Signatory Authority</p>
+                    <img src={brandContact.signatureImage} alt="Official Signature" crossOrigin="anonymous" style={{ height: '38px', margin: '0 auto 6px', opacity: 0.9, filter: 'contrast(1.25)', mixBlendMode: 'multiply' }} />
+                    <div style={{ width: '160px', height: '2px', background: C.black, margin: '0 auto 5px' }} />
+                    <p style={{ fontSize: '11.5px', fontWeight: 900, color: C.black, textTransform: 'uppercase' }}>{brandContact.signatory}</p>
+                    <p style={{ fontSize: '8.5px', fontWeight: 800, color: '#64748b', textTransform: 'uppercase', letterSpacing: '0.1em' }}>{brandContact.signatoryRole}</p>
                 </div>
 
                 {/* Centre — bank account details (conditional) */}
@@ -501,12 +492,17 @@ export default function PrintableReport({ report, orgSettings }: PrintableReport
                     </div>
                 )}
 
-                {/* Right — QR */}
-                <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '8px', flexShrink: 0 }}>
-                    <div style={{ padding: '12px', background: C.white, border: `1px solid ${C.slate200}` }}>
-                        <HdQrCode value={`https://rillcod.com/result-check/${report.verification_code || 'preview'}?via=qr`} size={80} fgColor={C.black} />
+                {/* Right — QR & Instructor attribution */}
+                <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '5px', flexShrink: 0 }}>
+                    <div style={{ padding: '10px', background: C.white, border: `1px solid ${C.slate200}` }}>
+                        <HdQrCode value={`https://rillcod.com/result-check/${report.verification_code || 'preview'}?via=qr`} size={76} fgColor={C.black} />
                     </div>
-                    <p style={{ fontSize: '9px', fontWeight: 900, color: C.slate400, textTransform: 'uppercase', letterSpacing: '0.4em' }}>Verify Online</p>
+                    <p style={{ fontSize: '8.5px', fontWeight: 900, color: '#475569', textTransform: 'uppercase', letterSpacing: '0.32em' }}>Verify Online</p>
+                    {report.instructor_name && (
+                        <p style={{ fontSize: '8px', fontWeight: 800, color: '#64748b', textTransform: 'uppercase', letterSpacing: '0.08em' }}>
+                            Instructor: {report.instructor_name}
+                        </p>
+                    )}
                 </div>
             </div>
 
