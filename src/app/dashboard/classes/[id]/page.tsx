@@ -219,6 +219,35 @@ export default function ClassDetailPage() {
   const [bulkAdoptingSchool, setBulkAdoptingSchool] = useState(false);
   const [adoptFeedback, setAdoptFeedback] = useState<{ type: 'success' | 'info' | 'error'; text: string; undoIds?: string[]; destId?: string } | null>(null);
   const [undoingAdopt, setUndoingAdopt] = useState(false);
+  // Per-term roster history & automatic past-term lock
+  const [termHistoryList, setTermHistoryList] = useState<Array<{
+    id: string;
+    term_label: string;
+    academic_year: string;
+    is_current: boolean;
+    student_count: number;
+  }>>([]);
+  const [selectedHistoryTermId, setSelectedHistoryTermId] = useState<string>('');
+  const [loadingTermSnapshot, setLoadingTermSnapshot] = useState(false);
+  const [termSnapshot, setTermSnapshot] = useState<{
+    term: { id: string; term_label: string; academic_year: string; is_current: boolean };
+    locked: boolean;
+    counts: { total: number; active: number; withdrawn: number; withReports: number };
+    students: Array<{
+      id: string;
+      full_name: string;
+      email: string | null;
+      grade: string | null;
+      status: 'active' | 'completed' | 'withdrawn';
+      started_at: string | null;
+      ended_at: string | null;
+      has_report: boolean;
+      report_published: boolean;
+      report_id: string | null;
+      overall_score: number | null;
+      overall_grade: string | null;
+    }>;
+  } | null>(null);
   const [lastCheckedEnrollId, setLastCheckedEnrollId] = useState<string | null>(null);
   const [rosterSort, setRosterSort] = useState<'attention' | 'name_asc' | 'name_desc' | 'grade'>('attention');
   const [bulkSettingGrade, setBulkSettingGrade] = useState(false);
@@ -589,8 +618,43 @@ export default function ClassDetailPage() {
       .finally(() => {
         if (!cancelled) setLoadingSchoolPool(false);
       });
+    fetch(`/api/classes/${id}/term-history`, { cache: 'no-store' })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((json) => {
+        if (!cancelled && json && Array.isArray(json.terms)) {
+          setTermHistoryList(json.terms);
+        }
+      })
+      .catch(() => { });
     return () => { cancelled = true; };
   }, [activeOperation, id, profile?.role, enrollments.length]);
+
+  const handleSelectHistoryTerm = async (termId: string) => {
+    setSelectedHistoryTermId(termId);
+    if (!termId) {
+      setTermSnapshot(null);
+      return;
+    }
+    setLoadingTermSnapshot(true);
+    try {
+      const res = await fetch(`/api/classes/${id}/term-history?term_id=${encodeURIComponent(termId)}`, {
+        cache: 'no-store',
+      });
+      const json = await res.json().catch(() => ({}));
+      if (res.ok && json?.term) {
+        setTermSnapshot({
+          term: json.term,
+          locked: Boolean(json.locked),
+          counts: json.counts ?? { total: 0, active: 0, withdrawn: 0, withReports: 0 },
+          students: Array.isArray(json.students) ? json.students : [],
+        });
+      }
+    } catch {
+      setTermSnapshot(null);
+    } finally {
+      setLoadingTermSnapshot(false);
+    }
+  };
 
   // Keep the realtime matcher in step with this class's loaded work.
   // Must stay above early returns — conditional hooks crash the page after load.
@@ -2722,17 +2786,36 @@ export default function ClassDetailPage() {
                       </button>
                       {isStaff && (() => {
                         const unconfirmedCnt = currentTermStudents.filter((s: any) => s.session_status === 'carryover_unconfirmed').length;
+                        const pastTerms = termHistoryList.filter((t) => !t.is_current);
+                        const viewingLockedTerm = Boolean(selectedHistoryTermId);
                         return (
                           <div className="flex flex-wrap items-center gap-2">
-                            <button
-                              type="button"
-                              onClick={() => openAddAndAdoptModal('current')}
-                              className="inline-flex min-h-10 items-center justify-center gap-1.5 rounded-xl bg-emerald-700 hover:bg-emerald-800 px-3.5 py-2 text-xs font-black text-white transition-colors shadow-sm touch-manipulation"
-                            >
-                              <UserPlusIcon className="h-3.5 w-3.5 shrink-0" />
-                              <span>+ Add &amp; Adopt Students</span>
-                            </button>
-                            {currentTermStudents.length > 0 && (
+                            {pastTerms.length > 0 && (
+                              <select
+                                aria-label="View class roster by term"
+                                value={selectedHistoryTermId}
+                                onChange={(e) => void handleSelectHistoryTerm(e.target.value)}
+                                className="min-h-10 rounded-xl border border-border bg-card px-3 py-2 text-xs font-bold text-foreground focus:outline-none focus:border-primary"
+                              >
+                                <option value="">Current Term (Live)</option>
+                                {pastTerms.map((t) => (
+                                  <option key={t.id} value={t.id}>
+                                    🔒 {t.term_label} {t.academic_year} ({t.student_count})
+                                  </option>
+                                ))}
+                              </select>
+                            )}
+                            {!viewingLockedTerm && (
+                              <button
+                                type="button"
+                                onClick={() => openAddAndAdoptModal('current')}
+                                className="inline-flex min-h-10 items-center justify-center gap-1.5 rounded-xl bg-emerald-700 hover:bg-emerald-800 px-3.5 py-2 text-xs font-black text-white transition-colors shadow-sm touch-manipulation"
+                              >
+                                <UserPlusIcon className="h-3.5 w-3.5 shrink-0" />
+                                <span>+ Add &amp; Adopt Students</span>
+                              </button>
+                            )}
+                            {!viewingLockedTerm && currentTermStudents.length > 0 && (
                               <button
                                 type="button"
                                 disabled={savingSessionConfirm}
@@ -3146,7 +3229,102 @@ export default function ClassDetailPage() {
                       />
                     )}
 
-                    {rosterOpen && (isStaff || rosterShowSearch || currentTermStudents.length + inactiveTermStudents.length > 0) && (() => {
+                    {rosterOpen && selectedHistoryTermId && (
+                      <div className="rounded-2xl border border-primary/30 bg-card p-4 space-y-3">
+                        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border pb-3">
+                          <div>
+                            <div className="flex flex-wrap items-center gap-2">
+                              <span className="inline-flex items-center px-2 py-0.5 rounded-md bg-primary/10 border border-primary/25 text-[10px] font-black uppercase tracking-wider text-primary">
+                                🔒 Locked Term Snapshot
+                              </span>
+                              <span className="text-sm font-black text-foreground">
+                                {termSnapshot?.term.term_label || 'Past Term'} {termSnapshot?.term.academic_year || ''}
+                              </span>
+                            </div>
+                            <p className="text-[11px] text-muted-foreground mt-1">
+                              Read-only historical record — past term headcount and reports stay sealed even when students join or leave later.
+                            </p>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => void handleSelectHistoryTerm('')}
+                            className="inline-flex min-h-9 items-center gap-1.5 rounded-xl bg-primary px-3.5 py-1.5 text-xs font-black text-primary-foreground hover:opacity-90 transition-opacity"
+                          >
+                            ← Back to Current Term (Live)
+                          </button>
+                        </div>
+
+                        {loadingTermSnapshot ? (
+                          <div className="flex items-center justify-center py-10 gap-2 text-xs font-bold text-muted-foreground">
+                            <ArrowPathIcon className="h-4 w-4 animate-spin text-primary" />
+                            Loading locked term snapshot…
+                          </div>
+                        ) : !termSnapshot || termSnapshot.students.length === 0 ? (
+                          <p className="text-xs text-muted-foreground py-6 text-center">
+                            No students recorded for this term snapshot.
+                          </p>
+                        ) : (
+                          <>
+                            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                              <div className="rounded-xl border border-border bg-muted/30 px-3 py-2">
+                                <p className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground">Total in Term</p>
+                                <p className="text-base font-black text-foreground tabular-nums">{termSnapshot.counts.total}</p>
+                              </div>
+                              <div className="rounded-xl border border-emerald-500/25 bg-emerald-500/10 px-3 py-2">
+                                <p className="text-[10px] font-bold uppercase tracking-wider text-emerald-700 dark:text-emerald-400">Active / Completed</p>
+                                <p className="text-base font-black text-emerald-700 dark:text-emerald-300 tabular-nums">{termSnapshot.counts.active}</p>
+                              </div>
+                              <div className="rounded-xl border border-amber-500/25 bg-amber-500/10 px-3 py-2">
+                                <p className="text-[10px] font-bold uppercase tracking-wider text-amber-800 dark:text-amber-300">Left / Withdrawn</p>
+                                <p className="text-base font-black text-amber-800 dark:text-amber-200 tabular-nums">{termSnapshot.counts.withdrawn}</p>
+                              </div>
+                              <div className="rounded-xl border border-primary/25 bg-primary/10 px-3 py-2">
+                                <p className="text-[10px] font-bold uppercase tracking-wider text-primary">Reports Recorded</p>
+                                <p className="text-base font-black text-primary tabular-nums">{termSnapshot.counts.withReports}</p>
+                              </div>
+                            </div>
+                            <div className="divide-y divide-border rounded-xl border border-border overflow-hidden">
+                              {termSnapshot.students.map((s, idx) => (
+                                <div key={s.id} className="flex flex-wrap items-center justify-between gap-2 px-3.5 py-2.5 bg-background/60 text-xs">
+                                  <div className="flex items-center gap-2.5 min-w-0">
+                                    <span className="text-[10px] font-mono font-bold text-muted-foreground w-5">{idx + 1}.</span>
+                                    <div className="min-w-0">
+                                      <p className="font-bold text-foreground truncate">{s.full_name}</p>
+                                      <p className="text-[10px] text-muted-foreground">
+                                        {s.grade || cls?.name || 'Learner'}
+                                        {s.overall_score != null ? ` · Score: ${s.overall_score}%${s.overall_grade ? ` (${s.overall_grade})` : ''}` : ''}
+                                      </p>
+                                    </div>
+                                  </div>
+                                  <div className="flex items-center gap-1.5 shrink-0">
+                                    <span className={`px-2 py-0.5 rounded-md text-[10px] font-bold border ${
+                                      s.status === 'withdrawn'
+                                        ? 'bg-amber-500/10 text-amber-800 dark:text-amber-300 border-amber-500/30'
+                                        : 'bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 border-emerald-500/30'
+                                    }`}>
+                                      {s.status === 'withdrawn' ? 'Left / Withdrawn' : 'Enrolled'}
+                                    </span>
+                                    {s.has_report && (
+                                      <Link
+                                        href={learnerReportHref(s.report_published ? 'publish' : 'write', {
+                                          studentId: s.id,
+                                          classId: id,
+                                        })}
+                                        className="px-2 py-0.5 rounded-md border border-primary/30 bg-primary/10 text-primary text-[10px] font-bold hover:bg-primary/20"
+                                      >
+                                        {s.report_published ? 'View Report' : 'Draft Report'}
+                                      </Link>
+                                    )}
+                                  </div>
+                                </div>
+                              ))}
+                            </div>
+                          </>
+                        )}
+                      </div>
+                    )}
+
+                    {rosterOpen && !selectedHistoryTermId && (isStaff || rosterShowSearch || currentTermStudents.length + inactiveTermStudents.length > 0) && (() => {
                       const unconfirmedReturning = currentTermStudents.filter((s: any) => s.session_status === 'carryover_unconfirmed');
                       const confirmedCount = currentTermStudents.length - unconfirmedReturning.length;
                       const feederCandidates = schoolSuggestionsPool.filter(
