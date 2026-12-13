@@ -190,6 +190,10 @@ export default function ClassDetailPage() {
   const [pasteError, setPasteError] = useState<string | null>(null);
   const [rosterSearch, setRosterSearch] = useState(''); // Search/filter on the class roster itself
   const rosterSearchInputRef = useRef<HTMLInputElement | null>(null);
+  const [bgCreatingCount, setBgCreatingCount] = useState(0);
+  const bgCreateQueueRef = useRef<Promise<void>>(Promise.resolve());
+  const bgCreatePendingRef = useRef(0);
+  const bgCreateInFlightNamesRef = useRef<Set<string>>(new Set());
   const [rosterFilter, setRosterFilter] = useState<'active' | 'current_session' | 'prior_session' | 'off_band' | 'needs_report' | 'withdrawn' | 'all'>('current_session');
   const [showNeedsReportOnly, setShowNeedsReportOnly] = useState(false); // roster: only students needing a report
   const [schoolSuggestionsPool, setSchoolSuggestionsPool] = useState<any[]>([]);
@@ -293,7 +297,9 @@ export default function ClassDetailPage() {
 
   const fetchData = async (opts?: { silent?: boolean }) => {
     if (!id || !profile) return;
-    const silent = Boolean(opts?.silent);
+    // Once this class is already on screen, default all post-mutation refreshes to silent
+    // background updates so POST/PATCH/DELETE actions NEVER wipe the page with a full reload spinner.
+    const silent = opts?.silent ?? Boolean(cls && cls.id === id);
     if (!silent) setLoading(true);
     setError(null);
     const supabase = createClient();
@@ -1096,6 +1102,156 @@ export default function ClassDetailPage() {
     } finally {
       setSavingSessionConfirm(false);
     }
+  };
+
+  /**
+   * True non-blocking background student creation queue:
+   * - 0ms optimistic row insert + instant input clear & refocus so teachers can add 5+ students back-to-back without waiting.
+   * - Serialized queue prevents duplicate/colliding POST/PATCH requests.
+   * - Syncs roster silently in the background once the queue drains (never reloads the entire page).
+   */
+  const queueBackgroundStudentAdd = (rawNames: string, gradeOverride?: string) => {
+    if (!id) return;
+    const trimmed = rawNames.trim();
+    if (!trimmed) return;
+    const dedupeKey = trimmed.toLowerCase();
+    if (bgCreateInFlightNamesRef.current.has(dedupeKey)) return;
+    bgCreateInFlightNamesRef.current.add(dedupeKey);
+
+    const chosenGrade =
+      gradeOverride !== undefined
+        ? (gradeOverride && gradeOverride !== '__retain__' ? gradeOverride : '')
+        : quickAddGrade;
+    const effectiveGrade = chosenGrade || defaultEntryGradeForClass() || null;
+
+    // 0ms optimistic placeholder row(s)
+    const splitNames = trimmed.split(/[\r\n,]+/).map((n) => n.trim()).filter(Boolean);
+    const tempIds: string[] = [];
+    const optimisticPlaceholders = splitNames.map((name, idx) => {
+      const tid = `pending-${Date.now()}-${idx}-${Math.random().toString(36).slice(2, 6)}`;
+      tempIds.push(tid);
+      return {
+        id: tid,
+        full_name: name,
+        email: 'Creating login…',
+        grade: effectiveGrade,
+        section_class: cls?.name || null,
+        class_id: id,
+        school_id: cls?.school_id || null,
+        session_status: 'confirmed',
+        roster_status: 'active',
+        has_published_report: false,
+        _saving: true,
+      };
+    });
+
+    setEnrollments((prev) => [...optimisticPlaceholders, ...prev]);
+    setRosterSearch('');
+    setQuickAddInput('');
+    setRosterFilter('current_session');
+    setTimeout(() => rosterSearchInputRef.current?.focus(), 10);
+
+    bgCreatePendingRef.current += 1;
+    setBgCreatingCount(bgCreatePendingRef.current);
+
+    bgCreateQueueRef.current = bgCreateQueueRef.current
+      .then(async () => {
+        try {
+          const res = await fetch(`/api/classes/${id}/enroll`, {
+            method: 'PATCH',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              updates: [],
+              withdrawStudentIds: [],
+              quickAddNames: trimmed,
+              defaultGrade: effectiveGrade || undefined,
+            }),
+          });
+          const json = await res.json().catch(() => ({}));
+          if (!res.ok) throw new Error(json.error || 'Could not add student');
+
+          const added = Array.isArray(json.quickAdded) ? json.quickAdded : [];
+          const ambiguous = Array.isArray(json.quickAmbiguous) ? json.quickAmbiguous : [];
+          const errs = Array.isArray(json.quickErrors) ? json.quickErrors : [];
+          const tempSet = new Set(tempIds);
+
+          // Swap optimistic placeholder(s) with real persisted student record(s)
+          setEnrollments((prev) => {
+            const withoutTemp = prev.filter((p: any) => !tempSet.has(p.id));
+            const existingIds = new Set(withoutTemp.map((p: any) => p.id));
+            const realRows = added
+              .filter((a: any) => a.studentId && !existingIds.has(a.studentId))
+              .map((a: any) => ({
+                id: a.studentId,
+                full_name: a.fullName || trimmed,
+                email: a.email || '',
+                grade: a.grade || effectiveGrade,
+                section_class: cls?.name || null,
+                class_id: id,
+                school_id: cls?.school_id || null,
+                session_status: 'confirmed',
+                roster_status: 'active',
+                has_published_report: false,
+              }));
+            return [...realRows, ...withoutTemp];
+          });
+
+          if (added.length > 0) {
+            const addedIds = new Set(added.map((a: any) => a.studentId).filter(Boolean));
+            setSchoolSuggestionsPool((prev) => prev.filter((s: any) => !addedIds.has(s.id)));
+          }
+
+          const createdWithPwd = added
+            .filter((a: any) => a.password && a.email)
+            .map((a: any) => ({
+              studentId: a.studentId,
+              fullName: a.fullName,
+              email: a.email,
+              password: a.password,
+              grade: a.grade ?? null,
+            }));
+          const resetCreds = Array.isArray(json.resetCredentials) ? json.resetCredentials : [];
+          if (createdWithPwd.length > 0 || resetCreds.length > 0) {
+            setIssuedCredentials((prev) => [
+              ...createdWithPwd,
+              ...resetCreds,
+              ...prev.filter(
+                (p) =>
+                  !createdWithPwd.some((c: any) => c.studentId === p.studentId) &&
+                  !resetCreds.some((r: any) => r.studentId === p.studentId),
+              ),
+            ]);
+          }
+
+          setSessionConfirmNotice({
+            summary: added.length > 0
+              ? `Added ${added.map((a: any) => a.fullName).join(', ')} to ${cls?.name || 'class'}.`
+              : ambiguous.length > 0
+                ? `${ambiguous.length} name(s) matched multiple students — pick below.`
+                : errs.length > 0
+                  ? errs.map((e: any) => `${e.input}: ${e.error}`).join(' · ')
+                  : 'Roster updated.',
+            added,
+            ambiguous,
+            errors: errs,
+          });
+        } catch (e: any) {
+          const tempSet = new Set(tempIds);
+          setEnrollments((prev) => prev.filter((p: any) => !tempSet.has(p.id)));
+          setSessionConfirmNotice({
+            summary: `Could not add “${trimmed}”: ${e?.message || 'Network error'}`,
+            added: [],
+            errors: [{ input: trimmed, error: e?.message || 'Failed' }],
+          });
+        } finally {
+          bgCreateInFlightNamesRef.current.delete(dedupeKey);
+          bgCreatePendingRef.current = Math.max(0, bgCreatePendingRef.current - 1);
+          setBgCreatingCount(bgCreatePendingRef.current);
+          if (bgCreatePendingRef.current === 0) {
+            void refreshRosterSilently();
+          }
+        }
+      });
   };
 
   const submitSessionConfirm = async (
@@ -3084,11 +3240,10 @@ export default function ClassDetailPage() {
                                     isStaff &&
                                     rosterSearch.trim().length >= 2 &&
                                     visibleCurrent.length === 0 &&
-                                    schoolSearchMatches.length === 0 &&
-                                    !savingSessionConfirm
+                                    schoolSearchMatches.length === 0
                                   ) {
                                     e.preventDefault();
-                                    void submitSessionConfirm(true, rosterSearch.trim(), schoolAdoptTargetGrade);
+                                    queueBackgroundStudentAdd(rosterSearch.trim(), schoolAdoptTargetGrade);
                                   }
                                 }}
                                 placeholder={
@@ -3112,12 +3267,11 @@ export default function ClassDetailPage() {
                             {isStaff && rosterSearch.trim().length >= 2 && visibleCurrent.length === 0 && schoolSearchMatches.length === 0 && (
                               <button
                                 type="button"
-                                disabled={savingSessionConfirm}
-                                onClick={() => void submitSessionConfirm(true, rosterSearch.trim(), schoolAdoptTargetGrade)}
-                                className="inline-flex min-h-11 shrink-0 items-center justify-center gap-1.5 rounded-xl bg-emerald-700 hover:bg-emerald-800 px-4 py-2 text-xs font-black text-white shadow-sm transition-colors disabled:opacity-50 touch-manipulation"
+                                onClick={() => queueBackgroundStudentAdd(rosterSearch.trim(), schoolAdoptTargetGrade)}
+                                className="inline-flex min-h-11 shrink-0 items-center justify-center gap-1.5 rounded-xl bg-emerald-700 hover:bg-emerald-800 px-4 py-2 text-xs font-black text-white shadow-sm transition-colors touch-manipulation"
                               >
                                 <UserPlusIcon className="h-4 w-4 shrink-0" />
-                                <span>{savingSessionConfirm ? 'Adding…' : `+ Add “${rosterSearch.trim().slice(0, 18)}${rosterSearch.trim().length > 18 ? '…' : ''}”`}</span>
+                                <span>+ Add “{rosterSearch.trim().slice(0, 18)}{rosterSearch.trim().length > 18 ? '…' : ''}”</span>
                               </button>
                             )}
                             {isStaff && (rosterSearch.trim().length >= 2 || checkedSchoolAdoptIds.size > 0 || confirmedCount === 0 || lastClearedReturningIds.length > 0) && (
@@ -3155,6 +3309,13 @@ export default function ClassDetailPage() {
                               <option value="grade">Sort: Grade</option>
                             </select>
                           </div>
+                          {bgCreatingCount > 0 && (
+                            <div role="status" className="inline-flex items-center gap-2 rounded-lg border border-sky-500/30 bg-sky-500/10 px-3 py-1.5 text-[11px] font-bold text-sky-800 dark:text-sky-200">
+                              <ArrowPathIcon className="h-3.5 w-3.5 animate-spin shrink-0" />
+                              <span>Saving {bgCreatingCount} new student{bgCreatingCount === 1 ? '' : 's'} in background — keep typing to add more…</span>
+                            </div>
+                          )}
+
                           {/* Real-Time Smart Fillup & Origin Identification (extracted component) */}
                           {isStaff && (
                             <ClassSmartStudentLookup
@@ -3182,9 +3343,9 @@ export default function ClassDetailPage() {
                               defaultEntryGrade={defaultEntryGradeForClass()}
                               processingStudent={processingStudent}
                               bulkAdoptingSchool={bulkAdoptingSchool}
-                              savingSessionConfirm={savingSessionConfirm}
+                              savingSessionConfirm={false}
                               onAdoptStudents={bulkAdoptFromSchool}
-                              onRegisterNew={(name) => void submitSessionConfirm(true, name, schoolAdoptTargetGrade)}
+                              onRegisterNew={(name) => queueBackgroundStudentAdd(name, schoolAdoptTargetGrade)}
                               onRequestTransfer={(stu) => setTransferCandidate(stu)}
                               onClearSearch={() => setRosterSearch('')}
                             />
@@ -5763,7 +5924,7 @@ export default function ClassDetailPage() {
         onClose={() => setShowRegisterModal(false)}
         onSuccess={() => {
           setShowRegisterModal(false);
-          fetchData();
+          void refreshRosterSilently();
         }}
         classId={id}
       />
