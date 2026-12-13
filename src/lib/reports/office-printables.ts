@@ -2,6 +2,7 @@ import { getWAECGrade } from '@/lib/grading';
 import { brandContact } from '@/config/brand';
 import {
   formatHostMark,
+  formatHostTotalWithPercent,
   hostLearningEvidence,
   hostPapersFromMetrics,
   hostSchoolScoreboard,
@@ -535,9 +536,9 @@ export function printClassMasterBroadsheet(params: {
           <td style="text-align:center;font-weight:700;">${escapeHtml(formatHostMark(papers.examination))}</td>
           <td style="text-align:center;font-weight:900;font-size:11.5px;color:#0f172a;">${
             totalMark
-              ? `${escapeHtml(formatHostMark(totalMark))} (${totalMark.percent}%)`
+              ? escapeHtml(formatHostTotalWithPercent(totalMark))
               : partTotal
-                ? `<span style="color:#b45309;">${escapeHtml(formatHostMark(partTotal))} (part)</span>`
+                ? `<span style="color:#b45309;">${escapeHtml(formatHostTotalWithPercent(partTotal))} (part)</span>`
                 : '—'
           }</td>
           <td style="text-align:center;font-weight:700;color:#334155;">${escapeHtml(taughtAvg)}</td>

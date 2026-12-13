@@ -6,6 +6,7 @@ import { getWAECGrade, type ScoreWeights } from '@/lib/grading';
 import {
   emptyHostPaperMarks,
   formatHostMark,
+  formatHostTotalWithPercent,
   HOST_PAPER_SCALE_PRESETS,
   hostAssessmentKindFromExam,
   hostAssessmentMetricFields,
@@ -272,7 +273,7 @@ export function QuickClassScoreTable({
       recorded,
       overall: pct,
       grade: pct != null ? getWAECGrade(pct).code : null,
-      displayTotal: total ? formatHostMark(total) : '—',
+      displayTotal: total ? formatHostTotalWithPercent(total) : '—',
       testPct: scoreAuthority === 'host_school' ? null : testPct,
       examPct: scoreAuthority === 'host_school' ? null : examPct,
     };

@@ -51,7 +51,7 @@ import {
   rosterSessionQueryFilters,
 } from '@/lib/reports/session-workflows';
 import { automaticResultHasNoEvidence } from '@/lib/reports/score';
-import { formatHostMark, hostLearningEvidence, hostSchoolScoreboard } from '@/lib/academic/host-marks';
+import { formatHostMark, formatHostTotalWithPercent, hostLearningEvidence, hostSchoolScoreboard } from '@/lib/academic/host-marks';
 import { printClassMasterBroadsheet } from '@/lib/reports/office-printables';
 import { buildSchoolTermReadiness } from '@/lib/reports/term-readiness';
 import { AdminTermReadinessBoard } from '@/components/reports/AdminTermReadinessBoard';
@@ -987,7 +987,12 @@ function ResultsPageInner() {
         // Report status rank: needs-attention first (no report → draft → published) when sorting by status.
         const statusRank = (s: any) => { const r = reportsMap[s.id]; return !r ? 0 : r.is_published ? 2 : 1; };
         const reportMs = (s: any) => { const r = reportsMap[s.id]; const v = dateBasis === 'system' ? r?.updated_at : (r?.report_date || r?.updated_at); return v ? new Date(v).getTime() : 0; };
-        const reportScore = (s: any) => { const r = reportsMap[s.id]; return typeof r?.overall_score === 'number' ? r.overall_score : -1; };
+        const reportScore = (s: any) => {
+            const r = reportsMap[s.id];
+            const hb = hostSchoolScoreboard(r?.engagement_metrics);
+            if (hb?.total?.percent != null) return hb.total.percent;
+            return typeof r?.overall_score === 'number' ? r.overall_score : -1;
+        };
         const gradeLabel = (s: any) => {
             const id = resolveReportClassIdentity({ studentGrade: studentEffectiveGrade(s), sectionClass: studentClassName(s) });
             return id.classLabel || id.rawSection || '';
@@ -2881,7 +2886,7 @@ function ResultsPageInner() {
                                       });
                                       const grade = hb && !hb.complete ? null : (r?.overall_grade ?? null);
                                       const scoreDisplay = hb
-                                          ? formatHostMark(hb.total)
+                                          ? formatHostTotalWithPercent(hb.total)
                                           : r?.overall_score != null && Number.isFinite(Number(r.overall_score))
                                               ? `${Math.round(Number(r.overall_score))}%`
                                               : '—';
