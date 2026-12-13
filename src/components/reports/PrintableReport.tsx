@@ -185,8 +185,7 @@ export default function PrintableReport({ report, orgSettings }: PrintableReport
                     .printable-modern * {
                         box-sizing: border-box !important;
                     }
-                    .printable-modern h2 { font-size: 30px !important; line-height: 1.05 !important; }
-                    .printable-modern h3 { font-size: 60px !important; line-height: 1 !important; }
+                    .printable-modern h2 { font-size: 28px !important; line-height: 1.05 !important; }
                     .no-print { display: none !important; }
                 }
             ` }} />
@@ -200,9 +199,9 @@ export default function PrintableReport({ report, orgSettings }: PrintableReport
             <div style={{
                 position: 'relative', zIndex: 10,
                 display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start',
-                borderBottom: `4px solid ${C.black}`, paddingBottom: '16px', marginBottom: '16px',
+                borderBottom: `4px solid ${C.black}`, paddingBottom: '12px', marginBottom: '12px',
             }}>
-                <div style={{ display: 'flex', gap: '32px' }}>
+                <div style={{ display: 'flex', gap: '16px' }}>
                     <div style={{ padding: '12px', background: C.black }}>
                         <img
                             src={orgSettings?.logo_url || '/logo.png'}
@@ -310,26 +309,24 @@ export default function PrintableReport({ report, orgSettings }: PrintableReport
                             </div>
                             {activeLearningRows.length > 0 && (
                                 <div style={{ marginTop: 8, padding: '8px 10px', background: '#f8fafc', border: '1.5px solid #cbd5e1' }}>
-                                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 6, gap: 8 }}>
-                                        <p style={{ fontSize: '8.5px', fontWeight: 900, color: C.black, textTransform: 'uppercase', letterSpacing: '0.14em', flexShrink: 0 }}>{copy.learningCaption}</p>
-                                    </div>
-                                    <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', columnGap: '14px', rowGap: '8px' }}>
+                                    <p style={{ fontSize: '8.5px', fontWeight: 900, color: C.black, textTransform: 'uppercase', letterSpacing: '0.14em', marginBottom: 6 }}>{copy.learningCaption}</p>
+                                    <div style={{ display: 'grid', gridTemplateColumns: activeLearningRows.length === 1 ? '1fr' : '1fr 1fr', columnGap: '10px', rowGap: '8px' }}>
                                         {activeLearningRows.map((row) => {
                                             const band = learningHabitBand(row.value);
                                             const metricText = row.note || band.label;
                                             return (
-                                                <div key={row.label} style={{ background: '#fff', border: '1px solid #cbd5e1', padding: '5px 7px' }}>
-                                                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: row.value != null ? 3 : 0, gap: 4 }}>
-                                                        <span style={{ fontSize: '8px', fontWeight: 900, color: '#1e293b', textTransform: 'uppercase' }}>{row.label}</span>
-                                                        <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
-                                                            <span style={{ fontSize: '7.5px', fontWeight: 900, color: band.color, background: band.bg, padding: '1px 5px' }}>{metricText}</span>
-                                                            {row.value != null && (
-                                                                <span style={{ fontSize: '10.5px', fontWeight: 900, color: C.black, fontVariantNumeric: 'tabular-nums' }}>{row.value}%</span>
-                                                            )}
-                                                        </span>
+                                                <div key={row.label} style={{ background: '#fff', border: '1px solid #cbd5e1', padding: '6px 8px', display: 'flex', flexDirection: 'column', gap: 4, minWidth: 0 }}>
+                                                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 6 }}>
+                                                        <span style={{ fontSize: '8px', fontWeight: 900, color: '#1e293b', textTransform: 'uppercase', minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{row.label}</span>
+                                                        {row.value != null && (
+                                                            <span style={{ fontSize: '10.5px', fontWeight: 900, color: C.black, fontVariantNumeric: 'tabular-nums', flexShrink: 0 }}>{row.value}%</span>
+                                                        )}
+                                                    </div>
+                                                    <div style={{ display: 'flex', alignItems: 'center' }}>
+                                                        <span style={{ fontSize: '7.5px', fontWeight: 900, color: band.color, background: band.bg, padding: '1.5px 6px', maxWidth: '100%', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{metricText}</span>
                                                     </div>
                                                     {row.value != null && (
-                                                        <div style={{ height: '5.5px', width: '100%', background: '#e2e8f0', border: '1px solid #cbd5e1' }}>
+                                                        <div style={{ height: '5px', width: '100%', background: '#e2e8f0', border: '1px solid #cbd5e1' }}>
                                                             <div style={{ height: '100%', width: `${row.value}%`, background: band.color }} />
                                                         </div>
                                                     )}
@@ -382,21 +379,21 @@ export default function PrintableReport({ report, orgSettings }: PrintableReport
 
                     {consolidatedHabits.length > 0 && (
                         <div style={{ marginTop: 8, padding: '8px 10px', background: '#f8fafc', border: '1.5px solid #cbd5e1' }}>
-                            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '5px' }}>
-                                <p style={{ fontSize: '8px', fontWeight: 900, color: C.black, textTransform: 'uppercase', letterSpacing: '0.14em' }}>
-                                    Classroom Habits &amp; Attendance
-                                </p>
-                            </div>
+                            <p style={{ fontSize: '8px', fontWeight: 900, color: C.black, textTransform: 'uppercase', letterSpacing: '0.14em', marginBottom: '6px' }}>
+                                Classroom Habits &amp; Attendance
+                            </p>
                             <div style={{ display: 'grid', gridTemplateColumns: `repeat(${Math.min(consolidatedHabits.length, 2)}, 1fr)`, gap: '6px' }}>
                                 {consolidatedHabits.map(h => (
-                                    <div key={h.label} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '5px 8px', background: '#ffffff', border: '1px solid #cbd5e1' }}>
-                                        <span style={{ fontSize: '8px', fontWeight: 900, color: C.black, textTransform: 'uppercase', letterSpacing: '0.08em' }}>{h.label}</span>
-                                        <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}>
-                                            {h.badge && (
-                                                <span style={{ fontSize: '7.5px', fontWeight: 900, color: h.color, background: h.bg, padding: '1px 5px' }}>{h.badge}</span>
-                                            )}
-                                            <span style={{ fontSize: '11px', fontWeight: 900, color: C.black }}>{h.value}</span>
-                                        </span>
+                                    <div key={h.label} style={{ display: 'flex', flexDirection: 'column', gap: 3, padding: '6px 8px', background: '#ffffff', border: '1px solid #cbd5e1', minWidth: 0 }}>
+                                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 6 }}>
+                                            <span style={{ fontSize: '8px', fontWeight: 900, color: C.black, textTransform: 'uppercase', letterSpacing: '0.06em', minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{h.label}</span>
+                                            <span style={{ fontSize: '11px', fontWeight: 900, color: C.black, flexShrink: 0, fontVariantNumeric: 'tabular-nums' }}>{h.value}</span>
+                                        </div>
+                                        {h.badge && (
+                                            <div>
+                                                <span style={{ fontSize: '7.5px', fontWeight: 900, color: h.color, background: h.bg, padding: '1.5px 6px', display: 'inline-block', maxWidth: '100%', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{h.badge}</span>
+                                            </div>
+                                        )}
                                     </div>
                                 ))}
                             </div>
@@ -439,7 +436,7 @@ export default function PrintableReport({ report, orgSettings }: PrintableReport
             )}
 
             {/* Qualitative Insights */}
-            <div style={{ position: 'relative', zIndex: 10, display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '8px', marginBottom: '6px' }}>
+            <div style={{ position: 'relative', zIndex: 10, display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '10px', marginBottom: '8px', flex: (showScores && (overall >= 45 || report.has_certificate)) ? '0 0 auto' : 1, minHeight: '90px' }}>
                 <div style={{ padding: '10px 12px', background: C.slate50, border: `1px solid ${C.slate200}` }}>
                     <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '6px' }}>
                         <div style={{ padding: '5px', background: 'rgba(255,145,77,0.1)', border: `1px solid rgba(255,145,77,0.2)`, flexShrink: 0 }}>

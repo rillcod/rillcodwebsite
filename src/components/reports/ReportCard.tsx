@@ -44,10 +44,10 @@ export function letterGrade(pct: number) {
 
 function MetricBar({ label, value, color, displayText }: { label: string; value: number; color: string; displayText?: string }) {
     return (
-        <div className="space-y-1.5">
-            <div className="flex justify-between items-end gap-2">
-                <span className="text-[11px] font-black text-slate-700 uppercase tracking-wider">{label}</span>
-                <span className="text-sm font-black tabular-nums" style={{ color }}>{displayText ?? `${value}/100`}</span>
+        <div className="space-y-1">
+            <div className="flex justify-between items-baseline gap-2 min-w-0">
+                <span className="text-[10.5px] font-black text-slate-700 uppercase tracking-wider truncate min-w-0">{label}</span>
+                <span className="text-xs font-black tabular-nums shrink-0 whitespace-nowrap" style={{ color }}>{displayText ?? `${value}/100`}</span>
             </div>
             <div className="h-2 w-full bg-slate-200 rounded-full overflow-hidden border border-slate-300/70">
                 <div className="h-full rounded-full" style={{ width: `${value}%`, backgroundColor: color }} />
@@ -326,146 +326,156 @@ export default function ReportCard({ report, orgSettings }: {
                 </div>
             </div>
 
-            <div className="flex-1 px-8 py-4 flex flex-col gap-3" style={{ minHeight: 0 }}>
-                {/* PROFILE & PERFORMANCE */}
-                <div className="grid grid-cols-12 gap-6" style={{ alignItems: 'stretch' }}>
-                    {/* Identity */}
-                    <div className="col-span-4 flex flex-col gap-2">
-
-                        {/* Student Participant panel */}
-                        <div className="bg-white rounded-3xl px-5 py-3 border border-slate-300" style={{ borderLeft: '5px solid #1a1a2e' }}>
-                            <p className="text-[10px] font-black uppercase tracking-[0.2em] text-slate-600 mb-1.5">Student Participant</p>
-                            <p className="text-lg font-black text-slate-900 leading-tight mb-0.5">{report.student_name ?? '—'}</p>
-                            <div className="h-px bg-slate-200 my-2.5" />
-                            <div className="space-y-1.5">
-                                <div>
-                                    <p className="text-[9.5px] font-black uppercase tracking-widest text-slate-600">Programme</p>
-                                    <p className="text-[13px] font-bold text-slate-900">{report.course_name ?? '—'}</p>
-                                </div>
-                                {(() => {
-                                    const clsIdentity = resolveReportClassIdentity({
-                                        studentGrade: report.student_grade,
-                                        sectionClass: report.section_class,
-                                    });
-                                    return (
-                                        <>
-                                            {clsIdentity.classLabel && (
-                                                <div>
-                                                    <p className="text-[10px] font-black uppercase tracking-widest text-muted-foreground/70">Class</p>
-                                                    <p className="text-[13px] font-bold text-foreground/80">{clsIdentity.classLabel}</p>
-                                                </div>
-                                            )}
-                                            {(clsIdentity.sectionLabel || !clsIdentity.classLabel) && (
-                                                <div>
-                                                    <p className="text-[10px] font-black uppercase tracking-widest text-muted-foreground/70">{clsIdentity.classLabel ? 'Section' : 'Class / Section'}</p>
-                                                    <p className="text-[13px] font-bold text-foreground/80">{clsIdentity.sectionLabel || clsIdentity.rawSection || '—'}</p>
-                                                </div>
-                                            )}
-                                        </>
-                                    );
-                                })()}
-                                {report.gender && (
-                                    <div>
-                                        <p className="text-[10px] font-black uppercase tracking-widest text-muted-foreground/70">Gender</p>
-                                        <p className="text-[13px] font-bold text-foreground/80 capitalize">{report.gender}</p>
-                                    </div>
-                                )}
-                                <div>
-                                    <p className="text-[10px] font-black uppercase tracking-widest text-muted-foreground/70">
-                                        {['basic', 'secondary', 'unified', 'school'].includes(report.school_section ?? '') ? 'Academic Term' : 'Duration'}
-                                    </p>
-                                    <p className="text-[13px] font-bold text-foreground/80">
-                                        {['basic', 'secondary', 'unified', 'school'].includes(report.school_section ?? '')
-                                            ? `${report.report_term ?? '—'}${report.report_period ? ` · ${report.report_period}` : ''}`
-                                            : (report.course_duration ?? report.report_term ?? '—')}
-                                    </p>
-                                </div>
-                            </div>
+            <div className="flex-1 px-8 py-4 flex flex-col gap-3.5" style={{ minHeight: 0 }}>
+                {/* ROW 1: BALANCED STUDENT IDENTITY & MODULES BAND (zero dead sidebar gap) */}
+                <div className="grid grid-cols-12 gap-4 items-stretch">
+                    {/* Student Participant panel */}
+                    <div className="col-span-7 bg-white rounded-2xl px-4 py-3 border border-slate-300 flex flex-col justify-between" style={{ borderLeft: '5px solid #1a1a2e' }}>
+                        <div>
+                            <p className="text-[9px] font-black uppercase tracking-[0.2em] text-slate-500 mb-0.5">Student Participant</p>
+                            <p className="text-base font-black text-slate-900 leading-tight">{report.student_name ?? '—'}</p>
                         </div>
-
-                        {/* Modules — stacked, always visible */}
-                        <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
-                            <div style={{ backgroundColor: '#f1f5f9', border: '1px solid #cbd5e1', borderRadius: 12, padding: '6px 12px' }}>
-                                <p style={{ fontSize: 9, fontWeight: 900, color: '#64748b', textTransform: 'uppercase', letterSpacing: '0.1em', marginBottom: 3 }}>Current Module</p>
-                                <p style={{ fontSize: 13, fontWeight: 700, color: '#1e293b', lineHeight: 1.3 }}>{report.current_module || '—'}</p>
+                        <div className="h-px bg-slate-200 my-2" />
+                        <div className="grid grid-cols-2 gap-x-4 gap-y-1.5">
+                            <div className="col-span-2">
+                                <p className="text-[8.5px] font-black uppercase tracking-widest text-slate-500">Programme</p>
+                                <p className="text-[12px] font-bold text-slate-900 leading-snug">{report.course_name ?? '—'}</p>
                             </div>
-                            <div style={{ backgroundColor: '#ede9fe', border: '1px solid #c4b5fd', borderRadius: 12, padding: '6px 12px' }}>
-                                <p style={{ fontSize: 9, fontWeight: 900, color: '#7c3aed', textTransform: 'uppercase', letterSpacing: '0.1em', marginBottom: 3 }}>Upcoming Module</p>
-                                <p style={{ fontSize: 13, fontWeight: 700, color: '#4c1d95', lineHeight: 1.3 }}>{report.next_module || '—'}</p>
-                            </div>
-                        </div>
-
-                    </div>
-
-                    {/* Academic Metrics */}
-                    <div className="col-span-8 flex flex-col gap-3">
-                        <SectionHeaderPremium title="Final Performance Assessment" />
-                        {showScores ? (
-                        <div className="flex-1 grid grid-cols-12 gap-4">
-
-                            {/* Left — scores */}
-                            <div className="col-span-8 bg-background border border-border rounded-2xl px-4 py-3.5 flex flex-col gap-2.5">
-                                {board ? (
+                            {(() => {
+                                const clsIdentity = resolveReportClassIdentity({
+                                    studentGrade: report.student_grade,
+                                    sectionClass: report.section_class,
+                                });
+                                return (
                                     <>
-                                        <div className="flex items-center justify-between gap-2">
-                                            <p className="text-[10px] font-black text-slate-700 uppercase tracking-widest">{copy.schoolTestsCaption}</p>
-                                            <span className="text-[9px] font-black uppercase tracking-wider text-indigo-700">
-                                                {board.complete
-                                                    ? (board.papers.length === 3 ? '3 Papers Complete' : `${board.papers.length} Paper${board.papers.length === 1 ? '' : 's'} Recorded`)
-                                                    : 'In Progress'}
-                                            </span>
-                                        </div>
-                                        <div className={`grid gap-2 ${board.papers.length === 1 ? 'grid-cols-1' : board.papers.length === 2 ? 'grid-cols-2' : 'grid-cols-3'}`}>
-                                            {board.papers.map((row) => {
-                                                const pct = row.mark?.percent ?? null;
-                                                return (
-                                                    <div key={row.kind} className="rounded-xl border border-slate-300 bg-white px-2.5 py-2 flex flex-col gap-1">
-                                                        <div className="flex items-center justify-between gap-1">
-                                                            <span className="text-[9px] font-black text-slate-600 uppercase tracking-wider">{row.label}</span>
-                                                            <span className="text-[8.5px] font-bold text-slate-500 uppercase">Max {row.mark?.max ?? (row.kind === 'examination' ? 60 : 20)}</span>
-                                                        </div>
-                                                        <span className="text-base font-black text-slate-900 tabular-nums">{formatHostMark(row.mark)}</span>
-                                                        <div className="h-1.5 w-full rounded-full bg-slate-200 overflow-hidden">
-                                                            <div className="h-full rounded-full bg-indigo-600" style={{ width: `${pct ?? 0}%` }} />
-                                                        </div>
-                                                    </div>
-                                                );
-                                            })}
-                                        </div>
-                                        <div className="flex justify-between items-center rounded-xl bg-indigo-50 border border-indigo-300 px-3 py-1.5">
-                                            <span className="text-[10px] font-black uppercase tracking-widest text-indigo-950">School paper total</span>
-                                            <span className="text-sm font-black text-indigo-950 tabular-nums">
-                                                {formatHostTotalWithPercent(board.total)}
-                                            </span>
-                                        </div>
-                                        {activeLearningItems.length > 0 && (
-                                            <div className="mt-2 rounded-xl border border-slate-300 bg-slate-50 p-2.5 space-y-2">
-                                                <div className="flex items-center justify-between gap-2">
-                                                    <p className="text-[10px] font-black text-slate-800 uppercase tracking-widest">{copy.learningCaption}</p>
-                                                </div>
-                                                <div className="grid grid-cols-2 gap-x-4 gap-y-2">
-                                                    {activeLearningItems.map((item) => (
-                                                        <MetricBar
-                                                            key={item.label}
-                                                            label={item.label}
-                                                            value={item.value ?? 100}
-                                                            color={item.color}
-                                                            displayText={item.note ? (item.value != null ? `${item.note} · ${item.value}%` : item.note) : `${item.value}%`}
-                                                        />
-                                                    ))}
-                                                </div>
+                                        {clsIdentity.classLabel && (
+                                            <div>
+                                                <p className="text-[8.5px] font-black uppercase tracking-widest text-slate-500">Class</p>
+                                                <p className="text-[11.5px] font-bold text-slate-800">{clsIdentity.classLabel}</p>
+                                            </div>
+                                        )}
+                                        {(clsIdentity.sectionLabel || !clsIdentity.classLabel) && (
+                                            <div>
+                                                <p className="text-[8.5px] font-black uppercase tracking-widest text-slate-500">{clsIdentity.classLabel ? 'Section' : 'Class / Section'}</p>
+                                                <p className="text-[11.5px] font-bold text-slate-800">{clsIdentity.sectionLabel || clsIdentity.rawSection || '—'}</p>
                                             </div>
                                         )}
                                     </>
-                                ) : (
-                                    <>
-                                        <div className="flex items-center justify-between border-b-2 border-slate-300 pb-1.5">
-                                            <div>
-                                                <span className="text-[10px] font-black uppercase tracking-widest text-slate-900">Main Academic Performance</span>
-                                                <span className="ml-2 text-[8.5px] font-bold uppercase tracking-wider text-slate-500">Actual Weighted Scores</span>
+                                );
+                            })()}
+                            {report.gender && (
+                                <div>
+                                    <p className="text-[8.5px] font-black uppercase tracking-widest text-slate-500">Gender</p>
+                                    <p className="text-[11.5px] font-bold text-slate-800 capitalize">{report.gender}</p>
+                                </div>
+                            )}
+                            <div>
+                                <p className="text-[8.5px] font-black uppercase tracking-widest text-slate-500">
+                                    {['basic', 'secondary', 'unified', 'school'].includes(report.school_section ?? '') ? 'Academic Term' : 'Duration'}
+                                </p>
+                                <p className="text-[11.5px] font-bold text-slate-800">
+                                    {['basic', 'secondary', 'unified', 'school'].includes(report.school_section ?? '')
+                                        ? `${report.report_term ?? '—'}${report.report_period ? ` · ${report.report_period}` : ''}`
+                                        : (report.course_duration ?? report.report_term ?? '—')}
+                                </p>
+                            </div>
+                        </div>
+                    </div>
+
+                    {/* Modules — matched height beside identity */}
+                    <div className="col-span-5 flex flex-col gap-2">
+                        <div className="flex-1 flex flex-col justify-center" style={{ backgroundColor: '#f1f5f9', border: '1px solid #cbd5e1', borderRadius: 14, padding: '8px 14px' }}>
+                            <p style={{ fontSize: 8.5, fontWeight: 900, color: '#64748b', textTransform: 'uppercase', letterSpacing: '0.12em', marginBottom: 3 }}>Current Module</p>
+                            <p style={{ fontSize: 12.5, fontWeight: 700, color: '#1e293b', lineHeight: 1.3 }}>{report.current_module || '—'}</p>
+                        </div>
+                        <div className="flex-1 flex flex-col justify-center" style={{ backgroundColor: '#ede9fe', border: '1px solid #c4b5fd', borderRadius: 14, padding: '8px 14px' }}>
+                            <p style={{ fontSize: 8.5, fontWeight: 900, color: '#7c3aed', textTransform: 'uppercase', letterSpacing: '0.12em', marginBottom: 3 }}>Upcoming Module</p>
+                            <p style={{ fontSize: 12.5, fontWeight: 700, color: '#4c1d95', lineHeight: 1.3 }}>{report.next_module || '—'}</p>
+                        </div>
+                    </div>
+                </div>
+
+                {/* ROW 2: FULL-WIDTH PERFORMANCE ASSESSMENT (generous horizontal room, zero overlap) */}
+                <div className="flex flex-col gap-2.5">
+                    <SectionHeaderPremium title="Final Performance Assessment" />
+                    {showScores ? (
+                    <div className="grid grid-cols-12 gap-4 items-stretch">
+
+                        {/* Left — scores & non-calc activities */}
+                        <div className="col-span-8 bg-background border border-border rounded-2xl px-4 py-3.5 flex flex-col gap-2.5">
+                            {board ? (
+                                <>
+                                    <div className="flex items-center justify-between gap-2">
+                                        <p className="text-[10px] font-black text-slate-700 uppercase tracking-widest">{copy.schoolTestsCaption}</p>
+                                        <span className="text-[9px] font-black uppercase tracking-wider text-indigo-700">
+                                            {board.complete
+                                                ? (board.papers.length === 3 ? '3 Papers Complete' : `${board.papers.length} Paper${board.papers.length === 1 ? '' : 's'} Recorded`)
+                                                : 'In Progress'}
+                                        </span>
+                                    </div>
+                                    <div className={`grid gap-2 ${board.papers.length === 1 ? 'grid-cols-1' : board.papers.length === 2 ? 'grid-cols-2' : 'grid-cols-3'}`}>
+                                        {board.papers.map((row) => {
+                                            const pct = row.mark?.percent ?? null;
+                                            return (
+                                                <div key={row.kind} className="rounded-xl border border-slate-300 bg-white px-2.5 py-2 flex flex-col gap-1">
+                                                    <div className="flex items-center justify-between gap-1">
+                                                        <span className="text-[9px] font-black text-slate-600 uppercase tracking-wider truncate">{row.label}</span>
+                                                        <span className="text-[8.5px] font-bold text-slate-500 uppercase shrink-0">Max {row.mark?.max ?? (row.kind === 'examination' ? 60 : 20)}</span>
+                                                    </div>
+                                                    <span className="text-base font-black text-slate-900 tabular-nums">{formatHostMark(row.mark)}</span>
+                                                    <div className="h-1.5 w-full rounded-full bg-slate-200 overflow-hidden">
+                                                        <div className="h-full rounded-full bg-indigo-600" style={{ width: `${pct ?? 0}%` }} />
+                                                    </div>
+                                                </div>
+                                            );
+                                        })}
+                                    </div>
+                                    <div className="flex justify-between items-center rounded-xl bg-indigo-50 border border-indigo-300 px-3 py-1.5">
+                                        <span className="text-[10px] font-black uppercase tracking-widest text-indigo-950">School paper total</span>
+                                        <span className="text-sm font-black text-indigo-950 tabular-nums">
+                                            {formatHostTotalWithPercent(board.total)}
+                                        </span>
+                                    </div>
+                                    {activeLearningItems.length > 0 && (
+                                        <div className="mt-1 rounded-xl border border-slate-300 bg-slate-50 p-2.5 space-y-2">
+                                            <p className="text-[9.5px] font-black text-slate-800 uppercase tracking-widest">{copy.learningCaption}</p>
+                                            <div className={`grid gap-2 ${activeLearningItems.length === 1 ? 'grid-cols-1' : 'grid-cols-2'}`}>
+                                                {activeLearningItems.map((item) => (
+                                                    <div key={item.label} className="rounded-lg border border-slate-200 bg-white px-2.5 py-2 flex flex-col gap-1.5 min-w-0">
+                                                        <div className="flex items-center justify-between gap-2 min-w-0">
+                                                            <span className="text-[9px] font-black uppercase tracking-wider text-slate-700 truncate min-w-0">{item.label}</span>
+                                                            {item.value != null && (
+                                                                <span className="text-[11px] font-black text-slate-900 tabular-nums shrink-0">{item.value}%</span>
+                                                            )}
+                                                        </div>
+                                                        {item.note && (
+                                                            <div>
+                                                                <span className="inline-block max-w-full truncate rounded-full px-2 py-0.5 text-[8.5px] font-black" style={{ color: item.color, backgroundColor: `${item.color}18` }}>
+                                                                    {item.note}
+                                                                </span>
+                                                            </div>
+                                                        )}
+                                                        {item.value != null && (
+                                                            <div className="h-1.5 w-full rounded-full bg-slate-200 overflow-hidden">
+                                                                <div className="h-full rounded-full" style={{ width: `${item.value}%`, backgroundColor: item.color }} />
+                                                            </div>
+                                                        )}
+                                                    </div>
+                                                ))}
                                             </div>
-                                            <span className="text-xs font-black text-indigo-700 tabular-nums">{overall} / 100</span>
                                         </div>
+                                    )}
+                                </>
+                            ) : (
+                                <>
+                                    <div className="flex items-center justify-between border-b-2 border-slate-300 pb-1.5">
+                                        <div>
+                                            <span className="text-[10px] font-black uppercase tracking-widest text-slate-900">Main Academic Performance</span>
+                                            <span className="ml-2 text-[8.5px] font-bold uppercase tracking-wider text-slate-500">Actual Weighted Scores</span>
+                                        </div>
+                                        <span className="text-xs font-black text-indigo-700 tabular-nums">{overall} / 100</span>
+                                    </div>
+                                    <div className="space-y-2">
                                         {allocateBalancedAcademicScores(
                                             academicStandardMetrics.map((item) => ({
                                                 ...item,
@@ -481,81 +491,81 @@ export default function ReportCard({ report, orgSettings }: {
                                                 displayText={`${earned} / ${maxMarks}`}
                                             />
                                         ))}
-                                        {consolidatedHabits.length > 0 && (
-                                            <div className="mt-2 rounded-xl border border-slate-300 bg-slate-50 p-2.5 space-y-1.5">
-                                                <div className="flex items-center justify-between">
-                                                    <p className="text-[9.5px] font-black uppercase tracking-widest text-slate-800">Classroom Habits &amp; Attendance</p>
-                                                </div>
-                                                <div className={`grid gap-1.5 ${consolidatedHabits.length > 1 ? 'grid-cols-2' : 'grid-cols-1'}`}>
-                                                    {consolidatedHabits.map((h) => (
-                                                        <div key={h.label} className="flex items-center justify-between gap-2 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5">
-                                                            <span className="text-[9px] font-black uppercase tracking-wider text-slate-700 truncate">{h.label}</span>
-                                                            <span className="inline-flex items-center gap-1.5 shrink-0">
-                                                                {h.badge && (
-                                                                    <span className="rounded-full px-1.5 py-0.5 text-[8.5px] font-black" style={{ color: h.color, backgroundColor: h.bg }}>{h.badge}</span>
-                                                                )}
-                                                                <span className="text-[11px] font-black text-slate-900 tabular-nums">{h.value}</span>
-                                                            </span>
-                                                        </div>
-                                                    ))}
-                                                </div>
-                                            </div>
-                                        )}
-                                    </>
-                                )}
-                            </div>
-
-                            {/* Right — visual score ring & WAEC grade */}
-                            <div className="col-span-4 flex flex-col items-center justify-center bg-slate-50 rounded-[28px] p-4 relative overflow-hidden border border-slate-300" style={{ borderLeft: '4px solid #1a1a2e' }}>
-                                <div className="relative z-10 text-center space-y-2">
-                                    <p className="text-[10px] font-black text-slate-700 uppercase tracking-[0.2em]">
-                                        {board && !board.complete ? 'Result status' : 'WAEC Grade'}
-                                    </p>
-                                    <ReportScoreRing
-                                        percent={board && !board.complete ? 0 : overall}
-                                        gradeCode={board && !board.complete ? '—' : grade.g}
-                                        scoreText={board ? formatHostMark(board.total) : `${overall}/100`}
-                                        strokeColor={board && !board.complete ? '#94a3b8' : grade.color}
-                                        trackColor="#e2e8f0"
-                                        textColor={board && !board.complete ? '#64748b' : grade.color}
-                                        subTextColor="#475569"
-                                        size={108}
-                                    />
-                                    <div className="inline-block px-3.5 py-1 bg-card rounded-full border border-border">
-                                        <span className="text-[11px] font-black uppercase tracking-widest text-foreground/80">
-                                            {board && !board.complete ? 'Awaiting all papers' : grade.label}
-                                        </span>
                                     </div>
+                                    {consolidatedHabits.length > 0 && (
+                                        <div className="mt-1 rounded-xl border border-slate-300 bg-slate-50 p-2.5 space-y-1.5">
+                                            <p className="text-[9.5px] font-black uppercase tracking-widest text-slate-800">Classroom Habits &amp; Attendance</p>
+                                            <div className={`grid gap-2 ${consolidatedHabits.length > 1 ? 'grid-cols-2' : 'grid-cols-1'}`}>
+                                                {consolidatedHabits.map((h) => (
+                                                    <div key={h.label} className="flex flex-col gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 min-w-0">
+                                                        <div className="flex items-center justify-between gap-2 min-w-0">
+                                                            <span className="text-[9px] font-black uppercase tracking-wider text-slate-700 truncate min-w-0">{h.label}</span>
+                                                            <span className="text-[11px] font-black text-slate-900 tabular-nums shrink-0">{h.value}</span>
+                                                        </div>
+                                                        {h.badge && (
+                                                            <div>
+                                                                <span className="inline-block max-w-full truncate rounded-full px-2 py-0.5 text-[8.5px] font-black" style={{ color: h.color, backgroundColor: h.bg }}>{h.badge}</span>
+                                                            </div>
+                                                        )}
+                                                    </div>
+                                                ))}
+                                            </div>
+                                        </div>
+                                    )}
+                                </>
+                            )}
+                        </div>
+
+                        {/* Right — visual score ring & WAEC grade */}
+                        <div className="col-span-4 flex flex-col items-center justify-center bg-slate-50 rounded-[24px] p-4 relative overflow-hidden border border-slate-300" style={{ borderLeft: '4px solid #1a1a2e' }}>
+                            <div className="relative z-10 text-center space-y-2">
+                                <p className="text-[10px] font-black text-slate-700 uppercase tracking-[0.2em]">
+                                    {board && !board.complete ? 'Result status' : 'WAEC Grade'}
+                                </p>
+                                <ReportScoreRing
+                                    percent={board && !board.complete ? 0 : overall}
+                                    gradeCode={board && !board.complete ? '—' : grade.g}
+                                    scoreText={board ? formatHostMark(board.total) : `${overall}/100`}
+                                    strokeColor={board && !board.complete ? '#94a3b8' : grade.color}
+                                    trackColor="#e2e8f0"
+                                    textColor={board && !board.complete ? '#64748b' : grade.color}
+                                    subTextColor="#475569"
+                                    size={116}
+                                />
+                                <div className="inline-block px-3.5 py-1 bg-card rounded-full border border-border">
+                                    <span className="text-[11px] font-black uppercase tracking-widest text-foreground/80">
+                                        {board && !board.complete ? 'Awaiting all papers' : grade.label}
+                                    </span>
                                 </div>
                             </div>
+                        </div>
 
-                        </div>
-                        ) : (
-                        <div className="flex-1 flex flex-col items-center justify-center bg-amber-50/70 border border-amber-200 rounded-2xl px-6 py-8 text-center">
-                            <p className="text-[11px] font-black uppercase tracking-[0.25em] text-amber-800 mb-2">Scores Pending</p>
-                            <p className="text-xs font-semibold text-amber-900/80 max-w-sm leading-relaxed">
-                                Assessment scores have not been finalized for this period yet. Complete score entry in Result Builder before publishing.
-                            </p>
-                        </div>
-                        )}
                     </div>
+                    ) : (
+                    <div className="flex flex-col items-center justify-center bg-amber-50/70 border border-amber-200 rounded-2xl px-6 py-8 text-center">
+                        <p className="text-[11px] font-black uppercase tracking-[0.25em] text-amber-800 mb-2">Scores Pending</p>
+                        <p className="text-xs font-semibold text-amber-900/80 max-w-sm leading-relaxed">
+                            Assessment scores have not been finalized for this period yet. Complete score entry in Result Builder before publishing.
+                        </p>
+                    </div>
+                    )}
                 </div>
 
 
-                {/* EVALUATION — proportionate jurisdiction so Performance leads the card */}
-                <div className="shrink-0 grid grid-cols-2 gap-3 overflow-hidden" style={{ maxHeight: 122 }}>
-                    <div className="flex flex-col gap-1">
+                {/* ROW 3: EVALUATION — balanced proportion with clean breathing room */}
+                <div className={`grid grid-cols-2 gap-4 ${showCertificate ? 'shrink-0' : 'flex-1'}`} style={{ minHeight: 92 }}>
+                    <div className="flex flex-col gap-1.5">
                         <SectionHeaderPremium title="Core Strengths" />
-                        <div className="p-3 bg-emerald-50/50 border border-emerald-100 rounded-2xl">
-                            <p className="text-[11px] leading-snug text-emerald-900/85 font-medium line-clamp-4">
+                        <div className="flex-1 p-3 bg-emerald-50/50 border border-emerald-200/80 rounded-2xl">
+                            <p className="text-[11px] leading-relaxed text-emerald-900/90 font-medium">
                                 {report.key_strengths || 'The student shows consistent effort and a dedicated approach to theoretical concepts, displaying high focus during complex sessions.'}
                             </p>
                         </div>
                     </div>
-                    <div className="flex flex-col gap-1">
+                    <div className="flex flex-col gap-1.5">
                         <SectionHeaderPremium title="Growth Focus" />
-                        <div className="p-3 bg-amber-50/50 border border-amber-100 rounded-2xl">
-                            <p className="text-[11px] leading-snug text-amber-900/85 font-medium line-clamp-4">
+                        <div className="flex-1 p-3 bg-amber-50/50 border border-amber-200/80 rounded-2xl">
+                            <p className="text-[11px] leading-relaxed text-amber-900/90 font-medium">
                                 {report.areas_for_growth || 'Further immersion in practical projects will help build implementation confidence and speed in real-world environments.'}
                             </p>
                         </div>
@@ -580,8 +590,8 @@ export default function ReportCard({ report, orgSettings }: {
                     </div>
                 )}
 
-                {/* SIGNATURES & QR */}
-                <div className="pt-2 border-t-2 border-border">
+                {/* SIGNATURES & QR — anchored cleanly to bottom of A4 */}
+                <div className="mt-auto pt-3 border-t-2 border-border">
                     <div style={{ display: 'flex', alignItems: 'flex-end', justifyContent: 'space-between', gap: 16 }}>
 
                         {/* Left — signature */}
