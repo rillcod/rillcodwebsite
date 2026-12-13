@@ -5045,6 +5045,12 @@ function ReportBuilderInner() {
                                                 academicYear: sessionConfig.report_period,
                                                 instructorName: sessionConfig.instructor_name,
                                                 scoringMode: reportScoreAuthority === 'host_school' ? 'host_papers' : 'rillcod_weighted',
+                                                paperScheme: {
+                                                    scope: hostPaperScope,
+                                                    firstTestMax: studentStats.hostPapers.first_test?.max ?? paperMaxOverrides.first_test ?? (hostPaperScope === 'one_test_exam' ? 30 : 20),
+                                                    secondTestMax: studentStats.hostPapers.second_test?.max ?? paperMaxOverrides.second_test ?? 20,
+                                                    examMax: studentStats.hostPapers.examination?.max ?? paperMaxOverrides.examination ?? (hostPaperScope === 'exam_only' ? 100 : hostPaperScope === 'one_test_exam' ? 70 : 60),
+                                                },
                                             })}
                                             className="inline-flex min-h-10 items-center gap-1.5 rounded-xl border border-border bg-background px-3 py-2 text-xs font-bold text-foreground hover:bg-muted transition-colors"
                                         >

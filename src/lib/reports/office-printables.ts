@@ -708,6 +708,13 @@ export function printClassMasterBroadsheet(params: {
  * Prints an Official Blank Classroom Score & Attendance Recording Sheet (A4 Landscape)
  * so teachers can record scores on paper in the classroom or exam hall and enter or upload them later.
  */
+export interface BlankMarkSheetPaperScheme {
+  scope?: 'three_papers' | 'one_test_exam' | 'exam_only' | 'one_test_only' | 'auto';
+  firstTestMax?: number;
+  secondTestMax?: number;
+  examMax?: number;
+}
+
 export function printBlankClassMarkSheet(params: {
   students: Array<{ id: string; full_name: string; grade?: string | null; section_class?: string | null }>;
   className?: string | null;
@@ -718,8 +725,75 @@ export function printBlankClassMarkSheet(params: {
   academicYear?: string | null;
   instructorName?: string | null;
   scoringMode?: 'rillcod_weighted' | 'host_papers';
+  paperScheme?: BlankMarkSheetPaperScheme | null;
 }): boolean {
-  const isHost = params.scoringMode === 'host_papers';
+  const scope = params.paperScheme?.scope ?? 'three_papers';
+  const isExamOnly = scope === 'exam_only';
+  const isOneTestOnly = scope === 'one_test_only';
+  const isOneTestExam = scope === 'one_test_exam';
+  const firstTestMax = Math.max(1, Math.min(100, Math.round(params.paperScheme?.firstTestMax ?? (isOneTestExam ? 30 : 20))));
+  const secondTestMax = Math.max(1, Math.min(100, Math.round(params.paperScheme?.secondTestMax ?? 20)));
+  const examMax = Math.max(1, Math.min(100, Math.round(params.paperScheme?.examMax ?? (isExamOnly ? 100 : isOneTestExam ? 70 : 60))));
+  const paperTotalMax = isExamOnly
+    ? examMax
+    : isOneTestOnly
+      ? firstTestMax
+      : isOneTestExam
+        ? firstTestMax + examMax
+        : firstTestMax + secondTestMax + examMax;
+
+  const schemeLabel = isExamOnly
+    ? `Exam Only (/${examMax})`
+    : isOneTestOnly
+      ? `Test Only (/${firstTestMax})`
+      : isOneTestExam
+        ? `Test (/${firstTestMax}) + Exam (/${examMax}) = /${paperTotalMax}`
+        : `1st Test (/${firstTestMax}) · 2nd Test (/${secondTestMax}) · Exam (/${examMax}) = /${paperTotalMax}`;
+
+  const coreHeaders: Array<{ label: string; align?: 'left' | 'center' | 'right'; width?: string }> = isExamOnly
+    ? [
+        { label: `Examination (/${examMax})`, align: 'center', width: '96px' },
+        { label: 'Grade', align: 'center', width: '54px' },
+      ]
+    : isOneTestOnly
+      ? [
+          { label: `Test / CA (/${firstTestMax})`, align: 'center', width: '96px' },
+          { label: 'Grade', align: 'center', width: '54px' },
+        ]
+      : isOneTestExam
+      ? [
+          { label: `Test / CA (/${firstTestMax})`, align: 'center', width: '86px' },
+          { label: `Exam (/${examMax})`, align: 'center', width: '84px' },
+          { label: `Total (/${paperTotalMax})`, align: 'center', width: '80px' },
+          { label: 'Grade', align: 'center', width: '52px' },
+        ]
+      : [
+          { label: `1st Test (/${firstTestMax})`, align: 'center', width: '76px' },
+          { label: `2nd Test (/${secondTestMax})`, align: 'center', width: '76px' },
+          { label: `Exam (/${examMax})`, align: 'center', width: '74px' },
+          { label: `Total (/${paperTotalMax})`, align: 'center', width: '74px' },
+          { label: 'Grade', align: 'center', width: '48px' },
+        ];
+
+  const qualifierHeaders: Array<{ label: string; align?: 'left' | 'center' | 'right'; width?: string }> = [
+    { label: 'Classwork %', align: 'center', width: '68px' },
+    { label: 'Practical %', align: 'center', width: '66px' },
+    { label: 'Assign. %', align: 'center', width: '64px' },
+    { label: 'Attend. %', align: 'center', width: '64px' },
+    { label: 'Key Strength / Remark' },
+  ];
+
+  const headers: Array<{ label: string; align?: 'left' | 'center' | 'right'; width?: string }> = [
+    { label: '#', align: 'center', width: '28px' },
+    { label: 'Student Full Name', width: '190px' },
+    { label: 'Class', align: 'center', width: '62px' },
+    ...coreHeaders,
+    ...qualifierHeaders,
+  ];
+
+  const blankCellCount = coreHeaders.length + qualifierHeaders.length;
+  const blankCellsHtml = Array.from({ length: blankCellCount }, () => '<td>&nbsp;</td>').join('');
+
   const rowsHtml = params.students
     .map((s, idx) => {
       const clsIdentity = resolveReportClassIdentity({
@@ -733,74 +807,29 @@ export function printBlankClassMarkSheet(params: {
           <div style="font-weight:800;color:#0f172a;">${escapeHtml(s.full_name)}</div>
         </td>
         <td style="text-align:center;font-size:9.5px;color:#475569;font-weight:700;">${escapeHtml(clsIdentity.classLabel || clsIdentity.combinedLabel)}</td>
-        ${
-          isHost
-            ? `
-          <td>&nbsp;</td>
-          <td>&nbsp;</td>
-          <td>&nbsp;</td>
-          <td>&nbsp;</td>
-          <td>&nbsp;</td>
-          <td>&nbsp;</td>
-          <td>&nbsp;</td>`
-            : `
-          <td>&nbsp;</td>
-          <td>&nbsp;</td>
-          <td>&nbsp;</td>
-          <td>&nbsp;</td>
-          <td>&nbsp;</td>
-          <td>&nbsp;</td>
-          <td>&nbsp;</td>
-          <td>&nbsp;</td>`
-        }
+        ${blankCellsHtml}
       </tr>`;
     })
     .join('');
 
   return openOfficialOfficePrintable({
-    title: 'Official Classroom Score & Attendance Recording Sheet',
-    subtitle: isHost
-      ? 'Offline Exam & Test Mark Sheet (First Test · Second Test · Examination + Classroom Evidence)'
-      : 'Offline 6-Component WAEC Score Collection & Attendance Register',
+    title: 'Official Flexible Score & Learning Qualifier Sheet',
+    subtitle: `Core Academic Papers (${schemeLabel}) + Learning & Activity Qualifiers`,
     docCodePrefix: 'RC-MARKSHEET',
     orientation: 'landscape',
     schoolName: params.schoolName,
     schoolLogoUrl: params.schoolLogoUrl,
     instructionHtml:
-      '<strong>CLASSROOM / EXAM HALL USE:</strong> Record official paper marks and classroom scores clearly in ink. Enter paper marks in the Class Paper Mark Sheet (or upload via <strong>Import Scores</strong> in Result Builder).',
+      '<strong>FLEXIBLE SCORE ENTRY:</strong> Record actual paper marks in the Core columns (leave unused test columns blank if your school uses a single test or exam-only). Optional Learning &amp; Activity Qualifiers (Classwork, Practical, Assignments, Attendance) are recorded in %. Enter in <strong>Quick Class Score Entry</strong> or upload via <strong>Import Scores</strong> in Result Builder.',
     metaItems: [
       { label: 'Class / Cohort', value: params.className || 'Class Roster' },
       { label: 'Course / Module', value: params.courseName || 'Assigned Course' },
       { label: 'Term & Session', value: [params.term, params.academicYear].filter(Boolean).join(' · ') || 'Current Session' },
+      { label: 'Scoring Scheme', value: schemeLabel },
       { label: 'Facilitator', value: params.instructorName || '—' },
       { label: 'Students Listed', value: `${params.students.length} Learners` },
     ],
-    headers: isHost
-      ? [
-          { label: '#', align: 'center', width: '30px' },
-          { label: 'Student Full Name', width: '210px' },
-          { label: 'Class', align: 'center', width: '68px' },
-          { label: 'First Test (/20)', align: 'center', width: '84px' },
-          { label: 'Second Test (/20)', align: 'center', width: '86px' },
-          { label: 'Examination (/60)', align: 'center', width: '92px' },
-          { label: 'Paper Total (/100)', align: 'center', width: '92px' },
-          { label: 'Classwork %', align: 'center', width: '78px' },
-          { label: 'Practical %', align: 'center', width: '78px' },
-          { label: 'Teacher Remark / Notes' },
-        ]
-      : [
-          { label: '#', align: 'center', width: '32px' },
-          { label: 'Student Full Name', width: '210px' },
-          { label: 'Class', align: 'center', width: '64px' },
-          { label: 'Examination (0-100)', align: 'center', width: '84px' },
-          { label: 'Classwork (0-100)', align: 'center', width: '82px' },
-          { label: 'Practical (0-100)', align: 'center', width: '82px' },
-          { label: 'Assign. (0-100)', align: 'center', width: '78px' },
-          { label: 'Attend. (0-100)', align: 'center', width: '78px' },
-          { label: 'Test / CA (0-100)', align: 'center', width: '82px' },
-          { label: 'Total %', align: 'center', width: '68px' },
-          { label: 'Key Strength / Observation' },
-        ],
+    headers,
     rowsHtml,
     signatories: [
       { role: 'Subject Facilitator Signature & Date', name: params.instructorName },

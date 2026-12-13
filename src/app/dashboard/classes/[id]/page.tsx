@@ -173,7 +173,6 @@ export default function ClassDetailPage() {
   const [quickAddInput, setQuickAddInput] = useState('');
   const [quickAddGrade, setQuickAddGrade] = useState('');
   const [savingSessionConfirm, setSavingSessionConfirm] = useState(false);
-  const [onboardOpenSignal, setOnboardOpenSignal] = useState(0);
   const [sessionConfirmNotice, setSessionConfirmNotice] = useState<{
     summary: string;
     added: Array<{ fullName: string; grade: string | null; mode: string; email?: string; password?: string | null }>;
@@ -666,6 +665,14 @@ export default function ClassDetailPage() {
     }
   };
 
+  const openAddAndAdoptModal = (initialMode: 'current' | 'paste' | 'create' = 'current') => {
+    setRosterOpen(true);
+    setShowSessionConfirm(false);
+    setEnrolMode(initialMode);
+    setShowStudentModal(true);
+    void loadAvailableStudents();
+  };
+
   const assignStudent = async (
     studentId: string,
     actionOverride?: 'promote' | 'demote' | 'retain',
@@ -1031,14 +1038,20 @@ export default function ClassDetailPage() {
     } catch { /* non-blocking background sync */ }
   };
 
-  const clearReturningStudentsAfresh = async () => {
+  const clearReturningStudentsAfresh = async (mode: 'unconfirmed_only' | 'all' = 'unconfirmed_only') => {
     if (!id || savingSessionConfirm) return;
-    const targets = currentTermStudents.filter(
+    const unconfirmedTargets = currentTermStudents.filter(
       (s: any) => s.session_status === 'carryover_unconfirmed',
     );
+    const targets = mode === 'all' || unconfirmedTargets.length === 0
+      ? currentTermStudents
+      : unconfirmedTargets;
     if (targets.length === 0) return;
+    const isAllMode = targets.length !== unconfirmedTargets.length || unconfirmedTargets.length === 0;
     const confirmed = window.confirm(
-      `Start afresh and remove ${targets.length} unconfirmed returning student${targets.length === 1 ? '' : 's'} from this class? Their past term reports stay completely safe.`,
+      isAllMode
+        ? `Start afresh and clear all ${targets.length} student${targets.length === 1 ? '' : 's'} from this class roster for ${currentSessionLabel}? All past term reports and records stay 100% safe, and you can Undo immediately.`
+        : `Start afresh and remove ${targets.length} unconfirmed returning student${targets.length === 1 ? '' : 's'} from this class? Their past term reports stay completely safe.`,
     );
     if (!confirmed) return;
     setSavingSessionConfirm(true);
@@ -2557,10 +2570,10 @@ export default function ClassDetailPage() {
                         onClick={() => {
                           selectOperation('roster');
                           setRosterOpen(true);
-                          setOnboardOpenSignal((n) => n + 1);
+                          setRosterFilter('prior_session');
                           setShowSessionConfirm(false);
                           setTimeout(() => {
-                            document.getElementById('new-session-assistant')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+                            document.getElementById('class-roster-section')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
                           }, 80);
                         }}
                         className="rounded-full border border-amber-500/40 bg-amber-500/15 px-2.5 py-1 text-amber-900 dark:text-amber-200 hover:bg-amber-500/25 transition-colors tabular-nums"
@@ -2713,21 +2726,23 @@ export default function ClassDetailPage() {
                           <div className="flex flex-wrap items-center gap-2">
                             <button
                               type="button"
-                              onClick={() => {
-                                setRosterOpen(true);
-                                setShowSessionConfirm(false);
-                                setOnboardOpenSignal((n) => n + 1);
-                              }}
+                              onClick={() => openAddAndAdoptModal('current')}
                               className="inline-flex min-h-10 items-center justify-center gap-1.5 rounded-xl bg-emerald-700 hover:bg-emerald-800 px-3.5 py-2 text-xs font-black text-white transition-colors shadow-sm touch-manipulation"
                             >
                               <UserPlusIcon className="h-3.5 w-3.5 shrink-0" />
-                              <span>{unconfirmedCnt > 0 ? 'Session Setup & Onboard' : '+ Add & Adopt Students'}</span>
-                              {unconfirmedCnt > 0 && (
-                                <span className="rounded-full bg-white/20 px-1.5 py-0.5 text-[10px] font-black text-white">
-                                  {unconfirmedCnt}
-                                </span>
-                              )}
+                              <span>+ Add &amp; Adopt Students</span>
                             </button>
+                            {currentTermStudents.length > 0 && (
+                              <button
+                                type="button"
+                                disabled={savingSessionConfirm}
+                                onClick={() => void clearReturningStudentsAfresh(unconfirmedCnt > 0 ? 'unconfirmed_only' : 'all')}
+                                className="inline-flex min-h-10 items-center justify-center gap-1.5 rounded-xl border border-amber-500/40 bg-amber-500/10 hover:bg-amber-500/20 px-3 py-2 text-xs font-black text-amber-800 dark:text-amber-300 transition-colors disabled:opacity-50 touch-manipulation"
+                                title="Clear roster for a clean new term (past reports stay safe, instant Undo)"
+                              >
+                                <span>{savingSessionConfirm ? 'Clearing…' : '↺ Start Afresh'}</span>
+                              </button>
+                            )}
                             <button
                               type="button"
                               onClick={() => {
@@ -3468,17 +3483,11 @@ export default function ClassDetailPage() {
                                 <div className="flex flex-wrap items-center justify-center gap-2 pt-1">
                                   <button
                                     type="button"
-                                    onClick={() => {
-                                      setShowSessionConfirm(false);
-                                      setOnboardOpenSignal((n) => n + 1);
-                                      setTimeout(() => {
-                                        document.getElementById('new-session-assistant')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
-                                      }, 60);
-                                    }}
+                                    onClick={() => openAddAndAdoptModal('current')}
                                     className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-700 hover:bg-emerald-800 px-4 py-2 text-xs font-black text-white shadow-sm transition-colors"
                                   >
                                     <ClipboardDocumentCheckIcon className="h-3.5 w-3.5" />
-                                    Open New Session Setup ({unconfirmedCarryoverStudents.length})
+                                    Add &amp; Adopt Students
                                   </button>
                                   <button
                                     type="button"
@@ -3502,13 +3511,7 @@ export default function ClassDetailPage() {
                                 <div className="flex flex-wrap items-center justify-center gap-2 pt-1">
                                   <button
                                     type="button"
-                                    onClick={() => {
-                                      setShowSessionConfirm(false);
-                                      setOnboardOpenSignal((n) => n + 1);
-                                      setTimeout(() => {
-                                        document.getElementById('new-session-assistant')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
-                                      }, 60);
-                                    }}
+                                    onClick={() => openAddAndAdoptModal('current')}
                                     className="inline-flex min-h-9 items-center gap-1.5 rounded-xl bg-emerald-700 hover:bg-emerald-800 px-3.5 py-1.5 text-xs font-black text-white shadow-sm transition-colors"
                                   >
                                     <UserPlusIcon className="h-3.5 w-3.5" />
