@@ -637,6 +637,66 @@ export const PartnershipDocumentComposer = forwardRef<ComposerHandle, ComposerPr
 
       {kind === "proposal" ? (
         <div className="space-y-4">
+          {/* 1-Tap Smart Commercial Presets + Live Deal Projection */}
+          {(() => {
+            const enrollNum = Math.max(0, Number(students) || Number(school.student_count) || 0);
+            const feeNum = Math.max(0, Number(customFee) || selectedOffer?.priceFrom || 15000);
+            const sharePct = Math.max(0, Math.min(100, Number(proposedSchoolShare) || 0));
+            const grossTerm = enrollNum * feeNum;
+            const schoolTake = Math.round((grossTerm * sharePct) / 100);
+            const rillcodNet = grossTerm - schoolTake;
+            return (
+              <div className="rounded-2xl border border-primary/25 bg-primary/[0.04] p-3.5 space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="text-[11px] font-black uppercase tracking-wider text-primary">
+                    Quick Commercial Presets
+                  </span>
+                  <span className="text-[11px] text-muted-foreground">
+                    1 tap fills fee, cadence &amp; split
+                  </span>
+                </div>
+                <div className="flex flex-wrap gap-1.5">
+                  {[
+                    { label: "Standard · ₦15k · 30/70", fee: 15000, share: "30", cadence: "1 class per week" },
+                    { label: "High-Volume · ₦10k · 30/70", fee: 10000, share: "30", cadence: "1 class per week" },
+                    { label: "Twice Weekly · ₦20k · 30/70", fee: 20000, share: "30", cadence: "2 classes per week" },
+                    { label: "Premium STEM · ₦25k · 30/70", fee: 25000, share: "30", cadence: "2 classes per week" },
+                  ].map((preset) => (
+                    <button
+                      key={preset.label}
+                      type="button"
+                      onClick={() => {
+                        setOfferTouched(true);
+                        if (!offerCode && PARTNERSHIP_OFFERS[0]) setOfferCode(PARTNERSHIP_OFFERS[0].code);
+                        setCustomFee(String(preset.fee));
+                        setProposedSchoolShare(preset.share);
+                        setCustomCadence(preset.cadence);
+                      }}
+                      className="min-h-8 px-2.5 py-1 rounded-lg border border-border bg-card hover:border-primary/50 hover:text-primary text-[11px] font-bold text-foreground transition-colors touch-manipulation"
+                    >
+                      {preset.label}
+                    </button>
+                  ))}
+                </div>
+                {enrollNum > 0 && (
+                  <div className="grid grid-cols-3 gap-2 pt-2 border-t border-border/60">
+                    <div>
+                      <p className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground">Gross / Term</p>
+                      <p className="text-sm font-black text-foreground tabular-nums">₦{grossTerm.toLocaleString()}</p>
+                    </div>
+                    <div>
+                      <p className="text-[10px] font-bold uppercase tracking-wider text-emerald-700 dark:text-emerald-400">School ({sharePct}%)</p>
+                      <p className="text-sm font-black text-emerald-700 dark:text-emerald-300 tabular-nums">₦{schoolTake.toLocaleString()}</p>
+                    </div>
+                    <div>
+                      <p className="text-[10px] font-bold uppercase tracking-wider text-primary">Rillcod ({100 - sharePct}%)</p>
+                      <p className="text-sm font-black text-primary tabular-nums">₦{rillcodNet.toLocaleString()}</p>
+                    </div>
+                  </div>
+                )}
+              </div>
+            );
+          })()}
           <div className="sm:w-1/2">
             <label className={LABEL} htmlFor="proposal-roll">
               Their enrolment
@@ -804,7 +864,7 @@ export const PartnershipDocumentComposer = forwardRef<ComposerHandle, ComposerPr
                         onClick={() => setCustomCadence(cad.value)}
                         className={`p-2.5 rounded-xl text-xs font-bold border text-left transition-all flex flex-col justify-center min-h-[44px] ${
                           isSelected
-                            ? "bg-emerald-500/15 border-emerald-500 text-emerald-400 shadow-sm"
+                            ? "bg-emerald-500/15 border-emerald-500 text-emerald-800 dark:text-emerald-300 shadow-sm"
                             : "bg-muted/30 border-border/80 text-muted-foreground hover:bg-muted/60 hover:text-foreground"
                         }`}
                       >
@@ -958,7 +1018,7 @@ export const PartnershipDocumentComposer = forwardRef<ComposerHandle, ComposerPr
               <span className="text-xs font-bold text-foreground">
                 Proposed Revenue Share to School
               </span>
-              <span className="text-xs font-mono font-black text-cyan-400">
+              <span className="text-xs font-mono font-black text-primary">
                 School: {proposedSchoolShare}% · Rillcod: {100 - (Number(proposedSchoolShare) || 0)}%
               </span>
             </div>
@@ -977,7 +1037,7 @@ export const PartnershipDocumentComposer = forwardRef<ComposerHandle, ComposerPr
                     onClick={() => setProposedSchoolShare(String(p.school))}
                     className={`min-h-10 sm:min-h-9 p-2.5 rounded-xl border text-xs font-bold text-left transition-all touch-manipulation flex items-center justify-between ${
                       isSelected
-                        ? "bg-emerald-500/15 border-emerald-500 text-emerald-400"
+                        ? "bg-emerald-500/15 border-emerald-500 text-emerald-800 dark:text-emerald-300"
                         : "bg-muted/30 border-border/80 text-muted-foreground hover:bg-muted/60 hover:text-foreground"
                     }`}
                   >
@@ -1121,6 +1181,27 @@ export const PartnershipDocumentComposer = forwardRef<ComposerHandle, ComposerPr
                 value={durationLabel}
                 onChange={(e) => setDurationLabel(e.target.value)}
               />
+              <div className="flex flex-wrap gap-1.5 mt-2">
+                {[
+                  "one academic session",
+                  "three academic terms",
+                  "two academic sessions",
+                  "one term pilot",
+                ].map((dur) => (
+                  <button
+                    key={dur}
+                    type="button"
+                    onClick={() => setDurationLabel(dur)}
+                    className={`px-2 py-1 rounded-lg border text-[10px] font-bold transition-colors ${
+                      durationLabel === dur
+                        ? "border-primary bg-primary/10 text-primary"
+                        : "border-border bg-muted/40 text-muted-foreground hover:text-foreground"
+                    }`}
+                  >
+                    {dur}
+                  </button>
+                ))}
+              </div>
             </div>
           </div>
           <div className="sm:w-1/2">

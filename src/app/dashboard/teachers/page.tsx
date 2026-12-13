@@ -1,7 +1,7 @@
 // @refresh reset
 "use client";
 
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useAuth } from "@/contexts/auth-context";
@@ -75,7 +75,10 @@ function AdminTeacherView() {
   const { profile, loading: authLoading } = useAuth();
   const [teachers, setTeachers] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
+  const hasLoadedRef = useRef(false);
   const [search, setSearch] = useState("");
+  const [schoolSearch, setSchoolSearch] = useState("");
   const [schoolFilter, setSchoolFilter] = useState<
     "all" | "unassigned" | string
   >("all");
@@ -112,6 +115,7 @@ function AdminTeacherView() {
     email: string;
     tempPassword: string;
     name: string;
+    phone?: string;
   } | null>(null);
   const [editingTeacher, setEditingTeacher] = useState<any | null>(null);
   const [swapTarget, setSwapTarget] = useState<any | null>(null);
@@ -123,7 +127,8 @@ function AdminTeacherView() {
   );
 
   const load = async () => {
-    setLoading(true);
+    if (hasLoadedRef.current) setRefreshing(true);
+    else setLoading(true);
     const db = createClient();
     try {
       // Global admin roster via service-role API (not scoped by admin school_id).
@@ -180,13 +185,17 @@ function AdminTeacherView() {
       setTeachers(enriched);
       setSchools((schoolsData as any) ?? []);
       setStaffDeployment(assignmentsMap);
+      hasLoadedRef.current = true;
     } catch (e: any) {
       console.error("Error fetching teachers:", e);
       toast.error(e?.message || "Failed to load teachers");
-      setTeachers([]);
-      setStaffDeployment({});
+      if (!hasLoadedRef.current) {
+        setTeachers([]);
+        setStaffDeployment({});
+      }
     } finally {
       setLoading(false);
+      setRefreshing(false);
     }
   };
 
@@ -260,23 +269,26 @@ function AdminTeacherView() {
         newTeacherId = editingTeacher.id;
         setEditingTeacher(null);
       } else {
+        const chosenSchools = [...selectedSchools];
         const tempPassword =
           inviteForm.password.trim() || generateTempPassword();
-        if (!selectedSchools.length) {
+        if (!chosenSchools.length) {
           throw new Error(
             "Assign at least one school before creating the teacher account."
           );
         }
-        const primarySchoolId = selectedSchools[0];
+        const primarySchoolId = chosenSchools[0];
         const res = await fetch("/api/auth/signup", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
-            email: inviteForm.email,
+            email: inviteForm.email.trim(),
             password: tempPassword,
-            fullName: inviteForm.full_name,
+            fullName: inviteForm.full_name.trim(),
             role: "teacher",
             school_id: primarySchoolId,
+            ...(inviteForm.phone.trim() ? { phone: inviteForm.phone.trim() } : {}),
+            ...(inviteForm.subject.trim() ? { bio: `Subject: ${inviteForm.subject.trim()}` } : {}),
           }),
         });
 
@@ -286,13 +298,16 @@ function AdminTeacherView() {
         newTeacherId = json.user_id;
 
         setCredentials({
-          email: inviteForm.email,
+          email: inviteForm.email.trim(),
           tempPassword,
-          name: inviteForm.full_name,
+          name: inviteForm.full_name.trim(),
+          phone: inviteForm.phone.trim() || undefined,
         });
-        setInviteOk(`Teacher account created for ${inviteForm.full_name}.`);
+        toast.success(`Teacher account created for ${inviteForm.full_name.trim()}`);
       }
 
+      const finalSelectedSchools = [...selectedSchools];
+      const wasEditing = Boolean(editingTeacher);
       setInviteForm({
         full_name: "",
         email: "",
@@ -301,36 +316,40 @@ function AdminTeacherView() {
         password: "",
       });
       setSelectedSchools([]);
+      setSchoolSearch("");
       setShowInvite(false);
 
       if (newTeacherId) {
-        // Sync assignments (Institutional Staff Deployment)
-        const existingAssignments = editingTeacher
+        // Sync assignments in parallel (faster & cleaner)
+        const existingAssignments = wasEditing
           ? staffDeployment[newTeacherId] || []
           : [];
         const toRemove = existingAssignments.filter(
-          (a) => !selectedSchools.includes(a.school_id)
+          (a) => !finalSelectedSchools.includes(a.school_id)
         );
-        const toAdd = selectedSchools.filter(
+        const toAdd = finalSelectedSchools.filter(
           (sid) => !existingAssignments.some((a) => a.school_id === sid)
         );
 
-        for (const a of toRemove) {
-          await fetch("/api/teacher-schools", {
-            method: "DELETE",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ id: a.id }),
-          });
-        }
-        for (const sid of toAdd) {
-          await fetch("/api/teacher-schools", {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ teacher_id: newTeacherId, school_id: sid }),
-          });
-        }
+        await Promise.all([
+          ...toRemove.map((a) =>
+            fetch("/api/teacher-schools", {
+              method: "DELETE",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ id: a.id }),
+            })
+          ),
+          ...toAdd.map((sid) =>
+            fetch("/api/teacher-schools", {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ teacher_id: newTeacherId, school_id: sid }),
+            })
+          ),
+        ]);
       }
-      load();
+      if (wasEditing) toast.success(`Updated ${inviteForm.full_name.trim()}`);
+      void load();
     } catch (err: any) {
       setInviteErr(err?.message ?? "Failed to save teacher.");
     } finally {
@@ -490,17 +509,39 @@ function AdminTeacherView() {
                   </div>
                 </div>
               ))}
-              <button
-                onClick={() => {
-                  navigator.clipboard.writeText(
-                    `Email: ${credentials.email}\nPassword: ${credentials.tempPassword}`
-                  );
-                  setCredentials(null);
-                }}
-                className="w-full flex items-center justify-center gap-2 py-3 bg-emerald-700 hover:bg-emerald-800 text-white text-sm font-bold rounded-xl transition-all"
-              >
-                <ClipboardIcon className="w-4 h-4" /> Copy & Close
-              </button>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                <button
+                  type="button"
+                  onClick={() => {
+                    const msg = `Welcome to Rillcod Academy, ${credentials.name}!\n\nPortal Login: https://rillcod.com/login\nEmail: ${credentials.email}\nTemporary Password: ${credentials.tempPassword}\n\nPlease sign in and change your password on first login.`;
+                    const digits = (credentials.phone || "").replace(/[^0-9]/g, "");
+                    const target = digits.length >= 10 ? (digits.startsWith("0") ? `234${digits.slice(1)}` : digits) : "";
+                    window.open(
+                      target
+                        ? `https://wa.me/${target}?text=${encodeURIComponent(msg)}`
+                        : `https://wa.me/?text=${encodeURIComponent(msg)}`,
+                      "_blank",
+                      "noopener,noreferrer",
+                    );
+                  }}
+                  className="w-full flex items-center justify-center gap-2 py-3 bg-emerald-700 hover:bg-emerald-800 text-white text-sm font-bold rounded-xl transition-all"
+                >
+                  <PhoneIcon className="w-4 h-4" /> Send via WhatsApp
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    navigator.clipboard.writeText(
+                      `Welcome to Rillcod Academy, ${credentials.name}\nLogin: https://rillcod.com/login\nEmail: ${credentials.email}\nPassword: ${credentials.tempPassword}`
+                    );
+                    toast.success("Login credentials copied");
+                    setCredentials(null);
+                  }}
+                  className="w-full flex items-center justify-center gap-2 py-3 bg-primary hover:bg-primary/90 text-primary-foreground text-sm font-bold rounded-xl transition-all"
+                >
+                  <ClipboardIcon className="w-4 h-4" /> Copy &amp; Close
+                </button>
+              </div>
             </div>
           </div>
         </div>
@@ -540,21 +581,24 @@ function AdminTeacherView() {
               title="Refresh roster"
             >
               <ArrowPathIcon
-                className={`w-4 h-4 ${loading ? "animate-spin" : ""}`}
+                className={`w-4 h-4 ${loading || refreshing ? "animate-spin" : ""}`}
               />
-              <span className="hidden sm:inline">Refresh</span>
+              <span className="hidden sm:inline">{refreshing ? "Syncing…" : "Refresh"}</span>
             </button>
             <button
               type="button"
               onClick={() => {
                 setEditingTeacher(null);
                 setSelectedSchools([]);
+                setSchoolSearch("");
+                setInviteErr("");
+                setInviteOk("");
                 setInviteForm({
                   full_name: "",
                   email: "",
                   phone: "",
                   subject: "",
-                  password: "",
+                  password: generateTempPassword(),
                 });
                 setShowInvite(true);
               }}
@@ -1292,6 +1336,22 @@ function AdminTeacherView() {
                         }
                         className="w-full min-h-11 px-3.5 py-2.5 bg-background border border-border rounded-xl text-sm text-foreground focus:outline-none focus:border-primary transition-colors placeholder-muted-foreground"
                       />
+                      <div className="flex flex-wrap gap-1 mt-1.5">
+                        {["Coding & Python", "Robotics & IoT", "Scratch & Web", "Full STEM"].map((subj) => (
+                          <button
+                            key={subj}
+                            type="button"
+                            onClick={() => setInviteForm((p) => ({ ...p, subject: subj }))}
+                            className={`px-2 py-0.5 rounded-md border text-[10px] font-bold transition-colors ${
+                              inviteForm.subject === subj
+                                ? "border-primary bg-primary/10 text-primary"
+                                : "border-border bg-muted/40 text-muted-foreground hover:text-foreground"
+                            }`}
+                          >
+                            {subj}
+                          </button>
+                        ))}
+                      </div>
                     </div>
                     {!editingTeacher && (
                       <div>
@@ -1332,11 +1392,33 @@ function AdminTeacherView() {
 
                 {/* School Assignment */}
                 <div className="space-y-2 pt-1">
-                  <div className="flex items-center justify-between">
+                  <div className="flex items-center justify-between gap-2">
                     <p className="text-xs font-bold text-muted-foreground">
-                      Assign to Schools ({selectedSchools.length} selected)
+                      Assign to Schools ({selectedSchools.length} selected) <span className="text-rose-600 dark:text-rose-400">*</span>
                     </p>
+                    {selectedSchools.length > 0 && (
+                      <button
+                        type="button"
+                        onClick={() => setSelectedSchools([])}
+                        className="text-[11px] font-bold text-muted-foreground hover:text-foreground underline"
+                      >
+                        Clear all
+                      </button>
+                    )}
                   </div>
+                  {schools.length > 5 && (
+                    <div className="relative">
+                      <MagnifyingGlassIcon className="absolute left-3 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-muted-foreground" />
+                      <input
+                        type="text"
+                        aria-label="Filter schools to assign"
+                        value={schoolSearch}
+                        onChange={(e) => setSchoolSearch(e.target.value)}
+                        placeholder="Filter schools by name…"
+                        className="w-full pl-8 pr-3 py-2 bg-background border border-border rounded-xl text-xs text-foreground focus:outline-none focus:border-primary placeholder-muted-foreground"
+                      />
+                    </div>
+                  )}
                   {schools.length === 0 ? (
                     <div className="px-4 py-5 bg-muted/30 border border-border rounded-xl text-center">
                       <BuildingOfficeIcon className="w-7 h-7 text-muted-foreground/30 mx-auto mb-1.5" />
@@ -1345,8 +1427,13 @@ function AdminTeacherView() {
                       </p>
                     </div>
                   ) : (
-                    <div className="grid grid-cols-1 gap-1.5 max-h-44 overflow-y-auto pr-1">
-                      {schools.map((s) => {
+                    <div className="grid grid-cols-1 gap-1.5 max-h-48 overflow-y-auto pr-1">
+                      {schools
+                        .filter((s) =>
+                          !schoolSearch.trim() ||
+                          String(s.name || "").toLowerCase().includes(schoolSearch.trim().toLowerCase())
+                        )
+                        .map((s) => {
                         const checked = selectedSchools.includes(s.id);
                         return (
                           <label
