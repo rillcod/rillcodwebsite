@@ -484,10 +484,13 @@ export const PartnershipDocumentComposer = forwardRef<ComposerHandle, ComposerPr
       <div className="rounded-2xl border border-border bg-muted/25 p-3.5 sm:p-4 space-y-3">
         <div className="flex items-start justify-between gap-2">
           <div className="min-w-0">
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2">
               <BuildingOffice2Icon className="w-4 h-4 text-primary shrink-0" />
+              <span className="text-[10px] font-black uppercase tracking-wider text-muted-foreground">
+                School address and contact
+              </span>
               <span className="text-xs font-bold text-foreground truncate">
-                {schoolLegalName || school.name}
+                · {schoolLegalName || school.name}
               </span>
               {(!schoolAddress.trim() || !signatoryName.trim()) && (
                 <span className="inline-flex items-center px-1.5 py-0.5 rounded-md bg-amber-500/15 border border-amber-500/30 text-[10px] font-bold text-amber-800 dark:text-amber-300">

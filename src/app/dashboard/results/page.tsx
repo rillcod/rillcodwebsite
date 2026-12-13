@@ -1870,19 +1870,6 @@ function ResultsPageInner() {
                                                 : `Email ${selectedIds.size}`}
                                         </span>
                                     </button>
-                                    {isEditor && [...selectedIds].some((id) => Boolean(reportsMap[id]?.id)) && (
-                                        <button
-                                            type="button"
-                                            onClick={() => { setMoveNotice(null); setShowBulkMoveModal(true); }}
-                                            className="inline-flex min-h-11 shrink-0 items-center gap-1.5 rounded-xl border border-amber-500/40 bg-amber-500/15 px-3.5 py-2.5 text-xs font-black text-amber-900 transition-all hover:bg-amber-500/25 dark:text-amber-200"
-                                            title="Move all selected students' reports to another term or academic year at once"
-                                        >
-                                            <ClockIcon className="h-4 w-4 shrink-0" />
-                                            <span className="whitespace-nowrap">
-                                                Move Term ({[...selectedIds].filter((id) => Boolean(reportsMap[id]?.id)).length})
-                                            </span>
-                                        </button>
-                                    )}
                                 </>
                             )}
                             {isStaff && staffPeriodReady && students.length > 0 && (() => {

@@ -376,8 +376,9 @@ function AdminTeacherView() {
         throw new Error(j.error || "Failed to promote");
       }
       setTeachers((prev) => prev.filter((x) => x.id !== t.id));
+      toast.success(`Promoted ${t.full_name} to Admin`);
     } catch (err: any) {
-      alert(err.message ?? "Failed to promote");
+      toast.error(err.message ?? "Failed to promote");
     } finally {
       setPromoting(null);
     }
