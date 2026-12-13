@@ -15,7 +15,6 @@ import {
   ClipboardDocumentListIcon,
   DocumentChartBarIcon,
   DocumentTextIcon,
-  ExclamationTriangleIcon,
   MagnifyingGlassIcon,
   PlusIcon,
 } from '@/lib/icons';
@@ -82,6 +81,7 @@ export default function TeacherDashboard({
   const [examClassId, setExamClassId] = useState<string>('');
   const [recentExams, setRecentExams] = useState<RecentExamItem[]>([]);
   const [studioTab, setStudioTab] = useState<'exams' | 'materials'>('exams');
+  const [showAllClasses, setShowAllClasses] = useState(false);
 
   const pending = (teacherActionCenter?.ungradedAssignments ?? 0) + (teacherActionCenter?.ungradedExams ?? 0);
   const firstName = (profile.full_name || 'Teacher').trim().split(/\s+/)[0];
@@ -154,14 +154,6 @@ export default function TeacherDashboard({
     return () => { cancelled = true; };
   }, [authProfile?.id]);
 
-  const unconfirmedClasses = useMemo(
-    () => myClasses.filter((c) => c.unconfirmed_students > 0),
-    [myClasses],
-  );
-  const totalUnconfirmed = useMemo(
-    () => unconfirmedClasses.reduce((sum, c) => sum + c.unconfirmed_students, 0),
-    [unconfirmedClasses],
-  );
   const selectedExamClass = useMemo(
     () => myClasses.find((c) => c.id === examClassId) ?? null,
     [myClasses, examClassId],
@@ -242,8 +234,48 @@ export default function TeacherDashboard({
           </button>
         </div>
 
-        {/* 4 Distinct Quick Launch Actions (each verb appears once on the page) */}
-        <div className="mt-4 grid grid-cols-2 lg:grid-cols-4 gap-2.5">
+        {/* Compact 4-Metric Daily Snapshot */}
+        <div className="mt-4 grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+          <Link
+            href="/dashboard/classes"
+            className="rounded-xl border border-border bg-muted/20 px-3.5 py-2.5 hover:border-primary/40 transition-colors"
+          >
+            <p className="text-[10px] font-black uppercase tracking-wider text-muted-foreground">Active Classes</p>
+            <p className="text-lg sm:text-xl font-black text-foreground tabular-nums mt-0.5">{myClasses.length}</p>
+          </Link>
+          <Link
+            href="/dashboard/students"
+            className="rounded-xl border border-border bg-muted/20 px-3.5 py-2.5 hover:border-primary/40 transition-colors"
+          >
+            <p className="text-[10px] font-black uppercase tracking-wider text-muted-foreground">Students</p>
+            <p className="text-lg sm:text-xl font-black text-foreground tabular-nums mt-0.5">
+              {studentCountStat ?? myClasses.reduce((sum, c) => sum + (c.confirmed_students || c.current_students || 0), 0)}
+            </p>
+          </Link>
+          <Link
+            href="/dashboard/grades"
+            className={`rounded-xl border px-3.5 py-2.5 transition-colors ${
+              pending > 0
+                ? 'border-rose-500/30 bg-rose-500/[0.06] hover:border-rose-500/50'
+                : 'border-border bg-muted/20 hover:border-primary/40'
+            }`}
+          >
+            <p className="text-[10px] font-black uppercase tracking-wider text-muted-foreground">Awaiting Marking</p>
+            <p className={`text-lg sm:text-xl font-black tabular-nums mt-0.5 ${pending > 0 ? 'text-rose-600 dark:text-rose-400' : 'text-emerald-600 dark:text-emerald-400'}`}>
+              {pending}
+            </p>
+          </Link>
+          <Link
+            href="/dashboard/timetable"
+            className="rounded-xl border border-border bg-muted/20 px-3.5 py-2.5 hover:border-primary/40 transition-colors"
+          >
+            <p className="text-[10px] font-black uppercase tracking-wider text-muted-foreground">Classes Today</p>
+            <p className="text-lg sm:text-xl font-black text-foreground tabular-nums mt-0.5">{upcomingSlots.length}</p>
+          </Link>
+        </div>
+
+        {/* 4 Distinct Quick Launch Actions */}
+        <div className="mt-3 grid grid-cols-2 lg:grid-cols-4 gap-2.5">
           <Link
             href="/dashboard/attendance"
             className="flex items-center gap-2.5 rounded-xl border border-border bg-background px-3.5 py-3 hover:border-primary/50 hover:bg-muted/40 transition-colors"
@@ -286,61 +318,41 @@ export default function TeacherDashboard({
           </Link>
 
           <Link
-            href="/dashboard/cbt/new"
+            href="/dashboard/results"
             className="flex items-center gap-2.5 rounded-xl border border-border bg-background px-3.5 py-3 hover:border-primary/50 hover:bg-muted/40 transition-colors"
           >
             <div className="w-9 h-9 rounded-lg bg-amber-500/10 text-amber-700 dark:text-amber-400 flex items-center justify-center shrink-0">
-              <AcademicCapIcon className="w-4 h-4" />
+              <DocumentTextIcon className="w-4 h-4" />
             </div>
             <div className="min-w-0">
-              <span className="block text-xs font-black text-foreground truncate">New Exam</span>
-              <span className="block text-[10px] text-muted-foreground truncate">Build CBT / paper</span>
+              <span className="block text-xs font-black text-foreground truncate">Results &amp; Print</span>
+              <span className="block text-[10px] text-muted-foreground truncate">Download &amp; share cards</span>
             </div>
           </Link>
         </div>
 
-        {/* Smart "Today's Top Priority" Action Strip — guides teachers on what matters most right now */}
-        {!classesLoading && (totalUnconfirmed > 0 || pending > 0 || upcomingSlots.length > 0) && (
+        {/* Focused Daily Priority Strip — only for actual marking queue or today's next lesson (no session-confirmation nag) */}
+        {!classesLoading && (pending > 0 || upcomingSlots.length > 0) && (
           <div
-            className={`mt-4 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 rounded-xl border px-3.5 py-2.5 ${
-              totalUnconfirmed > 0
-                ? 'border-amber-500/35 bg-amber-500/[0.08]'
-                : pending > 0
-                  ? 'border-rose-500/30 bg-rose-500/[0.06]'
-                  : 'border-primary/25 bg-primary/[0.05]'
+            className={`mt-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 rounded-xl border px-3.5 py-2.5 ${
+              pending > 0
+                ? 'border-rose-500/30 bg-rose-500/[0.06]'
+                : 'border-primary/25 bg-primary/[0.05]'
             }`}
           >
             <div className="flex items-start sm:items-center gap-2 min-w-0">
-              {totalUnconfirmed > 0 ? (
-                <ExclamationTriangleIcon className="h-4 w-4 text-amber-600 dark:text-amber-400 shrink-0 mt-0.5 sm:mt-0" />
-              ) : (
-                <CheckCircleIcon className="h-4 w-4 text-primary shrink-0 mt-0.5 sm:mt-0" />
-              )}
+              <CheckCircleIcon className={`h-4 w-4 shrink-0 mt-0.5 sm:mt-0 ${pending > 0 ? 'text-rose-600 dark:text-rose-400' : 'text-primary'}`} />
               <p className="text-xs font-bold text-foreground leading-snug">
-                {totalUnconfirmed > 0
-                  ? `New Session Action: ${totalUnconfirmed} returning student${totalUnconfirmed === 1 ? '' : 's'} waiting to be confirmed across ${unconfirmedClasses.length} class${unconfirmedClasses.length === 1 ? '' : 'es'}.`
-                  : pending > 0
-                    ? `Next Priority: ${pending} student submission${pending === 1 ? '' : 's'} waiting for your marks.`
-                    : `Today's First Class: ${upcomingSlots[0].subject} at ${upcomingSlots[0].start_time}.`}
+                {pending > 0
+                  ? `${pending} student submission${pending === 1 ? '' : 's'} waiting for your marks.`
+                  : `Today's Next Class: ${upcomingSlots[0].subject} at ${upcomingSlots[0].start_time}.`}
               </p>
             </div>
             <Link
-              href={
-                totalUnconfirmed > 0
-                  ? `/dashboard/classes/${unconfirmedClasses[0].id}?operation=roster`
-                  : pending > 0
-                    ? '/dashboard/grades'
-                    : '/dashboard/attendance'
-              }
+              href={pending > 0 ? '/dashboard/grades' : '/dashboard/attendance'}
               className="inline-flex min-h-9 shrink-0 items-center justify-center gap-1 rounded-lg bg-foreground px-3 py-1.5 text-[11px] font-black text-background hover:opacity-90 transition-opacity touch-manipulation"
             >
-              <span>
-                {totalUnconfirmed > 0
-                  ? `Confirm ${unconfirmedClasses[0].name} →`
-                  : pending > 0
-                    ? 'Mark Queue →'
-                    : 'Open Attendance →'}
-              </span>
+              <span>{pending > 0 ? 'Mark Queue →' : 'Open Attendance →'}</span>
             </Link>
           </div>
         )}
@@ -386,67 +398,70 @@ export default function TeacherDashboard({
               : `No classes match "${classSearch}".`}
           </div>
         ) : (
-          <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3">
-            {filteredClasses.slice(0, 6).map((cls) => (
-              <div
-                key={cls.id}
-                className="rounded-2xl border border-border bg-card p-4 shadow-sm hover:border-primary/40 transition-colors flex flex-col justify-between gap-3"
-              >
-                <div className="flex items-start justify-between gap-2">
-                  <div className="min-w-0">
+          <div className="space-y-3">
+            <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3">
+              {(showAllClasses ? filteredClasses : filteredClasses.slice(0, 6)).map((cls) => (
+                <div
+                  key={cls.id}
+                  className="rounded-2xl border border-border bg-card p-4 shadow-sm hover:border-primary/40 transition-colors flex flex-col justify-between gap-3"
+                >
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="min-w-0">
+                      <Link
+                        href={`/dashboard/classes/${cls.id}`}
+                        className="text-sm font-black text-foreground hover:text-primary transition-colors line-clamp-1"
+                      >
+                        {cls.name}
+                      </Link>
+                      <p className="text-[11px] text-muted-foreground truncate mt-0.5">
+                        {cls.school_name || 'Rillcod School'}
+                        {cls.qa_grade_key ? ` · ${cls.qa_grade_key}` : ''}
+                      </p>
+                    </div>
+                    <span className="rounded-full bg-muted px-2.5 py-0.5 text-[10px] font-black text-foreground tabular-nums shrink-0">
+                      {cls.confirmed_students}{cls.max_students ? `/${cls.max_students}` : ''} learners
+                    </span>
+                  </div>
+                  <div className="grid grid-cols-2 sm:flex sm:flex-wrap items-center gap-1.5 pt-2 border-t border-border/60">
                     <Link
                       href={`/dashboard/classes/${cls.id}`}
-                      className="text-sm font-black text-foreground hover:text-primary transition-colors line-clamp-1"
+                      className="inline-flex min-h-8 items-center justify-center rounded-lg bg-primary/10 px-2.5 py-1 text-[11px] font-bold text-primary hover:bg-primary/20 transition-colors"
                     >
-                      {cls.name}
+                      Open Class
                     </Link>
-                    <p className="text-[11px] text-muted-foreground truncate mt-0.5">
-                      {cls.school_name || 'Rillcod School'}
-                      {cls.qa_grade_key ? ` · ${cls.qa_grade_key}` : ''}
-                    </p>
-                  </div>
-                  <div className="flex flex-col items-end gap-1 shrink-0">
-                    <span className="rounded-full bg-muted px-2 py-0.5 text-[10px] font-black text-foreground tabular-nums">
-                      {cls.confirmed_students}{cls.max_students ? `/${cls.max_students}` : ''}
-                    </span>
-                    {cls.unconfirmed_students > 0 && (
-                      <Link
-                        href={`/dashboard/classes/${cls.id}?operation=roster`}
-                        className="rounded-full bg-amber-500/15 border border-amber-500/35 px-2 py-0.5 text-[9.5px] font-black text-amber-800 dark:text-amber-300 hover:bg-amber-500/25 tabular-nums"
-                      >
-                        +{cls.unconfirmed_students} confirm
-                      </Link>
-                    )}
+                    <Link
+                      href={`/dashboard/reports/builder?class_id=${cls.id}${cls.current_course_id ? `&course_id=${cls.current_course_id}` : ''}${cls.school_id ? `&school_id=${cls.school_id}` : ''}`}
+                      className="inline-flex min-h-8 items-center justify-center rounded-lg border border-emerald-500/35 bg-emerald-500/10 px-2.5 py-1 text-[11px] font-bold text-emerald-800 dark:text-emerald-200 hover:bg-emerald-500/20 transition-colors"
+                    >
+                      Write Reports
+                    </Link>
+                    <Link
+                      href={`/dashboard/attendance?class_id=${cls.id}`}
+                      className="inline-flex min-h-8 items-center justify-center rounded-lg border border-border bg-background px-2.5 py-1 text-[11px] font-bold text-foreground hover:bg-muted transition-colors"
+                    >
+                      Attendance
+                    </Link>
+                    <Link
+                      href={`/dashboard/cbt/new?class_id=${cls.id}${cls.current_course_id ? `&course_id=${cls.current_course_id}` : ''}`}
+                      className="inline-flex min-h-8 items-center justify-center rounded-lg border border-border bg-background px-2.5 py-1 text-[11px] font-bold text-foreground hover:bg-muted transition-colors"
+                    >
+                      New CBT
+                    </Link>
                   </div>
                 </div>
-                <div className="flex flex-wrap items-center gap-1.5 pt-1 border-t border-border/60">
-                  <Link
-                    href={`/dashboard/classes/${cls.id}`}
-                    className="rounded-lg bg-primary/10 px-2.5 py-1 text-[11px] font-bold text-primary hover:bg-primary/20 transition-colors"
-                  >
-                    Open
-                  </Link>
-                  <Link
-                    href={`/dashboard/attendance?class_id=${cls.id}`}
-                    className="rounded-lg border border-border bg-background px-2.5 py-1 text-[11px] font-bold text-foreground hover:bg-muted transition-colors"
-                  >
-                    Attendance
-                  </Link>
-                  <Link
-                    href={`/dashboard/reports/builder?class_id=${cls.id}${cls.current_course_id ? `&course_id=${cls.current_course_id}` : ''}${cls.school_id ? `&school_id=${cls.school_id}` : ''}`}
-                    className="rounded-lg border border-emerald-500/30 bg-emerald-500/10 px-2.5 py-1 text-[11px] font-bold text-emerald-800 dark:text-emerald-200 hover:bg-emerald-500/20 transition-colors"
-                  >
-                    Results
-                  </Link>
-                  <Link
-                    href={`/dashboard/cbt/new?class_id=${cls.id}${cls.current_course_id ? `&course_id=${cls.current_course_id}` : ''}`}
-                    className="rounded-lg border border-border bg-background px-2.5 py-1 text-[11px] font-bold text-foreground hover:bg-muted transition-colors"
-                  >
-                    Exam
-                  </Link>
-                </div>
+              ))}
+            </div>
+            {filteredClasses.length > 6 && (
+              <div className="text-center">
+                <button
+                  type="button"
+                  onClick={() => setShowAllClasses((v) => !v)}
+                  className="inline-flex min-h-9 items-center gap-1.5 rounded-xl border border-border bg-card px-4 py-1.5 text-xs font-bold text-foreground hover:border-primary/40 transition-colors"
+                >
+                  {showAllClasses ? 'Show fewer classes' : `Show all ${filteredClasses.length} classes`}
+                </button>
               </div>
-            ))}
+            )}
           </div>
         )}
       </section>
