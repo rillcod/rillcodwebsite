@@ -2,6 +2,7 @@
 'use client';
 
 import { useState, useEffect, useRef, Suspense } from 'react';
+import { toast } from 'sonner';
 import { useAuth } from '@/contexts/auth-context';
 import { createClient } from '@/lib/supabase/client';
 import { compareReportsByPeriodDesc, liveAcademicSession, isStaleAcademicSession, academicYearOptions, ACADEMIC_TERM_OPTIONS, recentSelectableSessions } from '@/lib/reports/academic-period';
@@ -1618,8 +1619,8 @@ function ResultsPageInner() {
     // ── Render ─────────────────────────────────────────────────────────────────
     return (
         <>
-        <style>{`@media print { @page { margin: 14mm 12mm; } body { background: white !important; } .print\\:hidden { display: none !important; } }`}</style>
-        <div className="min-h-screen bg-background text-foreground mobile-page-root print:bg-card print:text-black print:min-h-0">
+        <style>{`@media print { @page { size: A4 portrait; margin: 0; } html, body { margin: 0 !important; padding: 0 !important; background: white !important; -webkit-print-color-adjust: exact !important; print-color-adjust: exact !important; } .print\\:hidden { display: none !important; } }`}</style>
+        <div className="min-h-screen bg-background text-foreground mobile-page-root print:bg-white print:text-black print:min-h-0">
 
             {/* ══ Screen UI ══ */}
             <div className={cn(
@@ -1667,17 +1668,17 @@ function ResultsPageInner() {
                     </>
                 ) : null}
 
-                {/* Mobile immersive: compact Progress Reports chrome while viewing a report */}
+                {/* Mobile immersive: compact Progress Reports chrome with Prev/Next + 1-tap PDF */}
                 {mobileReportFocus && (
                     <div className="sticky top-[var(--app-header-height,0px)] z-30 -mx-3 border-b border-border bg-background/95 px-3 py-2 backdrop-blur lg:hidden">
                         <div className="flex items-center gap-2">
                             <button
                                 type="button"
                                 onClick={returnToProgressReportsRoster}
-                                className="flex h-8 flex-shrink-0 items-center gap-1 rounded-lg border border-border bg-card px-2.5 text-[11px] font-bold text-foreground"
+                                className="flex h-9 flex-shrink-0 items-center gap-1 rounded-lg border border-border bg-card px-2.5 text-[11px] font-bold text-foreground touch-manipulation"
                             >
                                 <ArrowLeftIcon className="h-3.5 w-3.5" />
-                                All reports
+                                Roster
                             </button>
                             <div className="min-w-0 flex-1">
                                 <p className="truncate text-xs font-extrabold text-foreground">
@@ -1690,6 +1691,44 @@ function ResultsPageInner() {
                                     ].filter(Boolean).join(' · ')}
                                 </p>
                             </div>
+                            {filtered.length > 1 && (
+                                <div className="flex items-center gap-0.5 rounded-lg border border-border bg-card p-0.5 shrink-0">
+                                    <button
+                                        type="button"
+                                        aria-label="Previous student"
+                                        onClick={() => navigateTo(currentIdx - 1)}
+                                        disabled={currentIdx <= 0 || loadingReport}
+                                        className="flex h-8 w-8 items-center justify-center rounded-md text-foreground hover:bg-muted disabled:opacity-25 touch-manipulation"
+                                    >
+                                        <ArrowLeftIcon className="h-3.5 w-3.5" />
+                                    </button>
+                                    <span className="px-1 text-[10px] font-black tabular-nums text-muted-foreground">
+                                        {currentIdx + 1}/{filtered.length}
+                                    </span>
+                                    <button
+                                        type="button"
+                                        aria-label="Next student"
+                                        onClick={() => navigateTo(currentIdx + 1)}
+                                        disabled={currentIdx >= filtered.length - 1 || loadingReport}
+                                        className="flex h-8 w-8 items-center justify-center rounded-md text-foreground hover:bg-muted disabled:opacity-25 touch-manipulation"
+                                    >
+                                        <ArrowRightIcon className="h-3.5 w-3.5" />
+                                    </button>
+                                </div>
+                            )}
+                            {selectedReport && (
+                                <button
+                                    type="button"
+                                    aria-label="Download PDF"
+                                    onClick={downloadSinglePDF}
+                                    disabled={isDownloadingPdf}
+                                    className="flex h-9 w-9 flex-shrink-0 items-center justify-center rounded-lg bg-primary text-primary-foreground shadow-sm disabled:opacity-50 touch-manipulation"
+                                >
+                                    {isDownloadingPdf
+                                        ? <div className="h-3.5 w-3.5 animate-spin rounded-full border-2 border-primary-foreground border-t-transparent" />
+                                        : <ArrowDownTrayIcon className="h-4 w-4" />}
+                                </button>
+                            )}
                         </div>
                     </div>
                 )}
@@ -1831,19 +1870,24 @@ function ResultsPageInner() {
                                     )}
                                 </>
                             )}
-                            {isStaff && staffPeriodReady && students.length > 0 && (
-                                <>
+                            {isStaff && staffPeriodReady && students.length > 0 && (() => {
+                                const readyIds = filtered.filter((s) => Boolean(reportsMap[s.id]?.id)).map((s) => s.id);
+                                const targetIds = readyIds.length > 0 ? readyIds : filtered.map((s) => s.id);
+                                return (
                                     <button
                                         type="button"
-                                        onClick={() => startBulkPrint(filtered.map(s => s.id))}
-                                        disabled={isBulkPrinting || isBatchDownloading}
-                                        className="inline-flex min-h-11 shrink-0 items-center gap-1.5 rounded-xl border border-border bg-card px-3.5 py-2.5 text-xs font-bold text-foreground hover:bg-muted disabled:opacity-50"
+                                        onClick={() => startBulkPrint(targetIds)}
+                                        disabled={isBulkPrinting || isBatchDownloading || targetIds.length === 0}
+                                        title={readyIds.length > 0 ? `Print all ${readyIds.length} ready report card(s)` : `Print filtered (${filtered.length})`}
+                                        className="inline-flex min-h-10 shrink-0 items-center gap-1.5 rounded-xl border border-border bg-card px-3.5 py-2 text-xs font-bold text-foreground hover:bg-muted disabled:opacity-50"
                                     >
                                         <PrinterIcon className="h-4 w-4 text-primary shrink-0" />
-                                        <span className="whitespace-nowrap">{isBulkPrinting ? 'Preparing…' : `Print all (${filtered.length})`}</span>
+                                        <span className="whitespace-nowrap">
+                                            {isBulkPrinting ? 'Preparing…' : `Print Ready (${targetIds.length})`}
+                                        </span>
                                     </button>
-                                </>
-                            )}
+                                );
+                            })()}
                             {staffPeriodReady && (
                                 <details className="relative">
                                     <summary className="inline-flex min-h-10 cursor-pointer list-none items-center gap-1.5 rounded-xl border border-border bg-background px-3 py-2 text-xs font-bold text-foreground hover:bg-muted marker:content-none">
@@ -2379,12 +2423,12 @@ function ResultsPageInner() {
                                                                     `Progress report for ${reportToDisplay.student_name || 'your child'} — ${reportToDisplay.report_term || ''} — Rillcod Technologies`,
                                                                 );
                                                                 if (result === 'downloaded') {
-                                                                    alert('The PDF was downloaded. You can attach it to a message.');
+                                                                    toast.success('PDF downloaded — you can attach and send it to parents.');
                                                                 }
                                                             } catch (err: unknown) {
                                                                 const msg = err instanceof Error ? err.message : '';
                                                                 if (!msg.toLowerCase().includes('cancel') && !msg.toLowerCase().includes('abort')) {
-                                                                    alert('Could not share PDF. Try downloading instead.');
+                                                                    toast.error('Could not share PDF. Use Download PDF instead.');
                                                                 }
                                                             } finally {
                                                                 setIsSharingPdf(false);
@@ -2424,13 +2468,27 @@ function ResultsPageInner() {
                                                             <span className="text-[10px] opacity-60">▾</span>
                                                         </summary>
                                                         <div className="absolute right-0 z-40 mt-1.5 w-56 rounded-xl border border-border bg-card p-1.5 shadow-xl space-y-1">
+                                                            {selectedReport?.verification_code && (
+                                                                <button
+                                                                    type="button"
+                                                                    onClick={() => {
+                                                                        const url = `https://rillcod.com/result-check/${selectedReport.verification_code}`;
+                                                                        void navigator.clipboard?.writeText(url);
+                                                                        toast.success('Copied parent verification link.');
+                                                                    }}
+                                                                    className="flex w-full items-center justify-between gap-2 rounded-lg px-2.5 py-2 text-left text-xs font-bold text-foreground hover:bg-muted"
+                                                                >
+                                                                    <span>Copy Verify Link</span>
+                                                                    <span className="font-mono text-[10px] font-black text-emerald-700 dark:text-emerald-300">Copy</span>
+                                                                </button>
+                                                            )}
                                                             {selectedStudent?.id && (
                                                                 <button
                                                                     type="button"
                                                                     onClick={() => {
                                                                         const rcCode = formatAccessCardCodeDisplay(accessCardCodeForStudent(selectedStudent.id));
                                                                         void navigator.clipboard?.writeText(rcCode);
-                                                                        alert(`Copied student RC Result Code: ${rcCode}`);
+                                                                        toast.success(`Copied RC Result Code: ${rcCode}`);
                                                                     }}
                                                                     title="Copy student RC Result Code"
                                                                     className="flex w-full items-center justify-between gap-2 rounded-lg px-2.5 py-2 text-left text-xs font-bold text-foreground hover:bg-muted"
