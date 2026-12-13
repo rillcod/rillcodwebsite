@@ -1649,19 +1649,21 @@ function ResultsPageInner() {
                 {isStaff && staffPeriodReady ? (
                     <>
                     <SessionCalendarRollNotice fromLabel={calendarRollFrom} />
-                    <ReportSessionContextBanner
-                        context="publish"
-                        workingSession={{
-                            term: selectedReport?.report_term || confirmedPeriod?.term,
-                            period: selectedReport?.report_period || confirmedPeriod?.year,
-                        }}
-                        rosterSession={confirmedPeriod ? {
-                            term: confirmedPeriod.term,
-                            period: confirmedPeriod.year,
-                        } : null}
-                        reportSession={sessionFromReport(selectedReport)}
-                        showCalendarNow={false}
-                    />
+                    {(!isViewingLiveSession || Boolean(selectedReport && confirmedPeriod && (selectedReport.report_term !== confirmedPeriod.term || selectedReport.report_period !== confirmedPeriod.year))) && (
+                        <ReportSessionContextBanner
+                            context="publish"
+                            workingSession={{
+                                term: selectedReport?.report_term || confirmedPeriod?.term,
+                                period: selectedReport?.report_period || confirmedPeriod?.year,
+                            }}
+                            rosterSession={confirmedPeriod ? {
+                                term: confirmedPeriod.term,
+                                period: confirmedPeriod.year,
+                            } : null}
+                            reportSession={sessionFromReport(selectedReport)}
+                            showCalendarNow={false}
+                        />
+                    )}
                     </>
                 ) : null}
 

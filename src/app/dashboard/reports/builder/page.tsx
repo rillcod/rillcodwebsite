@@ -4858,31 +4858,6 @@ function ReportBuilderInner() {
                                 );
                             })()}
 
-                            {profile?.role === 'admin' && sessionConfig.school_id && (
-                                <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-border bg-muted/20 px-3 py-2 text-xs">
-                                    <span className="text-muted-foreground">
-                                        School score format: <strong className="text-foreground">{reportScoreAuthority === 'host_school' ? '1st Test · 2nd Test · Exam' : 'Standard (Classwork, Tests & Exam)'}</strong>
-                                    </span>
-                                    <button
-                                        type="button"
-                                        onClick={async () => {
-                                            const nextStanding = reportScoreAuthority === 'host_school' ? 'optional' : 'compulsory';
-                                            const res = await apiFetch(`/api/schools/${sessionConfig.school_id}`, {
-                                                method: 'PATCH',
-                                                headers: { 'Content-Type': 'application/json' },
-                                                body: JSON.stringify({ programme_standing: nextStanding }),
-                                            });
-                                            if (res.ok) {
-                                                setSchools((prev) => prev.map((sch) => sch.id === sessionConfig.school_id ? { ...sch, programme_standing: nextStanding } : sch));
-                                                setSuccessMsg(nextStanding === 'compulsory' ? 'Switched school to 1st Test · 2nd Test · Exam format.' : 'Switched school to Standard format.');
-                                            }
-                                        }}
-                                        className="rounded-lg border border-primary/35 bg-primary/10 px-2.5 py-1 text-[11px] font-black text-primary hover:bg-primary/20"
-                                    >
-                                        {reportScoreAuthority === 'host_school' ? 'Switch to Standard Format' : 'Use 1st Test · 2nd Test · Exam'}
-                                    </button>
-                                </div>
-                            )}
                             {currentSessionOnly && classCarryoverRoster.length > 0 && (
                                 <div className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-500/35 bg-amber-500/10 px-3.5 py-2.5 text-xs">
                                     <span className="font-bold text-amber-900 dark:text-amber-200">
@@ -5054,16 +5029,28 @@ function ReportBuilderInner() {
                                             </div>
                                         </div>
                                         <div className="flex flex-wrap items-center gap-2">
-                                            <button
-                                                type="button"
-                                                onClick={() => setQuickTableOpen((v) => !v)}
-                                                className={`inline-flex min-h-10 items-center gap-1.5 rounded-xl border px-3.5 py-2 text-xs font-black transition-colors touch-manipulation ${quickTableOpen
-                                                    ? 'border-emerald-700 bg-emerald-700 text-white shadow-sm'
-                                                    : 'border-emerald-600/40 bg-emerald-500/10 text-emerald-800 dark:text-emerald-200 hover:bg-emerald-500/20'
-                                                    }`}
-                                            >
-                                                <span>{quickTableOpen ? '✓ Fast Class Sheet Open' : 'Score Whole Class (Fast Sheet)'}</span>
-                                            </button>
+                                            <div className="inline-flex rounded-xl border border-border bg-muted/40 p-0.5">
+                                                <button
+                                                    type="button"
+                                                    onClick={() => setQuickTableOpen(true)}
+                                                    className={`min-h-9 rounded-lg px-3 py-1.5 text-xs font-black transition-all touch-manipulation ${quickTableOpen
+                                                        ? 'bg-emerald-700 text-white shadow-sm'
+                                                        : 'text-muted-foreground hover:text-foreground'
+                                                        }`}
+                                                >
+                                                    Fast Class Sheet
+                                                </button>
+                                                <button
+                                                    type="button"
+                                                    onClick={() => setQuickTableOpen(false)}
+                                                    className={`min-h-9 rounded-lg px-3 py-1.5 text-xs font-black transition-all touch-manipulation ${!quickTableOpen
+                                                        ? 'bg-primary text-primary-foreground shadow-sm'
+                                                        : 'text-muted-foreground hover:text-foreground'
+                                                        }`}
+                                                >
+                                                    Student Cards
+                                                </button>
+                                            </div>
                                             {classPublishedCount > 0 && sessionConfig.class_id && sessionConfig.report_term && sessionConfig.report_period && (
                                                 <button
                                                     type="button"
@@ -5196,6 +5183,8 @@ function ReportBuilderInner() {
                                     }}
                                 />
                             )}
+                            {!(sessionConfig.class_id && !overrideFilters && quickTableOpen && classRoster.length > 0) && (
+                            <>
                             <div className="mb-3 flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center justify-between">
                                 <div className="flex items-center gap-2">
                                     <h2 className="flex items-center gap-2 font-bold text-foreground">
@@ -5336,6 +5325,8 @@ function ReportBuilderInner() {
                                     </div>
                                 );
                             })()}
+                            </>
+                            )}
                         </div>
                     </div>
                 )}
@@ -5357,7 +5348,7 @@ function ReportBuilderInner() {
                             courseName={sessionConfig.course_name}
                             moduleName={form.student_current_module || sessionConfig.current_module}
                             overallScore={overallScore}
-                            overallGrade={overallGradeLetter}
+                            overallGrade={waecCode}
                             isDirty={isDirty}
                             isPublished={Boolean(existingReport?.is_published)}
                             filledScoresCount={filledScoresCount}
