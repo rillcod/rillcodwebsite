@@ -26,7 +26,6 @@ import { learnerReportHref } from '@/components/reports/LearnerReportFlowStrip';
 import { getWAECGrade } from '@/lib/grading';
 import { parseBandLabel, bandCoversGrade, parseGrade, canonicalGrade, SINGLE_GRADES } from '@/lib/classes/naming';
 import { getSessionBoundary } from '@/lib/academic/session-scope';
-import { NewSessionQuickStartBanner } from '@/components/classes/NewSessionQuickStartBanner';
 import { IssuedCredentialsCard } from '@/components/classes/IssuedCredentialsCard';
 import { ClassCredentialsSheetCard } from '@/components/classes/ClassCredentialsSheetCard';
 import { ClassAssessmentResultsHub } from '@/components/classes/ClassAssessmentResultsHub';
@@ -190,6 +189,7 @@ export default function ClassDetailPage() {
   const [pasteStep, setPasteStep] = useState<'paste' | 'review' | 'done'>('paste');
   const [pasteError, setPasteError] = useState<string | null>(null);
   const [rosterSearch, setRosterSearch] = useState(''); // Search/filter on the class roster itself
+  const rosterSearchInputRef = useRef<HTMLInputElement | null>(null);
   const [rosterFilter, setRosterFilter] = useState<'active' | 'current_session' | 'prior_session' | 'off_band' | 'needs_report' | 'withdrawn' | 'all'>('current_session');
   const [showNeedsReportOnly, setShowNeedsReportOnly] = useState(false); // roster: only students needing a report
   const [schoolSuggestionsPool, setSchoolSuggestionsPool] = useState<any[]>([]);
@@ -1012,6 +1012,19 @@ export default function ClassDetailPage() {
    * 1-tap "Start Afresh": remove all unconfirmed carryover students from this
    * class roster (their historical reports & records stay untouched).
    */
+  // Lightweight background roster refresh (no full-page reload or input blocking)
+  const refreshRosterSilently = async () => {
+    if (!id) return;
+    try {
+      const res = await fetch(`/api/classes/${id}/students?light=1`, { cache: 'no-store' });
+      const json = await res.json().catch(() => null);
+      if (res.ok && json) {
+        if (Array.isArray(json.students)) setEnrollments(json.students);
+        if (Array.isArray(json.former_students)) setFormerEnrollments(json.former_students);
+      }
+    } catch { /* non-blocking background sync */ }
+  };
+
   const clearReturningStudentsAfresh = async () => {
     if (!id || savingSessionConfirm) return;
     const targets = currentTermStudents.filter(
@@ -1036,14 +1049,22 @@ export default function ClassDetailPage() {
       const json = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(json.error || 'Could not clear returning students');
       const clearedIds = targets.map((s: any) => s.id as string).filter(Boolean);
+      const clearedSet = new Set(clearedIds);
       setLastClearedReturningIds(clearedIds);
+      // Instant optimistic update — zero waiting for full page reload
+      setEnrollments((prev) => prev.filter((s: any) => !clearedSet.has(s.id)));
+      setFormerEnrollments((prev) => [
+        ...targets.map((t: any) => ({ ...t, roster_status: 'withdrawn' })),
+        ...prev.filter((p: any) => !clearedSet.has(p.id)),
+      ]);
+      setRosterFilter('current_session');
       setSessionConfirmNotice({
-        summary: `Cleared ${targets.length} returning student${targets.length === 1 ? '' : 's'}. You can now add fresh students for ${currentSessionLabel}.`,
+        summary: `Cleared ${targets.length} returning student${targets.length === 1 ? '' : 's'}. Ready to add or auto-adopt students for ${currentSessionLabel}.`,
         added: [],
         errors: [],
       });
-      await fetchData();
-      setRosterFilter('current_session');
+      void refreshRosterSilently();
+      setTimeout(() => rosterSearchInputRef.current?.focus(), 60);
     } catch (e: any) {
       alert(e?.message || 'Could not clear returning students');
     } finally {
@@ -1069,7 +1090,7 @@ export default function ClassDetailPage() {
         added: [],
         errors: [],
       });
-      await fetchData();
+      await refreshRosterSilently();
     } catch (e: any) {
       alert(e?.message || 'Could not restore cleared students');
     } finally {
@@ -1161,7 +1182,35 @@ export default function ClassDetailPage() {
       if (createdWithPwd.length > 0 || resetCreds.length > 0) {
         setIssuedCredentials((prev) => [...createdWithPwd, ...resetCreds, ...prev.filter((p) => !createdWithPwd.some((c: any) => c.studentId === p.studentId) && !resetCreds.some((r: any) => r.studentId === p.studentId))]);
       }
-      await fetchData();
+      // Instant optimistic roster update for fast continuous adding (no full-page reload wait!)
+      if (added.length > 0) {
+        const addedIds = new Set(added.map((a: any) => a.studentId).filter(Boolean));
+        setEnrollments((prev) => {
+          const existing = new Set(prev.map((p: any) => p.id));
+          const optimisticRows = added
+            .filter((a: any) => a.studentId && !existing.has(a.studentId))
+            .map((a: any) => ({
+              id: a.studentId,
+              full_name: a.fullName || 'New Student',
+              email: a.email || '',
+              grade: a.grade || chosenGrade || defaultEntryGradeForClass() || null,
+              section_class: cls?.name || null,
+              class_id: id,
+              school_id: cls?.school_id || null,
+              session_status: 'confirmed',
+              roster_status: 'active',
+              has_published_report: false,
+            }));
+          return optimisticRows.length > 0 ? [...optimisticRows, ...prev] : prev;
+        });
+        setSchoolSuggestionsPool((prev) => prev.filter((s: any) => !addedIds.has(s.id)));
+      }
+      if (onlyQuickAdd) {
+        void refreshRosterSilently();
+        setTimeout(() => rosterSearchInputRef.current?.focus(), 40);
+      } else {
+        await refreshRosterSilently();
+      }
     } catch (e: any) {
       alert(e.message || 'Could not update roster');
     } finally {
@@ -1526,12 +1575,34 @@ export default function ClassDetailPage() {
       if (!res.ok) throw new Error(json?.error || 'Could not adopt selected students');
       const adoptedIds: string[] = Array.isArray(json.enrolledIds) && json.enrolledIds.length > 0 ? json.enrolledIds : uniqueIds;
       const adoptedSet = new Set<string>(adoptedIds);
+      const adoptedProfiles = schoolSuggestionsPool.filter((s: any) => adoptedSet.has(s.id));
       setSchoolSuggestionsPool((prev) => prev.filter((s: any) => !adoptedSet.has(s.id)));
       setCheckedSchoolAdoptIds((prev) => {
         const next = new Set(prev);
         adoptedSet.forEach((sid) => next.delete(sid));
         return next;
       });
+      // Instant optimistic append into this class roster (zero waiting for full reload!)
+      if (destId === id && adoptedProfiles.length > 0) {
+        setEnrollments((prev) => {
+          const existing = new Set(prev.map((p: any) => p.id));
+          const freshRows = adoptedProfiles
+            .filter((s: any) => !existing.has(s.id))
+            .map((s: any) => ({
+              id: s.id,
+              full_name: s.full_name,
+              email: s.email || '',
+              grade: explicitTarget || (gradeAction === 'retain' ? s.grade : (s.suggested_grade || defaultEntryGradeForClass() || s.grade)),
+              section_class: cls?.name || null,
+              class_id: id,
+              school_id: cls?.school_id || s.school_id || null,
+              session_status: 'confirmed',
+              roster_status: 'active',
+              has_published_report: false,
+            }));
+          return freshRows.length > 0 ? [...freshRows, ...prev] : prev;
+        });
+      }
       const destName = destId === id
         ? (cls?.name || 'this class')
         : (destinationClasses.find((d: any) => d.id === destId)?.name || 'destination class');
@@ -1541,7 +1612,8 @@ export default function ClassDetailPage() {
         undoIds: adoptedIds,
         destId,
       });
-      await fetchData();
+      void refreshRosterSilently();
+      setTimeout(() => rosterSearchInputRef.current?.focus(), 40);
     } catch (e: any) {
       const msg = e?.message || 'Could not adopt selected students';
       setError(msg);
@@ -1566,7 +1638,7 @@ export default function ClassDetailPage() {
         type: 'info',
         text: `Removed ${adoptFeedback.undoIds.length} student${adoptFeedback.undoIds.length === 1 ? '' : 's'} from enrollment.`,
       });
-      await fetchData();
+      await refreshRosterSilently();
     } catch (e: any) {
       setAdoptFeedback({ type: 'error', text: e?.message || 'Could not undo enrollment' });
     } finally {
@@ -2642,53 +2714,7 @@ export default function ClassDetailPage() {
                       })()}
                     </div>
 
-                    <NewSessionQuickStartBanner
-                      visible={Boolean(rosterOpen && isStaff && !showSessionConfirm)}
-                      classId={id}
-                      className={cls?.name || 'Class'}
-                      currentSessionLabel={currentSessionLabel}
-                      defaultGradeLabel={defaultEntryGradeForClass()}
-                      confirmedCount={confirmedCurrentStudents.length}
-                      unconfirmedCount={unconfirmedCarryoverStudents.length}
-                      saving={savingSessionConfirm}
-                      processingStudent={processingStudent}
-                      schoolClasses={modalSchoolClasses}
-                      availableStudents={availableStudents}
-                      onLoadAvailableStudents={loadAvailableStudents}
-                      onPullFromClassComplete={async (summary, enrolledIds) => {
-                        setSessionConfirmNotice(null);
-                        setAdoptFeedback({
-                          type: 'success',
-                          text: summary,
-                          undoIds: enrolledIds,
-                        });
-                        setRosterFilter('current_session');
-                        await fetchData();
-                        await loadAvailableStudents();
-                      }}
-                      onAdoptStudent={(studentId, action, targetGrade) => assignStudent(studentId, action, targetGrade)}
-                      onConfirmKeepGrade={() => void confirmAllReturningNow(false)}
-                      onPromoteAndConfirm={() => void confirmAllReturningNow(true)}
-                      onStartAfreshClearReturning={() => void clearReturningStudentsAfresh()}
-                      onOpenReviewModal={() => openSessionConfirm()}
-                      onQuickAddNames={(rawNames, targetGrade) => submitSessionConfirm(true, rawNames, targetGrade)}
-                      onOpenRegisterNew={() => setShowRegisterModal(true)}
-                      confirmNotice={
-                        rosterOpen && sessionConfirmNotice && !showSessionConfirm
-                          ? sessionConfirmNotice
-                          : null
-                      }
-                      canUndoGradeChange={Boolean(lastSavedGradeSnapshot && lastSavedGradeSnapshot.length > 0)}
-                      onUndoGradeChange={() => void undoLastSessionConfirmSave()}
-                      canUndoClearReturning={lastClearedReturningIds.length > 0}
-                      clearedReturningCount={lastClearedReturningIds.length}
-                      onUndoClearReturning={() => void undoLastClearReturning()}
-                      onDismissNotice={() => {
-                        setSessionConfirmNotice(null);
-                        setLastClearedReturningIds([]);
-                      }}
-                      externalOpenSignal={onboardOpenSignal}
-                    />
+                    {/* (Consolidated: NewSessionQuickStartBanner merged into the single unified inline onboarding bar below) */}
 
                     {rosterOpen && showCredSheet && isStaff && (
                       <ClassCredentialsSheetCard
@@ -2949,186 +2975,281 @@ export default function ClassDetailPage() {
                       />
                     )}
 
-                    {rosterOpen && (isStaff || rosterShowSearch || currentTermStudents.length + inactiveTermStudents.length > 0) && (
-                      <div className="space-y-2">
-                        <div className="flex flex-col sm:flex-row gap-2 min-w-0">
-                          <div className="relative flex-1 min-w-0">
-                            <MagnifyingGlassIcon className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
-                            <input
-                              aria-label="Search class roster, adopt returning students, or type a new student name"
-                              value={rosterSearch}
-                              onChange={(e) => setRosterSearch(e.target.value)}
-                              onKeyDown={(e) => {
-                                if (
-                                  e.key === 'Enter' &&
-                                  isStaff &&
-                                  rosterSearch.trim().length >= 2 &&
-                                  visibleCurrent.length === 0 &&
-                                  schoolSearchMatches.length === 0 &&
-                                  !savingSessionConfirm
-                                ) {
-                                  e.preventDefault();
-                                  void submitSessionConfirm(true, rosterSearch.trim(), schoolAdoptTargetGrade);
+                    {rosterOpen && (isStaff || rosterShowSearch || currentTermStudents.length + inactiveTermStudents.length > 0) && (() => {
+                      const unconfirmedReturning = currentTermStudents.filter((s: any) => s.session_status === 'carryover_unconfirmed');
+                      const confirmedCount = currentTermStudents.length - unconfirmedReturning.length;
+                      const feederCandidates = schoolSuggestionsPool.filter(
+                        (s: any) => s.is_feeder_promotion && !s.requires_transfer_request,
+                      );
+                      const targetGradeDisplay =
+                        schoolAdoptTargetGrade && schoolAdoptTargetGrade !== '__retain__'
+                          ? schoolAdoptTargetGrade
+                          : (defaultEntryGradeForClass() || 'Auto');
+
+                      return (
+                        <div className="space-y-2.5">
+                          {/* Single Unified Start Afresh, Confirm, Auto-Adopt & Feedback Bar (zero repetition) */}
+                          {isStaff && (unconfirmedReturning.length > 0 || lastClearedReturningIds.length > 0 || Boolean(sessionConfirmNotice && !showSessionConfirm) || (confirmedCount === 0 && feederCandidates.length > 0)) && (
+                            <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-500/35 bg-amber-500/[0.07] px-3 py-2.5">
+                              <div className="min-w-0 flex-1">
+                                {sessionConfirmNotice && !showSessionConfirm ? (
+                                  <p className="text-xs font-black text-emerald-800 dark:text-emerald-200 leading-snug">
+                                    ✓ {sessionConfirmNotice.summary}
+                                  </p>
+                                ) : unconfirmedReturning.length > 0 ? (
+                                  <p className="text-xs font-black text-foreground leading-snug">
+                                    {unconfirmedReturning.length} returning student{unconfirmedReturning.length === 1 ? '' : 's'} from last term
+                                    <span className="font-semibold text-muted-foreground"> — confirm them or start this class afresh.</span>
+                                  </p>
+                                ) : lastClearedReturningIds.length > 0 ? (
+                                  <p className="text-xs font-black text-emerald-800 dark:text-emerald-200 leading-snug">
+                                    ✓ Fresh class ready ({currentSessionLabel}) — pick a grade below, auto-adopt feeders, or type names to add instantly.
+                                  </p>
+                                ) : (
+                                  <p className="text-xs font-black text-foreground leading-snug">
+                                    ★ {feederCandidates.length} returning feeder student{feederCandidates.length === 1 ? '' : 's'} ready for {cls?.name || 'this class'}.
+                                  </p>
+                                )}
+                              </div>
+                              <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+                                {unconfirmedReturning.length > 0 && (
+                                  <>
+                                    <button
+                                      type="button"
+                                      disabled={savingSessionConfirm}
+                                      onClick={() => void clearReturningStudentsAfresh()}
+                                      className="inline-flex min-h-9 items-center gap-1.5 rounded-lg bg-amber-700 hover:bg-amber-800 px-3 py-1.5 text-[11px] font-black text-white shadow-sm transition-colors disabled:opacity-50 touch-manipulation"
+                                    >
+                                      <span>{savingSessionConfirm ? 'Clearing…' : '↺ Clear Returning & Start Afresh'}</span>
+                                    </button>
+                                    <button
+                                      type="button"
+                                      disabled={savingSessionConfirm}
+                                      onClick={() => void confirmAllReturningNow(false)}
+                                      className="inline-flex min-h-9 items-center gap-1 rounded-lg bg-emerald-700 hover:bg-emerald-800 px-3 py-1.5 text-[11px] font-black text-white transition-colors disabled:opacity-50 touch-manipulation"
+                                    >
+                                      <span>✓ Confirm All ({unconfirmedReturning.length})</span>
+                                    </button>
+                                  </>
+                                )}
+                                {feederCandidates.length > 0 && (
+                                  <button
+                                    type="button"
+                                    disabled={bulkAdoptingSchool}
+                                    onClick={() => void bulkAdoptFromSchool(feederCandidates.map((s: any) => s.id))}
+                                    className="inline-flex min-h-9 items-center gap-1 rounded-lg bg-emerald-700 hover:bg-emerald-800 px-3 py-1.5 text-[11px] font-black text-white shadow-sm transition-colors disabled:opacity-50 touch-manipulation"
+                                  >
+                                    <span>
+                                      {bulkAdoptingSchool
+                                        ? 'Adopting…'
+                                        : `★ Auto-Adopt ${feederCandidates.length} Feeder${feederCandidates.length === 1 ? '' : 's'} → ${targetGradeDisplay}`}
+                                    </span>
+                                  </button>
+                                )}
+                                {lastClearedReturningIds.length > 0 && (
+                                  <button
+                                    type="button"
+                                    disabled={savingSessionConfirm}
+                                    onClick={() => void undoLastClearReturning()}
+                                    className="inline-flex min-h-9 items-center gap-1 rounded-lg border border-border bg-card px-2.5 py-1.5 text-[11px] font-bold text-foreground hover:bg-muted disabled:opacity-50 touch-manipulation"
+                                  >
+                                    Undo Clear ({lastClearedReturningIds.length})
+                                  </button>
+                                )}
+                                {sessionConfirmNotice && !showSessionConfirm && (
+                                  <button
+                                    type="button"
+                                    aria-label="Dismiss notice"
+                                    onClick={() => setSessionConfirmNotice(null)}
+                                    className="px-1.5 text-sm font-black text-muted-foreground hover:text-foreground"
+                                  >
+                                    ×
+                                  </button>
+                                )}
+                              </div>
+                            </div>
+                          )}
+
+                          <div className="flex flex-col sm:flex-row gap-2 min-w-0">
+                            <div className="relative flex-1 min-w-0">
+                              <MagnifyingGlassIcon className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
+                              <input
+                                ref={rosterSearchInputRef}
+                                aria-label="Search class roster, adopt returning students, or type a new student name"
+                                value={rosterSearch}
+                                onChange={(e) => setRosterSearch(e.target.value)}
+                                onKeyDown={(e) => {
+                                  if (
+                                    e.key === 'Enter' &&
+                                    isStaff &&
+                                    rosterSearch.trim().length >= 2 &&
+                                    visibleCurrent.length === 0 &&
+                                    schoolSearchMatches.length === 0 &&
+                                    !savingSessionConfirm
+                                  ) {
+                                    e.preventDefault();
+                                    void submitSessionConfirm(true, rosterSearch.trim(), schoolAdoptTargetGrade);
+                                  }
+                                }}
+                                placeholder={
+                                  isStaff
+                                    ? 'Type student name to search, adopt from school, or add new…'
+                                    : 'Search name, grade, email…'
                                 }
-                              }}
-                              placeholder={
-                                isStaff
-                                  ? 'Type student name to search, adopt from school, or add new…'
-                                  : 'Search name, grade, email…'
-                              }
-                              className="min-h-11 w-full rounded-xl border border-border bg-card py-2.5 pl-9 pr-9 text-sm text-foreground outline-none focus:border-primary/50"
-                            />
-                            {rosterSearch && (
+                                className="min-h-11 w-full rounded-xl border border-border bg-card py-2.5 pl-9 pr-9 text-sm text-foreground outline-none focus:border-primary/50"
+                              />
+                              {rosterSearch && (
+                                <button
+                                  type="button"
+                                  aria-label="Clear search"
+                                  onClick={() => setRosterSearch('')}
+                                  className="absolute right-2.5 top-1/2 -translate-y-1/2 rounded-md px-1.5 py-0.5 text-xs font-black text-muted-foreground hover:bg-muted hover:text-foreground"
+                                >
+                                  ×
+                                </button>
+                              )}
+                            </div>
+                            {isStaff && rosterSearch.trim().length >= 2 && visibleCurrent.length === 0 && schoolSearchMatches.length === 0 && (
                               <button
                                 type="button"
-                                aria-label="Clear search"
-                                onClick={() => setRosterSearch('')}
-                                className="absolute right-2.5 top-1/2 -translate-y-1/2 rounded-md px-1.5 py-0.5 text-xs font-black text-muted-foreground hover:bg-muted hover:text-foreground"
+                                disabled={savingSessionConfirm}
+                                onClick={() => void submitSessionConfirm(true, rosterSearch.trim(), schoolAdoptTargetGrade)}
+                                className="inline-flex min-h-11 shrink-0 items-center justify-center gap-1.5 rounded-xl bg-emerald-700 hover:bg-emerald-800 px-4 py-2 text-xs font-black text-white shadow-sm transition-colors disabled:opacity-50 touch-manipulation"
                               >
-                                ×
+                                <UserPlusIcon className="h-4 w-4 shrink-0" />
+                                <span>{savingSessionConfirm ? 'Adding…' : `+ Add “${rosterSearch.trim().slice(0, 18)}${rosterSearch.trim().length > 18 ? '…' : ''}”`}</span>
                               </button>
                             )}
-                          </div>
-                          {isStaff && rosterSearch.trim().length >= 2 && visibleCurrent.length === 0 && schoolSearchMatches.length === 0 && (
-                            <button
-                              type="button"
-                              disabled={savingSessionConfirm}
-                              onClick={() => void submitSessionConfirm(true, rosterSearch.trim(), schoolAdoptTargetGrade)}
-                              className="inline-flex min-h-11 shrink-0 items-center justify-center gap-1.5 rounded-xl bg-emerald-700 hover:bg-emerald-800 px-4 py-2 text-xs font-black text-white shadow-sm transition-colors disabled:opacity-50 touch-manipulation"
-                            >
-                              <UserPlusIcon className="h-4 w-4 shrink-0" />
-                              <span>{savingSessionConfirm ? 'Adding…' : `+ Add “${rosterSearch.trim().slice(0, 18)}${rosterSearch.trim().length > 18 ? '…' : ''}”`}</span>
-                            </button>
-                          )}
-                          {isStaff && (rosterSearch.trim().length >= 2 || checkedSchoolAdoptIds.size > 0) && (
+                            {isStaff && (rosterSearch.trim().length >= 2 || checkedSchoolAdoptIds.size > 0 || confirmedCount === 0 || lastClearedReturningIds.length > 0) && (
+                              <select
+                                aria-label="Target grade for adoption or new registration"
+                                value={schoolAdoptTargetGrade}
+                                onChange={(e) => setSchoolAdoptTargetGrade(e.target.value)}
+                                className="min-h-11 shrink-0 rounded-xl border border-primary/35 bg-primary/5 px-3 text-xs font-bold text-primary outline-none focus:border-primary"
+                              >
+                                <option value="">Grade: Auto ({defaultEntryGradeForClass() || 'Class / +1'})</option>
+                                <option value="__retain__">Grade: Keep Current</option>
+                                <optgroup label="Nursery">
+                                  {SINGLE_GRADES.filter((g) => g.startsWith('Nursery')).map((g) => <option key={`unified-g-${g}`} value={g}>Set Grade: {g}</option>)}
+                                </optgroup>
+                                <optgroup label="Basic (Primary)">
+                                  {SINGLE_GRADES.filter((g) => g.startsWith('Basic')).map((g) => <option key={`unified-g-${g}`} value={g}>Set Grade: {g}</option>)}
+                                </optgroup>
+                                <optgroup label="Junior Secondary (JSS)">
+                                  {SINGLE_GRADES.filter((g) => g.startsWith('JSS')).map((g) => <option key={`unified-g-${g}`} value={g}>Set Grade: {g}</option>)}
+                                </optgroup>
+                                <optgroup label="Senior Secondary (SS)">
+                                  {SINGLE_GRADES.filter((g) => g.startsWith('SS')).map((g) => <option key={`unified-g-${g}`} value={g}>Set Grade: {g}</option>)}
+                                </optgroup>
+                              </select>
+                            )}
                             <select
-                              aria-label="Target grade for adoption or new registration"
-                              value={schoolAdoptTargetGrade}
-                              onChange={(e) => setSchoolAdoptTargetGrade(e.target.value)}
-                              className="min-h-11 shrink-0 rounded-xl border border-primary/35 bg-primary/5 px-3 text-xs font-bold text-primary outline-none focus:border-primary"
+                              aria-label="Sort class roster"
+                              value={rosterSort}
+                              onChange={(e) => setRosterSort(e.target.value as any)}
+                              className="min-h-11 shrink-0 rounded-xl border border-border bg-card px-3 text-xs font-bold text-foreground outline-none focus:border-primary/50"
                             >
-                              <option value="">Grade: Auto ({defaultEntryGradeForClass() || 'Class / +1'})</option>
-                              <option value="__retain__">Grade: Keep Current</option>
-                              <optgroup label="Nursery">
-                                {SINGLE_GRADES.filter((g) => g.startsWith('Nursery')).map((g) => <option key={`unified-g-${g}`} value={g}>Set Grade: {g}</option>)}
-                              </optgroup>
-                              <optgroup label="Basic (Primary)">
-                                {SINGLE_GRADES.filter((g) => g.startsWith('Basic')).map((g) => <option key={`unified-g-${g}`} value={g}>Set Grade: {g}</option>)}
-                              </optgroup>
-                              <optgroup label="Junior Secondary (JSS)">
-                                {SINGLE_GRADES.filter((g) => g.startsWith('JSS')).map((g) => <option key={`unified-g-${g}`} value={g}>Set Grade: {g}</option>)}
-                              </optgroup>
-                              <optgroup label="Senior Secondary (SS)">
-                                {SINGLE_GRADES.filter((g) => g.startsWith('SS')).map((g) => <option key={`unified-g-${g}`} value={g}>Set Grade: {g}</option>)}
-                              </optgroup>
+                              <option value="attention">Sort: Needs Report First</option>
+                              <option value="name_asc">Sort: Name A–Z</option>
+                              <option value="name_desc">Sort: Name Z–A</option>
+                              <option value="grade">Sort: Grade</option>
                             </select>
+                          </div>
+                          {/* Real-Time Smart Fillup & Origin Identification (extracted component) */}
+                          {isStaff && (
+                            <ClassSmartStudentLookup
+                              typed={rosterSearch.trim()}
+                              className={cls?.name || 'This Class'}
+                              loadingSchoolPool={loadingSchoolPool}
+                              visibleCurrent={visibleCurrent}
+                              visibleInactive={visibleInactive}
+                              schoolSearchMatches={schoolSearchMatches}
+                              schoolSuggestionsPool={schoolSuggestionsPool}
+                              destinationClasses={destinationClasses}
+                              checkedSchoolAdoptIds={checkedSchoolAdoptIds}
+                              onToggleChecked={(studentId) =>
+                                setCheckedSchoolAdoptIds((prev) => {
+                                  const next = new Set(prev);
+                                  if (next.has(studentId)) next.delete(studentId);
+                                  else next.add(studentId);
+                                  return next;
+                                })
+                              }
+                              onSetCheckedIds={(ids) => setCheckedSchoolAdoptIds(ids)}
+                              schoolAdoptDestClassId={schoolAdoptDestClassId}
+                              onChangeDestClassId={(cid) => setSchoolAdoptDestClassId(cid)}
+                              schoolAdoptTargetGrade={schoolAdoptTargetGrade}
+                              defaultEntryGrade={defaultEntryGradeForClass()}
+                              processingStudent={processingStudent}
+                              bulkAdoptingSchool={bulkAdoptingSchool}
+                              savingSessionConfirm={savingSessionConfirm}
+                              onAdoptStudents={bulkAdoptFromSchool}
+                              onRegisterNew={(name) => void submitSessionConfirm(true, name, schoolAdoptTargetGrade)}
+                              onRequestTransfer={(stu) => setTransferCandidate(stu)}
+                              onClearSearch={() => setRosterSearch('')}
+                            />
                           )}
-                          <select
-                            aria-label="Sort class roster"
-                            value={rosterSort}
-                            onChange={(e) => setRosterSort(e.target.value as any)}
-                            className="min-h-11 shrink-0 rounded-xl border border-border bg-card px-3 text-xs font-bold text-foreground outline-none focus:border-primary/50"
-                          >
-                            <option value="attention">Sort: Needs Report First</option>
-                            <option value="name_asc">Sort: Name A–Z</option>
-                            <option value="name_desc">Sort: Name Z–A</option>
-                            <option value="grade">Sort: Grade</option>
-                          </select>
-                        </div>
-                        {/* Real-Time Smart Fillup & Origin Identification (extracted component) */}
-                        {isStaff && (
-                          <ClassSmartStudentLookup
-                            typed={rosterSearch.trim()}
-                            className={cls?.name || 'This Class'}
-                            loadingSchoolPool={loadingSchoolPool}
-                            visibleCurrent={visibleCurrent}
-                            visibleInactive={visibleInactive}
-                            schoolSearchMatches={schoolSearchMatches}
-                            schoolSuggestionsPool={schoolSuggestionsPool}
-                            destinationClasses={destinationClasses}
-                            checkedSchoolAdoptIds={checkedSchoolAdoptIds}
-                            onToggleChecked={(studentId) =>
-                              setCheckedSchoolAdoptIds((prev) => {
-                                const next = new Set(prev);
-                                if (next.has(studentId)) next.delete(studentId);
-                                else next.add(studentId);
-                                return next;
-                              })
-                            }
-                            onSetCheckedIds={(ids) => setCheckedSchoolAdoptIds(ids)}
-                            schoolAdoptDestClassId={schoolAdoptDestClassId}
-                            onChangeDestClassId={(cid) => setSchoolAdoptDestClassId(cid)}
-                            schoolAdoptTargetGrade={schoolAdoptTargetGrade}
-                            defaultEntryGrade={defaultEntryGradeForClass()}
-                            processingStudent={processingStudent}
-                            bulkAdoptingSchool={bulkAdoptingSchool}
-                            savingSessionConfirm={savingSessionConfirm}
-                            onAdoptStudents={bulkAdoptFromSchool}
-                            onRegisterNew={(name) => void submitSessionConfirm(true, name, schoolAdoptTargetGrade)}
-                            onRequestTransfer={(stu) => setTransferCandidate(stu)}
-                            onClearSearch={() => setRosterSearch('')}
-                          />
-                        )}
 
-                        {(() => {
-                          const unconfirmedCnt = currentTermStudents.filter((s: any) => s.session_status === 'carryover_unconfirmed').length;
-                          const basicChips: Array<{ id: typeof rosterFilter; label: string }> = [
-                            {
-                              id: 'current_session',
-                              label: `Current Session (${currentTermStudents.length - unconfirmedCnt})`,
-                            },
-                            ...(unconfirmedCnt > 0
-                              ? [
+                          {(() => {
+                            const unconfirmedCnt = currentTermStudents.filter((s: any) => s.session_status === 'carryover_unconfirmed').length;
+                            const basicChips: Array<{ id: typeof rosterFilter; label: string }> = [
+                              {
+                                id: 'current_session',
+                                label: `Current Session (${currentTermStudents.length - unconfirmedCnt})`,
+                              },
+                              ...(unconfirmedCnt > 0
+                                ? [
                                   {
                                     id: 'prior_session' as typeof rosterFilter,
                                     label: `Returning (${unconfirmedCnt})`,
                                   },
                                 ]
-                              : []),
-                            { id: 'active', label: `All Active (${currentTermStudents.length})` },
-                            ...(reportIndicatorEnabled && needsReportCount > 0
-                              ? [{ id: 'needs_report' as typeof rosterFilter, label: `Needs Report (${needsReportCount})` }]
-                              : []),
-                            ...(inactiveTermStudents.length > 0 ? [{ id: 'withdrawn' as typeof rosterFilter, label: `Past / Archived (${inactiveTermStudents.length})` }] : []),
-                          ];
-                          const extraChips: Array<{ id: typeof rosterFilter; label: string }> = [
-                            ...(offBandCount > 0 ? [{ id: 'off_band' as typeof rosterFilter, label: `Grade mismatch (${offBandCount})` }] : []),
-                          ];
-                          const activeIsExtra = extraChips.some((c) => c.id === rosterFilter);
-                          const showExtra = activeIsExtra || showMoreStudents;
-                          const visibleChips = showExtra ? [...basicChips, ...extraChips] : basicChips;
-                          return (
-                            <div className="flex items-center gap-1.5 flex-wrap">
-                              {visibleChips.map((chip) => (
-                                <button
-                                  key={chip.id}
-                                  type="button"
-                                  onClick={() => {
-                                    setRosterFilter(chip.id);
-                                    if (chip.id === 'withdrawn' || chip.id === 'all') setShowWithdrawnList(true);
-                                  }}
-                                  className={`shrink-0 rounded-full border px-3 py-1.5 text-[11px] font-black transition-colors ${rosterFilter === chip.id
-                                    ? 'border-primary bg-primary text-primary-foreground'
-                                    : 'border-border bg-card text-muted-foreground hover:text-foreground'
-                                    }`}
-                                >
-                                  {chip.label}
-                                </button>
-                              ))}
-                              {extraChips.length > 0 && (
-                                <button
-                                  type="button"
-                                  onClick={() => setShowMoreStudents((v) => !v)}
-                                  className="shrink-0 rounded-full border border-dashed border-border px-3 py-1.5 text-[11px] font-bold text-muted-foreground transition-colors hover:border-primary/50 hover:text-foreground"
-                                >
-                                  {showExtra ? '← Less' : `More filters (${extraChips.length})`}
-                                </button>
-                              )}
-                            </div>
-                          );
-                        })()}
-                      </div>
-                    )}
+                                : []),
+                              { id: 'active', label: `All Active (${currentTermStudents.length})` },
+                              ...(reportIndicatorEnabled && needsReportCount > 0
+                                ? [{ id: 'needs_report' as typeof rosterFilter, label: `Needs Report (${needsReportCount})` }]
+                                : []),
+                              ...(inactiveTermStudents.length > 0 ? [{ id: 'withdrawn' as typeof rosterFilter, label: `Past / Archived (${inactiveTermStudents.length})` }] : []),
+                            ];
+                            const extraChips: Array<{ id: typeof rosterFilter; label: string }> = [
+                              ...(offBandCount > 0 ? [{ id: 'off_band' as typeof rosterFilter, label: `Grade mismatch (${offBandCount})` }] : []),
+                            ];
+                            const activeIsExtra = extraChips.some((c) => c.id === rosterFilter);
+                            const showExtra = activeIsExtra || showMoreStudents;
+                            const visibleChips = showExtra ? [...basicChips, ...extraChips] : basicChips;
+                            return (
+                              <div className="flex items-center gap-1.5 flex-wrap">
+                                {visibleChips.map((chip) => (
+                                  <button
+                                    key={chip.id}
+                                    type="button"
+                                    onClick={() => {
+                                      setRosterFilter(chip.id);
+                                      if (chip.id === 'withdrawn' || chip.id === 'all') setShowWithdrawnList(true);
+                                    }}
+                                    className={`shrink-0 rounded-full border px-3 py-1.5 text-[11px] font-black transition-colors ${rosterFilter === chip.id
+                                      ? 'border-primary bg-primary text-primary-foreground'
+                                      : 'border-border bg-card text-muted-foreground hover:text-foreground'
+                                      }`}
+                                  >
+                                    {chip.label}
+                                  </button>
+                                ))}
+                                {extraChips.length > 0 && (
+                                  <button
+                                    type="button"
+                                    onClick={() => setShowMoreStudents((v) => !v)}
+                                    className="shrink-0 rounded-full border border-dashed border-border px-3 py-1.5 text-[11px] font-bold text-muted-foreground transition-colors hover:border-primary/50 hover:text-foreground"
+                                  >
+                                    {showExtra ? '← Less' : `More filters (${extraChips.length})`}
+                                  </button>
+                                )}
+                              </div>
+                            );
+                          })()}
+                        </div>
+                      );
+                    })()}
                   </div>
 
                   {!rosterOpen ? null : (
