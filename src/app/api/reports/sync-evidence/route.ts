@@ -1,0 +1,363 @@
+import { NextRequest, NextResponse } from 'next/server';
+import { createClient } from '@/lib/supabase/server';
+import { createAdminClient } from '@/lib/supabase/admin';
+import { getTeacherSchoolIds } from '@/lib/auth-utils';
+import {
+  hostAssessmentKindFromExam,
+  hostMaxFromExam,
+  markFromEarned,
+  markFromPercent,
+  parsePaperMarkAnswers,
+  SUGGESTED_HOST_PAPER_MAX,
+  type HostAssessmentKind,
+} from '@/lib/academic/host-marks';
+
+export const dynamic = 'force-dynamic';
+
+const READY_CBT_STATUSES = new Set([
+  'completed',
+  'passed',
+  'failed',
+  'pending_grading',
+  'graded',
+  'submitted',
+  'auto_submitted',
+  'timed_out',
+]);
+
+export interface PulledPaperMark {
+  earned: number;
+  max: number;
+  percent: number;
+  source: 'cbt' | 'exam';
+  title: string;
+  sessionId?: string;
+}
+
+export interface PulledStudentEvidence {
+  first_test: PulledPaperMark | null;
+  second_test: PulledPaperMark | null;
+  examination: PulledPaperMark | null;
+  assignments: number | null;
+  attendance: number | null;
+  projects: number | null;
+  cbtCount: number;
+  examCount: number;
+  assignmentCount: number;
+  attendanceCount: number;
+  sourcesSummary: string;
+}
+
+function examScopeRank(
+  exam: { class_id?: string | null; course_id?: string | null; school_id?: string | null },
+  classId: string | null,
+  courseId: string | null,
+  schoolId: string | null,
+): number {
+  if (classId && courseId && exam.class_id === classId && exam.course_id === courseId) return 5;
+  if (classId && exam.class_id === classId) return 4;
+  if (courseId && exam.course_id === courseId) return 3;
+  if (schoolId && exam.school_id === schoolId) return 2;
+  return 1;
+}
+
+/**
+ * POST /api/reports/sync-evidence
+ * Authoritative server-side pull of CBT sessions, written exam attempts,
+ * graded assignments, attendance, and projects for a list of students.
+ * Bypasses browser RLS blindspots while enforcing staff school/class scope.
+ */
+export async function POST(req: NextRequest) {
+  try {
+    const auth = await createClient();
+    const { data: { user } } = await auth.auth.getUser();
+    if (!user) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+
+    const db: any = createAdminClient();
+    const { data: profile } = await db
+      .from('portal_users')
+      .select('id, role, school_id')
+      .eq('id', user.id)
+      .maybeSingle();
+
+    if (!profile || !['admin', 'teacher', 'school'].includes(profile.role)) {
+      return NextResponse.json({ error: 'Staff access required' }, { status: 403 });
+    }
+
+    const body = await req.json().catch(() => ({}));
+    const rawIds = Array.isArray(body?.studentIds) ? body.studentIds : [];
+    const studentIds: string[] = Array.from(
+      new Set<string>(
+        rawIds
+          .map((id: unknown) => String(id ?? '').trim())
+          .filter((id: string) => id.length > 0 && !id.startsWith('manual-') && !id.startsWith('students-')),
+      ),
+    ).slice(0, 150);
+
+    if (studentIds.length === 0) {
+      return NextResponse.json({ data: {}, meta: { studentsChecked: 0, studentsWithEvidence: 0 } });
+    }
+
+    const classId = typeof body?.classId === 'string' && body.classId.trim() ? body.classId.trim() : null;
+    const courseId = typeof body?.courseId === 'string' && body.courseId.trim() ? body.courseId.trim() : null;
+    const schoolId = typeof body?.schoolId === 'string' && body.schoolId.trim() ? body.schoolId.trim() : null;
+    const maxByKind: Record<HostAssessmentKind, number> = {
+      first_test: Math.max(1, Math.min(100, Math.round(Number(body?.maxByKind?.first_test) || SUGGESTED_HOST_PAPER_MAX.first_test))),
+      second_test: Math.max(1, Math.min(100, Math.round(Number(body?.maxByKind?.second_test) || SUGGESTED_HOST_PAPER_MAX.second_test))),
+      examination: Math.max(1, Math.min(100, Math.round(Number(body?.maxByKind?.examination) || SUGGESTED_HOST_PAPER_MAX.examination))),
+    };
+
+    // Enforce school scope for non-admins so teachers/schools only sync their own learners
+    let allowedStudentIds = studentIds;
+    if (profile.role !== 'admin') {
+      const allowedSchools = profile.role === 'teacher'
+        ? await getTeacherSchoolIds(profile.id, profile.school_id, db)
+        : profile.school_id ? [profile.school_id] : [];
+      const { data: studentRows } = await db
+        .from('portal_users')
+        .select('id, school_id, class_id')
+        .in('id', studentIds);
+      const schoolSet = new Set(allowedSchools);
+      allowedStudentIds = ((studentRows ?? []) as Array<{ id: string; school_id?: string | null; class_id?: string | null }>)
+        .filter((s) => (s.school_id && schoolSet.has(s.school_id)) || (classId && s.class_id === classId))
+        .map((s) => s.id);
+    }
+
+    if (allowedStudentIds.length === 0) {
+      return NextResponse.json({ data: {}, meta: { studentsChecked: 0, studentsWithEvidence: 0 } });
+    }
+
+    const [cbtRes, examAttRes, subRes, attRes, labRes, portRes] = await Promise.all([
+      db
+        .from('cbt_sessions')
+        .select('id, user_id, score, status, answers, end_time, cbt_exams(id, title, class_id, course_id, program_id, school_id, metadata, term_id)')
+        .in('user_id', allowedStudentIds),
+      db
+        .from('exam_attempts')
+        .select('id, portal_user_id, percentage, score, total_points, status, created_at, exams(id, title, course_id, class_id)')
+        .in('portal_user_id', allowedStudentIds)
+        .eq('status', 'graded'),
+      db
+        .from('assignment_submissions')
+        .select('portal_user_id, grade, status')
+        .in('portal_user_id', allowedStudentIds)
+        .eq('status', 'graded'),
+      db
+        .from('attendance')
+        .select('user_id, status')
+        .in('user_id', allowedStudentIds),
+      db
+        .from('lab_projects')
+        .select('id, user_id')
+        .in('user_id', allowedStudentIds),
+      db
+        .from('portfolio_projects')
+        .select('id, user_id')
+        .in('user_id', allowedStudentIds),
+    ]);
+
+    type RankedPaper = { mark: PulledPaperMark; rank: number; at: number };
+    const paperMap = new Map<string, Partial<Record<HostAssessmentKind, RankedPaper>>>();
+    const fallbackExamMap = new Map<string, RankedPaper>();
+    const cbtCountMap = new Map<string, number>();
+    const examCountMap = new Map<string, number>();
+
+    const considerPaper = (
+      uid: string,
+      kind: HostAssessmentKind,
+      candidate: RankedPaper,
+    ) => {
+      const bucket = paperMap.get(uid) ?? {};
+      const prev = bucket[kind];
+      if (
+        !prev ||
+        candidate.rank > prev.rank ||
+        (candidate.rank === prev.rank && (
+          candidate.mark.percent > prev.mark.percent ||
+          (candidate.mark.percent === prev.mark.percent && candidate.at > prev.at)
+        ))
+      ) {
+        bucket[kind] = candidate;
+        paperMap.set(uid, bucket);
+      }
+    };
+
+    // 1. Process CBT sessions
+    for (const row of (cbtRes.data ?? []) as any[]) {
+      const uid = row.user_id as string | undefined;
+      if (!uid) continue;
+      const status = String(row.status ?? '').toLowerCase();
+      if (status && !READY_CBT_STATUSES.has(status)) continue;
+
+      const rawScore = Number(row.score);
+      const fromPaper = parsePaperMarkAnswers(row.answers);
+      if (!fromPaper && !Number.isFinite(rawScore)) continue;
+
+      const exam = Array.isArray(row.cbt_exams) ? row.cbt_exams[0] : row.cbt_exams;
+      const title = String(exam?.title ?? 'CBT Assessment');
+      const kind = hostAssessmentKindFromExam(exam ?? {});
+      const rank = examScopeRank(exam ?? {}, classId, courseId, schoolId);
+      const at = new Date(String(row.end_time ?? 0)).getTime() || 0;
+
+      // If this exam explicitly belongs to another class AND doesn't match our course, skip it
+      if (classId && exam?.class_id && exam.class_id !== classId && (!courseId || exam.course_id !== courseId)) {
+        continue;
+      }
+
+      cbtCountMap.set(uid, (cbtCountMap.get(uid) ?? 0) + 1);
+
+      const targetKind: HostAssessmentKind = kind ?? 'examination';
+      const targetMax = maxByKind[targetKind];
+      const examTaggedMax = hostMaxFromExam({ metadata: exam?.metadata });
+
+      let computedMark = fromPaper
+        ? (fromPaper.max === targetMax ? fromPaper : markFromPercent(fromPaper.percent, targetMax))
+        : (examTaggedMax && examTaggedMax === targetMax
+          ? markFromPercent(rawScore, examTaggedMax)
+          : markFromPercent(rawScore, targetMax));
+
+      if (!computedMark && Number.isFinite(rawScore)) {
+        computedMark = markFromEarned(Math.round((Math.max(0, Math.min(100, rawScore)) * targetMax) / 100), targetMax);
+      }
+      if (!computedMark) continue;
+
+      const candidate: RankedPaper = {
+        mark: {
+          earned: computedMark.earned,
+          max: computedMark.max,
+          percent: computedMark.percent,
+          source: 'cbt',
+          title,
+          sessionId: row.id ? String(row.id) : undefined,
+        },
+        rank,
+        at,
+      };
+
+      if (kind) {
+        considerPaper(uid, kind, candidate);
+      } else {
+        // Untagged CBT exam acts as fallback for Examination (only used if no explicitly tagged examination exists)
+        const prevFallback = fallbackExamMap.get(uid);
+        if (!prevFallback || candidate.rank > prevFallback.rank || (candidate.rank === prevFallback.rank && candidate.mark.percent >= prevFallback.mark.percent)) {
+          fallbackExamMap.set(uid, candidate);
+        }
+      }
+    }
+
+    // 2. Process graded written exam attempts (/dashboard/exams)
+    for (const row of (examAttRes.data ?? []) as any[]) {
+      const uid = row.portal_user_id as string | undefined;
+      if (!uid) continue;
+      const exam = Array.isArray(row.exams) ? row.exams[0] : row.exams;
+      if (classId && exam?.class_id && exam.class_id !== classId && (!courseId || exam.course_id !== courseId)) {
+        continue;
+      }
+      const pct = Number.isFinite(Number(row.percentage))
+        ? Number(row.percentage)
+        : (Number(row.total_points) > 0 ? Math.round((Number(row.score) / Number(row.total_points)) * 100) : NaN);
+      if (!Number.isFinite(pct)) continue;
+
+      examCountMap.set(uid, (examCountMap.get(uid) ?? 0) + 1);
+      const kind = hostAssessmentKindFromExam({ title: exam?.title }) ?? 'examination';
+      const targetMax = maxByKind[kind];
+      const mark = markFromPercent(pct, targetMax);
+      if (!mark) continue;
+
+      considerPaper(uid, kind, {
+        mark: {
+          earned: mark.earned,
+          max: mark.max,
+          percent: mark.percent,
+          source: 'exam',
+          title: String(exam?.title ?? 'Written Exam'),
+          sessionId: row.id ? String(row.id) : undefined,
+        },
+        rank: examScopeRank(exam ?? {}, classId, courseId, schoolId),
+        at: new Date(String(row.created_at ?? 0)).getTime() || 0,
+      });
+    }
+
+    // 3. Process assignments
+    const subMap = new Map<string, number[]>();
+    for (const row of (subRes.data ?? []) as any[]) {
+      const uid = row.portal_user_id as string | undefined;
+      const g = Number(row.grade);
+      if (!uid || !Number.isFinite(g)) continue;
+      const list = subMap.get(uid) ?? [];
+      list.push(Math.max(0, Math.min(100, Math.round(g))));
+      subMap.set(uid, list);
+    }
+
+    // 4. Process attendance
+    const attMap = new Map<string, { present: number; total: number }>();
+    for (const row of (attRes.data ?? []) as any[]) {
+      const uid = row.user_id as string | undefined;
+      if (!uid) continue;
+      const cur = attMap.get(uid) ?? { present: 0, total: 0 };
+      cur.total += 1;
+      if (row.status === 'present' || row.status === 'late') cur.present += 1;
+      attMap.set(uid, cur);
+    }
+
+    // 5. Process projects
+    const projCountMap = new Map<string, number>();
+    for (const row of [...(labRes.data ?? []), ...(portRes.data ?? [])] as any[]) {
+      const uid = row.user_id as string | undefined;
+      if (!uid) continue;
+      projCountMap.set(uid, (projCountMap.get(uid) ?? 0) + 1);
+    }
+
+    const result: Record<string, PulledStudentEvidence> = {};
+    let studentsWithEvidence = 0;
+
+    for (const uid of allowedStudentIds) {
+      const papers = paperMap.get(uid) ?? {};
+      const first_test = papers.first_test?.mark ?? null;
+      const second_test = papers.second_test?.mark ?? null;
+      const examination = papers.examination?.mark ?? fallbackExamMap.get(uid)?.mark ?? null;
+      const subs = subMap.get(uid) ?? [];
+      const assignments = subs.length > 0 ? Math.round(subs.reduce((a, b) => a + b, 0) / subs.length) : null;
+      const att = attMap.get(uid);
+      const attendance = att && att.total > 0 ? Math.round((att.present / att.total) * 100) : null;
+      const projCount = projCountMap.get(uid) ?? 0;
+      const projects = projCount > 0 ? Math.min(100, 65 + projCount * 10) : null;
+
+      const cbtCount = cbtCountMap.get(uid) ?? 0;
+      const examCount = examCountMap.get(uid) ?? 0;
+
+      const summaryParts: string[] = [];
+      if (first_test) summaryParts.push(`1st ${first_test.earned}/${first_test.max}`);
+      if (second_test) summaryParts.push(`2nd ${second_test.earned}/${second_test.max}`);
+      if (examination) summaryParts.push(`Exam ${examination.earned}/${examination.max}`);
+      if (assignments != null) summaryParts.push(`Assign ${assignments}%`);
+      if (attendance != null) summaryParts.push(`Att ${attendance}%`);
+
+      if (summaryParts.length > 0) studentsWithEvidence += 1;
+
+      result[uid] = {
+        first_test,
+        second_test,
+        examination,
+        assignments,
+        attendance,
+        projects,
+        cbtCount,
+        examCount,
+        assignmentCount: subs.length,
+        attendanceCount: att?.total ?? 0,
+        sourcesSummary: summaryParts.join(' · '),
+      };
+    }
+
+    return NextResponse.json({
+      data: result,
+      meta: {
+        studentsChecked: allowedStudentIds.length,
+        studentsWithEvidence,
+      },
+    });
+  } catch (err: any) {
+    return NextResponse.json({ error: err?.message || 'Could not sync student evidence' }, { status: 500 });
+  }
+}

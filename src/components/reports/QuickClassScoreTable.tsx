@@ -96,6 +96,17 @@ export function QuickClassScoreTable({
   const [t2Max, setT2Max] = useState(20);
   const [exMax, setExMax] = useState(60);
   const [rowsById, setRowsById] = useState<Record<string, RowDraft>>({});
+  const [pulledEvidenceById, setPulledEvidenceById] = useState<Record<string, {
+    first_test: { earned: number; max: number; percent: number; source: 'cbt' | 'exam'; title: string } | null;
+    second_test: { earned: number; max: number; percent: number; source: 'cbt' | 'exam'; title: string } | null;
+    examination: { earned: number; max: number; percent: number; source: 'cbt' | 'exam'; title: string } | null;
+    assignments: number | null;
+    attendance: number | null;
+    projects: number | null;
+    cbtCount: number;
+    examCount: number;
+    sourcesSummary: string;
+  }>>({});
   const [loadingExisting, setLoadingExisting] = useState(true);
   const [autoFilling, setAutoFilling] = useState(false);
   const [batchBusy, setBatchBusy] = useState<'save' | 'publish' | null>(null);
@@ -625,68 +636,40 @@ export function QuickClassScoreTable({
     }
   };
 
-  const runAutoFillRecorded = async () => {
+  const runAutoFillRecorded = async (overwrite = false) => {
     if (autoFilling || batchBusy || students.length === 0) return;
     setAutoFilling(true);
     setTableError('');
-    setProgressText('Pulling recorded CBT, test, assignment & attendance marks…');
+    setProgressText(
+      overwrite
+        ? 'Re-syncing live CBT exams, written tests, assignments & attendance…'
+        : 'Pulling recorded CBT exams, tests, assignments & attendance into blank cells…',
+    );
     try {
-      const db = createClient();
-      const studentIds = students.map((s) => s.id).filter((id) => !id.startsWith('manual-') && !id.startsWith('students-'));
+      const studentIds = students
+        .map((s) => s.id)
+        .filter((id) => !id.startsWith('manual-') && !id.startsWith('students-'));
       if (studentIds.length === 0) return;
 
-      const [cbtRes, subRes, attRes] = await Promise.all([
-        db
-          .from('cbt_sessions')
-          .select('user_id, score, status, cbt_exams(title, metadata, class_id, course_id)')
-          .in('user_id', studentIds)
-          .in('status', ['completed', 'passed', 'failed', 'pending_grading']),
-        db
-          .from('assignment_submissions')
-          .select('portal_user_id, grade, status')
-          .in('portal_user_id', studentIds)
-          .eq('status', 'graded'),
-        db
-          .from('attendance')
-          .select('user_id, status')
-          .in('user_id', studentIds),
-      ]);
-
-      const cbtByStudent = new Map<string, { t1?: number; t2?: number; exam?: number; fallbackExam?: number }>();
-      for (const row of (cbtRes.data ?? []) as any[]) {
-        const uid = row.user_id as string | undefined;
-        const pct = Number(row.score);
-        if (!uid || !Number.isFinite(pct)) continue;
-        const exam = Array.isArray(row.cbt_exams) ? row.cbt_exams[0] : row.cbt_exams;
-        if (sessionConfig.course_id && exam?.course_id && exam.course_id !== sessionConfig.course_id) continue;
-        const kind = hostAssessmentKindFromExam(exam ?? {});
-        const entry = cbtByStudent.get(uid) ?? {};
-        if (kind === 'first_test') entry.t1 = Math.max(entry.t1 ?? -1, Math.round((pct * t1Max) / 100));
-        else if (kind === 'second_test') entry.t2 = Math.max(entry.t2 ?? -1, Math.round((pct * t2Max) / 100));
-        else if (kind === 'examination') entry.exam = Math.max(entry.exam ?? -1, Math.round((pct * exMax) / 100));
-        else entry.fallbackExam = Math.max(entry.fallbackExam ?? -1, Math.round((pct * exMax) / 100));
-        cbtByStudent.set(uid, entry);
-      }
-
-      const subByStudent = new Map<string, number[]>();
-      for (const row of (subRes.data ?? []) as any[]) {
-        const uid = row.portal_user_id as string | undefined;
-        const g = Number(row.grade);
-        if (!uid || !Number.isFinite(g)) continue;
-        const arr = subByStudent.get(uid) ?? [];
-        arr.push(Math.max(0, Math.min(100, Math.round(g))));
-        subByStudent.set(uid, arr);
-      }
-
-      const attByStudent = new Map<string, { present: number; total: number }>();
-      for (const row of (attRes.data ?? []) as any[]) {
-        const uid = row.user_id as string | undefined;
-        if (!uid) continue;
-        const cur = attByStudent.get(uid) ?? { present: 0, total: 0 };
-        cur.total += 1;
-        if (row.status === 'present' || row.status === 'late') cur.present += 1;
-        attByStudent.set(uid, cur);
-      }
+      const res = await fetch('/api/reports/sync-evidence', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          studentIds,
+          classId: sessionConfig.class_id || undefined,
+          courseId: sessionConfig.course_id || undefined,
+          schoolId: sessionConfig.school_id || undefined,
+          maxByKind: {
+            first_test: t1Max,
+            second_test: t2Max,
+            examination: exMax,
+          },
+        }),
+      });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(json?.error || 'Could not pull recorded class marks.');
+      const pulledMap = (json?.data ?? {}) as typeof pulledEvidenceById;
+      setPulledEvidenceById(pulledMap);
 
       let filledStudents = 0;
       setRowsById((prev) => {
@@ -694,32 +677,50 @@ export function QuickClassScoreTable({
         for (const stu of students) {
           const cur = next[stu.id];
           if (!cur || cur.existingReport?.is_published) continue;
-          const cbt = cbtByStudent.get(stu.id);
-          const subs = subByStudent.get(stu.id);
-          const att = attByStudent.get(stu.id);
+          const isSavedDraft = Boolean(cur.existingReport?.id);
+          const rowLocked = lockSavedRows && isSavedDraft && !cur.dirty && !unlockedIds.has(stu.id);
+          if (overwrite && rowLocked) continue;
+
+          const ev = pulledMap[stu.id];
+          if (!ev) continue;
 
           let changed = false;
           const updated: RowDraft = { ...cur };
-          if (paperMode !== 'exam_only' && !updated.t1 && cbt?.t1 != null) {
-            updated.t1 = String(Math.min(t1Max, cbt.t1));
-            changed = true;
+
+          if (paperMode !== 'exam_only' && ev.first_test && (overwrite || !updated.t1)) {
+            const val = String(Math.min(t1Max, ev.first_test.earned));
+            if (updated.t1 !== val) {
+              updated.t1 = val;
+              changed = true;
+            }
           }
-          if (paperMode === 'three_papers' && !updated.t2 && cbt?.t2 != null) {
-            updated.t2 = String(Math.min(t2Max, cbt.t2));
-            changed = true;
+          if (paperMode === 'three_papers' && ev.second_test && (overwrite || !updated.t2)) {
+            const val = String(Math.min(t2Max, ev.second_test.earned));
+            if (updated.t2 !== val) {
+              updated.t2 = val;
+              changed = true;
+            }
           }
-          const pulledExam = cbt?.exam ?? cbt?.fallbackExam;
-          if (!updated.exam && pulledExam != null) {
-            updated.exam = String(Math.min(exMax, pulledExam));
-            changed = true;
+          if (ev.examination && (overwrite || !updated.exam)) {
+            const val = String(Math.min(exMax, ev.examination.earned));
+            if (updated.exam !== val) {
+              updated.exam = val;
+              changed = true;
+            }
           }
-          if (!updated.assignments && subs && subs.length > 0) {
-            updated.assignments = String(Math.round(subs.reduce((a, b) => a + b, 0) / subs.length));
-            changed = true;
+          if (ev.assignments != null && (overwrite || !updated.assignments)) {
+            const val = String(ev.assignments);
+            if (updated.assignments !== val) {
+              updated.assignments = val;
+              changed = true;
+            }
           }
-          if (!updated.attendance && att && att.total > 0) {
-            updated.attendance = String(Math.round((att.present / att.total) * 100));
-            changed = true;
+          if (ev.attendance != null && (overwrite || !updated.attendance)) {
+            const val = String(ev.attendance);
+            if (updated.attendance !== val) {
+              updated.attendance = val;
+              changed = true;
+            }
           }
           if (changed) {
             updated.dirty = true;
@@ -730,10 +731,13 @@ export function QuickClassScoreTable({
         return next;
       });
 
+      const foundTotal = Number(json?.meta?.studentsWithEvidence ?? 0);
       setProgressText(
         filledStudents > 0
-          ? `Auto-filled recorded marks for ${filledStudents} student${filledStudents === 1 ? '' : 's'} — review and tap Save Drafts or Save & Publish All.`
-          : 'No new recorded CBT, exam, or assignment marks found for blank cells.',
+          ? `${overwrite ? 'Re-synced' : 'Auto-filled'} live CBT & classwork marks for ${filledStudents} student${filledStudents === 1 ? '' : 's'} — review or override any cell, then tap Save Drafts or Save & Publish All.`
+          : foundTotal > 0
+            ? `Found recorded CBT/classwork for ${foundTotal} student${foundTotal === 1 ? '' : 's'}, all already filled. Tap "↻ Re-Sync CBT" (unlock saved rows first) to overwrite existing draft marks.`
+            : 'No recorded CBT exams, written tests, or graded assignments found for this class yet.',
       );
     } catch (err: any) {
       setTableError(err?.message || 'Could not pull recorded class marks.');
@@ -741,6 +745,36 @@ export function QuickClassScoreTable({
     } finally {
       setAutoFilling(false);
     }
+  };
+
+  const isRowOverridingPulled = (stuId: string, draft?: RowDraft): boolean => {
+    const ev = pulledEvidenceById[stuId];
+    if (!ev || !draft) return false;
+    if (paperMode !== 'exam_only' && ev.first_test && draft.t1 !== '' && draft.t1 !== String(Math.min(t1Max, ev.first_test.earned))) return true;
+    if (paperMode === 'three_papers' && ev.second_test && draft.t2 !== '' && draft.t2 !== String(Math.min(t2Max, ev.second_test.earned))) return true;
+    if (ev.examination && draft.exam !== '' && draft.exam !== String(Math.min(exMax, ev.examination.earned))) return true;
+    return false;
+  };
+
+  const resetRowToPulled = (stuId: string) => {
+    const ev = pulledEvidenceById[stuId];
+    if (!ev) return;
+    setRowsById((prev) => {
+      const cur = prev[stuId];
+      if (!cur || cur.existingReport?.is_published) return prev;
+      return {
+        ...prev,
+        [stuId]: {
+          ...cur,
+          t1: paperMode !== 'exam_only' && ev.first_test ? String(Math.min(t1Max, ev.first_test.earned)) : cur.t1,
+          t2: paperMode === 'three_papers' && ev.second_test ? String(Math.min(t2Max, ev.second_test.earned)) : cur.t2,
+          exam: ev.examination ? String(Math.min(exMax, ev.examination.earned)) : cur.exam,
+          assignments: ev.assignments != null ? String(ev.assignments) : cur.assignments,
+          attendance: ev.attendance != null ? String(ev.attendance) : cur.attendance,
+          dirty: true,
+        },
+      };
+    });
   };
 
   const toggleRowUnlock = (studentId: string) => {
@@ -775,11 +809,20 @@ export function QuickClassScoreTable({
           <button
             type="button"
             disabled={autoFilling || Boolean(batchBusy) || loadingExisting}
-            onClick={() => void runAutoFillRecorded()}
+            onClick={() => void runAutoFillRecorded(false)}
             className="inline-flex min-h-8 items-center gap-1 rounded-lg bg-primary px-2.5 py-1 font-black text-primary-foreground shadow-sm hover:opacity-95 disabled:opacity-50 touch-manipulation"
-            title="Pull recorded CBT, test, assignment & attendance marks into blank cells for this whole class"
+            title="Pull recorded CBT exams, written tests, assignments & attendance into blank cells without touching manual entries"
           >
-            <span>{autoFilling ? 'Pulling…' : '✨ Auto-Fill'}</span>
+            <span>{autoFilling ? 'Syncing…' : '✨ Auto-Fill CBT'}</span>
+          </button>
+          <button
+            type="button"
+            disabled={autoFilling || Boolean(batchBusy) || loadingExisting}
+            onClick={() => void runAutoFillRecorded(true)}
+            className="inline-flex min-h-8 items-center gap-1 rounded-lg border border-sky-500/40 bg-sky-500/10 px-2.5 py-1 font-black text-sky-800 dark:text-sky-200 hover:bg-sky-500/20 disabled:opacity-50 touch-manipulation"
+            title="Overwrite unlocked draft marks with the latest live CBT exam and classwork scores"
+          >
+            <span>↻ Re-Sync All</span>
           </button>
           <button
             type="button"
@@ -979,13 +1022,36 @@ export function QuickClassScoreTable({
                   className={`p-3 space-y-2 ${isPublished ? 'bg-emerald-500/[0.04]' : rowLocked ? 'bg-muted/25' : draft?.dirty ? 'bg-primary/[0.04]' : ''}`}
                 >
                   <div className="flex items-center justify-between gap-2">
-                    <button
-                      type="button"
-                      onClick={() => onOpenStudent(stu)}
-                      className="text-left text-xs font-black text-foreground hover:text-primary truncate"
-                    >
-                      {rowIdx + 1}. {stu.full_name || 'Unnamed'}
-                    </button>
+                    <div className="min-w-0">
+                      <button
+                        type="button"
+                        onClick={() => onOpenStudent(stu)}
+                        className="text-left text-xs font-black text-foreground hover:text-primary truncate block max-w-full"
+                      >
+                        {rowIdx + 1}. {stu.full_name || 'Unnamed'}
+                      </button>
+                      {pulledEvidenceById[stu.id]?.sourcesSummary && (
+                        <div className="mt-0.5 flex flex-wrap items-center gap-1.5 text-[10px]">
+                          <span className="font-bold text-sky-700 dark:text-sky-300 truncate">
+                            CBT: {pulledEvidenceById[stu.id].sourcesSummary}
+                          </span>
+                          {isRowOverridingPulled(stu.id, draft) && !rowLocked && (
+                            <>
+                              <span className="rounded bg-amber-500/15 px-1 py-0.5 text-[9px] font-black text-amber-800 dark:text-amber-300">
+                                Manual
+                              </span>
+                              <button
+                                type="button"
+                                onClick={() => resetRowToPulled(stu.id)}
+                                className="font-black text-sky-700 dark:text-sky-300 underline"
+                              >
+                                ↺ Reset CBT
+                              </button>
+                            </>
+                          )}
+                        </div>
+                      )}
+                    </div>
                     <div className="flex items-center gap-1.5 shrink-0">
                       {preview.overall !== null && (
                         <span className="rounded-md bg-primary/10 px-1.5 py-0.5 text-[10px] font-black text-primary tabular-nums">
@@ -1120,10 +1186,31 @@ export function QuickClassScoreTable({
                         <button
                           type="button"
                           onClick={() => onOpenStudent(stu)}
-                          className="text-left font-bold text-foreground hover:text-primary hover:underline"
+                          className="text-left font-bold text-foreground hover:text-primary hover:underline block"
                         >
                           {stu.full_name || 'Unnamed'}
                         </button>
+                        {pulledEvidenceById[stu.id]?.sourcesSummary && (
+                          <div className="mt-0.5 flex flex-wrap items-center gap-1.5 text-[10px]">
+                            <span className="font-bold text-sky-700 dark:text-sky-300">
+                              CBT: {pulledEvidenceById[stu.id].sourcesSummary}
+                            </span>
+                            {isRowOverridingPulled(stu.id, draft) && !rowLocked && (
+                              <>
+                                <span className="rounded bg-amber-500/15 px-1 py-0.5 text-[9px] font-black text-amber-800 dark:text-amber-300">
+                                  Manual
+                                </span>
+                                <button
+                                  type="button"
+                                  onClick={() => resetRowToPulled(stu.id)}
+                                  className="font-black text-sky-700 dark:text-sky-300 hover:underline"
+                                >
+                                  ↺ Reset CBT
+                                </button>
+                              </>
+                            )}
+                          </div>
+                        )}
                       </td>
                       {activeCoreCols.map((col) => {
                         const maxForCol = col === 't1' ? t1Max : col === 't2' ? t2Max : exMax;

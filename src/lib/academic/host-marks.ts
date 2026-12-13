@@ -56,10 +56,20 @@ export function hostAssessmentKindFromExam(exam: {
       : {};
   const tagged = parseHostAssessmentKind(metadata.host_assessment);
   if (tagged) return tagged;
-  const title = String(exam.title ?? "");
-  if (/second\s*test/i.test(title)) return "second_test";
-  if (/first\s*test/i.test(title)) return "first_test";
-  if (/examination/i.test(title)) return "examination";
+  const title = String(exam.title ?? "").trim();
+  if (/\b(second\s*test|2nd\s*test|second\s*ca|2nd\s*ca|ca\s*2|test\s*2)\b/i.test(title)) {
+    return "second_test";
+  }
+  if (/\b(first\s*test|1st\s*test|first\s*ca|1st\s*ca|ca\s*1|test\s*1|mid[-\s]?term)\b/i.test(title)) {
+    return "first_test";
+  }
+  if (/\b(examination|final\s*exam|term\s*\d*\s*exam|end\s*of\s*term\s*exam|cbt\s*exam|exam)\b/i.test(title)) {
+    return "examination";
+  }
+  const examType = String(metadata.exam_type ?? "").toLowerCase();
+  if (examType === "examination" || examType === "exam") return "examination";
+  if (examType === "first_test" || examType === "ca1") return "first_test";
+  if (examType === "second_test" || examType === "ca2") return "second_test";
   return null;
 }
 
@@ -127,7 +137,16 @@ export type HostMark = {
 
 export type HostPaperMarks = Record<HostAssessmentKind, HostMark | null>;
 
-const HOST_SCORE_READY = new Set(["completed", "passed", "failed", "pending_grading"]);
+const HOST_SCORE_READY = new Set([
+  "completed",
+  "passed",
+  "failed",
+  "pending_grading",
+  "graded",
+  "submitted",
+  "auto_submitted",
+  "timed_out",
+]);
 
 export function hostPaperLabel(kind: HostAssessmentKind): string {
   if (kind === "examination") return "Examination";

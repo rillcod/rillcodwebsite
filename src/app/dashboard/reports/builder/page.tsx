@@ -2760,9 +2760,44 @@ function ReportBuilderInner() {
                     mapIntoSixBox: statsAuthority !== 'host_school',
                 });
                 const savedHostPapers = hostPapersFromMetrics(existingMetrics);
+                // Server-side CBT & exam evidence fallback (bypasses browser RLS gaps on cbt_sessions/cbt_exams)
+                let serverPulledPapers = hostApplied.papers;
+                if (
+                    (!hostApplied.papers.first_test || !hostApplied.papers.second_test || !hostApplied.papers.examination) &&
+                    s.id &&
+                    !s.id.startsWith('manual-') &&
+                    !s.id.startsWith('students-')
+                ) {
+                    try {
+                        const syncRes = await fetch('/api/reports/sync-evidence', {
+                            method: 'POST',
+                            headers: { 'Content-Type': 'application/json' },
+                            body: JSON.stringify({
+                                studentIds: [s.id],
+                                classId: targetClassId || undefined,
+                                courseId: evidenceCourseId || undefined,
+                                schoolId: sessionConfig.school_id || s.school_id || undefined,
+                            }),
+                        });
+                        if (syncRes.ok) {
+                            const syncJson = await syncRes.json().catch(() => ({}));
+                            const ev = syncJson?.data?.[s.id];
+                            if (ev) {
+                                serverPulledPapers = mergeHostPaperMarks(
+                                    {
+                                        first_test: ev.first_test ? { earned: ev.first_test.earned, max: ev.first_test.max, percent: ev.first_test.percent } : null,
+                                        second_test: ev.second_test ? { earned: ev.second_test.earned, max: ev.second_test.max, percent: ev.second_test.percent } : null,
+                                        examination: ev.examination ? { earned: ev.examination.earned, max: ev.examination.max, percent: ev.examination.percent } : null,
+                                    },
+                                    hostApplied.papers,
+                                );
+                            }
+                        }
+                    } catch { /* best-effort fallback */ }
+                }
                 // Saved progress report marks are always the single source of truth;
                 // CBT sessions only fill papers that haven't been saved on this report yet.
-                const hostPapers = mergeHostPaperMarks(hostApplied.papers, savedHostPapers);
+                const hostPapers = mergeHostPaperMarks(serverPulledPapers, savedHostPapers);
                 const savedActiveList = Array.isArray((existingMetrics as any)?.active_papers)
                     ? parseActiveHostPapers(existingMetrics)
                     : null;
