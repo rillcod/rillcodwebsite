@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import { toast } from 'sonner';
@@ -154,6 +154,7 @@ export function InvoicesPanel({ editInvoiceId }: { editInvoiceId?: string | null
   const [invoices, setInvoices] = useState<InvoiceRow[]>([]);
   const [students, setStudents] = useState<StudentOption[]>([]);
   const [loading, setLoading] = useState(true);
+  const hasLoadedInvoicesRef = useRef(false);
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState<'all' | 'open' | 'partial' | 'paid' | 'overdue' | 'overpaid'>('all');
   const [streamFilter, setStreamFilter] = useState<'all' | FinanceStream>('all');
@@ -297,21 +298,26 @@ export function InvoicesPanel({ editInvoiceId }: { editInvoiceId?: string | null
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [billingSchoolParam, editInvoiceId, isAdmin, openSchoolInvoiceParam]);
 
-  const load = async () => {
-    setLoading(true);
+  const load = async (opts?: { silent?: boolean }) => {
+    const silent = opts?.silent ?? hasLoadedInvoicesRef.current;
+    if (!silent) setLoading(true);
     try {
-      const res = await fetch('/api/invoices?limit=200');
+      const res = await fetch('/api/invoices?limit=200', { cache: 'no-store' });
       const j = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(j.error || 'Failed to load invoices');
       setInvoices(j.data ?? []);
+      hasLoadedInvoicesRef.current = true;
       if (isAdmin) {
         const dRes = await fetch('/api/finance/school-term-duplicates', { cache: 'no-store' });
         const dJson = dRes.ok ? await dRes.json() : { data: [] };
         setTermDupes(dJson.data ?? []);
       }
+      if (typeof window !== 'undefined' && silent) {
+        window.dispatchEvent(new CustomEvent('rillcod:finance-updated'));
+      }
     } catch (e: unknown) {
       toast.error((e as Error).message || 'Failed to load invoices');
-      setInvoices([]);
+      if (!hasLoadedInvoicesRef.current) setInvoices([]);
     } finally {
       setLoading(false);
     }
@@ -997,10 +1003,41 @@ export function InvoicesPanel({ editInvoiceId }: { editInvoiceId?: string | null
                         </span>
                       )}
                       {Number(inv.proof_count || 0) > 0 && (
-                        <span className="inline-flex items-center rounded-full border border-amber-500/40 bg-amber-500/10 px-2 py-0.5 text-[10px] font-black text-amber-700 dark:text-amber-300">
+                        <span className="inline-flex items-center rounded-full border border-amber-500/40 bg-amber-500/10 px-2 py-0.5 text-[10px] font-black text-amber-800 dark:text-amber-300">
                           {inv.proof_count} proof{inv.proof_count === 1 ? '' : 's'} uploaded
                         </span>
                       )}
+                      {(() => {
+                        const sentDates = [inv.reminder_1_sent_at, inv.reminder_2_sent_at, inv.reminder_3_sent_at].filter(
+                          (d): d is string => Boolean(d),
+                        );
+                        if (sentDates.length > 0) {
+                          const lastDate = sentDates[sentDates.length - 1];
+                          const isFinal = sentDates.length >= 3;
+                          return (
+                            <span
+                              className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[10px] font-black ${
+                                isFinal
+                                  ? 'border-rose-500/35 bg-rose-500/10 text-rose-800 dark:text-rose-300'
+                                  : 'border-sky-500/35 bg-sky-500/10 text-sky-800 dark:text-sky-300'
+                              }`}
+                              title={`Last reminder sent on ${formatShortDate(lastDate)}`}
+                            >
+                              <BellAlertIcon className="w-3 h-3 shrink-0" />
+                              {isFinal ? `Final Notice · ${formatShortDate(lastDate)}` : `Notice ${sentDates.length}/3 · ${formatShortDate(lastDate)}`}
+                            </span>
+                          );
+                        }
+                        if (diag.urgency === 'overdue' && inv.status !== 'paid') {
+                          return (
+                            <span className="inline-flex items-center gap-1 rounded-full border border-amber-500/35 bg-amber-500/10 px-2 py-0.5 text-[10px] font-black text-amber-900 dark:text-amber-200">
+                              <BellAlertIcon className="w-3 h-3 shrink-0" />
+                              No notice sent yet
+                            </span>
+                          );
+                        }
+                        return null;
+                      })()}
                       <span className="text-[11px] font-mono text-muted-foreground">
                         #{inv.invoice_number}
                       </span>
@@ -1195,6 +1232,16 @@ export function InvoicesPanel({ editInvoiceId }: { editInvoiceId?: string | null
                     >
                       PDF
                     </button>
+
+                    {inv.school_id && canCollect && (
+                      <Link
+                        href={`/dashboard/finance?tab=billing&schoolId=${encodeURIComponent(inv.school_id)}`}
+                        className="inline-flex items-center gap-1 px-2.5 py-1.5 border border-indigo-500/35 bg-indigo-500/10 text-indigo-800 dark:text-indigo-200 hover:bg-indigo-500/20 text-[10px] font-black uppercase tracking-widest rounded-md transition-colors"
+                        title="Open School Billing Docs (Payment Register, Statement & Fee Slips) for this school"
+                      >
+                        <DocumentTextIcon className="w-3 h-3" /> Docs
+                      </Link>
+                    )}
 
                     {isAdmin && inv.status !== 'paid' && (
                       <button

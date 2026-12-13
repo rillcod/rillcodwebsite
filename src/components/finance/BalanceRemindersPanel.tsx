@@ -1,7 +1,7 @@
 'use client';
 
 import Link from 'next/link';
-import { useState, useEffect, useCallback, type ReactNode } from 'react';
+import { useState, useEffect, useCallback, useRef, type ReactNode } from 'react';
 import { useAuth } from '@/contexts/auth-context';
 
 interface Settings {
@@ -46,6 +46,7 @@ export default function BalanceRemindersPanel({
   const [settings, setSettings] = useState<Settings | null>(null);
   const [list, setList] = useState<Row[]>([]);
   const [loading, setLoading] = useState(true);
+  const hasLoadedRef = useRef(false);
   const [saving, setSaving] = useState(false);
   const [busy, setBusy] = useState<string | null>(null);
   const [runResult, setRunResult] = useState<any>(null);
@@ -53,7 +54,7 @@ export default function BalanceRemindersPanel({
   const isAdmin = profile?.role === 'admin';
 
   const load = useCallback(async () => {
-    setLoading(true);
+    if (!hasLoadedRef.current) setLoading(true);
     try {
       const r = await fetch('/api/admin/balance-reminders', { cache: 'no-store' });
       const j = await r.json().catch(() => ({}));
@@ -66,9 +67,12 @@ export default function BalanceRemindersPanel({
         channel_whatsapp: false,
       });
       setList(j.list ?? []);
+      hasLoadedRef.current = true;
     } catch (e: any) {
-      setSettings(null);
-      setList([]);
+      if (!hasLoadedRef.current) {
+        setSettings(null);
+        setList([]);
+      }
       console.error(e);
     } finally {
       setLoading(false);
@@ -76,8 +80,16 @@ export default function BalanceRemindersPanel({
   }, []);
 
   useEffect(() => {
-    if (!authLoading && isAdmin) load();
+    if (!authLoading && isAdmin) void load();
   }, [authLoading, isAdmin, load]);
+
+  // Auto-sync whenever an invoice payment or reminder occurs in InvoicesPanel
+  useEffect(() => {
+    if (!isAdmin || typeof window === 'undefined') return;
+    const onFinanceUpdated = () => { void load(); };
+    window.addEventListener('rillcod:finance-updated', onFinanceUpdated);
+    return () => window.removeEventListener('rillcod:finance-updated', onFinanceUpdated);
+  }, [isAdmin, load]);
 
   async function saveSettings(patch: Partial<Settings>) {
     setSaving(true);

@@ -688,8 +688,13 @@ export function SchoolBillingDocsPanel() {
         setSchools(loadedSchools);
         setBankAccounts((j.data?.bankAccounts ?? []).filter((a: any) => a.is_active !== false));
         setOverdueSchools(j.data?.overdueSchools ?? []);
-        // Auto-select school for teachers / school partners (or single-school lists)
-        if (loadedSchools.length === 1) {
+        // Auto-select school from URL (?schoolId=...), profile, or single-school list
+        const urlSchoolId = typeof window !== 'undefined'
+          ? new URLSearchParams(window.location.search).get('schoolId')
+          : null;
+        if (urlSchoolId && loadedSchools.some((s) => s.id === urlSchoolId)) {
+          setSchoolId(urlSchoolId);
+        } else if (loadedSchools.length === 1) {
           setSchoolId(loadedSchools[0].id);
         } else if (profile?.school_id && loadedSchools.some((s) => s.id === profile.school_id)) {
           setSchoolId(profile.school_id);
