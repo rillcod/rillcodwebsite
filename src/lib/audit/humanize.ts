@@ -103,6 +103,7 @@ const ACTION_PHRASES: Record<string, string> = {
   publish_progress_reports: 'Published progress reports',
   reports_batch_scores_saved: 'Batch-saved class report scores',
   reports_evidence_synced: 'Synced CBT and classwork evidence into reports',
+  reports_term_reassigned: 'Moved reports to a corrected term or session',
   queue_class_broadcast: 'Queued a class broadcast',
 
   // Operations and recovery

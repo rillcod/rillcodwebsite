@@ -238,6 +238,11 @@ function ResultsPageInner() {
         return { year: prefYear || live.periodLabel, term: prefTerm || live.termLabel };
     });
     const [calendarRollFrom, setCalendarRollFrom] = useState<string | null>(null);
+    // Quiet, on-demand inline Term / Session fix (tucked inside More menu — zero everyday clutter)
+    const [showInlineTermFix, setShowInlineTermFix] = useState(false);
+    const [inlineFixTerm, setInlineFixTerm] = useState('Third Term');
+    const [inlineFixYear, setInlineFixYear] = useState('2025/2026');
+    const [movingInlineTerm, setMovingInlineTerm] = useState(false);
 
     // Keep draft/confirmed aligned with live calendar; never mash sessions together.
     // A term/year in the URL is an explicit request to open that session.
@@ -1901,10 +1906,10 @@ function ResultsPageInner() {
                             {staffPeriodReady && (
                                 <details className="relative">
                                     <summary className="inline-flex min-h-10 cursor-pointer list-none items-center gap-1.5 rounded-xl border border-border bg-background px-3 py-2 text-xs font-bold text-foreground hover:bg-muted marker:content-none">
-                                        <span>More Exports</span>
+                                        <span>More</span>
                                         <span className="text-[10px] opacity-60">▾</span>
                                     </summary>
-                                    <div className="absolute right-0 z-40 mt-1.5 w-48 rounded-xl border border-border bg-card p-1.5 shadow-xl space-y-1">
+                                    <div className="absolute right-0 z-40 mt-1.5 w-52 rounded-xl border border-border bg-card p-1.5 shadow-xl space-y-1">
                                         {students.length > 0 && (
                                             <>
                                                 <button
@@ -1939,6 +1944,34 @@ function ResultsPageInner() {
                                             <AcademicCapIcon className="h-4 w-4 text-primary shrink-0" />
                                             <span>School Reports</span>
                                         </Link>
+                                        {isEditor && filtered.some((s) => Boolean(reportsMap[s.id]?.id)) && (
+                                            <>
+                                                <div className="my-1 border-t border-border" />
+                                                <button
+                                                    type="button"
+                                                    onClick={(e) => {
+                                                        const detailsEl = e.currentTarget.closest('details');
+                                                        if (detailsEl) detailsEl.open = false;
+                                                        // Smart default: if currently on First Term 2026/2027, suggest Third Term 2025/2026
+                                                        const curTerm = confirmedPeriod?.term || periodDraft.term;
+                                                        const curYear = confirmedPeriod?.year || periodDraft.year;
+                                                        if (curTerm === 'First Term' && /^\d{4}\/\d{4}$/.test(curYear)) {
+                                                            const startYr = parseInt(curYear.split('/')[0], 10);
+                                                            setInlineFixTerm('Third Term');
+                                                            setInlineFixYear(`${startYr - 1}/${startYr}`);
+                                                        } else {
+                                                            setInlineFixTerm(curTerm === 'Third Term' ? 'Second Term' : 'Third Term');
+                                                            setInlineFixYear(curYear || '2025/2026');
+                                                        }
+                                                        setShowInlineTermFix(true);
+                                                    }}
+                                                    className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-xs font-bold text-amber-800 dark:text-amber-300 hover:bg-amber-500/10"
+                                                >
+                                                    <ClockIcon className="h-4 w-4 shrink-0" />
+                                                    <span>Fix Term / Session…</span>
+                                                </button>
+                                            </>
+                                        )}
                                     </div>
                                 </details>
                             )}
@@ -1946,6 +1979,104 @@ function ResultsPageInner() {
                     )}
 
                 </div>
+
+                {/* ── Quiet On-Demand Inline Term / Session Fix Strip (only visible when opened from More ▾) ── */}
+                {showInlineTermFix && isEditor && (() => {
+                    const selectedReportIds = [...selectedIds]
+                        .map((sid) => reportsMap[sid]?.id)
+                        .filter((rid): rid is string => Boolean(rid));
+                    const visibleReportIds = filtered
+                        .map((s) => reportsMap[s.id]?.id)
+                        .filter((rid): rid is string => Boolean(rid));
+                    const targetReportIds = selectedReportIds.length > 0 ? selectedReportIds : visibleReportIds;
+                    const scopeLabel = selectedReportIds.length > 0
+                        ? `${selectedReportIds.length} selected report${selectedReportIds.length === 1 ? '' : 's'}`
+                        : `${visibleReportIds.length} filtered report${visibleReportIds.length === 1 ? '' : 's'}${filterSchool ? ` (${filterSchool})` : ''}`;
+                    const fromPeriodLabel = [confirmedPeriod?.term, confirmedPeriod?.year].filter(Boolean).join(' ');
+                    const yearChoices = Array.from(new Set([inlineFixYear, ...academicYearOptions()])).filter(Boolean);
+
+                    return (
+                        <div className="flex flex-wrap items-center justify-between gap-2.5 rounded-2xl border border-amber-500/40 bg-amber-500/[0.08] px-3.5 py-2.5 text-xs">
+                            <div className="flex flex-wrap items-center gap-2">
+                                <span className="font-black text-amber-900 dark:text-amber-200">
+                                    Move {scopeLabel}
+                                </span>
+                                {fromPeriodLabel && (
+                                    <span className="text-muted-foreground font-semibold">
+                                        from {fromPeriodLabel} →
+                                    </span>
+                                )}
+                                <select
+                                    aria-label="Correct target term"
+                                    value={inlineFixTerm}
+                                    onChange={(e) => setInlineFixTerm(e.target.value)}
+                                    className="h-8 rounded-lg border border-border bg-background px-2 text-xs font-bold text-foreground focus:border-primary focus:outline-none"
+                                >
+                                    {REPORT_TERMS.map((t) => (
+                                        <option key={t} value={t}>{t}</option>
+                                    ))}
+                                </select>
+                                <select
+                                    aria-label="Correct target academic session"
+                                    value={inlineFixYear}
+                                    onChange={(e) => setInlineFixYear(e.target.value)}
+                                    className="h-8 rounded-lg border border-border bg-background px-2 text-xs font-bold text-foreground focus:border-primary focus:outline-none"
+                                >
+                                    {yearChoices.map((y) => (
+                                        <option key={y} value={y}>{y}</option>
+                                    ))}
+                                </select>
+                            </div>
+                            <div className="flex items-center gap-2">
+                                <button
+                                    type="button"
+                                    disabled={movingInlineTerm || targetReportIds.length === 0}
+                                    onClick={async () => {
+                                        if (targetReportIds.length === 0) return;
+                                        const ok = window.confirm(
+                                            `Move ${scopeLabel} from ${fromPeriodLabel || 'current term'} to ${inlineFixTerm} ${inlineFixYear}?`,
+                                        );
+                                        if (!ok) return;
+                                        setMovingInlineTerm(true);
+                                        try {
+                                            const res = await fetch('/api/reports/reassign-period', {
+                                                method: 'POST',
+                                                headers: { 'Content-Type': 'application/json' },
+                                                body: JSON.stringify({
+                                                    reportIds: targetReportIds,
+                                                    targetTerm: inlineFixTerm,
+                                                    targetPeriod: inlineFixYear,
+                                                    fromLabel: fromPeriodLabel,
+                                                }),
+                                            });
+                                            const json = await res.json().catch(() => ({}));
+                                            if (!res.ok) throw new Error(json.error || 'Could not move reports');
+                                            toast.success(`Moved ${json.movedCount} report${json.movedCount === 1 ? '' : 's'} to ${inlineFixTerm} ${inlineFixYear}`);
+                                            setShowInlineTermFix(false);
+                                            setSelectedIds(new Set());
+                                            applyRosterPeriod({ year: inlineFixYear, term: inlineFixTerm });
+                                            setRefreshTick((t) => t + 1);
+                                        } catch (err: any) {
+                                            toast.error(err?.message || 'Could not move reports');
+                                        } finally {
+                                            setMovingInlineTerm(false);
+                                        }
+                                    }}
+                                    className="inline-flex min-h-8 items-center gap-1.5 rounded-lg bg-amber-700 hover:bg-amber-800 px-3 py-1 text-xs font-black text-white disabled:opacity-50 transition-colors"
+                                >
+                                    {movingInlineTerm ? 'Moving…' : `Move ${targetReportIds.length} Report${targetReportIds.length === 1 ? '' : 's'}`}
+                                </button>
+                                <button
+                                    type="button"
+                                    onClick={() => setShowInlineTermFix(false)}
+                                    className="inline-flex min-h-8 items-center rounded-lg border border-border bg-card px-2.5 py-1 text-xs font-bold text-muted-foreground hover:text-foreground"
+                                >
+                                    Cancel
+                                </button>
+                            </div>
+                        </div>
+                    );
+                })()}
 
                 {/* ── Batch progress bar ── */}
                 {batchProgress && (
