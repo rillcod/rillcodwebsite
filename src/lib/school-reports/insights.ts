@@ -125,9 +125,13 @@ export function buildSchoolReportInsights(snapshot: InsightInput): SchoolReportI
     );
   }
 
-  if (manualResultCount > 0) {
+  const scoredLearners = learners.filter((row) => row.averageScore != null);
+  const passingLearners = scoredLearners.filter((row) => (row.averageScore ?? 0) >= reportPolicy.grading.developingMin).length;
+  const passRatePct = scoredLearners.length > 0 ? Math.round((passingLearners / scoredLearners.length) * 100) : 0;
+
+  if (scoredLearners.length > 0 && passRatePct >= 70) {
     strengths.push(
-      `Verified term assessments cover ${countNoun(manualResultCount, 'learner')} in this report.`,
+      `${passRatePct}% term pass rate (${passingLearners}/${scoredLearners.length} assessed learners scored ${reportPolicy.grading.developingMin}% or above).`,
     );
   }
   if (manualRollCount > 0) {

@@ -111,16 +111,20 @@ export function mapProgressReportScores(row: StudentProgressReportRow): MappedPr
     : null;
 
   const exam = Number(row.overall_score);
+  const hostPercent =
+    hostBoard?.total && hostBoard.total.max > 0
+      ? Math.round((hostBoard.total.earned / hostBoard.total.max) * 1000) / 10
+      : null;
   const attendance = Number(row.participation_score);
   const assignments = Number(row.attendance_score);
   const theory = Number(row.theory_score);
   const practical = Number(row.practical_score);
   return {
     exam:
-      row.overall_score != null && Number.isFinite(exam)
-        ? clampScore(exam)
-        : hostBoard?.total
-          ? clampScore(hostBoard.total.percent)
+      hostPercent != null
+        ? clampScore(hostPercent)
+        : row.overall_score != null && Number.isFinite(exam)
+          ? clampScore(exam)
           : null,
     attendance: row.participation_score != null && Number.isFinite(attendance) ? clampScore(attendance) : null,
     assignments: row.attendance_score != null && Number.isFinite(assignments) ? clampScore(assignments) : null,

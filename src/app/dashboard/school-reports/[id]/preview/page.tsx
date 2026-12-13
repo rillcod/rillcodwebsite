@@ -9,7 +9,7 @@ import { SchoolReportLivePreview } from '@/components/school-reports/SchoolRepor
 import { designFromRow } from '@/lib/school-reports/design-state';
 import { DEFAULT_SCHOOL_REPORT_DESIGN } from '@/lib/school-reports/design';
 import type { SchoolPerformanceReportRow } from '@/lib/school-reports/types';
-import { ArrowLeftIcon, DocumentArrowDownIcon } from '@/lib/icons';
+import { ArrowLeftIcon, DocumentArrowDownIcon, PrinterIcon } from '@/lib/icons';
 
 export default function SchoolReportPreviewPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = use(params);
@@ -136,11 +136,20 @@ export default function SchoolReportPreviewPage({ params }: { params: Promise<{ 
               href={`/api/school-performance-reports/${id}/pdf`}
               target="_blank"
               rel="noreferrer"
-              className="inline-flex min-h-10 items-center gap-1.5 rounded-xl bg-primary px-4 py-2 text-xs sm:text-sm font-black text-primary-foreground shadow-sm hover:opacity-95"
+              className="inline-flex min-h-10 items-center gap-1.5 rounded-xl bg-primary px-4 py-2 text-xs sm:text-sm font-black text-primary-foreground shadow-sm hover:opacity-95 touch-manipulation"
             >
               <DocumentArrowDownIcon className="h-4 w-4 shrink-0" />
               <span>Download PDF</span>
             </a>
+
+            <button
+              type="button"
+              onClick={() => window.print()}
+              className="inline-flex min-h-10 items-center gap-1.5 rounded-xl border border-border bg-background px-3 py-2 text-xs font-bold text-foreground hover:bg-muted touch-manipulation"
+            >
+              <PrinterIcon className="h-4 w-4 shrink-0" />
+              <span className="hidden sm:inline">Print</span>
+            </button>
 
             <button
               type="button"
@@ -168,6 +177,30 @@ export default function SchoolReportPreviewPage({ params }: { params: Promise<{ 
                 </button>
               </>
             ) : null}
+          </div>
+        </div>
+
+        {/* 1-Glance Executive Snapshot Bar (mobile-first true numbers at a glance) */}
+        <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 pt-3 border-t border-border">
+          <div className="rounded-xl border border-border bg-muted/20 px-3 py-2">
+            <p className="text-[10px] font-black uppercase tracking-wider text-muted-foreground">Active Learners</p>
+            <p className="text-lg font-black text-foreground tabular-nums">{snapshot.summary.activeStudents}</p>
+          </div>
+          <div className="rounded-xl border border-border bg-muted/20 px-3 py-2">
+            <p className="text-[10px] font-black uppercase tracking-wider text-muted-foreground">School Avg</p>
+            <p className="text-lg font-black text-emerald-700 dark:text-emerald-400 tabular-nums">
+              {snapshot.summary.studentsWithScores > 0 ? `${snapshot.summary.averageScore}%` : '—'}
+            </p>
+          </div>
+          <div className="rounded-xl border border-border bg-muted/20 px-3 py-2">
+            <p className="text-[10px] font-black uppercase tracking-wider text-muted-foreground">Attendance</p>
+            <p className="text-lg font-black text-sky-700 dark:text-sky-400 tabular-nums">
+              {snapshot.summary.attendanceRate > 0 ? `${snapshot.summary.attendanceRate}%` : '—'}
+            </p>
+          </div>
+          <div className="rounded-xl border border-border bg-muted/20 px-3 py-2">
+            <p className="text-[10px] font-black uppercase tracking-wider text-muted-foreground">Classes</p>
+            <p className="text-lg font-black text-foreground tabular-nums">{(snapshot.classPerformance ?? []).length}</p>
           </div>
         </div>
       </header>

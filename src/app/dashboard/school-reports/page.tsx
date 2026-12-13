@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { SchoolReportLibrary } from "@/components/school-reports/SchoolReportLibrary";
 import { liveAcademicSession, priorAcademicSession } from "@/lib/reports/academic-period";
 import {
@@ -25,14 +25,22 @@ export default function SchoolReportsLibraryPage() {
   const [terms, setTerms] = useState<AcademicTerm[]>([]);
   const [role, setRole] = useState("");
   const [loading, setLoading] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
   const [working, setWorking] = useState("");
   const [error, setError] = useState("");
   const [search, setSearch] = useState("");
+  const [debouncedSearch, setDebouncedSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState<StatusFilter>("all");
   const [termFilter, setTermFilter] = useState("");
   const [page, setPage] = useState(1);
   const [totalCount, setTotalCount] = useState(0);
   const [hasMore, setHasMore] = useState(false);
+  const hasLoadedRef = useRef(false);
+
+  useEffect(() => {
+    const timer = setTimeout(() => setDebouncedSearch(search), 220);
+    return () => clearTimeout(timer);
+  }, [search]);
 
   const canManage = role === "admin" || role === "teacher";
   const isSchool = role === "school";
@@ -49,7 +57,8 @@ export default function SchoolReportsLibraryPage() {
   );
 
   const load = useCallback(async () => {
-    setLoading(true);
+    if (!hasLoadedRef.current) setLoading(true);
+    else setRefreshing(true);
     setError("");
     try {
       const params = new URLSearchParams({
@@ -57,7 +66,7 @@ export default function SchoolReportsLibraryPage() {
         limit: String(LIBRARY_PAGE_SIZE),
         status: statusFilter,
       });
-      if (search.trim()) params.set("search", search.trim());
+      if (debouncedSearch.trim()) params.set("search", debouncedSearch.trim());
       if (termFilter) params.set("academicTermId", termFilter);
       const response = await fetch(
         `/api/school-performance-reports?${params.toString()}`,
@@ -71,6 +80,7 @@ export default function SchoolReportsLibraryPage() {
       setRole(json.role || "");
       setTotalCount(json.meta?.total ?? json.data?.length ?? 0);
       setHasMore(Boolean(json.meta?.hasMore));
+      hasLoadedRef.current = true;
     } catch (loadError) {
       setError(
         loadError instanceof Error
@@ -79,8 +89,9 @@ export default function SchoolReportsLibraryPage() {
       );
     } finally {
       setLoading(false);
+      setRefreshing(false);
     }
-  }, [page, search, statusFilter, termFilter]);
+  }, [page, debouncedSearch, statusFilter, termFilter]);
 
   useEffect(() => {
     void load();
@@ -88,7 +99,7 @@ export default function SchoolReportsLibraryPage() {
 
   useEffect(() => {
     setPage(1);
-  }, [search, statusFilter, termFilter]);
+  }, [debouncedSearch, statusFilter, termFilter]);
 
   async function deleteReportById(report: ReportListItem) {
     if (report.status === "published") {
@@ -114,7 +125,9 @@ export default function SchoolReportsLibraryPage() {
       const json = await response.json();
       if (!response.ok)
         throw new Error(json.error || "Unable to delete report.");
-      await load();
+      setReports((prev) => prev.filter((item) => item.id !== report.id));
+      setTotalCount((c) => Math.max(0, c - 1));
+      void load();
     } catch (deleteError) {
       setError(
         deleteError instanceof Error
@@ -138,6 +151,7 @@ export default function SchoolReportsLibraryPage() {
                 {isSchool ? "School Report Books" : "Academic Office · School Reports"}
               </span>
               {totalCount > 0 && <span>{totalCount} total</span>}
+              {refreshing && <span className="text-[10px] font-bold text-primary">Updating…</span>}
             </div>
             <h1 className="text-xl sm:text-2xl font-black tracking-tight text-foreground">
               {isSchool
