@@ -2061,19 +2061,40 @@ function ReportBuilderInner() {
 
     async function switchClassSmart(nextClassId: string) {
         if (!nextClassId || nextClassId === sessionConfig.class_id) return;
+        if (openingReport.current || saving || publishing) return;
+        if (isDirty) {
+            const saved = await handleSave(false);
+            if (!saved) return;
+        }
         if (autoSaveTimer.current) clearTimeout(autoSaveTimer.current);
+        ++selectionVersion.current;
         selectReportSection(nextClassId);
         sessionStudents.current = [];
         skipAutoPickRef.current = true;
         setSelectedStudent(null);
         setExistingReport(null);
+        setStudentHistoryReports([]);
+        setViewingHistoryReport(null);
         setCurrentStudentIdx(-1);
         setIsDirty(false);
+        setPaperMaxOverrides({});
+        setHostPaperScope('auto');
+        setImportedClassEntries(null);
+        setParentNotifySummary(null);
         setEditSearch('');
+        setSearch('');
         setDuplicateWarning(null);
         setCourseSyncNotice(null);
         setSessionDone(true);
         setStep('pick');
+        if (typeof window !== 'undefined') {
+            const url = new URL(window.location.href);
+            url.searchParams.set('class_id', nextClassId);
+            url.searchParams.delete('student');
+            url.searchParams.delete('report');
+            url.searchParams.delete('course_id');
+            window.history.replaceState(null, '', `${url.pathname}${url.search}`);
+        }
     }
     const appliedUrlScope = useRef(false);
     useEffect(() => {
@@ -3426,6 +3447,12 @@ function ReportBuilderInner() {
         setCurrentStudentIdx(-1);
         setStep('pick');
         setEditSearch('');
+        if (typeof window !== 'undefined') {
+            const url = new URL(window.location.href);
+            url.searchParams.delete('student');
+            url.searchParams.delete('report');
+            window.history.replaceState(null, '', `${url.pathname}${url.search}`);
+        }
     };
 
     const reusePastReportRemarks = (past: StudentReport) => {
@@ -3449,12 +3476,21 @@ function ReportBuilderInner() {
 
     function prepareNextClass() {
         if (openingReport.current) return;
+        if (autoSaveTimer.current) clearTimeout(autoSaveTimer.current);
         ++selectionVersion.current;
         const finishedClassName = sessionConfig.section_class;
         sessionStudents.current = [];
         setSelectedStudent(null);
         setExistingReport(null);
+        setStudentHistoryReports([]);
+        setViewingHistoryReport(null);
         setCurrentStudentIdx(-1);
+        setIsDirty(false);
+        setQuickTableOpen(false);
+        setPaperMaxOverrides({});
+        setHostPaperScope('auto');
+        setImportedClassEntries(null);
+        setParentNotifySummary(null);
         setClassFilter('');
         setGradeFilter('');
         setSearch('');
@@ -3476,10 +3512,13 @@ function ReportBuilderInner() {
             next_module: '',
             learning_milestones: [],
         }));
+        if (typeof window !== 'undefined') {
+            window.history.replaceState(null, '', '/dashboard/reports/builder');
+        }
         setStep('session');
         setSuccessMsg(finishedClassName
-            ? `${finishedClassName} finished. Select the next class in this school.`
-            : 'Class finished. Select the next class in this school.');
+            ? `${finishedClassName} closed. Select your next class.`
+            : 'Select a class to continue.');
     }
 
     /** Completely clears cached browser seat and resets to the current term/session so a teacher can start afresh cleanly. */

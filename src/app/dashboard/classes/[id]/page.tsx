@@ -2989,6 +2989,17 @@ export default function ClassDetailPage() {
                               </button>
                             )}
                           </div>
+                          {isStaff && rosterSearch.trim().length >= 2 && visibleCurrent.length === 0 && (
+                            <button
+                              type="button"
+                              disabled={savingSessionConfirm}
+                              onClick={() => void submitSessionConfirm(true, rosterSearch.trim(), schoolAdoptTargetGrade)}
+                              className="inline-flex min-h-11 shrink-0 items-center justify-center gap-1.5 rounded-xl bg-emerald-700 hover:bg-emerald-800 px-4 py-2 text-xs font-black text-white shadow-sm transition-colors disabled:opacity-50 touch-manipulation"
+                            >
+                              <UserPlusIcon className="h-4 w-4 shrink-0" />
+                              <span>{savingSessionConfirm ? 'Adding…' : `+ Add “${rosterSearch.trim().slice(0, 18)}${rosterSearch.trim().length > 18 ? '…' : ''}”`}</span>
+                            </button>
+                          )}
                           {isStaff && (rosterSearch.trim().length >= 2 || checkedSchoolAdoptIds.size > 0) && (
                             <select
                               aria-label="Target grade for adoption or new registration"
