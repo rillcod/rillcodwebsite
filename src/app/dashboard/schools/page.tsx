@@ -1,7 +1,7 @@
 // @refresh reset
 'use client';
 
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import Link from 'next/link';
 import { useAuth } from '@/contexts/auth-context';
 import SchoolWipeButton from '@/components/schools/SchoolWipeButton';
@@ -40,6 +40,8 @@ export default function SchoolsPage() {
   const { profile, loading: authLoading } = useAuth();
   const [schools, setSchools] = useState<any[]>([]);
   const [loading, setLoading] = useState(false);
+  const [refreshing, setRefreshing] = useState(false);
+  const hasLoadedRef = useRef(false);
   const [error, setError] = useState<string | null>(null);
   const [search, setSearch] = useState('');
   const [filter, setFilter] = useState('all');
@@ -108,16 +110,24 @@ export default function SchoolsPage() {
     if (authLoading || !profile || !isAdmin) return;
     let cancelled = false;
     async function load() {
-      setLoading(true); setError(null);
+      if (hasLoadedRef.current) setRefreshing(true);
+      else setLoading(true);
+      setError(null);
       try {
         const res = await fetch(`/api/schools${showArchived ? '?archived=true' : ''}`);
         const json = await res.json();
         if (!res.ok) throw new Error(json.error ?? 'Failed to load schools');
-        if (!cancelled) setSchools(json.data ?? []);
+        if (!cancelled) {
+          setSchools(json.data ?? []);
+          hasLoadedRef.current = true;
+        }
       } catch (e: any) {
         if (!cancelled) setError(e.message ?? 'Failed to load schools');
       } finally {
-        if (!cancelled) setLoading(false);
+        if (!cancelled) {
+          setLoading(false);
+          setRefreshing(false);
+        }
       }
     }
     load();
@@ -162,6 +172,7 @@ export default function SchoolsPage() {
         setSchools(prev => prev.map(s => s.id === id ? { ...s, status } : s));
         if (detail?.id === id) setDetail((d: any) => ({ ...d, status }));
         const target = schools.find(s => s.id === id);
+        toast.success(`${target?.name || 'School'} marked ${status}`);
         if (target?.email) {
           fetch('/api/schools/notify', {
             method: 'POST',
@@ -236,6 +247,7 @@ export default function SchoolsPage() {
         const json = await res.json();
         if (!res.ok) throw new Error(json.error ?? 'Failed to update school');
         setSchools(prev => prev.map(s => s.id === json.data.id ? json.data : s));
+        toast.success(`Updated ${json.data?.name || 'school'}`);
         setEditingSchool(null);
       } else {
         const res = await fetch('/api/schools', {
@@ -562,6 +574,11 @@ export default function SchoolsPage() {
             </div>
           </div>
           <div className="flex items-center gap-2 flex-wrap">
+            {refreshing && (
+              <span className="inline-flex items-center gap-1 text-[11px] font-bold text-muted-foreground">
+                <ArrowPathIcon className="w-3.5 h-3.5 animate-spin text-primary" /> Syncing…
+              </span>
+            )}
             <button
               onClick={handleSync}
               disabled={syncing}
@@ -602,6 +619,58 @@ export default function SchoolsPage() {
             </button>
           </div>
         )}
+
+        {/* Interactive 4-Card School Overview Strip */}
+        <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+          <button
+            type="button"
+            onClick={() => { setShowArchived(false); setFilter('all'); }}
+            className={`text-left rounded-2xl border p-3.5 transition-colors ${
+              !showArchived && filter === 'all'
+                ? 'border-primary/40 bg-primary/[0.06]'
+                : 'border-border bg-card hover:border-primary/30'
+            }`}
+          >
+            <p className="text-[10px] font-black uppercase tracking-widest text-muted-foreground">Total Schools</p>
+            <p className="text-xl font-black text-foreground tabular-nums mt-0.5">{counts.total}</p>
+            <p className="text-[11px] text-muted-foreground mt-0.5">All partner schools</p>
+          </button>
+          <button
+            type="button"
+            onClick={() => { setShowArchived(false); setFilter('approved'); }}
+            className={`text-left rounded-2xl border p-3.5 transition-colors ${
+              !showArchived && filter === 'approved'
+                ? 'border-emerald-500/40 bg-emerald-500/10'
+                : 'border-border bg-card hover:border-emerald-500/30'
+            }`}
+          >
+            <p className="text-[10px] font-black uppercase tracking-widest text-emerald-700 dark:text-emerald-400">Active Partners</p>
+            <p className="text-xl font-black text-emerald-700 dark:text-emerald-300 tabular-nums mt-0.5">{counts.approved}</p>
+            <p className="text-[11px] text-muted-foreground mt-0.5">Approved &amp; running</p>
+          </button>
+          <button
+            type="button"
+            onClick={() => { setShowArchived(false); setFilter('pending'); }}
+            className={`text-left rounded-2xl border p-3.5 transition-colors ${
+              !showArchived && filter === 'pending'
+                ? 'border-amber-500/40 bg-amber-500/15'
+                : 'border-border bg-card hover:border-amber-500/30'
+            }`}
+          >
+            <p className="text-[10px] font-black uppercase tracking-widest text-amber-800 dark:text-amber-300">Awaiting Approval</p>
+            <p className="text-xl font-black text-foreground tabular-nums mt-0.5">{counts.pending}</p>
+            <p className="text-[11px] text-muted-foreground mt-0.5">Click to review</p>
+          </button>
+          <div className="rounded-2xl border border-border bg-card p-3.5">
+            <p className="text-[10px] font-black uppercase tracking-widest text-primary">Portal Accounts</p>
+            <p className="text-xl font-black text-foreground tabular-nums mt-0.5">
+              {schools.filter((s) => (s.portal_users?.length ?? 0) > 0).length}
+            </p>
+            <p className="text-[11px] text-muted-foreground mt-0.5">
+              {gapCount ? `${gapCount} need login sync` : 'All active synced'}
+            </p>
+          </div>
+        </div>
 
         {/* Filters */}
         <div className="flex gap-3">
@@ -660,9 +729,9 @@ export default function SchoolsPage() {
               </h3>
               <span className="text-xs text-muted-foreground">{filtered.length} shown</span>
             </div>
-            <div className="divide-y divide-white/5">
+            <div className="divide-y divide-border">
               {filtered.map(s => (
-                <div key={s.id} className="p-4 sm:p-5 hover:bg-white/[0.02] transition-colors">
+                <div key={s.id} className="p-4 sm:p-5 hover:bg-muted/30 transition-colors">
                   <div className="flex flex-col lg:flex-row lg:items-start gap-3 sm:gap-4">
                     <div className="flex gap-3 sm:gap-4 flex-1 min-w-0">
                       <div className="w-10 h-10 sm:w-11 sm:h-11 rounded-xl bg-primary/20 flex items-center justify-center flex-shrink-0 mt-0.5">
@@ -687,7 +756,20 @@ export default function SchoolsPage() {
                         <div className="flex flex-wrap gap-x-3 gap-y-1 text-xs text-muted-foreground">
                           {s.contact_person && <span>{s.contact_person}</span>}
                           {s.email && <span className="flex items-center gap-1 min-w-0"><EnvelopeIcon className="w-3.5 h-3.5 flex-shrink-0" /><span className="truncate max-w-[160px] sm:max-w-none">{s.email}</span></span>}
-                          {s.phone && <span className="flex items-center gap-1"><PhoneIcon className="w-3.5 h-3.5" />{s.phone}</span>}
+                          {s.phone && (
+                            <a
+                              href={`https://wa.me/${(() => {
+                                const d = String(s.phone).replace(/[^0-9]/g, '');
+                                return d.length >= 10 && d.startsWith('0') ? `234${d.slice(1)}` : d;
+                              })()}`}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="flex items-center gap-1 text-emerald-700 dark:text-emerald-400 hover:underline font-semibold"
+                              title="Message school on WhatsApp"
+                            >
+                              <PhoneIcon className="w-3.5 h-3.5" />{s.phone}
+                            </a>
+                          )}
                           {(s.lga || s.state) && <span className="flex items-center gap-1"><MapPinIcon className="w-3.5 h-3.5" />{[s.lga, s.state].filter(Boolean).join(', ')}</span>}
                           {s.student_count > 0 && <span className="flex items-center gap-1"><UsersIcon className="w-3.5 h-3.5" />{s.student_count} students</span>}
                         </div>
@@ -708,12 +790,30 @@ export default function SchoolsPage() {
                     {/* Unified responsive action row (no mobile/desktop duplication) */}
                     <div className="flex flex-wrap items-center gap-1.5 pt-3 border-t border-border/50 lg:pt-0 lg:border-t-0 lg:flex-shrink-0">
                       <button onClick={() => setDetail(s)}
-                        className="flex items-center gap-1.5 px-3 py-2 bg-card shadow-sm hover:bg-muted text-muted-foreground hover:text-foreground text-[10px] font-black uppercase rounded-xl transition-all border border-border whitespace-nowrap">
-                        <EyeIcon className="w-3.5 h-3.5" /> Manage
+                        className="flex items-center gap-1.5 px-3 py-2 bg-card shadow-sm hover:bg-muted text-foreground text-[10px] font-black uppercase rounded-xl transition-all border border-border whitespace-nowrap">
+                        <EyeIcon className="w-3.5 h-3.5 text-primary" /> Manage
                       </button>
+                      {!showArchived && (
+                        <>
+                          <Link
+                            href={`/dashboard/finance?tab=billing&schoolId=${encodeURIComponent(s.id)}`}
+                            className="flex items-center gap-1 px-2.5 py-2 bg-card hover:bg-muted text-muted-foreground hover:text-foreground text-[10px] font-bold uppercase rounded-xl transition-all border border-border whitespace-nowrap"
+                            title="Open School Billing Documents"
+                          >
+                            <DocumentTextIcon className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" /> Billing
+                          </Link>
+                          <Link
+                            href={`/dashboard/partnerships?school=${encodeURIComponent(s.name)}`}
+                            className="flex items-center gap-1 px-2.5 py-2 bg-card hover:bg-muted text-muted-foreground hover:text-foreground text-[10px] font-bold uppercase rounded-xl transition-all border border-border whitespace-nowrap"
+                            title="Open Proposal & MoU Desk for this school"
+                          >
+                            <ClipboardDocumentListIcon className="w-3.5 h-3.5 text-primary" /> MoU
+                          </Link>
+                        </>
+                      )}
                       {showArchived ? (
                         <button onClick={() => handleRestore(s.id)} disabled={restoring === s.id}
-                          className="flex items-center gap-1.5 px-3 py-2 bg-emerald-600/10 hover:bg-emerald-600/20 text-emerald-600 dark:text-emerald-400 text-[10px] font-black uppercase rounded-xl transition-all disabled:opacity-50 border border-emerald-500/20 whitespace-nowrap">
+                          className="flex items-center gap-1.5 px-3 py-2 bg-emerald-600/10 hover:bg-emerald-600/20 text-emerald-700 dark:text-emerald-400 text-[10px] font-black uppercase rounded-xl transition-all disabled:opacity-50 border border-emerald-500/20 whitespace-nowrap">
                           <CheckCircleIcon className="w-3.5 h-3.5" /> {restoring === s.id ? '…' : 'Restore'}
                         </button>
                       ) : (
@@ -724,13 +824,13 @@ export default function SchoolsPage() {
                           </button>
                           <button onClick={() => handleDeleteSchool(s.id)} disabled={deleting === s.id}
                             title="Deactivate (soft) — records preserved, restorable"
-                            className="flex items-center gap-1.5 px-3 py-2 bg-amber-600/10 hover:bg-amber-600/20 text-amber-600 dark:text-amber-400 text-[10px] font-black uppercase rounded-xl transition-all disabled:opacity-50 border border-amber-500/15 whitespace-nowrap">
+                            className="flex items-center gap-1.5 px-3 py-2 bg-amber-600/10 hover:bg-amber-600/20 text-amber-800 dark:text-amber-300 text-[10px] font-black uppercase rounded-xl transition-all disabled:opacity-50 border border-amber-500/20 whitespace-nowrap">
                             <XCircleIcon className="w-3.5 h-3.5" /> {deleting === s.id ? '…' : 'Archive'}
                           </button>
                           <SchoolWipeButton school={{ id: s.id, name: s.name }} onWiped={() => setSchools(prev => prev.filter(x => x.id !== s.id))} />
                           {(s.status === 'pending' || !s.status) && (
                             <button onClick={() => updateStatus(s.id, 'approved')} disabled={acting === s.id}
-                              className="flex items-center gap-1.5 px-3 py-2 bg-emerald-600 hover:bg-emerald-500 text-foreground text-[10px] font-black uppercase rounded-xl transition-all disabled:opacity-50 whitespace-nowrap shadow-lg shadow-emerald-900/20">
+                              className="flex items-center gap-1.5 px-3 py-2 bg-emerald-700 hover:bg-emerald-800 text-white text-[10px] font-black uppercase rounded-xl transition-all disabled:opacity-50 whitespace-nowrap shadow-sm">
                               <CheckCircleIcon className="w-3.5 h-3.5" /> Approve
                             </button>
                           )}
@@ -756,7 +856,7 @@ export default function SchoolsPage() {
                   </div>
                   <Link
                     href={`/dashboard/timetable?school_id=${detail.id}`}
-                    className="flex items-center gap-1.5 px-3 py-1.5 bg-emerald-600 hover:bg-emerald-500 text-foreground text-[10px] font-black uppercase rounded-xl transition-all shadow-lg shadow-emerald-900/20"
+                    className="flex items-center gap-1.5 px-3 py-1.5 bg-emerald-700 hover:bg-emerald-800 text-white text-[10px] font-black uppercase rounded-xl transition-all shadow-sm"
                   >
                     <CalendarDaysIcon className="w-3.5 h-3.5" /> View Timetable
                   </Link>
