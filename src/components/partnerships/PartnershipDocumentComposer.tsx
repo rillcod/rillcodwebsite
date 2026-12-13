@@ -191,6 +191,9 @@ export const PartnershipDocumentComposer = forwardRef<ComposerHandle, ComposerPr
   const [signatoryName, setSignatoryName] = useState(school.contact_person || "");
   const [signatoryRole, setSignatoryRole] = useState("Proprietor / Principal");
   const [schoolLegalName, setSchoolLegalName] = useState(school.name || "");
+  const [editingSchoolDetails, setEditingSchoolDetails] = useState(
+    () => !school.address?.trim() || !school.contact_person?.trim(),
+  );
 
   // Dynamic session frequency / cadence (e.g. 1 class per week vs 2 classes per week)
   const [customCadence, setCustomCadence] = useState("");
@@ -238,6 +241,7 @@ export const PartnershipDocumentComposer = forwardRef<ComposerHandle, ComposerPr
     setSignatoryName(school.contact_person || "");
     setSignatoryRole("Proprietor / Principal");
     setSchoolLegalName(school.name || "");
+    setEditingSchoolDetails(!school.address?.trim() || !school.contact_person?.trim());
     setError("");
   }, [school.id]);
 
@@ -476,19 +480,43 @@ export const PartnershipDocumentComposer = forwardRef<ComposerHandle, ComposerPr
         </p>
       </div>
 
-      {/* Partner School & Signatory Details (Party B) - applicable for both Proposal & MoU */}
-      <div className="space-y-4">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-          <div className="flex items-center gap-2">
-            <BuildingOffice2Icon className="w-4 h-4 text-primary shrink-0" />
-            <span className="text-xs font-bold text-foreground">
-              School address and contact
-            </span>
+      {/* Partner School & Signatory Details (Party B) — compact summary when complete, auto-expanded when missing details */}
+      <div className="rounded-2xl border border-border bg-muted/25 p-3.5 sm:p-4 space-y-3">
+        <div className="flex items-start justify-between gap-2">
+          <div className="min-w-0">
+            <div className="flex items-center gap-2">
+              <BuildingOffice2Icon className="w-4 h-4 text-primary shrink-0" />
+              <span className="text-xs font-bold text-foreground truncate">
+                {schoolLegalName || school.name}
+              </span>
+              {(!schoolAddress.trim() || !signatoryName.trim()) && (
+                <span className="inline-flex items-center px-1.5 py-0.5 rounded-md bg-amber-500/15 border border-amber-500/30 text-[10px] font-bold text-amber-800 dark:text-amber-300">
+                  Needs details
+                </span>
+              )}
+            </div>
+            {!editingSchoolDetails && (
+              <p className="text-[11px] text-muted-foreground mt-1 leading-relaxed">
+                {[schoolAddress, schoolCity, schoolState].filter(Boolean).join(", ") || "No address on file"}
+                {" · "}
+                <span className="font-semibold text-foreground/85">
+                  {signatoryName || "Representative not set"}
+                </span>
+                {signatoryRole ? ` (${signatoryRole})` : ""}
+              </p>
+            )}
           </div>
+          <button
+            type="button"
+            onClick={() => setEditingSchoolDetails((v) => !v)}
+            className="shrink-0 min-h-8 px-2.5 py-1 rounded-lg border border-border bg-card hover:border-primary/40 text-[11px] font-bold text-primary transition-colors"
+          >
+            {editingSchoolDetails ? "Done" : "Edit"}
+          </button>
         </div>
 
-        {/* Essential fields stay visible for both proposals and MoUs. */}
-          <div className="space-y-4">
+        {editingSchoolDetails && (
+          <div className="space-y-3 pt-2 border-t border-border/60">
             <div className="grid gap-3">
               <div>
                 <label className={LABEL} htmlFor="school-legal-name">School name</label>
@@ -522,7 +550,7 @@ export const PartnershipDocumentComposer = forwardRef<ComposerHandle, ComposerPr
                   className={INPUT}
                   value={schoolCity}
                   onChange={(e) => setSchoolCity(e.target.value)}
-                  placeholder="e.g. Akoka"
+                  placeholder="e.g. Benin City"
                 />
               </div>
               <div>
@@ -532,7 +560,7 @@ export const PartnershipDocumentComposer = forwardRef<ComposerHandle, ComposerPr
                   className={INPUT}
                   value={schoolState}
                   onChange={(e) => setSchoolState(e.target.value)}
-                  placeholder="e.g. Lagos"
+                  placeholder="e.g. Edo"
                 />
               </div>
               <div>
@@ -554,12 +582,29 @@ export const PartnershipDocumentComposer = forwardRef<ComposerHandle, ComposerPr
                   onChange={(e) => setSignatoryRole(e.target.value)}
                   placeholder="e.g. Principal / Proprietor"
                 />
+                <div className="flex flex-wrap gap-1 mt-1.5">
+                  {["Proprietor / Principal", "Head Teacher", "School Director", "Administrator"].map((role) => (
+                    <button
+                      key={role}
+                      type="button"
+                      onClick={() => setSignatoryRole(role)}
+                      className={`px-2 py-0.5 rounded-md border text-[10px] font-bold transition-colors ${
+                        signatoryRole === role
+                          ? "border-primary bg-primary/10 text-primary"
+                          : "border-border bg-card text-muted-foreground hover:text-foreground"
+                      }`}
+                    >
+                      {role}
+                    </button>
+                  ))}
+                </div>
               </div>
             </div>
             <p className="text-[11px] text-muted-foreground">
               These details appear on this {kind === "mou" ? "MoU" : "proposal"}. Preview it before saving.
             </p>
           </div>
+        )}
       </div>
 
 
