@@ -6685,7 +6685,39 @@ function ReportBuilderInner() {
                                             </div>
                                         </div>
 
-                                        <div className="grid grid-cols-1 gap-4">
+                                        {/* Live Performance Judgment & Remarks Readiness Strip (theme-aware light & dark) */}
+                                        {(() => {
+                                            const strengthsOk = form.key_strengths.trim().length > 0;
+                                            const growthOk = form.areas_for_growth.trim().length > 0;
+                                            const judgment = overallScore >= 75
+                                                ? { tone: 'border-emerald-600/35 bg-emerald-500/10 text-emerald-900 dark:text-emerald-200', label: 'Distinction / Strong Mastery' }
+                                                : overallScore >= 60
+                                                    ? { tone: 'border-sky-600/35 bg-sky-500/10 text-sky-900 dark:text-sky-200', label: 'Good / Above Average' }
+                                                    : overallScore >= 50
+                                                        ? { tone: 'border-amber-600/35 bg-amber-500/10 text-amber-900 dark:text-amber-200', label: 'Credit / Steady Progress' }
+                                                        : { tone: 'border-rose-600/35 bg-rose-500/10 text-rose-900 dark:text-rose-200', label: 'Needs Targeted Support' };
+                                            return (
+                                                <div className={`flex flex-wrap items-center justify-between gap-2 rounded-xl border px-3 py-2 text-xs ${judgment.tone}`}>
+                                                    <div className="flex flex-wrap items-center gap-2 min-w-0">
+                                                        <span className="rounded-md bg-card px-2 py-0.5 font-black text-foreground border border-border tabular-nums">
+                                                            {overallScore}% · {waecCode}
+                                                        </span>
+                                                        <span className="font-black">{judgment.label}</span>
+                                                    </div>
+                                                    <span className="text-[11px] font-black shrink-0">
+                                                        {strengthsOk && growthOk
+                                                            ? '✓ Both remarks ready'
+                                                            : !strengthsOk && !growthOk
+                                                                ? 'Tap Auto-Draft Both or pick chips below'
+                                                                : !strengthsOk
+                                                                    ? 'Missing: Key Strengths'
+                                                                    : 'Missing: Areas for Growth'}
+                                                    </span>
+                                                </div>
+                                            );
+                                        })()}
+
+                                        <div className="grid grid-cols-1 gap-3.5">
                                             {(['key_strengths', 'areas_for_growth'] as const).map(field => {
                                                 const isStrength = field === 'key_strengths';
                                                 const val = String((form as any)[field] || '');
@@ -6743,36 +6775,44 @@ function ReportBuilderInner() {
                                                 return (
                                                     <div
                                                         key={field}
-                                                        className={`rounded-2xl border p-3.5 sm:p-4 space-y-3 transition-colors ${isStrength
-                                                            ? 'border-emerald-500/25 bg-emerald-500/[0.03]'
-                                                            : 'border-amber-500/25 bg-amber-500/[0.03]'
+                                                        className={`rounded-2xl border border-l-4 p-3.5 sm:p-4 space-y-2.5 bg-card shadow-xs transition-colors ${isStrength
+                                                            ? 'border-border border-l-emerald-600 dark:border-emerald-500/30 dark:border-l-emerald-500'
+                                                            : 'border-border border-l-amber-600 dark:border-amber-500/30 dark:border-l-amber-500'
                                                             }`}
                                                     >
-                                                        {/* Card Header */}
-                                                        <div className="flex items-center justify-between gap-2">
-                                                            <div className="flex items-center gap-2">
-                                                                <span className={`inline-flex h-6 w-6 items-center justify-center rounded-lg text-xs font-black ${isStrength
-                                                                    ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300'
-                                                                    : 'bg-amber-500/15 text-amber-800 dark:text-amber-300'
+                                                        {/* Card Header with clear Ready / Required status */}
+                                                        <div className="flex flex-wrap items-center justify-between gap-2">
+                                                            <div className="flex items-center gap-2 min-w-0">
+                                                                <span className={`inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-lg text-xs font-black ${isStrength
+                                                                    ? 'bg-emerald-600/15 text-emerald-800 dark:text-emerald-300'
+                                                                    : 'bg-amber-600/15 text-amber-900 dark:text-amber-300'
                                                                     }`}>
                                                                     {isStrength ? '★' : '↗'}
                                                                 </span>
-                                                                <div>
-                                                                    <label className="block text-xs font-black uppercase tracking-wider text-foreground">
-                                                                        {isStrength ? 'Key Strengths' : 'Areas for Growth'}
-                                                                    </label>
-                                                                    <span className="text-[10px] text-muted-foreground">
-                                                                        {isStrength ? 'What the learner did well' : 'Next focus for higher mastery'}
+                                                                <div className="min-w-0">
+                                                                    <div className="flex items-center gap-2 flex-wrap">
+                                                                        <label className="block text-xs font-black uppercase tracking-wider text-foreground">
+                                                                            {isStrength ? 'Key Strengths' : 'Areas for Growth'}
+                                                                        </label>
+                                                                        <span className={`rounded-full px-2 py-0.5 text-[9.5px] font-black uppercase tracking-wider ${hasText
+                                                                            ? 'bg-emerald-600/15 text-emerald-800 dark:text-emerald-300'
+                                                                            : 'bg-amber-600/15 text-amber-900 dark:text-amber-300'
+                                                                            }`}>
+                                                                            {hasText ? '✓ Ready' : 'Required'}
+                                                                        </span>
+                                                                    </div>
+                                                                    <span className="text-[11px] font-medium text-muted-foreground">
+                                                                        {isStrength ? 'What the learner did well this term' : 'Clear next step for stronger mastery'}
                                                                     </span>
                                                                 </div>
                                                             </div>
-                                                            <div className="flex items-center gap-1.5">
+                                                            <div className="flex items-center gap-1.5 shrink-0">
                                                                 {hasText && (
                                                                     <button
                                                                         type="button"
                                                                         onClick={() => { setForm(f => ({ ...f, [field]: '' })); setIsDirty(true); }}
                                                                         title="Clear text"
-                                                                        className="rounded-lg border border-border bg-card px-2 py-1 text-[10px] font-bold text-muted-foreground hover:text-foreground"
+                                                                        className="min-h-8 rounded-lg border border-border bg-background px-2.5 py-1 text-[10px] font-bold text-foreground/80 hover:bg-muted hover:text-foreground"
                                                                     >
                                                                         Clear
                                                                     </button>
@@ -6781,9 +6821,9 @@ function ReportBuilderInner() {
                                                                     type="button"
                                                                     onClick={() => handleAIGenerate(field)}
                                                                     disabled={!!generating}
-                                                                    className={`inline-flex items-center gap-1 rounded-lg border px-2.5 py-1 text-[10px] font-black uppercase tracking-wider transition-colors disabled:opacity-50 ${isStrength
-                                                                        ? 'border-emerald-500/35 bg-emerald-500/10 text-emerald-800 dark:text-emerald-300 hover:bg-emerald-500/20'
-                                                                        : 'border-amber-500/35 bg-amber-500/10 text-amber-900 dark:text-amber-200 hover:bg-amber-500/20'
+                                                                    className={`inline-flex min-h-8 items-center gap-1 rounded-lg border px-2.5 py-1 text-[10px] font-black uppercase tracking-wider transition-colors disabled:opacity-50 touch-manipulation ${isStrength
+                                                                        ? 'border-emerald-600/40 bg-emerald-600/12 text-emerald-900 dark:text-emerald-200 hover:bg-emerald-600/20'
+                                                                        : 'border-amber-600/40 bg-amber-600/12 text-amber-950 dark:text-amber-200 hover:bg-amber-600/20'
                                                                         }`}
                                                                 >
                                                                     {generating === field
@@ -6794,7 +6834,7 @@ function ReportBuilderInner() {
                                                             </div>
                                                         </div>
 
-                                                        {/* 1-Tap Trait Chips */}
+                                                        {/* 1-Tap Trait Chips — crisp light & dark contrast */}
                                                         <div className="flex flex-wrap gap-1.5">
                                                             {quickChips.map((chip) => (
                                                                 <button
@@ -6806,9 +6846,9 @@ function ReportBuilderInner() {
                                                                             : chip.text;
                                                                         applyComment(combined);
                                                                     }}
-                                                                    className={`rounded-full border px-2.5 py-1 text-[10px] font-bold transition-colors touch-manipulation ${isStrength
-                                                                        ? 'border-emerald-500/25 bg-card text-emerald-800 dark:text-emerald-300 hover:bg-emerald-500/10'
-                                                                        : 'border-amber-500/25 bg-card text-amber-900 dark:text-amber-200 hover:bg-amber-500/10'
+                                                                    className={`min-h-8 rounded-full border px-2.5 py-1 text-[11px] font-bold transition-colors touch-manipulation ${isStrength
+                                                                        ? 'border-emerald-600/35 bg-emerald-500/[0.07] text-emerald-900 dark:text-emerald-200 hover:bg-emerald-500/15'
+                                                                        : 'border-amber-600/35 bg-amber-500/[0.07] text-amber-950 dark:text-amber-200 hover:bg-amber-500/15'
                                                                         }`}
                                                                 >
                                                                     + {chip.label}
@@ -6816,35 +6856,35 @@ function ReportBuilderInner() {
                                                             ))}
                                                         </div>
 
-                                                        {/* Main Textarea */}
+                                                        {/* Main Textarea — high-contrast text & clear focus ring */}
                                                         <textarea
                                                             rows={3}
                                                             value={val}
                                                             maxLength={REPORT_COMMENT_LIMIT}
-                                                            onChange={e => setForm(f => ({ ...f, [field]: e.target.value }))}
+                                                            onChange={e => { setForm(f => ({ ...f, [field]: e.target.value })); setIsDirty(true); }}
                                                             onBlur={e => applyComment(e.target.value)}
                                                             placeholder={isStrength ? 'Tap a chip above, pick a smart suggestion below, or type…' : 'Tap a focus chip above, pick a suggestion below, or type…'}
-                                                            className={`${INPUT} min-h-[96px] resize-y text-sm leading-relaxed bg-card`}
+                                                            className={`${INPUT} min-h-[92px] resize-y text-sm font-medium leading-relaxed bg-background text-foreground placeholder:text-muted-foreground/80 focus:ring-2 ${isStrength ? 'focus:border-emerald-600 focus:ring-emerald-500/20' : 'focus:border-amber-600 focus:ring-amber-500/20'}`}
                                                         />
 
                                                         {/* Score-Aware Smart Suggestions + Character Counter */}
                                                         <div className="flex items-start justify-between gap-2">
                                                             {suggestions && suggestions.length > 0 ? (
-                                                                <details open={!hasText} className="group flex-1">
-                                                                    <summary className="inline-flex cursor-pointer list-none items-center gap-1 text-[10px] font-black uppercase tracking-wider text-primary hover:underline">
-                                                                        <SparklesIcon className="h-3 w-3" /> Score-based suggestions ({suggestions.length}) ▾
+                                                                <details open={!hasText} className="group flex-1 min-w-0">
+                                                                    <summary className="inline-flex cursor-pointer list-none items-center gap-1 text-[10.5px] font-black uppercase tracking-wider text-primary hover:underline">
+                                                                        <SparklesIcon className="h-3.5 w-3.5" /> Smart suggestions ({suggestions.length}) ▾
                                                                     </summary>
                                                                     <div className="mt-2 grid gap-1.5">
-                                                                        {suggestions.slice(0, 3).map((suggestionText, sIdx) => (
+                                                                        {suggestions.slice(0, 2).map((suggestionText, sIdx) => (
                                                                             <button
                                                                                 key={sIdx}
                                                                                 type="button"
                                                                                 onClick={() => applyComment(suggestionText)}
-                                                                                className="text-left text-xs p-2 rounded-xl border border-border/70 bg-card hover:bg-primary/5 hover:border-primary/40 text-muted-foreground hover:text-foreground transition-colors leading-relaxed line-clamp-2 touch-manipulation"
+                                                                                className="text-left text-xs font-medium p-2.5 rounded-xl border border-border bg-background hover:bg-primary/5 hover:border-primary/50 text-foreground transition-colors leading-relaxed touch-manipulation"
                                                                             >
-                                                                                <span className={`inline-block text-[9px] font-black px-1.5 py-0.5 rounded mr-1.5 uppercase tracking-wider border ${isStrength
-                                                                                    ? 'bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 border-emerald-500/20'
-                                                                                    : 'bg-amber-500/10 text-amber-800 dark:text-amber-300 border-amber-500/20'
+                                                                                <span className={`inline-block text-[9.5px] font-black px-1.5 py-0.5 rounded mr-1.5 uppercase tracking-wider border ${isStrength
+                                                                                    ? 'bg-emerald-600/15 text-emerald-900 dark:text-emerald-200 border-emerald-600/30'
+                                                                                    : 'bg-amber-600/15 text-amber-950 dark:text-amber-200 border-amber-600/30'
                                                                                     }`}>
                                                                                     {flavorBadges[sIdx] || 'Option'}
                                                                                 </span>
@@ -6854,7 +6894,7 @@ function ReportBuilderInner() {
                                                                     </div>
                                                                 </details>
                                                             ) : <span />}
-                                                            <span className={`shrink-0 text-[10px] font-bold tabular-nums ${val.length >= REPORT_COMMENT_LIMIT - 20 ? 'text-amber-600 dark:text-amber-400' : 'text-muted-foreground'
+                                                            <span className={`shrink-0 text-[10.5px] font-bold tabular-nums ${val.length >= REPORT_COMMENT_LIMIT - 20 ? 'text-amber-700 dark:text-amber-300' : 'text-muted-foreground'
                                                                 }`}>
                                                                 {val.length}/{REPORT_COMMENT_LIMIT}
                                                             </span>
