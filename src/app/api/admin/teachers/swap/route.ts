@@ -13,8 +13,122 @@ import { generateTempPassword } from '@/lib/utils/password';
 
 export const dynamic = 'force-dynamic';
 
-type SwapMode = 'existing' | 'new' | 'unassign';
+type SwapMode = 'existing' | 'exchange' | 'new' | 'unassign';
 type OutgoingAction = 'keep' | 'deactivate' | 'remove';
+
+/**
+ * GET /api/admin/teachers/swap?teacherId=<uuid>&schoolId=<optional>
+ * Returns a live preview of the classes, students, and schools that will be affected
+ * by a swap, mutual exchange, or removal — so admins verify impact before clicking confirm.
+ */
+export async function GET(req: NextRequest) {
+  try {
+    const supabase = await createServerClient();
+    const { data: { user }, error: authErr } = await supabase.auth.getUser();
+    if (authErr || !user) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+
+    const admin = createAdminClient();
+    const { data: caller } = await admin
+      .from('portal_users')
+      .select('id, role, is_active, is_deleted')
+      .eq('id', user.id)
+      .maybeSingle();
+
+    if (!caller || caller.role !== 'admin' || caller.is_deleted || caller.is_active === false) {
+      return NextResponse.json({ error: 'Admin access required' }, { status: 403 });
+    }
+
+    const url = new URL(req.url);
+    const teacherId = url.searchParams.get('teacherId')?.trim() || '';
+    const schoolId = url.searchParams.get('schoolId')?.trim() || null;
+    if (!teacherId) return NextResponse.json({ error: 'teacherId is required' }, { status: 400 });
+
+    let classesQuery = admin
+      .from('classes')
+      .select('id, name, school_id, current_students, schools(name)')
+      .eq('teacher_id', teacherId)
+      .order('name');
+    if (schoolId) classesQuery = classesQuery.eq('school_id', schoolId);
+
+    const [{ data: classesRaw }, { data: schoolsRaw }, { data: allClassesRaw }, { data: allDeployRaw }] = await Promise.all([
+      classesQuery,
+      admin
+        .from('teacher_schools')
+        .select('school_id, schools(name)')
+        .eq('teacher_id', teacherId),
+      admin
+        .from('classes')
+        .select('teacher_id, school_id')
+        .not('teacher_id', 'is', null),
+      admin
+        .from('teacher_schools')
+        .select('teacher_id, school_id'),
+    ]);
+
+    const classes = ((classesRaw ?? []) as any[]).map((c) => ({
+      id: String(c.id),
+      name: String(c.name || 'Class'),
+      school_id: c.school_id ? String(c.school_id) : null,
+      school_name: c.schools?.name ? String(c.schools.name) : null,
+      current_students: Number(c.current_students) || 0,
+    }));
+
+    const schoolMap = new Map<string, string>();
+    for (const s of (schoolsRaw ?? []) as any[]) {
+      if (s?.school_id) schoolMap.set(String(s.school_id), String(s.schools?.name || 'School'));
+    }
+    for (const c of classes) {
+      if (c.school_id && c.school_name && !schoolMap.has(c.school_id)) {
+        schoolMap.set(c.school_id, c.school_name);
+      }
+    }
+
+    const targetSchoolSet = new Set<string>(
+      schoolId ? [schoolId] : Array.from(schoolMap.keys()),
+    );
+    const classLoadByTeacher: Record<string, number> = {};
+    const schoolsByTeacher: Record<string, Set<string>> = {};
+
+    for (const row of (allClassesRaw ?? []) as any[]) {
+      const tid = row?.teacher_id ? String(row.teacher_id) : null;
+      if (!tid) continue;
+      classLoadByTeacher[tid] = (classLoadByTeacher[tid] ?? 0) + 1;
+      if (row.school_id) {
+        if (!schoolsByTeacher[tid]) schoolsByTeacher[tid] = new Set();
+        schoolsByTeacher[tid].add(String(row.school_id));
+      }
+    }
+    for (const row of (allDeployRaw ?? []) as any[]) {
+      const tid = row?.teacher_id ? String(row.teacher_id) : null;
+      if (!tid || !row.school_id) continue;
+      if (!schoolsByTeacher[tid]) schoolsByTeacher[tid] = new Set();
+      schoolsByTeacher[tid].add(String(row.school_id));
+    }
+
+    const teacherMetrics: Record<string, { classCount: number; schoolCount: number; sameSchool: boolean }> = {};
+    const allTids = new Set([...Object.keys(classLoadByTeacher), ...Object.keys(schoolsByTeacher)]);
+    for (const tid of allTids) {
+      const tSchools = schoolsByTeacher[tid] ?? new Set<string>();
+      const sameSchool = Array.from(targetSchoolSet).some((sid) => tSchools.has(sid));
+      teacherMetrics[tid] = {
+        classCount: classLoadByTeacher[tid] ?? 0,
+        schoolCount: tSchools.size,
+        sameSchool,
+      };
+    }
+
+    const studentCount = classes.reduce((sum, c) => sum + c.current_students, 0);
+    return NextResponse.json({
+      classCount: classes.length,
+      studentCount,
+      classes,
+      schools: Array.from(schoolMap.entries()).map(([id, name]) => ({ id, name })),
+      teacherMetrics,
+    });
+  } catch (err: any) {
+    return NextResponse.json({ error: err?.message || 'Could not load impact preview' }, { status: 500 });
+  }
+}
 
 /**
  * POST /api/admin/teachers/swap
@@ -64,7 +178,7 @@ export async function POST(req: NextRequest) {
     if (outgoingTeacherId === caller.id) {
       return NextResponse.json({ error: 'You cannot swap or remove your own admin account.' }, { status: 400 });
     }
-    if (!['existing', 'new', 'unassign'].includes(mode)) {
+    if (!['existing', 'exchange', 'new', 'unassign'].includes(mode)) {
       return NextResponse.json({ error: 'Invalid swap mode.' }, { status: 400 });
     }
     if (!['keep', 'deactivate', 'remove'].includes(outgoingAction)) {
@@ -110,7 +224,108 @@ export async function POST(req: NextRequest) {
 
     let replacementId: string | null = null;
     let replacementName: string | null = null;
-    let newCredentials: { name: string; email: string; tempPassword: string } | null = null;
+    let newCredentials: { name: string; email: string; tempPassword: string; phone?: string } | null = null;
+
+    // ── Mutual 2-Way Exchange (A ↔ B) ────────────────────────────────────────
+    if (mode === 'exchange') {
+      const targetId = String(body.replacementTeacherId ?? '').trim();
+      if (!targetId || targetId === outgoingTeacherId) {
+        return NextResponse.json(
+          { error: 'Choose a different teacher to exchange schools and classes with.' },
+          { status: 400 },
+        );
+      }
+      const { data: target } = await admin
+        .from('portal_users')
+        .select('id, full_name, email, role, school_id, is_deleted')
+        .eq('id', targetId)
+        .maybeSingle();
+
+      if (!target || target.role !== 'teacher' || target.is_deleted) {
+        return NextResponse.json({ error: 'Selected teacher for exchange is not available.' }, { status: 404 });
+      }
+
+      const [{ data: targetClassesRaw }, { data: targetDeploymentsRaw }] = await Promise.all([
+        admin.from('classes').select('id, name, school_id').eq('teacher_id', target.id),
+        admin.from('teacher_schools').select('id, school_id').eq('teacher_id', target.id),
+      ]);
+
+      const targetClasses = (targetClassesRaw ?? []) as Array<{ id: string; name: string; school_id: string | null }>;
+      const targetDeployments = (targetDeploymentsRaw ?? []) as Array<{ id: string; school_id: string }>;
+      const targetClassIds = targetClasses.map((c) => c.id);
+      const targetSchoolIds = Array.from(
+        new Set(
+          [
+            ...targetDeployments.map((d) => d.school_id),
+            ...targetClasses.map((c) => c.school_id),
+            target.school_id,
+          ].filter((sid): sid is string => Boolean(sid)),
+        ),
+      );
+
+      const nowIsoEx = new Date().toISOString();
+      const outgoingClassIds = ownedClasses.map((c) => c.id);
+
+      // Clear old school deployments before re-deploying swapped schools so both rosters are clean
+      if (!scopedSchoolId) {
+        await Promise.all([
+          admin.from('teacher_schools').delete().eq('teacher_id', outgoingTeacherId),
+          admin.from('teacher_schools').delete().eq('teacher_id', target.id),
+        ]);
+      }
+
+      // Perform both handovers using the pre-captured class & school sets so they never collide
+      await handoverTeacherWork(admin, {
+        outgoingTeacherId,
+        replacementTeacherId: target.id,
+        classIds: outgoingClassIds,
+        schoolIds: allSchoolIds,
+        scopedSchoolId,
+        nowIso: nowIsoEx,
+      });
+      await handoverTeacherWork(admin, {
+        outgoingTeacherId: target.id,
+        replacementTeacherId: outgoingTeacherId,
+        classIds: targetClassIds,
+        schoolIds: targetSchoolIds,
+        scopedSchoolId: null,
+        nowIso: nowIsoEx,
+      });
+
+      const targetName = target.full_name || target.email || 'Teacher';
+      const totalMoved = outgoingClassIds.length + targetClassIds.length;
+      const totalSchools = new Set([...allSchoolIds, ...targetSchoolIds]).size;
+
+      await logAudit(admin as any, {
+        action: 'teacher_exchange',
+        actorId: caller.id,
+        resourceType: 'portal_user',
+        resourceId: outgoingTeacherId,
+        tableName: 'portal_users',
+        oldValue: `${outgoing.full_name ?? outgoing.email}`,
+        newValue: `Exchanged classes & schools with ${targetName} (${outgoingClassIds.length} ↔ ${targetClassIds.length} classes)`,
+        newValues: {
+          summary: `2-way exchange between ${outgoing.full_name ?? outgoing.email} (${outgoingClassIds.length} classes) and ${targetName} (${targetClassIds.length} classes)`,
+          outgoing_teacher_id: outgoingTeacherId,
+          replacement_teacher_id: target.id,
+          mode: 'exchange',
+          classes_moved: totalMoved,
+          schools_synced: totalSchools,
+        },
+        request: req,
+      });
+
+      return NextResponse.json({
+        success: true,
+        exchanged: true,
+        classesMoved: totalMoved,
+        schoolsSynced: totalSchools,
+        replacementId: target.id,
+        replacementName: targetName,
+        outgoingAction: 'keep',
+        credentials: null,
+      });
+    }
 
     // ── Step 1: Resolve or create the replacement teacher ────────────────────
     if (mode === 'existing') {
@@ -204,7 +419,7 @@ export async function POST(req: NextRequest) {
 
       replacementId = createdId;
       replacementName = fullName;
-      newCredentials = { name: fullName, email, tempPassword: password };
+      newCredentials = { name: fullName, email, tempPassword: password, ...(phone ? { phone } : {}) };
     }
 
     const nowIso = new Date().toISOString();
@@ -267,6 +482,9 @@ export async function POST(req: NextRequest) {
         ? `Handed ${classIds.length} class(es) & ${allSchoolIds.length} school(s) to ${replacementName} (${outgoingAction})`
         : `Detached ${classIds.length} class(es) (${outgoingAction})`,
       newValues: {
+        summary: replacementName
+          ? `Handed ${classIds.length} class(es) & ${allSchoolIds.length} school(s) from ${outgoing.full_name ?? outgoing.email} to ${replacementName} (${outgoingAction})`
+          : `Detached ${classIds.length} class(es) from ${outgoing.full_name ?? outgoing.email} (${outgoingAction})`,
         outgoing_teacher_id: outgoingTeacherId,
         replacement_teacher_id: replacementId,
         mode,
@@ -274,6 +492,7 @@ export async function POST(req: NextRequest) {
         classes_moved: classIds.length,
         schools_synced: allSchoolIds.length,
       },
+      request: req,
     });
 
     return NextResponse.json({

@@ -610,6 +610,58 @@ function AdminTeacherView() {
           </div>
         </div>
 
+        {/* Interactive 4-Card Teacher Overview Strip */}
+        <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+          <button
+            type="button"
+            onClick={() => { setStatusFilter("all"); setSchoolFilter("all"); }}
+            className={`text-left rounded-2xl border p-3.5 transition-colors ${
+              statusFilter === "all" && schoolFilter === "all"
+                ? "border-primary/40 bg-primary/[0.06]"
+                : "border-border bg-card hover:border-primary/30"
+            }`}
+          >
+            <p className="text-[10px] font-black uppercase tracking-widest text-muted-foreground">Total Staff</p>
+            <p className="text-xl font-black text-foreground tabular-nums mt-0.5">{teachers.length}</p>
+            <p className="text-[11px] text-muted-foreground mt-0.5">All teacher accounts</p>
+          </button>
+          <button
+            type="button"
+            onClick={() => { setStatusFilter("active"); setSchoolFilter("all"); }}
+            className={`text-left rounded-2xl border p-3.5 transition-colors ${
+              statusFilter === "active" && schoolFilter === "all"
+                ? "border-emerald-500/40 bg-emerald-500/10"
+                : "border-border bg-card hover:border-emerald-500/30"
+            }`}
+          >
+            <p className="text-[10px] font-black uppercase tracking-widest text-emerald-700 dark:text-emerald-400">Active</p>
+            <p className="text-xl font-black text-emerald-700 dark:text-emerald-300 tabular-nums mt-0.5">{activeCount}</p>
+            <p className="text-[11px] text-muted-foreground mt-0.5">{inactiveCount} paused</p>
+          </button>
+          <div className="rounded-2xl border border-border bg-card p-3.5">
+            <p className="text-[10px] font-black uppercase tracking-widest text-primary">Deployed</p>
+            <p className="text-xl font-black text-foreground tabular-nums mt-0.5">
+              {teachers.filter((t) => (t.teacher_schools ?? []).length > 0).length}
+            </p>
+            <p className="text-[11px] text-muted-foreground mt-0.5">Assigned to 1+ school</p>
+          </div>
+          <button
+            type="button"
+            onClick={() => { setSchoolFilter("unassigned"); setStatusFilter("all"); }}
+            className={`text-left rounded-2xl border p-3.5 transition-colors ${
+              schoolFilter === "unassigned"
+                ? "border-amber-500/40 bg-amber-500/15"
+                : "border-border bg-card hover:border-amber-500/30"
+            }`}
+          >
+            <p className="text-[10px] font-black uppercase tracking-widest text-amber-800 dark:text-amber-300">Unassigned</p>
+            <p className="text-xl font-black text-foreground tabular-nums mt-0.5">
+              {teachers.filter((t) => (t.teacher_schools ?? []).length === 0).length}
+            </p>
+            <p className="text-[11px] text-muted-foreground mt-0.5">Click to view &amp; assign</p>
+          </button>
+        </div>
+
         {/* Toolbar */}
         <div className="rounded-2xl border border-border bg-card/60 p-3 sm:p-4 space-y-3">
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
@@ -1533,12 +1585,16 @@ function AdminTeacherView() {
             if (result.credentials) {
               setCredentials(result.credentials);
             }
-            const summary = result.replacementName
+            const summary = result.exchanged
+              ? `Exchanged ${result.classesMoved} class(es) with ${result.replacementName}.`
+              : result.replacementName
               ? `Handed ${result.classesMoved} class(es) to ${result.replacementName}.`
               : `Detached ${result.classesMoved} class(es) safely.`;
             toast.success(
-              result.outgoingAction === "remove"
-                ? `Teacher removed cleanly. ${summary}`
+              result.exchanged
+                ? `2-way exchange complete. ${summary}`
+                : result.outgoingAction === "remove"
+                ? `Teacher deleted cleanly. ${summary}`
                 : result.outgoingAction === "deactivate"
                 ? `Teacher deactivated. ${summary}`
                 : `Teacher swapped. ${summary}`

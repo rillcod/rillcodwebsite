@@ -124,6 +124,9 @@ const ACTION_PHRASES: Record<string, string> = {
   reset_user_password: 'Reset an account password',
   archive_user: 'Archived an account',
   update_user: 'Updated an account',
+  swap_teacher: 'Swapped a teacher and handed over classes',
+  swap_and_remove_teacher: 'Handed over classes and removed a teacher',
+  teacher_exchange: 'Exchanged classes and schools between two teachers',
 
   // Result check
   result_check_verified: 'Report opened',
