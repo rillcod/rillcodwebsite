@@ -1,7 +1,7 @@
 'use client';
 
-import React from 'react';
-import { ClockIcon } from '@/lib/icons';
+import React, { useMemo, useState } from 'react';
+import { ShieldCheckIcon } from '@/lib/icons';
 
 export interface BillingArchiveDocMeta {
   title: string;
@@ -60,12 +60,18 @@ export function BillingArchiveList<TDocType extends string>({
   onArchive,
   onArchiveAll,
 }: BillingArchiveListProps<TDocType>) {
+  const [termFilter, setTermFilter] = useState<string>('all');
+  const uniqueTerms = useMemo(
+    () => Array.from(new Set(docs.map((d) => d.term).filter(Boolean))),
+    [docs],
+  );
   if (docs.length === 0) return null;
 
   const docTypes = Object.keys(docMeta) as TDocType[];
   const q = archiveQuery.trim().toLowerCase();
   const filteredDocs = docs.filter((doc) => {
     const matchType = archiveTypeFilter === 'all' || doc.type === archiveTypeFilter;
+    const matchTerm = termFilter === 'all' || doc.term === termFilter;
     const matchQuery =
       !q ||
       doc.school.toLowerCase().includes(q) ||
@@ -73,16 +79,19 @@ export function BillingArchiveList<TDocType extends string>({
       doc.term.toLowerCase().includes(q) ||
       (doc.invoiceNumber || '').toLowerCase().includes(q) ||
       (docMeta[doc.type]?.title || '').toLowerCase().includes(q);
-    return matchType && matchQuery;
+    return matchType && matchTerm && matchQuery;
   });
 
   return (
-    <div className="pt-2 space-y-3">
+    <div className="pt-2 space-y-3 rounded-2xl border border-border bg-muted/20 p-3.5 sm:p-4">
       <div className="flex flex-wrap items-center gap-2">
-        <ClockIcon className="w-4 h-4 text-muted-foreground" />
-        <p className="text-[10px] font-black uppercase tracking-widest text-muted-foreground">
-          Saved &amp; Published Documents ({filteredDocs.length} of {docs.length})
+        <ShieldCheckIcon className="w-4 h-4 text-primary" />
+        <p className="text-[10px] font-black uppercase tracking-widest text-foreground">
+          Preserved Document Vault ({filteredDocs.length} of {docs.length})
         </p>
+        <span className="text-[10px] text-muted-foreground hidden sm:inline">
+          · Every generated document is held here by school, year &amp; term for instant recall
+        </span>
         <button
           type="button"
           onClick={onArchiveAll}
@@ -92,7 +101,7 @@ export function BillingArchiveList<TDocType extends string>({
         </button>
       </div>
 
-      {/* Search & Document Type filter */}
+      {/* Search, Year/Term & Document Type filters */}
       <div className="flex flex-col sm:flex-row gap-2">
         <input
           type="text"
@@ -102,6 +111,21 @@ export function BillingArchiveList<TDocType extends string>({
           placeholder="Retrieve by school, ref number, invoice #, or term…"
           className="flex-1 min-h-9 rounded-lg border border-border bg-card px-3 py-1.5 text-xs text-foreground placeholder:text-muted-foreground outline-none focus:border-primary"
         />
+        {uniqueTerms.length > 1 && (
+          <select
+            aria-label="Filter saved documents by term and session"
+            value={termFilter}
+            onChange={(e) => setTermFilter(e.target.value)}
+            className="min-h-9 rounded-lg border border-border bg-card px-3 py-1.5 text-xs font-bold text-foreground outline-none focus:border-primary"
+          >
+            <option value="all">All Years &amp; Terms</option>
+            {uniqueTerms.map((t) => (
+              <option key={`arch-term-${t}`} value={t}>
+                {t}
+              </option>
+            ))}
+          </select>
+        )}
         <select
           aria-label="Filter saved documents by type"
           value={archiveTypeFilter}

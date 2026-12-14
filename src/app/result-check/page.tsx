@@ -1,6 +1,6 @@
 'use client';
 
-import { FormEvent, useState } from 'react';
+import { FormEvent, useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import Link from 'next/link';
 import {
@@ -16,16 +16,37 @@ export default function ResultCheckEntryPage() {
   const [code, setCode] = useState('');
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
+  const [recentCodes, setRecentCodes] = useState<string[]>([]);
 
-  function handleSubmit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    const target = resolveResultCheckTarget(code);
+  useEffect(() => {
+    try {
+      const raw = localStorage.getItem('rillcod_recent_rc_codes');
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (Array.isArray(parsed)) setRecentCodes(parsed.filter((x) => typeof x === 'string').slice(0, 3));
+      }
+    } catch { /* ignore storage restrictions */ }
+  }, []);
+
+  function rememberAndOpen(rawCode: string, via: 'typed' | 'link' = 'typed') {
+    const target = resolveResultCheckTarget(rawCode);
     if (!target) {
       setError('Enter the 8-character RC code printed on your child’s access card (e.g. RC-1234-5678).');
       return;
     }
+    try {
+      const formatted = formatAccessCardCodeInput(target) || target;
+      const next = [formatted, ...recentCodes.filter((c) => c !== formatted)].slice(0, 3);
+      localStorage.setItem('rillcod_recent_rc_codes', JSON.stringify(next));
+      setRecentCodes(next);
+    } catch { /* ignore */ }
     setBusy(true);
-    router.push(`/result-check/${encodeURIComponent(target)}?via=typed`);
+    router.push(`/result-check/${encodeURIComponent(target)}?via=${via}`);
+  }
+
+  function handleSubmit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    rememberAndOpen(code, 'typed');
   }
 
   async function handlePasteFromClipboard() {
@@ -36,6 +57,10 @@ export default function ResultCheckEntryPage() {
       if (formatted) {
         setCode(formatted);
         setError('');
+        // If clipboard held a complete valid RC code, open immediately for 1-tap parent ease
+        if (resolveResultCheckTarget(formatted)) {
+          rememberAndOpen(formatted, 'typed');
+        }
       }
     } catch {
       /* clipboard permission denied — user can long-press paste normally */
@@ -130,6 +155,26 @@ export default function ResultCheckEntryPage() {
             {busy ? 'Opening…' : 'Open Result'}
             {!busy && <ArrowRightIcon className="h-5 w-5" />}
           </button>
+
+          {recentCodes.length > 0 && (
+            <div className="pt-1 space-y-1.5">
+              <p className="text-[10px] font-bold uppercase tracking-widest text-muted-foreground text-center">
+                Recently checked on this device
+              </p>
+              <div className="flex flex-wrap items-center justify-center gap-1.5">
+                {recentCodes.map((rc) => (
+                  <button
+                    key={rc}
+                    type="button"
+                    onClick={() => rememberAndOpen(rc, 'typed')}
+                    className="min-h-8 rounded-lg border border-border bg-card px-2.5 py-1 font-mono text-xs font-bold text-foreground hover:border-primary/50 hover:text-primary transition-colors"
+                  >
+                    RC-{rc}
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
 
           <p id="result-code-help" className="text-center text-xs leading-relaxed text-muted-foreground">
             Works with both numeric codes (<span className="font-mono font-semibold text-foreground">RC-1234-5678</span>) and older alphanumeric cards (<span className="font-mono font-semibold text-foreground">RC-AB12-CD34</span>). First-time parents will link their details on the next screen.

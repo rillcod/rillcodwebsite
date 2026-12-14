@@ -96,21 +96,28 @@ async function loadClassifiedSchoolStudents(
   const includeHistorical = Boolean(options?.includeHistorical || options?.classId);
   const selectedClassId = options?.classId?.trim() || null;
 
+  const termLabelMap: Record<string, string> = { '1': 'First Term', '2': 'Second Term', '3': 'Third Term' };
+  const targetTermLabel = options?.termNumber ? termLabelMap[String(options.termNumber)] ?? null : null;
+  const rawYear = options?.academicYear?.trim() || null;
+  const targetPeriod = rawYear
+    ? (rawYear.includes('/') ? rawYear : `${rawYear}/${Number(rawYear) + 1}`)
+    : null;
+  const isHistoricalPeriodRequested = Boolean(
+    targetPeriod && (targetPeriod !== boundary.periodLabel || (targetTermLabel && targetTermLabel !== boundary.termLabel)),
+  );
+  const effectiveIncludeHistorical = includeHistorical || isHistoricalPeriodRequested;
+
   let stuQuery = db
     .from('portal_users')
     .select('id, full_name, section_class, grade, email, class_id, is_active, created_at, metadata')
     .eq('role', 'student')
     .eq('school_id', schoolId)
     .order('full_name');
-  if (!includeHistorical) {
+  if (!effectiveIncludeHistorical) {
     stuQuery = stuQuery.eq('is_active', true);
   }
 
-  const termLabelMap: Record<string, string> = { '1': 'First Term', '2': 'Second Term', '3': 'Third Term' };
-  const targetTermLabel = options?.termNumber ? termLabelMap[String(options.termNumber)] ?? null : null;
-  const targetPeriod = options?.academicYear ? `${options.academicYear}/${Number(options.academicYear) + 1}` : null;
-
-  const [stuRes, termRes, classesRes, reportsRes] = await Promise.all([
+  const [stuRes, termRes, classesRes, reportsRes, targetTermRowRes] = await Promise.all([
     stuQuery,
     db
       .from('academic_terms')
@@ -123,7 +130,7 @@ async function loadClassifiedSchoolStudents(
       .select('id, name, status')
       .eq('school_id', schoolId)
       .order('name'),
-    includeHistorical && (targetTermLabel || targetPeriod)
+    effectiveIncludeHistorical && (targetTermLabel || targetPeriod)
       ? (() => {
           let q = db
             .from('student_progress_reports')
@@ -136,10 +143,20 @@ async function loadClassifiedSchoolStudents(
           return q;
         })()
       : Promise.resolve({ data: [] as any[], error: null }),
+    isHistoricalPeriodRequested && targetPeriod && options?.termNumber
+      ? db
+          .from('academic_terms')
+          .select('id')
+          .eq('academic_year', targetPeriod)
+          .eq('term_number', Number(options.termNumber))
+          .limit(1)
+          .maybeSingle()
+      : Promise.resolve({ data: null as { id?: string } | null }),
   ]);
 
   if (stuRes.error) throw new Error(stuRes.error.message);
   const canonicalTermId = (termRes.data as { id?: string } | null)?.id ?? null;
+  const targetTermId = (targetTermRowRes.data as { id?: string } | null)?.id ?? null;
   const rawClasses = (classesRes.data ?? []) as Array<{ id: string; name: string; status: string | null }>;
   const classIds = rawClasses.map((c) => c.id);
   const classNameById = new Map(rawClasses.map((c) => [c.id, c.name]));
@@ -218,7 +235,7 @@ async function loadClassifiedSchoolStudents(
   }
 
   // Pull any historical students who have a term report for this school/term but left or transferred out of portal_users
-  if (includeHistorical) {
+  if (effectiveIncludeHistorical) {
     for (const [sid, rep] of reportByStudentId.entries()) {
       if (byId.has(sid)) continue;
       const name = String(rep.student_name || '').trim();
@@ -231,7 +248,20 @@ async function loadClassifiedSchoolStudents(
         email: null,
         class_id: null,
         is_active: false,
+        session_status: 'confirmed_current',
       });
+    }
+  }
+
+  // When reversing to a historical term, mark students who had reports or roster rows in that term as confirmed
+  if (isHistoricalPeriodRequested) {
+    for (const [sid, stu] of byId.entries()) {
+      const ar = rosterByStudent.get(sid);
+      const hadReport = reportByStudentId.has(sid);
+      const hadRosterInTerm = Boolean(targetTermId && ar?.term_id === targetTermId);
+      if (hadReport || hadRosterInTerm) {
+        stu.session_status = 'confirmed_current';
+      }
     }
   }
 

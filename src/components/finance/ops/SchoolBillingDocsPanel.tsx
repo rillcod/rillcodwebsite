@@ -571,6 +571,10 @@ export function SchoolBillingDocsPanel() {
     };
   }, [schoolId]);
 
+  const isHistoricalSelected =
+    academicYear !== LIVE_SCHOOL_TERM.academicYear ||
+    termNumber !== LIVE_SCHOOL_TERM.termNumber;
+
   const buildRegisterQueryUrl = useCallback(() => {
     const params = new URLSearchParams({
       mode: 'register',
@@ -578,10 +582,10 @@ export function SchoolBillingDocsPanel() {
       academicYear,
       termNumber,
     });
-    if (includeHistorical || selectedClassId) params.set('includeHistorical', '1');
+    if (includeHistorical || isHistoricalSelected || selectedClassId) params.set('includeHistorical', '1');
     if (selectedClassId) params.set('classId', selectedClassId);
     return `/api/billing/docs/data?${params.toString()}`;
-  }, [schoolId, academicYear, termNumber, includeHistorical, selectedClassId]);
+  }, [schoolId, academicYear, termNumber, includeHistorical, isHistoricalSelected, selectedClassId]);
 
   const loadEditorStudents = useCallback(async () => {
     if (!schoolId) return;
@@ -601,7 +605,9 @@ export function SchoolBillingDocsPanel() {
       const confirmedOnly = allStudents.filter(
         (s) => s.session_status !== 'carryover_unconfirmed' || paidOrBilledIds.has(s.id),
       );
-      const scoped = (currentSessionOnly && !includeHistorical && !selectedClassId) ? confirmedOnly : allStudents;
+      const scoped = (currentSessionOnly && !includeHistorical && !isHistoricalSelected && !selectedClassId)
+        ? (confirmedOnly.length > 0 ? confirmedOnly : allStudents)
+        : allStudents;
       const ordered = byGrade(scoped, gradeFilter);
       setEditorStudents(ordered);
       // Pre-fill any portal receipts that aren't already manually overridden
@@ -627,13 +633,13 @@ export function SchoolBillingDocsPanel() {
     } finally {
       setLoadingEditorStudents(false);
     }
-  }, [schoolId, currentSessionOnly, gradeFilter]);
+  }, [schoolId, currentSessionOnly, gradeFilter, buildRegisterQueryUrl, includeHistorical, isHistoricalSelected, selectedClassId]);
 
   useEffect(() => {
     if (showReceiptEditor && schoolId) {
       void loadEditorStudents();
     }
-  }, [showReceiptEditor, schoolId, currentSessionOnly, gradeFilter, loadEditorStudents]);
+  }, [showReceiptEditor, schoolId, loadEditorStudents]);
 
   const applyPastedReceipts = () => {
     const lines = pasteReceiptsText
