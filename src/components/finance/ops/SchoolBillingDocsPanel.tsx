@@ -503,6 +503,9 @@ export function SchoolBillingDocsPanel() {
   const [manualSheetCount, setManualSheetCount] = useState(0);
   const [recentDocs, setRecentDocs] = useState<RecentDoc[]>([]);
   const [editingDoc, setEditingDoc] = useState<RecentDoc | null>(null);
+  const [viewerDoc, setViewerDoc] = useState<{ doc: RecentDoc; title: string; html: string } | null>(null);
+  const viewerPrintFrameRef = useRef<HTMLIFrameElement | null>(null);
+  const workspaceRef = useRef<HTMLDivElement | null>(null);
   const [recallingRef, setRecallingRef] = useState<string | null>(null);
   const [archiveQuery, setArchiveQuery] = useState('');
   const [archiveTypeFilter, setArchiveTypeFilter] = useState<'all' | DocType>('all');
@@ -1089,7 +1092,7 @@ export function SchoolBillingDocsPanel() {
       let snapshot: BillingEntrySnapshot | undefined = doc.entrySnapshot;
       let serverRecord: Record<string, any> | null = null;
       try {
-        const r = await fetch(`/api/billing/docs/archive?ref=${encodeURIComponent(doc.ref)}`, { cache: 'no-store' });
+        const r = await fetch(`/api/billing/docs/archive?ref=${encodeURIComponent(doc.ref)}${doc.archived ? '&includeArchived=1' : ''}`, { cache: 'no-store' });
         if (r.ok) {
           const j = await r.json().catch(() => ({}));
           serverRecord = j?.data ?? null;
@@ -1100,7 +1103,8 @@ export function SchoolBillingDocsPanel() {
         }
       } catch { /* fall back to local metadata */ }
 
-      const rawDesiredType = targetType ?? snapshot?.docType ?? doc.type;
+      const hasManualRows = Array.isArray(snapshot?.manualSheetEntries) && snapshot.manualSheetEntries.length > 0;
+      const rawDesiredType = targetType ?? (doc.type === 'manual_sheet' || hasManualRows ? 'manual_sheet' : (snapshot?.docType ?? doc.type));
       const effectiveDocType: DocType = rawDesiredType === 'fee_slips' ? 'billing_statement' : rawDesiredType;
 
       const resolvedSchoolId = snapshot?.schoolId || serverRecord?.school_id || doc.schoolId || '';
@@ -1177,77 +1181,7 @@ export function SchoolBillingDocsPanel() {
       // Restore or Smart-Revive Manual Sheet rows (works for BOTH snapshot docs AND older HTML-only Vault docs!)
       if (effectiveDocType === 'manual_sheet') {
         if (Array.isArray(snapshot?.manualSheetEntries) && snapshot.manualSheetEntries.length > 0) {
-          setRecalledManualEntries(snapshot.manualSheetEntries);
-        } else {
-          const savedHtml = typeof serverRecord?.html_body === 'string'
-            ? serverRecord.html_body
-            : (typeof serverRecord?.metadata?.html === 'string' ? serverRecord.metadata.html : '');
-          const revived: ManualSheetEntry[] = [];
-          if (savedHtml && typeof window !== 'undefined' && typeof DOMParser !== 'undefined') {
-            try {
-              const parsedDoc = new DOMParser().parseFromString(savedHtml, 'text/html');
-              let currentBandClass = '';
-              const trs = Array.from(parsedDoc.querySelectorAll('tbody tr'));
-              trs.forEach((tr, idx) => {
-                if (tr.classList.contains('class-band')) {
-                  const bandTxt = (tr.textContent || '').replace(/·.*$/, '').replace(/\(\d+.*$/, '').trim();
-                  if (bandTxt) currentBandClass = bandTxt;
-                  return;
-                }
-                const tds = Array.from(tr.querySelectorAll('td')).map((td) => (td.textContent || '').replace(/\s+/g, ' ').trim());
-                if (tds.length < 3) return;
-                if (/^(total|subtotal|grand\s+total)/i.test(tds[0]) || /^(total|subtotal|grand\s+total)/i.test(tds[1] || '')) return;
-                const looksLikeRowNum = /^\d+$/.test(tds[0]);
-                const fullName = (looksLikeRowNum ? tds[1] : tds[0]) || '';
-                if (!fullName || fullName.length < 2 || /^[_—-]+$/.test(fullName)) return;
-                const rest = looksLikeRowNum ? tds.slice(2) : tds.slice(1);
-                let amount = 0;
-                let receiptNo = '';
-                let datePaid = '';
-                let classLabel = currentBandClass;
-                for (const cell of rest) {
-                  if (!cell || /^[_—-]+$/.test(cell)) continue;
-                  const moneyVal = parseMoneyCell(cell);
-                  if (moneyVal != null && moneyVal >= 500 && amount === 0) {
-                    amount = moneyVal;
-                    continue;
-                  }
-                  const normDate = normalizePaymentDate(cell);
-                  if (normDate && !datePaid) {
-                    datePaid = normDate;
-                    continue;
-                  }
-                  if (!classLabel && /^(nursery|basic|primary|pry|jss|js|sss|ss|grade|year)\b/i.test(cell)) {
-                    classLabel = cell;
-                    continue;
-                  }
-                  if (!receiptNo && /[A-Z0-9]{2,}/i.test(cell) && cell.length <= 28 && !/^(paid|pending|unpaid|sent)$/i.test(cell)) {
-                    receiptNo = cell;
-                  }
-                }
-                revived.push({
-                  uid: `revived-${Date.now()}-${idx}`,
-                  student_id: null,
-                  full_name: fullName,
-                  class_label: classLabel,
-                  amount,
-                  receipt_no: receiptNo,
-                  payment_date: datePaid,
-                  on_system: false,
-                });
-              });
-            } catch { /* ignore HTML parse errors */ }
-          }
-          setRecalledManualEntries(revived.length > 0 ? revived : null);
-        }
-      } else {
-        setRecalledManualEntries(null);
-      }
-
-      // Restore or Smart-Revive Manual Sheet rows (works for BOTH snapshot docs AND older HTML-only Vault docs!)
-      if (effectiveDocType === 'manual_sheet') {
-        if (Array.isArray(snapshot?.manualSheetEntries) && snapshot.manualSheetEntries.length > 0) {
-          setRecalledManualEntries(snapshot.manualSheetEntries);
+          setRecalledManualEntries(snapshot.manualSheetEntries.map((r) => ({ ...r })));
         } else {
           const savedHtml = typeof serverRecord?.html_body === 'string'
             ? serverRecord.html_body
@@ -1326,6 +1260,7 @@ export function SchoolBillingDocsPanel() {
       setDocType(effectiveDocType);
       setEditingDoc({
         ...doc,
+        type: effectiveDocType,
         archiveId: serverRecord?.id || doc.archiveId,
         hasSnapshot: Boolean(snapshot),
         entrySnapshot: snapshot,
@@ -1334,18 +1269,19 @@ export function SchoolBillingDocsPanel() {
       setInvoiceCreated(null);
       setPreviewHtml(null);
 
-      requestAnimationFrame(() => {
-        if (formTopRef.current) {
-          formTopRef.current.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      setTimeout(() => {
+        const target = workspaceRef.current ?? formTopRef.current;
+        if (target) {
+          target.scrollIntoView({ behavior: 'smooth', block: 'start' });
         } else if (typeof window !== 'undefined') {
           window.scrollTo({ top: 0, behavior: 'smooth' });
         }
-      });
-      const targetLabel = DOC_META[rawDesiredType]?.short || rawDesiredType;
+      }, 80);
+      const targetLabel = DOC_META[effectiveDocType]?.short || effectiveDocType;
       toast.success(
         snapshot
-          ? `Restored full saved entry for ${doc.ref} (${targetLabel}). Edit anything and click Save & Update.`
-          : `Auto-pulled live records for ${doc.ref} (${targetLabel}). Review and click Save & Update to upgrade it.`,
+          ? `Loaded ${doc.ref} into ${targetLabel} for modification.`
+          : `Auto-pulled records for ${doc.ref} into ${targetLabel}.`,
       );
     } finally {
       setRecallingRef(null);
@@ -1359,17 +1295,16 @@ export function SchoolBillingDocsPanel() {
       if (!r.ok) throw new Error(j.error || 'Could not open document');
       const html = j.data?.html_body || j.data?.metadata?.html;
       if (!html || typeof html !== 'string') {
-        toast.info('This older document has no saved print layout yet — recalling its records into the editor so you can regenerate it.');
+        toast.info('This older document has no saved print layout yet — opening its records in the editor.');
         void recallArchivedDoc(doc);
         return;
       }
-      const w = window.open('', '_blank', 'width=960,height=820');
-      if (!w) {
-        toast.error('Pop-up blocked — please allow pop-ups to view the document.');
-        return;
-      }
-      w.document.write(html);
-      w.document.close();
+      const metaLabel = DOC_META[doc.type]?.short || 'Document';
+      setViewerDoc({
+        doc,
+        title: `${doc.school} · ${metaLabel} (${doc.ref})`,
+        html,
+      });
     } catch (e: any) {
       toast.error(e.message ?? 'Failed to open document');
     }
@@ -2760,7 +2695,9 @@ body{background:#fff;color:#111;-webkit-print-color-adjust:exact;print-color-adj
 
     if (typeof window !== 'undefined') {
       try {
-        const rawSheet = localStorage.getItem(`rillcod_manual_sheet_v1_${schoolId}_${academicYear}_${termNumber}`);
+        const rawSheet =
+          localStorage.getItem(`rillcod_manual_collection_sheet_${schoolId}_${academicYear}_T${termNumber}`)
+          || localStorage.getItem(`rillcod_manual_sheet_v1_${schoolId}_${academicYear}_${termNumber}`);
         if (rawSheet) {
           const parsed = JSON.parse(rawSheet);
           if (Array.isArray(parsed)) {
@@ -3822,6 +3759,7 @@ body{background:#fff;color:#111;-webkit-print-color-adjust:exact;print-color-adj
       )}
 
       {/* Step 3 — Generate (or Phone-First Manual Sheet / 2-Doc Settlement Pack) */}
+      <div ref={workspaceRef} />
       {docType === 'settlement_pack' ? (
         <SpecialSettlementSheetPanel
           schoolId={schoolId}
@@ -4171,6 +4109,80 @@ body{background:#fff;color:#111;-webkit-print-color-adjust:exact;print-color-adj
         onDeletePermanent={isAdmin ? (doc) => void permanentlyDeleteArchivedDoc(doc as RecentDoc) : undefined}
         onArchiveAll={() => void clearRecentDocs()}
       />
+
+      {/* ── In-App Saved Document Viewer Modal (Zero Pop-up Blocker on Mobile & Desktop) ── */}
+      {viewerDoc && (
+        <div className="fixed inset-0 z-50 flex flex-col bg-slate-900/90 backdrop-blur-sm p-2 sm:p-4">
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded-t-xl bg-card border-b border-border px-3 sm:px-4 py-2.5">
+            <div className="min-w-0">
+              <p className="text-xs sm:text-sm font-black text-foreground truncate">{viewerDoc.title}</p>
+              <p className="text-[10px] text-muted-foreground">
+                Saved Vault Document · Tap Print or Edit in Datasheet to modify
+              </p>
+            </div>
+            <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+              <button
+                type="button"
+                onClick={() => {
+                  const targetDoc = viewerDoc.doc;
+                  setViewerDoc(null);
+                  void recallArchivedDoc(targetDoc);
+                }}
+                className="inline-flex min-h-9 items-center gap-1 rounded-lg border border-primary/40 bg-primary/10 hover:bg-primary/20 px-3 py-1.5 text-xs font-black text-primary transition-colors"
+              >
+                Edit in Datasheet
+              </button>
+              <button
+                type="button"
+                onClick={() => viewerPrintFrameRef.current?.contentWindow?.print()}
+                className="inline-flex min-h-9 items-center gap-1 rounded-lg bg-slate-900 hover:bg-slate-800 px-3 py-1.5 text-xs font-black text-white transition-colors"
+              >
+                <PrinterIcon className="w-3.5 h-3.5" /> Print / PDF
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  const w = window.open('', '_blank', 'width=1024,height=800');
+                  if (w) {
+                    w.document.open();
+                    w.document.write(viewerDoc.html);
+                    w.document.close();
+                  } else {
+                    toast.info('Use the Print / PDF button right here — pop-up was blocked.');
+                  }
+                }}
+                className="hidden sm:inline-flex min-h-9 items-center gap-1 rounded-lg border border-border bg-background hover:bg-muted px-2.5 py-1.5 text-xs font-bold text-foreground transition-colors"
+              >
+                New Tab ↗
+              </button>
+              <button
+                type="button"
+                onClick={() => setViewerDoc(null)}
+                aria-label="Close document viewer"
+                className="inline-flex min-h-9 items-center justify-center rounded-lg border border-border bg-background hover:bg-muted px-2.5 py-1.5 text-foreground"
+              >
+                <XMarkIcon className="w-4 h-4" />
+              </button>
+            </div>
+          </div>
+          <div className="flex-1 overflow-auto rounded-b-xl bg-slate-200 dark:bg-slate-950 p-2.5 sm:p-4">
+            <div className="mx-auto max-w-5xl">
+              <ScaledIframePreview
+                html={viewerDoc.html}
+                label={viewerDoc.title}
+                baseWidth={viewerDoc.doc.type === 'settlement_pack' ? 1080 : 860}
+                minHeight={960}
+              />
+            </div>
+          </div>
+          <iframe
+            ref={viewerPrintFrameRef}
+            srcDoc={viewerDoc.html}
+            title={`${viewerDoc.title} print frame`}
+            className="hidden"
+          />
+        </div>
+      )}
     </div>
   );
 }

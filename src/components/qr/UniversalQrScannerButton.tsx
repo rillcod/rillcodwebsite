@@ -65,21 +65,16 @@ export function UniversalQrScannerButton({ compact = false, floating = false }: 
     };
   }, [floating]);
 
-  // Hide floating pill on pages that already have a dedicated inline QR scanner
-  if (floating && (pathname.startsWith('/login') || pathname.startsWith('/result-check'))) {
+  // Floating QR pill is for public site visitors only; dashboard already has its richer in-house QR scanner,
+  // and /login + /result-check have dedicated inline scanners.
+  if (
+    floating &&
+    (pathname.startsWith('/dashboard') || pathname.startsWith('/login') || pathname.startsWith('/result-check'))
+  ) {
     return null;
   }
 
-  const isDashboard = pathname.startsWith('/dashboard');
-  const dynamicLabel = pathname.startsWith('/dashboard/finance')
-    ? 'Scan Receipt / Doc'
-    : pathname.startsWith('/dashboard/results')
-      ? 'Scan Result Card'
-      : pathname.startsWith('/dashboard/partnerships')
-        ? 'Scan Proposal'
-        : pathname.startsWith('/dashboard/attendance')
-          ? 'Scan Attendance'
-          : 'Scan QR';
+  const dynamicLabel = 'Scan QR';
 
   const role = profile?.role ?? null;
   const isStaff = role === 'admin' || role === 'teacher';
@@ -177,7 +172,7 @@ export function UniversalQrScannerButton({ compact = false, floating = false }: 
       {floating ? (
         <div
           className={`fixed z-40 print:hidden transition-all duration-300 ease-out ${
-            isDashboard ? 'bottom-[82px] right-4 md:bottom-6 md:right-6' : 'bottom-5 right-4 md:bottom-6 md:right-6'
+            'bottom-[92px] right-4 md:bottom-[96px] md:right-6'
           } ${hiddenOnScroll ? 'translate-y-20 opacity-0 pointer-events-none' : 'translate-y-0 opacity-100'}`}
           style={{ paddingBottom: 'env(safe-area-inset-bottom, 0px)' }}
         >

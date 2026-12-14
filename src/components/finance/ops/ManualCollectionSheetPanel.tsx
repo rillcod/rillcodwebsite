@@ -167,8 +167,10 @@ export function ManualCollectionSheetPanel({
   const [entries, setEntries] = useState<ManualSheetEntry[]>([]);
 
   // Restore full saved rows when user clicks Edit on a saved Manual Sheet in the Preserved Document Vault
+  const recalledAppliedRef = useRef<ManualSheetEntry[] | null>(null);
   useEffect(() => {
     if (Array.isArray(recalledEntries) && recalledEntries.length > 0) {
+      recalledAppliedRef.current = recalledEntries;
       setEntries(recalledEntries);
     }
   }, [recalledEntries]);
@@ -435,6 +437,9 @@ export function ManualCollectionSheetPanel({
   };
 
   useEffect(() => {
+    if (recalledEntries && recalledEntries.length > 0 && recalledAppliedRef.current === recalledEntries) {
+      return;
+    }
     if (!storageKey || typeof window === 'undefined') {
       setEntries([]);
       setLastSavedAt('');
@@ -446,7 +451,7 @@ export function ManualCollectionSheetPanel({
     } catch {
       setEntries([]);
     }
-  }, [storageKey]);
+  }, [storageKey, recalledEntries]);
 
   const persistEntries = useCallback(
     (next: ManualSheetEntry[]) => {
