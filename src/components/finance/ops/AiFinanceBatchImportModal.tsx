@@ -1,6 +1,6 @@
 'use client';
 
-import { useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { toast } from 'sonner';
 import { SparklesIcon, TrashIcon, XMarkIcon, CheckCircleIcon, ArrowPathIcon } from '@/lib/icons';
@@ -38,6 +38,14 @@ interface AiFinanceBatchImportModalProps {
     totalAdded: number;
     affectedTerms: SettlementTermKey[];
     affectedSections: ExtractedSection[];
+    importedRows: Array<{
+      student_name: string;
+      class_label: string;
+      term_number: SettlementTermKey;
+      amount: number;
+      receipt_no: string;
+      payment_date: string;
+    }>;
   }) => void;
 }
 
@@ -137,6 +145,17 @@ export function AiFinanceBatchImportModal({
   const [mergeMode, setMergeMode] = useState<'append' | 'replace'>('append');
   const [syncSettlement, setSyncSettlement] = useState(true);
   const [aiUsed, setAiUsed] = useState(false);
+  const [showPasteBox, setShowPasteBox] = useState(false);
+  const [pasteText, setPasteText] = useState('');
+
+  useEffect(() => {
+    if (!open) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && !extracting) onClose();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [open, extracting, onClose]);
 
   const curSym = currency === 'USD' ? '$' : '₦';
 
@@ -233,6 +252,61 @@ export function AiFinanceBatchImportModal({
       setExtracting(false);
       setStatusText('');
       if (fileInputRef.current) fileInputRef.current.value = '';
+    }
+  };
+
+  const handleExtractPastedText = async () => {
+    const cleaned = pasteText.trim();
+    if (cleaned.length < 5) {
+      toast.error('Paste some student names, amounts, or receipt rows first.');
+      return;
+    }
+    if (!schoolId) {
+      toast.error('Please select a partner school first.');
+      return;
+    }
+    setExtracting(true);
+    setStatusText('AI is extracting names, classes, amounts, receipts & dates from pasted text…');
+    try {
+      const res = await fetch('/api/ai/finance-extract', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          schoolName,
+          defaultAcademicYear: academicYear,
+          defaultTerm: termNumber,
+          defaultRate: parseFloat(defaultRate) || 0,
+          files: [{ name: 'Pasted List', text: cleaned }],
+        }),
+      });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(json.error || 'AI extraction failed');
+      const incoming: ReviewRow[] = (Array.isArray(json.rows) ? json.rows : []).map((r: any, idx: number) => ({
+        uid: `ai-paste-${Date.now()}-${idx}-${Math.random().toString(36).slice(2, 6)}`,
+        student_name: String(r.student_name || ''),
+        class_label: String(r.class_label || ''),
+        section: r.section === 'junior_secondary' || r.section === 'senior_secondary' ? r.section : 'primary',
+        term_number: r.term_number === '2' || r.term_number === '3' ? r.term_number : '1',
+        academic_year: String(r.academic_year || academicYear),
+        amount: Number(r.amount) || 0,
+        receipt_no: String(r.receipt_no || ''),
+        payment_date: String(r.payment_date || ''),
+        source_file: 'Pasted List',
+      }));
+      if (incoming.length === 0) {
+        toast.info('No student rows could be detected in that pasted text.');
+        return;
+      }
+      setAiUsed(Boolean(json.aiUsed));
+      setRows((prev) => [...prev, ...incoming]);
+      setPasteText('');
+      setShowPasteBox(false);
+      toast.success(`Extracted ${incoming.length} student row${incoming.length === 1 ? '' : 's'} from pasted text.`);
+    } catch (err: any) {
+      toast.error(err?.message || 'Could not extract pasted text.');
+    } finally {
+      setExtracting(false);
+      setStatusText('');
     }
   };
 
@@ -402,6 +476,14 @@ export function AiFinanceBatchImportModal({
     toast.success(
       `Routed ${totalAdded} new student record${totalAdded === 1 ? '' : 's'} into ${sortedTerms.map(termLabel).join(', ')}${syncSettlement ? ' and synced Split & Settlement!' : '!'}`,
     );
+    const snapshotRows = rows.map((r) => ({
+      student_name: r.student_name.trim(),
+      class_label: r.class_label.trim(),
+      term_number: r.term_number,
+      amount: r.amount,
+      receipt_no: r.receipt_no.trim(),
+      payment_date: r.payment_date.trim(),
+    }));
     setRows([]);
     onImportApplied({
       targetTerm,
@@ -409,6 +491,7 @@ export function AiFinanceBatchImportModal({
       totalAdded,
       affectedTerms: sortedTerms,
       affectedSections: Array.from(affectedSections),
+      importedRows: snapshotRows,
     });
     onClose();
   };
@@ -470,6 +553,14 @@ export function AiFinanceBatchImportModal({
                 )}
                 <span>{rows.length > 0 ? 'Add More Files (Multi-Term)' : 'Select Files / Photos to AI-Sort'}</span>
               </button>
+              <button
+                type="button"
+                disabled={extracting}
+                onClick={() => setShowPasteBox((v) => !v)}
+                className="inline-flex min-h-11 items-center rounded-xl border border-emerald-600/40 bg-card hover:bg-muted px-3.5 py-2 text-xs font-black text-emerald-800 dark:text-emerald-300 transition-colors disabled:opacity-50"
+              >
+                {showPasteBox ? 'Hide Paste Box' : 'Or Paste Text (WhatsApp / Excel)'}
+              </button>
               {rows.length > 0 && (
                 <button
                   type="button"
@@ -480,6 +571,28 @@ export function AiFinanceBatchImportModal({
                 </button>
               )}
             </div>
+            {showPasteBox && (
+              <div className="pt-2 text-left space-y-2">
+                <textarea
+                  rows={4}
+                  value={pasteText}
+                  onChange={(e) => setPasteText(e.target.value)}
+                  placeholder="Paste any WhatsApp message, Excel rows, or typed list (e.g. John Doe | Basic 4 | 20000 | 00142 | 8/12/2025)…"
+                  className="w-full rounded-xl border border-border bg-card p-2.5 text-xs font-medium text-foreground focus:border-emerald-600 focus:outline-none"
+                />
+                <div className="flex justify-end">
+                  <button
+                    type="button"
+                    disabled={extracting || !pasteText.trim()}
+                    onClick={() => void handleExtractPastedText()}
+                    className="inline-flex min-h-9 items-center gap-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 px-3.5 py-1.5 text-xs font-black text-white disabled:opacity-40"
+                  >
+                    <SparklesIcon className="h-3.5 w-3.5" />
+                    <span>Extract Pasted Rows</span>
+                  </button>
+                </div>
+              </div>
+            )}
             <p className="text-[11px] text-muted-foreground">
               {extracting
                 ? statusText
@@ -538,7 +651,29 @@ export function AiFinanceBatchImportModal({
                         </strong>
                       </span>
                     </div>
-                    <div className="flex items-center gap-1.5">
+                    <div className="flex items-center gap-1.5 flex-wrap">
+                      {bucket.rows.some((r) => !r.amount || r.amount <= 0) && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const fillFee = parseFloat(defaultRate) || 20000;
+                            setRows((prev) =>
+                              prev.map((r) =>
+                                r.academic_year === bucket.year &&
+                                r.term_number === bucket.term &&
+                                r.section === bucket.section &&
+                                (!r.amount || r.amount <= 0)
+                                  ? { ...r, amount: fillFee }
+                                  : r,
+                              ),
+                            );
+                            toast.success(`Filled missing fees with ${curSym}${fillFee.toLocaleString()}.`);
+                          }}
+                          className="rounded-lg border border-emerald-600/35 bg-emerald-500/10 hover:bg-emerald-500/20 px-2 py-1 text-[10px] font-black text-emerald-800 dark:text-emerald-300"
+                        >
+                          Fill Missing ({curSym}{(parseFloat(defaultRate) || 20000).toLocaleString()})
+                        </button>
+                      )}
                       <select
                         aria-label="Reassign bucket term"
                         value={bucket.term}

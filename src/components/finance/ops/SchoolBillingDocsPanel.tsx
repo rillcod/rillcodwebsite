@@ -3152,9 +3152,9 @@ body{background:#fff;color:#111;-webkit-print-color-adjust:exact;print-color-adj
                 }}
                 className="min-h-8 rounded-lg border border-border bg-background px-2.5 py-1 text-xs font-bold text-foreground outline-none focus:border-primary"
               >
-                {(Object.keys(DOC_META) as DocType[]).map((k) => (
+                {(['billing_statement', 'attendance_roster', 'manual_sheet', 'settlement_pack'] as DocType[]).map((k) => (
                   <option key={`edit-type-${k}`} value={k}>
-                    Type: {DOC_META[k].short}
+                    Type: {k === 'billing_statement' ? '1. Payment & Fee Account' : k === 'attendance_roster' ? '2. Attendance Register' : k === 'manual_sheet' ? 'Manual Entry Add-On' : 'Split & Settlement'}
                   </option>
                 ))}
               </select>
@@ -3558,18 +3558,6 @@ body{background:#fff;color:#111;-webkit-print-color-adjust:exact;print-color-adj
               )}
             </div>
             <div className="grid grid-cols-2 sm:flex sm:flex-wrap items-center gap-2 w-full sm:w-auto">
-              <input
-                ref={receiptUploadInputRef}
-                type="file"
-                accept=".csv,.tsv,.txt,.pdf,.docx,.doc,.png,.jpg,.jpeg,.webp"
-                aria-label="Upload old receipt sheet, PDF, Word doc, or photo for AI restoration"
-                className="hidden"
-                onChange={(e) => {
-                  const f = e.target.files?.[0];
-                  e.target.value = '';
-                  if (f) void handleAiRestoreReceiptsFile(f);
-                }}
-              />
               <button
                 type="button"
                 onClick={() => setAiBatchOpen(true)}
@@ -4221,12 +4209,35 @@ body{background:#fff;color:#111;-webkit-print-color-adjust:exact;print-color-adj
         termNumber={termNumber}
         defaultRate={flatRate}
         currency={currency}
-        onImportApplied={({ targetTerm, targetYear }) => {
+        onImportApplied={({ targetTerm, targetYear, importedRows }) => {
           setAcademicYear(targetYear);
           setTermNumber(targetTerm);
           setAiSyncVersion((v) => v + 1);
           setManualSheetCount((c) => c + 1);
-          if (docType !== 'settlement_pack') {
+          // Also mirror matching student receipts straight into Receipts & Ref so every view stays in sync
+          if (Array.isArray(importedRows) && importedRows.length > 0 && editorStudents.length > 0) {
+            const byName = new Map(
+              editorStudents.map((s) => [s.full_name.trim().toLowerCase().replace(/\s+/g, ' '), s.id]),
+            );
+            setManualReceipts((prev) => {
+              const next = { ...prev };
+              let changed = false;
+              for (const row of importedRows) {
+                if (row.term_number !== targetTerm) continue;
+                const hitId = byName.get(row.student_name.trim().toLowerCase().replace(/\s+/g, ' '));
+                if (!hitId) continue;
+                const cur = next[hitId] ?? { receiptNo: '' };
+                next[hitId] = {
+                  receiptNo: row.receipt_no || cur.receiptNo || '',
+                  datePaid: row.payment_date || cur.datePaid,
+                  amount: row.amount > 0 ? String(row.amount) : cur.amount,
+                };
+                changed = true;
+              }
+              return changed ? next : prev;
+            });
+          }
+          if (docType !== 'settlement_pack' && docType !== 'billing_statement') {
             setDocType('manual_sheet');
           }
         }}
