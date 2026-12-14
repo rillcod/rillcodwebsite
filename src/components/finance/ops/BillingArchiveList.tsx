@@ -46,9 +46,16 @@ export interface BillingArchiveListProps<TDocType extends string> {
   onArchiveAll: () => void;
 }
 
+function fmtVaultDate(iso?: string): string {
+  if (!iso) return '';
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return '';
+  return `${d.getDate()}/${d.getMonth() + 1}/${d.getFullYear()}`;
+}
+
 /**
  * Extracted Saved & Published Billing Documents archive list with search,
- * type filter, and full CRUD controls (View/Re-Pull, Edit, Switch Type, Archive).
+ * type filter, and full CRUD controls (View, Edit, Archive/Restore/Delete).
  */
 export function BillingArchiveList<TDocType extends string>({
   docs,
@@ -63,7 +70,6 @@ export function BillingArchiveList<TDocType extends string>({
   onToggleShowArchived,
   onOpen,
   onEdit,
-  onSwitchType,
   onArchive,
   onRestore,
   onDeletePermanent,
@@ -215,15 +221,6 @@ export function BillingArchiveList<TDocType extends string>({
                           → {doc.invoiceNumber}
                         </span>
                       )}
-                      {doc.hasSnapshot ? (
-                        <span className="text-[9px] font-bold text-sky-700 dark:text-sky-300 bg-sky-500/10 px-1.5 py-0.5 rounded-full">
-                          Full Entry
-                        </span>
-                      ) : (
-                        <span className="text-[9px] font-bold text-amber-700 dark:text-amber-300 bg-amber-500/10 px-1.5 py-0.5 rounded-full">
-                          Auto Re-Pull
-                        </span>
-                      )}
                       {doc.archived && (
                         <span className="text-[9px] font-black text-amber-800 dark:text-amber-300 bg-amber-500/15 border border-amber-500/30 px-1.5 py-0.5 rounded-full uppercase tracking-wider">
                           Archived
@@ -241,7 +238,7 @@ export function BillingArchiveList<TDocType extends string>({
                       {doc.amount && doc.currency
                         ? ` · ${doc.currency === 'USD' ? '$' : '₦'}${doc.amount.toLocaleString('en-NG')}`
                         : ''}
-                      {doc.updatedAt ? ' · Updated' : ''}
+                      {fmtVaultDate(doc.updatedAt || doc.date) ? ` · ${fmtVaultDate(doc.updatedAt || doc.date)}` : ''}
                     </p>
                   </div>
                 </div>
@@ -251,7 +248,7 @@ export function BillingArchiveList<TDocType extends string>({
                     onClick={() => onOpen(doc)}
                     className="min-h-10 sm:min-h-8 px-2.5 py-1.5 sm:py-1 rounded-lg text-[11px] sm:text-[10px] font-black uppercase tracking-wider bg-primary/10 text-primary border border-primary/25 hover:bg-primary/20 text-center"
                   >
-                    {doc.hasHtml ? 'View' : 'Re-Pull'}
+                    {doc.hasHtml ? 'View' : 'Open'}
                   </button>
                   <button
                     type="button"
@@ -262,25 +259,6 @@ export function BillingArchiveList<TDocType extends string>({
                   >
                     {isRecallingThis ? 'Loading…' : 'Edit'}
                   </button>
-                  <select
-                    aria-label={`Change document type for ${doc.ref}`}
-                    value=""
-                    disabled={isRecallingThis}
-                    onChange={(e) => {
-                      const next = e.target.value as TDocType;
-                      if (next) onSwitchType(doc, next);
-                    }}
-                    className="col-span-2 sm:col-span-1 min-h-10 sm:min-h-8 rounded-lg border border-border bg-background px-2.5 py-1.5 sm:py-1 text-base sm:text-[10px] font-bold text-foreground outline-none focus:border-primary"
-                  >
-                    <option value="">Switch Type…</option>
-                    {docTypes
-                      .filter((k) => k !== doc.type)
-                      .map((k) => (
-                        <option key={`sw-${doc.ref}-${k}`} value={k}>
-                          → {docMeta[k].short}
-                        </option>
-                      ))}
-                  </select>
                   {doc.archived ? (
                     onRestore && (
                       <button
