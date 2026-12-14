@@ -469,23 +469,91 @@ export async function buildBulkPrintHtml(
   const hdrPadMm = (2.2 * headerScale).toFixed(2);
   const logoMm = (5 * logoScale).toFixed(2);
 
-  const fixed = opts.fixedSize && cfg.width && cfg.height;
-  const gridCss = fixed
-    ? `display:grid; grid-template-columns:repeat(auto-fill,${cfg.width}); gap:6mm; justify-content:start;`
-    : `display:grid; grid-template-columns:repeat(2,1fr); gap:8mm;`;
-  const cardSizeCss = fixed ? `width:${cfg.width}; height:${cfg.height};` : '';
+  const parseMm = (val?: string, fallback = 54): number => {
+    const m = /^\s*([\d.]+)\s*mm\s*$/i.exec(val || '');
+    return m ? parseFloat(m[1]) : fallback;
+  };
 
-  const groupBlocks = groups.map((group, index) => {
-    const cards = group.holders.map((h) => cardHtml(h)).join('');
-    return `<section class="print-group${index > 0 ? ' print-group-break' : ''}">
-      ${groupHeaderHtml(group.label, group.holders.length, groupMode)}
-      <div class="grid">${cards}</div>
-    </section>`;
-  }).join('');
+  const fixed = Boolean(opts.fixedSize && cfg.width && cfg.height);
+  const gapMm = fixed ? 4.5 : 6;
+  const printableW = 196; // A4 (210mm) - 2 × 7mm margins
+  const printableH = 276; // A4 (297mm) - 2 × 7mm margins - safe buffer
+  const cardW = fixed ? parseMm(cfg.width, 54) : 92;
+  const cardH = fixed ? parseMm(cfg.height, 85.6) : 60;
+  const cols = fixed
+    ? Math.max(1, Math.floor((printableW + gapMm) / (cardW + gapMm)))
+    : 2;
+
+  const gridCss = fixed
+    ? `display:grid; grid-template-columns:repeat(${cols},${cardW}mm); gap:${gapMm}mm; justify-content:center;`
+    : `display:grid; grid-template-columns:repeat(2,1fr); gap:${gapMm}mm;`;
+  const cardSizeCss = fixed ? `width:${cardW}mm; height:${cardH}mm;` : `min-height:${cardH}mm;`;
+
+  // Deterministic A4 page-packer: packs cards row-by-row into explicit A4 pages so
+  // Chrome/Safari/Mobile Print-to-PDF NEVER scatters 2 cards onto half-empty pages.
+  const pages: string[][] = [[]];
+  let usedH = opts.title ? 9 : 0;
+  const headerH = 9.5;
+  const rowStepH = cardH + gapMm;
+
+  const startNewPage = () => {
+    if (pages[pages.length - 1].length > 0) {
+      pages.push([]);
+      usedH = 0;
+    }
+  };
+
+  groups.forEach((group) => {
+    const hasHeader = Boolean(group.label);
+    const neededForFirstRow = (hasHeader ? headerH : 0) + rowStepH;
+    if (usedH > 0 && usedH + neededForFirstRow > printableH) {
+      startNewPage();
+    }
+
+    let offset = 0;
+    let firstChunkOfGroup = true;
+    while (offset < group.holders.length) {
+      const hdrCost = firstChunkOfGroup && hasHeader ? headerH : 0;
+      const remainingH = Math.max(0, printableH - usedH - hdrCost);
+      let rowsFit = Math.floor((remainingH + gapMm) / rowStepH);
+      if (rowsFit < 1) {
+        startNewPage();
+        const freshRemaining = Math.max(0, printableH - hdrCost);
+        rowsFit = Math.max(1, Math.floor((freshRemaining + gapMm) / rowStepH));
+      }
+
+      const takeCount = rowsFit * cols;
+      const chunk = group.holders.slice(offset, offset + takeCount);
+      const actualRows = Math.ceil(chunk.length / cols);
+      const chunkHeader = hasHeader
+        ? groupHeaderHtml(
+            firstChunkOfGroup ? group.label : `${group.label} (cont.)`,
+            firstChunkOfGroup ? group.holders.length : chunk.length,
+            groupMode,
+          )
+        : '';
+
+      pages[pages.length - 1].push(
+        `<section class="print-group">${chunkHeader}<div class="grid">${chunk.map((h) => cardHtml(h)).join('')}</div></section>`,
+      );
+
+      usedH += (hasHeader ? headerH : 0) + actualRows * rowStepH + 3;
+      offset += chunk.length;
+      firstChunkOfGroup = false;
+    }
+  });
+
+  const nonEmptyPages = pages.filter((p) => p.length > 0);
+  const pageBlocks = nonEmptyPages.map((blocks, idx) => `
+    <div class="print-page${idx > 0 ? ' print-page-break' : ''}">
+      ${idx === 0 && opts.title ? `<h1 class="doc-title">${docTitle}</h1>` : ''}
+      ${blocks.join('')}
+    </div>
+  `).join('');
 
   return `<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${docTitle}</title>
   <style>
-    @page { size: A4 portrait; margin: 8mm; }
+    @page { size: A4 portrait; margin: 7mm; }
     * { box-sizing:border-box; }
     body { margin:0; font-family:Inter,system-ui,sans-serif; color:#111827; background:#f1f5f9; padding:12px; -webkit-print-color-adjust:exact; print-color-adjust:exact; }
     .print-toolbar { position:sticky; top:8px; z-index:50; display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:8px; margin:0 auto 14px; max-width:210mm; padding:10px 14px; background:#fff; border:1px solid #cbd5e1; border-radius:12px; box-shadow:0 4px 16px rgba(15,23,42,.08); }
@@ -494,13 +562,14 @@ export async function buildBulkPrintHtml(
     .print-toolbar-actions { display:flex; gap:8px; }
     .pt-btn { appearance:none; border:1px solid #cbd5e1; background:#fff; color:#0f172a; font-family:inherit; font-size:12px; font-weight:800; padding:8px 14px; border-radius:9px; cursor:pointer; }
     .pt-btn-primary { background:${acc}; border-color:${acc}; color:#fff; }
-    .sheet { max-width:210mm; margin:0 auto; background:#fff; padding:6mm; border-radius:10px; box-shadow:0 2px 12px rgba(15,23,42,.06); }
-    .doc-title { font-size:4mm; font-weight:900; text-transform:uppercase; letter-spacing:.3mm; color:${acc}; margin:0 0 3mm; }
-    .print-group { margin-bottom:4mm; }
-    .print-group-break { break-before:page; page-break-before:always; }
-    .group-header { display:flex; align-items:baseline; justify-content:space-between; gap:3mm; margin:0 0 3mm; padding-bottom:1.5mm; border-bottom:.4mm solid ${acc}33; }
-    .group-title { font-size:3.2mm; font-weight:900; text-transform:uppercase; letter-spacing:.2mm; color:#111; }
-    .group-count { font-size:2.4mm; font-weight:700; color:#6b7280; }
+    .sheet { max-width:210mm; margin:0 auto; display:flex; flex-direction:column; gap:14px; }
+    .print-page { background:#fff; padding:6mm; border-radius:10px; box-shadow:0 2px 12px rgba(15,23,42,.06); }
+    .doc-title { font-size:3.8mm; font-weight:900; text-transform:uppercase; letter-spacing:.3mm; color:${acc}; margin:0 0 3mm; }
+    .print-group { margin-bottom:3mm; }
+    .print-group:last-child { margin-bottom:0; }
+    .group-header { display:flex; align-items:baseline; justify-content:space-between; gap:3mm; margin:0 0 2.5mm; padding-bottom:1mm; border-bottom:.4mm solid ${acc}33; }
+    .group-title { font-size:3mm; font-weight:900; text-transform:uppercase; letter-spacing:.2mm; color:#111; }
+    .group-count { font-size:2.3mm; font-weight:700; color:#6b7280; }
     .grid { ${gridCss} }
     .card { ${cardSizeCss} border:1px solid #cbd5e1; ${hs === 'border' ? `border-left:3.5mm solid ${acc};` : ''} border-radius:${cardRadiusPx(cfg) || 8}px; display:flex; flex-direction:column; overflow:hidden; background:${cfg.bgColor || '#fff'}; break-inside:avoid; page-break-inside:avoid; }
     .hdr-band   { background:linear-gradient(135deg, ${acc}, ${acc}dd); color:#fff; padding:${hdrPadMm}mm 3mm; display:flex; align-items:center; gap:2mm; }
@@ -528,21 +597,22 @@ export async function buildBulkPrintHtml(
     .ftr  { border-top:1px solid #e2e8f0; background:#f8fafc; color:#64748b; display:flex; justify-content:space-between; padding:1.2mm 3mm; font-size:1.5mm; font-weight:700; }
     @media screen and (max-width: 640px) {
       body { padding:8px; }
-      .sheet { padding:10px; border-radius:8px; }
+      .print-page { padding:10px; border-radius:8px; }
       .grid { grid-template-columns:1fr !important; gap:12px !important; }
-      .card { width:100% !important; max-width:340px; height:auto !important; margin:0 auto !important; }
+      .card { width:100% !important; max-width:340px; height:auto !important; min-height:0 !important; margin:0 auto !important; }
     }
     @media print {
       body { background:#fff; padding:0; -webkit-print-color-adjust:exact; print-color-adjust:exact; }
       .print-toolbar { display:none !important; }
-      .sheet { max-width:none; padding:0; box-shadow:none; border-radius:0; }
-      .print-group-break { break-before:page; page-break-before:always; }
+      .sheet { max-width:none; gap:0; }
+      .print-page { padding:0; box-shadow:none; border-radius:0; }
+      .print-page-break { break-before:page; page-break-before:always; }
     }
   </style></head><body>
   <div class="print-toolbar">
     <div>
       <span class="print-toolbar-meta">${docTitle}</span>
-      <span class="print-toolbar-sub">(${allSorted.length} card${allSorted.length === 1 ? '' : 's'})</span>
+      <span class="print-toolbar-sub">(${allSorted.length} card${allSorted.length === 1 ? '' : 's'} · ${nonEmptyPages.length} A4 page${nonEmptyPages.length === 1 ? '' : 's'})</span>
     </div>
     <div class="print-toolbar-actions">
       <button type="button" class="pt-btn pt-btn-primary" onclick="window.print()">Print / Save PDF</button>
@@ -550,8 +620,7 @@ export async function buildBulkPrintHtml(
     </div>
   </div>
   <div class="sheet">
-  ${opts.title ? `<h1 class="doc-title">${docTitle}</h1>` : ''}
-  ${groupBlocks}
+  ${pageBlocks}
   </div>
   <script>window.onload=()=>{const imgs=[...document.images];Promise.all(imgs.map(i=>i.complete?Promise.resolve():new Promise(r=>{i.onload=r;i.onerror=r;}))).then(()=>{setTimeout(()=>{window.print();},200);});};</script>
   </body></html>`;
