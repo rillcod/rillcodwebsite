@@ -914,7 +914,19 @@ export function ManualCollectionSheetPanel({
     const printScope = sortPaymentRows(rawScope, activeSort);
     const scopeClass = forceAllClasses ? '' : activeClassFilter;
     const today = new Date().toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' });
-    const docRef = docRefInput.trim() || `CS-${Date.now().toString(36).toUpperCase().slice(-6)}`;
+    const schoolWords = (schoolName || 'SCH')
+      .replace(/[^a-zA-Z0-9\s]/g, ' ')
+      .trim()
+      .split(/\s+/)
+      .filter((w) => w.length > 0 && !/^(of|the|and|for|school|schools|group)$/i.test(w));
+    const schoolPrefix =
+      schoolWords.length === 0
+        ? 'SCH'
+        : schoolWords.length === 1
+          ? schoolWords[0].slice(0, 4).toUpperCase()
+          : schoolWords.map((w) => w[0]).join('').slice(0, 4).toUpperCase();
+    const yrShort = String(academicYear || new Date().getFullYear()).slice(-2);
+    const docRef = docRefInput.trim() || `${schoolPrefix}-${yrShort}T${termNumber || '1'}-COLL`;
     const rateNum = resolveFeeForClass(scopeClass || classInput) || parseFloat(unitPrice.replace(/,/g, '')) || 0;
 
     const printTotalAmt = printScope.reduce((sum, e) => sum + (Number(e.amount) || 0), 0);

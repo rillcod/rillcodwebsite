@@ -1714,11 +1714,11 @@ ${autoPrint ? '<script>window.onload = () => { setTimeout(() => window.print(), 
       </div>
 
       {/* Action Buttons: Consolidated Documents + PDF/Word/Excel */}
-      <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-border">
+      <div className="grid grid-cols-2 sm:flex sm:flex-wrap items-center gap-2 pt-2 border-t border-border">
         <button
           type="button"
           onClick={() => openPrint(cfg.includeSchoolShareDoc !== false ? 'both' : 'account')}
-          className="inline-flex min-h-10 items-center gap-1.5 rounded-xl bg-slate-900 hover:bg-slate-800 dark:bg-primary dark:text-primary-foreground px-4 py-2 text-xs font-black text-white shadow-sm transition-colors"
+          className="col-span-2 sm:col-span-1 inline-flex min-h-11 items-center justify-center gap-1.5 rounded-xl bg-slate-900 hover:bg-slate-800 dark:bg-primary dark:text-primary-foreground px-4 py-2.5 text-xs font-black text-white shadow-sm transition-colors"
         >
           <PrinterIcon className="h-4 w-4" />
           <span>{cfg.includeSchoolShareDoc !== false ? 'Print Both (2-Doc Pack)' : 'Print Settlement Sheet'}</span>
@@ -1839,8 +1839,8 @@ ${autoPrint ? '<script>window.onload = () => { setTimeout(() => window.print(), 
             ref={iframeRef}
             srcDoc={liveCanvasDoc.html}
             title={liveCanvasDoc.titleLabel}
-            className="w-full bg-white"
-            style={{ height: '620px', border: 'none' }}
+            className="w-full bg-white h-[420px] sm:h-[620px]"
+            style={{ border: 'none' }}
           />
         </div>
       )}

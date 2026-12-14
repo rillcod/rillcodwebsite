@@ -272,7 +272,7 @@ function DocsInput(props: React.InputHTMLAttributes<HTMLInputElement>) {
   return (
     <input
       {...props}
-      className="w-full px-3 py-2 bg-card border border-border text-sm rounded-md focus:outline-none focus:border-primary"
+      className="w-full min-h-11 px-3 py-2 bg-card border border-border text-base sm:text-sm rounded-xl focus:outline-none focus:border-primary"
     />
   );
 }
@@ -315,7 +315,7 @@ function DocsSelect({ children, ...props }: React.SelectHTMLAttributes<HTMLSelec
   return (
     <select
       {...props}
-      className="w-full px-3 py-2 bg-card border border-border text-sm rounded-md focus:outline-none focus:border-primary"
+      className="w-full min-h-11 px-3 py-2 bg-card border border-border text-base sm:text-sm rounded-xl focus:outline-none focus:border-primary"
     >
       {children}
     </select>
@@ -1385,6 +1385,24 @@ export function SchoolBillingDocsPanel() {
   const termLabel = schoolSessionDisplay(academicYear, termNumber);
   const school = schools.find(s => s.id === schoolId);
 
+  const buildShortDocRef = useCallback((kindCode: 'STMT' | 'RCPT' | 'ATT' | 'SLIP') => {
+    const words = (school?.name || 'SCH')
+      .replace(/[^a-zA-Z0-9\s]/g, ' ')
+      .trim()
+      .split(/\s+/)
+      .filter((w) => w.length > 0 && !/^(of|the|and|for|school|schools|group)$/i.test(w));
+    const prefix =
+      words.length === 0
+        ? 'SCH'
+        : words.length === 1
+          ? words[0].slice(0, 4).toUpperCase()
+          : words.map((w) => w[0]).join('').slice(0, 4).toUpperCase();
+    const yr = String(academicYear || new Date().getFullYear()).slice(-2);
+    const termTag = `T${termNumber || '1'}`;
+    const clsTag = gradeFilter ? `-${gradeFilter.replace(/\s+/g, '').toUpperCase().slice(0, 4)}` : '';
+    return `${prefix}-${yr}${termTag}${clsTag}-${kindCode}`;
+  }, [school?.name, academicYear, termNumber, gradeFilter]);
+
   const saveReceiptsToCloud = useCallback(async (overrideReceipts?: Record<string, { receiptNo: string; datePaid?: string; amount?: string }>) => {
     if (!schoolId || !isAdmin) return;
     const receiptsToSave = overrideReceipts ?? manualReceipts;
@@ -1395,7 +1413,7 @@ export function SchoolBillingDocsPanel() {
     }
     setSavingReceiptsCloud(true);
     try {
-      const ledgerRef = editingDoc?.ref || manualDocRef.trim() || `RCPT-${schoolId.slice(0, 6).toUpperCase()}-${academicYear}-T${termNumber}`;
+      const ledgerRef = editingDoc?.ref || manualDocRef.trim() || buildShortDocRef('RCPT');
       const totalAmount = filledEntries.reduce((sum, v) => sum + (parseFloat(v.amount || flatRate || '0') || 0), 0);
       const snapshot: BillingEntrySnapshot = {
         ...buildEntrySnapshot(docType === 'settlement_pack' ? 'payment_register' : docType, school?.name),
@@ -1667,7 +1685,7 @@ export function SchoolBillingDocsPanel() {
       const fmtDate = (d: string) => new Date(d).toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' });
       const today = new Date().toLocaleDateString('en-GB', { day: '2-digit', month: 'long', year: 'numeric' });
       const docRef = (!saveAsNewCopyRef.current && (manualDocRef.trim() || editingDoc?.ref))
-        || `${DOC_META.payment_register.code}-${Date.now().toString(36).toUpperCase().slice(-6)}`;
+        || buildShortDocRef('RCPT');
       const invRef = linkedInvoice?.invoice_number ?? null;
       const writeLine = '<span style="display:inline-block;width:85%;border-bottom:1px solid #9ca3af;height:13px">&nbsp;</span>';
 
@@ -1912,8 +1930,13 @@ ${brandFooterContact(docRef)}
       setLastStatementHtml(html);
 
       const w = window.open('', '_blank', 'width=1100,height=820');
-      if (!w) { toast.info('Pop-up blocked — use the PDF, Word (.doc), or Excel (.xlsx) buttons below.'); }
-      else { w.document.write(html); w.document.close(); }
+      if (!w) {
+        setPreviewHtml(html.replace(/<script>[\s\S]*?<\/script>/gi, ''));
+        toast.info('Opened live preview below — tap Print inside the preview or download PDF / Word / Excel.');
+      } else {
+        w.document.write(html);
+        w.document.close();
+      }
 
       saveRecentDoc({
         ref: docRef,
@@ -1961,7 +1984,7 @@ ${brandFooterContact(docRef)}
       const fmtDate = (d: string) => new Date(d).toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' });
       const today = new Date().toLocaleDateString('en-GB', { day: '2-digit', month: 'long', year: 'numeric' });
       const docRef = (!saveAsNewCopyRef.current && (manualDocRef.trim() || editingDoc?.ref))
-        || `${DOC_META.attendance_roster.code}-${Date.now().toString(36).toUpperCase().slice(-6)}`;
+        || buildShortDocRef('ATT');
 
       const attGroups = groupBillingRowsByClass(students, {
         getClass: (s) => normalizeCollectionClass(s.grade) || s.grade || 'Unassigned',
@@ -2196,7 +2219,7 @@ ${brandFooterContact(docRef)}
       setLastStudents(students);
 
       const docRef = (!saveAsNewCopyRef.current && (manualDocRef.trim() || editingDoc?.ref))
-        || `${printMode === 'individual' ? DOC_META.fee_slips.code : DOC_META.billing_statement.code}-${Date.now().toString(36).toUpperCase().slice(-6)}`;
+        || buildShortDocRef(printMode === 'individual' ? 'SLIP' : 'STMT');
 
       // Look up school invoice
       const linkedRes = await fetch('/api/billing/docs/data?mode=linked&schoolId=' + encodeURIComponent(schoolId) + '&academicYear=' + encodeURIComponent(academicYear) + '&termNumber=' + encodeURIComponent(termNumber), { cache: 'no-store' });
@@ -2462,14 +2485,26 @@ body{background:#fff;color:#111;-webkit-print-color-adjust:exact;print-color-adj
       if (printMode === 'individual') {
         const html = archivedHtml;
         const w = window.open('', '_blank', 'width=960,height=820');
-        if (!w) { alert('Pop-up blocked — please allow pop-ups for printing.'); } else { w.document.write(html); w.document.close(); }
+        if (!w) {
+          setPreviewHtml(html.replace(/<script>[\s\S]*?<\/script>/gi, ''));
+          toast.info('Opened Fee Slips preview below — tap Print inside the preview.');
+        } else {
+          w.document.write(html);
+          w.document.close();
+        }
       } else if (printMode === 'preview') {
         setPreviewHtml(buildCombinedHtml(false));
         setTimeout(() => resultRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 200);
       } else {
         const html = buildCombinedHtml(true);
         const w = window.open('', '_blank', 'width=960,height=820');
-        if (!w) { alert('Pop-up blocked — please allow pop-ups for printing.'); } else { w.document.write(html); w.document.close(); }
+        if (!w) {
+          setPreviewHtml(buildCombinedHtml(false));
+          toast.info('Opened live preview below — tap Print inside the preview or download PDF / Word / Excel.');
+        } else {
+          w.document.write(html);
+          w.document.close();
+        }
       }
 
       setLastStatement({ docRef, invoiceRef, amount: invoiceTotal, studentCount: students.length, period: periodLabel, dueDate, currency });
@@ -2611,7 +2646,7 @@ body{background:#fff;color:#111;-webkit-print-color-adjust:exact;print-color-adj
       : !!schoolId && !!dateFrom && !!dateTo;
 
   return (
-    <div ref={formTopRef} className="space-y-6">
+    <div ref={formTopRef} className="max-w-6xl mx-auto space-y-5 pb-6">
       {/* Header */}
       <div className="flex items-center gap-3 pb-2 border-b border-border">
         <DocumentTextIcon className="w-5 h-5 text-primary" />
@@ -2665,7 +2700,7 @@ body{background:#fff;color:#111;-webkit-print-color-adjust:exact;print-color-adj
                 : 'Student-by-student fees, receipts, attendance sessions, and custom entries'}
             </p>
           </div>
-          <div className="inline-flex rounded-xl border border-border bg-muted/40 p-1 gap-1">
+          <div className="grid grid-cols-2 w-full sm:w-auto sm:inline-flex rounded-xl border border-border bg-muted/40 p-1 gap-1">
             <button
               type="button"
               onClick={() => {
@@ -2677,12 +2712,12 @@ body{background:#fff;color:#111;-webkit-print-color-adjust:exact;print-color-adj
                   setPreviewHtml(null);
                 }
               }}
-              className={`px-3.5 py-1.5 rounded-lg text-xs font-black transition-colors ${docType !== 'settlement_pack'
+              className={`min-h-11 px-3 py-2 rounded-lg text-xs font-black text-center transition-colors ${docType !== 'settlement_pack'
                 ? 'bg-primary text-primary-foreground shadow-sm'
                 : 'text-muted-foreground hover:text-foreground'
                 }`}
             >
-              1. Student Account Sheet
+              1. Account Sheet
             </button>
             <button
               type="button"
@@ -2692,12 +2727,12 @@ body{background:#fff;color:#111;-webkit-print-color-adjust:exact;print-color-adj
                 setInvoiceCreated(null);
                 setPreviewHtml(null);
               }}
-              className={`px-3.5 py-1.5 rounded-lg text-xs font-black transition-colors ${docType === 'settlement_pack'
+              className={`min-h-11 px-3 py-2 rounded-lg text-xs font-black text-center transition-colors ${docType === 'settlement_pack'
                 ? 'bg-primary text-primary-foreground shadow-sm'
                 : 'text-muted-foreground hover:text-foreground'
                 }`}
             >
-              2. Termly Split &amp; Settlement
+              2. Split &amp; Settlement
             </button>
           </div>
         </div>
@@ -2871,371 +2906,310 @@ body{background:#fff;color:#111;-webkit-print-color-adjust:exact;print-color-adj
         );
       })()}
 
-      {/* Step 2 — Fill in details */}
-      <div>
-        <p className="text-[10px] font-black uppercase tracking-widest text-primary mb-2">
-          Step 2 — {DOC_META[docType === 'fee_slips' ? 'billing_statement' : docType].title} details
-        </p>
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
-          <div className="sm:col-span-2 lg:col-span-2">
+      {/* Step 2 — Unified School, Period & Fee Details */}
+      <div className="rounded-2xl border border-border bg-card p-3.5 sm:p-4 space-y-3.5">
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-12 gap-3">
+          <div className="sm:col-span-2 lg:col-span-5">
             <DocsLbl>Partner School</DocsLbl>
             <DocsSelect value={schoolId} onChange={e => setSchoolId(e.target.value)}>
-              <option value="">— Select school —</option>
+              <option value="">— Select partner school —</option>
               {schools.map(s => <option key={s.id} value={s.id}>{s.name}</option>)}
             </DocsSelect>
           </div>
 
-          <div>
+          {docType !== 'attendance_roster' && (
+            <>
+              <div className="lg:col-span-3">
+                <DocsLbl>Academic Year</DocsLbl>
+                <DocsSelect value={academicYear} onChange={e => setAcademicYear(e.target.value)}>
+                  {YEAR_OPTIONS.map(y => (
+                    <option key={y} value={String(y)}>{y}/{Number(y) + 1}</option>
+                  ))}
+                </DocsSelect>
+              </div>
+              <div className="lg:col-span-2">
+                <DocsLbl>Term</DocsLbl>
+                <DocsSelect value={termNumber} onChange={e => setTermNumber(e.target.value)}>
+                  <option value="1">1st Term</option>
+                  <option value="2">2nd Term</option>
+                  <option value="3">3rd Term</option>
+                </DocsSelect>
+              </div>
+            </>
+          )}
+
+          <div className={docType === 'attendance_roster' ? 'lg:col-span-3' : 'lg:col-span-2'}>
             <DocsLbl>Currency</DocsLbl>
             <DocsSelect value={currency} onChange={e => setCurrency(e.target.value)}>
               <option value="NGN">NGN (₦)</option>
               <option value="USD">USD ($)</option>
             </DocsSelect>
           </div>
+        </div>
 
-          {docType === 'settlement_pack' && (
-            <>
-              <div>
-                <DocsLbl>Academic Year</DocsLbl>
-                <DocsSelect value={academicYear} onChange={e => setAcademicYear(e.target.value)}>
-                  {YEAR_OPTIONS.map(y => (
-                    <option key={y} value={String(y)}>{y}/{Number(y) + 1}</option>
-                  ))}
-                </DocsSelect>
-              </div>
-              <div>
-                <DocsLbl>Active Term</DocsLbl>
-                <DocsSelect value={termNumber} onChange={e => setTermNumber(e.target.value)}>
-                  <option value="1">First Term</option>
-                  <option value="2">Second Term</option>
-                  <option value="3">Third Term</option>
-                </DocsSelect>
-              </div>
-            </>
-          )}
-
-          {docType !== 'manual_sheet' && docType !== 'settlement_pack' && (
-            <details className="sm:col-span-2 lg:col-span-3 rounded-xl border border-border bg-muted/20 px-3.5 py-2.5 group">
-              <summary className="flex flex-wrap items-center justify-between gap-2 cursor-pointer list-none select-none">
-                <span className="text-xs font-black text-foreground">
-                  Document Options, Columns &amp; Class Filters
-                </span>
-                <span className="text-[11px] text-muted-foreground">
-                  {gradeFilter || 'All levels'}
-                  {groupPdfByClass ? ' · Grouped by class' : ''}
-                  {showDocSplit ? ` · Split ${docRillcodPct}%` : ''}
-                  {' · '}Click to customize ▾
-                </span>
-              </summary>
-              <div className="mt-3 pt-3 border-t border-border/70 space-y-3">
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                  <div>
-                    <DocsLbl>Class Level</DocsLbl>
-                    <DocsSelect value={gradeFilter} onChange={e => setGradeFilter(e.target.value)}>
-                      <option value="">All class levels</option>
-                      {GRADE_ORDER.map(g => <option key={g} value={g}>{g}</option>)}
-                    </DocsSelect>
-                  </div>
-                  {schoolId && schoolClasses.length > 0 && (
-                    <div>
-                      <DocsLbl>Specific Class</DocsLbl>
-                      <DocsSelect
-                        value={selectedClassId}
-                        onChange={(e) => {
-                          const cid = e.target.value;
-                          setSelectedClassId(cid);
-                          const picked = schoolClasses.find((c) => c.id === cid);
-                          if (picked && picked.status && picked.status !== 'active') {
-                            setIncludeHistorical(true);
-                          }
-                        }}
-                      >
-                        <option value="">All classes ({schoolClasses.length})</option>
-                        {schoolClasses.map((c) => {
-                          const isOld = c.status && c.status !== 'active';
-                          return (
-                            <option key={c.id} value={c.id}>
-                              {c.name}{isOld ? ` (${c.status})` : ''}{c.student_count > 0 ? ` · ${c.student_count}` : ''}
-                            </option>
-                          );
-                        })}
-                      </DocsSelect>
-                    </div>
-                  )}
-                  <div>
-                    <DocsLbl>Student Session Scope</DocsLbl>
-                    <DocsSelect
-                      value={currentSessionOnly ? 'current' : 'all'}
-                      onChange={(e) => setCurrentSessionOnly(e.target.value === 'current')}
+        {/* Fee Per Student + Quick Chips (Fees & Receipts mode) */}
+        {(docType === 'billing_statement' || docType === 'payment_register') && (
+          <div className="grid grid-cols-1 sm:grid-cols-12 gap-3 items-end pt-1 border-t border-border/60">
+            <div className="sm:col-span-5">
+              <DocsLbl>Fee Per Student <span className="text-muted-foreground/60 normal-case font-normal">(optional override)</span></DocsLbl>
+              <DocsInput
+                type="number"
+                min={0}
+                step="100"
+                placeholder="e.g. 20000"
+                value={flatRate}
+                onChange={(e) => setFlatRate(e.target.value)}
+              />
+              <div className="mt-1.5 flex flex-wrap gap-1">
+                {[10000, 15000, 20000, 25000, 30000].map((amt) => {
+                  const val = String(amt);
+                  return (
+                    <button
+                      key={amt}
+                      type="button"
+                      onClick={() => setFlatRate(val)}
+                      className={`px-2 py-0.5 rounded-md border text-[10px] font-bold transition-colors ${flatRate === val
+                        ? 'bg-emerald-800 text-white border-emerald-800'
+                        : 'bg-background text-foreground border-border hover:border-emerald-500/50'
+                        }`}
                     >
-                      <option value="current">Current Session Only (Confirmed)</option>
-                      <option value="all">Include Unconfirmed Carryover</option>
-                    </DocsSelect>
-                  </div>
-                </div>
+                      {currency === 'USD' ? `$${amt / 1000}k` : `₦${amt / 1000}k`}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
 
-                <div className="flex flex-wrap items-center justify-between gap-3">
-                  <div className="flex flex-wrap items-center gap-3">
-                    <label className="inline-flex cursor-pointer items-center gap-1.5 text-xs font-bold text-foreground">
-                      <input
-                        type="checkbox"
-                        aria-label="Include old, archived classes and alumni student records"
-                        checked={includeHistorical}
-                        onChange={(e) => {
-                          const next = e.target.checked;
-                          setIncludeHistorical(next);
-                          if (!next && selectedClassId) {
-                            const picked = schoolClasses.find((c) => c.id === selectedClassId);
-                            if (picked && picked.status && picked.status !== 'active') {
-                              setSelectedClassId('');
-                            }
-                          }
-                        }}
-                        className="h-3.5 w-3.5 accent-emerald-600"
-                      />
-                      <span>Old Classes &amp; Alumni</span>
-                    </label>
-                    <label className="inline-flex cursor-pointer items-center gap-1.5 text-xs font-bold text-foreground">
-                      <input
-                        type="checkbox"
-                        aria-label="Group printed PDF by class with subtotals"
-                        checked={groupPdfByClass}
-                        onChange={(e) => setGroupPdfByClass(e.target.checked)}
-                        className="h-3.5 w-3.5 accent-emerald-600"
-                      />
-                      <span>Group by Class</span>
-                    </label>
-                    <label className="inline-flex cursor-pointer items-center gap-1.5 text-xs font-bold text-foreground">
-                      <input
-                        type="checkbox"
-                        aria-label="Show bottom summary block on printed PDF"
-                        checked={showBottomSummary}
-                        onChange={(e) => setShowBottomSummary(e.target.checked)}
-                        className="h-3.5 w-3.5 accent-emerald-600"
-                      />
-                      <span>Summary Box</span>
-                    </label>
-                    <span className="text-border hidden sm:inline">|</span>
-                    <label className="inline-flex cursor-pointer items-center gap-1 text-xs font-bold text-foreground">
-                      <input type="checkbox" checked={showColDate} onChange={(e) => setShowColDate(e.target.checked)} className="h-3.5 w-3.5 accent-emerald-600" />
-                      <span>Date Paid</span>
-                    </label>
-                    <label className="inline-flex cursor-pointer items-center gap-1 text-xs font-bold text-foreground">
-                      <input type="checkbox" checked={showColReceipt} onChange={(e) => setShowColReceipt(e.target.checked)} className="h-3.5 w-3.5 accent-emerald-600" />
-                      <span>Receipt No.</span>
-                    </label>
-                    <label className="inline-flex cursor-pointer items-center gap-1 text-xs font-bold text-foreground">
-                      <input type="checkbox" checked={showColSection} onChange={(e) => setShowColSection(e.target.checked)} className="h-3.5 w-3.5 accent-emerald-600" />
-                      <span>Section</span>
-                    </label>
-                    <label className="inline-flex cursor-pointer items-center gap-1 text-xs font-bold text-foreground">
-                      <input type="checkbox" checked={showColStatus} onChange={(e) => setShowColStatus(e.target.checked)} className="h-3.5 w-3.5 accent-emerald-600" />
-                      <span>Status</span>
-                    </label>
-                    {(docType === 'payment_register' || (docType === 'billing_statement' && billStyle === 'payment')) && (
-                      <>
-                        <label className="inline-flex cursor-pointer items-center gap-1.5 text-xs font-bold text-foreground">
-                          <input
-                            type="checkbox"
-                            aria-label="Show Rillcod and School revenue share split on PDF"
-                            checked={showDocSplit}
-                            onChange={(e) => setShowDocSplit(e.target.checked)}
-                            className="h-3.5 w-3.5 accent-emerald-600"
-                          />
-                          <span>Revenue Split</span>
-                        </label>
-                        {showDocSplit && (
-                          <div className="inline-flex items-center gap-1.5 text-[11px]">
-                            <span className="font-bold text-muted-foreground">Rillcod %:</span>
-                            <input
-                              type="number"
-                              aria-label="Rillcod share percentage for billing document"
-                              min={0}
-                              max={100}
-                              value={docRillcodPct}
-                              onChange={(e) => setDocRillcodPct(e.target.value)}
-                              className="w-16 px-2 py-1 rounded-lg border border-border bg-card text-xs font-black text-center text-foreground"
-                            />
-                          </div>
-                        )}
-                      </>
-                    )}
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setDocType('settlement_pack');
-                      setRosterResult(null);
-                      setPreviewHtml(null);
-                    }}
-                    className="px-3 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 dark:bg-primary dark:text-primary-foreground text-white text-[10px] font-black uppercase tracking-wider transition-colors"
-                  >
-                    Termly Split &amp; Settlement →
-                  </button>
-                </div>
-              </div>
-            </details>
-          )}
-
-          {(docType === 'payment_register' || docType === 'manual_sheet') && (
-            <>
-              <div>
-                <DocsLbl>Academic Year</DocsLbl>
-                <DocsSelect value={academicYear} onChange={e => setAcademicYear(e.target.value)}>
-                  {YEAR_OPTIONS.map(y => (
-                    <option key={y} value={String(y)}>{y}/{Number(y) + 1}</option>
-                  ))}
-                </DocsSelect>
-              </div>
-              <div>
-                <DocsLbl>Term</DocsLbl>
-                <DocsSelect value={termNumber} onChange={e => setTermNumber(e.target.value)}>
-                  <option value="1">First Term</option>
-                  <option value="2">Second Term</option>
-                  <option value="3">Third Term</option>
-                </DocsSelect>
-              </div>
-              {docType === 'payment_register' && (
-                <div>
-                  <DocsLbl>Flat Fee Per Student <span className="text-muted-foreground/60 normal-case font-normal">(optional)</span></DocsLbl>
-                  <DocsInput type="number" min={0} placeholder="e.g. 15000" value={flatRate} onChange={e => setFlatRate(e.target.value)} />
-                  <div className="mt-1.5 flex flex-wrap gap-1">
-                    {[10000, 15000, 20000, 25000, 30000].map((amt) => {
-                      const val = String(amt);
-                      return (
-                        <button
-                          key={amt}
-                          type="button"
-                          onClick={() => setFlatRate(val)}
-                          className={`px-2 py-0.5 rounded-md border text-[10px] font-bold transition-colors ${flatRate === val
-                              ? 'bg-emerald-700 text-white border-emerald-700'
-                              : 'bg-background text-foreground border-border hover:border-emerald-500/50'
-                            }`}
-                        >
-                          {currency === 'USD' ? `$${amt / 1000}k` : `₦${amt / 1000}k`}
-                        </button>
-                      );
-                    })}
-                  </div>
-                </div>
-              )}
-            </>
-          )}
-
-          {docType === 'attendance_roster' && (
-            <>
-              <div className="sm:col-span-2 lg:col-span-3 flex flex-wrap items-center gap-1.5 text-[11px]">
-                <span className="font-black uppercase tracking-wider text-muted-foreground mr-0.5">Quick Range:</span>
-                {([
-                  { label: 'This Month', days: 'month' as const },
-                  { label: 'Last 30 Days', days: 30 as const },
-                  { label: 'Last 90 Days (Term)', days: 90 as const },
-                ]).map((preset) => (
-                  <button
-                    key={preset.label}
-                    type="button"
-                    onClick={() => {
-                      const end = new Date();
-                      const start = new Date();
-                      if (preset.days === 'month') start.setDate(1);
-                      else start.setDate(end.getDate() - preset.days);
-                      setDateFrom(start.toISOString().split('T')[0]);
-                      setDateTo(end.toISOString().split('T')[0]);
-                    }}
-                    className="px-2.5 py-1 rounded-lg border border-border bg-background hover:border-primary/50 hover:text-primary font-bold transition-colors"
-                  >
-                    {preset.label}
-                  </button>
-                ))}
-              </div>
-              <div>
-                <DocsLbl>Date From</DocsLbl>
-                <DocsInput type="date" value={dateFrom} onChange={e => setDateFrom(e.target.value)} />
-              </div>
-              <div>
-                <DocsLbl>Date To</DocsLbl>
-                <DocsInput type="date" value={dateTo} onChange={e => setDateTo(e.target.value)} />
-              </div>
-              <div>
-                <DocsLbl>Rate Per Session <span className="text-muted-foreground/60 normal-case font-normal">(₦ per attended session)</span></DocsLbl>
-                <DocsInput type="number" min={0} step="100" placeholder="e.g. 5000" value={sessionRate} onChange={e => setSessionRate(e.target.value)} />
-              </div>
-            </>
-          )}
-
-          {docType === 'billing_statement' && (
-            <>
-              <div>
-                <DocsLbl>Academic Year</DocsLbl>
-                <DocsSelect value={academicYear} onChange={e => setAcademicYear(e.target.value)}>
-                  {YEAR_OPTIONS.map(y => (
-                    <option key={y} value={String(y)}>{y}/{Number(y) + 1}</option>
-                  ))}
-                </DocsSelect>
-              </div>
-              <div>
-                <DocsLbl>Term</DocsLbl>
-                <DocsSelect value={termNumber} onChange={e => setTermNumber(e.target.value)}>
-                  <option value="1">First Term</option>
-                  <option value="2">Second Term</option>
-                  <option value="3">Third Term</option>
-                </DocsSelect>
-              </div>
-              <div>
-                <DocsLbl>Fee Per Student <span className="text-muted-foreground/60 normal-case font-normal">(optional)</span></DocsLbl>
-                <DocsInput
-                  type="number"
-                  min={0}
-                  step="100"
-                  placeholder="e.g. 15000"
-                  value={flatRate}
-                  onChange={(e) => setFlatRate(e.target.value)}
-                />
-              </div>
-              <div className="sm:col-span-2 lg:col-span-3">
+            {docType === 'billing_statement' && (
+              <div className="sm:col-span-7">
                 <DocsLbl>Output Format</DocsLbl>
-                <div className="flex rounded-lg overflow-hidden border border-border text-[10px] font-black uppercase tracking-widest">
+                <div className="grid grid-cols-3 rounded-xl overflow-hidden border border-border text-[11px] font-bold">
                   {([
-                    { id: 'combined' as const, label: `📄 ${DOC_META.billing_statement.short}`, tip: DOC_META.billing_statement.subtitle },
-                    { id: 'individual' as const, label: `🗂 ${DOC_META.fee_slips.short}`, tip: DOC_META.fee_slips.subtitle },
-                    { id: 'preview' as const, label: '👁 Live Preview', tip: 'Preview inside this page before printing' },
+                    { id: 'combined' as const, label: DOC_META.billing_statement.short, tip: DOC_META.billing_statement.subtitle },
+                    { id: 'individual' as const, label: DOC_META.fee_slips.short, tip: DOC_META.fee_slips.subtitle },
+                    { id: 'preview' as const, label: 'Live Preview', tip: 'Preview inside this page before printing' },
                   ]).map((m, i) => (
                     <button
                       key={m.id}
+                      type="button"
                       title={m.tip}
                       onClick={() => { setPrintMode(m.id); setPreviewHtml(null); }}
-                      className={`flex-1 px-3 py-2.5 transition-colors ${i > 0 ? 'border-l border-border' : ''} ${printMode === m.id ? 'bg-primary text-primary-foreground' : 'text-muted-foreground hover:text-foreground hover:bg-primary/5'}`}
+                      className={`min-h-11 px-2 sm:px-3 py-2 text-center transition-colors ${i > 0 ? 'border-l border-border' : ''} ${printMode === m.id ? 'bg-primary text-primary-foreground font-black' : 'text-muted-foreground hover:text-foreground hover:bg-primary/5'}`}
                     >
                       {m.label}
                     </button>
                   ))}
                 </div>
               </div>
-              {billStyle === 'attendance' && (
-                <>
-                  <div>
-                    <DocsLbl>Date From</DocsLbl>
-                    <DocsInput type="date" value={dateFrom} onChange={e => setDateFrom(e.target.value)} />
-                  </div>
-                  <div>
-                    <DocsLbl>Date To</DocsLbl>
-                    <DocsInput type="date" value={dateTo} onChange={e => setDateTo(e.target.value)} />
-                  </div>
-                </>
-              )}
-              {bankAccounts.length > 0 && (
-                <div className="sm:col-span-2 lg:col-span-3">
-                  <div className="flex items-center gap-2 px-3 py-2 bg-emerald-500/5 border border-emerald-500/20 rounded-lg">
-                    <span className="text-emerald-600 dark:text-emerald-400 text-xs">✓</span>
-                    <p className="text-[10px] text-emerald-600 dark:text-emerald-400 font-black">
-                      {bankAccounts.length} Rillcod bank account{bankAccounts.length !== 1 ? 's' : ''} will be included as payment instructions
-                    </p>
-                  </div>
+            )}
+          </div>
+        )}
+
+        {/* Attendance Date Range & Rate (Attendance mode) */}
+        {docType === 'attendance_roster' && (
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 pt-1 border-t border-border/60">
+            <div className="sm:col-span-3 flex flex-wrap items-center gap-1.5 text-[11px]">
+              <span className="font-black uppercase tracking-wider text-muted-foreground mr-0.5">Quick Range:</span>
+              {([
+                { label: 'This Month', days: 'month' as const },
+                { label: 'Last 30 Days', days: 30 as const },
+                { label: 'Last 90 Days (Term)', days: 90 as const },
+              ]).map((preset) => (
+                <button
+                  key={preset.label}
+                  type="button"
+                  onClick={() => {
+                    const end = new Date();
+                    const start = new Date();
+                    if (preset.days === 'month') start.setDate(1);
+                    else start.setDate(end.getDate() - preset.days);
+                    setDateFrom(start.toISOString().split('T')[0]);
+                    setDateTo(end.toISOString().split('T')[0]);
+                  }}
+                  className="px-2.5 py-1 rounded-lg border border-border bg-background hover:border-primary/50 hover:text-primary font-bold transition-colors"
+                >
+                  {preset.label}
+                </button>
+              ))}
+            </div>
+            <div>
+              <DocsLbl>Date From</DocsLbl>
+              <DocsInput type="date" value={dateFrom} onChange={e => setDateFrom(e.target.value)} />
+            </div>
+            <div>
+              <DocsLbl>Date To</DocsLbl>
+              <DocsInput type="date" value={dateTo} onChange={e => setDateTo(e.target.value)} />
+            </div>
+            <div>
+              <DocsLbl>Rate Per Session <span className="text-muted-foreground/60 normal-case font-normal">(per attended session)</span></DocsLbl>
+              <DocsInput type="number" min={0} step="100" placeholder="e.g. 5000" value={sessionRate} onChange={e => setSessionRate(e.target.value)} />
+            </div>
+          </div>
+        )}
+
+        {/* Collapsible Secondary Document Options, Columns & Class Filters */}
+        {docType !== 'manual_sheet' && docType !== 'settlement_pack' && (
+          <details className="rounded-xl border border-border bg-muted/20 px-3.5 py-2.5 group">
+            <summary className="flex flex-wrap items-center justify-between gap-2 cursor-pointer list-none select-none">
+              <span className="text-xs font-black text-foreground">
+                Document Options, Columns &amp; Class Filters
+              </span>
+              <span className="text-[11px] text-muted-foreground">
+                {gradeFilter || 'All levels'}
+                {groupPdfByClass ? ' · Grouped by class' : ''}
+                {showDocSplit ? ` · Split ${docRillcodPct}%` : ''}
+                {' · '}Customize ▾
+              </span>
+            </summary>
+            <div className="mt-3 pt-3 border-t border-border/70 space-y-3">
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                <div>
+                  <DocsLbl>Class Level</DocsLbl>
+                  <DocsSelect value={gradeFilter} onChange={e => setGradeFilter(e.target.value)}>
+                    <option value="">All class levels</option>
+                    {GRADE_ORDER.map(g => <option key={g} value={g}>{g}</option>)}
+                  </DocsSelect>
                 </div>
-              )}
-            </>
-          )}
-        </div>
+                {schoolId && schoolClasses.length > 0 && (
+                  <div>
+                    <DocsLbl>Specific Class</DocsLbl>
+                    <DocsSelect
+                      value={selectedClassId}
+                      onChange={(e) => {
+                        const cid = e.target.value;
+                        setSelectedClassId(cid);
+                        const picked = schoolClasses.find((c) => c.id === cid);
+                        if (picked && picked.status && picked.status !== 'active') {
+                          setIncludeHistorical(true);
+                        }
+                      }}
+                    >
+                      <option value="">All classes ({schoolClasses.length})</option>
+                      {schoolClasses.map((c) => {
+                        const isOld = c.status && c.status !== 'active';
+                        return (
+                          <option key={c.id} value={c.id}>
+                            {c.name}{isOld ? ` (${c.status})` : ''}{c.student_count > 0 ? ` · ${c.student_count}` : ''}
+                          </option>
+                        );
+                      })}
+                    </DocsSelect>
+                  </div>
+                )}
+                <div>
+                  <DocsLbl>Student Session Scope</DocsLbl>
+                  <DocsSelect
+                    value={currentSessionOnly ? 'current' : 'all'}
+                    onChange={(e) => setCurrentSessionOnly(e.target.value === 'current')}
+                  >
+                    <option value="current">Current Session Only (Confirmed)</option>
+                    <option value="all">Include Unconfirmed Carryover</option>
+                  </DocsSelect>
+                </div>
+              </div>
+
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div className="flex flex-wrap items-center gap-3">
+                  <label className="inline-flex cursor-pointer items-center gap-1.5 text-xs font-bold text-foreground">
+                    <input
+                      type="checkbox"
+                      aria-label="Include old, archived classes and alumni student records"
+                      checked={includeHistorical}
+                      onChange={(e) => {
+                        const next = e.target.checked;
+                        setIncludeHistorical(next);
+                        if (!next && selectedClassId) {
+                          const picked = schoolClasses.find((c) => c.id === selectedClassId);
+                          if (picked && picked.status && picked.status !== 'active') {
+                            setSelectedClassId('');
+                          }
+                        }
+                      }}
+                      className="h-3.5 w-3.5 accent-emerald-600"
+                    />
+                    <span>Old Classes &amp; Alumni</span>
+                  </label>
+                  <label className="inline-flex cursor-pointer items-center gap-1.5 text-xs font-bold text-foreground">
+                    <input
+                      type="checkbox"
+                      aria-label="Group printed PDF by class with subtotals"
+                      checked={groupPdfByClass}
+                      onChange={(e) => setGroupPdfByClass(e.target.checked)}
+                      className="h-3.5 w-3.5 accent-emerald-600"
+                    />
+                    <span>Group by Class</span>
+                  </label>
+                  <label className="inline-flex cursor-pointer items-center gap-1.5 text-xs font-bold text-foreground">
+                    <input
+                      type="checkbox"
+                      aria-label="Show bottom summary block on printed PDF"
+                      checked={showBottomSummary}
+                      onChange={(e) => setShowBottomSummary(e.target.checked)}
+                      className="h-3.5 w-3.5 accent-emerald-600"
+                    />
+                    <span>Summary Box</span>
+                  </label>
+                  <span className="text-border hidden sm:inline">|</span>
+                  <label className="inline-flex cursor-pointer items-center gap-1 text-xs font-bold text-foreground">
+                    <input type="checkbox" checked={showColDate} onChange={(e) => setShowColDate(e.target.checked)} className="h-3.5 w-3.5 accent-emerald-600" />
+                    <span>Date Paid</span>
+                  </label>
+                  <label className="inline-flex cursor-pointer items-center gap-1 text-xs font-bold text-foreground">
+                    <input type="checkbox" checked={showColReceipt} onChange={(e) => setShowColReceipt(e.target.checked)} className="h-3.5 w-3.5 accent-emerald-600" />
+                    <span>Receipt No.</span>
+                  </label>
+                  <label className="inline-flex cursor-pointer items-center gap-1 text-xs font-bold text-foreground">
+                    <input type="checkbox" checked={showColSection} onChange={(e) => setShowColSection(e.target.checked)} className="h-3.5 w-3.5 accent-emerald-600" />
+                    <span>Section</span>
+                  </label>
+                  <label className="inline-flex cursor-pointer items-center gap-1 text-xs font-bold text-foreground">
+                    <input type="checkbox" checked={showColStatus} onChange={(e) => setShowColStatus(e.target.checked)} className="h-3.5 w-3.5 accent-emerald-600" />
+                    <span>Status</span>
+                  </label>
+                  {(docType === 'payment_register' || (docType === 'billing_statement' && billStyle === 'payment')) && (
+                    <>
+                      <label className="inline-flex cursor-pointer items-center gap-1.5 text-xs font-bold text-foreground">
+                        <input
+                          type="checkbox"
+                          aria-label="Show Rillcod and School revenue share split on PDF"
+                          checked={showDocSplit}
+                          onChange={(e) => setShowDocSplit(e.target.checked)}
+                          className="h-3.5 w-3.5 accent-emerald-600"
+                        />
+                        <span>Revenue Split</span>
+                      </label>
+                      {showDocSplit && (
+                        <div className="inline-flex items-center gap-1.5 text-[11px]">
+                          <span className="font-bold text-muted-foreground">Rillcod %:</span>
+                          <input
+                            type="number"
+                            aria-label="Rillcod share percentage for billing document"
+                            min={0}
+                            max={100}
+                            value={docRillcodPct}
+                            onChange={(e) => setDocRillcodPct(e.target.value)}
+                            className="w-16 px-2 py-1 rounded-lg border border-border bg-card text-xs font-black text-center text-foreground"
+                          />
+                        </div>
+                      )}
+                    </>
+                  )}
+                </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setDocType('settlement_pack');
+                    setRosterResult(null);
+                    setPreviewHtml(null);
+                  }}
+                  className="px-3 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 dark:bg-primary dark:text-primary-foreground text-white text-[10px] font-black uppercase tracking-wider transition-colors"
+                >
+                  Termly Split &amp; Settlement →
+                </button>
+              </div>
+            </div>
+          </details>
+        )}
       </div>
 
       {/* Linked invoice callout (payment_register only) */}
@@ -3281,7 +3255,7 @@ body{background:#fff;color:#111;-webkit-print-color-adjust:exact;print-color-adj
                 <span className="text-[11px] text-muted-foreground">Optional — fill student receipts or print blank lines</span>
               )}
             </div>
-            <div className="flex flex-wrap items-center gap-2">
+            <div className="grid grid-cols-2 sm:flex sm:flex-wrap items-center gap-2 w-full sm:w-auto">
               <input
                 ref={receiptUploadInputRef}
                 type="file"
@@ -3299,10 +3273,10 @@ body{background:#fff;color:#111;-webkit-print-color-adjust:exact;print-color-adj
                 disabled={aiRestoringReceipts}
                 onClick={() => receiptUploadInputRef.current?.click()}
                 title="Upload any old PDF, Word doc, CSV, or receipt photo — AI extracts and restores student receipt numbers, dates & amounts"
-                className="inline-flex items-center gap-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 dark:bg-primary dark:text-primary-foreground px-3 py-1.5 text-xs font-black text-white shadow-sm transition-colors disabled:opacity-50"
+                className="col-span-2 sm:col-span-1 min-h-10 inline-flex items-center justify-center gap-1.5 rounded-xl bg-slate-900 hover:bg-slate-800 dark:bg-primary dark:text-primary-foreground px-3 py-2 text-xs font-black text-white shadow-sm transition-colors disabled:opacity-50"
               >
                 <SparklesIcon className={`w-3.5 h-3.5 ${aiRestoringReceipts ? 'animate-spin' : ''}`} />
-                <span>{aiRestoringReceipts ? 'AI Reading…' : 'AI Restore from File / Photo'}</span>
+                <span>{aiRestoringReceipts ? 'AI Reading…' : 'AI Restore File / Photo'}</span>
               </button>
               {isAdmin && manualReceiptCount > 0 && (
                 <button
@@ -3310,25 +3284,15 @@ body{background:#fff;color:#111;-webkit-print-color-adjust:exact;print-color-adj
                   disabled={savingReceiptsCloud}
                   onClick={() => void saveReceiptsToCloud()}
                   title="Permanently save these student receipts to the database so they sync across devices and stay editable"
-                  className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-800 hover:bg-emerald-900 disabled:opacity-50 px-3 py-1.5 text-xs font-black text-white shadow-sm transition-colors"
+                  className="min-h-10 inline-flex items-center justify-center gap-1.5 rounded-xl bg-emerald-800 hover:bg-emerald-900 disabled:opacity-50 px-3 py-2 text-xs font-black text-white shadow-sm transition-colors"
                 >
                   <span>{savingReceiptsCloud ? 'Saving…' : 'Save to Cloud'}</span>
                 </button>
               )}
-              <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-border bg-card px-2.5 py-1.5 text-[11px] font-bold text-foreground">
-                <input
-                  type="checkbox"
-                  aria-label="Print blank writing lines for pen"
-                  checked={blankFillLines}
-                  onChange={(e) => setBlankFillLines(e.target.checked)}
-                  className="h-3.5 w-3.5 accent-emerald-600"
-                />
-                <span>Blank pen lines</span>
-              </label>
               <button
                 type="button"
                 onClick={() => setShowReceiptEditor((v) => !v)}
-                className={`inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-black transition-colors ${showReceiptEditor
+                className={`min-h-10 inline-flex items-center justify-center gap-1.5 rounded-xl border px-3 py-2 text-xs font-black transition-colors ${showReceiptEditor
                   ? 'border-emerald-700 bg-emerald-800 text-white'
                   : 'border-emerald-600/35 bg-card text-emerald-800 dark:text-emerald-300 hover:bg-emerald-500/10'
                   }`}
@@ -3336,6 +3300,16 @@ body{background:#fff;color:#111;-webkit-print-color-adjust:exact;print-color-adj
                 <DocumentTextIcon className="w-3.5 h-3.5" />
                 <span>{showReceiptEditor ? 'Hide Receipts' : `Fill Receipts${manualReceiptCount > 0 ? ` (${manualReceiptCount})` : ''}`}</span>
               </button>
+              <label className="col-span-2 sm:col-span-1 min-h-10 inline-flex cursor-pointer items-center justify-center sm:justify-start gap-1.5 rounded-xl border border-border bg-card px-3 py-2 text-xs font-bold text-foreground">
+                <input
+                  type="checkbox"
+                  aria-label="Print blank writing lines for pen"
+                  checked={blankFillLines}
+                  onChange={(e) => setBlankFillLines(e.target.checked)}
+                  className="h-4 w-4 accent-emerald-600"
+                />
+                <span>Blank pen lines</span>
+              </label>
             </div>
           </div>
 
@@ -3675,7 +3649,7 @@ body{background:#fff;color:#111;-webkit-print-color-adjust:exact;print-color-adj
           <p className="text-[10px] font-black uppercase tracking-widest text-primary mb-2">
             {editingDoc ? `Step 3 — Save Changes to ${editingDoc.ref}` : 'Step 3 — Generate & Print'}
           </p>
-          <div className="flex items-center gap-3 flex-wrap">
+          <div className="flex flex-col sm:flex-row sm:items-center gap-2.5 sm:flex-wrap">
             <button
               onClick={() => {
                 saveAsNewCopyRef.current = false;
@@ -3684,7 +3658,7 @@ body{background:#fff;color:#111;-webkit-print-color-adjust:exact;print-color-adj
                 else void generateBillingStatement();
               }}
               disabled={!canGenerate || loading}
-              className="flex items-center gap-2 px-6 py-3 bg-primary hover:bg-primary/90 text-primary-foreground rounded-xl text-[10px] font-black uppercase tracking-widest disabled:opacity-40 transition-all shadow-lg shadow-primary/20"
+              className="w-full sm:w-auto min-h-12 flex items-center justify-center gap-2 px-6 py-3 bg-primary hover:bg-primary/90 text-primary-foreground rounded-xl text-xs font-black uppercase tracking-wider disabled:opacity-40 transition-all shadow-lg shadow-primary/20"
             >
               {loading ? <ArrowPathIcon className="w-4 h-4 animate-spin" /> : <PrinterIcon className="w-4 h-4" />}
               {loading ? (editingDoc ? 'Updating…' : 'Generating…') : (() => {
@@ -3800,8 +3774,8 @@ body{background:#fff;color:#111;-webkit-print-color-adjust:exact;print-color-adj
         </div>
       )}
 
-      {/* ── Inline preview pane (billing_statement preview mode) ───── */}
-      {docType === 'billing_statement' && previewHtml && (
+      {/* ── Inline preview pane (iPhone & Desktop pop-up-free preview) ── */}
+      {previewHtml && (
         <div ref={resultRef} className="rounded-xl border-2 border-primary/20 overflow-hidden">
           <div className="flex items-center justify-between px-4 py-2.5 bg-primary/5 border-b border-primary/20">
             <div className="flex items-center gap-2">
