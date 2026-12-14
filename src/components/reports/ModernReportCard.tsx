@@ -603,8 +603,8 @@ export default function ModernReportCard({ report, orgSettings }: {
                     </div>
                 )}
 
-                {/* ── QUALITATIVE ASSESSMENT — crisp high-contrast ink on white paper ── */}
-                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10, flex: showCertificate ? '0 0 auto' : 1, minHeight: 88 }}>
+                {/* ── QUALITATIVE ASSESSMENT — balanced A4 fill, crisp high-contrast ink ── */}
+                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10, flex: 1, minHeight: 92 }}>
                     <div style={{ background: isExecutive ? '#FFFDF7' : '#ffffff', border: isIndustrial ? '2px solid #000' : isExecutive ? '1px solid #C5A059' : '1px solid #cbd5e1', borderLeft: isIndustrial ? '4px solid #000' : '4px solid #059669', borderRadius: radius, padding: '9px 12px', display: 'flex', flexDirection: 'column' }}>
                         <p style={{ fontSize: 8, fontWeight: 900, textTransform: 'uppercase', letterSpacing: '0.2em', color: '#065f46', marginBottom: 5, display: 'flex', alignItems: 'center', gap: 4 }}>
                             <SparklesIcon className="w-3 h-3 shrink-0" /> Key Strengths
@@ -635,7 +635,7 @@ export default function ModernReportCard({ report, orgSettings }: {
                             <span style={{ color: isExecutive ? '#C5A059' : '#fff', display: 'flex' }}><CheckBadgeIcon className="w-5 h-5" /></span>
                         </div>
                         <div>
-                            <p style={{ fontSize: 7, fontWeight: 900, textTransform: 'uppercase', letterSpacing: '0.4em', fontStyle: 'italic', opacity: 0.6, color: isExecutive ? '#C5A059' : accent, marginBottom: 3 }}>Official Certification Decree</p>
+                            <p style={{ fontSize: 7.5, fontWeight: 900, textTransform: 'uppercase', letterSpacing: '0.24em', color: isExecutive ? '#92400e' : accent, marginBottom: 3 }}>Official Certification Decree</p>
                             <p style={{ fontSize: 11, fontWeight: 700, lineHeight: 1.45, fontStyle: 'italic', color: '#374151' }}>
                                 {report.certificate_text ? (
                                     report.certificate_text
@@ -652,6 +652,32 @@ export default function ModernReportCard({ report, orgSettings }: {
                         </div>
                     </div>
                 )}
+
+                {/* ── COMPACT WAEC GRADE SCALE REFERENCE ─────────────────────── */}
+                <div style={{
+                    display: 'flex',
+                    flexWrap: 'wrap',
+                    justifyContent: 'space-between',
+                    alignItems: 'center',
+                    gap: 6,
+                    padding: '5px 10px',
+                    background: isIndustrial ? '#fafafa' : '#f8fafc',
+                    border: isIndustrial ? '1px solid #000' : '1px solid #e2e8f0',
+                    borderRadius: radiusSm,
+                    fontSize: 7.5,
+                    fontWeight: 800,
+                    color: '#334155',
+                    letterSpacing: '0.03em',
+                }}>
+                    <span style={{ fontWeight: 900, textTransform: 'uppercase', color: '#0f172a', letterSpacing: '0.1em' }}>WAEC Scale:</span>
+                    <span>A1: 75–100</span>
+                    <span>B2: 70–74</span>
+                    <span>B3: 65–69</span>
+                    <span>C4–C6: 50–64</span>
+                    <span>D7: 45–49</span>
+                    <span>E8: 40–44</span>
+                    <span>F9: 0–39</span>
+                </div>
 
                 {/* ── SIGNATURE & AUTHENTICATION ─────────────────────────────── */}
                 <div style={{

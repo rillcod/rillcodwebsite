@@ -75,6 +75,8 @@ export function IssuedDocumentPreview({
   reference,
   kind,
   schoolName,
+  schoolEmail,
+  schoolPhone,
   narrativeSource,
   curriculumEdition,
   loading,
@@ -92,6 +94,8 @@ export function IssuedDocumentPreview({
   reference: string;
   kind: "proposal" | "mou";
   schoolName?: string | null;
+  schoolEmail?: string | null;
+  schoolPhone?: string | null;
   narrativeSource?: "authored" | "ai" | null;
   curriculumEdition?: number | null;
   loading?: boolean;
@@ -133,7 +137,10 @@ export function IssuedDocumentPreview({
   const title = kind === "mou" ? "Memorandum of Understanding" : "Partnership Proposal";
 
   const [showEmailField, setShowEmailField] = useState(false);
-  const [emailTo, setEmailTo] = useState("");
+  const [emailTo, setEmailTo] = useState(schoolEmail || "");
+  useEffect(() => {
+    setEmailTo(schoolEmail || "");
+  }, [schoolEmail, documentId]);
   const [deleting, setDeleting] = useState(false);
   const [withdrawing, setWithdrawing] = useState(false);
   const [ask, setAsk] = useState<"delete" | "withdraw" | null>(null);
@@ -560,14 +567,38 @@ export function IssuedDocumentPreview({
                   </button>
                 ))}
                 <a
-                  href={`${brandContact.whatsapp}?text=${encodeURIComponent(
-                    `${title} ${reference} for ${schoolName || "your school"} — read it here: ${shareUrl(shareToken)}`,
-                  )}`}
+                  href={(() => {
+                    const digits = String(schoolPhone || "").replace(/[^0-9]/g, "");
+                    const target = digits.length >= 10
+                      ? (digits.startsWith("0") ? `234${digits.slice(1)}` : digits)
+                      : "";
+                    const schoolLabel = schoolName || "your school";
+                    const msg = kind === "mou"
+                      ? [
+                          `Hello *${schoolLabel} Leadership*,`,
+                          `Your *Memorandum of Understanding (${reference})* with *${brandContact.displayName}* is ready for review and digital sign-off.`,
+                          `Once signed, we lock in your preferred weekly timetable slot, dedicated facilitator, and full practical learning kit for resumption — with zero capital outlay to the school.`,
+                          `*Read & sign securely online:*\n${shareUrl(shareToken)}`,
+                          accessCode ? `*Access Code:* ${accessCode}` : null,
+                          `Happy to jump on a quick call if you have any questions.\nWarm regards,\n*${brandContact.displayName}*`,
+                        ].filter(Boolean).join("\n\n")
+                      : [
+                          `Hello *${schoolLabel} Leadership*,`,
+                          `We have prepared a tailored *Coding & Applied AI Partnership Proposal (${reference})* for *${schoolLabel}*.`,
+                          `Our facilitators deliver weekly hands-on coding, AI, and practical hardware sessions right on your timetable — complete with student portfolios, verified termly report cards, and zero equipment cost to your school.`,
+                          `*Open your proposal online:*\n${shareUrl(shareToken)}`,
+                          accessCode ? `*Access Code:* ${accessCode}` : null,
+                          `Would a quick 10-minute call or a free live demo class suit you this week?\nWarm regards,\n*${brandContact.displayName}*`,
+                        ].filter(Boolean).join("\n\n");
+                    return target
+                      ? `https://wa.me/${target}?text=${encodeURIComponent(msg)}`
+                      : `https://wa.me/?text=${encodeURIComponent(msg)}`;
+                  })()}
                   target="_blank"
                   rel="noopener noreferrer"
-                  className={BTN}
+                  className="inline-flex items-center justify-center gap-1.5 min-h-[40px] px-3.5 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-black transition-colors"
                 >
-                  Open WhatsApp
+                  {schoolPhone ? "Send via WhatsApp" : "Open WhatsApp"}
                 </a>
               </div>
             </details>

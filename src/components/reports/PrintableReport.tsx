@@ -270,7 +270,7 @@ export default function PrintableReport({ report, orgSettings }: PrintableReport
                 {/* Metric Bars */}
                 <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
                     <div style={{ display: 'flex', alignItems: 'center', gap: '16px' }}>
-                        <h3 style={{ fontSize: '12px', fontWeight: 900, textTransform: 'uppercase', letterSpacing: '0.6em', color: C.black, fontStyle: 'italic', whiteSpace: 'nowrap' }}>Performance Breakdown</h3>
+                        <h3 style={{ fontSize: '11.5px', fontWeight: 900, textTransform: 'uppercase', letterSpacing: '0.18em', color: C.black, fontStyle: 'italic', whiteSpace: 'nowrap' }}>Performance Breakdown</h3>
                         <div style={{ height: '2px', width: '100%', background: C.slate100 }} />
                     </div>
 
@@ -436,7 +436,7 @@ export default function PrintableReport({ report, orgSettings }: PrintableReport
             )}
 
             {/* Qualitative Insights — crisp white-paper contrast, balanced A4 fill */}
-            <div style={{ position: 'relative', zIndex: 10, display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '10px', marginBottom: '10px', flex: (showScores && (overall >= 45 || report.has_certificate)) ? '0 0 auto' : 1, minHeight: '94px' }}>
+            <div style={{ position: 'relative', zIndex: 10, display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '10px', marginBottom: '10px', flex: 1, minHeight: '96px' }}>
                 <div style={{ padding: '10px 12px', background: '#ffffff', border: '1px solid #cbd5e1', borderLeft: '4px solid #059669' }}>
                     <div style={{ display: 'flex', alignItems: 'center', gap: '6px', marginBottom: '5px' }}>
                         <SparklesIcon style={{ width: '13px', height: '13px', color: '#059669', flexShrink: 0 }} />
@@ -462,13 +462,40 @@ export default function PrintableReport({ report, orgSettings }: PrintableReport
                 <div style={{ position: 'relative', zIndex: 10, marginBottom: '6px', padding: '8px 14px', background: C.white, borderTop: `3px solid ${C.black}`, borderBottom: `3px solid ${C.black}`, display: 'flex', alignItems: 'center', gap: '16px' }}>
                     <TrophyIcon style={{ width: '30px', height: '30px', color: C.accent, flexShrink: 0 }} />
                     <div>
-                        <p style={{ fontSize: '8px', fontWeight: 900, color: C.slate300, textTransform: 'uppercase', letterSpacing: '1em', marginBottom: '4px', fontStyle: 'italic' }}>Certificate of Achievement</p>
+                        <p style={{ fontSize: '8px', fontWeight: 900, color: '#475569', textTransform: 'uppercase', letterSpacing: '0.26em', marginBottom: '4px', fontStyle: 'italic' }}>Certificate of Achievement</p>
                         <p style={{ fontSize: '12px', fontWeight: 900, color: C.black, lineHeight: 1.35, fontStyle: 'italic' }}>
                             {report.certificate_text || `This document officially recognizes the mastery demonstrated by ${report.student_name} in ${report.course_name}.`}
                         </p>
                     </div>
                 </div>
             )}
+
+            {/* Compact WAEC Grade Scale Reference */}
+            <div style={{
+                position: 'relative',
+                zIndex: 10,
+                display: 'flex',
+                flexWrap: 'wrap',
+                justifyContent: 'space-between',
+                alignItems: 'center',
+                gap: '6px',
+                padding: '5px 10px',
+                marginBottom: '8px',
+                background: '#f8fafc',
+                border: '1px solid #cbd5e1',
+                fontSize: '7.5px',
+                fontWeight: 800,
+                color: '#1e293b',
+            }}>
+                <span style={{ fontWeight: 900, textTransform: 'uppercase', color: C.black, letterSpacing: '0.1em' }}>WAEC Scale:</span>
+                <span>A1: 75–100</span>
+                <span>B2: 70–74</span>
+                <span>B3: 65–69</span>
+                <span>C4–C6: 50–64</span>
+                <span>D7: 45–49</span>
+                <span>E8: 40–44</span>
+                <span>F9: 0–39</span>
+            </div>
 
             {/* Signature · Payment Details · QR */}
             <div style={{ position: 'relative', zIndex: 10, marginTop: 'auto', display: 'flex', justifyContent: 'space-between', alignItems: 'flex-end', gap: 16, paddingTop: '14px', borderTop: `2px solid ${C.slate100}` }}>

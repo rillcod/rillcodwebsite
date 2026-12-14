@@ -74,6 +74,7 @@ export default function SchoolsPage() {
   const isAdmin = profile?.role === 'admin';
   const [allTeachers, setAllTeachers] = useState<any[]>([]);
   const [assignedTeachers, setAssignedTeachers] = useState<any[]>([]);
+  const [teacherModalSearch, setTeacherModalSearch] = useState('');
   const [assignTab, setAssignTab] = useState<'info' | 'teachers' | 'gallery' | 'account'>('info');
   const [assigning, setAssigning] = useState<string | null>(null);
   const [swapTeacherTarget, setSwapTeacherTarget] = useState<{ id: string; full_name: string; email: string } | null>(null);
@@ -82,6 +83,7 @@ export default function SchoolsPage() {
   const [accPassword, setAccPassword] = useState('');
   const [creatingAcc, setCreatingAcc] = useState(false);
   const [accCreated, setAccCreated] = useState<{ email: string; pw: string } | null>(null);
+  const [formError, setFormError] = useState<string | null>(null);
   const [editingSchool, setEditingSchool] = useState<any | null>(null);
   const [deleting, setDeleting] = useState<string | null>(null);
   const [restoring, setRestoring] = useState<string | null>(null);
@@ -90,21 +92,33 @@ export default function SchoolsPage() {
   const [syncing, setSyncing] = useState(false);
   const [syncResult, setSyncResult] = useState<any | null>(null);
 
-  // Load all teachers once (for assigning) — via service-role API
+  // Load active teachers directly via role-filtered API (fast & lightweight)
   useEffect(() => {
     if (!isAdmin) return;
-    fetch('/api/portal-users')
+    fetch('/api/portal-users?role=teacher', { cache: 'no-store' })
       .then(r => r.json())
-      .then(j => setAllTeachers((j.data ?? []).filter((u: any) => u.role === 'teacher' && u.is_active)));
+      .then(j => setAllTeachers((j.data ?? []).filter((u: any) => u.is_active !== false)))
+      .catch(() => {});
   }, [isAdmin]);
 
-  // Load teachers assigned to the currently open school
+  // Load teachers assigned to the currently open school + pre-fill account email/password
   useEffect(() => {
-    if (!detail?.id) { setAssignedTeachers([]); return; }
-    fetch(`/api/schools/${detail.id}`)
+    if (!detail?.id) {
+      setAssignedTeachers([]);
+      setTeacherModalSearch('');
+      return;
+    }
+    setAccEmail(detail.email || '');
+    setAccPassword(generateTempPassword());
+    fetch(`/api/schools/${detail.id}`, { cache: 'no-store' })
       .then(r => r.json())
-      .then(j => setAssignedTeachers(j.data?.teacher_schools ?? []));
-  }, [detail?.id]);
+      .then(j => {
+        if (j?.data) {
+          setAssignedTeachers(j.data.teacher_schools ?? []);
+        }
+      })
+      .catch(() => {});
+  }, [detail?.id]); // eslint-disable-line
 
   useEffect(() => {
     if (authLoading || !profile || !isAdmin) return;
@@ -197,17 +211,18 @@ export default function SchoolsPage() {
   const handleCreateSchool = async (e: React.FormEvent) => {
     e.preventDefault();
 
-    // Validation - make fields mandatory like "Portal Users"
+    // Validation shown inside the modal so users always see what's missing
+    setFormError(null);
     if (!createForm.name.trim()) {
-      setError('School Name is required');
+      setFormError('School Name is required.');
       return;
     }
     if (!createForm.contactPerson.trim()) {
-      setError('Contact Person is required');
+      setFormError('Contact Person is required.');
       return;
     }
     if (!createForm.email.trim()) {
-      setError('Email address is required for portal account linkage');
+      setFormError('Email address is required for portal account linkage.');
       return;
     }
 
@@ -247,6 +262,7 @@ export default function SchoolsPage() {
         const json = await res.json();
         if (!res.ok) throw new Error(json.error ?? 'Failed to update school');
         setSchools(prev => prev.map(s => s.id === json.data.id ? json.data : s));
+        if (detail?.id === json.data.id) setDetail(json.data);
         toast.success(`Updated ${json.data?.name || 'school'}`);
         setEditingSchool(null);
       } else {
@@ -284,8 +300,10 @@ export default function SchoolsPage() {
           const reloadRes = await fetch('/api/schools');
           const reloadJson = await reloadRes.json();
           if (reloadRes.ok) setSchools(reloadJson.data ?? []);
+          toast.success(`Created ${payload.name} & generated portal login`);
         } else {
           setSchools(prev => [json.school, ...prev]);
+          toast.success(`Created ${payload.name}`);
         }
       }
 
@@ -312,7 +330,8 @@ export default function SchoolsPage() {
         testCapture: 'physical',
       });
     } catch (e: any) {
-      setError(e.message ?? 'Failed to save school');
+      setFormError(e.message ?? 'Failed to save school');
+      toast.error(e.message ?? 'Failed to save school');
     } finally {
       setCreatingSchool(false);
     }
@@ -332,8 +351,9 @@ export default function SchoolsPage() {
       }
       // Restored school leaves the archived list
       setSchools(prev => prev.filter(s => s.id !== id));
+      toast.success('School restored to active list');
     } catch (e: any) {
-      alert(e.message ?? 'Failed to restore school');
+      toast.error(e.message ?? 'Failed to restore school');
     } finally {
       setRestoring(null);
     }
@@ -346,11 +366,13 @@ export default function SchoolsPage() {
       const res = await fetch(`/api/schools/${id}`, { method: 'DELETE' });
       if (!res.ok) {
         const json = await res.json().catch(() => ({}));
-        throw new Error(json.error ?? 'Failed to delete school');
+        throw new Error(json.error ?? 'Failed to archive school');
       }
       setSchools(prev => prev.filter(s => s.id !== id));
+      if (detail?.id === id) setDetail(null);
+      toast.success('School archived safely (records preserved)');
     } catch (e: any) {
-      alert(e.message ?? 'Failed to delete school');
+      toast.error(e.message ?? 'Failed to archive school');
     } finally {
       setDeleting(null);
     }
@@ -391,9 +413,15 @@ export default function SchoolsPage() {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ action: 'assign_teacher', teacher_id: teacherId }),
       });
-      const json = await res.json();
-      if (res.ok && json.data) setAssignedTeachers(prev => [...prev, json.data]);
-    } catch { /* ignore */ }
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(json.error ?? 'Could not assign teacher');
+      if (json.data) {
+        setAssignedTeachers(prev => [...prev, json.data]);
+        toast.success(`Assigned ${json.data?.portal_users?.full_name || 'teacher'} to ${detail.name}`);
+      }
+    } catch (e: any) {
+      toast.error(e?.message || 'Could not assign teacher');
+    }
     setAssigning(null);
   };
 
@@ -406,22 +434,27 @@ export default function SchoolsPage() {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ action: 'remove_teacher', assignment_id: assignmentId }),
       });
-      if (res.ok) setAssignedTeachers(prev => prev.filter(t => t.id !== assignmentId));
-    } catch { /* ignore */ }
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(json.error ?? 'Could not unassign teacher');
+      setAssignedTeachers(prev => prev.filter(t => t.id !== assignmentId));
+      toast.success(`Unassigned teacher from ${detail.name}`);
+    } catch (e: any) {
+      toast.error(e?.message || 'Could not unassign teacher');
+    }
     setAssigning(null);
   };
 
   const createSchoolAccount = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!detail?.id || !accEmail || !accPassword) return;
+    if (!detail?.id || !accEmail.trim()) return;
     setCreatingAcc(true); setError(null);
     try {
-      const tempPassword = accPassword || generateTempPassword();
+      const tempPassword = accPassword.trim() || generateTempPassword();
       const res = await fetch('/api/auth/signup', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          email: accEmail,
+          email: accEmail.trim(),
           password: tempPassword,
           fullName: detail.name,
           role: 'school',
@@ -430,23 +463,39 @@ export default function SchoolsPage() {
       });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || 'Failed to create account');
-      setAccCreated({ email: accEmail, pw: tempPassword });
-      setAccEmail('');
-      setAccPassword('');
-      // Refresh list to update UI
-      fetch('/api/schools').then(r => r.json()).then(j => setSchools(j.data ?? []));
+      setAccCreated({ email: accEmail.trim(), pw: tempPassword });
+      toast.success(`Portal login created for ${detail.name}`);
+      // Refresh list & active school detail silently
+      fetch(`/api/schools${showArchived ? '?archived=true' : ''}`)
+        .then(r => r.json())
+        .then(j => {
+          const list = j.data ?? [];
+          setSchools(list);
+          const refreshed = list.find((x: any) => x.id === detail.id);
+          if (refreshed) setDetail(refreshed);
+        })
+        .catch(() => {});
+      void checkGaps();
     } catch (e: any) {
-      setError(e.message);
+      toast.error(e.message || 'Failed to create portal account');
     } finally {
       setCreatingAcc(false);
     }
   };
 
   const filtered = schools.filter(s => {
-    const ms = (s.name ?? '').toLowerCase().includes(search.toLowerCase()) ||
-      (s.email ?? '').toLowerCase().includes(search.toLowerCase()) ||
-      (s.state ?? '').toLowerCase().includes(search.toLowerCase());
-    const mf = filter === 'all' || s.status === filter;
+    const q = search.trim().toLowerCase();
+    const ms = !q ||
+      (s.name ?? '').toLowerCase().includes(q) ||
+      (s.email ?? '').toLowerCase().includes(q) ||
+      (s.contact_person ?? '').toLowerCase().includes(q) ||
+      (s.city ?? '').toLowerCase().includes(q) ||
+      (s.state ?? '').toLowerCase().includes(q);
+    const mf = filter === 'all'
+      ? true
+      : filter === 'approved'
+        ? (s.status === 'approved' || s.status === 'active')
+        : s.status === filter;
     return ms && mf;
   });
 
@@ -967,14 +1016,33 @@ export default function SchoolsPage() {
                     </div>
 
                     {/* Available to assign */}
-                    <div>
-                      <p className="text-xs font-bold text-muted-foreground uppercase tracking-widest mb-2">Available Teachers</p>
+                    <div className="space-y-2">
+                      <div className="flex items-center justify-between gap-2">
+                        <p className="text-xs font-bold text-muted-foreground uppercase tracking-widest">Available Teachers</p>
+                      </div>
+                      {allTeachers.length > 4 && (
+                        <div className="relative">
+                          <MagnifyingGlassIcon className="absolute left-3 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-muted-foreground" />
+                          <input
+                            type="text"
+                            aria-label="Filter available teachers"
+                            value={teacherModalSearch}
+                            onChange={(e) => setTeacherModalSearch(e.target.value)}
+                            placeholder="Filter teachers by name or email…"
+                            className="w-full pl-8 pr-3 py-2 bg-card border border-border rounded-xl text-xs text-foreground focus:outline-none focus:border-primary"
+                          />
+                        </div>
+                      )}
                       <div className="space-y-2">
                         {allTeachers
                           .filter(t => !assignedTeachers.some((ts: any) => ts.teacher_id === t.id))
+                          .filter(t => {
+                            const q = teacherModalSearch.trim().toLowerCase();
+                            return !q || (t.full_name || '').toLowerCase().includes(q) || (t.email || '').toLowerCase().includes(q);
+                          })
                           .map(t => (
                             <div key={t.id} className="flex items-center gap-3 bg-card shadow-sm border border-border rounded-xl px-4 py-3">
-                              <div className="w-8 h-8 rounded-full bg-gradient-to-br from-primary to-primary from-primary to-primary flex items-center justify-center text-xs font-black text-foreground flex-shrink-0">
+                              <div className="w-8 h-8 rounded-full bg-primary/15 text-primary flex items-center justify-center text-xs font-black flex-shrink-0">
                                 {(t.full_name ?? '?')[0]}
                               </div>
                               <div className="flex-1 min-w-0">
@@ -1005,20 +1073,48 @@ export default function SchoolsPage() {
                 )}
 
                 {assignTab === 'account' && (
-                  <div className="p-6">
-                    <p className="text-sm text-muted-foreground mb-6">Create a portal account so this school can log in and view their students.</p>
+                  <div className="p-6 space-y-5">
+                    {Array.isArray(detail.portal_users) && detail.portal_users.length > 0 && !accCreated && (
+                      <div className="rounded-xl border border-emerald-500/30 bg-emerald-500/10 p-4 space-y-2">
+                        <div className="flex items-center gap-2 text-emerald-800 dark:text-emerald-300 text-xs font-black uppercase tracking-wider">
+                          <ShieldCheckIcon className="w-4 h-4 shrink-0" />
+                          Linked School Portal Login{detail.portal_users.length > 1 ? 's' : ''}
+                        </div>
+                        <div className="space-y-1.5">
+                          {detail.portal_users.map((pu: any) => (
+                            <div key={pu.id} className="flex items-center justify-between gap-2 bg-card border border-border rounded-lg px-3 py-2 text-xs">
+                              <div className="min-w-0">
+                                <p className="font-bold text-foreground truncate">{pu.full_name || detail.name}</p>
+                                <p className="font-mono text-muted-foreground truncate">{pu.email}</p>
+                              </div>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  void navigator.clipboard?.writeText(pu.email || '');
+                                  toast.success('Portal email copied');
+                                }}
+                                className="px-2.5 py-1 rounded-lg border border-border bg-background hover:bg-muted text-[11px] font-bold text-foreground shrink-0"
+                              >
+                                Copy
+                              </button>
+                            </div>
+                          ))}
+                        </div>
+                      </div>
+                    )}
+
+                    <p className="text-sm text-muted-foreground">
+                      {Array.isArray(detail.portal_users) && detail.portal_users.length > 0
+                        ? 'Add an additional school administrator login below if needed.'
+                        : 'Create a portal account so this school can log in and view their students & reports.'}
+                    </p>
 
                     {accCreated ? (
                       <div className="space-y-4">
-                        <div className="text-center py-6 bg-emerald-500/10 border border-emerald-500/20 rounded-xl">
-                          <ShieldCheckIcon className="w-10 h-10 text-emerald-600 dark:text-emerald-400 mx-auto mb-3" />
+                        <div className="text-center py-5 bg-emerald-500/10 border border-emerald-500/20 rounded-xl">
+                          <ShieldCheckIcon className="w-10 h-10 text-emerald-600 dark:text-emerald-400 mx-auto mb-2" />
                           <h4 className="font-bold text-foreground">Portal Account Created</h4>
-                          <p className="text-sm text-muted-foreground mt-1">Copy these credentials for the school administrator.</p>
-                        </div>
-
-                        <div className="bg-amber-500/10 border border-amber-500/20 rounded-xl p-3 text-xs text-amber-700 dark:text-amber-300 flex items-start gap-2">
-                          <ExclamationTriangleIcon className="w-4 h-4 flex-shrink-0 mt-0.5" />
-                          <span>The school administrator should change this password on first login.</span>
+                          <p className="text-xs text-muted-foreground mt-1">Share these login details with the school administrator.</p>
                         </div>
 
                         {[
@@ -1032,7 +1128,11 @@ export default function SchoolsPage() {
                                 {value}
                               </code>
                               <button
-                                onClick={() => navigator.clipboard.writeText(value)}
+                                type="button"
+                                onClick={() => {
+                                  void navigator.clipboard?.writeText(value);
+                                  toast.success(`${label} copied`);
+                                }}
                                 className="p-2.5 bg-card shadow-sm hover:bg-muted border border-border rounded-xl text-muted-foreground hover:text-foreground transition-colors">
                                 <ClipboardIcon className="w-4 h-4" />
                               </button>
@@ -1040,10 +1140,35 @@ export default function SchoolsPage() {
                           </div>
                         ))}
 
-                        <button onClick={() => setAccCreated(null)}
-                          className="w-full py-3 bg-emerald-600 hover:bg-emerald-500 text-foreground text-sm font-bold rounded-xl transition-all">
-                          Done
-                        </button>
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              const msg = `Welcome to Rillcod Academy, ${detail.name}!\n\nSchool Portal Login: https://rillcod.com/login\nEmail: ${accCreated.email}\nTemporary Password: ${accCreated.pw}\n\nPlease sign in and change your password on first login.`;
+                              const digits = String(detail.phone || '').replace(/[^0-9]/g, '');
+                              const target = digits.length >= 10 && digits.startsWith('0') ? `234${digits.slice(1)}` : digits;
+                              window.open(
+                                target ? `https://wa.me/${target}?text=${encodeURIComponent(msg)}` : `https://wa.me/?text=${encodeURIComponent(msg)}`,
+                                '_blank',
+                                'noopener,noreferrer',
+                              );
+                            }}
+                            className="w-full flex items-center justify-center gap-2 py-3 bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-black rounded-xl transition-all"
+                          >
+                            <PhoneIcon className="w-4 h-4" /> Send via WhatsApp
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              void navigator.clipboard?.writeText(`School Portal Login: https://rillcod.com/login\nEmail: ${accCreated.email}\nPassword: ${accCreated.pw}`);
+                              toast.success('Login details copied');
+                              setAccCreated(null);
+                            }}
+                            className="w-full flex items-center justify-center gap-2 py-3 bg-primary hover:opacity-90 text-primary-foreground text-xs font-black rounded-xl transition-all"
+                          >
+                            <ClipboardIcon className="w-4 h-4" /> Copy &amp; Done
+                          </button>
+                        </div>
                       </div>
                     ) : (
                       <form onSubmit={createSchoolAccount} className="space-y-4">
@@ -1053,13 +1178,22 @@ export default function SchoolsPage() {
                             placeholder="admin@school.com" className="w-full px-4 py-3 bg-card shadow-sm border border-border rounded-xl text-sm text-foreground placeholder-muted-foreground focus:outline-none focus:border-primary" />
                         </div>
                         <div>
-                          <label className="block text-xs font-semibold text-muted-foreground uppercase tracking-widest mb-1.5">Initial Password</label>
+                          <div className="flex items-center justify-between mb-1.5">
+                            <label className="block text-xs font-semibold text-muted-foreground uppercase tracking-widest">Initial Password</label>
+                            <button
+                              type="button"
+                              onClick={() => setAccPassword(generateTempPassword())}
+                              className="text-[11px] font-black text-primary hover:underline"
+                            >
+                              Generate
+                            </button>
+                          </div>
                           <input type="text" required value={accPassword} onChange={e => setAccPassword(e.target.value)}
-                            placeholder="At least 8 characters" className="w-full px-4 py-3 bg-card shadow-sm border border-border rounded-xl text-sm text-foreground placeholder-muted-foreground focus:outline-none focus:border-primary" />
+                            placeholder="At least 8 characters" className="w-full px-4 py-3 bg-card shadow-sm border border-border rounded-xl text-sm font-mono text-foreground placeholder-muted-foreground focus:outline-none focus:border-primary" />
                         </div>
                         <button type="submit" disabled={creatingAcc}
-                          className="w-full flex justify-center items-center gap-2 py-3 bg-primary hover:bg-primary text-primary-foreground font-bold rounded-xl transition-all disabled:opacity-50">
-                          {creatingAcc ? 'Creating…' : <><KeyIcon className="w-4 h-4" /> Create Account</>}
+                          className="w-full flex justify-center items-center gap-2 py-3 bg-primary hover:opacity-90 text-primary-foreground font-bold rounded-xl transition-all disabled:opacity-50">
+                          {creatingAcc ? 'Creating…' : <><KeyIcon className="w-4 h-4" /> Create Portal Account</>}
                         </button>
                       </form>
                     )}
@@ -1070,11 +1204,11 @@ export default function SchoolsPage() {
               {assignTab === 'info' && (detail.status === 'pending' || !detail.status) && (
                 <div className="flex gap-3 p-6 border-t border-border flex-shrink-0">
                   <button onClick={() => updateStatus(detail.id, 'approved')} disabled={acting === detail.id}
-                    className="flex-1 py-2.5 bg-emerald-600 hover:bg-emerald-500 text-foreground text-sm font-bold rounded-xl transition-all disabled:opacity-50">
+                    className="flex-1 py-2.5 bg-emerald-700 hover:bg-emerald-800 text-white text-sm font-bold rounded-xl transition-all disabled:opacity-50">
                     Approve School
                   </button>
                   <button onClick={() => updateStatus(detail.id, 'rejected')} disabled={acting === detail.id}
-                    className="flex-1 py-2.5 bg-rose-600 hover:bg-rose-500 text-foreground text-sm font-bold rounded-xl transition-all disabled:opacity-50">
+                    className="flex-1 py-2.5 bg-rose-700 hover:bg-rose-800 text-white text-sm font-bold rounded-xl transition-all disabled:opacity-50">
                     Reject
                   </button>
                 </div>
@@ -1096,6 +1230,12 @@ export default function SchoolsPage() {
                 </button>
               </div>
               <form onSubmit={handleCreateSchool} className="p-6 space-y-4 overflow-y-auto flex-1">
+                {formError && (
+                  <div className="flex items-start gap-2 rounded-xl border border-rose-500/30 bg-rose-500/10 px-3.5 py-2.5 text-xs font-semibold text-rose-700 dark:text-rose-300">
+                    <ExclamationTriangleIcon className="w-4 h-4 shrink-0 mt-0.5" />
+                    <span>{formError}</span>
+                  </div>
+                )}
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                   <div>
                     <label className="block text-xs font-semibold text-muted-foreground uppercase tracking-widest mb-1.5">School Name *</label>
@@ -1389,13 +1529,13 @@ export default function SchoolsPage() {
               } else {
                 toast.success(summary);
               }
-              // Refresh assigned teachers and full teacher list
-              fetch(`/api/schools/${detail.id}`)
+              // Refresh assigned teachers (correct key: teacher_schools!) and full teacher list
+              fetch(`/api/schools/${detail.id}`, { cache: 'no-store' })
                 .then(r => r.json())
-                .then(j => setAssignedTeachers(j.data?.teachers ?? []));
-              fetch('/api/portal-users')
+                .then(j => setAssignedTeachers(j.data?.teacher_schools ?? []));
+              fetch('/api/portal-users?role=teacher', { cache: 'no-store' })
                 .then(r => r.json())
-                .then(j => setAllTeachers((j.data ?? []).filter((u: any) => u.role === 'teacher' && u.is_active)));
+                .then(j => setAllTeachers((j.data ?? []).filter((u: any) => u.is_active !== false)));
             }}
           />
         )}

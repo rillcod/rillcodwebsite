@@ -147,6 +147,7 @@ export async function POST(req: NextRequest) {
     partnerSchools: proof ? approx(proof.partnerSchools) : null,
     kind: doc.document_kind === 'mou' ? 'mou' : 'proposal',
     shareUrl,
+    accessCode: (doc as any).access_code ?? null,
   });
 
   const safeRef = String(doc.reference).replace(/[^A-Za-z0-9._-]/g, '-');

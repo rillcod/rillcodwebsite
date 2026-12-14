@@ -1212,6 +1212,7 @@ export function buildPartnershipProposalEmail(opts: {
   coverage?: string | null;
   partnerSchools?: string | null;
   validUntil?: string | null;
+  accessCode?: string | null;
   appUrl?: string;
   /**
    * Which document is attached.
@@ -1249,6 +1250,7 @@ export function buildPartnershipProposalEmail(opts: {
         ]
       : []),
     ...(opts.validUntil ? [{ label: 'Fees held until', value: opts.validUntil }] : []),
+    ...(opts.accessCode ? [{ label: 'Quick Access Code', value: opts.accessCode, highlight: true }] : []),
   ];
 
   const bodyHtml = isMou
@@ -1274,17 +1276,21 @@ export function buildPartnershipProposalEmail(opts: {
       not exist yet. We run the coding, robotics and AI programme that answers that — on your site,
       on your timetable, taught by our facilitators.
     </p>
-    <p style="margin:0 0 14px;">
-      The attached proposal is written for ${escapeHtml(opts.schoolName)}: the year-by-year
-      curriculum, what each side provides, and what it earns you${
+    <p style="margin:0 0 12px;">
+      Attached is the tailored proposal for <strong>${escapeHtml(opts.schoolName)}</strong> — setting out
+      the year-by-year curriculum, practical classroom delivery, and projected school earnings${
         opts.schoolShareLabel
-          ? ` — ${escapeHtml(opts.schoolShareLabel)} a term at your own enrolment`
-          : ' at your own enrolment'
-      }.${opts.validUntil ? ` Fees hold until ${escapeHtml(opts.validUntil)}.` : ''}
+          ? ` (${escapeHtml(opts.schoolShareLabel)} per term at your enrolment)`
+          : ''
+      }.${opts.validUntil ? ` Quoted fees hold until ${escapeHtml(opts.validUntil)}.` : ''}
     </p>
+    <ul style="margin:0 0 14px;padding-left:18px;color:#e4e4e7;line-height:1.65;">
+      <li><strong>Zero capital outlay:</strong> We supply the curriculum, facilitators, learning platform, and practical kits.</li>
+      <li><strong>Visible parent value:</strong> Every learner builds real projects and receives a verified termly progress report.</li>
+      <li><strong>Seamless timetable fit:</strong> Runs on your existing schedule without adding workload to your teachers.</li>
+    </ul>
     <p style="margin:0 0 6px;">
-      Nothing to commit to from an email — the next step is a live session for your students, with
-      your leadership in the room.
+      No obligation from this email — reply to book a <strong>free 30-minute live demo class</strong> for your learners with your leadership in the room.
     </p>`;
 
   return buildRillcodTransactionalEmailHtml({

@@ -1166,6 +1166,8 @@ export default function PartnershipsPage() {
           reference={preview.reference}
           kind={preview.kind}
           schoolName={preview.schoolName}
+          schoolEmail={selected.email}
+          schoolPhone={selected.phone}
           narrativeSource={preview.narrativeSource}
           curriculumEdition={preview.curriculumEdition}
           documentId={preview.id || null}
