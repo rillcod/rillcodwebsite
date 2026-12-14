@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { createClient as createServerClient } from '@/lib/supabase/server';
 import { generateTextFreeFirst } from '@/lib/ai/text-free-first';
+import { modelQueueFor } from '@/lib/ai/model-policy';
 import { normalizePaymentDate, parsePaymentUploadText } from '@/lib/finance/parse-payment-upload';
 import { normalizeCollectionClass } from '@/lib/billing/class-grouping';
 
@@ -71,14 +72,9 @@ async function extractRowsFromImageViaVision(
   const openRouterKey = (process.env.OPENROUTER_API_KEY || '').trim();
   const geminiKey = (process.env.GEMINI_API_KEY || process.env.GOOGLE_AI_API_KEY || '').trim();
 
-  // 1. Try OpenRouter Vision (fast, free/cheap multimodal models)
+  // 1. Try OpenRouter via the central model policy queue (never hardcode model IDs)
   if (openRouterKey) {
-    const models = [
-      'google/gemini-2.0-flash-001',
-      'google/gemini-2.0-flash-exp:free',
-      'meta-llama/llama-3.2-11b-vision-instruct:free',
-      'qwen/qwen2.5-vl-72b-instruct:free',
-    ];
+    const models = (await modelQueueFor({ needsJson: true, intelligence: 'standard' })).slice(0, 6);
     for (const model of models) {
       try {
         const res = await fetch('https://openrouter.ai/api/v1/chat/completions', {
