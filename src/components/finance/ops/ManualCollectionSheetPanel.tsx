@@ -107,6 +107,8 @@ interface ManualCollectionSheetPanelProps {
   onSyncToSharedReceipts?: (entries: ManualSheetEntry[]) => void;
   /** Opens the unified AI Smart Import & Sort modal so there is only one AI upload system. */
   onOpenAiImport?: () => void;
+  /** Switches the active academic term (1st / 2nd / 3rd Term) in-sync with the parent panel. */
+  onChangeTerm?: (nextTerm: '1' | '2' | '3') => void;
 }
 
 function escapeHtml(text: string): string {
@@ -156,6 +158,7 @@ export function ManualCollectionSheetPanel({
   onSheetPrinted,
   onSyncToSharedReceipts,
   onOpenAiImport,
+  onChangeTerm,
 }: ManualCollectionSheetPanelProps) {
   const [localShowBottomSummary, setLocalShowBottomSummary] = useState(true);
   const effectiveShowBottomSummary = showBottomSummary ?? localShowBottomSummary;
@@ -186,8 +189,10 @@ export function ManualCollectionSheetPanel({
   const [lastSavedAt, setLastSavedAt] = useState<string>('');
   const [sheetSearch, setSheetSearch] = useState('');
   const [activeClassFilter, setActiveClassFilter] = useState(selectedGrade || '');
+  const [sectionScope, setSectionScope] = useState<'all' | 'primary' | 'junior_secondary' | 'senior_secondary' | 'secondary'>('all');
+  const [docRole, setDocRole] = useState<'billing_statement' | 'collection_schedule'>('billing_statement');
   const [onlyMissingReceipt, setOnlyMissingReceipt] = useState(false);
-  const [groupByClass, setGroupByClass] = useState(true);
+  const [groupByClass, setGroupByClass] = useState(false);
   const [autoIncrementReceipt, setAutoIncrementReceipt] = useState(true);
 
   // Pricing & Revenue Split
@@ -862,9 +867,68 @@ export function ManualCollectionSheetPanel({
     [entries],
   );
 
+  const classifyEntrySection = useCallback((cls: string): 'primary' | 'junior_secondary' | 'senior_secondary' => {
+    const raw = (cls || '').trim();
+    if (/\b(sss|ss\s*[1-3]|senior|grade\s*1[0-2]|year\s*1[0-2])\b/i.test(raw)) return 'senior_secondary';
+    if (/\b(jss|js\s*[1-3]|junior|grade\s*[7-9]|year\s*[7-9])\b/i.test(raw)) return 'junior_secondary';
+    return 'primary';
+  }, []);
+
+  const sectionScopeLabel = useMemo(() => {
+    switch (sectionScope) {
+      case 'primary':
+        return 'Primary Section';
+      case 'junior_secondary':
+        return 'Junior Secondary (JSS 1–3)';
+      case 'senior_secondary':
+        return 'Senior Secondary (SSS 1–3)';
+      case 'secondary':
+        return 'Secondary Section (JSS & SSS)';
+      default:
+        return '';
+    }
+  }, [sectionScope]);
+
+  const termCountsSummary = useMemo(() => {
+    const out: Record<'1' | '2' | '3', { count: number; total: number }> = {
+      '1': { count: 0, total: 0 },
+      '2': { count: 0, total: 0 },
+      '3': { count: 0, total: 0 },
+    };
+    if (!schoolId || typeof window === 'undefined') return out;
+    (['1', '2', '3'] as const).forEach((t) => {
+      if (t === termNumber) {
+        out[t] = {
+          count: entries.length,
+          total: entries.reduce((s, r) => s + (Number(r.amount) || 0), 0),
+        };
+        return;
+      }
+      try {
+        const raw = localStorage.getItem(`rillcod_manual_collection_sheet_${schoolId}_${academicYear}_T${t}`);
+        const parsed = raw ? (JSON.parse(raw) as ManualSheetEntry[]) : [];
+        if (Array.isArray(parsed)) {
+          out[t] = {
+            count: parsed.length,
+            total: parsed.reduce((s, r) => s + (Number(r.amount) || 0), 0),
+          };
+        }
+      } catch { /* ignore */ }
+    });
+    return out;
+  }, [schoolId, academicYear, termNumber, entries]);
+
   const visibleEntries = useMemo(() => {
     const q = sheetSearch.trim().toLowerCase();
     return entries.filter((e) => {
+      if (sectionScope !== 'all') {
+        const sec = classifyEntrySection(e.class_label);
+        if (sectionScope === 'secondary') {
+          if (sec !== 'junior_secondary' && sec !== 'senior_secondary') return false;
+        } else if (sec !== sectionScope) {
+          return false;
+        }
+      }
       if (activeClassFilter && !matchesClassFilter(e.class_label, activeClassFilter)) return false;
       if (onlyMissingReceipt && e.receipt_no.trim()) return false;
       if (!q) return true;
@@ -874,7 +938,7 @@ export function ManualCollectionSheetPanel({
         e.receipt_no.toLowerCase().includes(q)
       );
     });
-  }, [entries, activeClassFilter, onlyMissingReceipt, sheetSearch]);
+  }, [entries, activeClassFilter, onlyMissingReceipt, sheetSearch, sectionScope, classifyEntrySection]);
 
   const visibleClassGroups = useMemo(
     () =>
@@ -959,7 +1023,18 @@ export function ManualCollectionSheetPanel({
           ? schoolWords[0].slice(0, 4).toUpperCase()
           : schoolWords.map((w) => w[0]).join('').slice(0, 4).toUpperCase();
     const yrShort = String(academicYear || new Date().getFullYear()).slice(-2);
-    const docRef = docRefInput.trim() || `${schoolPrefix}-${yrShort}T${termNumber || '1'}-COLL`;
+    const secRefTag =
+      sectionScope === 'primary'
+        ? '-PRI'
+        : sectionScope === 'junior_secondary'
+          ? '-JNR'
+          : sectionScope === 'senior_secondary'
+            ? '-SNR'
+            : sectionScope === 'secondary'
+              ? '-SEC'
+              : '';
+    const roleTag = docRole === 'billing_statement' ? 'STMT' : 'COLL';
+    const docRef = docRefInput.trim() || `${schoolPrefix}-${yrShort}T${termNumber || '1'}${secRefTag}-${roleTag}`;
     const rateNum = resolveFeeForClass(scopeClass || classInput) || parseFloat(unitPrice.replace(/,/g, '')) || 0;
 
     const printTotalAmt = printScope.reduce((sum, e) => sum + (Number(e.amount) || 0), 0);
@@ -1061,15 +1136,15 @@ export function ManualCollectionSheetPanel({
 
     const docHeading =
       mode === 'blank'
-        ? 'Blank Fee Collection Sheet'
-        : isExecutive
-          ? 'Executive Fee Collection Summary'
-          : isCompact
-            ? 'Compact Fee Collection Register'
+        ? 'Blank Fee Collection Register'
+        : docRole === 'billing_statement'
+          ? (isExecutive ? 'Executive Billing Statement' : 'School Billing Statement')
+          : isExecutive
+            ? 'Executive Fee Collection Summary'
             : 'Fee Collection Schedule';
 
-    const accentColor = isCompact ? '#1e293b' : '#0f766e';
-    const tintBg = isCompact ? '#ffffff' : '#f0fdfa';
+    const accentColor = '#0f172a';
+    const tintBg = '#f8fafc';
 
     const html = `<!DOCTYPE html><html><head><meta charset="UTF-8"/>
 <title>${docHeading} — ${escapeHtml(schoolName || 'School')}</title>
@@ -1142,7 +1217,8 @@ tbody tr.class-band td{background:${isCompact ? '#f1f5f9' : '#ccfbf1'}!important
 
 <div class="meta-line keep">
   <div><strong>School:</strong> ${escapeHtml(schoolName || '____________________________')}</div>
-  <div><strong>Term:</strong> ${escapeHtml(termLabel)}</div>
+  ${sectionScopeLabel ? `<div><strong>Section:</strong> ${escapeHtml(sectionScopeLabel)}</div>` : ''}
+  <div><strong>Session &amp; Term:</strong> ${escapeHtml(termLabel)}</div>
   ${scopeClass ? `<div><strong>Class:</strong> ${escapeHtml(scopeClass)}</div>` : ''}
   ${mode === 'filled' && smartDateSpan ? `<div><strong>Payment Period:</strong> ${escapeHtml(smartDateSpan)}</div>` : ''}
   ${mode === 'filled' && rateNum > 0 ? `<div><strong>Rate:</strong> ${fmtMoney(rateNum)}</div>` : ''}
@@ -1392,30 +1468,32 @@ ${autoPrint ? '<script>window.onload = () => { setTimeout(() => window.print(), 
       return;
     }
     const slug = (schoolName || 'school').toLowerCase().replace(/[^a-z0-9]+/g, '-');
-    const receiptedCount = visibleEntries.filter((r) => Boolean(r.receipt_no?.trim())).length;
+    const orderedRows = sortPaymentRows(visibleEntries, sortBy);
+    const receiptedCount = orderedRows.filter((r) => Boolean(r.receipt_no?.trim())).length;
+    const formalTitle = docRole === 'billing_statement' ? 'SCHOOL BILLING STATEMENT' : 'FEE COLLECTION SCHEDULE';
     downloadStructuredDocx(
-      `collection-sheet-${slug}.docx`,
+      `${docRole === 'billing_statement' ? 'billing-statement' : 'collection-schedule'}-${slug}-t${termNumber || '1'}.docx`,
       [
         {
-          title: `${(schoolName || 'PARTNER SCHOOL').toUpperCase()} — FEE COLLECTION REGISTER`,
-          subtitle: `${termLabel}${activeClassFilter ? ` · ${activeClassFilter}` : ''} · ${visibleEntries.length} Students`,
+          title: `${(schoolName || 'PARTNER SCHOOL').toUpperCase()} — ${formalTitle}`,
+          subtitle: `${termLabel}${sectionScopeLabel ? ` · ${sectionScopeLabel}` : ''}${activeClassFilter ? ` · ${activeClassFilter}` : ''} · ${orderedRows.length} Students`,
           summaryItems: [
-            { label: 'Total Students', value: String(visibleEntries.length) },
+            { label: 'Total Students', value: String(orderedRows.length) },
             { label: 'Receipted', value: String(receiptedCount) },
-            { label: 'Total Collected', value: fmtMoney(totals.totalAmount) },
+            { label: 'Total Amount', value: fmtMoney(totals.totalAmount) },
             { label: 'Term', value: termLabel },
           ],
           head: ['#', 'Student Name', 'Class', 'Amount', 'Receipt No.', 'Date Paid'],
           body: [
-            ...visibleEntries.map((r, i) => [
+            ...orderedRows.map((r, i) => [
               i + 1,
               r.full_name,
-              r.class_label || '—',
+              normalizeCollectionClass(r.class_label) || r.class_label || '—',
               fmtMoney(r.amount),
               r.receipt_no || '—',
               formatPaymentDateShort(r.payment_date),
             ]),
-            ['', 'TOTAL', `${visibleEntries.length} students`, fmtMoney(totals.totalAmount), `${receiptedCount} receipted`, ''],
+            ['', 'TOTAL', `${orderedRows.length} students`, fmtMoney(totals.totalAmount), `${receiptedCount} receipted`, ''],
           ],
         },
       ],
@@ -1430,23 +1508,25 @@ ${autoPrint ? '<script>window.onload = () => { setTimeout(() => window.print(), 
       return;
     }
     const slug = (schoolName || 'school').toLowerCase().replace(/[^a-z0-9]+/g, '-');
+    const orderedRows = sortPaymentRows(visibleEntries, sortBy);
+    const formalTitle = docRole === 'billing_statement' ? 'SCHOOL BILLING STATEMENT' : 'FEE COLLECTION SCHEDULE';
     await downloadStructuredPdf(
-      `collection-sheet-${slug}.pdf`,
+      `${docRole === 'billing_statement' ? 'billing-statement' : 'collection-schedule'}-${slug}-t${termNumber || '1'}.pdf`,
       [
         {
-          title: `${(schoolName || 'PARTNER SCHOOL').toUpperCase()} — FEE COLLECTION SHEET`,
-          subtitle: `${termLabel}${activeClassFilter ? ` · ${activeClassFilter}` : ''} · ${visibleEntries.length} Students`,
+          title: `${(schoolName || 'PARTNER SCHOOL').toUpperCase()} — ${formalTitle}`,
+          subtitle: `${termLabel}${sectionScopeLabel ? ` · ${sectionScopeLabel}` : ''}${activeClassFilter ? ` · ${activeClassFilter}` : ''} · ${orderedRows.length} Students`,
           head: ['#', 'Student Name', 'Class', 'Amount', 'Receipt No.', 'Date Paid'],
           body: [
-            ...visibleEntries.map((r, i) => [
+            ...orderedRows.map((r, i) => [
               i + 1,
               r.full_name,
-              r.class_label || '—',
+              normalizeCollectionClass(r.class_label) || r.class_label || '—',
               fmtMoney(r.amount),
               r.receipt_no || '—',
               formatPaymentDateShort(r.payment_date),
             ]),
-            ['', 'TOTAL', `${visibleEntries.length} students`, fmtMoney(totals.totalAmount), '', ''],
+            ['', 'TOTAL', `${orderedRows.length} students`, fmtMoney(totals.totalAmount), '', ''],
           ],
         },
       ],
@@ -1624,6 +1704,88 @@ ${autoPrint ? '<script>window.onload = () => { setTimeout(() => window.print(), 
 
   return (
     <div className="space-y-4">
+      {/* Termly Segregation, Seamless Section Flow & Document Role Bar */}
+      <div className="rounded-2xl border border-border bg-card p-3.5 space-y-2.5 shadow-sm">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          {/* Termly Segregation Tabs */}
+          <div className="flex flex-wrap items-center gap-1.5">
+            <span className="text-[10px] font-black uppercase tracking-wider text-muted-foreground mr-0.5">Term:</span>
+            {(['1', '2', '3'] as const).map((t) => {
+              const info = termCountsSummary[t];
+              const active = termNumber === t;
+              return (
+                <button
+                  key={t}
+                  type="button"
+                  onClick={() => onChangeTerm?.(t)}
+                  className={`min-h-9 px-3 py-1 rounded-lg border text-xs font-black transition-colors ${active
+                    ? 'bg-slate-900 text-white border-slate-900 dark:bg-primary dark:text-primary-foreground dark:border-primary shadow-sm'
+                    : 'bg-background text-foreground border-border hover:bg-muted'
+                    }`}
+                >
+                  {t === '1' ? '1st Term' : t === '2' ? '2nd Term' : '3rd Term'}
+                  {info.count > 0 && (
+                    <span className={`ml-1.5 text-[10px] font-bold ${active ? 'opacity-90' : 'text-muted-foreground'}`}>
+                      ({info.count})
+                    </span>
+                  )}
+                </button>
+              );
+            })}
+          </div>
+
+          {/* Document Role Toggle (Billing Statement vs Fee Collection Schedule) */}
+          <div className="inline-flex rounded-lg border border-border bg-muted/40 p-0.5 gap-0.5">
+            {([
+              { id: 'billing_statement' as const, label: 'Billing Statement' },
+              { id: 'collection_schedule' as const, label: 'Collection Schedule' },
+            ]).map((r) => (
+              <button
+                key={r.id}
+                type="button"
+                onClick={() => {
+                  setDocRole(r.id);
+                  if (previewDoc?.mode === 'filled') openInlinePreview('filled', pdfDisplayMode, sortBy);
+                }}
+                className={`px-2.5 py-1.5 rounded-md text-[11px] font-black transition-colors ${docRole === r.id
+                  ? 'bg-slate-900 text-white dark:bg-primary dark:text-primary-foreground shadow-sm'
+                  : 'text-muted-foreground hover:text-foreground'
+                  }`}
+              >
+                {r.label}
+              </button>
+            ))}
+          </div>
+        </div>
+
+        {/* Seamless Section Flow Selector (Primary together, JSS, SSS, Secondary Combined, or All) */}
+        <div className="flex flex-wrap items-center gap-1.5 pt-2 border-t border-border/60">
+          <span className="text-[10px] font-black uppercase tracking-wider text-muted-foreground mr-0.5">Section Flow:</span>
+          {([
+            { id: 'all' as const, label: 'All Sections' },
+            { id: 'primary' as const, label: 'Primary (All)' },
+            { id: 'junior_secondary' as const, label: 'Junior Sec (JSS)' },
+            { id: 'senior_secondary' as const, label: 'Senior Sec (SSS)' },
+            { id: 'secondary' as const, label: 'Secondary (JSS + SSS)' },
+          ]).map((s) => (
+            <button
+              key={s.id}
+              type="button"
+              onClick={() => {
+                setSectionScope(s.id);
+                setActiveClassFilter('');
+              }}
+              className={`px-2.5 py-1 rounded-lg border text-[11px] font-bold transition-colors ${sectionScope === s.id
+                ? 'bg-emerald-800 text-white border-emerald-800 shadow-sm'
+                : 'bg-background text-foreground border-border hover:bg-muted'
+                }`}
+            >
+              {s.label}
+            </button>
+          ))}
+        </div>
+      </div>
+
       {/* Compact Pricing, Split & Tools Strip */}
       <div className="rounded-2xl border border-border bg-card p-3.5 space-y-3 shadow-sm">
         <div className="flex flex-wrap items-end gap-3">
@@ -2476,24 +2638,15 @@ ${autoPrint ? '<script>window.onload = () => { setTimeout(() => window.print(), 
             type="button"
             onClick={() => printSheet('filled', false)}
             disabled={visibleEntries.length === 0}
-            className="inline-flex min-h-10 items-center gap-2 px-4 py-2 rounded-xl bg-teal-700 hover:bg-teal-800 disabled:opacity-40 text-white text-xs font-black uppercase tracking-wider shadow-sm"
+            className="inline-flex min-h-11 items-center gap-2 px-4 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 dark:bg-primary dark:text-primary-foreground disabled:opacity-40 text-white text-xs font-black uppercase tracking-wider shadow-sm"
           >
             <PrinterIcon className="w-4 h-4" />
-            {activeClassFilter ? `Print ${activeClassFilter} PDF (${visibleEntries.length})` : `Print / Save PDF (${entries.length})`}
+            {`Print ${docRole === 'billing_statement' ? 'Statement' : 'Schedule'} (${visibleEntries.length})`}
           </button>
-          {activeClassFilter && entries.length > visibleEntries.length && (
-            <button
-              type="button"
-              onClick={() => printSheet('filled', true)}
-              className="inline-flex min-h-10 items-center gap-1.5 px-3.5 py-2 rounded-xl border border-teal-600/40 bg-card hover:bg-teal-500/10 text-teal-800 dark:text-teal-300 text-xs font-black uppercase"
-            >
-              Print All ({entries.length})
-            </button>
-          )}
           <button
             type="button"
-            onClick={() => openInlinePreview(entries.length > 0 ? 'filled' : 'blank')}
-            className="inline-flex min-h-10 items-center gap-1.5 px-3 py-2 rounded-xl border border-border bg-background hover:bg-muted text-xs font-bold text-foreground"
+            onClick={() => openInlinePreview(visibleEntries.length > 0 ? 'filled' : 'blank')}
+            className="inline-flex min-h-11 items-center gap-1.5 px-3.5 py-2 rounded-xl border border-border bg-background hover:bg-muted text-xs font-bold text-foreground"
           >
             <EyeIcon className="w-4 h-4" /> Live Preview
           </button>
@@ -2501,11 +2654,11 @@ ${autoPrint ? '<script>window.onload = () => { setTimeout(() => window.print(), 
             <button
               type="button"
               onClick={() => {
-                if (entries.length === 0) {
+                if (visibleEntries.length === 0) {
                   toast.error('Add at least one student row first.');
                   return;
                 }
-                const { html, docRef, amount, studentCount } = buildSheetHtml('filled', true, false);
+                const { html, docRef, amount, studentCount } = buildSheetHtml('filled', false, false);
                 onSheetPrinted({
                   ref: editingRef || docRef,
                   amount,
@@ -2515,8 +2668,8 @@ ${autoPrint ? '<script>window.onload = () => { setTimeout(() => window.print(), 
                 });
                 toast.success(editingRef ? `Updated ${editingRef} in the Document Vault.` : `Saved ${docRef} to the Document Vault.`);
               }}
-              disabled={entries.length === 0}
-              className="inline-flex min-h-10 items-center gap-1.5 px-3.5 py-2 rounded-xl border border-teal-600/40 bg-teal-500/10 hover:bg-teal-500/20 disabled:opacity-40 text-teal-900 dark:text-teal-200 text-xs font-black"
+              disabled={visibleEntries.length === 0}
+              className="inline-flex min-h-11 items-center gap-1.5 px-3.5 py-2 rounded-xl border border-emerald-600/40 bg-emerald-500/10 hover:bg-emerald-500/20 disabled:opacity-40 text-emerald-900 dark:text-emerald-200 text-xs font-black"
             >
               {editingRef ? `Save & Update ${editingRef}` : 'Save to Vault'}
             </button>
@@ -2541,17 +2694,9 @@ ${autoPrint ? '<script>window.onload = () => { setTimeout(() => window.print(), 
             type="button"
             onClick={handleExportXlsx}
             disabled={visibleEntries.length === 0}
-            className="inline-flex min-h-10 items-center gap-1.5 px-3.5 py-2 rounded-xl bg-emerald-700 hover:bg-emerald-800 disabled:opacity-40 text-white text-xs font-black shadow-sm"
+            className="inline-flex min-h-10 items-center gap-1.5 px-3 py-2 rounded-xl border border-emerald-600/35 bg-emerald-500/10 hover:bg-emerald-500/20 disabled:opacity-40 text-emerald-800 dark:text-emerald-300 text-xs font-black"
           >
             Excel (.xlsx)
-          </button>
-          <button
-            type="button"
-            onClick={handleExportCsv}
-            disabled={visibleEntries.length === 0}
-            className="inline-flex min-h-10 items-center gap-1.5 px-3 py-2 rounded-xl border border-border bg-background hover:bg-muted disabled:opacity-40 text-xs font-bold text-foreground"
-          >
-            CSV
           </button>
           <button
             type="button"
@@ -2560,14 +2705,6 @@ ${autoPrint ? '<script>window.onload = () => { setTimeout(() => window.print(), 
             className="inline-flex min-h-10 items-center gap-1.5 px-3 py-2 rounded-xl border border-border bg-background hover:bg-muted disabled:opacity-40 text-xs font-bold text-foreground"
           >
             <ClipboardIcon className="w-4 h-4" /> WhatsApp
-          </button>
-          <button
-            type="button"
-            onClick={() => printSheet('blank', false)}
-            className="inline-flex min-h-10 items-center gap-1.5 px-3 py-2 rounded-xl border border-border bg-background hover:bg-muted text-xs font-bold text-muted-foreground hover:text-foreground ml-auto"
-          >
-            <DocumentTextIcon className="w-4 h-4" />
-            Blank Sheet ({blankRowCount})
           </button>
         </div>
       </div>

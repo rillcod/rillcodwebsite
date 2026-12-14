@@ -3700,6 +3700,7 @@ body{background:#fff;color:#111;-webkit-print-color-adjust:exact;print-color-adj
           recalledEntries={recalledManualEntries}
           editingRef={editingDoc?.ref ?? null}
           onOpenAiImport={() => setAiBatchOpen(true)}
+          onChangeTerm={(t) => setTermNumber(t)}
           onSyncToSharedReceipts={(sheetEntries: ManualSheetEntry[]) => {
             setManualSheetCount(sheetEntries.length);
             setManualReceipts((prev) => {
