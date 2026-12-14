@@ -2,7 +2,7 @@
 
 import { useState } from 'react';
 import { useRouter } from 'next/navigation';
-import { QrCode } from 'lucide-react';
+import { QrCode, Award, LogIn, ClipboardCheck, Users, FileSpreadsheet, X } from 'lucide-react';
 import { toast } from 'sonner';
 import { useAuth } from '@/contexts/auth-context';
 import RcQrScannerModal from '@/components/result-check/RcQrScannerModal';
@@ -32,6 +32,7 @@ export function UniversalQrScannerButton({ compact = false }: UniversalQrScanner
   const router = useRouter();
   const { user, profile } = useAuth();
   const [open, setOpen] = useState(false);
+  const [scannedStudentCode, setScannedStudentCode] = useState<string | null>(null);
 
   const role = profile?.role ?? null;
   const isStaff = role === 'admin' || role === 'teacher';
@@ -108,11 +109,10 @@ export function UniversalQrScannerButton({ compact = false }: UniversalQrScanner
       return;
     }
 
-    // 4. Student Result / Access Card RC Code (publicly verifiable via /result-check)
+    // 4. Student Result / Access Card RC Code — open quick role-aware Student Action Sheet
     const rcTarget = resolveResultCheckTarget(trimmed);
     if (rcTarget) {
-      toast.success(`Opening performance & result for ${rcTarget}…`);
-      router.push(`/result-check?code=${encodeURIComponent(rcTarget)}`);
+      setScannedStudentCode(rcTarget);
       return;
     }
 
@@ -148,8 +148,118 @@ export function UniversalQrScannerButton({ compact = false }: UniversalQrScanner
         onDetected={handleDetected}
         acceptAnyRillcodQr
         title="Scan Rillcod QR Code"
-        subtitle="Scan any Result Card, Proposal/MOU, Certificate, or Document QR"
+        subtitle="Scan any Student Card, Proposal/MOU, Certificate, or Document QR"
       />
+
+      {/* Smart Role-Aware Student QR Action Sheet */}
+      {scannedStudentCode && (
+        <div
+          className="fixed inset-0 z-[10065] flex items-end sm:items-center justify-center bg-black/75 backdrop-blur-sm p-0 sm:p-4"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Student QR Card Actions"
+        >
+          <div className="w-full sm:max-w-md rounded-t-3xl sm:rounded-3xl border border-border bg-card text-foreground shadow-2xl overflow-hidden">
+            <div className="flex items-center justify-between gap-3 border-b border-border px-4 py-3.5">
+              <div className="min-w-0">
+                <p className="text-[10px] font-black uppercase tracking-widest text-emerald-700 dark:text-emerald-300">
+                  Student Card Recognized
+                </p>
+                <h3 className="text-base font-black text-foreground font-mono truncate">
+                  {scannedStudentCode}
+                </h3>
+              </div>
+              <button
+                type="button"
+                onClick={() => setScannedStudentCode(null)}
+                aria-label="Close student actions"
+                className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-border bg-background text-foreground hover:bg-muted"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            <div className="p-4 space-y-2.5">
+              <button
+                type="button"
+                onClick={() => {
+                  const code = scannedStudentCode;
+                  setScannedStudentCode(null);
+                  router.push(`/result-check?code=${encodeURIComponent(code)}`);
+                }}
+                className="w-full min-h-12 flex items-center gap-3 rounded-xl bg-emerald-800 hover:bg-emerald-900 px-4 py-3 text-left text-white shadow-sm transition-colors"
+              >
+                <Award className="h-5 w-5 shrink-0" />
+                <div>
+                  <p className="text-xs font-black uppercase tracking-wider">View Performance &amp; Report Card</p>
+                  <p className="text-[11px] text-emerald-100">Check grades, progress &amp; parent portal claim</p>
+                </div>
+              </button>
+
+              {!user && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    const code = scannedStudentCode;
+                    setScannedStudentCode(null);
+                    router.push(`/login?code=${encodeURIComponent(code)}`);
+                  }}
+                  className="w-full min-h-12 flex items-center gap-3 rounded-xl bg-slate-900 hover:bg-slate-800 px-4 py-3 text-left text-white shadow-sm transition-colors"
+                >
+                  <LogIn className="h-5 w-5 shrink-0" />
+                  <div>
+                    <p className="text-xs font-black uppercase tracking-wider">Student Sign In with Card</p>
+                    <p className="text-[11px] text-slate-300">Pre-fill this RC card code on the sign-in screen</p>
+                  </div>
+                </button>
+              )}
+
+              {(isStaff || role === 'school') && (
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 pt-1">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const code = scannedStudentCode;
+                      setScannedStudentCode(null);
+                      router.push(`/dashboard/results?q=${encodeURIComponent(code)}`);
+                    }}
+                    className="min-h-11 flex items-center gap-2 rounded-xl border border-border bg-background hover:bg-muted px-3 py-2.5 text-xs font-bold text-foreground transition-colors"
+                  >
+                    <FileSpreadsheet className="h-4 w-4 text-primary shrink-0" />
+                    <span>Results &amp; Scores</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const code = scannedStudentCode;
+                      setScannedStudentCode(null);
+                      router.push(`/dashboard/students?q=${encodeURIComponent(code)}`);
+                    }}
+                    className="min-h-11 flex items-center gap-2 rounded-xl border border-border bg-background hover:bg-muted px-3 py-2.5 text-xs font-bold text-foreground transition-colors"
+                  >
+                    <Users className="h-4 w-4 text-primary shrink-0" />
+                    <span>Student Profile</span>
+                  </button>
+                  {isStaff && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const code = scannedStudentCode;
+                        setScannedStudentCode(null);
+                        router.push(`/dashboard/attendance?code=${encodeURIComponent(code)}`);
+                      }}
+                      className="sm:col-span-2 min-h-11 flex items-center gap-2 rounded-xl border border-border bg-background hover:bg-muted px-3 py-2.5 text-xs font-bold text-foreground transition-colors"
+                    >
+                      <ClipboardCheck className="h-4 w-4 text-emerald-700 dark:text-emerald-400 shrink-0" />
+                      <span>Open Attendance Check-In</span>
+                    </button>
+                  )}
+                </div>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
     </>
   );
 }

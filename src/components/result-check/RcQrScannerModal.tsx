@@ -31,6 +31,7 @@ export default function RcQrScannerModal({
   const [starting, setStarting] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
   const [detectorSupported, setDetectorSupported] = useState(true);
+  const [manualInput, setManualInput] = useState('');
 
   const stopCamera = useCallback(() => {
     if (rafRef.current != null) {
@@ -262,6 +263,37 @@ export default function RcQrScannerModal({
               if (f) void handlePhotoUpload(f);
             }}
           />
+
+          {/* Manual Code / Link Fallback for Desktop & Accessibility */}
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              const val = manualInput.trim();
+              if (!val) return;
+              const ok = handleDecodedRaw(val);
+              if (ok) setManualInput('');
+            }}
+            className="flex items-center gap-2 pt-1 border-t border-border"
+          >
+            <input
+              type="text"
+              aria-label="Enter RC card code or document reference manually"
+              value={manualInput}
+              onChange={(e) => {
+                setManualInput(e.target.value);
+                if (errorMsg) setErrorMsg('');
+              }}
+              placeholder={acceptAnyRillcodQr ? 'Or type code (RC-…, PROP-…, INV-…)' : 'Or type RC code (e.g. RC-1234)'}
+              className="flex-1 min-h-10 rounded-xl border border-border bg-background px-3 py-2 text-xs font-bold text-foreground placeholder:text-muted-foreground focus:border-primary focus:outline-none"
+            />
+            <button
+              type="submit"
+              disabled={!manualInput.trim()}
+              className="min-h-10 shrink-0 rounded-xl bg-emerald-800 hover:bg-emerald-900 disabled:opacity-40 px-3.5 py-2 text-xs font-black text-white transition-colors"
+            >
+              Open
+            </button>
+          </form>
 
           {!detectorSupported && (
             <p className="text-center text-[11px] text-muted-foreground">

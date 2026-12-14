@@ -47,7 +47,9 @@ function LoginContent() {
 
   useEffect(() => {
     const emailParam = searchParams?.get("email");
+    const codeParam = searchParams?.get("code");
     if (emailParam) setEmail(emailParam);
+    else if (codeParam) setEmail(codeParam.trim().toUpperCase());
 
     const oauthError = searchParams?.get("oauth_error");
     if (oauthError) {
