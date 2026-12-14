@@ -375,6 +375,7 @@ interface BillingEntrySnapshot {
   manualReceipts: Record<string, { receiptNo: string; datePaid?: string; amount?: string }>;
   recipientEmail?: string;
   settlementConfig?: SettlementConfig;
+  manualSheetEntries?: ManualSheetEntry[];
 }
 
 interface RecentDoc {
@@ -492,7 +493,9 @@ export function SchoolBillingDocsPanel() {
   const [invoiceCreated, setInvoiceCreated] = useState<{ id: string; invoice_number: string } | null>(null);
   const [showArchivedDocs, setShowArchivedDocs] = useState(false);
   const [recalledSettlementConfig, setRecalledSettlementConfig] = useState<Partial<SettlementConfig> | null>(null);
+  const [recalledManualEntries, setRecalledManualEntries] = useState<ManualSheetEntry[] | null>(null);
   const [lastStatementHtml, setLastStatementHtml] = useState<string | null>(null);
+  const [manualSheetCount, setManualSheetCount] = useState(0);
   const [recentDocs, setRecentDocs] = useState<RecentDoc[]>([]);
   const [editingDoc, setEditingDoc] = useState<RecentDoc | null>(null);
   const [recallingRef, setRecallingRef] = useState<string | null>(null);
@@ -906,17 +909,20 @@ export function SchoolBillingDocsPanel() {
     setEditingDoc(null);
     setManualDocRef('');
     setRecalledSettlementConfig(null);
+    setRecalledManualEntries(null);
     saveAsNewCopyRef.current = false;
     toast.info('Switched to new document mode.');
   }, []);
 
-  const saveRecentDoc = useCallback((entry: RecentDoc & { schoolId?: string; studentCount?: number; dueDate?: string; period?: string; html?: string; settlementConfig?: SettlementConfig }) => {
+  const saveRecentDoc = useCallback((entry: RecentDoc & { schoolId?: string; studentCount?: number; dueDate?: string; period?: string; html?: string; settlementConfig?: SettlementConfig; manualSheetEntries?: ManualSheetEntry[] }) => {
     const isUpdatingExisting = Boolean(editingDoc) && !saveAsNewCopyRef.current;
     saveAsNewCopyRef.current = false;
     const baseSnapshot = buildEntrySnapshot(entry.type, entry.school);
-    const snapshot: BillingEntrySnapshot = entry.settlementConfig
-      ? { ...baseSnapshot, settlementConfig: entry.settlementConfig }
-      : baseSnapshot;
+    const snapshot: BillingEntrySnapshot = {
+      ...baseSnapshot,
+      ...(entry.settlementConfig ? { settlementConfig: entry.settlementConfig } : {}),
+      ...(entry.manualSheetEntries ? { manualSheetEntries: entry.manualSheetEntries } : {}),
+    };
     const nowIso = new Date().toISOString();
 
     const localEntry: RecentDoc = {
@@ -1090,6 +1096,11 @@ export function SchoolBillingDocsPanel() {
           setRecalledSettlementConfig(snapshot.settlementConfig);
         } else {
           setRecalledSettlementConfig(null);
+        }
+        if (Array.isArray(snapshot.manualSheetEntries) && snapshot.manualSheetEntries.length > 0) {
+          setRecalledManualEntries(snapshot.manualSheetEntries);
+        } else {
+          setRecalledManualEntries(null);
         }
         if (Object.keys(snapshot.manualReceipts ?? {}).length > 0 && effectiveDocType !== 'attendance_roster' && effectiveDocType !== 'settlement_pack') {
           setShowReceiptEditor(true);
@@ -3304,7 +3315,7 @@ body{background:#fff;color:#111;-webkit-print-color-adjust:exact;print-color-adj
           currency={currency}
           defaultRillcodPct={docRillcodPct}
           defaultFlatRate={flatRate}
-          syncedReceiptCount={manualReceiptCount}
+          syncedReceiptCount={Math.max(manualReceiptCount, manualSheetCount)}
           editingRef={editingDoc?.ref ?? null}
           recalledConfig={recalledSettlementConfig}
           onDocumentPrinted={(info) => {
@@ -3341,7 +3352,10 @@ body{background:#fff;color:#111;-webkit-print-color-adjust:exact;print-color-adj
           selectedGrade={gradeFilter}
           showBottomSummary={showBottomSummary}
           onToggleBottomSummary={setShowBottomSummary}
+          recalledEntries={recalledManualEntries}
+          editingRef={editingDoc?.ref ?? null}
           onSyncToSharedReceipts={(sheetEntries: ManualSheetEntry[]) => {
+            setManualSheetCount(sheetEntries.length);
             setManualReceipts((prev) => {
               let changed = false;
               const next = { ...prev };
@@ -3375,6 +3389,7 @@ body{background:#fff;color:#111;-webkit-print-color-adjust:exact;print-color-adj
               date: new Date().toISOString(),
               studentCount: info.studentCount,
               html: info.html,
+              manualSheetEntries: info.entries,
             });
           }}
         />

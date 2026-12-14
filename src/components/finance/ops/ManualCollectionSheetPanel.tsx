@@ -27,6 +27,7 @@ import {
 import { extractDocumentText } from '@/lib/files/extract-document-text';
 import { normalizePaymentDate, parseMoneyCell, parsePaymentUploadText } from '@/lib/finance/parse-payment-upload';
 import { downloadXlsxWorkbook, type XlsxSheetSpec } from '@/lib/finance/export-xlsx';
+import { downloadStructuredPdf, downloadWordDoc } from '@/lib/billing/office-export';
 
 const QUICK_CLASSES = [
   'Nursery 1', 'Nursery 2', 'Nursery 3',
@@ -96,7 +97,10 @@ interface ManualCollectionSheetPanelProps {
   selectedGrade?: string;
   showBottomSummary?: boolean;
   onToggleBottomSummary?: (next: boolean) => void;
-  onSheetPrinted?: (info: { ref: string; amount: number; studentCount: number; html: string }) => void;
+  /** Recalled entries when editing/reversing a saved manual sheet from the Preserved Document Vault. */
+  recalledEntries?: ManualSheetEntry[] | null;
+  editingRef?: string | null;
+  onSheetPrinted?: (info: { ref: string; amount: number; studentCount: number; html: string; entries: ManualSheetEntry[] }) => void;
   /** Mirrors student-linked payment rows into the parent billing panel's shared receipt ledger. */
   onSyncToSharedReceipts?: (entries: ManualSheetEntry[]) => void;
 }
@@ -134,6 +138,8 @@ export function ManualCollectionSheetPanel({
   selectedGrade = '',
   showBottomSummary,
   onToggleBottomSummary,
+  recalledEntries,
+  editingRef,
   onSheetPrinted,
   onSyncToSharedReceipts,
 }: ManualCollectionSheetPanelProps) {
@@ -149,6 +155,13 @@ export function ManualCollectionSheetPanel({
 
   // Entries (auto-persisted per school + year + term)
   const [entries, setEntries] = useState<ManualSheetEntry[]>([]);
+
+  // Restore full saved rows when user clicks Edit on a saved Manual Sheet in the Preserved Document Vault
+  useEffect(() => {
+    if (Array.isArray(recalledEntries) && recalledEntries.length > 0) {
+      setEntries(recalledEntries);
+    }
+  }, [recalledEntries]);
   useEffect(() => {
     if (onSyncToSharedReceipts && entries.length > 0) {
       onSyncToSharedReceipts(entries);
@@ -170,6 +183,8 @@ export function ManualCollectionSheetPanel({
   // Collapsible drawers
   const [openDrawer, setOpenDrawer] = useState<'none' | 'paste' | 'import' | 'class_fees' | 'options'>('none');
   const [pasteText, setPasteText] = useState('');
+  const [batchReceiptStart, setBatchReceiptStart] = useState('');
+  const [batchDate, setBatchDate] = useState(() => new Date().toISOString().slice(0, 10));
   const [docRefInput, setDocRefInput] = useState('');
   const [sheetNote, setSheetNote] = useState('');
   const [blankRowCount, setBlankRowCount] = useState<number>(25);
@@ -1200,10 +1215,11 @@ ${autoPrint ? '<script>window.onload = () => { setTimeout(() => window.print(), 
     const built = buildSheetHtml(mode, forceAllClasses, true);
     if (mode === 'filled' && onSheetPrinted) {
       onSheetPrinted({
-        ref: built.docRef,
+        ref: editingRef || built.docRef,
         amount: built.amount,
         studentCount: built.studentCount,
         html: built.html,
+        entries,
       });
     }
     const w = window.open('', '_blank', 'width=940,height=820');
@@ -1268,6 +1284,87 @@ ${autoPrint ? '<script>window.onload = () => { setTimeout(() => window.print(), 
       .join('\n');
     navigator.clipboard.writeText(text);
     toast.success('Copied for WhatsApp.');
+  };
+
+  const handleBatchSequentialReceipts = () => {
+    const start = batchReceiptStart.trim();
+    if (!start) {
+      toast.error('Enter a starting receipt number (e.g. WOF-001).');
+      return;
+    }
+    const visibleSet = new Set(visibleEntries);
+    let current = start;
+    let filled = 0;
+    const nextList = entries.map((row) => {
+      if (!visibleSet.has(row) || row.receipt_no?.trim()) return row;
+      const assigned = current;
+      filled++;
+      const nxt = nextSequentialReceiptNo(current);
+      if (nxt) current = nxt;
+      return { ...row, receipt_no: assigned };
+    });
+    if (filled === 0) {
+      toast.info('All visible rows already have a receipt number.');
+      return;
+    }
+    persistEntries(nextList);
+    setBatchReceiptStart(current);
+    toast.success(`Auto-numbered ${filled} receipt${filled === 1 ? '' : 's'}.`);
+  };
+
+  const handleBatchDateApply = () => {
+    if (!batchDate) return;
+    const visibleSet = new Set(visibleEntries);
+    let updated = 0;
+    const nextList = entries.map((row) => {
+      if (!visibleSet.has(row)) return row;
+      updated++;
+      return { ...row, payment_date: batchDate };
+    });
+    persistEntries(nextList);
+    toast.success(`Applied date ${batchDate} to ${updated} student${updated === 1 ? '' : 's'}.`);
+  };
+
+  const handleExportDoc = () => {
+    if (visibleEntries.length === 0) {
+      toast.error('No rows to export.');
+      return;
+    }
+    const { html, docRef } = buildSheetHtml('filled', false, false);
+    const slug = (schoolName || 'school').toLowerCase().replace(/[^a-z0-9]+/g, '-');
+    downloadWordDoc(`collection-sheet-${slug}.doc`, html, `${schoolName || 'School'} Collection Sheet (${docRef})`);
+    toast.success('Downloaded Word document (.doc).');
+  };
+
+  const handleExportPdf = async () => {
+    if (visibleEntries.length === 0) {
+      toast.error('No rows to export.');
+      return;
+    }
+    const slug = (schoolName || 'school').toLowerCase().replace(/[^a-z0-9]+/g, '-');
+    await downloadStructuredPdf(
+      `collection-sheet-${slug}.pdf`,
+      [
+        {
+          title: `${(schoolName || 'PARTNER SCHOOL').toUpperCase()} — FEE COLLECTION SHEET`,
+          subtitle: `${termLabel}${activeClassFilter ? ` · ${activeClassFilter}` : ''} · ${visibleEntries.length} Students`,
+          head: ['#', 'Student Name', 'Class', 'Amount', 'Receipt No.', 'Date Paid'],
+          body: [
+            ...visibleEntries.map((r, i) => [
+              i + 1,
+              r.full_name,
+              r.class_label || '—',
+              fmtMoney(r.amount),
+              r.receipt_no || '—',
+              r.payment_date || '—',
+            ]),
+            ['', 'TOTAL', `${visibleEntries.length} students`, fmtMoney(totals.totalAmount), '', ''],
+          ],
+        },
+      ],
+      'portrait',
+    );
+    toast.success('Downloaded PDF (.pdf).');
   };
 
   const handleExportCsv = () => {
@@ -2024,6 +2121,46 @@ ${autoPrint ? '<script>window.onload = () => { setTimeout(() => window.print(), 
             </div>
           </div>
 
+          {/* Fast Batch Strip: Sequential Receipts & Batch Date */}
+          <div className="flex flex-wrap items-center gap-2 px-3.5 py-2 bg-teal-500/[0.04] border-b border-border text-xs">
+            <span className="text-[10px] font-black uppercase tracking-wider text-teal-900 dark:text-teal-300">
+              Batch Fill:
+            </span>
+            <div className="inline-flex items-center gap-1">
+              <input
+                type="text"
+                aria-label="Starting receipt number for batch fill"
+                value={batchReceiptStart}
+                onChange={(e) => setBatchReceiptStart(e.target.value)}
+                placeholder="Start e.g. WOF-001"
+                className="w-32 px-2 py-1 rounded-md border border-border bg-card text-xs font-mono text-foreground"
+              />
+              <button
+                type="button"
+                onClick={handleBatchSequentialReceipts}
+                className="px-2.5 py-1 rounded-md bg-teal-700 hover:bg-teal-800 text-white text-[10px] font-black uppercase tracking-wider"
+              >
+                Fill Receipts
+              </button>
+            </div>
+            <div className="inline-flex items-center gap-1">
+              <input
+                type="date"
+                aria-label="Batch payment date for all visible rows"
+                value={batchDate}
+                onChange={(e) => setBatchDate(e.target.value)}
+                className="px-2 py-1 rounded-md border border-border bg-card text-xs text-foreground"
+              />
+              <button
+                type="button"
+                onClick={handleBatchDateApply}
+                className="px-2.5 py-1 rounded-md border border-teal-600/35 bg-card hover:bg-teal-500/10 text-teal-800 dark:text-teal-300 text-[10px] font-black uppercase tracking-wider"
+              >
+                Set Date All
+              </button>
+            </div>
+          </div>
+
           {/* Class & Missing-Receipt Filter Pills */}
           {(allClassGroups.length > 1 || missingReceiptCount > 0) && (
             <div className="flex flex-wrap items-center gap-1.5 px-3.5 py-2 bg-muted/15 border-b border-border">
@@ -2169,6 +2306,46 @@ ${autoPrint ? '<script>window.onload = () => { setTimeout(() => window.print(), 
             className="inline-flex min-h-10 items-center gap-1.5 px-3 py-2 rounded-xl border border-border bg-background hover:bg-muted text-xs font-bold text-foreground"
           >
             <EyeIcon className="w-4 h-4" /> Live Preview
+          </button>
+          {onSheetPrinted && (
+            <button
+              type="button"
+              onClick={() => {
+                if (entries.length === 0) {
+                  toast.error('Add at least one student row first.');
+                  return;
+                }
+                const { html, docRef, amount, studentCount } = buildSheetHtml('filled', true, false);
+                onSheetPrinted({
+                  ref: editingRef || docRef,
+                  amount,
+                  studentCount,
+                  html,
+                  entries,
+                });
+                toast.success(editingRef ? `Updated ${editingRef} in the Document Vault.` : `Saved ${docRef} to the Document Vault.`);
+              }}
+              disabled={entries.length === 0}
+              className="inline-flex min-h-10 items-center gap-1.5 px-3.5 py-2 rounded-xl border border-teal-600/40 bg-teal-500/10 hover:bg-teal-500/20 disabled:opacity-40 text-teal-900 dark:text-teal-200 text-xs font-black"
+            >
+              {editingRef ? `Save & Update ${editingRef}` : 'Save to Vault'}
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={() => void handleExportPdf()}
+            disabled={visibleEntries.length === 0}
+            className="inline-flex min-h-10 items-center gap-1.5 px-3 py-2 rounded-xl border border-rose-500/35 bg-rose-500/10 hover:bg-rose-500/20 disabled:opacity-40 text-rose-700 dark:text-rose-300 text-xs font-black"
+          >
+            PDF
+          </button>
+          <button
+            type="button"
+            onClick={handleExportDoc}
+            disabled={visibleEntries.length === 0}
+            className="inline-flex min-h-10 items-center gap-1.5 px-3 py-2 rounded-xl border border-sky-500/35 bg-sky-500/10 hover:bg-sky-500/20 disabled:opacity-40 text-sky-800 dark:text-sky-300 text-xs font-black"
+          >
+            Word (.doc)
           </button>
           <button
             type="button"
