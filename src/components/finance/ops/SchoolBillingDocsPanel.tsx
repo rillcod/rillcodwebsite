@@ -2960,109 +2960,71 @@ body{background:#fff;color:#111;-webkit-print-color-adjust:exact;print-color-adj
         </div>
       )}
 
-      {/* Unified 2-Workspace Selector */}
-      <div className="rounded-2xl border border-border bg-card p-3 sm:p-4 space-y-2.5">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div>
-            <p className="text-xs font-black uppercase tracking-wider text-foreground">Choose Workspace</p>
-            <p className="text-[11px] text-muted-foreground">
-              {docType === 'settlement_pack'
-                ? 'Term 1–3 partner split, optional facilities deduction & school office share'
-                : 'Student-by-student fees, receipts, attendance sessions, and custom entries'}
-            </p>
-          </div>
-          <div className="grid grid-cols-2 w-full sm:w-auto sm:inline-flex rounded-xl border border-border bg-muted/40 p-1 gap-1">
-            <button
-              type="button"
-              onClick={() => {
-                if (docType === 'settlement_pack') {
+      {/* Unified Single-Row Workspace Switcher (3 Clear Tabs — No Nested Mode Clutter) */}
+      <div className="rounded-2xl border border-border bg-card p-3 sm:p-4 space-y-3">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+          <div className="grid grid-cols-3 w-full sm:w-auto sm:inline-flex rounded-xl border border-border bg-muted/40 p-1 gap-1">
+            {([
+              {
+                id: 'payment' as const,
+                label: 'Payment Account',
+                active: docType === 'billing_statement' || docType === 'payment_register' || docType === 'fee_slips' || docType === 'manual_sheet',
+                onPick: () => {
                   setDocType('billing_statement');
+                  setBillStyle('payment');
+                  setPrintMode('combined');
+                  setRosterResult(null);
+                  setInvoiceCreated(null);
+                  setPreviewHtml(null);
+                },
+              },
+              {
+                id: 'attendance' as const,
+                label: 'Attendance',
+                active: docType === 'attendance_roster',
+                onPick: () => {
+                  setDocType('attendance_roster');
+                  if (!dateFrom || !dateTo) {
+                    const end = new Date();
+                    const start = new Date();
+                    start.setDate(end.getDate() - 90);
+                    setDateFrom(start.toISOString().split('T')[0]);
+                    setDateTo(end.toISOString().split('T')[0]);
+                  }
                   setBillStyle('payment');
                   setRosterResult(null);
                   setInvoiceCreated(null);
                   setPreviewHtml(null);
-                }
-              }}
-              className={`min-h-11 px-3 py-2 rounded-lg text-xs font-black text-center transition-colors ${docType !== 'settlement_pack'
-                ? 'bg-primary text-primary-foreground shadow-sm'
-                : 'text-muted-foreground hover:text-foreground'
-                }`}
-            >
-              1. Account Sheet
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                setDocType('settlement_pack');
-                setRosterResult(null);
-                setInvoiceCreated(null);
-                setPreviewHtml(null);
-              }}
-              className={`min-h-11 px-3 py-2 rounded-lg text-xs font-black text-center transition-colors ${docType === 'settlement_pack'
-                ? 'bg-primary text-primary-foreground shadow-sm'
-                : 'text-muted-foreground hover:text-foreground'
-                }`}
-            >
-              2. Split &amp; Settlement
-            </button>
+                },
+              },
+              {
+                id: 'settlement' as const,
+                label: 'Split & Settlement',
+                active: docType === 'settlement_pack',
+                onPick: () => {
+                  setDocType('settlement_pack');
+                  setRosterResult(null);
+                  setInvoiceCreated(null);
+                  setPreviewHtml(null);
+                },
+              },
+            ]).map((tab) => (
+              <button
+                key={tab.id}
+                type="button"
+                onClick={tab.onPick}
+                className={`min-h-11 px-3 py-2 rounded-lg text-xs font-black text-center transition-colors ${tab.active
+                  ? 'bg-primary text-primary-foreground shadow-sm'
+                  : 'text-muted-foreground hover:text-foreground'
+                  }`}
+              >
+                {tab.label}
+              </button>
+            ))}
           </div>
-        </div>
 
-        {/* Clean 2-Unit Switcher + Manual Batch Add-On inside Account Sheet */}
-        {docType !== 'settlement_pack' && (
-          <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-border/60">
-            <div className="flex flex-wrap items-center gap-1.5">
-              <span className="text-[11px] font-bold text-muted-foreground mr-1">Document Unit:</span>
-              {([
-                {
-                  id: 'fees' as const,
-                  label: '1. Payment & Fee Account',
-                  active: docType === 'billing_statement' || docType === 'payment_register' || docType === 'fee_slips',
-                  onPick: () => {
-                    if (docType !== 'billing_statement' && docType !== 'payment_register') {
-                      setDocType('billing_statement');
-                    }
-                    setBillStyle('payment');
-                    setRosterResult(null);
-                    setInvoiceCreated(null);
-                    setPreviewHtml(null);
-                  },
-                },
-                {
-                  id: 'attendance' as const,
-                  label: '2. Attendance Register',
-                  active: docType === 'attendance_roster',
-                  onPick: () => {
-                    setDocType('attendance_roster');
-                    if (!dateFrom || !dateTo) {
-                      const end = new Date();
-                      const start = new Date();
-                      start.setDate(end.getDate() - 90);
-                      setDateFrom(start.toISOString().split('T')[0]);
-                      setDateTo(end.toISOString().split('T')[0]);
-                    }
-                    setBillStyle('payment');
-                    setRosterResult(null);
-                    setInvoiceCreated(null);
-                    setPreviewHtml(null);
-                  },
-                },
-              ]).map((mode) => (
-                <button
-                  key={mode.id}
-                  type="button"
-                  onClick={mode.onPick}
-                  className={`px-3 py-1.5 rounded-lg text-xs font-bold border transition-colors min-h-[34px] ${mode.active
-                    ? 'bg-emerald-800 text-white border-emerald-800 shadow-sm'
-                    : 'bg-background text-muted-foreground border-border hover:text-foreground hover:bg-muted/50'
-                    }`}
-                >
-                  {mode.label}
-                </button>
-              ))}
-            </div>
-
-            <div className="flex flex-wrap items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
+            {(docType === 'billing_statement' || docType === 'payment_register' || docType === 'manual_sheet') && (
               <button
                 type="button"
                 onClick={() => {
@@ -3072,32 +3034,28 @@ body{background:#fff;color:#111;-webkit-print-color-adjust:exact;print-color-adj
                   setInvoiceCreated(null);
                   setPreviewHtml(null);
                 }}
-                className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs font-black transition-colors min-h-[34px] ${docType === 'manual_sheet'
+                className={`inline-flex min-h-10 items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-black transition-colors ${docType === 'manual_sheet'
                   ? 'border-teal-700 bg-teal-700 text-white shadow-sm'
                   : 'border-teal-600/40 bg-teal-500/10 text-teal-800 dark:text-teal-300 hover:bg-teal-500/20'
                   }`}
               >
                 <PlusIcon className="w-3.5 h-3.5" />
-                <span>{docType === 'manual_sheet' ? 'Manual Entry Add-On (Open)' : 'Manual / Batch Entry Add-On'}</span>
+                <span>{docType === 'manual_sheet' ? 'Back to Statement' : 'Manual Entry Add-On'}</span>
               </button>
-
-              {(docType === 'billing_statement' || docType === 'payment_register') && (
-                <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-border bg-muted/30 px-2.5 py-1.5 text-xs font-bold text-foreground">
-                  <input
-                    type="checkbox"
-                    checked={docType === 'billing_statement'}
-                    onChange={(e) => {
-                      setDocType(e.target.checked ? 'billing_statement' : 'payment_register');
-                      setPreviewHtml(null);
-                    }}
-                    className="h-3.5 w-3.5 accent-emerald-700"
-                  />
-                  <span>Include Bank Details &amp; Fee Slips</span>
-                </label>
-              )}
-            </div>
+            )}
+            {schoolId && (
+              <button
+                type="button"
+                onClick={() => setAiBatchOpen(true)}
+                className="inline-flex min-h-10 items-center gap-1.5 rounded-xl bg-emerald-800 hover:bg-emerald-900 px-3.5 py-2 text-xs font-black text-white shadow-sm transition-colors"
+                title="Upload any PDF, Excel, Word, CSV, photo, or paste text — AI extracts and sorts into Terms & Sections"
+              >
+                <SparklesIcon className="h-3.5 w-3.5" />
+                <span>AI Smart Import</span>
+              </button>
+            )}
           </div>
-        )}
+        </div>
       </div>
 
       {/* Active Edit Mode Banner (in-place CRUD & Document Type Conversion) */}
@@ -3226,30 +3184,7 @@ body{background:#fff;color:#111;-webkit-print-color-adjust:exact;print-color-adj
           </div>
         </div>
 
-        {/* Unified AI Smart Import & Sort Bar */}
-        {schoolId && (
-          <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-emerald-500/30 bg-emerald-500/5 px-3 py-2">
-            <div className="min-w-0">
-              <p className="text-xs font-black text-foreground flex items-center gap-1.5">
-                <SparklesIcon className="h-3.5 w-3.5 text-emerald-700 dark:text-emerald-300 shrink-0" />
-                <span>Unified AI Smart Import &amp; Sort</span>
-              </p>
-              <p className="text-[11px] text-muted-foreground">
-                One AI engine for PDF, Excel, Word, CSV &amp; photos — extracts Name, Class, Amount, Receipt # &amp; Date, routes to Term 1–3 &amp; Primary/JSS/SSS, and syncs all sheets.
-              </p>
-            </div>
-            <button
-              type="button"
-              onClick={() => setAiBatchOpen(true)}
-              className="inline-flex min-h-10 items-center gap-1.5 rounded-xl bg-emerald-800 hover:bg-emerald-900 px-3.5 py-2 text-xs font-black text-white shadow-sm transition-colors shrink-0"
-            >
-              <SparklesIcon className="h-3.5 w-3.5" />
-              <span>AI Smart Import</span>
-            </button>
-          </div>
-        )}
-
-        {/* Fee Per Student + Quick Chips (Fees & Receipts mode) */}
+        {/* Fee Per Student + Quick Chips (Payment Account mode) */}
         {(docType === 'billing_statement' || docType === 'payment_register') && (
           <div className="grid grid-cols-1 sm:grid-cols-12 gap-3 items-end pt-1 border-t border-border/60">
             <div className="sm:col-span-5">
