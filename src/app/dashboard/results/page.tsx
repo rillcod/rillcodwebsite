@@ -2293,8 +2293,10 @@ function ResultsPageInner() {
                                 )}
                             </div>
 
-                            {/* Grade Distribution */}
-                            <GradeDistribution students={filtered} reportsMap={reportsMap} />
+                            {/* Grade Distribution (desktop sidebar; hidden on mobile so student names start immediately) */}
+                            <div className="hidden lg:block">
+                                <GradeDistribution students={filtered} reportsMap={reportsMap} />
+                            </div>
 
                             {/* Select-all bar */}
                             <div className="flex items-center justify-between rounded-lg border border-border bg-muted/20 px-2.5 py-1.5">
@@ -2312,20 +2314,20 @@ function ResultsPageInner() {
                                 <span className="text-[11px] text-muted-foreground">{filtered.length} shown</span>
                             </div>
 
-                            {/* Parent email legend */}
-                            <div className="flex items-center gap-3 px-1 text-[11px] font-bold uppercase tracking-wider text-muted-foreground">
+                            {/* Parent email legend (desktop) */}
+                            <div className="hidden lg:flex items-center gap-3 px-1 text-[11px] font-bold uppercase tracking-wider text-muted-foreground">
                                 <span className="flex items-center gap-1"><span className="inline-block h-2 w-2 rounded-full bg-emerald-500" /> Parent email</span>
                                 <span className="flex items-center gap-1"><span className="inline-block h-2 w-2 rounded-full bg-orange-500" /> No email</span>
                             </div>
 
-                            {/* Student list */}
+                            {/* Student list — flows full-page on mobile, scrolls inside sidebar on desktop */}
                             {unloadedGradeIds.size > 0 && (
                                 <div role="alert" className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-amber-500/30 bg-amber-500/10 p-3 text-sm">
                                     <p>Some grades could not be loaded. Saved results have not changed.</p>
                                     <button type="button" onClick={() => setRefreshTick(n => n + 1)} className="min-h-11 rounded-md border border-border bg-card px-3 font-medium">Retry grades</button>
                                 </div>
                             )}
-                            <div className="max-h-[calc(100vh-320px)] space-y-1 overflow-y-auto pr-0.5">
+                            <div className="space-y-1.5 lg:max-h-[calc(100vh-280px)] lg:overflow-y-auto lg:pr-0.5">
                                 {filtered.length === 0 && (
                                     <p className="py-8 text-center text-sm text-muted-foreground">No students found</p>
                                 )}
@@ -2341,33 +2343,33 @@ function ResultsPageInner() {
                                         <div
                                             key={s.id}
                                             onClick={() => loadStudentReport(s)}
-                                            className={`flex cursor-pointer items-center gap-2 rounded-lg border p-2 transition-all ${isActive ? 'border-primary/40 bg-primary/20' : 'border-border bg-card shadow-sm hover:bg-muted'}`}
+                                            className={`flex cursor-pointer items-center gap-2.5 rounded-xl border p-3 lg:p-2 transition-all ${isActive ? 'border-primary/40 bg-primary/20' : 'border-border bg-card shadow-sm hover:bg-muted'}`}
                                         >
                                             <button
                                                 onClick={e => toggleSelect(s.id, e)}
-                                                className={`flex h-4 w-4 flex-shrink-0 items-center justify-center rounded border transition-colors ${isChecked ? 'border-primary bg-primary' : 'border-border hover:border-primary'}`}
+                                                className={`flex h-5 w-5 lg:h-4 lg:w-4 flex-shrink-0 items-center justify-center rounded border transition-colors ${isChecked ? 'border-primary bg-primary' : 'border-border hover:border-primary'}`}
                                             >
                                                 {isChecked && <CheckIcon className="h-3 w-3 text-primary-foreground" />}
                                             </button>
 
                                             <div className="relative flex-shrink-0">
-                                                <div className="flex h-7 w-7 items-center justify-center rounded-full bg-gradient-to-br from-primary to-primary text-[11px] font-black text-primary-foreground">
+                                                <div className="flex h-8 w-8 lg:h-7 lg:w-7 items-center justify-center rounded-full bg-gradient-to-br from-primary to-primary text-[11px] font-black text-primary-foreground">
                                                     {s.full_name ? s.full_name[0].toUpperCase() : '?'}
                                                 </div>
                                                 <span
                                                     title={hasParentEmail ? `Parent email: ${(s as any).parent_email}` : 'No parent email on file'}
-                                                    className={`absolute -bottom-0.5 -right-0.5 h-2 w-2 rounded-full border-2 border-card ${hasParentEmail ? 'bg-emerald-500' : 'bg-orange-500'}`}
+                                                    className={`absolute -bottom-0.5 -right-0.5 h-2.5 w-2.5 lg:h-2 lg:w-2 rounded-full border-2 border-card ${hasParentEmail ? 'bg-emerald-500' : 'bg-orange-500'}`}
                                                 />
                                             </div>
 
                                             <div className="min-w-0 flex-1">
-                                                <div className="flex items-center gap-2">
-                                                    <p className="min-w-0 truncate text-sm font-semibold text-foreground">{s.full_name ?? 'Unknown'}</p>
+                                                <div className="flex items-start gap-2">
+                                                    <p className="min-w-0 flex-1 break-words text-sm font-semibold leading-snug text-foreground">{s.full_name ?? 'Unknown'}</p>
                                                     {r?.overall_grade && (!automaticResultHasNoEvidence(r) || r.is_published) && (
-                                                        <span aria-label={`Grade ${r.overall_grade}`} className="shrink-0 rounded-md border border-primary/25 bg-primary/10 px-2 py-1 text-sm font-bold text-primary">{r.overall_grade}</span>
+                                                        <span aria-label={`Grade ${r.overall_grade}`} className="shrink-0 rounded-md border border-primary/25 bg-primary/10 px-2 py-0.5 text-xs font-bold text-primary">{r.overall_grade}</span>
                                                     )}
                                                 </div>
-                                                <p className="truncate text-[11px] text-muted-foreground">
+                                                <p className="truncate text-[11px] text-muted-foreground mt-0.5">
                                                     {[cls, sch].filter(Boolean).join(' · ') || s.email}
                                                 </p>
                                             </div>
@@ -2405,8 +2407,8 @@ function ResultsPageInner() {
                                 )}>
 
                                     {/* Action bar */}
-                                    <div className="flex flex-col gap-3 border-b border-border bg-card px-3 py-3">
-                                        <div className="flex min-w-0 flex-1 items-center gap-1.5">
+                                    <div className="flex flex-col gap-2.5 border-b border-border bg-card px-3 py-3">
+                                        <div className={cn('min-w-0 flex-1 items-center gap-1.5', mobileReportFocus ? 'hidden lg:flex' : 'flex')}>
                                             {isStaff && !mobileReportFocus && (
                                                 <button
                                                     onClick={returnToProgressReportsRoster}
@@ -2457,7 +2459,7 @@ function ResultsPageInner() {
                                             )}
 
                                             {isStaff && currentIdx >= 0 && (
-                                                <div className="flex min-h-11 items-center gap-1 rounded-md border border-border bg-card px-1">
+                                                <div className={cn('min-h-11 items-center gap-1 rounded-md border border-border bg-card px-1', mobileReportFocus ? 'hidden lg:flex' : 'flex')}>
                                                     <button
                                                         onClick={() => navigateTo(currentIdx - 1)}
                                                         disabled={currentIdx <= 0 || loadingReport}

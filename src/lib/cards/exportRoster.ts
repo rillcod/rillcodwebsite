@@ -486,10 +486,24 @@ export function openStudentRosterPrint(
 </html>`;
 
   const win = window.open('', '_blank');
-  if (!win) return false;
-  win.document.write(html);
-  win.document.close();
-  win.focus();
+  if (win) {
+    win.document.write(html);
+    win.document.close();
+    win.focus();
+    return true;
+  }
+  const iframe = document.createElement('iframe');
+  iframe.setAttribute('aria-hidden', 'true');
+  iframe.style.cssText = 'position:fixed;right:0;bottom:0;width:0;height:0;border:0;opacity:0;pointer-events:none;';
+  document.body.appendChild(iframe);
+  iframe.onload = () => {
+    try {
+      iframe.contentWindow?.focus();
+      iframe.contentWindow?.print();
+    } catch { /* ignore */ }
+    setTimeout(() => { if (iframe.parentNode) iframe.parentNode.removeChild(iframe); }, 1500);
+  };
+  iframe.srcdoc = html.replace(/<script>[\s\S]*?<\/script>/i, '');
   return true;
 }
 
@@ -1081,8 +1095,8 @@ export async function downloadStudentRosterPdf(
   if (!rows.length) return false;
 
   // Keep browser user activation: opening after async imports is blocked on phones.
+  // If pop-ups are blocked (common on mobile/PWA), fall back to saving the PDF cleanly instead of failing.
   const preview = options.mode === 'print' ? window.open('', '_blank') : null;
-  if (options.mode === 'print' && !preview) return false;
   if (preview) preview.document.body.textContent = 'Preparing your RC roster PDF...';
   try {
 
@@ -1151,10 +1165,10 @@ export async function downloadStudentRosterPdf(
   const slug = options.title.replace(/[^\w\s-]/g, '').trim().replace(/\s+/g, '-').toLowerCase() || 'roster';
   const filename = options.filename || `${slug}-${new Date().toISOString().slice(0, 10)}.pdf`;
 
-  if (options.mode === 'print') {
+  if (options.mode === 'print' && preview && !preview.closed) {
     doc.autoPrint();
     const blobUrl = URL.createObjectURL(doc.output('blob'));
-    preview!.location.replace(blobUrl);
+    preview.location.replace(blobUrl);
     setTimeout(() => URL.revokeObjectURL(blobUrl), 300_000);
     return true;
   }

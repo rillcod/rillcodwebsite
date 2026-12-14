@@ -2147,7 +2147,7 @@ export default function CardStudioPage() {
 
   // ── Design Tab Render ─────────────────────────────────────────────────────
   const renderDesignTab = () => (
-    <div className="flex flex-col md:flex-row flex-1 min-h-0 overflow-hidden relative">
+    <div className="flex flex-col md:flex-row flex-1 md:min-h-0 md:overflow-hidden relative">
       {/* Mobile sub-tabs */}
       <div className="flex md:hidden border-b border-border bg-card shrink-0">
         {[
@@ -2206,7 +2206,7 @@ export default function CardStudioPage() {
               {PRESET_COLORS.map(c=>(
                 <button key={c} title={c} onClick={()=>update({accentColor:c})} style={{background:c}}
                   className={`w-7 h-7 transition-all relative rounded-md ${cfg.accentColor===c?'ring-2 ring-primary ring-offset-2 ring-offset-background scale-110':'hover:scale-105 opacity-80 hover:opacity-100'}`}>
-                  {cfg.accentColor===c&&<span className="absolute inset-0 flex items-center justify-center text-foreground text-[10px] font-bold">✓</span>}
+                  {cfg.accentColor===c&&<span className="absolute inset-0 flex items-center justify-center text-white text-[10px] font-bold drop-shadow">✓</span>}
                 </button>
               ))}
             </div>
@@ -2688,7 +2688,7 @@ export default function CardStudioPage() {
                                 <div className={`w-4 h-4 border flex-shrink-0 flex items-center justify-center transition-all rounded ${sel ? 'bg-primary border-primary' : 'border-border'}`}>
                                   {sel && <span className="text-primary-foreground text-[8px]">✓</span>}
                                 </div>
-                                <p className="text-[10px] font-bold text-foreground truncate flex-1">{s.full_name}{s.is_hidden && <span className="ml-1 text-[8px] text-rose-600 dark:text-rose-400">HIDDEN</span>}</p>
+                                <p className="text-xs font-bold text-foreground break-words leading-snug flex-1">{s.full_name}{s.is_hidden && <span className="ml-1 text-[8px] text-rose-600 dark:text-rose-400">HIDDEN</span>}</p>
                                 <span title={reportDotTitle(s)} className={`w-2 h-2 rounded-full flex-shrink-0 ${reportDotClass(s)}`} />
                               </div>
                             );
@@ -2732,7 +2732,7 @@ export default function CardStudioPage() {
                             <div className={`w-4 h-4 border flex-shrink-0 flex items-center justify-center transition-all rounded ${sel?'bg-primary border-primary':'border-border'}`}>
                               {sel&&<span className="text-primary-foreground text-[8px]">✓</span>}
                             </div>
-                            <p className="text-[10px] font-bold text-foreground truncate flex-1">{s.full_name}{s.is_hidden && <span className="ml-1 text-[8px] text-rose-600 dark:text-rose-400">HIDDEN</span>}</p>
+                            <p className="text-xs font-bold text-foreground break-words leading-snug flex-1">{s.full_name}{s.is_hidden && <span className="ml-1 text-[8px] text-rose-600 dark:text-rose-400">HIDDEN</span>}</p>
                             <span title={reportDotTitle(s)}
                               className={`w-2 h-2 rounded-full flex-shrink-0 ${reportDotClass(s)}`} />
                             {canDeleteAccounts && (
