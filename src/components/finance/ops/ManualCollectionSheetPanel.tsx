@@ -24,7 +24,7 @@ import {
   nextSequentialReceiptNo,
   normalizeCollectionClass,
 } from '@/lib/billing/class-grouping';
-import { extractDocumentText } from '@/lib/files/extract-document-text';
+import { prepareFinanceFilePayload } from '@/lib/files/extract-document-text';
 import { normalizePaymentDate, parseMoneyCell, parsePaymentUploadText } from '@/lib/finance/parse-payment-upload';
 import { downloadXlsxWorkbook, type XlsxSheetSpec } from '@/lib/finance/export-xlsx';
 import { downloadStructuredDocx, downloadStructuredPdf } from '@/lib/billing/office-export';
@@ -252,59 +252,47 @@ export function ManualCollectionSheetPanel({
   const handleSmartFileUpload = async (file: File) => {
     setUploadingFile(true);
     try {
-      const lower = file.name.toLowerCase();
-      let rawText = '';
-      if (lower.endsWith('.csv') || lower.endsWith('.tsv') || lower.endsWith('.txt')) {
-        rawText = await file.text();
-      } else {
-        const extracted = await extractDocumentText(file, 32_000);
-        rawText = extracted.text || '';
-      }
-
-      if (!rawText.trim()) {
-        toast.error(`Could not read text from ${file.name}. Try a clearer PDF, CSV, or Word file.`);
+      const prepared = await prepareFinanceFilePayload(file);
+      if (!prepared.text && !prepared.imageDataUrl) {
+        toast.error(`Could not read content from ${file.name}. Try a clearer photo, PDF, Excel, Word, or CSV.`);
         return;
       }
 
       const fallbackAmount = Number(unitPrice) || 0;
       const fallbackDate = paymentDateInput || todayIsoDate();
-      let parsedRows = parsePaymentUploadText(rawText, {
-        defaultAmount: fallbackAmount,
-        defaultDate: fallbackDate,
-      });
+      let parsedRows = prepared.text
+        ? parsePaymentUploadText(prepared.text, { defaultAmount: fallbackAmount, defaultDate: fallbackDate })
+        : [];
 
-      // AI fallback for unstructured PDFs / scanned sheets when table parsing finds 0 rows
-      if (parsedRows.length === 0) {
+      // Always invoke our dedicated Finance AI Extractor for photos or when deterministic parser finds 0 rows
+      if (prepared.imageDataUrl || parsedRows.length === 0) {
         try {
-          const aiRes = await fetch('/api/ai/generate', {
+          const aiRes = await fetch('/api/ai/finance-extract', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({
-              type: 'custom',
-              prompt: `Extract student fee payment rows from this school finance document into a JSON array ONLY (no markdown, no explanation). Each object must have: {"student_name": string, "class_name": string, "amount": number, "receipt_no": string, "payment_date": "YYYY-MM-DD or empty string"}. Skip total/header/signature lines.\n\nDOCUMENT:\n${rawText.slice(0, 12000)}`,
+              schoolName,
+              defaultAcademicYear: academicYear,
+              defaultTerm: termNumber,
+              defaultRate: fallbackAmount,
+              files: [prepared],
             }),
           });
           if (aiRes.ok) {
             const aiJson = await aiRes.json().catch(() => ({}));
-            const content = String(aiJson?.data ?? aiJson?.text ?? aiJson?.result ?? '');
-            const match = content.match(/\[[\s\S]*\]/);
-            if (match) {
-              const arr = JSON.parse(match[0]);
-              if (Array.isArray(arr)) {
-                parsedRows = arr
-                  .filter((r: any) => r && typeof r.student_name === 'string' && r.student_name.trim().length >= 2)
-                  .map((r: any) => ({
-                    student_name: String(r.student_name).trim(),
-                    class_name: String(r.class_name ?? '').trim(),
-                    amount: parseMoneyCell(String(r.amount ?? '')) ?? fallbackAmount,
-                    receipt_no: String(r.receipt_no ?? '').trim(),
-                    payment_date: normalizePaymentDate(String(r.payment_date ?? '')) || fallbackDate,
-                  }));
-              }
+            const arr = Array.isArray(aiJson?.rows) ? aiJson.rows : [];
+            if (arr.length > 0) {
+              parsedRows = arr.map((r: any) => ({
+                student_name: String(r.student_name || '').trim(),
+                class_name: String(r.class_label || '').trim(),
+                amount: Number(r.amount) > 0 ? Number(r.amount) : fallbackAmount,
+                receipt_no: String(r.receipt_no || '').trim(),
+                payment_date: normalizePaymentDate(String(r.payment_date || '')) || fallbackDate,
+              }));
             }
           }
         } catch {
-          // fall through to friendly message below
+          // keep deterministic rows if any
         }
       }
 
@@ -731,8 +719,8 @@ export function ManualCollectionSheetPanel({
         ? directoryMatchingActiveClass
         : mode === 'term_reports'
           ? systemStudents.filter(
-              (s) => s.has_term_report && (!activeClassFilter || matchesClassFilter(studentClassLabel(s), activeClassFilter)),
-            )
+            (s) => s.has_term_report && (!activeClassFilter || matchesClassFilter(studentClassLabel(s), activeClassFilter)),
+          )
           : systemStudents;
     if (pool.length === 0) {
       toast.info('No matching students found to import.');
@@ -1012,8 +1000,8 @@ export function ManualCollectionSheetPanel({
     const rowsHtml =
       mode === 'blank'
         ? Array.from({ length: blankRowCount })
-            .map(
-              (_, i) => `<tr>
+          .map(
+            (_, i) => `<tr>
                 <td style="text-align:center;color:#64748b;font-weight:700;height:27px">${i + 1}</td>
                 <td style="height:27px">&nbsp;</td>
                 <td style="height:27px">&nbsp;</td>
@@ -1021,12 +1009,12 @@ export function ManualCollectionSheetPanel({
                 <td style="height:27px">&nbsp;</td>
                 <td style="height:27px">&nbsp;</td>
               </tr>`,
-            )
-            .join('')
+          )
+          .join('')
         : useClassGrouping
           ? printGroups
-              .map(
-                (grp) => `
+            .map(
+              (grp) => `
                   <tr class="class-band">
                     <td colspan="6" style="background:${isCompact ? '#f1f5f9' : '#ccfbf1'};color:${isCompact ? '#0f172a' : '#115e59'};font-weight:900;font-size:${isCompact ? '8.5px' : '9.5px'};text-transform:uppercase;letter-spacing:.4px;padding:${isCompact ? '3.5px 6px' : '5px 8px'};border:1px solid ${isCompact ? '#64748b' : '#0f766e'}">
                       <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap">
@@ -1037,21 +1025,21 @@ export function ManualCollectionSheetPanel({
                   </tr>
                   ${grp.rows.map((e, idx) => renderRow(e, idx + 1)).join('')}
                 `,
-              )
-              .join('')
+            )
+            .join('')
           : printScope
-              .map((e, i) => renderRow(e, i + 1))
-              .join('');
+            .map((e, i) => renderRow(e, i + 1))
+            .join('');
 
     const classSummaryHtml =
       mode === 'filled' && (isExecutive || (useClassGrouping && printGroups.length > 1))
         ? buildClassSummaryTableHtml(printGroups, {
-            accentHex: isCompact ? '1e293b' : '0f766e',
-            fmtMoney,
-            mode: 'collection',
-            showSplit,
-            rillcodPct: rPct,
-          })
+          accentHex: isCompact ? '1e293b' : '0f766e',
+          fmtMoney,
+          mode: 'collection',
+          showSplit,
+          rillcodPct: rPct,
+        })
         : '';
 
     const firstBank = bankAccounts[0];
@@ -1509,11 +1497,10 @@ ${autoPrint ? '<script>window.onload = () => { setTimeout(() => window.print(), 
               className="flex-1 min-w-0 px-2 py-1 rounded-md border border-transparent hover:border-border focus:border-teal-600 bg-transparent focus:bg-background text-sm font-bold text-foreground focus:outline-none"
             />
             <span
-              className={`shrink-0 inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-full text-[9px] font-black uppercase ${
-                entry.on_system
-                  ? 'bg-emerald-500/10 text-emerald-700 dark:text-emerald-400'
-                  : 'bg-amber-500/10 text-amber-700 dark:text-amber-400'
-              }`}
+              className={`shrink-0 inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-full text-[9px] font-black uppercase ${entry.on_system
+                ? 'bg-emerald-500/10 text-emerald-700 dark:text-emerald-400'
+                : 'bg-amber-500/10 text-amber-700 dark:text-amber-400'
+                }`}
             >
               {entry.on_system ? <><CheckCircleIcon className="w-2.5 h-2.5" /> Sys</> : 'Manual'}
             </span>
@@ -1593,9 +1580,8 @@ ${autoPrint ? '<script>window.onload = () => { setTimeout(() => window.print(), 
               onChange={(e) => updateEntry(entry.uid, { receipt_no: e.target.value })}
               placeholder="Receipt #"
               title={isDupReceipt ? 'Duplicate receipt number on this sheet' : 'Receipt number'}
-              className={`w-full px-2 py-1.5 rounded-lg border bg-background font-mono text-xs font-bold text-foreground ${
-                isDupReceipt ? 'border-amber-500 ring-1 ring-amber-500/40' : 'border-border'
-              }`}
+              className={`w-full px-2 py-1.5 rounded-lg border bg-background font-mono text-xs font-bold text-foreground ${isDupReceipt ? 'border-amber-500 ring-1 ring-amber-500/40' : 'border-border'
+                }`}
             />
           </div>
           <div className="sm:col-span-2">
@@ -1730,9 +1716,8 @@ ${autoPrint ? '<script>window.onload = () => { setTimeout(() => window.print(), 
               <button
                 type="button"
                 onClick={() => setOpenDrawer(openDrawer === 'import' ? 'none' : 'import')}
-                className={`px-2.5 py-1.5 rounded-lg border text-[11px] font-bold ${
-                  openDrawer === 'import' ? 'bg-teal-700 text-white border-teal-700' : 'bg-muted/40 text-foreground border-border hover:bg-muted'
-                }`}
+                className={`px-2.5 py-1.5 rounded-lg border text-[11px] font-bold ${openDrawer === 'import' ? 'bg-teal-700 text-white border-teal-700' : 'bg-muted/40 text-foreground border-border hover:bg-muted'
+                  }`}
               >
                 {loadingStudents ? 'Syncing…' : `Import (${systemStudents.length})`}
               </button>
@@ -1740,27 +1725,24 @@ ${autoPrint ? '<script>window.onload = () => { setTimeout(() => window.print(), 
             <button
               type="button"
               onClick={() => setOpenDrawer(openDrawer === 'paste' ? 'none' : 'paste')}
-              className={`px-2.5 py-1.5 rounded-lg border text-[11px] font-bold ${
-                openDrawer === 'paste' ? 'bg-teal-700 text-white border-teal-700' : 'bg-muted/40 text-foreground border-border hover:bg-muted'
-              }`}
+              className={`px-2.5 py-1.5 rounded-lg border text-[11px] font-bold ${openDrawer === 'paste' ? 'bg-teal-700 text-white border-teal-700' : 'bg-muted/40 text-foreground border-border hover:bg-muted'
+                }`}
             >
               Bulk Paste
             </button>
             <button
               type="button"
               onClick={() => setOpenDrawer(openDrawer === 'class_fees' ? 'none' : 'class_fees')}
-              className={`px-2.5 py-1.5 rounded-lg border text-[11px] font-bold ${
-                openDrawer === 'class_fees' ? 'bg-teal-700 text-white border-teal-700' : 'bg-muted/40 text-foreground border-border hover:bg-muted'
-              }`}
+              className={`px-2.5 py-1.5 rounded-lg border text-[11px] font-bold ${openDrawer === 'class_fees' ? 'bg-teal-700 text-white border-teal-700' : 'bg-muted/40 text-foreground border-border hover:bg-muted'
+                }`}
             >
               Class Fees
             </button>
             <button
               type="button"
               onClick={() => setOpenDrawer(openDrawer === 'options' ? 'none' : 'options')}
-              className={`px-2.5 py-1.5 rounded-lg border text-[11px] font-bold ${
-                openDrawer === 'options' ? 'bg-teal-700 text-white border-teal-700' : 'bg-muted/40 text-foreground border-border hover:bg-muted'
-              }`}
+              className={`px-2.5 py-1.5 rounded-lg border text-[11px] font-bold ${openDrawer === 'options' ? 'bg-teal-700 text-white border-teal-700' : 'bg-muted/40 text-foreground border-border hover:bg-muted'
+                }`}
             >
               PDF Options
             </button>
@@ -1987,9 +1969,8 @@ ${autoPrint ? '<script>window.onload = () => { setTimeout(() => window.print(), 
                       e.preventDefault();
                       selectSuggestion(s);
                     }}
-                    className={`w-full flex items-center justify-between gap-2 px-3 py-2 text-left transition-colors ${
-                      idx === highlightedIdx ? 'bg-teal-500/15' : 'hover:bg-teal-500/10'
-                    }`}
+                    className={`w-full flex items-center justify-between gap-2 px-3 py-2 text-left transition-colors ${idx === highlightedIdx ? 'bg-teal-500/15' : 'hover:bg-teal-500/10'
+                      }`}
                   >
                     <div className="min-w-0">
                       <p className="text-xs font-bold text-foreground truncate">{s.full_name}</p>
@@ -2135,11 +2116,10 @@ ${autoPrint ? '<script>window.onload = () => { setTimeout(() => window.print(), 
                 key={label}
                 type="button"
                 onClick={() => setPaymentDateInput(iso)}
-                className={`px-2.5 py-1 rounded-lg border font-bold transition-colors ${
-                  active
-                    ? 'bg-teal-700 text-white border-teal-700'
-                    : 'bg-card text-foreground border-border hover:border-teal-500/50'
-                }`}
+                className={`px-2.5 py-1 rounded-lg border font-bold transition-colors ${active
+                  ? 'bg-teal-700 text-white border-teal-700'
+                  : 'bg-card text-foreground border-border hover:border-teal-500/50'
+                  }`}
               >
                 {label}
               </button>
@@ -2174,11 +2154,10 @@ ${autoPrint ? '<script>window.onload = () => { setTimeout(() => window.print(), 
                   setAmountInput(val);
                   savePricingPrefs(val, rillcodPct, showSplit);
                 }}
-                className={`px-2.5 py-1 rounded-lg border font-bold transition-colors ${
-                  active
-                    ? 'bg-teal-700 text-white border-teal-700'
-                    : 'bg-card text-foreground border-border hover:border-teal-500/50'
-                }`}
+                className={`px-2.5 py-1 rounded-lg border font-bold transition-colors ${active
+                  ? 'bg-teal-700 text-white border-teal-700'
+                  : 'bg-card text-foreground border-border hover:border-teal-500/50'
+                  }`}
               >
                 {currency === 'USD' ? `$${amt.toLocaleString()}` : `₦${amt.toLocaleString()}`}
               </button>
@@ -2213,11 +2192,10 @@ ${autoPrint ? '<script>window.onload = () => { setTimeout(() => window.print(), 
                   key={sec.id}
                   type="button"
                   onClick={() => setActiveGradeSection(sec.id)}
-                  className={`px-2.5 py-1 rounded-lg text-[11px] font-black border transition-colors ${
-                    isCurrent
-                      ? 'bg-slate-900 text-white border-slate-900 dark:bg-primary dark:text-primary-foreground dark:border-primary'
-                      : 'bg-card text-muted-foreground border-border hover:text-foreground'
-                  }`}
+                  className={`px-2.5 py-1 rounded-lg text-[11px] font-black border transition-colors ${isCurrent
+                    ? 'bg-slate-900 text-white border-slate-900 dark:bg-primary dark:text-primary-foreground dark:border-primary'
+                    : 'bg-card text-muted-foreground border-border hover:text-foreground'
+                    }`}
                 >
                   {sec.label}
                 </button>
@@ -2242,11 +2220,10 @@ ${autoPrint ? '<script>window.onload = () => { setTimeout(() => window.print(), 
                     const fee = resolveFeeForClass(g);
                     if (fee > 0) setAmountInput(String(fee));
                   }}
-                  className={`min-h-9 px-3 py-1.5 rounded-xl text-xs font-black border transition-colors ${
-                    active
-                      ? 'bg-teal-700 text-white border-teal-700 shadow-sm'
-                      : 'bg-card text-foreground border-border hover:border-teal-500/60'
-                  }`}
+                  className={`min-h-9 px-3 py-1.5 rounded-xl text-xs font-black border transition-colors ${active
+                    ? 'bg-teal-700 text-white border-teal-700 shadow-sm'
+                    : 'bg-card text-foreground border-border hover:border-teal-500/60'
+                    }`}
                 >
                   {g}
                 </button>
@@ -2381,11 +2358,10 @@ ${autoPrint ? '<script>window.onload = () => { setTimeout(() => window.print(), 
                   setActiveClassFilter('');
                   setOnlyMissingReceipt(false);
                 }}
-                className={`px-2.5 py-0.5 rounded-full text-[10px] font-black border ${
-                  !activeClassFilter && !onlyMissingReceipt
-                    ? 'bg-teal-700 text-white border-teal-700'
-                    : 'bg-card text-muted-foreground border-border'
-                }`}
+                className={`px-2.5 py-0.5 rounded-full text-[10px] font-black border ${!activeClassFilter && !onlyMissingReceipt
+                  ? 'bg-teal-700 text-white border-teal-700'
+                  : 'bg-card text-muted-foreground border-border'
+                  }`}
               >
                 All ({entries.length})
               </button>
@@ -2393,11 +2369,10 @@ ${autoPrint ? '<script>window.onload = () => { setTimeout(() => window.print(), 
                 <button
                   type="button"
                   onClick={() => setOnlyMissingReceipt((v) => !v)}
-                  className={`px-2.5 py-0.5 rounded-full text-[10px] font-black border ${
-                    onlyMissingReceipt
-                      ? 'bg-amber-600 text-white border-amber-600'
-                      : 'bg-amber-500/10 text-amber-800 dark:text-amber-300 border-amber-500/30'
-                  }`}
+                  className={`px-2.5 py-0.5 rounded-full text-[10px] font-black border ${onlyMissingReceipt
+                    ? 'bg-amber-600 text-white border-amber-600'
+                    : 'bg-amber-500/10 text-amber-800 dark:text-amber-300 border-amber-500/30'
+                    }`}
                 >
                   Missing Receipt ({missingReceiptCount})
                 </button>
@@ -2408,11 +2383,10 @@ ${autoPrint ? '<script>window.onload = () => { setTimeout(() => window.print(), 
                     key={grp.classLabel}
                     type="button"
                     onClick={() => setActiveClassFilter(activeClassFilter === grp.classLabel ? '' : grp.classLabel)}
-                    className={`px-2.5 py-0.5 rounded-full text-[10px] font-black border ${
-                      activeClassFilter === grp.classLabel
-                        ? 'bg-teal-700 text-white border-teal-700'
-                        : 'bg-card text-foreground border-border'
-                    }`}
+                    className={`px-2.5 py-0.5 rounded-full text-[10px] font-black border ${activeClassFilter === grp.classLabel
+                      ? 'bg-teal-700 text-white border-teal-700'
+                      : 'bg-card text-foreground border-border'
+                      }`}
                   >
                     {grp.classLabel} ({grp.studentCount})
                   </button>
@@ -2423,16 +2397,16 @@ ${autoPrint ? '<script>window.onload = () => { setTimeout(() => window.print(), 
           <div className="divide-y divide-border max-h-96 overflow-y-auto">
             {groupByClass && visibleClassGroups.length > 1
               ? visibleClassGroups.map((grp) => (
-                  <div key={grp.classLabel} className="divide-y divide-border">
-                    <div className="flex items-center justify-between px-3.5 py-1.5 bg-teal-500/10 text-teal-900 dark:text-teal-200 text-[11px] font-black">
-                      <span>{grp.classLabel}</span>
-                      <span>
-                        {grp.studentCount} · {fmtMoney(grp.totalAmount)}
-                      </span>
-                    </div>
-                    {grp.rows.map((entry, idx) => renderEditableRow(entry, idx))}
+                <div key={grp.classLabel} className="divide-y divide-border">
+                  <div className="flex items-center justify-between px-3.5 py-1.5 bg-teal-500/10 text-teal-900 dark:text-teal-200 text-[11px] font-black">
+                    <span>{grp.classLabel}</span>
+                    <span>
+                      {grp.studentCount} · {fmtMoney(grp.totalAmount)}
+                    </span>
                   </div>
-                ))
+                  {grp.rows.map((entry, idx) => renderEditableRow(entry, idx))}
+                </div>
+              ))
               : visibleEntries.map((entry, idx) => renderEditableRow(entry, idx))}
           </div>
         </div>
@@ -2456,11 +2430,10 @@ ${autoPrint ? '<script>window.onload = () => { setTimeout(() => window.print(), 
                   setPdfDisplayMode(m.id);
                   if (previewDoc?.mode === 'filled') openInlinePreview('filled', m.id, sortBy);
                 }}
-                className={`px-2.5 py-1 rounded-lg border font-bold transition-colors ${
-                  pdfDisplayMode === m.id
-                    ? 'bg-teal-700 text-white border-teal-700'
-                    : 'bg-background text-foreground border-border hover:border-teal-500/50'
-                }`}
+                className={`px-2.5 py-1 rounded-lg border font-bold transition-colors ${pdfDisplayMode === m.id
+                  ? 'bg-teal-700 text-white border-teal-700'
+                  : 'bg-background text-foreground border-border hover:border-teal-500/50'
+                  }`}
               >
                 {m.label}
               </button>

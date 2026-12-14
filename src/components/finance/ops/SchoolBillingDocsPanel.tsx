@@ -44,7 +44,7 @@ import { ScaledIframePreview } from './ScaledIframePreview';
 import { AiFinanceBatchImportModal } from './AiFinanceBatchImportModal';
 import { BillingArchiveList } from './BillingArchiveList';
 import { downloadStructuredDocx, downloadStructuredPdf, downloadXlsxWorkbook } from '@/lib/billing/office-export';
-import { extractDocumentText } from '@/lib/files/extract-document-text';
+import { prepareFinanceFilePayload } from '@/lib/files/extract-document-text';
 import { normalizePaymentDate, parseMoneyCell, parsePaymentUploadText } from '@/lib/finance/parse-payment-upload';
 
 type DocType = 'payment_register' | 'attendance_roster' | 'billing_statement' | 'fee_slips' | 'manual_sheet' | 'settlement_pack';
@@ -559,14 +559,17 @@ export function SchoolBillingDocsPanel() {
   const loadManualSheetLookup = useCallback(() => {
     const byId = new Map<string, { receiptNo: string; datePaid?: string; amount?: string }>();
     const byName = new Map<string, { receiptNo: string; datePaid?: string; amount?: string }>();
-    if (!schoolId || typeof window === 'undefined') return { byId, byName };
+    const allRows: ManualSheetEntry[] = [];
+    if (!schoolId || typeof window === 'undefined') return { byId, byName, allRows };
     try {
       const key = `rillcod_manual_collection_sheet_${schoolId}_${academicYear}_T${termNumber}`;
       const raw = localStorage.getItem(key);
-      if (!raw) return { byId, byName };
+      if (!raw) return { byId, byName, allRows };
       const parsed = JSON.parse(raw);
-      if (!Array.isArray(parsed)) return { byId, byName };
+      if (!Array.isArray(parsed)) return { byId, byName, allRows };
       for (const row of parsed as ManualSheetEntry[]) {
+        if (!row?.full_name?.trim()) continue;
+        allRows.push(row);
         const entry = {
           receiptNo: String(row.receipt_no || '').trim(),
           datePaid: row.payment_date ? String(row.payment_date).trim() : undefined,
@@ -578,7 +581,7 @@ export function SchoolBillingDocsPanel() {
         if (norm) byName.set(norm, entry);
       }
     } catch { /* ignore */ }
-    return { byId, byName };
+    return { byId, byName, allRows };
   }, [schoolId, academicYear, termNumber]);
 
   // Auto-recover saved manual receipt numbers from server Vault, manual sheet, AND localStorage
@@ -1566,51 +1569,42 @@ export function SchoolBillingDocsPanel() {
     }
     setAiRestoringReceipts(true);
     try {
-      const lower = file.name.toLowerCase();
-      let rawText = '';
-      if (lower.endsWith('.csv') || lower.endsWith('.tsv') || lower.endsWith('.txt')) {
-        rawText = await file.text();
-      } else {
-        const extracted = await extractDocumentText(file, 32_000);
-        rawText = extracted.text || '';
-      }
-
-      if (!rawText.trim()) {
-        toast.error(`Could not read text from ${file.name}. Try a clearer photo, PDF, Word doc, or CSV.`);
+      const prepared = await prepareFinanceFilePayload(file);
+      if (!prepared.text && !prepared.imageDataUrl) {
+        toast.error(`Could not read content from ${file.name}. Try a clearer photo, PDF, Excel, Word doc, or CSV.`);
         return;
       }
 
       const fallbackAmt = parseFloat(flatRate) || 0;
-      let parsedRows = parsePaymentUploadText(rawText, { defaultAmount: fallbackAmt, defaultDate: '' });
+      let parsedRows = prepared.text
+        ? parsePaymentUploadText(prepared.text, { defaultAmount: fallbackAmt, defaultDate: '' })
+        : [];
 
       const hasReceipts = parsedRows.some((r) => Boolean(r.receipt_no?.trim()));
-      if (parsedRows.length === 0 || !hasReceipts) {
+      if (prepared.imageDataUrl || parsedRows.length === 0 || !hasReceipts) {
         try {
-          const aiRes = await fetch('/api/ai/generate', {
+          const aiRes = await fetch('/api/ai/finance-extract', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({
-              type: 'custom',
-              prompt: `Extract every student fee/receipt row from this school finance document into a strict JSON array ONLY (no markdown, no explanation). Each object must have: {"student_name": string, "amount": number, "receipt_no": string, "payment_date": "YYYY-MM-DD or empty string"}. Skip headers, totals, and signatures.\n\nDOCUMENT:\n${rawText.slice(0, 12000)}`,
+              schoolName: school?.name || 'Partner School',
+              defaultAcademicYear: academicYear,
+              defaultTerm: termNumber,
+              defaultRate: fallbackAmt,
+              files: [prepared],
             }),
           });
           if (aiRes.ok) {
             const aiJson = await aiRes.json().catch(() => ({}));
-            const content = String(aiJson?.data ?? aiJson?.text ?? aiJson?.result ?? '');
-            const match = content.match(/\[[\s\S]*\]/);
-            if (match) {
-              const arr = JSON.parse(match[0]);
-              if (Array.isArray(arr) && arr.length > 0) {
-                parsedRows = arr
-                  .filter((r: any) => r && typeof r.student_name === 'string' && r.student_name.trim().length >= 2)
-                  .map((r: any) => ({
-                    student_name: String(r.student_name).trim(),
-                    class_name: '',
-                    amount: parseMoneyCell(String(r.amount ?? '')) ?? fallbackAmt,
-                    receipt_no: String(r.receipt_no ?? '').trim(),
-                    payment_date: normalizePaymentDate(String(r.payment_date ?? '')) || '',
-                  }));
-              }
+            const arr = Array.isArray(aiJson?.rows) ? aiJson.rows : [];
+            if (arr.length > 0) {
+              parsedRows = arr.map((r: any) => ({
+                student_name: String(r.student_name || '').trim(),
+                class_name: String(r.class_label || '').trim(),
+                amount: Number(r.amount) > 0 ? Number(r.amount) : fallbackAmt,
+                receipt_no: String(r.receipt_no || '').trim(),
+                payment_date: normalizePaymentDate(String(r.payment_date || '')) || '',
+              }));
             }
           }
         } catch { /* keep deterministic rows if any */ }
@@ -1750,7 +1744,9 @@ export function SchoolBillingDocsPanel() {
       const confirmedOnly = allStudents.filter(
         (s) => s.session_status !== 'carryover_unconfirmed' || paidOrBilledIds.has(s.id),
       );
-      const scopedStudents = (currentSessionOnly && !includeHistorical && !selectedClassId) ? confirmedOnly : allStudents;
+      const scopedStudents = (currentSessionOnly && !includeHistorical && !isHistoricalSelected && !selectedClassId)
+        ? (confirmedOnly.length > 0 ? confirmedOnly : allStudents)
+        : allStudents;
       const students: StudentRow[] = byGrade(scopedStudents, gradeFilter);
 
       const invMap: Record<string, InvoiceRow> = {};
@@ -1791,10 +1787,14 @@ export function SchoolBillingDocsPanel() {
       };
 
       const sheetLookup = loadManualSheetLookup();
+      const matchedSheetNames = new Set<string>();
+      const matchedSheetIds = new Set<string>();
       const computedRows: RegisterRenderRow[] = students.map((s) => {
         const inv = invMap[s.id];
         const rec = recMap[s.id];
         const normName = String(s.full_name || '').trim().toLowerCase().replace(/\s+/g, ' ');
+        if (s.id) matchedSheetIds.add(s.id);
+        if (normName) matchedSheetNames.add(normName);
         const sheetManual = sheetLookup.byId.get(s.id) ?? (normName ? sheetLookup.byName.get(normName) : undefined);
         const directManual = manualReceipts[s.id];
         const manual = {
@@ -1837,6 +1837,36 @@ export function SchoolBillingDocsPanel() {
           statusColor,
         };
       });
+
+      // Include any manual / AI-imported students from Fee Collection Schedule not yet in portal_users
+      for (const mRow of sheetLookup.allRows) {
+        const normName = String(mRow.full_name || '').trim().toLowerCase().replace(/\s+/g, ' ');
+        if ((mRow.student_id && matchedSheetIds.has(mRow.student_id)) || (normName && matchedSheetNames.has(normName))) {
+          continue;
+        }
+        const identity = resolveReportClassIdentity({ studentGrade: mRow.class_label, sectionClass: mRow.class_label });
+        if (gradeFilter && !matchesClassFilter(mRow.class_label || '', gradeFilter)) continue;
+        const mReceipt = String(mRow.receipt_no || '').trim();
+        const mAmt = Number(mRow.amount) > 0 ? Number(mRow.amount) : (rate ?? 0);
+        const mPaid = Boolean(mReceipt || mAmt > 0);
+        if (mPaid) {
+          paidCount++;
+          totalCollected += mAmt;
+        }
+        computedRows.push({
+          full_name: mRow.full_name.trim(),
+          grade: normalizeCollectionClass(identity.classLabel || mRow.class_label || '') || mRow.class_label || 'Unassigned',
+          cls: identity.sectionLabel || '—',
+          amount: mAmt,
+          isPaid: mPaid,
+          hasReceipt: Boolean(mReceipt),
+          receiptNoHtml: mReceipt || (blankFillLines ? writeLine : '—'),
+          receiptBold: Boolean(mReceipt),
+          datePaid: mRow.payment_date ? fmtDate(mRow.payment_date) : (blankFillLines ? writeLine : '—'),
+          status: mPaid ? 'PAID' : 'PENDING',
+          statusColor: mPaid ? '#059669' : '#6b7280',
+        });
+      }
 
       const regColCount = 4 + (showColSection ? 1 : 0) + (showColReceipt ? 1 : 0) + (showColDate ? 1 : 0) + (showColStatus ? 1 : 0);
       const regHeadersHtml = [
@@ -2243,15 +2273,21 @@ ${brandFooterContact(docRef)}
         const confirmedStmt = allStmtStudents.filter(
           (s) => s.session_status !== 'carryover_unconfirmed' || paidOrBilledIds.has(s.id),
         );
-        const scopedStmt = (currentSessionOnly && !includeHistorical && !selectedClassId) ? confirmedStmt : allStmtStudents;
+        const scopedStmt = (currentSessionOnly && !includeHistorical && !isHistoricalSelected && !selectedClassId)
+          ? (confirmedStmt.length > 0 ? confirmedStmt : allStmtStudents)
+          : allStmtStudents;
         const rawStudents: StudentRow[] = byGrade(scopedStmt, gradeFilter);
         const invMap: Record<string, InvoiceRow> = {};
         invoices.forEach(inv => { if (inv.portal_user_id && (!invMap[inv.portal_user_id] || inv.status === 'paid')) invMap[inv.portal_user_id] = inv; });
         const recMap: Record<string, ReceiptRow> = {};
         receipts.forEach(rec => { if (rec.portal_user_id && !recMap[rec.portal_user_id]) recMap[rec.portal_user_id] = rec; });
+        const matchedStmtIds = new Set<string>();
+        const matchedStmtNames = new Set<string>();
         students = rawStudents.map(s => {
           const inv = invMap[s.id]; const rec = recMap[s.id];
           const normName = String(s.full_name || '').trim().toLowerCase().replace(/\s+/g, ' ');
+          if (s.id) matchedStmtIds.add(s.id);
+          if (normName) matchedStmtNames.add(normName);
           const sheetManual = sheetLookup.byId.get(s.id) ?? (normName ? sheetLookup.byName.get(normName) : undefined);
           const directManual = manualReceipts[s.id];
           const manual = {
@@ -2283,6 +2319,30 @@ ${brandFooterContact(docRef)}
             statusColor: col,
           };
         });
+
+        // Include any manual / AI-imported students from Fee Collection Schedule not yet in portal_users
+        for (const mRow of sheetLookup.allRows) {
+          const normName = String(mRow.full_name || '').trim().toLowerCase().replace(/\s+/g, ' ');
+          if ((mRow.student_id && matchedStmtIds.has(mRow.student_id)) || (normName && matchedStmtNames.has(normName))) {
+            continue;
+          }
+          if (gradeFilter && !matchesClassFilter(mRow.class_label || '', gradeFilter)) continue;
+          const identity = resolveReportClassIdentity({ studentGrade: mRow.class_label, sectionClass: mRow.class_label });
+          const mReceipt = String(mRow.receipt_no || '').trim();
+          const mAmt = Number(mRow.amount) > 0 ? Number(mRow.amount) : (rate ?? null);
+          if (mAmt) totalAmount += mAmt;
+          const mPaid = Boolean(mReceipt || (mAmt && mAmt > 0));
+          students.push({
+            name: mRow.full_name.trim(),
+            grade: normalizeCollectionClass(identity.classLabel || mRow.class_label || '') || mRow.class_label || '—',
+            cls: identity.sectionLabel || '—',
+            amount: mAmt,
+            receiptNumber: mReceipt || (blankFillLines ? '________' : '—'),
+            paymentDate: mRow.payment_date ? fmtDate(mRow.payment_date) : (blankFillLines ? '________' : '—'),
+            status: mPaid ? 'PAID' : 'PENDING',
+            statusColor: mPaid ? '#059669' : '#6b7280',
+          });
+        }
       } else {
         const stmtAttRes = await fetch('/api/billing/docs/data?mode=attendance&schoolId=' + encodeURIComponent(schoolId) + '&dateFrom=' + encodeURIComponent(dateFrom) + '&dateTo=' + encodeURIComponent(dateTo), { cache: 'no-store' });
         const stmtAttJson = await stmtAttRes.json().catch(() => ({}));
@@ -2948,15 +3008,15 @@ body{background:#fff;color:#111;-webkit-print-color-adjust:exact;print-color-adj
           </div>
         </div>
 
-        {/* Clean 3-Mode Field Switcher inside Student Account Sheet */}
+        {/* Clean 2-Unit Switcher + Manual Batch Add-On inside Account Sheet */}
         {docType !== 'settlement_pack' && (
           <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-border/60">
             <div className="flex flex-wrap items-center gap-1.5">
-              <span className="text-[11px] font-bold text-muted-foreground mr-1">Billing Mode:</span>
+              <span className="text-[11px] font-bold text-muted-foreground mr-1">Document Unit:</span>
               {([
                 {
                   id: 'fees' as const,
-                  label: 'Fees & Receipts',
+                  label: '1. Payment & Fee Account',
                   active: docType === 'billing_statement' || docType === 'payment_register' || docType === 'fee_slips',
                   onPick: () => {
                     if (docType !== 'billing_statement' && docType !== 'payment_register') {
@@ -2970,7 +3030,7 @@ body{background:#fff;color:#111;-webkit-print-color-adjust:exact;print-color-adj
                 },
                 {
                   id: 'attendance' as const,
-                  label: 'Attendance & Sessions',
+                  label: '2. Attendance Register',
                   active: docType === 'attendance_roster',
                   onPick: () => {
                     setDocType('attendance_roster');
@@ -2981,18 +3041,6 @@ body{background:#fff;color:#111;-webkit-print-color-adjust:exact;print-color-adj
                       setDateFrom(start.toISOString().split('T')[0]);
                       setDateTo(end.toISOString().split('T')[0]);
                     }
-                    setBillStyle('payment');
-                    setRosterResult(null);
-                    setInvoiceCreated(null);
-                    setPreviewHtml(null);
-                  },
-                },
-                {
-                  id: 'manual' as const,
-                  label: 'Fee Collection Schedule',
-                  active: docType === 'manual_sheet',
-                  onPick: () => {
-                    setDocType('manual_sheet');
                     setBillStyle('payment');
                     setRosterResult(null);
                     setInvoiceCreated(null);
@@ -3014,20 +3062,40 @@ body{background:#fff;color:#111;-webkit-print-color-adjust:exact;print-color-adj
               ))}
             </div>
 
-            {(docType === 'billing_statement' || docType === 'payment_register') && (
-              <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-border bg-muted/30 px-2.5 py-1.5 text-xs font-bold text-foreground">
-                <input
-                  type="checkbox"
-                  checked={docType === 'billing_statement'}
-                  onChange={(e) => {
-                    setDocType(e.target.checked ? 'billing_statement' : 'payment_register');
-                    setPreviewHtml(null);
-                  }}
-                  className="h-3.5 w-3.5 accent-emerald-700"
-                />
-                <span>Include Bank Details &amp; Fee Slips</span>
-              </label>
-            )}
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  setDocType((prev) => (prev === 'manual_sheet' ? 'billing_statement' : 'manual_sheet'));
+                  setBillStyle('payment');
+                  setRosterResult(null);
+                  setInvoiceCreated(null);
+                  setPreviewHtml(null);
+                }}
+                className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs font-black transition-colors min-h-[34px] ${docType === 'manual_sheet'
+                  ? 'border-teal-700 bg-teal-700 text-white shadow-sm'
+                  : 'border-teal-600/40 bg-teal-500/10 text-teal-800 dark:text-teal-300 hover:bg-teal-500/20'
+                  }`}
+              >
+                <PlusIcon className="w-3.5 h-3.5" />
+                <span>{docType === 'manual_sheet' ? 'Manual Entry Add-On (Open)' : 'Manual / Batch Entry Add-On'}</span>
+              </button>
+
+              {(docType === 'billing_statement' || docType === 'payment_register') && (
+                <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-border bg-muted/30 px-2.5 py-1.5 text-xs font-bold text-foreground">
+                  <input
+                    type="checkbox"
+                    checked={docType === 'billing_statement'}
+                    onChange={(e) => {
+                      setDocType(e.target.checked ? 'billing_statement' : 'payment_register');
+                      setPreviewHtml(null);
+                    }}
+                    className="h-3.5 w-3.5 accent-emerald-700"
+                  />
+                  <span>Include Bank Details &amp; Fee Slips</span>
+                </label>
+              )}
+            </div>
           </div>
         )}
       </div>

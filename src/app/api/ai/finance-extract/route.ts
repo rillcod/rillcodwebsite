@@ -63,6 +63,93 @@ function inferAcademicYear(textHint: string, paymentDateIso: string, fallbackYea
   return fallbackYear;
 }
 
+async function extractRowsFromImageViaVision(
+  imageDataUrl: string,
+  systemPrompt: string,
+  userPrompt: string,
+): Promise<string | null> {
+  const openRouterKey = (process.env.OPENROUTER_API_KEY || '').trim();
+  const geminiKey = (process.env.GEMINI_API_KEY || process.env.GOOGLE_AI_API_KEY || '').trim();
+
+  // 1. Try OpenRouter Vision (fast, free/cheap multimodal models)
+  if (openRouterKey) {
+    const models = [
+      'google/gemini-2.0-flash-001',
+      'google/gemini-2.0-flash-exp:free',
+      'meta-llama/llama-3.2-11b-vision-instruct:free',
+      'qwen/qwen2.5-vl-72b-instruct:free',
+    ];
+    for (const model of models) {
+      try {
+        const res = await fetch('https://openrouter.ai/api/v1/chat/completions', {
+          method: 'POST',
+          headers: {
+            Authorization: `Bearer ${openRouterKey}`,
+            'Content-Type': 'application/json',
+          },
+          body: JSON.stringify({
+            model,
+            temperature: 0.1,
+            max_tokens: 4096,
+            messages: [
+              { role: 'system', content: systemPrompt },
+              {
+                role: 'user',
+                content: [
+                  { type: 'text', text: userPrompt },
+                  { type: 'image_url', image_url: { url: imageDataUrl } },
+                ],
+              },
+            ],
+          }),
+        });
+        if (!res.ok) continue;
+        const json = await res.json().catch(() => ({}));
+        const content = String(json?.choices?.[0]?.message?.content || '').trim();
+        if (content.length >= 15) return content;
+      } catch {
+        // try next model
+      }
+    }
+  }
+
+  // 2. Try direct Google Gemini Vision API if configured
+  if (geminiKey) {
+    const match = imageDataUrl.match(/^data:([^;]+);base64,(.+)$/);
+    if (match) {
+      try {
+        const res = await fetch(
+          `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent?key=${encodeURIComponent(geminiKey)}`,
+          {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              contents: [
+                {
+                  parts: [
+                    { text: `${systemPrompt}\n\n${userPrompt}` },
+                    { inline_data: { mime_type: match[1], data: match[2] } },
+                  ],
+                },
+              ],
+              generationConfig: { temperature: 0.1, maxOutputTokens: 4096 },
+            }),
+          },
+        );
+        if (res.ok) {
+          const json = await res.json().catch(() => ({}));
+          const text = String(json?.candidates?.[0]?.content?.parts?.[0]?.text || '').trim();
+          if (text.length >= 15) return text;
+        }
+      } catch {
+        // fall through
+      }
+    }
+  }
+
+  return null;
+}
+
 export async function POST(request: NextRequest) {
   try {
     const supabase = await createServerClient();
@@ -82,19 +169,22 @@ export async function POST(request: NextRequest) {
     }
 
     const body = await request.json().catch(() => ({}));
-    const files: Array<{ name: string; text: string }> = Array.isArray(body?.files)
+    const files: Array<{ name: string; text: string; imageDataUrl?: string }> = Array.isArray(body?.files)
       ? body.files
           .map((f: any) => ({
             name: String(f?.name || 'Document').trim(),
             text: String(f?.text || '').trim(),
+            imageDataUrl: typeof f?.imageDataUrl === 'string' && f.imageDataUrl.startsWith('data:image/')
+              ? f.imageDataUrl
+              : undefined,
           }))
-          .filter((f: { name: string; text: string }) => f.text.length >= 10)
+          .filter((f: { name: string; text: string; imageDataUrl?: string }) => f.text.length >= 5 || Boolean(f.imageDataUrl))
           .slice(0, 12)
       : [];
 
     if (files.length === 0) {
       return NextResponse.json(
-        { error: 'No readable text found in the uploaded file(s).' },
+        { error: 'No readable content or image found in the uploaded file(s).' },
         { status: 400 },
       );
     }
@@ -139,15 +229,22 @@ export async function POST(request: NextRequest) {
       let fileRows: AiExtractedFinanceRow[] = [];
 
       try {
-        const aiRes = await generateTextFreeFirst(systemPrompt, userPrompt, true, {
-          maxOutputTokens: 4096,
-          temperature: 0.1,
-          minLength: 15,
-          fastFirst: true,
-        });
+        let rawAiText: string | null = null;
+        if (file.imageDataUrl) {
+          rawAiText = await extractRowsFromImageViaVision(file.imageDataUrl, systemPrompt, userPrompt);
+        }
+        if (!rawAiText && clipped.length >= 10) {
+          const aiRes = await generateTextFreeFirst(systemPrompt, userPrompt, true, {
+            maxOutputTokens: 4096,
+            temperature: 0.1,
+            minLength: 15,
+            fastFirst: true,
+          });
+          rawAiText = aiRes?.text ?? null;
+        }
 
-        if (aiRes?.text) {
-          const parsed = JSON.parse(stripJsonFences(aiRes.text));
+        if (rawAiText) {
+          const parsed = JSON.parse(stripJsonFences(rawAiText));
           const arr = Array.isArray(parsed) ? parsed : Array.isArray(parsed?.rows) ? parsed.rows : [];
           if (arr.length > 0) {
             aiUsed = true;

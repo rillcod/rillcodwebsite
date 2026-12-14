@@ -666,8 +666,104 @@ export function SpecialSettlementSheetPanel({
     }
     setPullingCount(true);
     try {
+      const key = targetTerm === '1' ? 't1' : targetTerm === '2' ? 't2' : 't3';
+      const isSssLabel = (txt: string) => /\b(sss|ss\s*[1-3]|senior|grade\s*1[0-2]|year\s*1[0-2])\b/i.test(txt);
+      const isJssLabel = (txt: string) => /\b(jss|js\s*[1-3]|junior|grade\s*[7-9]|year\s*[7-9])\b/i.test(txt);
+      const classifyTxt = (txt: string): 'primary' | 'junior_secondary' | 'senior_secondary' =>
+        isSssLabel(txt) ? 'senior_secondary' : isJssLabel(txt) ? 'junior_secondary' : 'primary';
+
+      const applyCounts = (jssOrMain: number, sssCount: number | null, sourceLabel: string) => {
+        setCfg((prev) => {
+          const curTerms = resolveIncludedTerms(prev);
+          const nextTerms = curTerms.includes(targetTerm)
+            ? curTerms
+            : (['1', '2', '3'] as const).filter((t) => curTerms.includes(t) || t === targetTerm);
+          return {
+            ...prev,
+            includedTerms: nextTerms,
+            scopeMode: nextTerms.length === 1 ? 'single_term' : 'full_session',
+            activeTerm: nextTerms[0],
+            pupils: { ...prev.pupils, [key]: String(jssOrMain) },
+            ...(sssCount !== null ? { sssPupils: { ...prev.sssPupils, [key]: String(sssCount) } } : {}),
+          };
+        });
+        toast.success(
+          sssCount !== null
+            ? `Pulled Term ${targetTerm} (${sourceLabel}): ${jssOrMain} JNR + ${sssCount} SNR students.`
+            : `Pulled ${jssOrMain} student${jssOrMain === 1 ? '' : 's'} for Term ${targetTerm} (${sourceLabel}).`,
+        );
+      };
+
+      // Tier 1: Check local Fee Collection Register for this term + section first
+      if (typeof window !== 'undefined') {
+        try {
+          const raw =
+            localStorage.getItem(`rillcod_manual_collection_sheet_${schoolId}_${startYr}_T${targetTerm}`)
+            || localStorage.getItem(`rillcod_manual_sheet_v1_${schoolId}_${startYr}_${targetTerm}`);
+          const localRows: Array<{ class_label?: string }> = raw ? JSON.parse(raw) : [];
+          if (Array.isArray(localRows) && localRows.length > 0) {
+            if (cfg.section === 'secondary') {
+              const jss = localRows.filter((r) => classifyTxt(r.class_label || '') === 'junior_secondary').length;
+              const sss = localRows.filter((r) => classifyTxt(r.class_label || '') === 'senior_secondary').length;
+              if (jss + sss > 0) {
+                applyCounts(jss, sss, 'Fee Collection Register');
+                return;
+              }
+            } else {
+              const matched = localRows.filter((r) => classifyTxt(r.class_label || '') === cfg.section).length;
+              if (matched > 0) {
+                applyCounts(matched, null, 'Fee Collection Register');
+                return;
+              }
+            }
+          }
+        } catch { /* fall through */ }
+      }
+
+      // Tier 2: Check Cloud Vault Archive for a saved register/statement for this school + term
+      try {
+        const archRes = await fetch(`/api/billing/docs/archive?schoolId=${encodeURIComponent(schoolId)}&limit=30`, { cache: 'no-store' });
+        if (archRes.ok) {
+          const archJson = await archRes.json().catch(() => ({}));
+          const docs: Array<Record<string, any>> = Array.isArray(archJson?.data) ? archJson.data : [];
+          const hit = docs.find((d) => {
+            const meta = d?.metadata || {};
+            const snap = meta?.entry_snapshot || {};
+            const yr = String(snap.academicYear || meta.academic_year || '');
+            const tm = String(snap.termNumber || meta.term_number || '');
+            const docKind = String(d?.doc_type || meta?.doc_variant || '');
+            return docKind !== 'settlement_pack' && yr === String(startYr) && tm === targetTerm;
+          });
+          if (hit) {
+            const snapRows: Array<{ class_label?: string }> = Array.isArray(hit?.metadata?.entry_snapshot?.manualSheetEntries)
+              ? hit.metadata.entry_snapshot.manualSheetEntries
+              : [];
+            if (snapRows.length > 0) {
+              if (cfg.section === 'secondary') {
+                const jss = snapRows.filter((r) => classifyTxt(r.class_label || '') === 'junior_secondary').length;
+                const sss = snapRows.filter((r) => classifyTxt(r.class_label || '') === 'senior_secondary').length;
+                if (jss + sss > 0) {
+                  applyCounts(jss, sss, `Vault ${hit.doc_ref || ''}`.trim());
+                  return;
+                }
+              } else {
+                const matched = snapRows.filter((r) => classifyTxt(r.class_label || '') === cfg.section).length;
+                if (matched > 0) {
+                  applyCounts(matched, null, `Vault ${hit.doc_ref || ''}`.trim());
+                  return;
+                }
+              }
+            } else if (Number(hit.student_count) > 0 && cfg.section !== 'secondary') {
+              applyCounts(Number(hit.student_count), null, `Vault ${hit.doc_ref || ''}`.trim());
+              return;
+            }
+          }
+        }
+      } catch { /* fall through */ }
+
+      // Tier 3: Live School Roster (with includeHistorical=1 so past terms also pull cleanly!)
       const res = await fetch(
-        `/api/billing/docs/data?mode=register&schoolId=${encodeURIComponent(schoolId)}&academicYear=${encodeURIComponent(String(startYr))}&termNumber=${encodeURIComponent(targetTerm)}`,
+        `/api/billing/docs/data?mode=register&includeHistorical=1&schoolId=${encodeURIComponent(schoolId)}&academicYear=${encodeURIComponent(String(startYr))}&termNumber=${encodeURIComponent(targetTerm)}`,
         { cache: 'no-store' },
       );
       const json = await res.json().catch(() => ({}));
@@ -675,84 +771,29 @@ export function SpecialSettlementSheetPanel({
       const students: Array<{ grade?: string | null; section_class?: string | null }> = Array.isArray(json.data?.students)
         ? json.data.students
         : [];
-      const key = targetTerm === '1' ? 't1' : targetTerm === '2' ? 't2' : 't3';
-
-      const isSssStudent = (st: { grade?: string | null; section_class?: string | null }) =>
-        /\b(sss|ss\s*[1-3]|senior|grade\s*1[0-2]|year\s*1[0-2])\b/i.test(`${st.grade || ''} ${st.section_class || ''}`);
-      const isJssStudent = (st: { grade?: string | null; section_class?: string | null }) =>
-        /\b(jss|js\s*[1-3]|junior|grade\s*[7-9]|year\s*[7-9])\b/i.test(`${st.grade || ''} ${st.section_class || ''}`);
 
       if (cfg.section === 'secondary') {
         let jssCount = 0;
         let sssCount = 0;
         for (const st of students) {
-          if (isSssStudent(st)) sssCount++;
-          else if (isJssStudent(st)) jssCount++;
+          const txt = `${st.grade || ''} ${st.section_class || ''}`;
+          if (isSssLabel(txt)) sssCount++;
+          else if (isJssLabel(txt)) jssCount++;
           else jssCount++;
         }
-        setCfg((prev) => {
-          const curTerms = resolveIncludedTerms(prev);
-          const nextTerms = curTerms.includes(targetTerm)
-            ? curTerms
-            : (['1', '2', '3'] as const).filter((t) => curTerms.includes(t) || t === targetTerm);
-          return {
-            ...prev,
-            includedTerms: nextTerms,
-            scopeMode: nextTerms.length === 1 ? 'single_term' : 'full_session',
-            activeTerm: nextTerms[0],
-            pupils: { ...prev.pupils, [key]: String(jssCount) },
-            sssPupils: { ...prev.sssPupils, [key]: String(sssCount) },
-          };
-        });
-        toast.success(`Pulled Term ${targetTerm}: ${jssCount} JNR + ${sssCount} SNR students.`);
+        applyCounts(jssCount, sssCount, 'School Roster');
       } else if (cfg.section === 'junior_secondary') {
-        const count = students.filter((st) => isJssStudent(st) && !isSssStudent(st)).length;
-        setCfg((prev) => {
-          const curTerms = resolveIncludedTerms(prev);
-          const nextTerms = curTerms.includes(targetTerm)
-            ? curTerms
-            : (['1', '2', '3'] as const).filter((t) => curTerms.includes(t) || t === targetTerm);
-          return {
-            ...prev,
-            includedTerms: nextTerms,
-            scopeMode: nextTerms.length === 1 ? 'single_term' : 'full_session',
-            activeTerm: nextTerms[0],
-            pupils: { ...prev.pupils, [key]: String(count) },
-          };
-        });
-        toast.success(`Pulled ${count} Junior Secondary (JNR) student${count === 1 ? '' : 's'} for Term ${targetTerm}.`);
+        const count = students.filter((st) => {
+          const txt = `${st.grade || ''} ${st.section_class || ''}`;
+          return isJssLabel(txt) && !isSssLabel(txt);
+        }).length;
+        applyCounts(count, null, 'School Roster');
       } else if (cfg.section === 'senior_secondary') {
-        const count = students.filter((st) => isSssStudent(st)).length;
-        setCfg((prev) => {
-          const curTerms = resolveIncludedTerms(prev);
-          const nextTerms = curTerms.includes(targetTerm)
-            ? curTerms
-            : (['1', '2', '3'] as const).filter((t) => curTerms.includes(t) || t === targetTerm);
-          return {
-            ...prev,
-            includedTerms: nextTerms,
-            scopeMode: nextTerms.length === 1 ? 'single_term' : 'full_session',
-            activeTerm: nextTerms[0],
-            pupils: { ...prev.pupils, [key]: String(count) },
-          };
-        });
-        toast.success(`Pulled ${count} Senior Secondary (SNR) student${count === 1 ? '' : 's'} for Term ${targetTerm}.`);
+        const count = students.filter((st) => isSssLabel(`${st.grade || ''} ${st.section_class || ''}`)).length;
+        applyCounts(count, null, 'School Roster');
       } else {
-        const count = students.length;
-        setCfg((prev) => {
-          const curTerms = resolveIncludedTerms(prev);
-          const nextTerms = curTerms.includes(targetTerm)
-            ? curTerms
-            : (['1', '2', '3'] as const).filter((t) => curTerms.includes(t) || t === targetTerm);
-          return {
-            ...prev,
-            includedTerms: nextTerms,
-            scopeMode: nextTerms.length === 1 ? 'single_term' : 'full_session',
-            activeTerm: nextTerms[0],
-            pupils: { ...prev.pupils, [key]: String(count) },
-          };
-        });
-        toast.success(`Pulled ${count} pupil${count === 1 ? '' : 's'} for Term ${targetTerm}.`);
+        const count = students.filter((st) => classifyTxt(`${st.grade || ''} ${st.section_class || ''}`) === 'primary').length || students.length;
+        applyCounts(count, null, 'School Roster');
       }
     } catch (e: any) {
       toast.error(e?.message || 'Failed to pull pupil count.');

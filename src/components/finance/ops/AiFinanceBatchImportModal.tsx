@@ -4,7 +4,7 @@ import { useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { toast } from 'sonner';
 import { SparklesIcon, TrashIcon, XMarkIcon, CheckCircleIcon, ArrowPathIcon } from '@/lib/icons';
-import { extractDocumentText } from '@/lib/files/extract-document-text';
+import { prepareFinanceFilePayload } from '@/lib/files/extract-document-text';
 import type { ManualSheetEntry } from './ManualCollectionSheetPanel';
 import type { SettlementConfig, SettlementSection, SettlementSourceAudit, SettlementTermKey } from './SpecialSettlementSheetPanel';
 
@@ -176,20 +176,13 @@ export function AiFinanceBatchImportModal({
     setStatusText(`Reading ${files.length} file${files.length === 1 ? '' : 's'}…`);
 
     try {
-      const extractedPayload: Array<{ name: string; text: string }> = [];
+      const extractedPayload: Array<{ name: string; text: string; imageDataUrl?: string }> = [];
       for (let i = 0; i < files.length; i++) {
         const f = files[i];
         setStatusText(`Reading (${i + 1}/${files.length}): ${f.name}…`);
-        const lower = f.name.toLowerCase();
-        let text = '';
-        if (lower.endsWith('.csv') || lower.endsWith('.tsv') || lower.endsWith('.txt')) {
-          text = await f.text();
-        } else {
-          const out = await extractDocumentText(f, 32_000);
-          text = out.text || '';
-        }
-        if (text.trim().length >= 10) {
-          extractedPayload.push({ name: f.name, text });
+        const prepared = await prepareFinanceFilePayload(f, (msg) => setStatusText(msg));
+        if (prepared.text.length >= 5 || prepared.imageDataUrl) {
+          extractedPayload.push(prepared);
         }
       }
 

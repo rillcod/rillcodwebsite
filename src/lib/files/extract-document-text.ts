@@ -10,7 +10,7 @@
 
 import { extractPdfText } from '@/lib/pdf/extract-text';
 
-export type SupportedDocumentKind = 'pdf' | 'pptx' | 'docx' | 'doc' | 'ppt' | 'txt' | 'image';
+export type SupportedDocumentKind = 'pdf' | 'pptx' | 'docx' | 'xlsx' | 'doc' | 'ppt' | 'txt' | 'image';
 export type DocumentContentRole = 'study_material' | 'question_paper' | 'answer_key';
 
 export interface ExtractedSourceDocument {
@@ -129,7 +129,7 @@ export function classifyDocumentRole(fileName: string, text: string): DocumentCo
 }
 
 export const ACCEPTED_DOCUMENT_EXTENSIONS =
-  '.pdf,.ppt,.pptx,.doc,.docx,.txt,.md,.csv,.rtf,.png,.jpg,.jpeg,.webp,application/pdf,text/plain,application/vnd.openxmlformats-officedocument.presentationml.presentation,application/vnd.ms-powerpoint,application/vnd.openxmlformats-officedocument.wordprocessingml.document,application/msword,image/png,image/jpeg,image/webp';
+  '.pdf,.ppt,.pptx,.doc,.docx,.xls,.xlsx,.txt,.md,.csv,.rtf,.png,.jpg,.jpeg,.webp,application/pdf,text/plain,application/vnd.openxmlformats-officedocument.presentationml.presentation,application/vnd.ms-powerpoint,application/vnd.openxmlformats-officedocument.wordprocessingml.document,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/msword,image/png,image/jpeg,image/webp';
 
 export function detectDocumentKind(file: File): SupportedDocumentKind {
   const lower = file.name.toLowerCase();
@@ -137,6 +137,7 @@ export function detectDocumentKind(file: File): SupportedDocumentKind {
   if (lower.endsWith('.pptx')) return 'pptx';
   if (lower.endsWith('.ppt')) return 'ppt';
   if (lower.endsWith('.docx')) return 'docx';
+  if (lower.endsWith('.xlsx') || file.type === 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet') return 'xlsx';
   if (lower.endsWith('.doc')) return 'doc';
   if (/\.(png|jpe?g|webp)$/i.test(lower) || file.type.startsWith('image/')) return 'image';
   return 'txt';
@@ -352,7 +353,7 @@ async function extractPptxText(file: File, maxChars: number): Promise<string> {
   return sections.join('\n\n').slice(0, maxChars).trim();
 }
 
-async function extractDocxText(file: File, maxChars: number): Promise<string> {
+async function extractDocxText(file: File, maxChars: number, preserveTables = false): Promise<string> {
   const buf = await file.arrayBuffer();
   const entries = await readZipEntries(
     buf,
@@ -361,7 +362,134 @@ async function extractDocxText(file: File, maxChars: number): Promise<string> {
 
   const mainXml = entries.get('word/document.xml') ?? '';
   if (!mainXml) return '';
+
+  if (preserveTables) {
+    // Keep every Word table row (<w:tr>) on ONE tab-separated line so tabular registers stay intact
+    const withTableRows = mainXml.replace(/<w:tr\b[^>]*>([\s\S]*?)<\/w:tr>/gi, (_, rowXml: string) => {
+      const cells: string[] = [];
+      const cellRegex = /<w:tc\b[^>]*>([\s\S]*?)<\/w:tc>/gi;
+      let cm: RegExpExecArray | null;
+      while ((cm = cellRegex.exec(rowXml)) !== null) {
+        const cellText = extractXmlTextRuns(cm[1], 'w:t', 'w:p').replace(/\s+/g, ' ').trim();
+        cells.push(cellText);
+      }
+      if (cells.length === 0) return '';
+      return `<w:p><w:r><w:t>${cells.join('\t').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')}</w:t></w:r></w:p>`;
+    });
+    return extractXmlTextRuns(withTableRows, 'w:t', 'w:p').slice(0, maxChars).trim();
+  }
+
   return extractXmlTextRuns(mainXml, 'w:t', 'w:p').slice(0, maxChars).trim();
+}
+
+function colRefToIndex(ref: string): number {
+  const letters = ref.replace(/[^A-Z]/gi, '').toUpperCase();
+  let idx = 0;
+  for (let i = 0; i < letters.length; i++) {
+    idx = idx * 26 + (letters.charCodeAt(i) - 64);
+  }
+  return Math.max(0, idx - 1);
+}
+
+async function extractXlsxText(file: File, maxChars: number): Promise<string> {
+  const buf = await file.arrayBuffer();
+  const entries = await readZipEntries(
+    buf,
+    (p) =>
+      p === 'xl/sharedStrings.xml' ||
+      p === 'xl/workbook.xml' ||
+      /^xl\/worksheets\/sheet\d+\.xml$/i.test(p),
+  );
+
+  // Parse shared strings table
+  const sharedStrings: string[] = [];
+  const ssXml = entries.get('xl/sharedStrings.xml') ?? '';
+  if (ssXml) {
+    const siRegex = /<si\b[^>]*>([\s\S]*?)<\/si>/gi;
+    let m: RegExpExecArray | null;
+    while ((m = siRegex.exec(ssXml)) !== null) {
+      const tMatches = m[1].match(/<t(?:\s[^>]*)?>([\s\S]*?)<\/t>/gi) ?? [];
+      const combined = tMatches
+        .map((t) => decodeXmlEntities(t.replace(/^<t(?:\s[^>]*)?>/i, '').replace(/<\/t>$/i, '')))
+        .join('');
+      sharedStrings.push(combined);
+    }
+  }
+
+  // Parse sheet names from workbook.xml
+  const sheetNames: string[] = [];
+  const wbXml = entries.get('xl/workbook.xml') ?? '';
+  if (wbXml) {
+    const shRegex = /<sheet\b[^>]*name="([^"]+)"/gi;
+    let sm: RegExpExecArray | null;
+    while ((sm = shRegex.exec(wbXml)) !== null) {
+      sheetNames.push(decodeXmlEntities(sm[1]));
+    }
+  }
+
+  const sheetPaths = Array.from(entries.keys())
+    .filter((p) => /^xl\/worksheets\/sheet\d+\.xml$/i.test(p))
+    .sort((a, b) => {
+      const na = parseInt(a.match(/sheet(\d+)\.xml/i)?.[1] || '0', 10);
+      const nb = parseInt(b.match(/sheet(\d+)\.xml/i)?.[1] || '0', 10);
+      return na - nb;
+    });
+
+  const sections: string[] = [];
+  let totalLen = 0;
+
+  for (let sIdx = 0; sIdx < sheetPaths.length; sIdx++) {
+    if (totalLen >= maxChars) break;
+    const xml = entries.get(sheetPaths[sIdx]) ?? '';
+    const sheetTitle = sheetNames[sIdx] || `Sheet ${sIdx + 1}`;
+    const rowLines: string[] = [];
+
+    const rowRegex = /<row\b[^>]*>([\s\S]*?)<\/row>/gi;
+    let rm: RegExpExecArray | null;
+    while ((rm = rowRegex.exec(xml)) !== null) {
+      const cellsMap: string[] = [];
+      const cellRegex = /<c\b([^>]*)>([\s\S]*?)<\/c>/gi;
+      let cm: RegExpExecArray | null;
+      while ((cm = cellRegex.exec(rm[1])) !== null) {
+        const attrs = cm[1];
+        const inner = cm[2];
+        const refMatch = attrs.match(/\br="([A-Z]+\d+)"/i);
+        const typeMatch = attrs.match(/\bt="([^"]+)"/i);
+        const colIdx = refMatch ? colRefToIndex(refMatch[1]) : cellsMap.length;
+        const cType = typeMatch ? typeMatch[1] : '';
+
+        let val = '';
+        if (cType === 's') {
+          const vMatch = inner.match(/<v>([\s\S]*?)<\/v>/i);
+          const ssIdx = vMatch ? parseInt(vMatch[1].trim(), 10) : -1;
+          val = ssIdx >= 0 && ssIdx < sharedStrings.length ? sharedStrings[ssIdx] : '';
+        } else if (cType === 'inlineStr') {
+          const tMatches = inner.match(/<t(?:\s[^>]*)?>([\s\S]*?)<\/t>/gi) ?? [];
+          val = tMatches
+            .map((t) => decodeXmlEntities(t.replace(/^<t(?:\s[^>]*)?>/i, '').replace(/<\/t>$/i, '')))
+            .join('');
+        } else {
+          const vMatch = inner.match(/<v>([\s\S]*?)<\/v>/i);
+          val = vMatch ? decodeXmlEntities(vMatch[1].trim()) : '';
+        }
+
+        while (cellsMap.length < colIdx) cellsMap.push('');
+        cellsMap[colIdx] = val.replace(/\s+/g, ' ').trim();
+      }
+
+      if (cellsMap.some((c) => c.length > 0)) {
+        rowLines.push(cellsMap.join('\t'));
+      }
+    }
+
+    if (rowLines.length > 0) {
+      const block = `[Sheet: ${sheetTitle}]\n${rowLines.join('\n')}`;
+      sections.push(block);
+      totalLen += block.length;
+    }
+  }
+
+  return sections.join('\n\n').slice(0, maxChars).trim();
 }
 
 function stripRtf(raw: string): string {
@@ -520,27 +648,37 @@ export async function extractDocumentText(
   file: File,
   maxChars = 28_000,
   onProgress?: (msg: string) => void,
+  options?: { preserveLines?: boolean },
 ): Promise<{ kind: SupportedDocumentKind; text: string }> {
   const kind = detectDocumentKind(file);
   const lower = file.name.toLowerCase();
+  const preserveLines = Boolean(options?.preserveLines);
+  const finalize = (raw: string) =>
+    (preserveLines ? raw.replace(/\r\n/g, '\n').replace(/\r/g, '\n').trim() : normalizeExtractedAcademicText(raw)).slice(0, maxChars);
 
   if (kind === 'txt') {
     onProgress?.(`Reading ${file.name}…`);
     const raw = await file.text();
-    const cleaned = normalizeExtractedAcademicText(lower.endsWith('.rtf') ? stripRtf(raw) : raw);
-    return { kind, text: cleaned.slice(0, maxChars).trim() };
+    const cleaned = finalize(lower.endsWith('.rtf') ? stripRtf(raw) : raw);
+    return { kind, text: cleaned.trim() };
+  }
+
+  if (kind === 'xlsx') {
+    onProgress?.(`Reading Excel workbook ${file.name}…`);
+    const rawText = await extractXlsxText(file, maxChars);
+    return { kind, text: rawText.slice(0, maxChars) };
   }
 
   if (kind === 'pdf') {
     onProgress?.(`Extracting text from ${file.name}…`);
     const rawText = await extractPdfText(file, maxChars, onProgress);
-    return { kind, text: normalizeExtractedAcademicText(rawText).slice(0, maxChars) };
+    return { kind, text: finalize(rawText) };
   }
 
   if (kind === 'pptx') {
     onProgress?.(`Reading slides from ${file.name}…`);
     const rawText = await extractPptxText(file, maxChars);
-    return { kind, text: normalizeExtractedAcademicText(rawText).slice(0, maxChars) };
+    return { kind, text: finalize(rawText) };
   }
 
   if (kind === 'image') {
@@ -553,20 +691,92 @@ export async function extractDocumentText(
         }
       },
     });
-    const text = normalizeExtractedAcademicText(String(result?.data?.text || '')).slice(0, maxChars);
+    const text = finalize(String(result?.data?.text || ''));
     return { kind, text: text ? `[Page 1]\n${text}` : '' };
   }
 
   if (kind === 'docx') {
     onProgress?.(`Reading Word document ${file.name}…`);
-    const rawText = await extractDocxText(file, maxChars);
-    return { kind, text: normalizeExtractedAcademicText(rawText).slice(0, maxChars) };
+    const rawText = await extractDocxText(file, maxChars, preserveTablesForKind(preserveLines));
+    return { kind, text: finalize(rawText) };
   }
 
   // Legacy .doc / .ppt
   onProgress?.(`Extracting text from ${file.name}…`);
   const rawText = await extractLegacyOfficeBinaryText(file, maxChars);
-  return { kind, text: normalizeExtractedAcademicText(rawText).slice(0, maxChars) };
+  return { kind, text: finalize(rawText) };
+}
+
+function preserveTablesForKind(preserveLines: boolean): boolean {
+  return preserveLines;
+}
+
+async function compressImageToDataUrl(file: File, maxDim = 1600): Promise<string> {
+  if (typeof window === 'undefined' || typeof document === 'undefined') return '';
+  return new Promise((resolve) => {
+    const reader = new FileReader();
+    reader.onerror = () => resolve('');
+    reader.onload = () => {
+      const src = typeof reader.result === 'string' ? reader.result : '';
+      if (!src) {
+        resolve('');
+        return;
+      }
+      const img = new Image();
+      img.onerror = () => resolve(src);
+      img.onload = () => {
+        const scale = Math.min(1, maxDim / Math.max(img.width || 1, img.height || 1));
+        const w = Math.max(1, Math.round(img.width * scale));
+        const h = Math.max(1, Math.round(img.height * scale));
+        const canvas = document.createElement('canvas');
+        canvas.width = w;
+        canvas.height = h;
+        const ctx = canvas.getContext('2d');
+        if (!ctx) {
+          resolve(src);
+          return;
+        }
+        ctx.fillStyle = '#ffffff';
+        ctx.fillRect(0, 0, w, h);
+        ctx.drawImage(img, 0, 0, w, h);
+        try {
+          resolve(canvas.toDataURL('image/jpeg', 0.85));
+        } catch {
+          resolve(src);
+        }
+      };
+      img.src = src;
+    };
+    reader.readAsDataURL(file);
+  });
+}
+
+/**
+ * Prepares any uploaded school finance file (Excel .xlsx, Word .docx, PDF, CSV, TXT,
+ * or phone photo JPG/PNG/WEBP) for `/api/ai/finance-extract` with full table row
+ * preservation and Vision AI image support.
+ */
+export async function prepareFinanceFilePayload(
+  file: File,
+  onProgress?: (msg: string) => void,
+): Promise<{ name: string; text: string; imageDataUrl?: string }> {
+  const kind = detectDocumentKind(file);
+  const lower = file.name.toLowerCase();
+
+  if (kind === 'image') {
+    onProgress?.(`Preparing photo ${file.name} for Vision AI…`);
+    const imageDataUrl = await compressImageToDataUrl(file, 1600);
+    return { name: file.name, text: '', imageDataUrl: imageDataUrl || undefined };
+  }
+
+  if (lower.endsWith('.csv') || lower.endsWith('.tsv') || lower.endsWith('.txt')) {
+    onProgress?.(`Reading ${file.name}…`);
+    const text = (await file.text()).replace(/\r\n/g, '\n').replace(/\r/g, '\n').trim();
+    return { name: file.name, text: text.slice(0, 32_000) };
+  }
+
+  const extracted = await extractDocumentText(file, 32_000, onProgress, { preserveLines: true });
+  return { name: file.name, text: (extracted.text || '').trim() };
 }
 
 /**
