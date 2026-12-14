@@ -1,20 +1,77 @@
 'use client';
 
+import { useEffect, useState, useCallback } from 'react';
 import {
   UserGroupIcon, AcademicCapIcon, ChartBarIcon,
   ClipboardDocumentListIcon, TrophyIcon, DocumentTextIcon,
-  ArrowRightIcon, ArrowPathIcon, CogIcon
+  ArrowRightIcon, ArrowPathIcon, CogIcon, ClipboardDocumentCheckIcon,
+  ExclamationTriangleIcon, CheckCircleIcon, BookOpenIcon,
 } from '@/lib/icons';
 import Link from 'next/link';
-import { SparkCard, RadialRing, CHART_COLORS } from '@/components/charts';
 
 interface DashStats { label: string; value: string | number; icon: any; gradient: string }
 interface Activity { id: string; title: string; desc: string; time: string; icon: any; color: string }
 interface QuickAction { name: string; href: string; icon: any; desc: string }
 interface Slot { id: string; start_time: string; subject: string; room: string | null; school_name?: string }
 
+interface SchoolOversightData {
+  schoolId: string;
+  schoolName: string;
+  termLabel: string;
+  periodLabel: string;
+  kpis: {
+    totalStudents: number;
+    totalClasses: number;
+    avgScore: number | null;
+    scoredStudents: number;
+    examsDone: number;
+    distinctExamsCount: number;
+    studentsTested: number;
+    avgExamScore: number | null;
+    workSubmitted: number;
+    workGraded: number;
+    reportsPublished: number;
+    reportsDraft: number;
+    attendanceRate: number | null;
+    measuredAttendanceCount: number;
+  };
+  classes: Array<{
+    id: string | null;
+    name: string;
+    studentCount: number;
+    examsDone: number;
+    workSubmitted: number;
+    reportsPublished: number;
+    avgScore: number | null;
+    attendanceRate: number | null;
+  }>;
+  recentExams: Array<{
+    examId: string;
+    title: string;
+    completedCount: number;
+    avgScore: number | null;
+    latestAt: string;
+  }>;
+  topPerformers: Array<{
+    id: string;
+    name: string;
+    className: string;
+    avgScore: number | null;
+    examsDone: number;
+  }>;
+  needsAttention: Array<{
+    id: string;
+    name: string;
+    className: string;
+    avgScore: number | null;
+    examsDone: number;
+    workSubmitted: number;
+    reportsPublished: number;
+  }>;
+}
+
 interface SchoolDashboardProps {
-  profile: { full_name: string | null; email: string };
+  profile: { full_name: string | null; email: string; school_name?: string | null };
   stats: DashStats[];
   activities: Activity[];
   upcomingSlots: Slot[];
@@ -23,200 +80,468 @@ interface SchoolDashboardProps {
   onRefresh: () => void;
 }
 
-export default function SchoolDashboard({ profile, stats, activities, upcomingSlots, quickActions, dataLoading, onRefresh }: SchoolDashboardProps) {
-  return (
-    <div className="space-y-6">
+function scoreTone(score: number | null): string {
+  if (score == null) return 'bg-muted text-muted-foreground';
+  if (score >= 75) return 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300';
+  if (score >= 50) return 'bg-amber-500/15 text-amber-800 dark:text-amber-300';
+  return 'bg-rose-500/15 text-rose-700 dark:text-rose-300';
+}
 
-      {/* Stats Grid */}
-      <div>
-        <div className="flex items-center justify-between mb-2">
-          <p className="text-[10px] font-black uppercase tracking-widest text-muted-foreground">Live Stats</p>
-          <button onClick={onRefresh} disabled={dataLoading}
-            className="flex items-center gap-1.5 px-3 py-1.5 text-[10px] font-black uppercase tracking-widest text-muted-foreground hover:text-foreground bg-card shadow-sm hover:bg-muted border border-border rounded-xl transition-all disabled:opacity-40">
-            <ArrowPathIcon className={`w-3.5 h-3.5 ${dataLoading ? 'animate-spin' : ''}`} />
-            Refresh
-          </button>
-        </div>
-        <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-6">
-          {dataLoading
-            ? Array.from({ length: 4 }).map((_, i) => (
-              <div key={i} className="bg-card/90 backdrop-blur-2xl border border-border/80 rounded-3xl p-4 sm:p-6 shadow-xl animate-pulse">
-                <div className="h-10 w-10 bg-muted rounded-xl mb-4" />
-                <div className="h-8 bg-muted rounded w-1/2 mb-2" />
-                <div className="h-4 bg-card shadow-sm rounded w-2/3" />
-              </div>
-            ))
-            : stats.map(({ label, value, icon: Icon, gradient }) => (
-              <div key={label} className="bg-card shadow-sm border border-border border-t-2 border-t-brand-red-600 rounded-xl p-5 sm:p-7 hover:bg-white/8 transition-all group relative overflow-hidden">
-                <div className={`absolute top-0 right-0 w-24 h-24 bg-gradient-to-br ${gradient} opacity-[0.03] blur-2xl -mr-12 -mt-12 group-hover:scale-150 transition-transform`} />
-                <div className="flex items-start justify-between mb-5 relative z-10">
-                  <div className={`w-10 h-10 sm:w-12 sm:h-12 rounded-xl bg-gradient-to-br ${gradient} flex items-center justify-center shadow-xl group-hover:scale-110 transition-transform`}>
-                    <Icon className="h-5 w-5 sm:h-6 sm:w-6 text-foreground" />
-                  </div>
-                  <span className="text-[8px] sm:text-[10px] font-black text-brand-red-600 uppercase tracking-[0.2em] bg-brand-red-600/5 px-2 py-0.5 rounded-full border border-brand-red-600/20">Live</span>
-                </div>
-                <p className="text-2xl sm:text-4xl font-black text-foreground tracking-tight tabular-nums relative z-10">{value}</p>
-                <p className="text-[10px] sm:text-xs text-muted-foreground font-black uppercase tracking-widest mt-1.5 relative z-10">{label}</p>
-              </div>
-            ))}
+export default function SchoolDashboard({
+  profile,
+  activities,
+  upcomingSlots,
+  dataLoading,
+  onRefresh,
+}: SchoolDashboardProps) {
+  const [oversight, setOversight] = useState<SchoolOversightData | null>(null);
+  const [loadingOversight, setLoadingOversight] = useState(true);
+
+  const loadOversight = useCallback(async () => {
+    setLoadingOversight(true);
+    try {
+      const res = await fetch('/api/dashboard/school-oversight', { cache: 'no-store' });
+      if (res.ok) {
+        const json = await res.json();
+        if (json?.data) setOversight(json.data);
+      }
+    } catch {
+      // keep existing state on transient network error
+    } finally {
+      setLoadingOversight(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    void loadOversight();
+  }, [loadOversight]);
+
+  const handleRefreshAll = () => {
+    onRefresh();
+    void loadOversight();
+  };
+
+  const k = oversight?.kpis;
+  const reportPct = k && k.totalStudents > 0 ? Math.round((k.reportsPublished / k.totalStudents) * 100) : 0;
+  const isBusy = dataLoading || loadingOversight;
+
+  return (
+    <div className="space-y-5">
+      {/* Executive School Oversight Header */}
+      <div className="rounded-2xl border border-border bg-card p-4 sm:p-6 shadow-sm">
+        <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
+          <div className="min-w-0">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-500/30 bg-emerald-500/10 px-2.5 py-0.5 text-[10px] font-black uppercase tracking-wider text-emerald-700 dark:text-emerald-300">
+                <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />
+                Partner School Oversight
+              </span>
+              {oversight && (
+                <span className="rounded-full border border-border bg-muted/50 px-2.5 py-0.5 text-[10px] font-bold text-muted-foreground">
+                  {oversight.termLabel} · {oversight.periodLabel}
+                </span>
+              )}
+            </div>
+            <h1 className="mt-2 text-xl sm:text-2xl font-black tracking-tight text-foreground truncate">
+              {oversight?.schoolName || profile.school_name || profile.full_name || 'School Portal'}
+            </h1>
+            <p className="mt-0.5 text-xs sm:text-sm text-muted-foreground">
+              Live oversight of student performance, exams completed, classwork, attendance, and published term results.
+            </p>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
+            <Link
+              href="/dashboard/school-overview"
+              className="inline-flex min-h-10 items-center gap-1.5 rounded-xl bg-primary px-3.5 py-2 text-xs font-black text-primary-foreground shadow-sm hover:opacity-90 transition-opacity"
+            >
+              <ChartBarIcon className="h-4 w-4" />
+              <span>Performance Monitor</span>
+            </Link>
+            <Link
+              href="/dashboard/results"
+              className="inline-flex min-h-10 items-center gap-1.5 rounded-xl bg-emerald-700 hover:bg-emerald-800 px-3.5 py-2 text-xs font-black text-white shadow-sm transition-colors"
+            >
+              <DocumentTextIcon className="h-4 w-4" />
+              <span>View &amp; Print Results</span>
+            </Link>
+            <Link
+              href="/dashboard/classes"
+              className="inline-flex min-h-10 items-center gap-1.5 rounded-xl border border-border bg-background px-3 py-2 text-xs font-bold text-foreground hover:bg-muted transition-colors"
+            >
+              <UserGroupIcon className="h-4 w-4" />
+              <span>Classes</span>
+            </Link>
+            <button
+              type="button"
+              onClick={handleRefreshAll}
+              disabled={isBusy}
+              aria-label="Refresh school oversight"
+              className="inline-flex min-h-10 items-center gap-1.5 rounded-xl border border-border bg-background px-3 py-2 text-xs font-bold text-muted-foreground hover:text-foreground hover:bg-muted transition-colors disabled:opacity-50"
+            >
+              <ArrowPathIcon className={`h-4 w-4 ${isBusy ? 'animate-spin' : ''}`} />
+              <span className="hidden sm:inline">Refresh</span>
+            </button>
+          </div>
         </div>
       </div>
 
-
-      {/* Main Grid: Activity + Sidebar */}
-      <div className="grid grid-cols-1 xl:grid-cols-3 gap-6">
-
-        {/* Left: Recent Activity */}
-        <div className="xl:col-span-2 space-y-6">
-
-          <div className="bg-background border border-border rounded-xl p-6 sm:p-8 shadow-2xl">
-            <div className="flex items-center justify-between mb-8">
-              <div>
-                <h2 className="text-xl font-black text-foreground tracking-tight">Recent Activity</h2>
-                <p className="text-xs text-muted-foreground font-medium uppercase tracking-widest mt-1">Live Platform Pulse</p>
-              </div>
-              <button onClick={onRefresh}
-                className="p-3 rounded-xl bg-card shadow-sm hover:bg-muted text-muted-foreground hover:text-foreground border border-border transition-all group">
-                <ArrowPathIcon className={`w-4 h-4 ${dataLoading ? 'animate-spin' : 'group-active:rotate-180 transition-transform'}`} />
-              </button>
+      {/* 6 Real Live Academic Oversight KPIs */}
+      <div className="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-6 gap-3">
+        {loadingOversight && !oversight ? (
+          Array.from({ length: 6 }).map((_, i) => (
+            <div key={i} className="rounded-2xl border border-border bg-card p-4 animate-pulse space-y-2.5">
+              <div className="h-4 w-20 rounded bg-muted" />
+              <div className="h-7 w-14 rounded bg-muted" />
+              <div className="h-3 w-24 rounded bg-muted/70" />
             </div>
-            {dataLoading ? (
-              <div className="space-y-4">
-                {[1, 2, 3, 4].map(i => (
-                  <div key={i} className="flex items-center gap-4 animate-pulse">
-                    <div className="w-11 h-11 bg-card shadow-sm rounded-xl flex-shrink-0" />
-                    <div className="flex-1 space-y-3">
-                      <div className="h-4 bg-card shadow-sm rounded w-3/4" />
-                      <div className="h-3 bg-card shadow-sm rounded w-1/2 opacity-50" />
-                    </div>
-                  </div>
-                ))}
+          ))
+        ) : (
+          <>
+            <div className="rounded-2xl border border-border bg-card p-4 shadow-sm">
+              <div className="flex items-center justify-between text-muted-foreground">
+                <span className="text-[10px] font-black uppercase tracking-wider">Learners</span>
+                <UserGroupIcon className="h-4 w-4 text-primary" />
               </div>
-            ) : activities.length === 0 ? (
-              <div className="text-center py-16 bg-white/[0.02] border border-dashed border-border rounded-xl">
-                <div className="w-16 h-16 bg-card shadow-sm rounded-full flex items-center justify-center mx-auto mb-4 border border-border">
-                  <ClipboardDocumentListIcon className="w-8 h-8 text-muted-foreground" />
-                </div>
-                <p className="text-muted-foreground font-bold uppercase tracking-widest text-xs">No recent activity yet</p>
+              <p className="mt-2 text-2xl font-black tabular-nums text-foreground">{k?.totalStudents ?? 0}</p>
+              <p className="mt-0.5 text-[11px] text-muted-foreground">{k?.totalClasses ?? 0} active class{k?.totalClasses === 1 ? '' : 'es'}</p>
+            </div>
+
+            <div className="rounded-2xl border border-border bg-card p-4 shadow-sm">
+              <div className="flex items-center justify-between text-muted-foreground">
+                <span className="text-[10px] font-black uppercase tracking-wider">School Avg</span>
+                <TrophyIcon className="h-4 w-4 text-amber-600 dark:text-amber-400" />
+              </div>
+              <p className="mt-2 text-2xl font-black tabular-nums text-foreground">
+                {k?.avgScore != null ? `${k.avgScore}%` : '—'}
+              </p>
+              <p className="mt-0.5 text-[11px] text-muted-foreground">{k?.scoredStudents ?? 0} learners graded</p>
+            </div>
+
+            <div className="rounded-2xl border border-border bg-card p-4 shadow-sm">
+              <div className="flex items-center justify-between text-muted-foreground">
+                <span className="text-[10px] font-black uppercase tracking-wider">Exams Done</span>
+                <ClipboardDocumentCheckIcon className="h-4 w-4 text-emerald-600 dark:text-emerald-400" />
+              </div>
+              <p className="mt-2 text-2xl font-black tabular-nums text-foreground">{k?.examsDone ?? 0}</p>
+              <p className="mt-0.5 text-[11px] text-muted-foreground">
+                {k?.avgExamScore != null ? `${k.avgExamScore}% avg · ${k.studentsTested} sat` : `${k?.distinctExamsCount ?? 0} CBT paper${k?.distinctExamsCount === 1 ? '' : 's'}`}
+              </p>
+            </div>
+
+            <div className="rounded-2xl border border-border bg-card p-4 shadow-sm">
+              <div className="flex items-center justify-between text-muted-foreground">
+                <span className="text-[10px] font-black uppercase tracking-wider">Classwork</span>
+                <BookOpenIcon className="h-4 w-4 text-sky-600 dark:text-sky-400" />
+              </div>
+              <p className="mt-2 text-2xl font-black tabular-nums text-foreground">{k?.workSubmitted ?? 0}</p>
+              <p className="mt-0.5 text-[11px] text-muted-foreground">{k?.workGraded ?? 0} graded submissions</p>
+            </div>
+
+            <div className="rounded-2xl border border-border bg-card p-4 shadow-sm">
+              <div className="flex items-center justify-between text-muted-foreground">
+                <span className="text-[10px] font-black uppercase tracking-wider">Term Reports</span>
+                <DocumentTextIcon className="h-4 w-4 text-violet-600 dark:text-violet-400" />
+              </div>
+              <p className="mt-2 text-2xl font-black tabular-nums text-foreground">
+                {k?.reportsPublished ?? 0}<span className="text-sm font-bold text-muted-foreground">/{k?.totalStudents ?? 0}</span>
+              </p>
+              <div className="mt-1.5 h-1.5 w-full rounded-full bg-muted overflow-hidden">
+                <div className="h-full rounded-full bg-violet-600 transition-all" style={{ width: `${reportPct}%` }} />
+              </div>
+            </div>
+
+            <div className="rounded-2xl border border-border bg-card p-4 shadow-sm">
+              <div className="flex items-center justify-between text-muted-foreground">
+                <span className="text-[10px] font-black uppercase tracking-wider">Attendance</span>
+                <CheckCircleIcon className="h-4 w-4 text-emerald-600 dark:text-emerald-400" />
+              </div>
+              <p className="mt-2 text-2xl font-black tabular-nums text-foreground">
+                {k?.attendanceRate != null ? `${k.attendanceRate}%` : '—'}
+              </p>
+              <p className="mt-0.5 text-[11px] text-muted-foreground">{k?.measuredAttendanceCount ?? 0} measured</p>
+            </div>
+          </>
+        )}
+      </div>
+
+      {/* Main Oversight Workspace */}
+      <div className="grid grid-cols-1 xl:grid-cols-3 gap-5">
+        {/* Left 2 Columns: Class Oversight + Exams Done + Student Highlights */}
+        <div className="xl:col-span-2 space-y-5">
+          {/* Class-by-Class Oversight */}
+          <section className="rounded-2xl border border-border bg-card overflow-hidden shadow-sm">
+            <div className="flex items-center justify-between gap-2 px-4 sm:px-5 py-3.5 border-b border-border">
+              <div>
+                <h2 className="text-sm font-black text-foreground">Class-by-Class Oversight</h2>
+                <p className="text-[11px] text-muted-foreground">Live breakdown of exams completed, classwork, reports, and average score per class.</p>
+              </div>
+              <Link href="/dashboard/school-overview" className="text-xs font-bold text-primary hover:underline shrink-0">
+                Full Monitor →
+              </Link>
+            </div>
+
+            {!oversight?.classes.length ? (
+              <div className="p-8 text-center text-xs text-muted-foreground">
+                {loadingOversight ? 'Loading class performance…' : 'No active classes recorded for this school yet.'}
               </div>
             ) : (
-              <div className="space-y-2">
-                {activities.map((a) => (
-                  <div key={a.id} className="group flex items-start gap-4 p-4 rounded-xl hover:bg-white/[0.03] transition-all border border-transparent hover:border-border">
-                    <div className={`w-11 h-11 rounded-xl flex items-center justify-center flex-shrink-0 shadow-lg ${a.color} group-hover:scale-110 transition-transform`}>
-                      <a.icon className="h-5 w-5" />
+              <>
+                {/* Mobile cards */}
+                <div className="divide-y divide-border sm:hidden">
+                  {oversight.classes.map((cls) => (
+                    <div key={cls.id || cls.name} className="p-3.5 space-y-2">
+                      <div className="flex items-center justify-between gap-2">
+                        <div className="min-w-0">
+                          {cls.id ? (
+                            <Link href={`/dashboard/classes/${cls.id}`} className="text-sm font-bold text-foreground hover:text-primary truncate block">
+                              {cls.name}
+                            </Link>
+                          ) : (
+                            <p className="text-sm font-bold text-foreground truncate">{cls.name}</p>
+                          )}
+                          <p className="text-[11px] text-muted-foreground">{cls.studentCount} learner{cls.studentCount === 1 ? '' : 's'}</p>
+                        </div>
+                        <span className={`rounded-full px-2.5 py-0.5 text-xs font-black tabular-nums ${scoreTone(cls.avgScore)}`}>
+                          {cls.avgScore != null ? `${cls.avgScore}%` : 'Pending'}
+                        </span>
+                      </div>
+                      <div className="grid grid-cols-3 gap-1.5 text-[11px]">
+                        <div className="rounded-lg bg-muted/40 px-2 py-1 text-center">
+                          <span className="font-black text-foreground">{cls.examsDone}</span>
+                          <span className="block text-[9px] uppercase text-muted-foreground">Exams</span>
+                        </div>
+                        <div className="rounded-lg bg-muted/40 px-2 py-1 text-center">
+                          <span className="font-black text-foreground">{cls.workSubmitted}</span>
+                          <span className="block text-[9px] uppercase text-muted-foreground">Work</span>
+                        </div>
+                        <div className="rounded-lg bg-muted/40 px-2 py-1 text-center">
+                          <span className="font-black text-foreground">{cls.reportsPublished}/{cls.studentCount}</span>
+                          <span className="block text-[9px] uppercase text-muted-foreground">Reports</span>
+                        </div>
+                      </div>
                     </div>
-                    <div className="flex-1 min-w-0">
-                      <p className="font-bold text-foreground text-sm tracking-tight group-hover:text-primary transition-colors uppercase leading-none mt-1">{a.title}</p>
-                      <p className="text-xs text-muted-foreground mt-2 font-medium truncate">{a.desc}</p>
+                  ))}
+                </div>
+
+                {/* Desktop table */}
+                <div className="hidden sm:block overflow-x-auto">
+                  <table className="w-full text-xs">
+                    <thead>
+                      <tr className="border-b border-border bg-muted/20 text-[10px] font-black uppercase tracking-wider text-muted-foreground">
+                        <th className="text-left px-5 py-2.5">Class</th>
+                        <th className="text-center px-3 py-2.5">Learners</th>
+                        <th className="text-center px-3 py-2.5">Exams Done</th>
+                        <th className="text-center px-3 py-2.5">Work Done</th>
+                        <th className="text-center px-3 py-2.5">Reports</th>
+                        <th className="text-center px-4 py-2.5">Avg Score</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-border">
+                      {oversight.classes.map((cls) => (
+                        <tr key={cls.id || cls.name} className="hover:bg-muted/25 transition-colors">
+                          <td className="px-5 py-3 font-bold text-foreground">
+                            {cls.id ? (
+                              <Link href={`/dashboard/classes/${cls.id}`} className="hover:text-primary hover:underline">
+                                {cls.name}
+                              </Link>
+                            ) : cls.name}
+                          </td>
+                          <td className="px-3 py-3 text-center tabular-nums text-muted-foreground font-semibold">{cls.studentCount}</td>
+                          <td className="px-3 py-3 text-center tabular-nums font-bold text-foreground">{cls.examsDone}</td>
+                          <td className="px-3 py-3 text-center tabular-nums font-bold text-foreground">{cls.workSubmitted}</td>
+                          <td className="px-3 py-3 text-center tabular-nums text-muted-foreground font-semibold">
+                            {cls.reportsPublished}/{cls.studentCount}
+                          </td>
+                          <td className="px-4 py-3 text-center">
+                            <span className={`inline-block rounded-full px-2.5 py-0.5 text-[11px] font-black tabular-nums ${scoreTone(cls.avgScore)}`}>
+                              {cls.avgScore != null ? `${cls.avgScore}%` : 'Pending'}
+                            </span>
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </>
+            )}
+          </section>
+
+          {/* Recent Exams Completed */}
+          <section className="rounded-2xl border border-border bg-card p-4 sm:p-5 shadow-sm space-y-3">
+            <div className="flex items-center justify-between gap-2">
+              <div>
+                <h2 className="text-sm font-black text-foreground">Exams &amp; CBT Assessments Completed</h2>
+                <p className="text-[11px] text-muted-foreground">Live summary of exams sat by your students this term.</p>
+              </div>
+              <Link href="/dashboard/grades" className="text-xs font-bold text-primary hover:underline shrink-0">
+                Gradebook →
+              </Link>
+            </div>
+            {!oversight?.recentExams.length ? (
+              <div className="rounded-xl border border-dashed border-border p-6 text-center text-xs text-muted-foreground">
+                No completed CBT exam sessions recorded yet this term.
+              </div>
+            ) : (
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                {oversight.recentExams.map((ex) => (
+                  <div key={ex.examId} className="rounded-xl border border-border bg-background p-3 flex items-center justify-between gap-3">
+                    <div className="min-w-0">
+                      <p className="text-xs font-bold text-foreground truncate">{ex.title}</p>
+                      <p className="text-[11px] text-muted-foreground mt-0.5">
+                        {ex.completedCount} student{ex.completedCount === 1 ? '' : 's'} completed
+                      </p>
                     </div>
-                    <span className="text-[10px] font-black text-muted-foreground uppercase tracking-widest whitespace-nowrap mt-1 bg-card shadow-sm px-2 py-0.5 rounded-full border border-border">
-                      {a.time}
+                    <span className={`shrink-0 rounded-full px-2.5 py-0.5 text-xs font-black tabular-nums ${scoreTone(ex.avgScore)}`}>
+                      {ex.avgScore != null ? `${ex.avgScore}%` : '—'}
                     </span>
                   </div>
                 ))}
               </div>
             )}
+          </section>
+
+          {/* Top Performers & Needs Attention Side-by-Side */}
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            <section className="rounded-2xl border border-border bg-card p-4 sm:p-5 shadow-sm space-y-3">
+              <div className="flex items-center justify-between">
+                <h2 className="text-xs font-black uppercase tracking-wider text-foreground flex items-center gap-1.5">
+                  <TrophyIcon className="h-4 w-4 text-amber-500" />
+                  Top Performers
+                </h2>
+                <Link href="/dashboard/school-overview" className="text-[11px] font-bold text-primary hover:underline">All</Link>
+              </div>
+              {!oversight?.topPerformers.length ? (
+                <p className="text-xs text-muted-foreground py-4 text-center">Scores will appear once exams or term reports are graded.</p>
+              ) : (
+                <div className="space-y-2.5">
+                  {oversight.topPerformers.map((stu, idx) => (
+                    <div key={stu.id} className="flex items-center justify-between gap-2">
+                      <div className="flex items-center gap-2.5 min-w-0">
+                        <span className="w-5 text-center text-xs font-black text-muted-foreground">{idx + 1}</span>
+                        <div className="min-w-0">
+                          <p className="text-xs font-bold text-foreground truncate">{stu.name}</p>
+                          <p className="text-[10px] text-muted-foreground truncate">
+                            {stu.className}{stu.examsDone > 0 ? ` · ${stu.examsDone} exam${stu.examsDone === 1 ? '' : 's'}` : ''}
+                          </p>
+                        </div>
+                      </div>
+                      <span className={`shrink-0 rounded-full px-2 py-0.5 text-[11px] font-black tabular-nums ${scoreTone(stu.avgScore)}`}>
+                        {stu.avgScore != null ? `${stu.avgScore}%` : '—'}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </section>
+
+            <section className="rounded-2xl border border-border bg-card p-4 sm:p-5 shadow-sm space-y-3">
+              <div className="flex items-center justify-between">
+                <h2 className="text-xs font-black uppercase tracking-wider text-foreground flex items-center gap-1.5">
+                  <ExclamationTriangleIcon className="h-4 w-4 text-rose-500" />
+                  Needs Attention
+                </h2>
+                <Link href="/dashboard/school-overview" className="text-[11px] font-bold text-primary hover:underline">Review</Link>
+              </div>
+              {!oversight?.needsAttention.length ? (
+                <p className="text-xs text-emerald-700 dark:text-emerald-300 font-semibold py-4 text-center">
+                  All active learners are on track!
+                </p>
+              ) : (
+                <div className="space-y-2.5">
+                  {oversight.needsAttention.map((stu) => (
+                    <div key={stu.id} className="flex items-center justify-between gap-2">
+                      <div className="min-w-0">
+                        <p className="text-xs font-bold text-foreground truncate">{stu.name}</p>
+                        <p className="text-[10px] text-muted-foreground truncate">
+                          {stu.className} · {stu.avgScore != null ? 'Score below 50%' : 'No exam/work recorded yet'}
+                        </p>
+                      </div>
+                      <span className={`shrink-0 rounded-full px-2 py-0.5 text-[11px] font-black tabular-nums ${scoreTone(stu.avgScore)}`}>
+                        {stu.avgScore != null ? `${stu.avgScore}%` : 'No data'}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </section>
           </div>
         </div>
 
-        {/* Right Sidebar */}
+        {/* Right Column: Quick Links, Timetable, Recent Pulse */}
         <div className="space-y-5">
-          <div className="bg-gradient-to-br from-primary/20 to-primary/20 border border-primary/20 rounded-xl p-6">
-            <div className="flex items-center gap-3 mb-4">
-              <div className="w-12 h-12 rounded-xl bg-gradient-to-br from-primary to-primary flex items-center justify-center text-xl font-black text-foreground">
-                {(profile.full_name ?? 'S')[0].toUpperCase()}
-              </div>
-              <div>
-                <p className="font-bold text-foreground truncate">{profile.full_name}</p>
-                <p className="text-xs text-muted-foreground truncate">{profile.email}</p>
-              </div>
-            </div>
-            <span className="inline-flex items-center px-3 py-1 rounded-full text-xs font-bold border bg-primary/20 text-primary border-primary/30">School</span>
-            <div className="mt-4 pt-4 border-t border-border flex flex-col gap-2">
-              <Link href="/dashboard/notifications" className="flex items-center gap-2 text-xs text-muted-foreground hover:text-foreground transition-colors">
-                <CogIcon className="w-4 h-4" /> Notification Controls
+          {/* Quick Monitoring & Reports Navigation */}
+          <div className="rounded-2xl border border-border bg-card p-4 sm:p-5 shadow-sm space-y-2">
+            <h3 className="text-xs font-black uppercase tracking-wider text-muted-foreground mb-2">School Monitoring Tools</h3>
+            {[
+              { label: 'Full Performance Monitor & PDF', href: '/dashboard/school-overview', icon: ChartBarIcon },
+              { label: 'Term Report Cards (View & Print)', href: '/dashboard/results', icon: DocumentTextIcon },
+              { label: 'Executive School Reports', href: '/dashboard/school-reports', icon: ClipboardDocumentListIcon },
+              { label: 'Students & Enrollment', href: '/dashboard/students', icon: UserGroupIcon },
+              { label: 'Gradebook & Outcomes', href: '/dashboard/grades', icon: TrophyIcon },
+              { label: 'Notification & Profile Settings', href: '/dashboard/profile', icon: CogIcon },
+            ].map(({ label, href, icon: Icon }) => (
+              <Link
+                key={href}
+                href={href}
+                className="flex items-center gap-2.5 rounded-xl border border-transparent hover:border-border hover:bg-muted/50 px-3 py-2 text-xs font-bold text-foreground transition-colors group"
+              >
+                <Icon className="h-4 w-4 text-primary shrink-0" />
+                <span className="truncate flex-1">{label}</span>
+                <ArrowRightIcon className="h-3.5 w-3.5 text-muted-foreground group-hover:text-foreground transition-colors" />
               </Link>
-              <Link href="/dashboard/profile" className="flex items-center gap-2 text-xs text-muted-foreground hover:text-foreground transition-colors">
-                <AcademicCapIcon className="w-4 h-4" /> School Profile
-              </Link>
-            </div>
+            ))}
           </div>
 
           {/* Upcoming Schedule */}
-          <div className="bg-card/90 backdrop-blur-2xl border border-border/80 rounded-3xl p-4 sm:p-6 shadow-xl">
-            <div className="flex items-center justify-between mb-4">
-              <h3 className="font-bold text-foreground text-sm">What's Next</h3>
-              <Link href="/dashboard/timetable" className="text-[10px] font-black text-primary uppercase tracking-widest hover:underline">Full View</Link>
+          <div className="rounded-2xl border border-border bg-card p-4 sm:p-5 shadow-sm">
+            <div className="flex items-center justify-between mb-3">
+              <h3 className="text-xs font-black uppercase tracking-wider text-muted-foreground">Upcoming Classes</h3>
+              <Link href="/dashboard/timetable" className="text-[11px] font-bold text-primary hover:underline">Full View</Link>
             </div>
             <div className="space-y-2">
-              {upcomingSlots.length > 0 ? upcomingSlots.map(slot => (
-                <div key={slot.id} className="p-3 bg-card shadow-sm border border-border rounded-xl relative overflow-hidden">
+              {upcomingSlots.length > 0 ? upcomingSlots.slice(0, 4).map(slot => (
+                <div key={slot.id} className="p-3 bg-background border border-border rounded-xl relative overflow-hidden">
                   <div className="absolute top-0 left-0 bottom-0 w-1 bg-primary" />
                   <div className="flex justify-between items-start gap-2">
                     <p className="text-xs font-bold text-foreground truncate">{slot.subject}</p>
-                    <span className="text-[9px] font-black text-primary bg-primary/10 px-1.5 py-0.5 rounded shadow-sm whitespace-nowrap">{slot.start_time}</span>
+                    <span className="text-[10px] font-black text-primary bg-primary/10 px-1.5 py-0.5 rounded whitespace-nowrap">{slot.start_time}</span>
                   </div>
                   <p className="text-[10px] text-muted-foreground mt-1 truncate">
-                    {slot.room ? `📍 ${slot.room}` : 'No room set'}
-                    {slot.school_name && ` · ${slot.school_name}`}
+                    {slot.room ? `Room: ${slot.room}` : 'Scheduled session'}
                   </p>
                 </div>
               )) : (
-                <div className="text-center py-6 border border-dashed border-border rounded-xl">
-                  <p className="text-[10px] text-muted-foreground font-bold uppercase tracking-widest">No classes today</p>
+                <div className="text-center py-5 border border-dashed border-border rounded-xl">
+                  <p className="text-[11px] text-muted-foreground font-semibold">No classes scheduled today</p>
                 </div>
               )}
             </div>
           </div>
 
-          {/* Performance overview rings */}
-          {!dataLoading && stats.length >= 2 && (() => {
-            const pct = (val: string | number) => {
-              const n = typeof val === 'number' ? val : parseFloat(String(val).replace(/[^0-9.]/g, '')) || 0;
-              return Math.min(100, n);
-            };
-            return (
-              <div className="bg-card shadow-sm border border-border p-5 space-y-4">
-                <p className="text-[10px] font-black uppercase tracking-widest text-muted-foreground">Performance Rings</p>
-                <div className="flex items-center justify-around flex-wrap gap-4">
-                  {stats.slice(0, 3).map((s, i) => {
-                    const colors = [CHART_COLORS.primary, CHART_COLORS.emerald, CHART_COLORS.violet];
-                    const val = pct(s.value);
-                    return (
-                      <RadialRing
-                        key={s.label}
-                        value={val}
-                        max={Math.max(val, 100)}
-                        size={70}
-                        strokeWidth={7}
-                        color={colors[i % colors.length]}
-                        label={s.label.split(' ').slice(-1)[0]}
-                      />
-                    );
-                  })}
-                </div>
+          {/* Recent Platform Activity */}
+          <div className="rounded-2xl border border-border bg-card p-4 sm:p-5 shadow-sm">
+            <h3 className="text-xs font-black uppercase tracking-wider text-muted-foreground mb-3">Recent Activity</h3>
+            {activities.length === 0 ? (
+              <p className="text-xs text-muted-foreground text-center py-5 border border-dashed border-border rounded-xl">
+                No recent activity logged yet.
+              </p>
+            ) : (
+              <div className="space-y-2">
+                {activities.slice(0, 5).map((a) => (
+                  <div key={a.id} className="flex items-start gap-2.5 p-2.5 rounded-xl bg-background border border-border/60">
+                    <div className={`w-7 h-7 rounded-lg flex items-center justify-center shrink-0 ${a.color}`}>
+                      <a.icon className="h-3.5 w-3.5" />
+                    </div>
+                    <div className="min-w-0 flex-1">
+                      <p className="text-xs font-bold text-foreground truncate">{a.title}</p>
+                      <p className="text-[10px] text-muted-foreground truncate">{a.desc}</p>
+                    </div>
+                    <span className="text-[9px] font-bold text-muted-foreground whitespace-nowrap">{a.time}</span>
+                  </div>
+                ))}
               </div>
-            );
-          })()}
-
-          {/* Navigate To */}
-          <div className="bg-card/90 backdrop-blur-2xl border border-border/80 rounded-3xl p-4 sm:p-6 shadow-xl">
-            <h3 className="font-bold text-foreground text-sm mb-4">Navigate To</h3>
-            <div className="space-y-1">
-              {[
-                { label: 'Students', href: '/dashboard/students', icon: UserGroupIcon },
-                { label: 'Gradebook & Outcomes', href: '/dashboard/grades', icon: TrophyIcon },
-                { label: 'Reports', href: '/dashboard/results', icon: DocumentTextIcon },
-              ].map(({ label, href, icon: Icon }) => (
-                <Link key={label} href={href}
-                  className="flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm text-muted-foreground hover:bg-card hover:text-foreground transition-all group">
-                  <Icon className="w-4 h-4 group-hover:text-primary transition-colors" />
-                  {label}
-                  <ArrowRightIcon className="w-3.5 h-3.5 ml-auto opacity-0 group-hover:opacity-60 transition-opacity" />
-                </Link>
-              ))}
-            </div>
+            )}
           </div>
         </div>
       </div>

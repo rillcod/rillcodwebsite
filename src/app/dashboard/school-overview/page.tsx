@@ -43,10 +43,12 @@ interface StudentRow {
   class_label: string;
   session_status: StudentSessionStatus;
   avgGrade: number | null;
-  scoreSource: 'report' | 'assignments' | 'none';
+  scoreSource: 'report' | 'cbt' | 'assignments' | 'none';
   publishedReports: number;
   attendance: number | null;
   submissions: number;
+  examsDone: number;
+  avgExamScore: number | null;
 }
 
 interface ClassSummaryRow {
@@ -238,6 +240,7 @@ export default function SchoolOverviewPage() {
     const allSubs: any[] = [];
     const allAtt: any[] = [];
     const allReports: any[] = [];
+    const allCbt: any[] = [];
 
     for (let i = 0; i < ids.length; i += 150) {
       const chunk = ids.slice(i, i + 150);
@@ -265,7 +268,7 @@ export default function SchoolOverviewPage() {
       if (schoolId) repQ = repQ.eq('school_id', schoolId);
       if (sessionOr) repQ = repQ.or(sessionOr) as typeof repQ;
 
-      const [subsRes, attRes, repRes] = await Promise.all([
+      const [subsRes, attRes, repRes, cbtRes] = await Promise.all([
         supabase
           .from('assignment_submissions')
           .select('portal_user_id, user_id, grade, status, assignments(term_id)')
@@ -273,11 +276,18 @@ export default function SchoolOverviewPage() {
           .limit(5000),
         attQ,
         repQ,
+        supabase
+          .from('cbt_sessions')
+          .select('user_id, score, status, end_time, cbt_exams(term_id)')
+          .in('user_id', chunk)
+          .eq('status', 'completed')
+          .limit(4000),
       ]);
 
       if (subsRes.data?.length) allSubs.push(...subsRes.data);
       if (attRes.data?.length) allAtt.push(...attRes.data);
       if (repRes.data?.length) allReports.push(...repRes.data);
+      if (cbtRes.data?.length) allCbt.push(...cbtRes.data);
     }
 
     const subs = filterByAssignmentSession(allSubs, liveTermId);
@@ -288,14 +298,32 @@ export default function SchoolOverviewPage() {
       const createdMs = row.created_at ? Date.parse(row.created_at) : NaN;
       return Number.isFinite(createdMs) ? createdMs >= sessionStartMs : true;
     });
+    const cbtRows = allCbt.filter((row) => {
+      const exTerm = (row.cbt_exams as any)?.term_id;
+      if (liveTermId && exTerm === liveTermId) return true;
+      if (liveTermId && exTerm && exTerm !== liveTermId) return false;
+      const endMs = row.end_time ? Date.parse(row.end_time) : NaN;
+      return Number.isFinite(endMs) ? endMs >= sessionStartMs : true;
+    });
 
-    const subsByStudent = new Map<string, number[]>();
+    const cbtByStudent = new Map<string, { count: number; scores: number[] }>();
+    for (const c of cbtRows) {
+      const sid = c.user_id as string | undefined;
+      if (!sid) continue;
+      const entry = cbtByStudent.get(sid) ?? { count: 0, scores: [] };
+      entry.count += 1;
+      if (c.score != null && Number.isFinite(Number(c.score))) entry.scores.push(Number(c.score));
+      cbtByStudent.set(sid, entry);
+    }
+
+    const subsByStudent = new Map<string, { total: number; grades: number[] }>();
     for (const sub of subs) {
       const sid = sub.portal_user_id || sub.user_id;
-      if (!sid || sub.grade == null) continue;
-      const list = subsByStudent.get(sid) ?? [];
-      list.push(Number(sub.grade));
-      subsByStudent.set(sid, list);
+      if (!sid) continue;
+      const entry = subsByStudent.get(sid) ?? { total: 0, grades: [] };
+      entry.total += 1;
+      if (sub.grade != null && Number.isFinite(Number(sub.grade))) entry.grades.push(Number(sub.grade));
+      subsByStudent.set(sid, entry);
     }
 
     const reportsByStudent = new Map<string, { scores: number[]; participation: number[] }>();
@@ -331,13 +359,21 @@ export default function SchoolOverviewPage() {
       if (sessionStatus === 'withdrawn') continue;
 
       const repEntry = reportsByStudent.get(s.id);
-      const subGrades = subsByStudent.get(s.id) ?? [];
+      const subEntry = subsByStudent.get(s.id);
+      const subGrades = subEntry?.grades ?? [];
+      const cbtEntry = cbtByStudent.get(s.id);
+      const avgExamScore = cbtEntry && cbtEntry.scores.length > 0
+        ? Math.round(cbtEntry.scores.reduce((a, b) => a + b, 0) / cbtEntry.scores.length)
+        : null;
 
       let avgGrade: number | null = null;
       let scoreSource: StudentRow['scoreSource'] = 'none';
       if (repEntry && repEntry.scores.length > 0) {
         avgGrade = repEntry.scores.reduce((a, b) => a + b, 0) / repEntry.scores.length;
         scoreSource = 'report';
+      } else if (avgExamScore != null) {
+        avgGrade = avgExamScore;
+        scoreSource = 'cbt';
       } else if (subGrades.length > 0) {
         avgGrade = subGrades.reduce((a, b) => a + b, 0) / subGrades.length;
         scoreSource = 'assignments';
@@ -373,7 +409,9 @@ export default function SchoolOverviewPage() {
         scoreSource,
         publishedReports: repEntry?.scores.length ?? 0,
         attendance,
-        submissions: subGrades.length,
+        submissions: subEntry?.total ?? 0,
+        examsDone: cbtEntry?.count ?? 0,
+        avgExamScore,
       });
     }
 
@@ -407,6 +445,9 @@ export default function SchoolOverviewPage() {
       ? measured.reduce((sum, s) => sum + (s.attendance ?? 0), 0) / measured.length
       : 0;
     const withPublishedReport = scopedStudents.filter((s) => s.publishedReports > 0).length;
+    const totalExamsDone = scopedStudents.reduce((sum, s) => sum + s.examsDone, 0);
+    const studentsWithExams = scopedStudents.filter((s) => s.examsDone > 0).length;
+    const totalWorkDone = scopedStudents.reduce((sum, s) => sum + s.submissions, 0);
     return {
       active: scopedStudents.length,
       scoredCount: scored.length,
@@ -414,6 +455,9 @@ export default function SchoolOverviewPage() {
       measuredAttendanceCount: measured.length,
       avgAttendance,
       withPublishedReport,
+      totalExamsDone,
+      studentsWithExams,
+      totalWorkDone,
     };
   }, [scopedStudents]);
 
@@ -476,19 +520,17 @@ export default function SchoolOverviewPage() {
 
     autoTable(doc, {
       startY: 35,
-      head: [['Learner', 'Class / Section', 'Term Score', 'Attendance', 'Evidence']],
+      head: [['Learner', 'Class / Section', 'Term Score', 'Exams Done', 'Work Done', 'Attendance', 'Reports']],
       body: filtered.map((s) => [
         s.full_name,
         s.class_label,
         s.avgGrade == null ? 'Pending' : `${Math.round(s.avgGrade)}%`,
+        s.examsDone > 0 ? `${s.examsDone}${s.avgExamScore != null ? ` (${s.avgExamScore}%)` : ''}` : '0',
+        String(s.submissions),
         s.attendance == null ? 'Not recorded' : `${s.attendance}%`,
-        s.publishedReports > 0
-          ? `${s.publishedReports} report${s.publishedReports === 1 ? '' : 's'}`
-          : s.submissions > 0
-            ? `${s.submissions} task${s.submissions === 1 ? '' : 's'}`
-            : '—',
+        s.publishedReports > 0 ? `${s.publishedReports} published` : 'Pending',
       ]),
-      styles: { fontSize: 9 },
+      styles: { fontSize: 8.5 },
       headStyles: { fillColor: [30, 41, 59] },
     });
 
@@ -499,7 +541,7 @@ export default function SchoolOverviewPage() {
     doc.save(`${slug}-performance-${sessionBoundary.periodLabel.replace('/', '-')}.pdf`);
   }
 
-  if (authLoading || loading) {
+  if ((!profile && authLoading) || loading) {
     return (
       <div className="min-h-screen bg-background flex items-center justify-center mobile-page-root">
         <div className="w-10 h-10 border-4 border-primary border-t-transparent rounded-full animate-spin" />
@@ -630,7 +672,7 @@ export default function SchoolOverviewPage() {
       </header>
 
       {/* KPI Cards */}
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
+      <div className="grid grid-cols-2 lg:grid-cols-5 gap-3 sm:gap-4">
         <SparkCard
           label="Confirmed Learners"
           value={stats.active}
@@ -648,10 +690,18 @@ export default function SchoolOverviewPage() {
           sparkData={[50, Math.round(stats.avgScore * 0.9), Math.round(stats.avgScore)]}
         />
         <SparkCard
+          label="Exams Done"
+          value={stats.totalExamsDone}
+          subValue={`${stats.studentsWithExams} sat · ${stats.totalWorkDone} tasks`}
+          color={CHART_COLORS.emerald}
+          icon={BookOpenIcon}
+          sparkData={[0, Math.round(stats.totalExamsDone * 0.6), stats.totalExamsDone]}
+        />
+        <SparkCard
           label="Attendance Rate"
           value={stats.measuredAttendanceCount > 0 ? `${Math.round(stats.avgAttendance)}%` : '—'}
           subValue={`${stats.measuredAttendanceCount} measured`}
-          color={CHART_COLORS.emerald}
+          color={CHART_COLORS.blue}
           icon={ClipboardDocumentCheckIcon}
           sparkData={[65, Math.round(stats.avgAttendance * 0.92), Math.round(stats.avgAttendance)]}
         />
@@ -901,11 +951,9 @@ export default function SchoolOverviewPage() {
                     <p className="text-sm font-bold text-foreground truncate">{s.full_name}</p>
                     <p className="text-xs text-muted-foreground truncate mt-0.5">
                       {s.class_label}
-                      {s.publishedReports > 0
-                        ? ` · ${s.publishedReports} term report${s.publishedReports === 1 ? '' : 's'}`
-                        : s.submissions > 0
-                          ? ` · ${s.submissions} graded task${s.submissions === 1 ? '' : 's'}`
-                          : ''}
+                      {` · ${s.examsDone} exam${s.examsDone === 1 ? '' : 's'}`}
+                      {s.submissions > 0 ? ` · ${s.submissions} work` : ''}
+                      {s.publishedReports > 0 ? ` · ${s.publishedReports} report${s.publishedReports === 1 ? '' : 's'}` : ''}
                     </p>
                   </div>
                   <div className="flex flex-col items-end gap-1 shrink-0">
@@ -924,8 +972,10 @@ export default function SchoolOverviewPage() {
                     <th className="text-left px-5 py-3">Learner</th>
                     <th className="text-left px-4 py-3">Class / Section</th>
                     <th className="text-center px-4 py-3">Term Score</th>
+                    <th className="text-center px-3 py-3">Exams Done</th>
+                    <th className="text-center px-3 py-3">Work</th>
                     <th className="text-center px-4 py-3">Attendance</th>
-                    <th className="text-center px-5 py-3">Evidence</th>
+                    <th className="text-center px-5 py-3">Reports</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-border">
@@ -946,20 +996,29 @@ export default function SchoolOverviewPage() {
                       <td className="px-4 py-3 text-center">
                         <ScoreBadge score={s.avgGrade} />
                       </td>
+                      <td className="px-3 py-3 text-center text-xs font-bold tabular-nums text-foreground">
+                        {s.examsDone > 0 ? (
+                          <span>
+                            {s.examsDone}
+                            {s.avgExamScore != null ? <span className="text-muted-foreground font-semibold"> ({s.avgExamScore}%)</span> : ''}
+                          </span>
+                        ) : (
+                          <span className="text-muted-foreground font-normal">0</span>
+                        )}
+                      </td>
+                      <td className="px-3 py-3 text-center text-xs font-semibold tabular-nums text-muted-foreground">
+                        {s.submissions}
+                      </td>
                       <td className="px-4 py-3 text-center">
                         <AttendanceText value={s.attendance} />
                       </td>
                       <td className="px-5 py-3 text-center text-xs text-muted-foreground">
                         {s.publishedReports > 0 ? (
-                          <span className="font-semibold text-foreground">
-                            {s.publishedReports} published report{s.publishedReports === 1 ? '' : 's'}
-                          </span>
-                        ) : s.submissions > 0 ? (
-                          <span>
-                            {s.submissions} graded task{s.submissions === 1 ? '' : 's'}
+                          <span className="font-semibold text-emerald-700 dark:text-emerald-300">
+                            {s.publishedReports} published
                           </span>
                         ) : (
-                          '—'
+                          'Pending'
                         )}
                       </td>
                     </tr>
