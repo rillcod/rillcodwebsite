@@ -39,8 +39,20 @@ function inferSection(classLabel: string, contextText = ''): ExtractedSection {
   return 'primary';
 }
 
+function detectExplicitTermBanner(text: string): ExtractedTerm | null {
+  const head = text.slice(0, 420);
+  if (/\b(?:3rd|third)\s+term\b/i.test(head) || /\bterm\s*[:·-]?\s*(?:3|3rd|third)\b/i.test(head)) return '3';
+  if (/\b(?:2nd|second)\s+term\b/i.test(head) || /\bterm\s*[:·-]?\s*(?:2|2nd|second)\b/i.test(head)) return '2';
+  if (/\b(?:1st|first)\s+term\b/i.test(head) || /\bterm\s*[:·-]?\s*(?:1|1st|first)\b/i.test(head)) return '1';
+  return null;
+}
+
 function inferTerm(textHint: string, paymentDateIso: string, fallbackTerm: ExtractedTerm): ExtractedTerm {
-  // 1. Trust each student's actual payment date range first (Nigerian academic calendar):
+  // 1. Explicit term banner/header in the current section chunk ALWAYS wins
+  //    (e.g. "THIRD TERM REGISTER (APRIL – JULY 2026)" or "Term: 2026/2027 · First Term")
+  const explicit = detectExplicitTermBanner(textHint);
+  if (explicit) return explicit;
+  // 2. Otherwise trust each student's actual payment date range (Nigerian academic calendar):
   //    Sep–Dec = 1st Term, Jan–Apr = 2nd Term, May–Aug = 3rd Term
   if (/^\d{4}-\d{2}-\d{2}$/.test(paymentDateIso)) {
     const month = parseInt(paymentDateIso.slice(5, 7), 10);
@@ -48,22 +60,19 @@ function inferTerm(textHint: string, paymentDateIso: string, fallbackTerm: Extra
     if (month >= 1 && month <= 4) return '2';
     if (month >= 5 && month <= 8) return '3';
   }
-  // 2. If row has no date, fall back to heading/filename hint
-  if (/\b(3rd|third|term\s*3|t3|trinity\s+term)\b/i.test(textHint)) return '3';
-  if (/\b(2nd|second|term\s*2|t2|lent\s+term)\b/i.test(textHint)) return '2';
-  if (/\b(1st|first|term\s*1|t1|michaelmas\s+term)\b/i.test(textHint)) return '1';
   return fallbackTerm;
 }
 
 function inferAcademicYear(textHint: string, paymentDateIso: string, fallbackYear: string): string {
-  // 1. Payment date accurately pins the session start year (Jan–Aug belongs to prior Sep start year)
+  // 1. Explicit session label like "2025/2026" or "2026/2027" wins (handles early Aug 1st Term payments!)
+  const sessionMatch = textHint.match(/\b(20\d{2})\s*[/\-]\s*(20\d{2})\b/);
+  if (sessionMatch) return sessionMatch[1];
+  // 2. Otherwise pin from payment date (Jan–Aug belongs to prior Sep start year)
   if (/^\d{4}-\d{2}-\d{2}$/.test(paymentDateIso)) {
     const yr = parseInt(paymentDateIso.slice(0, 4), 10);
     const mo = parseInt(paymentDateIso.slice(5, 7), 10);
     return String(mo <= 8 ? yr - 1 : yr);
   }
-  const sessionMatch = textHint.match(/\b(20\d{2})\s*[/\-]\s*(20\d{2})\b/);
-  if (sessionMatch) return sessionMatch[1];
   return fallbackYear;
 }
 
@@ -237,87 +246,21 @@ export async function POST(request: NextRequest) {
 
       let fileRows: AiExtractedFinanceRow[] = [];
 
-      try {
-        let rawAiText: string | null = null;
-        if (file.imageDataUrl) {
-          rawAiText = await extractRowsFromImageViaVision(file.imageDataUrl, systemPrompt, userPrompt);
-        }
-        if (!rawAiText && clipped.length >= 10) {
-          const aiRes = await generateTextFreeFirst(systemPrompt, userPrompt, true, {
-            maxOutputTokens: 4096,
-            temperature: 0.1,
-            minLength: 15,
-            fastFirst: true,
-          });
-          rawAiText = aiRes?.text ?? null;
-        }
-
-        if (rawAiText) {
-          const parsed = JSON.parse(stripJsonFences(rawAiText));
-          const arr = Array.isArray(parsed) ? parsed : Array.isArray(parsed?.rows) ? parsed.rows : [];
-          if (arr.length > 0) {
-            aiUsed = true;
-            fileRows = arr
-              .map((r: any): AiExtractedFinanceRow | null => {
-                const name = String(r?.student_name || r?.name || '').replace(/\s+/g, ' ').trim();
-                if (!name || name.length < 2 || /^(total|subtotal|grand\s+total|s\/n|name|student)/i.test(name)) {
-                  return null;
-                }
-                const normClass = normalizeCollectionClass(String(r?.class_label || r?.class_name || '')) || '';
-                const rawDate = normalizePaymentDate(String(r?.payment_date || r?.date || ''));
-                const rawSec = String(r?.section || '').toLowerCase();
-                const section: ExtractedSection =
-                  rawSec === 'junior_secondary' || rawSec === 'senior_secondary' || rawSec === 'primary'
-                    ? rawSec
-                    : inferSection(normClass, headerContext);
-                const rawTerm = String(r?.term_number || '').trim();
-                const dateDerivedTerm = /^\d{4}-\d{2}-\d{2}$/.test(rawDate)
-                  ? inferTerm('', rawDate, defaultTerm)
-                  : null;
-                const term_number: ExtractedTerm =
-                  forcedTerm ??
-                  dateDerivedTerm ??
-                  (rawTerm === '1' || rawTerm === '2' || rawTerm === '3'
-                    ? rawTerm
-                    : inferTerm(headerContext, rawDate, defaultTerm));
-                const rawYr = String(r?.academic_year || '').trim();
-                const academic_year = /^\d{4}-\d{2}-\d{2}$/.test(rawDate)
-                  ? inferAcademicYear(headerContext, rawDate, defaultYear)
-                  : /^\d{4}$/.test(rawYr)
-                    ? rawYr
-                    : inferAcademicYear(headerContext, rawDate, defaultYear);
-                const amt = Number(String(r?.amount ?? '0').replace(/[^0-9.]/g, '')) || defaultRate;
-                return {
-                  student_name: name,
-                  class_label: normClass,
-                  section,
-                  term_number,
-                  academic_year,
-                  amount: amt,
-                  receipt_no: String(r?.receipt_no || r?.receipt || '').trim(),
-                  payment_date: rawDate,
-                  source_file: file.name,
-                };
-              })
-              .filter((r: AiExtractedFinanceRow | null): r is AiExtractedFinanceRow => Boolean(r));
-          }
-        }
-      } catch {
-        // Fall through to deterministic parser below
-      }
-
-      // Deterministic fallback with multi-sheet / multi-term banner tracking
-      if (fileRows.length === 0 && file.text) {
+      // 1. Deterministic multi-term / multi-sheet extraction FIRST (zero truncation, handles single-space PDFs & wrapped rows)
+      const detRows: AiExtractedFinanceRow[] = [];
+      if (file.text) {
+        const docSessionMatch = headerContext.match(/\b(20\d{2})\s*[/\-]\s*(20\d{2})\b/);
+        const docSessionHint = docSessionMatch ? `${docSessionMatch[1]}/${docSessionMatch[2]}` : '';
         const chunks = file.text.split(/(?=^\[Sheet:[^\]]+\]|^(?:1ST|2ND|3RD|FIRST|SECOND|THIRD)\s+TERM\b)/gim);
         for (const chunk of chunks) {
           const trimmedChunk = chunk.trim();
           if (trimmedChunk.length < 5) continue;
-          const chunkHead = `${file.name}\n${trimmedChunk.slice(0, 300)}`;
+          const chunkHead = `${trimmedChunk.slice(0, 320)}\n${docSessionHint}\n${file.name}`;
           const localRows = parsePaymentUploadText(trimmedChunk);
           for (const r of localRows) {
             const normClass = normalizeCollectionClass(r.class_name || '') || '';
             const normDate = normalizePaymentDate(r.payment_date || '');
-            fileRows.push({
+            detRows.push({
               student_name: r.student_name,
               class_label: normClass,
               section: inferSection(normClass, chunkHead),
@@ -330,6 +273,185 @@ export async function POST(request: NextRequest) {
             });
           }
         }
+        // If rows in this document have a clear modal fee (e.g. 20,000) and some rows had blank/POS/Teller amounts,
+        // keep explicit amounts and fill missing ones with the document's modal fee when defaultRate wasn't supplied
+        if (detRows.length > 0) {
+          const freq = new Map<number, number>();
+          for (const r of detRows) {
+            if (r.amount > 0) freq.set(r.amount, (freq.get(r.amount) ?? 0) + 1);
+          }
+          let modalFee = defaultRate;
+          let bestCount = 0;
+          for (const [amt, cnt] of freq.entries()) {
+            if (cnt > bestCount) {
+              bestCount = cnt;
+              modalFee = amt;
+            }
+          }
+          if (modalFee > 0) {
+            for (const r of detRows) {
+              if (r.amount <= 0) r.amount = modalFee;
+            }
+          }
+        }
+      }
+
+      // 2. Run Vision AI for images, or Text AI when deterministic extraction found fewer than 3 rows
+      if (file.imageDataUrl || detRows.length < 3) {
+        try {
+          let rawAiText: string | null = null;
+          if (file.imageDataUrl) {
+            rawAiText = await extractRowsFromImageViaVision(file.imageDataUrl, systemPrompt, userPrompt);
+          }
+          if (!rawAiText && clipped.length >= 10) {
+            const aiRes = await generateTextFreeFirst(systemPrompt, userPrompt, true, {
+              maxOutputTokens: 4096,
+              temperature: 0.1,
+              minLength: 15,
+              fastFirst: true,
+            });
+            rawAiText = aiRes?.text ?? null;
+          }
+
+          if (rawAiText) {
+            const parsed = JSON.parse(stripJsonFences(rawAiText));
+            const arr = Array.isArray(parsed) ? parsed : Array.isArray(parsed?.rows) ? parsed.rows : [];
+            if (arr.length > 0) {
+              aiUsed = true;
+              fileRows = arr
+                .map((r: any): AiExtractedFinanceRow | null => {
+                  const name = String(r?.student_name || r?.name || '').replace(/\s+/g, ' ').trim();
+                  if (!name || name.length < 2 || /^(total|subtotal|grand\s+total|s\/n|name|student)/i.test(name)) {
+                    return null;
+                  }
+                  const normClass = normalizeCollectionClass(String(r?.class_label || r?.class_name || '')) || '';
+                  const rawDate = normalizePaymentDate(String(r?.payment_date || r?.date || ''));
+                  const rawSec = String(r?.section || '').toLowerCase();
+                  const section: ExtractedSection =
+                    rawSec === 'junior_secondary' || rawSec === 'senior_secondary' || rawSec === 'primary'
+                      ? rawSec
+                      : inferSection(normClass, headerContext);
+                  const rawTerm = String(r?.term_number || '').trim();
+                  const term_number: ExtractedTerm =
+                    forcedTerm ??
+                    (rawTerm === '1' || rawTerm === '2' || rawTerm === '3'
+                      ? rawTerm
+                      : inferTerm(headerContext, rawDate, defaultTerm));
+                  const rawYr = String(r?.academic_year || '').trim();
+                  const academic_year = /^\d{4}$/.test(rawYr)
+                    ? rawYr
+                    : inferAcademicYear(headerContext, rawDate, defaultYear);
+                  const rawAmtStr = String(r?.amount ?? '0').trim();
+                  let receiptNo = String(r?.receipt_no || r?.receipt || '').trim();
+                  let amt = Number(rawAmtStr.replace(/[^0-9.]/g, '')) || 0;
+                  // Guard: never let a leading-zero receipt or non-round Teller/Receipt number jump into Amount
+                  if (amt > 0 && (/^0\d+/.test(rawAmtStr) || (amt % 500 !== 0 && !/[₦$,]/.test(rawAmtStr)))) {
+                    if (!receiptNo) receiptNo = rawAmtStr;
+                    amt = 0;
+                  }
+                  if (amt <= 0) amt = defaultRate;
+                  return {
+                    student_name: name,
+                    class_label: normClass,
+                    section,
+                    term_number,
+                    academic_year,
+                    amount: amt,
+                    receipt_no: receiptNo,
+                    payment_date: rawDate,
+                    source_file: file.name,
+                  };
+                })
+                .filter((r: AiExtractedFinanceRow | null): r is AiExtractedFinanceRow => Boolean(r));
+            }
+          }
+        } catch {
+          // Fall through to deterministic rows
+        }
+      }
+
+      // Never allow truncated AI output to drop rows that deterministic extraction captured cleanly
+      if (detRows.length > fileRows.length) {
+        fileRows = detRows;
+      }
+
+      // 2. Run Vision AI for images, or Text AI when deterministic extraction found fewer than 3 rows
+      if (file.imageDataUrl || detRows.length < 3) {
+        try {
+          let rawAiText: string | null = null;
+          if (file.imageDataUrl) {
+            rawAiText = await extractRowsFromImageViaVision(file.imageDataUrl, systemPrompt, userPrompt);
+          }
+          if (!rawAiText && clipped.length >= 10) {
+            const aiRes = await generateTextFreeFirst(systemPrompt, userPrompt, true, {
+              maxOutputTokens: 4096,
+              temperature: 0.1,
+              minLength: 15,
+              fastFirst: true,
+            });
+            rawAiText = aiRes?.text ?? null;
+          }
+
+          if (rawAiText) {
+            const parsed = JSON.parse(stripJsonFences(rawAiText));
+            const arr = Array.isArray(parsed) ? parsed : Array.isArray(parsed?.rows) ? parsed.rows : [];
+            if (arr.length > 0) {
+              aiUsed = true;
+              fileRows = arr
+                .map((r: any): AiExtractedFinanceRow | null => {
+                  const name = String(r?.student_name || r?.name || '').replace(/\s+/g, ' ').trim();
+                  if (!name || name.length < 2 || /^(total|subtotal|grand\s+total|s\/n|name|student)/i.test(name)) {
+                    return null;
+                  }
+                  const normClass = normalizeCollectionClass(String(r?.class_label || r?.class_name || '')) || '';
+                  const rawDate = normalizePaymentDate(String(r?.payment_date || r?.date || ''));
+                  const rawSec = String(r?.section || '').toLowerCase();
+                  const section: ExtractedSection =
+                    rawSec === 'junior_secondary' || rawSec === 'senior_secondary' || rawSec === 'primary'
+                      ? rawSec
+                      : inferSection(normClass, headerContext);
+                  const rawTerm = String(r?.term_number || '').trim();
+                  const term_number: ExtractedTerm =
+                    forcedTerm ??
+                    (rawTerm === '1' || rawTerm === '2' || rawTerm === '3'
+                      ? rawTerm
+                      : inferTerm(headerContext, rawDate, defaultTerm));
+                  const rawYr = String(r?.academic_year || '').trim();
+                  const academic_year = /^\d{4}$/.test(rawYr)
+                    ? rawYr
+                    : inferAcademicYear(headerContext, rawDate, defaultYear);
+                  const rawAmtStr = String(r?.amount ?? '0').trim();
+                  let receiptNo = String(r?.receipt_no || r?.receipt || '').trim();
+                  let amt = Number(rawAmtStr.replace(/[^0-9.]/g, '')) || 0;
+                  // Guard: never let a leading-zero receipt or non-round Teller/Receipt number jump into Amount
+                  if (amt > 0 && (/^0\d+/.test(rawAmtStr) || (amt % 500 !== 0 && !/[₦$,]/.test(rawAmtStr)))) {
+                    if (!receiptNo) receiptNo = rawAmtStr;
+                    amt = 0;
+                  }
+                  if (amt <= 0) amt = defaultRate;
+                  return {
+                    student_name: name,
+                    class_label: normClass,
+                    section,
+                    term_number,
+                    academic_year,
+                    amount: amt,
+                    receipt_no: receiptNo,
+                    payment_date: rawDate,
+                    source_file: file.name,
+                  };
+                })
+                .filter((r: AiExtractedFinanceRow | null): r is AiExtractedFinanceRow => Boolean(r));
+            }
+          }
+        } catch {
+          // Fall through to deterministic rows
+        }
+      }
+
+      // Never allow truncated AI output to drop rows that deterministic extraction captured cleanly
+      if (detRows.length > fileRows.length) {
+        fileRows = detRows;
       }
 
       allRows.push(...fileRows);

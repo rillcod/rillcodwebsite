@@ -6,8 +6,11 @@ export interface ParsedPaymentUploadRow {
   payment_date: string;
 }
 
-const CLASS_REGEX = /\b(?:jss|js|sss|ss|basic|pry|primary|grade|nursery|nur|kg|kindergarten|creche|year)\s*\d*[a-z]?\b/i;
-const SUMMARY_ROW_REGEX = /^(?:total|grand\s*total|sub\s*total|subtotal|summary|prepared\s*by|verified\s*by|approved\s*by|bursar|principal|remittance|net\s*to|school\s*share|rillcod\s*share|page\s*\d+)\b/i;
+const CLASS_REGEX = /\b(?:jss|js|sss|ss|basic|pry|primary|grade|nursery|nur|kg|kindergarten|creche|year)\s*\d+[a-z]?\b/i;
+const SUMMARY_ROW_REGEX = /^(?:total|grand\s*total|sub\s*total|subtotal|summary|prepared\s*by|verified\s*by|approved\s*by|bursar|principal|remittance|net\s*to|school\s*share|rillcod\s*share|page\s*\d+|word\s+of\s+faith|rillcod\s+technologies|www\.|organization:|currency|session\s*\/|fee\s+collection|master\s+student|school:|term:|sorted:|ref:)/i;
+const STOP_SECTION_REGEX = /^(?:class-by-class\s+summary|register\s+notes|remittance\s+account|summary\s+breakdown)/i;
+const CLASS_BAND_REGEX = /^(?:(?:jss|js|sss|ss|basic|pry|primary|grade|nursery|nur|kg|kindergarten|creche|year)\s*\d+[a-z]?|unassigned)\s+\d+\s+students?\b/i;
+const DATE_TOKEN_REGEX = /\b(?:\d{4}[-/]\d{1,2}[-/]\d{1,2}|\d{1,2}[-/]\d{1,2}[-/]\d{2,4}|\d{1,2}\s+(?:jan|feb|mar|apr|may|jun|jul|aug|sep|sept|oct|nov|dec)[a-z]*,?\s+\d{4}|(?:jan|feb|mar|apr|may|jun|jul|aug|sep|sept|oct|nov|dec)[a-z]*\s+\d{1,2},?\s+\d{4})\b/i;
 
 const MONTH_MAP: Record<string, string> = {
   jan: '01', january: '01',
@@ -159,6 +162,144 @@ function detectHeaderMap(cells: string[]): ColumnMap | null {
   return hits >= 2 && map.name !== undefined ? map : null;
 }
 
+function isLikelyFeeAmount(token: string, parsedNum: number): boolean {
+  // Explicit currency symbol or comma formatting (e.g. ₦20,000 or 20,000) is always a fee
+  if (/[₦$,]/.test(token)) return parsedNum >= 500;
+  // Bare integer without commas: must be a plausible round Nigerian school fee (multiple of 500, 1,000–500,000)
+  // so 4–6 digit Teller/Receipt numbers like 81667, 7206, 29923, 0029930 are NOT mistaken for fees!
+  if (/^0\d+/.test(token)) return false;
+  return parsedNum >= 1000 && parsedNum <= 500_000 && parsedNum % 500 === 0;
+}
+
+function stitchWrappedPdfLines(rawLines: string[]): string[] {
+  const stitched: string[] = [];
+  for (let i = 0; i < rawLines.length; i++) {
+    let cur = rawLines[i];
+    if (STOP_SECTION_REGEX.test(cur)) {
+      stitched.push(cur);
+      continue;
+    }
+    // If line starts with a serial number (e.g. "4 09/01/26") without a class or money token yet,
+    // stitch following wrapped name/class lines until we reach the class/amount line or next serial number
+    const startsWithSerial = /^\d{1,3}\.?\s+/.test(cur) || /^\d{1,3}$/.test(cur);
+    if (startsWithSerial && !CLASS_REGEX.test(cur) && !/[₦$]/.test(cur) && !SUMMARY_ROW_REGEX.test(cur)) {
+      let j = i + 1;
+      while (j < rawLines.length && j <= i + 4) {
+        const nxt = rawLines[j];
+        if (
+          /^\d{1,3}\.?\s+/.test(nxt) ||
+          /^\d{1,3}$/.test(nxt) ||
+          STOP_SECTION_REGEX.test(nxt) ||
+          CLASS_BAND_REGEX.test(nxt) ||
+          /^(?:1ST|2ND|3RD|FIRST|SECOND|THIRD)\s+TERM\b/i.test(nxt) ||
+          /^S\/?N\b/i.test(nxt)
+        ) {
+          break;
+        }
+        cur = `${cur} ${nxt}`;
+        j++;
+        if (CLASS_REGEX.test(cur) || /[₦$]/.test(cur)) break;
+      }
+      i = j - 1;
+    }
+    stitched.push(cur);
+  }
+  return stitched;
+}
+
+function parseSingleSpacePdfRow(line: string, defaultAmount: number, defaultDate: string): ParsedPaymentUploadRow | null {
+  if (CLASS_BAND_REGEX.test(line) || SUMMARY_ROW_REGEX.test(line)) return null;
+  if (/^(?:s\/?n|#|student(?:\s+full)?\s+name|amount|verifi|receipt|date\b)/i.test(line)) return null;
+
+  // Must either start with a serial number OR contain a class/currency marker
+  const hasSerial = /^\d{1,3}\.?\s+/.test(line);
+  const classMatch = line.match(CLASS_REGEX);
+  const hasMoneyMarker = /[₦$]\s*\d/.test(line);
+  if (!hasSerial && !classMatch && !hasMoneyMarker) return null;
+
+  let rest = line.replace(/^\d{1,3}\.?\s+/, '').trim();
+  if (!rest || rest.length < 3) return null;
+
+  // 1. Extract payment date anywhere in the line
+  let paymentDate = '';
+  const dateMatch = rest.match(DATE_TOKEN_REGEX);
+  if (dateMatch) {
+    const norm = normalizePaymentDate(dateMatch[0]);
+    if (norm) {
+      paymentDate = norm;
+      rest = `${rest.slice(0, dateMatch.index)} ${rest.slice((dateMatch.index ?? 0) + dateMatch[0].length)}`.replace(/\s+/g, ' ').trim();
+    }
+  }
+
+  // 2. Split on class token (or standalone "—" before currency for Unassigned rows)
+  let studentName = '';
+  let className = '';
+  let tail = '';
+
+  const cm = rest.match(CLASS_REGEX);
+  if (cm && cm.index !== undefined) {
+    studentName = rest.slice(0, cm.index).replace(/[✓✔]/g, '').trim();
+    className = cm[0].trim();
+    tail = rest.slice(cm.index + cm[0].length).trim();
+  } else {
+    const dashMoney = rest.match(/\s+[—–-]\s+(?=[₦$\d])/);
+    if (dashMoney && dashMoney.index !== undefined) {
+      studentName = rest.slice(0, dashMoney.index).trim();
+      className = '';
+      tail = rest.slice(dashMoney.index + dashMoney[0].length).trim();
+    } else {
+      return null;
+    }
+  }
+
+  studentName = studentName.replace(/\s+/g, ' ').replace(/^[\-—–\s]+|[\-—–\s]+$/g, '').trim();
+  if (!studentName || studentName.length < 2) return null;
+  if (SUMMARY_ROW_REGEX.test(studentName) || /^(?:s\/?n|#|name|student|class|amount|receipt|date|verified|teller)/i.test(studentName)) {
+    return null;
+  }
+
+  // 3. Parse tail tokens for Amount, Teller/POS, and Receipt No.
+  const tailTokens = tail
+    .replace(/[✓✔]/g, ' ')
+    .split(/\s+/)
+    .map((t) => t.trim())
+    .filter((t) => t && t !== '—' && t !== '-' && !/^pos$/i.test(t));
+
+  let amount: number | null = null;
+  const nonAmountTokens: string[] = [];
+
+  for (let tIdx = 0; tIdx < tailTokens.length; tIdx++) {
+    const tok = tailTokens[tIdx];
+    const money = parseMoneyCell(tok);
+    const hasCurrencyOrComma = /[₦$,]/.test(tok);
+    const isOnlyToken = tailTokens.length === 1;
+    // Never let a lone bare receipt number (e.g. "2500", "6653", "0029930") jump into Amount!
+    const safeAsAmount =
+      money !== null &&
+      amount === null &&
+      (hasCurrencyOrComma
+        ? money >= 500
+        : !isOnlyToken && isLikelyFeeAmount(tok, money));
+
+    if (safeAsAmount) {
+      amount = money;
+    } else {
+      nonAmountTokens.push(tok);
+    }
+  }
+
+  // Receipt number is the last remaining token (if both a teller number and receipt number appear, receipt is last)
+  const receiptNo = nonAmountTokens.length > 0 ? nonAmountTokens[nonAmountTokens.length - 1] : '';
+
+  return {
+    student_name: studentName,
+    class_name: className,
+    amount: amount !== null ? amount : defaultAmount,
+    receipt_no: receiptNo,
+    payment_date: paymentDate || defaultDate,
+  };
+}
+
 /**
  * Intelligently parses uploaded CSV, TSV, PDF-extracted text, or Word table text
  * into structured payment collection rows.
@@ -170,20 +311,22 @@ export function parsePaymentUploadText(
   const defaultAmount = Number.isFinite(options?.defaultAmount) ? Math.max(0, Number(options?.defaultAmount)) : 0;
   const defaultDate = options?.defaultDate || '';
 
-  const lines = String(rawText || '')
+  const rawLines = String(rawText || '')
     .replace(/\r\n/g, '\n')
     .replace(/\r/g, '\n')
     .split('\n')
     .map((l) => l.trim())
     .filter((l) => l.length > 0 && !/^\[(?:Page|Slide)\s+\d+\]$/i.test(l));
 
-  if (lines.length === 0) return [];
+  if (rawLines.length === 0) return [];
 
+  const lines = stitchWrappedPdfLines(rawLines);
   const delimiter = detectDelimiter(lines);
   let headerMap: ColumnMap | null = null;
   let startIdx = 0;
 
-  for (let i = 0; i < Math.min(8, lines.length); i++) {
+  for (let i = 0; i < Math.min(10, lines.length); i++) {
+    if (delimiter === '  ') break;
     const cells = splitCsvLine(lines[i], delimiter);
     const detected = detectHeaderMap(cells);
     if (detected) {
@@ -197,7 +340,8 @@ export function parsePaymentUploadText(
 
   for (let i = startIdx; i < lines.length; i++) {
     const line = lines[i];
-    if (SUMMARY_ROW_REGEX.test(line)) continue;
+    if (STOP_SECTION_REGEX.test(line)) break;
+    if (CLASS_BAND_REGEX.test(line) || SUMMARY_ROW_REGEX.test(line)) continue;
 
     // Support both delimited lines and multi-space aligned PDF table lines
     const cells =
@@ -208,6 +352,13 @@ export function parsePaymentUploadText(
           : line.split(/\s{2,}/).map((c) => c.trim()).filter(Boolean);
 
     if (cells.length === 0) continue;
+
+    // Single-space PDF text fallback (very common from pdf-parse / OCR!)
+    if (!headerMap && cells.length <= 2) {
+      const pdfRow = parseSingleSpacePdfRow(line, defaultAmount, defaultDate);
+      if (pdfRow) rows.push(pdfRow);
+      continue;
+    }
 
     // Strip leading serial number column like "1" or "1." when headerless
     const workingCells = [...cells];
@@ -224,7 +375,9 @@ export function parsePaymentUploadText(
     if (headerMap) {
       studentName = (cells[headerMap.name!] ?? '').trim();
       className = headerMap.classCol !== undefined ? (cells[headerMap.classCol] ?? '').trim() : '';
-      amount = headerMap.amount !== undefined ? parseMoneyCell(cells[headerMap.amount] ?? '') : null;
+      const rawAmt = headerMap.amount !== undefined ? (cells[headerMap.amount] ?? '').trim() : '';
+      const parsedAmt = parseMoneyCell(rawAmt);
+      amount = parsedAmt !== null && isLikelyFeeAmount(rawAmt, parsedAmt) ? parsedAmt : null;
       receiptNo = headerMap.receipt !== undefined ? (cells[headerMap.receipt] ?? '').trim() : '';
       paymentDate = headerMap.date !== undefined ? normalizePaymentDate(cells[headerMap.date] ?? '') : '';
     } else {
@@ -232,14 +385,14 @@ export function parsePaymentUploadText(
       studentName = (workingCells[0] ?? '').replace(/^\d+[\.)]\s*/, '').trim();
       for (let c = 1; c < workingCells.length; c++) {
         const val = workingCells[c];
-        if (!val) continue;
+        if (!val || val === '—' || /^[✓✔]$/.test(val) || /^pos$/i.test(val)) continue;
         const asDate = normalizePaymentDate(val);
         if (asDate && !paymentDate) {
           paymentDate = asDate;
           continue;
         }
         const asMoney = parseMoneyCell(val);
-        if (asMoney !== null && amount === null && (asMoney >= 100 || /[₦$,]/.test(val))) {
+        if (asMoney !== null && amount === null && isLikelyFeeAmount(val, asMoney)) {
           amount = asMoney;
           continue;
         }
