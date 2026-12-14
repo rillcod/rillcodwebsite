@@ -44,8 +44,7 @@ import { ScaledIframePreview } from './ScaledIframePreview';
 import { AiFinanceBatchImportModal } from './AiFinanceBatchImportModal';
 import { BillingArchiveList } from './BillingArchiveList';
 import { downloadStructuredDocx, downloadStructuredPdf, downloadXlsxWorkbook } from '@/lib/billing/office-export';
-import { prepareFinanceFilePayload } from '@/lib/files/extract-document-text';
-import { normalizePaymentDate, parseMoneyCell, parsePaymentUploadText } from '@/lib/finance/parse-payment-upload';
+import { normalizePaymentDate, parseMoneyCell } from '@/lib/finance/parse-payment-upload';
 
 type DocType = 'payment_register' | 'attendance_roster' | 'billing_statement' | 'fee_slips' | 'manual_sheet' | 'settlement_pack';
 const DOCS_STORAGE_KEY = 'rillcod_billing_docs_recent';
@@ -533,9 +532,7 @@ export function SchoolBillingDocsPanel() {
   const [blankFillLines, setBlankFillLines] = useState(false);
   const [manualReceipts, setManualReceipts] = useState<Record<string, { receiptNo: string; datePaid?: string; amount?: string }>>({});
   const [showReceiptEditor, setShowReceiptEditor] = useState(false);
-  const [aiRestoringReceipts, setAiRestoringReceipts] = useState(false);
   const [savingReceiptsCloud, setSavingReceiptsCloud] = useState(false);
-  const receiptUploadInputRef = useRef<HTMLInputElement | null>(null);
   const [editorStudents, setEditorStudents] = useState<StudentRow[]>([]);
   const [loadingEditorStudents, setLoadingEditorStudents] = useState(false);
   const [editorSearch, setEditorSearch] = useState('');
@@ -1561,116 +1558,6 @@ export function SchoolBillingDocsPanel() {
       setSavingReceiptsCloud(false);
     }
   }, [schoolId, isAdmin, manualReceipts, editingDoc, manualDocRef, academicYear, termNumber, flatRate, buildEntrySnapshot, docType, school, termLabel, currency]);
-
-  const handleAiRestoreReceiptsFile = async (file: File) => {
-    if (!schoolId) {
-      toast.error('Select a partner school first.');
-      return;
-    }
-    setAiRestoringReceipts(true);
-    try {
-      const prepared = await prepareFinanceFilePayload(file);
-      if (!prepared.text && !prepared.imageDataUrl) {
-        toast.error(`Could not read content from ${file.name}. Try a clearer photo, PDF, Excel, Word doc, or CSV.`);
-        return;
-      }
-
-      const fallbackAmt = parseFloat(flatRate) || 0;
-      let parsedRows = prepared.text
-        ? parsePaymentUploadText(prepared.text, { defaultAmount: fallbackAmt, defaultDate: '' })
-        : [];
-
-      const hasReceipts = parsedRows.some((r) => Boolean(r.receipt_no?.trim()));
-      if (prepared.imageDataUrl || parsedRows.length === 0 || !hasReceipts) {
-        try {
-          const aiRes = await fetch('/api/ai/finance-extract', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({
-              schoolName: school?.name || 'Partner School',
-              defaultAcademicYear: academicYear,
-              defaultTerm: termNumber,
-              defaultRate: fallbackAmt,
-              files: [prepared],
-            }),
-          });
-          if (aiRes.ok) {
-            const aiJson = await aiRes.json().catch(() => ({}));
-            const arr = Array.isArray(aiJson?.rows) ? aiJson.rows : [];
-            if (arr.length > 0) {
-              parsedRows = arr.map((r: any) => ({
-                student_name: String(r.student_name || '').trim(),
-                class_name: String(r.class_label || '').trim(),
-                amount: Number(r.amount) > 0 ? Number(r.amount) : fallbackAmt,
-                receipt_no: String(r.receipt_no || '').trim(),
-                payment_date: normalizePaymentDate(String(r.payment_date || '')) || '',
-              }));
-            }
-          }
-        } catch { /* keep deterministic rows if any */ }
-      }
-
-      if (parsedRows.length === 0) {
-        toast.error('No student receipt rows could be extracted from that file.');
-        return;
-      }
-
-      let targetStudents = editorStudents;
-      if (targetStudents.length === 0) {
-        const regRes = await fetch(buildRegisterQueryUrl(), { cache: 'no-store' });
-        const regJson = await regRes.json().catch(() => ({}));
-        targetStudents = byGrade((regJson.data?.students ?? []) as StudentRow[], gradeFilter);
-        setEditorStudents(targetStudents);
-      }
-
-      const tokenKey = (name: string) =>
-        name.toLowerCase().replace(/[^a-z0-9\s]/g, ' ').split(/\s+/).filter((t) => t.length > 1).sort().join(' ');
-
-      const next = { ...manualReceipts };
-      let matched = 0;
-
-      for (const row of parsedRows) {
-        const rowLower = row.student_name.toLowerCase().trim();
-        const rowTokens = tokenKey(row.student_name);
-        const hit =
-          targetStudents.find((s) => s.full_name.toLowerCase().trim() === rowLower) ??
-          targetStudents.find((s) => tokenKey(s.full_name) === rowTokens) ??
-          targetStudents.find((s) => {
-            const sn = s.full_name.toLowerCase();
-            return sn.includes(rowLower) || rowLower.includes(sn);
-          });
-
-        if (hit && (row.receipt_no || row.payment_date || row.amount > 0)) {
-          const cur = next[hit.id] ?? { receiptNo: '' };
-          next[hit.id] = {
-            receiptNo: row.receipt_no || cur.receiptNo || '',
-            datePaid: row.payment_date || cur.datePaid,
-            amount: row.amount > 0 ? String(row.amount) : cur.amount,
-          };
-          matched++;
-        }
-      }
-
-      if (matched === 0) {
-        toast.error(`AI read ${parsedRows.length} row(s), but none matched this school's students. Try Custom / Off-System Sheet → Upload File to import all rows directly.`);
-        return;
-      }
-
-      setManualReceipts(next);
-      if (manualReceiptStorageKey && typeof window !== 'undefined') {
-        try { localStorage.setItem(manualReceiptStorageKey, JSON.stringify(next)); } catch { /* ignore */ }
-      }
-      setShowReceiptEditor(true);
-      toast.success(`AI restored ${matched} student receipt${matched === 1 ? '' : 's'} from ${file.name}!`);
-      if (isAdmin) {
-        void saveReceiptsToCloud(next);
-      }
-    } catch (e: any) {
-      toast.error(e?.message || 'Failed to read receipt file.');
-    } finally {
-      setAiRestoringReceipts(false);
-    }
-  };
 
   // ── Create school invoice from attendance roster total ────────────
   const createInvoiceFromRoster = useCallback(async () => {
