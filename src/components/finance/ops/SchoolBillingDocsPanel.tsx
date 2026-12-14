@@ -514,6 +514,31 @@ export function SchoolBillingDocsPanel() {
     ? `rillcod_manual_receipts_${schoolId}_${academicYear}_T${termNumber}`
     : '';
 
+  const loadManualSheetLookup = useCallback(() => {
+    const byId = new Map<string, { receiptNo: string; datePaid?: string; amount?: string }>();
+    const byName = new Map<string, { receiptNo: string; datePaid?: string; amount?: string }>();
+    if (!schoolId || typeof window === 'undefined') return { byId, byName };
+    try {
+      const key = `rillcod_manual_collection_sheet_${schoolId}_${academicYear}_T${termNumber}`;
+      const raw = localStorage.getItem(key);
+      if (!raw) return { byId, byName };
+      const parsed = JSON.parse(raw);
+      if (!Array.isArray(parsed)) return { byId, byName };
+      for (const row of parsed as ManualSheetEntry[]) {
+        const entry = {
+          receiptNo: String(row.receipt_no || '').trim(),
+          datePaid: row.payment_date ? String(row.payment_date).trim() : undefined,
+          amount: Number(row.amount) > 0 ? String(row.amount) : undefined,
+        };
+        if (!entry.receiptNo && !entry.datePaid && !entry.amount) continue;
+        if (row.student_id) byId.set(row.student_id, entry);
+        const norm = String(row.full_name || '').trim().toLowerCase().replace(/\s+/g, ' ');
+        if (norm) byName.set(norm, entry);
+      }
+    } catch { /* ignore */ }
+    return { byId, byName };
+  }, [schoolId, academicYear, termNumber]);
+
   // Restore saved manual receipt numbers whenever school / academic year / term changes
   useEffect(() => {
     if (skipNextReceiptResetRef.current) {
@@ -1290,12 +1315,20 @@ export function SchoolBillingDocsPanel() {
         statusColor: string;
       };
 
+      const sheetLookup = loadManualSheetLookup();
       const computedRows: RegisterRenderRow[] = students.map((s) => {
         const inv = invMap[s.id];
         const rec = recMap[s.id];
-        const manual = manualReceipts[s.id];
-        const manualNo = manual?.receiptNo?.trim() || '';
-        const manualAmt = manual?.amount ? parseFloat(manual.amount) : null;
+        const normName = String(s.full_name || '').trim().toLowerCase().replace(/\s+/g, ' ');
+        const sheetManual = sheetLookup.byId.get(s.id) ?? (normName ? sheetLookup.byName.get(normName) : undefined);
+        const directManual = manualReceipts[s.id];
+        const manual = {
+          receiptNo: directManual?.receiptNo?.trim() || sheetManual?.receiptNo || '',
+          datePaid: directManual?.datePaid?.trim() || sheetManual?.datePaid || '',
+          amount: directManual?.amount?.trim() || sheetManual?.amount || '',
+        };
+        const manualNo = manual.receiptNo;
+        const manualAmt = manual.amount ? parseFloat(manual.amount) : null;
         const hasManualPaid = Boolean(manualNo);
         const isPaid = Boolean(rec || inv?.status === 'paid' || hasManualPaid);
         const amount = (manualAmt && !Number.isNaN(manualAmt) ? manualAmt : null) ?? rec?.amount ?? inv?.amount ?? (rate ?? 0);
@@ -1493,7 +1526,7 @@ ${brandFooterContact(docRef)}
     } finally {
       setLoading(false);
     }
-  }, [schoolId, termNumber, academicYear, flatRate, currency, school, profile, fmt, termLabel, linkedInvoice, saveRecentDoc]); // eslint-disable-line
+  }, [schoolId, termNumber, academicYear, flatRate, currency, school, profile, fmt, termLabel, linkedInvoice, saveRecentDoc, manualReceipts, loadManualSheetLookup, blankFillLines, showBottomSummary, showColDate, showColReceipt, showColSection, showColStatus, groupPdfByClass, showDocSplit, docRillcodPct, manualDocRef, gradeFilter, selectedClassId, includeHistorical, currentSessionOnly]); // eslint-disable-line
 
   // ── Build and print Attendance Roster ─────────────────────────────
   const generateAttendanceRoster = useCallback(async () => {
@@ -1663,6 +1696,9 @@ ${brandFooterContact(docRef)}
     setPreviewHtml(null);
     try {
       const rate = parseFloat(billStyle === 'attendance' ? sessionRate : flatRate) || null;
+      const fmtDate = (d: string) => new Date(d).toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' });
+      const today = new Date().toLocaleDateString('en-GB', { day: '2-digit', month: 'long', year: 'numeric' });
+      const sheetLookup = loadManualSheetLookup();
 
       // ── Collect student billing data ────────────────────────────────
       let students: StudentBillingData[] = [];
@@ -1690,15 +1726,22 @@ ${brandFooterContact(docRef)}
         receipts.forEach(rec => { if (rec.portal_user_id && !recMap[rec.portal_user_id]) recMap[rec.portal_user_id] = rec; });
         students = rawStudents.map(s => {
           const inv = invMap[s.id]; const rec = recMap[s.id];
-          const manual = manualReceipts[s.id];
-          const manualNo = manual?.receiptNo?.trim() || '';
-          const manualAmt = manual?.amount ? parseFloat(manual.amount) : null;
+          const normName = String(s.full_name || '').trim().toLowerCase().replace(/\s+/g, ' ');
+          const sheetManual = sheetLookup.byId.get(s.id) ?? (normName ? sheetLookup.byName.get(normName) : undefined);
+          const directManual = manualReceipts[s.id];
+          const manual = {
+            receiptNo: directManual?.receiptNo?.trim() || sheetManual?.receiptNo || '',
+            datePaid: directManual?.datePaid?.trim() || sheetManual?.datePaid || '',
+            amount: directManual?.amount?.trim() || sheetManual?.amount || '',
+          };
+          const manualNo = manual.receiptNo;
+          const manualAmt = manual.amount ? parseFloat(manual.amount) : null;
           const isPaid = Boolean(rec || inv?.status === 'paid' || manualNo);
           const amt = (manualAmt && !Number.isNaN(manualAmt) ? manualAmt : null) ?? rec?.amount ?? inv?.amount ?? (rate ?? null);
           if (amt) totalAmount += amt;
           const status = isPaid ? 'PAID' : inv ? inv.status.toUpperCase() : (blankFillLines ? '' : 'PENDING');
           const col = isPaid ? '#059669' : inv?.status === 'sent' ? '#d97706' : '#6b7280';
-          const datePaid = manual?.datePaid
+          const datePaid = manual.datePaid
             ? fmtDate(manual.datePaid)
             : rec?.issued_at
               ? fmtDate(rec.issued_at)
@@ -1734,8 +1777,6 @@ ${brandFooterContact(docRef)}
       // Snapshot students for CSV export
       setLastStudents(students);
 
-      const fmtDate = (d: string) => new Date(d).toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' });
-      const today = new Date().toLocaleDateString('en-GB', { day: '2-digit', month: 'long', year: 'numeric' });
       const docRef = (!saveAsNewCopyRef.current && (manualDocRef.trim() || editingDoc?.ref))
         || `${printMode === 'individual' ? DOC_META.fee_slips.code : DOC_META.billing_statement.code}-${Date.now().toString(36).toUpperCase().slice(-6)}`;
 
@@ -2034,7 +2075,7 @@ body{background:#fff;color:#111;-webkit-print-color-adjust:exact;print-color-adj
     } finally {
       setLoading(false);
     }
-  }, [schoolId, billStyle, termNumber, academicYear, flatRate, sessionRate, currency, dateFrom, dateTo, school, profile, fmt, termLabel, bankAccounts, printMode, saveRecentDoc]); // eslint-disable-line
+  }, [schoolId, billStyle, termNumber, academicYear, flatRate, sessionRate, currency, dateFrom, dateTo, school, profile, fmt, termLabel, bankAccounts, printMode, saveRecentDoc, manualReceipts, loadManualSheetLookup, blankFillLines, showBottomSummary, showColDate, showColReceipt, showColSection, showColStatus, groupPdfByClass, showDocSplit, docRillcodPct, manualDocRef, gradeFilter, selectedClassId, includeHistorical, currentSessionOnly]); // eslint-disable-line
 
   // ── CSV export of last generated student list ─────────────────────
   const downloadCsv = useCallback(() => {

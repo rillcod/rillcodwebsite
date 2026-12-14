@@ -7,9 +7,10 @@ import {
   Shield, ArrowRight, Loader2,
   AlertCircle, CheckCircle2, QrCode
 } from "lucide-react";
-import { useSearchParams } from "next/navigation";
+import { useSearchParams, useRouter } from "next/navigation";
 import Link from 'next/link';
 import Image from 'next/image';
+import RcQrScannerModal from '@/components/result-check/RcQrScannerModal';
 
 import { useIsNativeApp } from "@/hooks/useIsNativeApp";
 import { isCapacitorNative } from "@/lib/capacitor/platform";
@@ -23,6 +24,7 @@ import { PUBLIC_PAGE_ROOT, PUBLIC_SAFE_INSET } from '@/components/mobile/public-
 
 function LoginContent() {
   const searchParams = useSearchParams();
+  const router = useRouter();
   const supabase = useMemo(() => createClient(), []);
 
   const envMissing = useMemo(
@@ -41,6 +43,7 @@ function LoginContent() {
   );
   const [sessionNotice, setSessionNotice] = useState<string | null>(null);
   const [googleLoading, setGoogleLoading] = useState(false);
+  const [qrScannerOpen, setQrScannerOpen] = useState(false);
 
   useEffect(() => {
     const emailParam = searchParams?.get("email");
@@ -466,8 +469,8 @@ function LoginContent() {
             <QrCode className="w-4 h-4 shrink-0" />
             <span>Check Result (RC Card)</span>
           </Link>
-          <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[10px] font-black uppercase tracking-wider bg-emerald-50 dark:bg-emerald-500/15 text-emerald-800 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-500/30">
-            <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" />
+          <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[10px] font-black uppercase tracking-wider bg-emerald-100 dark:bg-emerald-500/15 text-emerald-950 dark:text-emerald-200 border border-emerald-300 dark:border-emerald-500/30">
+            <span className="w-1.5 h-1.5 rounded-full bg-emerald-700 dark:bg-emerald-400 animate-pulse" />
             <span>Secure</span>
           </div>
         </div>
@@ -655,26 +658,46 @@ function LoginContent() {
                     </div>
                 </form>
 
-                {/* Prominent 1-Tap Result Check CTA — crisp solid high-contrast card button on light & dark mode */}
-                <Link
-                  href="/result-check"
-                  className="mt-3 flex items-center justify-between gap-3 w-full min-h-12 px-3.5 py-2.5 rounded-xl bg-slate-900 hover:bg-slate-800 dark:bg-slate-800 dark:hover:bg-slate-700 text-white border border-slate-800 dark:border-slate-700 shadow-md text-left transition-colors group"
-                >
-                  <div className="flex items-center gap-2.5 min-w-0">
-                    <div className="w-8 h-8 rounded-lg bg-emerald-700 text-white flex items-center justify-center shrink-0 shadow-sm">
-                      <QrCode className="w-4 h-4" />
+                {/* Prominent 1-Tap Result Check + Live QR Scanner Bar — crisp solid contrast on light & dark mode */}
+                <div className="mt-3 flex items-stretch gap-2">
+                  <Link
+                    href="/result-check"
+                    className="flex items-center justify-between gap-2.5 flex-1 min-w-0 min-h-12 px-3.5 py-2.5 rounded-xl bg-slate-900 hover:bg-slate-800 dark:bg-slate-800 dark:hover:bg-slate-700 text-white border border-slate-800 dark:border-slate-700 shadow-md text-left transition-colors group"
+                  >
+                    <div className="flex items-center gap-2.5 min-w-0">
+                      <div className="w-8 h-8 rounded-lg bg-emerald-700 text-white flex items-center justify-center shrink-0 shadow-sm">
+                        <QrCode className="w-4 h-4" />
+                      </div>
+                      <div className="min-w-0">
+                        <p className="text-xs font-black text-white leading-tight truncate">
+                          Check Child&apos;s Result
+                        </p>
+                        <p className="text-[10px] font-medium text-slate-300 truncate">
+                          Enter RC code · no password
+                        </p>
+                      </div>
                     </div>
-                    <div className="min-w-0">
-                      <p className="text-xs font-black text-white leading-tight">
-                        Check Child&apos;s Result (RC Card / QR)
-                      </p>
-                      <p className="text-[10px] font-medium text-slate-300 truncate">
-                        No password needed — enter RC code or scan card
-                      </p>
-                    </div>
-                  </div>
-                  <ArrowRight className="w-4 h-4 text-white shrink-0 group-hover:translate-x-0.5 transition-transform" />
-                </Link>
+                    <ArrowRight className="w-4 h-4 text-white shrink-0 group-hover:translate-x-0.5 transition-transform" />
+                  </Link>
+                  <button
+                    type="button"
+                    onClick={() => setQrScannerOpen(true)}
+                    aria-label="Scan RC Card QR Code"
+                    title="Scan RC Card QR Code with camera"
+                    className="shrink-0 inline-flex flex-col items-center justify-center gap-0.5 min-h-12 px-3.5 rounded-xl bg-emerald-800 hover:bg-emerald-900 text-white shadow-md transition-colors"
+                  >
+                    <QrCode className="w-4 h-4" />
+                    <span className="text-[9px] font-black uppercase tracking-wider leading-none">Scan QR</span>
+                  </button>
+                </div>
+                <RcQrScannerModal
+                  open={qrScannerOpen}
+                  onClose={() => setQrScannerOpen(false)}
+                  onDetected={(target) => {
+                    setQrScannerOpen(false);
+                    router.push(`/result-check/${encodeURIComponent(target)}?via=qr`);
+                  }}
+                />
 
                 {/* Sub-links */}
                 <div className="mt-3 pt-2.5 border-t border-border flex items-center justify-between text-[11px] text-muted-foreground">

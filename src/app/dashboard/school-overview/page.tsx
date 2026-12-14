@@ -69,10 +69,10 @@ function ScoreBadge({ score }: { score: number | null }) {
   }
   const color =
     score >= 75
-      ? 'text-emerald-700 dark:text-emerald-300 bg-emerald-500/15'
+      ? 'text-emerald-950 dark:text-emerald-200 bg-emerald-100 dark:bg-emerald-500/15 border border-emerald-300 dark:border-emerald-500/30'
       : score >= 50
-        ? 'text-amber-700 dark:text-amber-300 bg-amber-500/15'
-        : 'text-rose-700 dark:text-rose-300 bg-rose-500/15';
+        ? 'text-amber-950 dark:text-amber-200 bg-amber-100 dark:bg-amber-500/15 border border-amber-300 dark:border-amber-500/30'
+        : 'text-rose-950 dark:text-rose-200 bg-rose-100 dark:bg-rose-500/15 border border-rose-300 dark:border-rose-500/30';
   return <span className={`text-xs font-black px-2.5 py-0.5 rounded-full tabular-nums ${color}`}>{Math.round(score)}%</span>;
 }
 
@@ -82,10 +82,10 @@ function AttendanceText({ value }: { value: number | null }) {
   }
   const color =
     value >= 75
-      ? 'text-emerald-700 dark:text-emerald-300'
+      ? 'text-emerald-900 dark:text-emerald-300'
       : value >= 50
-        ? 'text-amber-700 dark:text-amber-300'
-        : 'text-rose-700 dark:text-rose-300';
+        ? 'text-amber-900 dark:text-amber-300'
+        : 'text-rose-900 dark:text-rose-300';
   return <span className={`text-xs font-bold tabular-nums ${color}`}>{value}%</span>;
 }
 
@@ -1014,7 +1014,7 @@ export default function SchoolOverviewPage() {
                       </td>
                       <td className="px-5 py-3 text-center text-xs text-muted-foreground">
                         {s.publishedReports > 0 ? (
-                          <span className="font-semibold text-emerald-700 dark:text-emerald-300">
+                          <span className="font-bold text-emerald-900 dark:text-emerald-300">
                             {s.publishedReports} published
                           </span>
                         ) : (

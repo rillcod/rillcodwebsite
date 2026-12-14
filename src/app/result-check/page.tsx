@@ -10,6 +10,8 @@ import {
 } from '@/lib/icons';
 import { resolveResultCheckTarget, formatAccessCardCodeInput } from '@/lib/access-card-code';
 import ResultCheckShell from '@/components/result-check/ResultCheckShell';
+import RcQrScannerModal from '@/components/result-check/RcQrScannerModal';
+import { QrCode } from 'lucide-react';
 
 export default function ResultCheckEntryPage() {
   const router = useRouter();
@@ -17,6 +19,7 @@ export default function ResultCheckEntryPage() {
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const [recentCodes, setRecentCodes] = useState<string[]>([]);
+  const [scannerOpen, setScannerOpen] = useState(false);
 
   useEffect(() => {
     try {
@@ -28,7 +31,7 @@ export default function ResultCheckEntryPage() {
     } catch { /* ignore storage restrictions */ }
   }, []);
 
-  function rememberAndOpen(rawCode: string, via: 'typed' | 'link' = 'typed') {
+  function rememberAndOpen(rawCode: string, via: 'typed' | 'link' | 'qr' = 'typed') {
     const target = resolveResultCheckTarget(rawCode);
     if (!target) {
       setError('Enter the 8-character RC code printed on your child’s access card (e.g. RC-1234-5678).');
@@ -90,13 +93,23 @@ export default function ResultCheckEntryPage() {
             <label htmlFor="result-code" className="text-[11px] font-bold uppercase tracking-[0.18em] text-muted-foreground">
               RC student code
             </label>
-            <button
-              type="button"
-              onClick={() => void handlePasteFromClipboard()}
-              className="rounded-lg border border-border bg-card/80 px-2.5 py-1 text-[11px] font-bold text-primary hover:bg-muted transition-colors"
-            >
-              Paste code
-            </button>
+            <div className="flex items-center gap-1.5">
+              <button
+                type="button"
+                onClick={() => setScannerOpen(true)}
+                className="inline-flex items-center gap-1 rounded-lg bg-slate-900 hover:bg-slate-800 dark:bg-primary dark:text-primary-foreground px-2.5 py-1 text-[11px] font-black text-white shadow-xs transition-colors"
+              >
+                <QrCode className="h-3.5 w-3.5" />
+                <span>Scan QR</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => void handlePasteFromClipboard()}
+                className="rounded-lg border border-border bg-card/80 px-2.5 py-1 text-[11px] font-bold text-foreground hover:bg-muted transition-colors"
+              >
+                Paste code
+              </button>
+            </div>
           </div>
 
           <div className="relative flex items-center overflow-hidden rounded-2xl border border-border bg-background focus-within:border-primary">
@@ -147,14 +160,32 @@ export default function ResultCheckEntryPage() {
             </div>
           )}
 
-          <button
-            type="submit"
-            disabled={busy}
-            className="rc-cta rc-cta-pulse flex min-h-12 w-full items-center justify-center gap-2 rounded-2xl px-5 py-3.5 text-sm font-bold tracking-wide disabled:opacity-70 sm:text-base"
-          >
-            {busy ? 'Opening…' : 'Open Result'}
-            {!busy && <ArrowRightIcon className="h-5 w-5" />}
-          </button>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+            <button
+              type="submit"
+              disabled={busy}
+              className="rc-cta rc-cta-pulse flex min-h-12 w-full items-center justify-center gap-2 rounded-2xl px-5 py-3.5 text-sm font-bold tracking-wide disabled:opacity-70 sm:text-base"
+            >
+              {busy ? 'Opening…' : 'Open Result'}
+              {!busy && <ArrowRightIcon className="h-5 w-5" />}
+            </button>
+            <button
+              type="button"
+              onClick={() => setScannerOpen(true)}
+              className="flex min-h-12 w-full items-center justify-center gap-2 rounded-2xl bg-slate-900 hover:bg-slate-800 dark:bg-slate-800 dark:hover:bg-slate-700 border border-slate-800 dark:border-slate-700 px-5 py-3.5 text-sm font-black text-white shadow-sm transition-colors sm:text-base"
+            >
+              <QrCode className="h-5 w-5" />
+              <span>Scan QR Card</span>
+            </button>
+          </div>
+          <RcQrScannerModal
+            open={scannerOpen}
+            onClose={() => setScannerOpen(false)}
+            onDetected={(target) => {
+              setScannerOpen(false);
+              rememberAndOpen(target, 'qr');
+            }}
+          />
 
           {recentCodes.length > 0 && (
             <div className="pt-1 space-y-1.5">

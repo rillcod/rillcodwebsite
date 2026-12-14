@@ -81,10 +81,10 @@ interface SchoolDashboardProps {
 }
 
 function scoreTone(score: number | null): string {
-  if (score == null) return 'bg-muted text-muted-foreground';
-  if (score >= 75) return 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300';
-  if (score >= 50) return 'bg-amber-500/15 text-amber-800 dark:text-amber-300';
-  return 'bg-rose-500/15 text-rose-700 dark:text-rose-300';
+  if (score == null) return 'bg-muted text-foreground border border-border';
+  if (score >= 75) return 'bg-emerald-100 text-emerald-950 border border-emerald-300 dark:bg-emerald-500/15 dark:text-emerald-200 dark:border-emerald-500/30';
+  if (score >= 50) return 'bg-amber-100 text-amber-950 border border-amber-300 dark:bg-amber-500/15 dark:text-amber-200 dark:border-amber-500/30';
+  return 'bg-rose-100 text-rose-950 border border-rose-300 dark:bg-rose-500/15 dark:text-rose-200 dark:border-rose-500/30';
 }
 
 export default function SchoolDashboard({
@@ -132,8 +132,8 @@ export default function SchoolDashboard({
         <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
           <div className="min-w-0">
             <div className="flex flex-wrap items-center gap-2">
-              <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-500/30 bg-emerald-500/10 px-2.5 py-0.5 text-[10px] font-black uppercase tracking-wider text-emerald-700 dark:text-emerald-300">
-                <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />
+              <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-300 bg-emerald-100 dark:border-emerald-500/30 dark:bg-emerald-500/15 px-2.5 py-0.5 text-[10px] font-black uppercase tracking-wider text-emerald-950 dark:text-emerald-200">
+                <span className="h-1.5 w-1.5 rounded-full bg-emerald-700 dark:bg-emerald-400" />
                 Partner School Oversight
               </span>
               {oversight && (
@@ -160,14 +160,14 @@ export default function SchoolDashboard({
             </Link>
             <Link
               href="/dashboard/results"
-              className="inline-flex min-h-10 items-center gap-1.5 rounded-xl bg-emerald-700 hover:bg-emerald-800 px-3.5 py-2 text-xs font-black text-white shadow-sm transition-colors"
+              className="inline-flex min-h-10 items-center gap-1.5 rounded-xl bg-emerald-800 hover:bg-emerald-900 px-3.5 py-2 text-xs font-black text-white shadow-sm transition-colors"
             >
               <DocumentTextIcon className="h-4 w-4" />
               <span>View &amp; Print Results</span>
             </Link>
             <Link
               href="/dashboard/classes"
-              className="inline-flex min-h-10 items-center gap-1.5 rounded-xl border border-border bg-background px-3 py-2 text-xs font-bold text-foreground hover:bg-muted transition-colors"
+              className="inline-flex min-h-10 items-center gap-1.5 rounded-xl border border-slate-300 dark:border-border bg-background px-3 py-2 text-xs font-bold text-foreground hover:bg-muted transition-colors"
             >
               <UserGroupIcon className="h-4 w-4" />
               <span>Classes</span>
@@ -177,7 +177,7 @@ export default function SchoolDashboard({
               onClick={handleRefreshAll}
               disabled={isBusy}
               aria-label="Refresh school oversight"
-              className="inline-flex min-h-10 items-center gap-1.5 rounded-xl border border-border bg-background px-3 py-2 text-xs font-bold text-muted-foreground hover:text-foreground hover:bg-muted transition-colors disabled:opacity-50"
+              className="inline-flex min-h-10 items-center gap-1.5 rounded-xl border border-slate-300 dark:border-border bg-background px-3 py-2 text-xs font-bold text-foreground hover:bg-muted transition-colors disabled:opacity-50"
             >
               <ArrowPathIcon className={`h-4 w-4 ${isBusy ? 'animate-spin' : ''}`} />
               <span className="hidden sm:inline">Refresh</span>
@@ -210,7 +210,7 @@ export default function SchoolDashboard({
             <div className="rounded-2xl border border-border bg-card p-4 shadow-sm">
               <div className="flex items-center justify-between text-muted-foreground">
                 <span className="text-[10px] font-black uppercase tracking-wider">School Avg</span>
-                <TrophyIcon className="h-4 w-4 text-amber-600 dark:text-amber-400" />
+                <TrophyIcon className="h-4 w-4 text-amber-800 dark:text-amber-400" />
               </div>
               <p className="mt-2 text-2xl font-black tabular-nums text-foreground">
                 {k?.avgScore != null ? `${k.avgScore}%` : '—'}
@@ -406,7 +406,7 @@ export default function SchoolDashboard({
             <section className="rounded-2xl border border-border bg-card p-4 sm:p-5 shadow-sm space-y-3">
               <div className="flex items-center justify-between">
                 <h2 className="text-xs font-black uppercase tracking-wider text-foreground flex items-center gap-1.5">
-                  <TrophyIcon className="h-4 w-4 text-amber-500" />
+                  <TrophyIcon className="h-4 w-4 text-amber-800 dark:text-amber-400" />
                   Top Performers
                 </h2>
                 <Link href="/dashboard/school-overview" className="text-[11px] font-bold text-primary hover:underline">All</Link>
@@ -444,7 +444,7 @@ export default function SchoolDashboard({
                 <Link href="/dashboard/school-overview" className="text-[11px] font-bold text-primary hover:underline">Review</Link>
               </div>
               {!oversight?.needsAttention.length ? (
-                <p className="text-xs text-emerald-700 dark:text-emerald-300 font-semibold py-4 text-center">
+                <p className="text-xs text-emerald-900 dark:text-emerald-300 font-bold py-4 text-center">
                   All active learners are on track!
                 </p>
               ) : (
