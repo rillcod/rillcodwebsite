@@ -252,8 +252,9 @@ async function buildPdf(element: HTMLElement, isLandscape = false, pixelRatio = 
         cardRoot.style.height = 'auto';
     }
     const wrapper = document.createElement('div');
+    wrapper.setAttribute('data-theme', 'light');
     wrapper.style.cssText =
-        `position:fixed;left:0;top:0;width:${W}px;background:#fff;z-index:99999;pointer-events:none;opacity:0.001;`;
+        `position:fixed;left:0;top:0;width:${W}px;background:#fff;color:#111827;color-scheme:light;overflow:visible;z-index:99999;pointer-events:none;opacity:0.001;`;
     wrapper.appendChild(clone);
     document.body.appendChild(wrapper);
 
@@ -278,19 +279,37 @@ async function buildPdf(element: HTMLElement, isLandscape = false, pixelRatio = 
 
         const H = isLandscape ? 794 : Math.max(1123, clone.scrollHeight);
 
-        const pngUrl = await toPng(clone, {
-            pixelRatio,
-            cacheBust: true,
-            skipAutoScale: false,
-            width: W,
-            height: H,
-            backgroundColor: '#fff',
-        });
+        const isMobileDevice =
+            typeof window !== 'undefined' &&
+            (window.innerWidth < 768 || /iPhone|iPad|iPod|Android/i.test(navigator.userAgent));
+        const safePixelRatio = isMobileDevice ? Math.min(pixelRatio, 1.75) : Math.min(pixelRatio, 2.25);
+
+        let pngUrl: string;
+        try {
+            pngUrl = await toPng(clone, {
+                pixelRatio: safePixelRatio,
+                cacheBust: true,
+                skipAutoScale: false,
+                width: W,
+                height: H,
+                backgroundColor: '#fff',
+            });
+        } catch {
+            // Mobile PWA / Capacitor fallback when cacheBust query params break local images
+            pngUrl = await toPng(clone, {
+                pixelRatio: Math.min(safePixelRatio, 1.5),
+                cacheBust: false,
+                skipAutoScale: false,
+                width: W,
+                height: H,
+                backgroundColor: '#fff',
+            });
+        }
 
         // Convert PNG→JPEG via canvas before passing to jsPDF.
         // jsPDF's PNG path does Array.join('') on raw pixel bytes which overflows
         // the JS max string length on large reports. JPEG path avoids this entirely.
-        const jpegUrl = await new Promise<string>(resolve => {
+        const jpegUrl = await new Promise<string>((resolve, reject) => {
             const img = new Image();
             img.onload = () => {
                 const c = document.createElement('canvas');
@@ -302,6 +321,7 @@ async function buildPdf(element: HTMLElement, isLandscape = false, pixelRatio = 
                 ctx.drawImage(img, 0, 0);
                 resolve(c.toDataURL('image/jpeg', jpegQuality));
             };
+            img.onerror = () => reject(new Error('Could not rasterize card image'));
             img.src = pngUrl;
         });
 
@@ -324,7 +344,7 @@ async function buildPdf(element: HTMLElement, isLandscape = false, pixelRatio = 
 
 /** Download the report as a PDF file */
 export async function generateReportPDF(element: HTMLElement, filename: string, isLandscape = false): Promise<void> {
-    const pdf = await buildPdf(element, isLandscape, 3, 1.0);
+    const pdf = await buildPdf(element, isLandscape, 2.25, 0.94);
     pdf.save(filename);
 }
 

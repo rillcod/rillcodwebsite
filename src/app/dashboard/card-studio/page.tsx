@@ -119,6 +119,69 @@ const manageHierarchyPick = (r: {
 function sectionFilterLabel(value: string): string {
   return value === '__NONE__' ? 'No section' : value;
 }
+
+async function shareHolderCard(opts: {
+  name: string;
+  rcNumber: string;
+  rcDisplay: string;
+  className?: string | null;
+  school?: string | null;
+}) {
+  const origin = typeof window !== 'undefined' ? window.location.origin : 'https://rillcod.com';
+  const verifyUrl = `${origin}/result-check/${encodeURIComponent(opts.rcNumber)}`;
+  const meta = [opts.className, opts.school].filter(Boolean).join(' · ');
+  const text = [
+    `Hello! Here is ${opts.name}’s Rillcod Result Access Card${meta ? ` (${meta})` : ''}:`,
+    `• RC Result Code: ${opts.rcDisplay}`,
+    `• Check Result Online: ${verifyUrl}`,
+    '',
+    'Open the link or enter the RC Code at rillcod.com/result-check — no password needed.',
+  ].join('\n');
+
+  if (typeof navigator !== 'undefined' && typeof navigator.share === 'function') {
+    try {
+      await navigator.share({
+        title: `${opts.name} — Rillcod RC Card`,
+        text,
+        url: verifyUrl,
+      });
+      return;
+    } catch (err: any) {
+      if (err?.name === 'AbortError') return;
+    }
+  }
+  const waUrl = `https://wa.me/?text=${encodeURIComponent(text)}`;
+  window.open(waUrl, '_blank', 'noopener,noreferrer');
+}
+
+async function shareRosterClass(className: string, rows: StudentRosterRow[]) {
+  if (!rows.length) return;
+  const origin = typeof window !== 'undefined' ? window.location.origin : 'https://rillcod.com';
+  const lines = rows.map((row, i) => `${i + 1}. ${row.name} — ${row.rcDisplay}`);
+  const text = [
+    `Rillcod Result Access Codes — ${className} (${rows.length} student${rows.length === 1 ? '' : 's'})`,
+    '',
+    ...lines,
+    '',
+    `Parents can check results anytime at ${origin}/result-check (no password needed).`,
+  ].join('\n');
+
+  if (typeof navigator !== 'undefined' && typeof navigator.share === 'function') {
+    try {
+      await navigator.share({ title: `RC Roster — ${className}`, text });
+      return;
+    } catch (err: any) {
+      if (err?.name === 'AbortError') return;
+    }
+  }
+  if (typeof navigator !== 'undefined' && navigator.clipboard) {
+    try {
+      await navigator.clipboard.writeText(text);
+      toast.success(`Copied ${className} RC list (${rows.length}) — opening WhatsApp…`);
+    } catch { /* ignore */ }
+  }
+  window.open(`https://wa.me/?text=${encodeURIComponent(text)}`, '_blank', 'noopener,noreferrer');
+}
 type FieldKey = 'school' | 'className' | 'section' | 'email' | 'password' | 'programme' | 'studentId' | 'qr' | 'expiry';
 
 interface FieldConfig { key: FieldKey; label: string; visible: boolean; }
@@ -482,15 +545,44 @@ function ManageRosterTable({
       )}
       {!compact && <RosterClassInstructions className={className} />}
       <ul className="sm:hidden divide-y divide-border">
-        {rows.map(row => (
-          <li key={row.rcNumber} className="flex items-center justify-between gap-3 p-3">
-            <div className="min-w-0">
-              <p className="break-words text-sm font-semibold">{row.name}</p>
-              <p className="text-xs text-muted-foreground">{row.className} · {formatRosterSectionDisplay(row.section)}</p>
+        {rows.map((row, index) => (
+          <li key={`${row.rcNumber}-${index}`} className="p-3.5 space-y-2">
+            <div className="flex items-start gap-2.5 min-w-0">
+              <span className="mt-0.5 inline-flex h-6 min-w-6 shrink-0 items-center justify-center rounded-md bg-muted px-1.5 text-[11px] font-black text-muted-foreground">
+                {index + 1}
+              </span>
+              <div className="min-w-0 flex-1">
+                <p className="break-words text-sm font-bold leading-snug text-foreground">{row.name}</p>
+                <p className="mt-0.5 text-xs text-muted-foreground">
+                  {[row.className, formatRosterSectionDisplay(row.section)].filter(Boolean).join(' · ')}
+                </p>
+              </div>
             </div>
-            <div className="shrink-0 text-right">
-              <p className="text-xs text-muted-foreground">RC number</p>
-              <span className="select-all font-mono text-sm font-bold text-primary">{row.rcDisplay}</span>
+            <div className="flex items-center justify-between gap-2 pl-8">
+              <button
+                type="button"
+                onClick={() => {
+                  void navigator.clipboard?.writeText(row.rcNumber);
+                  toast.success(`Copied ${row.rcDisplay}`);
+                }}
+                title="Tap to copy RC number"
+                className="inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-primary/25 bg-primary/10 px-2.5 py-1 font-mono text-xs font-black tracking-wide text-primary active:scale-[0.98]"
+              >
+                <span>{row.rcDisplay}</span>
+                <ClipboardIcon className="h-3.5 w-3.5 opacity-75" />
+              </button>
+              <button
+                type="button"
+                onClick={() => void shareHolderCard({
+                  name: row.name,
+                  rcNumber: row.rcNumber,
+                  rcDisplay: row.rcDisplay,
+                  className: row.className,
+                })}
+                className="inline-flex min-h-9 items-center gap-1 rounded-lg bg-emerald-700 hover:bg-emerald-800 px-3 py-1 text-xs font-bold text-white shadow-sm transition-colors"
+              >
+                Send
+              </button>
             </div>
           </li>
         ))}
@@ -505,6 +597,7 @@ function ManageRosterTable({
               {!hideClassColumn && <th className={compact ? 'px-2.5 py-2 sm:px-3 sm:py-2' : 'px-3 py-2.5 sm:px-4 sm:py-3'}>Class</th>}
               <th className={compact ? 'px-2.5 py-2 sm:px-3 sm:py-2' : 'px-3 py-2.5 sm:px-4 sm:py-3'}>Section</th>
               <th className={`${compact ? 'px-2.5 py-2 sm:px-3 sm:py-2' : 'px-3 py-2.5 sm:px-4 sm:py-3'} text-center`}>RC Number</th>
+              <th className={`${compact ? 'px-2.5 py-2 sm:px-3 sm:py-2' : 'px-3 py-2.5 sm:px-4 sm:py-3'} text-right`}>Share</th>
             </tr>
           </thead>
           <tbody className="divide-y divide-border/60">
@@ -515,7 +608,32 @@ function ManageRosterTable({
                 {!hideClassColumn && <td className={`${compact ? 'px-2.5 py-1.5 sm:px-3 sm:py-1.5' : 'px-3 py-2 sm:px-4 sm:py-3'} text-foreground text-xs`}>{row.className || '—'}</td>}
                 <td className={`${compact ? 'px-2.5 py-1.5 sm:px-3 sm:py-1.5' : 'px-3 py-2 sm:px-4 sm:py-3'} text-muted-foreground text-xs text-center font-semibold whitespace-nowrap`}>{formatRosterSectionDisplay(row.section)}</td>
                 <td className={`${compact ? 'px-2.5 py-1.5 sm:px-3 sm:py-1.5' : 'px-3 py-2 sm:px-4 sm:py-3'} text-center`}>
-                  <span className="inline-block font-mono font-bold tracking-wider text-primary bg-primary/10 px-2 py-0.5 rounded text-[11px]">{row.rcDisplay}</span>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      void navigator.clipboard?.writeText(row.rcNumber);
+                      toast.success(`Copied ${row.rcDisplay}`);
+                    }}
+                    title="Click to copy RC code"
+                    className="inline-flex items-center gap-1 font-mono font-bold tracking-wider text-primary bg-primary/10 hover:bg-primary/20 px-2 py-0.5 rounded text-[11px] transition-colors"
+                  >
+                    {row.rcDisplay}
+                    <ClipboardIcon className="w-3 h-3 opacity-70" />
+                  </button>
+                </td>
+                <td className={`${compact ? 'px-2.5 py-1.5 sm:px-3 sm:py-1.5' : 'px-3 py-2 sm:px-4 sm:py-3'} text-right`}>
+                  <button
+                    type="button"
+                    onClick={() => void shareHolderCard({
+                      name: row.name,
+                      rcNumber: row.rcNumber,
+                      rcDisplay: row.rcDisplay,
+                      className: row.className,
+                    })}
+                    className="inline-flex items-center gap-1 rounded-md border border-emerald-500/35 bg-emerald-500/10 px-2 py-1 text-[10px] font-black uppercase tracking-wide text-emerald-700 hover:bg-emerald-500/20 dark:text-emerald-300 transition-colors"
+                  >
+                    Send
+                  </button>
                 </td>
               </tr>
             ))}
@@ -636,6 +754,20 @@ function ManageCardPreview({ r, config, dbCardsMap, selectedIds, toggleSelected,
           className="w-8 h-8 rounded-lg border border-border text-muted-foreground hover:text-foreground hover:bg-muted flex items-center justify-center shrink-0 transition-colors bg-background">
           <PrinterIcon className="w-4 h-4"/>
         </button>
+        <button
+          type="button"
+          onClick={() => void shareHolderCard({
+            name: r.name,
+            rcNumber: code,
+            rcDisplay: formatAccessCardCodeDisplay(code),
+            className: r.gradeLevel || r.roleLabel,
+            school: r.school,
+          })}
+          title="Send RC card & result link via WhatsApp or Share"
+          className="px-2.5 h-8 rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white text-[10px] font-black uppercase tracking-wide flex items-center justify-center shrink-0 transition-colors"
+        >
+          Send
+        </button>
         <span className={`text-[9px] font-black uppercase tracking-wider px-2 py-1.5 rounded-md border shrink-0 ${sm.color}`}>{sm.label}</span>
         <div className="flex items-center gap-1.5 ml-auto">
           {!dbCard&&(
@@ -722,7 +854,7 @@ function ManageCardRow({ r, dbCardsMap, selectedIds, toggleSelected, issueCard, 
         </div>
         <div className="min-w-0 flex-1">
           <div className="flex flex-wrap items-center gap-1.5">
-            <p className="text-sm font-bold text-foreground truncate">
+            <p className="text-sm font-bold text-foreground break-words leading-snug">
               {r.name}
               {r.isHidden && <span className="ml-1.5 text-[9px] font-black uppercase tracking-wide text-rose-600 dark:text-rose-400">Hidden</span>}
             </p>
@@ -762,6 +894,21 @@ function ManageCardRow({ r, dbCardsMap, selectedIds, toggleSelected, issueCard, 
         >
           <PrinterIcon className="w-3.5 h-3.5" />
           <span className="hidden lg:inline">Print</span>
+        </button>
+        <button
+          type="button"
+          onClick={() => void shareHolderCard({
+            name: r.name,
+            rcNumber: rcCode,
+            rcDisplay: formatAccessCardCodeDisplay(rcCode),
+            className: r.gradeLevel || r.roleLabel,
+            school: r.school,
+          })}
+          title="Send RC card & result link via WhatsApp or Share"
+          aria-label={`Send RC card for ${r.name}`}
+          className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white text-[11px] font-bold transition-colors"
+        >
+          Send
         </button>
         {r.roleLabel === 'Student' && (
           <>
@@ -938,8 +1085,8 @@ export default function CardStudioPage() {
 
   const handlePrintSample = async () => {
     const preview = window.open('', '_blank');
-    if (!preview) { toast.error('Allow pop-ups to print cards.'); return; }
-    preview.document.body.textContent = 'Preparing your sample card...';
+    const loadingToast = !preview ? toast.loading('Preparing sample card…') : null;
+    if (preview) preview.document.body.textContent = 'Preparing your sample card...';
     try {
     // Use the exact same shared template as real prints so the sample reflects every
     // setting (badge mode, corners, logo/header/QR scale, card-label colour, etc.).
@@ -954,9 +1101,11 @@ export default function CardStudioPage() {
       card_code: SAMPLE.id,
     };
     const html = await buildBulkPrintHtml([holder], cfg as unknown as PrintCardConfig, window.location.origin, { fixedSize: true, qrHint: 'Scan to verify' });
-    if (!preview.closed) openPrintWindow(html, preview);
+    if (loadingToast) toast.dismiss(loadingToast);
+    if (!preview || !preview.closed) openPrintWindow(html, preview ?? undefined);
     } catch {
-      preview.close();
+      if (loadingToast) toast.dismiss(loadingToast);
+      if (preview && !preview.closed) preview.close();
       toast.error('Could not prepare the sample card. Please try again.');
     }
   };
@@ -1125,8 +1274,8 @@ export default function CardStudioPage() {
   const printDesignCards = async (list: any[], title = 'Access Cards', opts?: { groupBy?: 'none' | 'grade' | 'section' }) => {
     if(!list.length) return;
     const preview = window.open('', '_blank');
-    if (!preview) { toast.error('Allow pop-ups to print cards.'); return; }
-    preview.document.body.textContent = 'Preparing your cards...';
+    const loadingToast = !preview ? toast.loading(`Preparing ${list.length} card${list.length === 1 ? '' : 's'}…`) : null;
+    if (preview) preview.document.body.textContent = 'Preparing your cards...';
     try {
     const holders = sortCardHolders(cardHoldersFromDesignStudents(list));
     const grades = new Set(holders.map(h => (h.grade ?? '').trim()).filter(Boolean));
@@ -1137,16 +1286,19 @@ export default function CardStudioPage() {
       title,
       groupBy,
       onProgress: (done, total) => {
-        if (preview.closed) throw new Error('Print cancelled');
-        preview.document.body.textContent = done < total
-          ? `Preparing scan codes: ${done} of ${total}. Please keep this window open.`
-          : 'Scan codes ready. Arranging your printable cards...';
+        if (preview) {
+          if (preview.closed) throw new Error('Print cancelled');
+          preview.document.body.textContent = done < total
+            ? `Preparing scan codes: ${done} of ${total}. Please keep this window open.`
+            : 'Scan codes ready. Arranging your printable cards...';
+        }
       },
     });
-    openPrintWindow(html, preview);
+    if (loadingToast) toast.dismiss(loadingToast);
+    openPrintWindow(html, preview ?? undefined);
     } catch {
-      if (preview.closed) return;
-      preview.close();
+      if (loadingToast) toast.dismiss(loadingToast);
+      if (preview && !preview.closed) preview.close();
       toast.error('Could not prepare the cards. Please try again.');
     }
   };
@@ -1721,8 +1873,10 @@ export default function CardStudioPage() {
     }
     if(!list.length){toast.error('No records to print');return;}
     const preview = window.open('', '_blank');
-    if (!preview) { toast.error('Allow pop-ups to print cards.'); return; }
-    preview.document.body.textContent = 'Preparing your cards...';
+    const loadingToast = !preview ? toast.loading(`Preparing ${list.length} card${list.length === 1 ? '' : 's'}…`) : null;
+    if (preview) {
+      preview.document.body.textContent = 'Preparing your cards...';
+    }
     try {
     const holders: PrintCardHolder[] = sortCardHolders(list.map(r=>{
       const dbCard=dbCardsMap.get(r.id);
@@ -1750,16 +1904,19 @@ export default function CardStudioPage() {
       title,
       groupBy,
       onProgress: (done, total) => {
-        if (preview.closed) throw new Error('Print cancelled');
-        preview.document.body.textContent = done < total
-          ? `Preparing scan codes: ${done} of ${total}. Please keep this window open.`
-          : 'Scan codes ready. Arranging your printable cards...';
+        if (preview) {
+          if (preview.closed) throw new Error('Print cancelled');
+          preview.document.body.textContent = done < total
+            ? `Preparing scan codes: ${done} of ${total}. Please keep this window open.`
+            : 'Scan codes ready. Arranging your printable cards...';
+        }
       },
     });
-    openPrintWindow(html, preview);
+    if (loadingToast) toast.dismiss(loadingToast);
+    openPrintWindow(html, preview ?? undefined);
     } catch {
-      if (preview.closed) return;
-      preview.close();
+      if (loadingToast) toast.dismiss(loadingToast);
+      if (preview && !preview.closed) preview.close();
       toast.error('Could not prepare the cards. Please try again.');
     }
   };
@@ -2646,9 +2803,9 @@ export default function CardStudioPage() {
     const publishedInFiltered = filtered.filter((r) => r.has_published_report);
 
     return (
-    <div className="flex flex-col flex-1 min-h-0 overflow-hidden bg-background">
-      {/* Cap toolbar height on mobile — otherwise filters eat the viewport and the list can't scroll */}
-      <div className="flex-none max-h-[min(46vh,360px)] md:max-h-none overflow-y-auto overscroll-contain border-b border-border bg-card shadow-sm">
+    <div className="flex flex-col flex-1 md:min-h-0 md:overflow-hidden bg-background">
+      {/* On mobile let the page scroll naturally so the student name/roster section has full screen room */}
+      <div className="flex-none border-b border-border bg-card shadow-sm">
         {/* Interactive 1-click Stat & Quick-Filter Strip */}
         <div className="hidden md:flex items-center gap-2 px-4 pt-3 pb-2 overflow-x-auto scrollbar-none">
           {[
@@ -2702,33 +2859,50 @@ export default function CardStudioPage() {
         </div>
 
         {/* Search + Sort + Utility Bar */}
-        <div className="flex flex-col md:flex-row md:items-center gap-2.5 px-4 py-2.5">
-          <div className="relative w-full md:w-72 min-w-0 flex-1 md:flex-none">
-            <MagnifyingGlassIcon className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground/60"/>
-            <input
-              aria-label="Search card holders by name, RC code, class or school"
-              value={manageQuery}
-              onChange={e=>setManageQuery(e.target.value)}
-              placeholder="Search name, RC code, class, school…"
-              className="w-full pl-9 pr-8 py-2 text-xs bg-background border border-border rounded-xl text-foreground placeholder:text-muted-foreground/60 focus:outline-none focus:border-primary focus:ring-2 focus:ring-primary/15 transition-all"
-            />
-            {manageQuery && (
-              <button
-                type="button"
-                onClick={() => setManageQuery('')}
-                aria-label="Clear search"
-                className="absolute right-2.5 top-1/2 -translate-y-1/2 rounded-md px-1.5 py-0.5 text-xs font-bold text-muted-foreground hover:bg-muted hover:text-foreground"
-              >
-                ×
-              </button>
-            )}
+        <div className="flex flex-col md:flex-row md:items-center gap-2 px-3 sm:px-4 py-2.5">
+          <div className="flex items-center gap-2 w-full md:w-auto">
+            <div className="relative flex-1 md:w-72 md:flex-none min-w-0">
+              <MagnifyingGlassIcon className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground/60"/>
+              <input
+                aria-label="Search card holders by name, RC code, class or school"
+                value={manageQuery}
+                onChange={e=>setManageQuery(e.target.value)}
+                placeholder="Search name, RC code, class, school…"
+                className="w-full min-h-10 pl-9 pr-8 py-2 text-xs bg-background border border-border rounded-xl text-foreground placeholder:text-muted-foreground/60 focus:outline-none focus:border-primary focus:ring-2 focus:ring-primary/15 transition-all"
+              />
+              {manageQuery && (
+                <button
+                  type="button"
+                  onClick={() => setManageQuery('')}
+                  aria-label="Clear search"
+                  className="absolute right-2.5 top-1/2 -translate-y-1/2 rounded-md px-1.5 py-0.5 text-xs font-bold text-muted-foreground hover:bg-muted hover:text-foreground"
+                >
+                  ×
+                </button>
+              )}
+            </div>
+            <button
+              type="button"
+              onClick={() => setManageToolsOpen((v) => !v)}
+              aria-expanded={manageToolsOpen}
+              className={`md:hidden shrink-0 min-h-10 px-3 py-1.5 rounded-xl text-xs font-bold border transition-colors ${manageToolsOpen || manageFiltersActive ? 'border-primary/40 bg-primary/10 text-primary' : 'border-border text-muted-foreground bg-background'}`}
+            >
+              {manageToolsOpen ? 'Hide filters' : 'Show filters'}
+              {manageFiltersActive && !manageToolsOpen ? ' •' : ''}
+            </button>
+            <button type="button" onClick={()=>{loadManageConfig(cardType);loadRecords(cardType);loadDbCards(cardType);}}
+              title="Refresh cards and records"
+              aria-label="Refresh cards and records"
+              className="md:hidden min-h-10 min-w-10 flex items-center justify-center rounded-xl border border-border text-muted-foreground hover:text-foreground hover:bg-muted transition-colors bg-background shrink-0">
+              <ArrowPathIcon className="w-4 h-4"/>
+            </button>
           </div>
 
           <select
             value={manageSort}
             onChange={(e) => setManageSort(e.target.value as ManageSortMode)}
             aria-label="Sort card holders"
-            className={`${manageSelectClass} md:w-48 ${manageSort !== 'hierarchy' ? 'border-primary/40 bg-primary/5 font-semibold' : ''}`}
+            className={`hidden md:block ${manageSelectClass} md:w-48 ${manageSort !== 'hierarchy' ? 'border-primary/40 bg-primary/5 font-semibold' : ''}`}
           >
             <option value="hierarchy">Sort: School → Class</option>
             <option value="name_asc">Sort: Name (A → Z)</option>
@@ -2739,16 +2913,7 @@ export default function CardStudioPage() {
             <option value="rc_code">Sort: RC Code</option>
           </select>
 
-          <div className="flex items-center gap-2 md:ml-auto w-full md:w-auto overflow-x-auto scrollbar-none pt-0.5 md:pt-0">
-            <button
-              type="button"
-              onClick={() => setManageToolsOpen((v) => !v)}
-              aria-expanded={manageToolsOpen}
-              className={`md:hidden shrink-0 px-3 py-1.5 rounded-xl text-xs font-semibold border transition-colors ${manageToolsOpen || manageFiltersActive ? 'border-primary/40 bg-primary/10 text-primary' : 'border-border text-muted-foreground bg-background'}`}
-            >
-              {manageToolsOpen ? 'Hide filters' : 'Show filters'}
-              {manageFiltersActive && !manageToolsOpen ? ' •' : ''}
-            </button>
+          <div className="hidden md:flex items-center gap-2 md:ml-auto overflow-x-auto scrollbar-none">
             {manageFiltersActive && (
               <button type="button" onClick={resetManageFilters}
                 className="flex items-center gap-1 px-3 py-1.5 rounded-xl text-xs font-semibold border border-border text-muted-foreground hover:text-foreground bg-background hover:bg-muted transition-colors shrink-0">
@@ -2789,7 +2954,7 @@ export default function CardStudioPage() {
               onClick={() => exportManageCsv(selectedRecords.length ? selectedRecords : filtered, `${cardType}-cards`)}
               disabled={filtered.length === 0}
               title="Download CSV spreadsheet of current or selected records"
-              className="hidden sm:inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold border border-border text-foreground hover:bg-muted transition-colors bg-background disabled:opacity-40 shrink-0"
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold border border-border text-foreground hover:bg-muted transition-colors bg-background disabled:opacity-40 shrink-0"
             >
               <ArrowDownTrayIcon className="w-3.5 h-3.5" /> CSV
             </button>
@@ -2798,7 +2963,7 @@ export default function CardStudioPage() {
               onClick={() => void copyRcSummaryList(selectedRecords.length ? selectedRecords : filtered)}
               disabled={filtered.length === 0}
               title="Copy formatted Name + RC Code list"
-              className="hidden sm:inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold border border-border text-foreground hover:bg-muted transition-colors bg-background disabled:opacity-40 shrink-0"
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold border border-border text-foreground hover:bg-muted transition-colors bg-background disabled:opacity-40 shrink-0"
             >
               <ClipboardIcon className="w-3.5 h-3.5" /> Copy RCs
             </button>
@@ -2816,11 +2981,68 @@ export default function CardStudioPage() {
             )}
           </div>
           <div className="flex items-center justify-between gap-2 md:hidden">
-            <span className="text-xs text-muted-foreground">
-              <span className="font-bold text-foreground">{filtered.length}</span>
-              {filtered.length !== counts.total ? ` of ${counts.total}` : ''} shown
-            </span>
             {manageViewControl}
+            <details className="relative shrink-0">
+              <summary className="min-h-11 inline-flex cursor-pointer list-none items-center gap-1 rounded-lg border border-border bg-background px-3 text-xs font-bold text-foreground hover:bg-muted marker:content-none">
+                <span>Exports</span>
+                <span className="text-[10px] opacity-60">▾</span>
+              </summary>
+              <div className="absolute right-0 z-30 mt-1.5 w-48 rounded-xl border border-border bg-card p-1.5 shadow-xl space-y-1">
+                <button
+                  type="button"
+                  disabled={filtered.length === 0}
+                  onClick={async () => {
+                    const target = selectedRecords.length ? selectedRecords : filtered;
+                    if (!target.length) return;
+                    const label = selectedGrade !== 'all' ? selectedGrade : selectedSchool !== 'all' ? selectedSchool : `${cardType}s`;
+                    try {
+                      await downloadClassCredentialsPdf({
+                        className: label,
+                        schoolName: selectedSchool !== 'all' ? selectedSchool : schoolLock || null,
+                        students: target.map((r) => ({
+                          id: r.id,
+                          full_name: r.name,
+                          grade: r.gradeLevel || null,
+                          email: r.email === 'N/A' ? null : r.email,
+                          temp_password: r.tempPassword ?? null,
+                        })),
+                      });
+                      toast.success(`Downloaded Login + Password + RC PDF (${target.length})`);
+                    } catch {
+                      toast.error('Could not download PDF');
+                    }
+                  }}
+                  className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-xs font-bold text-primary hover:bg-primary/10 disabled:opacity-40"
+                >
+                  <DocumentTextIcon className="w-3.5 h-3.5" /> Login + RC PDF
+                </button>
+                <button
+                  type="button"
+                  disabled={filtered.length === 0}
+                  onClick={() => void copyRcSummaryList(selectedRecords.length ? selectedRecords : filtered)}
+                  className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-xs font-semibold text-foreground hover:bg-muted disabled:opacity-40"
+                >
+                  <ClipboardIcon className="w-3.5 h-3.5" /> Copy RC List
+                </button>
+                <button
+                  type="button"
+                  disabled={filtered.length === 0}
+                  onClick={() => exportManageCsv(selectedRecords.length ? selectedRecords : filtered, `${cardType}-cards`)}
+                  className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-xs font-semibold text-foreground hover:bg-muted disabled:opacity-40"
+                >
+                  <ArrowDownTrayIcon className="w-3.5 h-3.5" /> Export CSV
+                </button>
+                {canDeleteAccounts && cardType === 'student' && (
+                  <button
+                    type="button"
+                    onClick={() => { setShowHiddenAccounts(v => !v); setSelectedIds(new Set()); }}
+                    className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-xs font-semibold text-rose-700 dark:text-rose-300 hover:bg-rose-500/10"
+                  >
+                    {showHiddenAccounts ? 'Show Active Only' : 'Show Hidden Accounts'}
+                  </button>
+                )}
+              </div>
+            </details>
           </div>
         </div>
 
@@ -2863,6 +3085,20 @@ export default function CardStudioPage() {
 
         <div className="px-4 pb-2.5 border-t border-border/40 pt-2.5">
           <div className="flex flex-wrap items-center gap-2">
+            <select
+              value={manageSort}
+              onChange={(e) => setManageSort(e.target.value as ManageSortMode)}
+              aria-label="Sort card holders on mobile"
+              className={`md:hidden ${manageSelectClass} ${manageSort !== 'hierarchy' ? 'border-primary/40 bg-primary/5 font-semibold' : ''}`}
+            >
+              <option value="hierarchy">Sort: School → Class</option>
+              <option value="name_asc">Sort: Name (A → Z)</option>
+              <option value="name_desc">Sort: Name (Z → A)</option>
+              <option value="status_unissued">Sort: Unissued first</option>
+              <option value="status_active">Sort: Issued first</option>
+              {cardType === 'student' && <option value="report_ready">Sort: Published report first</option>}
+              <option value="rc_code">Sort: RC Code</option>
+            </select>
             <select value={statusFilter} onChange={e=>setStatusFilter(e.target.value as StatusFilter)} aria-label="Card status"
               className={`${manageSelectClass} ${statusFilter !== 'all' ? 'border-primary/40 bg-primary/5 font-semibold' : ''}`}>
               <option value="all">All statuses ({counts.total})</option>
@@ -3070,7 +3306,7 @@ export default function CardStudioPage() {
           {manageView === 'roster' && <p className="w-full text-xs text-muted-foreground">Students with published reports. Printing includes the full selected class, not just this page.</p>}
         </div>
       )}
-      <div className="flex-1 min-h-0 overflow-y-auto overscroll-y-contain touch-pan-y p-3 md:p-6 pb-[max(1.25rem,env(safe-area-inset-bottom))]">
+      <div className="md:flex-1 md:min-h-0 md:overflow-y-auto md:overscroll-y-contain p-3 md:p-6 pb-[max(2rem,env(safe-area-inset-bottom))]">
         {manageError&&<div className="mb-4 p-3 bg-rose-500/10 border border-rose-500/25 text-rose-600 dark:text-rose-400 rounded-xl text-sm font-bold">{manageError}</div>}
         {(cardsError || manageDesignError) && (
           <div role="alert" className="mb-4 p-4 bg-amber-500/10 border border-amber-500/25 text-amber-700 dark:text-amber-400 rounded-xl text-sm flex flex-col sm:flex-row sm:items-center justify-between gap-3">
@@ -3313,7 +3549,7 @@ export default function CardStudioPage() {
                       </button>
                     </div>
                   </div>
-                  <div className="flex flex-wrap gap-1.5 max-h-36 overflow-y-auto p-0.5 scrollbar-thin">
+                  <div className="flex flex-nowrap sm:flex-wrap gap-1.5 overflow-x-auto sm:overflow-y-auto sm:max-h-36 pb-1 sm:p-0.5 scrollbar-thin">
                     {rosterQuickGrades.map(({ grade, withReport }) => {
                       const checked = selectedRosterGrades.has(grade);
                       const disabled = withReport === 0 || rosterSchoolRequired;
@@ -3398,6 +3634,13 @@ export default function CardStudioPage() {
                   </div>
                   <div className="flex items-center gap-1.5 shrink-0 ml-auto sm:ml-0">
                     <button
+                      type="button"
+                      onClick={() => void shareRosterClass(group.className, group.rows)}
+                      className="inline-flex items-center gap-1 px-2.5 py-1 text-[9px] font-black uppercase tracking-wide bg-emerald-700 text-white hover:bg-emerald-800 rounded-md transition-colors"
+                    >
+                      Send List
+                    </button>
+                    <button
                       onClick={() => {
                         const classRecords = filtered.filter((r) => r.gradeLevel === group.className || (!r.gradeLevel && group.className === '— No Class —'));
                         void printManageRosterPdf(classRecords, `RC roster — ${group.className}`, { splitByClass: false });
@@ -3445,10 +3688,10 @@ export default function CardStudioPage() {
   // ── Main shell ────────────────────────────────────────────────────────────
   // Fill DashboardShell fullscreen main (header→bottom-nav), not 100dvh — that clips scroll.
   return (
-    <div className="flex h-full max-h-full min-h-0 flex-1 flex-col overflow-hidden bg-background text-foreground">
+    <div className="flex min-h-full md:h-full md:max-h-full md:min-h-0 flex-1 flex-col md:overflow-hidden bg-background text-foreground">
       {/* Top bar */}
-      <div className="flex-shrink-0 min-h-[52px] border-b border-border/80 flex flex-col sm:flex-row sm:items-center gap-3 p-3 sm:px-5 sm:py-2 bg-card/90 backdrop-blur-2xl shadow-md">
-        <div className="flex flex-wrap items-center gap-3 w-full">
+      <div className="flex-shrink-0 min-h-[52px] border-b border-border/80 flex flex-col sm:flex-row sm:items-center gap-2.5 px-3 py-2.5 sm:px-5 sm:py-2 bg-card/90 backdrop-blur-2xl shadow-sm">
+        <div className="flex flex-wrap items-center gap-2 sm:gap-3 w-full">
           <div className="flex items-center gap-2">
             <div className="w-8 h-8 rounded-xl bg-primary/10 border border-primary/20 flex items-center justify-center">
               <CreditCardIcon className="w-4 h-4 text-primary flex-shrink-0"/>
@@ -3460,7 +3703,7 @@ export default function CardStudioPage() {
           <div className="flex gap-1 bg-muted/80 border border-border/60 p-1 rounded-xl shadow-inner">
             {([{id:'design' as TabId,label:'Design'},{id:'manage' as TabId,label:'Manage'}]).map(t=>(
               <button key={t.id} onClick={()=>switchTab(t.id)}
-                className={`px-4 py-1.5 text-[10px] font-black uppercase tracking-wider rounded-lg transition-all ${activeTab===t.id?'bg-primary text-primary-foreground shadow-md':'text-muted-foreground hover:text-foreground'}`}>
+                className={`px-3.5 sm:px-4 py-1.5 text-[10px] font-black uppercase tracking-wider rounded-lg transition-all ${activeTab===t.id?'bg-primary text-primary-foreground shadow-md':'text-muted-foreground hover:text-foreground'}`}>
                 {t.label}
               </button>
             ))}
@@ -3470,7 +3713,7 @@ export default function CardStudioPage() {
           <div className="flex gap-1 bg-muted/80 border border-border/60 p-1 rounded-xl shadow-inner">
             {CARD_TYPES.map(t=>(
               <button key={t} onClick={()=>applyCardType(t)} disabled={savingDesign || bulkIssuing || isIssuingIds.size > 0 || isRevokingIds.size > 0}
-                className={`px-3 py-1.5 text-[10px] font-black uppercase tracking-wider rounded-lg transition-all ${cardType===t?'bg-background text-foreground shadow-sm font-black':'text-muted-foreground hover:text-foreground'}`}>
+                className={`px-2.5 sm:px-3 py-1.5 text-[10px] font-black uppercase tracking-wider rounded-lg transition-all ${cardType===t?'bg-background text-foreground shadow-sm font-black':'text-muted-foreground hover:text-foreground'}`}>
                 {t}
               </button>
             ))}
@@ -3484,17 +3727,12 @@ export default function CardStudioPage() {
                 {savingDesign?'Saving…':saved?'Saved!':'Save Design'}
               </button> : <span className="text-xs text-muted-foreground">Preview edits only · Admin saves the shared design</span>}
             </>)}
-            {activeTab==='manage'&&(
-              <button onClick={()=>switchTab('design')} className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-[10px] font-black uppercase border border-border text-muted-foreground hover:text-foreground hover:bg-muted transition-colors bg-background">
-                <SparklesIcon className="w-3.5 h-3.5"/> Edit design
-              </button>
-            )}
           </div>
         </div>
       </div>
 
       {/* Tab content */}
-      <div className="flex flex-col md:flex-row flex-1 min-h-0 overflow-hidden">
+      <div className="flex flex-col md:flex-row flex-1 md:min-h-0 md:overflow-hidden">
         {activeTab==='design' && configLoading ? <p role="status" className="p-6 text-sm">Loading saved design…</p>
           : activeTab==='design' && configError ? <div role="alert" className="p-6 space-y-3"><p>{configError}</p><button onClick={()=>setConfigRetry(n=>n+1)} className="min-h-11 rounded-xl border border-border px-4">Retry design</button></div>
           : activeTab==='manage' && (cardsLoading || manageDesignLoading) && records.length === 0 ? <p role="status" className="p-6 text-sm">Loading cards and saved design…</p>

@@ -239,11 +239,16 @@ export async function buildSingleCardHtml(
       : `<div class="photo photo-empty">PHOTO</div>`
     : '';
 
-  return `<!DOCTYPE html><html><head><title>Access Card — ${holder.full_name}</title>
+  return `<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Access Card — ${holder.full_name}</title>
   <style>
-    @page { size: A4 portrait; margin: 20mm; }
+    @page { size: A4 portrait; margin: 16mm; }
     * { box-sizing: border-box; margin: 0; padding: 0; }
-    body { font-family:'Inter','Segoe UI',system-ui,sans-serif; color:#0f172a; background:#fff; display:flex; align-items:flex-start; justify-content:center; }
+    body { font-family:'Inter','Segoe UI',system-ui,sans-serif; color:#0f172a; background:#f1f5f9; min-height:100vh; display:flex; flex-direction:column; align-items:center; padding:16px 12px 32px; -webkit-print-color-adjust:exact; print-color-adjust:exact; }
+    .print-toolbar { width:100%; max-width:500px; display:flex; align-items:center; justify-content:space-between; gap:8px; margin-bottom:14px; padding:10px 12px; background:#fff; border:1px solid #cbd5e1; border-radius:12px; box-shadow:0 2px 8px rgba(15,23,42,.06); }
+    .print-toolbar-title { font-size:12px; font-weight:800; color:#0f172a; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+    .print-toolbar-actions { display:flex; gap:8px; flex-shrink:0; }
+    .pt-btn { appearance:none; border:1px solid #cbd5e1; background:#fff; color:#0f172a; font-family:inherit; font-size:12px; font-weight:800; padding:8px 14px; border-radius:9px; cursor:pointer; }
+    .pt-btn-primary { background:${acc}; border-color:${acc}; color:#fff; }
     .card { border:1.5px solid #cbd5e1; ${hs === 'border' ? `border-left:5px solid ${acc};` : ''} border-radius:${cardRadiusPx(cfg) || 12}px; width:100%; max-width:500px; display:flex; flex-direction:column; overflow:hidden; background:${cfg.bgColor || '#fff'}; box-shadow:0 8px 24px rgba(15,23,42,.08); }
     .chdr { background:linear-gradient(135deg, ${acc}, ${acc}dd); padding:${(13*headerScale).toFixed(1)}px 18px; display:flex; align-items:center; gap:10px; }
     .bhdr { display:flex; align-items:center; gap:10px; padding:${(11*headerScale).toFixed(1)}px 16px; border-bottom:1px solid #e2e8f0; background:#f8fafc; }
@@ -277,9 +282,21 @@ export async function buildSingleCardHtml(
     .name-row { display:flex; align-items:flex-start; gap:12px; }
     .cftr { display:flex; justify-content:space-between; align-items:center; padding:8px 18px; border-top:1px solid #e2e8f0; font-size:7.5px; color:#64748b; font-weight:700; background:#f8fafc; }
     .cftr-id { font-family:ui-monospace,SFMono-Regular,Menlo,monospace; color:#334155; font-weight:900; font-size:8px; }
-    @media print { body { -webkit-print-color-adjust:exact; print-color-adjust:exact; } .card { box-shadow:none; } }
+    @media screen and (max-width: 480px) {
+      .cbody { flex-direction:column; }
+      .info { border-right:none; border-bottom:1px solid #e2e8f0; padding:14px; }
+      .qrp { width:100%; padding:14px; flex-direction:row; justify-content:space-between; }
+    }
+    @media print { body { background:#fff; padding:0; -webkit-print-color-adjust:exact; print-color-adjust:exact; } .print-toolbar { display:none !important; } .card { box-shadow:none; } }
   </style>
   </head><body>
+  <div class="print-toolbar">
+    <span class="print-toolbar-title">${holder.full_name}</span>
+    <div class="print-toolbar-actions">
+      <button type="button" class="pt-btn pt-btn-primary" onclick="window.print()">Print / Save PDF</button>
+      <button type="button" class="pt-btn" onclick="window.close()">Close</button>
+    </div>
+  </div>
   <div class="card">
     ${hdr}
     <div class="cbody">
@@ -306,7 +323,7 @@ export async function buildSingleCardHtml(
       <span class="cftr-id">Issued: ${dateStr}</span>
     </div>
   </div>
-  <script>window.onload = () => { const imgs=[...document.images]; Promise.all(imgs.map(i=>i.complete?Promise.resolve():new Promise(r=>{i.onload=r;i.onerror=r;}))).then(()=>{ setTimeout(()=>{ window.print(); setTimeout(()=>window.close(),500); },150); }); }</script>
+  <script>window.onload = () => { const imgs=[...document.images]; Promise.all(imgs.map(i=>i.complete?Promise.resolve():new Promise(r=>{i.onload=r;i.onerror=r;}))).then(()=>{ setTimeout(()=>{ window.print(); },200); }); }</script>
   </body></html>`;
 }
 
@@ -466,19 +483,26 @@ export async function buildBulkPrintHtml(
     </section>`;
   }).join('');
 
-  return `<!DOCTYPE html><html><head><title>${docTitle}</title>
+  return `<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${docTitle}</title>
   <style>
     @page { size: A4 portrait; margin: 8mm; }
     * { box-sizing:border-box; }
-    body { margin:0; font-family:Inter,system-ui,sans-serif; color:#111827; background:#fff; }
+    body { margin:0; font-family:Inter,system-ui,sans-serif; color:#111827; background:#f1f5f9; padding:12px; -webkit-print-color-adjust:exact; print-color-adjust:exact; }
+    .print-toolbar { position:sticky; top:8px; z-index:50; display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:8px; margin:0 auto 14px; max-width:210mm; padding:10px 14px; background:#fff; border:1px solid #cbd5e1; border-radius:12px; box-shadow:0 4px 16px rgba(15,23,42,.08); }
+    .print-toolbar-meta { font-size:12px; font-weight:800; color:#0f172a; }
+    .print-toolbar-sub { font-size:11px; font-weight:600; color:#64748b; margin-left:6px; }
+    .print-toolbar-actions { display:flex; gap:8px; }
+    .pt-btn { appearance:none; border:1px solid #cbd5e1; background:#fff; color:#0f172a; font-family:inherit; font-size:12px; font-weight:800; padding:8px 14px; border-radius:9px; cursor:pointer; }
+    .pt-btn-primary { background:${acc}; border-color:${acc}; color:#fff; }
+    .sheet { max-width:210mm; margin:0 auto; background:#fff; padding:6mm; border-radius:10px; box-shadow:0 2px 12px rgba(15,23,42,.06); }
     .doc-title { font-size:4mm; font-weight:900; text-transform:uppercase; letter-spacing:.3mm; color:${acc}; margin:0 0 3mm; }
-    .print-group { margin-bottom:2mm; }
+    .print-group { margin-bottom:4mm; }
     .print-group-break { break-before:page; page-break-before:always; }
     .group-header { display:flex; align-items:baseline; justify-content:space-between; gap:3mm; margin:0 0 3mm; padding-bottom:1.5mm; border-bottom:.4mm solid ${acc}33; }
     .group-title { font-size:3.2mm; font-weight:900; text-transform:uppercase; letter-spacing:.2mm; color:#111; }
     .group-count { font-size:2.4mm; font-weight:700; color:#6b7280; }
     .grid { ${gridCss} }
-    .card { ${cardSizeCss} border:1px solid #cbd5e1; ${hs === 'border' ? `border-left:3.5mm solid ${acc};` : ''} border-radius:${cardRadiusPx(cfg) || 8}px; display:flex; flex-direction:column; overflow:hidden; background:${cfg.bgColor || '#fff'}; page-break-inside:avoid; margin-bottom:8mm; }
+    .card { ${cardSizeCss} border:1px solid #cbd5e1; ${hs === 'border' ? `border-left:3.5mm solid ${acc};` : ''} border-radius:${cardRadiusPx(cfg) || 8}px; display:flex; flex-direction:column; overflow:hidden; background:${cfg.bgColor || '#fff'}; break-inside:avoid; page-break-inside:avoid; }
     .hdr-band   { background:linear-gradient(135deg, ${acc}, ${acc}dd); color:#fff; padding:${hdrPadMm}mm 3mm; display:flex; align-items:center; gap:2mm; }
     .hdr-border { padding:${hdrPadMm}mm 3mm; display:flex; align-items:center; gap:2mm; border-bottom:1px solid #e2e8f0; background:#f8fafc; }
     .hdr-min    { border-bottom:2px solid ${acc}; padding:${hdrPadMm}mm 3mm; display:flex; align-items:center; gap:2mm; }
@@ -502,17 +526,64 @@ export async function buildBulkPrintHtml(
     .qrhint { font-size:1.35mm; color:#64748b; text-transform:uppercase; font-weight:900; text-align:center; line-height:1.2; }
     .code { color:${acc}; background:${acc}12; border:.25mm solid ${acc}33; padding:.35mm 1.2mm; border-radius:1mm; font-size:1.5mm; font-family:ui-monospace,SFMono-Regular,Menlo,monospace; font-weight:900; text-align:center; word-break:break-all; }
     .ftr  { border-top:1px solid #e2e8f0; background:#f8fafc; color:#64748b; display:flex; justify-content:space-between; padding:1.2mm 3mm; font-size:1.5mm; font-weight:700; }
-    @media print { body { -webkit-print-color-adjust:exact; print-color-adjust:exact; } .print-group-break { break-before:page; page-break-before:always; } }
+    @media screen and (max-width: 640px) {
+      body { padding:8px; }
+      .sheet { padding:10px; border-radius:8px; }
+      .grid { grid-template-columns:1fr !important; gap:12px !important; }
+      .card { width:100% !important; max-width:340px; height:auto !important; margin:0 auto !important; }
+    }
+    @media print {
+      body { background:#fff; padding:0; -webkit-print-color-adjust:exact; print-color-adjust:exact; }
+      .print-toolbar { display:none !important; }
+      .sheet { max-width:none; padding:0; box-shadow:none; border-radius:0; }
+      .print-group-break { break-before:page; page-break-before:always; }
+    }
   </style></head><body>
+  <div class="print-toolbar">
+    <div>
+      <span class="print-toolbar-meta">${docTitle}</span>
+      <span class="print-toolbar-sub">(${allSorted.length} card${allSorted.length === 1 ? '' : 's'})</span>
+    </div>
+    <div class="print-toolbar-actions">
+      <button type="button" class="pt-btn pt-btn-primary" onclick="window.print()">Print / Save PDF</button>
+      <button type="button" class="pt-btn" onclick="window.close()">Close</button>
+    </div>
+  </div>
+  <div class="sheet">
   ${opts.title ? `<h1 class="doc-title">${docTitle}</h1>` : ''}
   ${groupBlocks}
-  <script>window.onload=()=>{const imgs=[...document.images];Promise.all(imgs.map(i=>i.complete?Promise.resolve():new Promise(r=>{i.onload=r;i.onerror=r;}))).then(()=>{setTimeout(()=>{window.print();setTimeout(()=>window.close(),500);},150);});};</script>
+  </div>
+  <script>window.onload=()=>{const imgs=[...document.images];Promise.all(imgs.map(i=>i.complete?Promise.resolve():new Promise(r=>{i.onload=r;i.onerror=r;}))).then(()=>{setTimeout(()=>{window.print();},200);});};</script>
   </body></html>`;
 }
 
 export function openPrintWindow(html: string, reservedWindow?: Window): void {
-  const win = reservedWindow ?? window.open('', '_blank');
-  if (!win) { alert('Pop-up blocked. Please allow pop-ups for this site.'); return; }
-  win.document.write(html);
-  win.document.close();
+  const win = reservedWindow && !reservedWindow.closed ? reservedWindow : window.open('', '_blank');
+  if (win) {
+    win.document.open();
+    win.document.write(html);
+    win.document.close();
+    return;
+  }
+  // Mobile / PWA / pop-up-blocked fallback: print cleanly via a temporary hidden iframe
+  const iframe = document.createElement('iframe');
+  iframe.setAttribute('aria-hidden', 'true');
+  iframe.style.cssText = 'position:fixed;right:0;bottom:0;width:0;height:0;border:0;opacity:0;pointer-events:none;';
+  document.body.appendChild(iframe);
+  const cleanup = () => {
+    setTimeout(() => {
+      if (iframe.parentNode) iframe.parentNode.removeChild(iframe);
+    }, 1500);
+  };
+  iframe.onload = () => {
+    try {
+      iframe.contentWindow?.focus();
+      iframe.contentWindow?.print();
+    } catch {
+      // ignore
+    } finally {
+      cleanup();
+    }
+  };
+  iframe.srcdoc = html.replace(/<script>[\s\S]*?<\/script>/i, '');
 }
