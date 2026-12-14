@@ -905,6 +905,7 @@ export function SchoolBillingDocsPanel() {
   const exitEditMode = useCallback(() => {
     setEditingDoc(null);
     setManualDocRef('');
+    setRecalledSettlementConfig(null);
     saveAsNewCopyRef.current = false;
     toast.info('Switched to new document mode.');
   }, []);
@@ -1623,10 +1624,42 @@ ${brandFooterContact(docRef)}
 <script>window.onload = () => { setTimeout(() => window.print(), 500); }</script>
 </body></html>`;
 
+      setLastStudents(
+        students.map((s) => {
+          const inv = invMap[s.id];
+          const rec = recMap[s.id];
+          const normName = String(s.full_name || '').trim().toLowerCase().replace(/\s+/g, ' ');
+          const sheetManual = sheetLookup.byId.get(s.id) ?? (normName ? sheetLookup.byName.get(normName) : undefined);
+          const directManual = manualReceipts[s.id];
+          const manualNo = directManual?.receiptNo?.trim() || sheetManual?.receiptNo || '';
+          const manualDate = directManual?.datePaid?.trim() || sheetManual?.datePaid || '';
+          const manualAmtRaw = directManual?.amount?.trim() || sheetManual?.amount || '';
+          const manualAmt = manualAmtRaw ? parseFloat(manualAmtRaw) : null;
+          const amount =
+            (manualAmt != null && !Number.isNaN(manualAmt) && manualAmt > 0 ? manualAmt : null)
+            ?? (rec ? Number(rec.amount) : null)
+            ?? (inv ? Number(inv.amount) : null)
+            ?? rate;
+          const receiptNumber = manualNo || rec?.receipt_number || '';
+          const paymentDate = manualDate ? fmtDate(manualDate) : (rec?.issued_at ? fmtDate(rec.issued_at) : '');
+          const isPaid = Boolean(receiptNumber) || inv?.status === 'paid';
+          return {
+            name: s.full_name,
+            grade: s.grade || '',
+            cls: s.section_class || '',
+            amount,
+            receiptNumber: receiptNumber || undefined,
+            paymentDate: paymentDate || undefined,
+            status: isPaid ? 'Paid' : 'Pending',
+            statusColor: isPaid ? '#059669' : '#d97706',
+          };
+        }),
+      );
+      setLastStatementHtml(html);
+
       const w = window.open('', '_blank', 'width=1100,height=820');
-      if (!w) { alert('Pop-up blocked — please allow pop-ups.'); return; }
-      w.document.write(html);
-      w.document.close();
+      if (!w) { toast.info('Pop-up blocked — use the PDF, Word (.doc), or Excel (.xlsx) buttons below.'); }
+      else { w.document.write(html); w.document.close(); }
 
       saveRecentDoc({
         ref: docRef,
@@ -1780,6 +1813,19 @@ ${brandFooterContact(docRef)}
 </div>
 <script>window.onload = () => { setTimeout(() => window.print(), 500); }</script>
 </body></html>`;
+
+      setLastStudents(
+        students.map((s) => ({
+          name: s.full_name,
+          grade: s.grade || '',
+          cls: s.section_class || '',
+          amount: rate ? s.sessions.size * rate : null,
+          sessions: s.sessions.size,
+          status: `${s.sessions.size} session${s.sessions.size === 1 ? '' : 's'}`,
+          statusColor: '#0284c7',
+        })),
+      );
+      setLastStatementHtml(html);
 
       saveRecentDoc({
         ref: docRef,
@@ -2214,13 +2260,14 @@ body{background:#fff;color:#111;-webkit-print-color-adjust:exact;print-color-adj
 
   const downloadBillingXlsx = useCallback(() => {
     if (!lastStudents.length) return;
-    const slug = `billing-${(school?.name ?? 'school').replace(/[^a-z0-9]/gi, '-')}-${(lastStatement?.period ?? 'export').replace(/[^a-z0-9]/gi, '-')}`;
+    const activeMeta = DOC_META[docType === 'fee_slips' ? 'billing_statement' : docType];
+    const slug = `${activeMeta.code.toLowerCase()}-${(school?.name ?? 'school').replace(/[^a-z0-9]/gi, '-')}-${(lastStatement?.period ?? termLabel).replace(/[^a-z0-9]/gi, '-')}`;
     const totalAmt = lastStudents.reduce((s, r) => s + (r.amount ?? 0), 0);
     downloadXlsxWorkbook(`${slug}.xlsx`, [
       {
-        name: 'Billing Statement',
+        name: activeMeta.short,
         rows: [
-          [`${(school?.name ?? 'PARTNER SCHOOL').toUpperCase()} — BILLING STATEMENT`],
+          [`${(school?.name ?? 'PARTNER SCHOOL').toUpperCase()} — ${activeMeta.title.toUpperCase()}`],
           [`Period: ${lastStatement?.period ?? termLabel} · Ref: ${lastStatement?.invoiceRef ?? lastStatement?.docRef ?? ''}`],
           [],
           ['#', 'Student Name', 'Class', 'Section', `Amount (${currency})`, 'Receipt No.', 'Date Paid', 'Status'],
@@ -2239,25 +2286,27 @@ body{background:#fff;color:#111;-webkit-print-color-adjust:exact;print-color-adj
         ],
       },
     ]);
-    toast.success('Downloaded Excel workbook (.xlsx).');
-  }, [lastStudents, school, lastStatement, termLabel, currency]);
+    toast.success(`Downloaded ${activeMeta.short} Excel workbook (.xlsx).`);
+  }, [lastStudents, school, lastStatement, termLabel, currency, docType]);
 
   const downloadBillingDoc = useCallback(() => {
     if (!lastStatementHtml) return;
-    const slug = `billing-${(school?.name ?? 'school').replace(/[^a-z0-9]/gi, '-')}-${(lastStatement?.period ?? 'export').replace(/[^a-z0-9]/gi, '-')}`;
-    downloadWordDoc(`${slug}.doc`, lastStatementHtml, `${school?.name ?? 'School'} Billing Statement`);
-    toast.success('Downloaded Word document (.doc).');
-  }, [lastStatementHtml, school, lastStatement]);
+    const activeMeta = DOC_META[docType === 'fee_slips' ? 'billing_statement' : docType];
+    const slug = `${activeMeta.code.toLowerCase()}-${(school?.name ?? 'school').replace(/[^a-z0-9]/gi, '-')}-${(lastStatement?.period ?? termLabel).replace(/[^a-z0-9]/gi, '-')}`;
+    downloadWordDoc(`${slug}.doc`, lastStatementHtml, `${school?.name ?? 'School'} ${activeMeta.title}`);
+    toast.success(`Downloaded ${activeMeta.short} Word document (.doc).`);
+  }, [lastStatementHtml, school, lastStatement, termLabel, docType]);
 
   const downloadBillingPdf = useCallback(async () => {
     if (!lastStudents.length) return;
-    const slug = `billing-${(school?.name ?? 'school').replace(/[^a-z0-9]/gi, '-')}-${(lastStatement?.period ?? 'export').replace(/[^a-z0-9]/gi, '-')}`;
+    const activeMeta = DOC_META[docType === 'fee_slips' ? 'billing_statement' : docType];
+    const slug = `${activeMeta.code.toLowerCase()}-${(school?.name ?? 'school').replace(/[^a-z0-9]/gi, '-')}-${(lastStatement?.period ?? termLabel).replace(/[^a-z0-9]/gi, '-')}`;
     const totalAmt = lastStudents.reduce((s, r) => s + (r.amount ?? 0), 0);
     await downloadStructuredPdf(
       `${slug}.pdf`,
       [
         {
-          title: `${(school?.name ?? 'PARTNER SCHOOL').toUpperCase()} — BILLING STATEMENT`,
+          title: `${(school?.name ?? 'PARTNER SCHOOL').toUpperCase()} — ${activeMeta.title.toUpperCase()}`,
           subtitle: `${lastStatement?.period ?? termLabel} · Ref: ${lastStatement?.invoiceRef ?? lastStatement?.docRef ?? ''} · ${lastStudents.length} Students`,
           head: ['#', 'Student Name', 'Class', 'Amount', 'Receipt No.', 'Date Paid', 'Status'],
           body: [
@@ -2276,8 +2325,8 @@ body{background:#fff;color:#111;-webkit-print-color-adjust:exact;print-color-adj
       ],
       'portrait',
     );
-    toast.success('Downloaded PDF (.pdf).');
-  }, [lastStudents, school, lastStatement, termLabel, currency]);
+    toast.success(`Downloaded ${activeMeta.short} PDF (.pdf).`);
+  }, [lastStudents, school, lastStatement, termLabel, currency, docType]);
 
   // ── Email billing statement to school ────────────────────────────
   const sendToSchool = useCallback(async () => {
@@ -2540,6 +2589,27 @@ body{background:#fff;color:#111;-webkit-print-color-adjust:exact;print-color-adj
               <option value="USD">USD ($)</option>
             </DocsSelect>
           </div>
+
+          {docType === 'settlement_pack' && (
+            <>
+              <div>
+                <DocsLbl>Academic Year</DocsLbl>
+                <DocsSelect value={academicYear} onChange={e => setAcademicYear(e.target.value)}>
+                  {YEAR_OPTIONS.map(y => (
+                    <option key={y} value={String(y)}>{y}/{Number(y) + 1}</option>
+                  ))}
+                </DocsSelect>
+              </div>
+              <div>
+                <DocsLbl>Active Term</DocsLbl>
+                <DocsSelect value={termNumber} onChange={e => setTermNumber(e.target.value)}>
+                  <option value="1">First Term</option>
+                  <option value="2">Second Term</option>
+                  <option value="3">Third Term</option>
+                </DocsSelect>
+              </div>
+            </>
+          )}
 
           {docType !== 'settlement_pack' && (
             <div>
@@ -3181,6 +3251,10 @@ body{background:#fff;color:#111;-webkit-print-color-adjust:exact;print-color-adj
           academicYear={academicYear}
           termNumber={termNumber}
           currency={currency}
+          defaultRillcodPct={docRillcodPct}
+          defaultFlatRate={flatRate}
+          syncedReceiptCount={manualReceiptCount}
+          editingRef={editingDoc?.ref ?? null}
           recalledConfig={recalledSettlementConfig}
           onDocumentPrinted={(info) => {
             if (!isAdmin) return;
@@ -3293,7 +3367,7 @@ body{background:#fff;color:#111;-webkit-print-color-adjust:exact;print-color-adj
                 <PlusIcon className="w-3.5 h-3.5" /> Save as New Copy
               </button>
             )}
-            {lastStudents.length > 0 && docType === 'billing_statement' && (
+            {lastStudents.length > 0 && (docType === 'billing_statement' || docType === 'payment_register' || docType === 'attendance_roster') && (
               <>
                 <button
                   type="button"

@@ -2320,7 +2320,7 @@ function ResultsPageInner() {
                                 <span className="flex items-center gap-1"><span className="inline-block h-2 w-2 rounded-full bg-orange-500" /> No email</span>
                             </div>
 
-                            {/* Student list — flows full-page on mobile, scrolls inside sidebar on desktop */}
+                            {/* Student list */}
                             {unloadedGradeIds.size > 0 && (
                                 <div role="alert" className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-amber-500/30 bg-amber-500/10 p-3 text-sm">
                                     <p>Some grades could not be loaded. Saved results have not changed.</p>

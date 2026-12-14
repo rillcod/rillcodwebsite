@@ -51,6 +51,10 @@ interface SpecialSettlementSheetPanelProps {
   academicYear: string;
   termNumber: string;
   currency?: string;
+  defaultRillcodPct?: string;
+  defaultFlatRate?: string;
+  syncedReceiptCount?: number;
+  editingRef?: string | null;
   recalledConfig?: Partial<SettlementConfig> | null;
   onDocumentPrinted?: (info: {
     ref: string;
@@ -131,12 +135,27 @@ function buildOfficialHeading(schoolName: string, section: SettlementSection): s
   return `${root} ${sectionLabel} CODING LESSON`;
 }
 
+function buildSchoolCode(schoolName: string): string {
+  const words = (schoolName || 'WOF')
+    .replace(/[^a-zA-Z0-9\s]/g, ' ')
+    .trim()
+    .split(/\s+/)
+    .filter(Boolean);
+  if (words.length === 0) return 'WOF';
+  if (words.length === 1) return words[0].slice(0, 4).toUpperCase();
+  return words.map((w) => w[0]).join('').slice(0, 4).toUpperCase();
+}
+
 export function SpecialSettlementSheetPanel({
   schoolId,
   schoolName,
   academicYear,
   termNumber,
   currency = 'NGN',
+  defaultRillcodPct,
+  defaultFlatRate,
+  syncedReceiptCount = 0,
+  editingRef,
   recalledConfig,
   onDocumentPrinted,
 }: SpecialSettlementSheetPanelProps) {
@@ -148,7 +167,8 @@ export function SpecialSettlementSheetPanel({
     ? 'secondary'
     : 'primary';
 
-  const storageKey = `rillcod_special_settlement_${schoolId || 'default'}_${startYr}`;
+  const makeStorageKey = (sec: SettlementSection) =>
+    `rillcod_special_settlement_${schoolId || 'default'}_${startYr}_${sec}`;
 
   const [cfg, setCfg] = useState<SettlementConfig>(() => ({
     section: defaultSection,
@@ -156,11 +176,11 @@ export function SpecialSettlementSheetPanel({
     sessionLabel: defaultSessionLabel,
     scopeMode: 'full_session',
     activeTerm: termNumber === '2' || termNumber === '3' ? termNumber : '1',
-    grossPerPupil: WOF_DEFAULTS.grossPerPupil,
+    grossPerPupil: defaultFlatRate && parseFloat(defaultFlatRate) > 0 ? defaultFlatRate : WOF_DEFAULTS.grossPerPupil,
     facilitiesPerPupil: WOF_DEFAULTS.facilitiesPerPupil,
-    sssGrossPerPupil: WOF_DEFAULTS.grossPerPupil,
+    sssGrossPerPupil: defaultFlatRate && parseFloat(defaultFlatRate) > 0 ? defaultFlatRate : WOF_DEFAULTS.grossPerPupil,
     sssFacilitiesPerPupil: WOF_DEFAULTS.facilitiesPerPupil,
-    rillcodPct: WOF_DEFAULTS.rillcodPct,
+    rillcodPct: isWof ? WOF_DEFAULTS.rillcodPct : (defaultRillcodPct || WOF_DEFAULTS.rillcodPct),
     pupils: { t1: '', t2: '', t3: '' },
     sssPupils: { t1: '', t2: '', t3: '' },
     schoolShareRecipients: WOF_DEFAULT_RECIPIENTS.map((r) => ({ ...r })),
@@ -173,10 +193,51 @@ export function SpecialSettlementSheetPanel({
   const [canvasOpen, setCanvasOpen] = useState(true);
   const [canvasTab, setCanvasTab] = useState<'account' | 'admin' | 'both'>('both');
   const iframeRef = useRef<HTMLIFrameElement | null>(null);
+  const skipNextStorageLoadRef = useRef(false);
+
+  const storageKey = makeStorageKey(cfg.section);
+
+  const switchSection = (nextSec: SettlementSection) => {
+    const nextWof = /word\s+of\s+faith/i.test(schoolName || '') || !schoolName;
+    if (typeof window !== 'undefined') {
+      try {
+        const raw = localStorage.getItem(makeStorageKey(nextSec));
+        if (raw) {
+          const parsed = JSON.parse(raw) as Partial<SettlementConfig>;
+          setCfg((prev) => ({
+            ...prev,
+            ...parsed,
+            section: nextSec,
+            sessionLabel: defaultSessionLabel,
+            documentTitle: parsed.documentTitle || buildOfficialHeading(schoolName, nextSec),
+            pupils: { t1: '', t2: '', t3: '', ...(parsed.pupils ?? {}) },
+            sssPupils: { t1: '', t2: '', t3: '', ...(parsed.sssPupils ?? {}) },
+            schoolShareRecipients:
+              Array.isArray(parsed.schoolShareRecipients) && parsed.schoolShareRecipients.length > 0
+                ? parsed.schoolShareRecipients
+                : prev.schoolShareRecipients,
+          }));
+          return;
+        }
+      } catch { /* ignore */ }
+    }
+    setCfg((prev) => ({
+      ...prev,
+      section: nextSec,
+      sessionLabel: defaultSessionLabel,
+      documentTitle: buildOfficialHeading(schoolName, nextSec),
+      pupils: { t1: '', t2: '', t3: '' },
+      sssPupils: { t1: '', t2: '', t3: '' },
+      preparedBy: prev.preparedBy || (nextWof ? WOF_DEFAULTS.preparedBy : ''),
+      auditedBy: prev.auditedBy || (nextWof ? WOF_DEFAULTS.auditedBy : ''),
+      approvedBy: prev.approvedBy || (nextWof ? WOF_DEFAULTS.approvedBy : ''),
+    }));
+  };
 
   // Apply recalled config when user clicks Edit on a saved Settlement Pack in the Vault
   useEffect(() => {
     if (!recalledConfig) return;
+    skipNextStorageLoadRef.current = true;
     setCfg((prev) => ({
       ...prev,
       ...recalledConfig,
@@ -194,23 +255,30 @@ export function SpecialSettlementSheetPanel({
 
   // Restore saved config when school or academic year changes
   useEffect(() => {
+    if (skipNextStorageLoadRef.current) {
+      skipNextStorageLoadRef.current = false;
+      return;
+    }
     const nextWof = /word\s+of\s+faith/i.test(schoolName || '') || !schoolName;
     const nextSection: SettlementSection = /secondary|college|high\s+school|jss|sss/i.test(schoolName || '')
       ? 'secondary'
       : 'primary';
     const nextSession = `${startYr}/${startYr + 1} ACADEMIC SESSION`;
+    const nextTerm: '1' | '2' | '3' = termNumber === '2' || termNumber === '3' ? termNumber : '1';
     if (typeof window !== 'undefined') {
       try {
-        const raw = localStorage.getItem(storageKey);
+        const raw = localStorage.getItem(`rillcod_special_settlement_${schoolId || 'default'}_${startYr}_${nextSection}`);
         if (raw) {
           const parsed = JSON.parse(raw) as Partial<SettlementConfig>;
           setCfg((prev) => ({
             ...prev,
             ...parsed,
             section: parsed.section ?? nextSection,
+            sessionLabel: nextSession,
+            activeTerm: nextTerm,
             documentTitle: parsed.documentTitle || buildOfficialHeading(schoolName, parsed.section ?? nextSection),
-            pupils: { ...prev.pupils, ...(parsed.pupils ?? {}) },
-            sssPupils: { ...prev.sssPupils, ...(parsed.sssPupils ?? {}) },
+            pupils: { t1: '', t2: '', t3: '', ...(parsed.pupils ?? {}) },
+            sssPupils: { t1: '', t2: '', t3: '', ...(parsed.sssPupils ?? {}) },
             sssGrossPerPupil: parsed.sssGrossPerPupil ?? parsed.grossPerPupil ?? WOF_DEFAULTS.grossPerPupil,
             sssFacilitiesPerPupil: parsed.sssFacilitiesPerPupil ?? parsed.facilitiesPerPupil ?? WOF_DEFAULTS.facilitiesPerPupil,
             schoolShareRecipients:
@@ -227,12 +295,12 @@ export function SpecialSettlementSheetPanel({
       documentTitle: buildOfficialHeading(schoolName, nextSection),
       sessionLabel: nextSession,
       scopeMode: 'full_session',
-      activeTerm: termNumber === '2' || termNumber === '3' ? termNumber : '1',
-      grossPerPupil: WOF_DEFAULTS.grossPerPupil,
+      activeTerm: nextTerm,
+      grossPerPupil: defaultFlatRate && parseFloat(defaultFlatRate) > 0 ? defaultFlatRate : WOF_DEFAULTS.grossPerPupil,
       facilitiesPerPupil: WOF_DEFAULTS.facilitiesPerPupil,
-      sssGrossPerPupil: WOF_DEFAULTS.grossPerPupil,
+      sssGrossPerPupil: defaultFlatRate && parseFloat(defaultFlatRate) > 0 ? defaultFlatRate : WOF_DEFAULTS.grossPerPupil,
       sssFacilitiesPerPupil: WOF_DEFAULTS.facilitiesPerPupil,
-      rillcodPct: WOF_DEFAULTS.rillcodPct,
+      rillcodPct: nextWof ? WOF_DEFAULTS.rillcodPct : (defaultRillcodPct || WOF_DEFAULTS.rillcodPct),
       pupils: { t1: '', t2: '', t3: '' },
       sssPupils: { t1: '', t2: '', t3: '' },
       schoolShareRecipients: WOF_DEFAULT_RECIPIENTS.map((r) => ({ ...r })),
@@ -240,7 +308,7 @@ export function SpecialSettlementSheetPanel({
       auditedBy: nextWof ? WOF_DEFAULTS.auditedBy : '',
       approvedBy: nextWof ? WOF_DEFAULTS.approvedBy : '',
     });
-  }, [storageKey, schoolName, startYr, termNumber]);
+  }, [schoolId, schoolName, startYr, termNumber, defaultRillcodPct, defaultFlatRate]);
 
   // Auto-save edits
   useEffect(() => {
@@ -409,7 +477,15 @@ export function SpecialSettlementSheetPanel({
       ? `${termDisplayName(cfg.activeTerm)} · ${cfg.sessionLabel}`
       : cfg.sessionLabel;
     const dateStr = new Date().toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' });
-    const docRef = `WOF-${startYr}-${isSingle ? `T${cfg.activeTerm}` : 'ALL'}-${kind.toUpperCase()}`;
+    const secCode =
+      cfg.section === 'junior_secondary'
+        ? 'JNR'
+        : cfg.section === 'senior_secondary'
+          ? 'SNR'
+          : cfg.section === 'secondary'
+            ? 'SEC'
+            : 'PRI';
+    const docRef = editingRef || `${buildSchoolCode(schoolName)}-${startYr}-${secCode}-${isSingle ? `T${cfg.activeTerm}` : 'ALL'}`;
 
     const colHeaders = isSingle
       ? `<th style="width:36%">ITEMS</th>
@@ -880,6 +956,17 @@ ${autoPrint ? '<script>window.onload = () => { setTimeout(() => window.print(), 
       : [`${calc.sPct}% FOR SCHOOL / OTHERS`, '%', '1ST TERM', '2ND TERM', '3RD TERM', `GRAND TOTAL (${sym.trim()})`, 'ACCOUNT NUMBER'];
 
     const adminBody: Array<Array<string | number>> = [
+      ...(calc.isSec
+        ? isSingle
+          ? [
+              [`JUNIOR SECONDARY (JNR) ${calc.sPct}% POOL`, 'JNR', (cfg.activeTerm === '1' ? calc.jss.t1 : cfg.activeTerm === '2' ? calc.jss.t2 : calc.jss.t3).schoolOthers, ''],
+              [`SENIOR SECONDARY (SNR) ${calc.sPct}% POOL`, 'SNR', (cfg.activeTerm === '1' ? calc.sss.t1 : cfg.activeTerm === '2' ? calc.sss.t2 : calc.sss.t3).schoolOthers, ''],
+            ]
+          : [
+              [`JUNIOR SECONDARY (JNR) ${calc.sPct}% POOL`, 'JNR', calc.jss.t1.schoolOthers, calc.jss.t2.schoolOthers, calc.jss.t3.schoolOthers, calc.jss.grand.schoolOthers, ''],
+              [`SENIOR SECONDARY (SNR) ${calc.sPct}% POOL`, 'SNR', calc.sss.t1.schoolOthers, calc.sss.t2.schoolOthers, calc.sss.t3.schoolOthers, calc.sss.grand.schoolOthers, ''],
+            ]
+        : []),
       isSingle
         ? [`${calc.sPct}% FOR SCHOOL / OTHERS (POOL)`, `${calc.recipientPctTotal}%`, singleCol.schoolOthers, '']
         : [`${calc.sPct}% FOR SCHOOL / OTHERS (POOL)`, `${calc.recipientPctTotal}%`, calc.t1.schoolOthers, calc.t2.schoolOthers, calc.t3.schoolOthers, calc.grand.schoolOthers, ''],
@@ -1015,13 +1102,7 @@ ${autoPrint ? '<script>window.onload = () => { setTimeout(() => window.print(), 
             <button
               key={sec.id}
               type="button"
-              onClick={() =>
-                setCfg((p) => ({
-                  ...p,
-                  section: sec.id,
-                  documentTitle: buildOfficialHeading(schoolName, sec.id),
-                }))
-              }
+              onClick={() => switchSection(sec.id)}
               className={`px-3 py-1.5 rounded-lg text-xs font-black transition-colors ${
                 cfg.section === sec.id
                   ? 'bg-slate-900 text-white dark:bg-primary dark:text-primary-foreground shadow-sm'
@@ -1032,9 +1113,24 @@ ${autoPrint ? '<script>window.onload = () => { setTimeout(() => window.print(), 
             </button>
           ))}
         </div>
-        <span className="text-[10px] font-bold text-muted-foreground">
-          Heading auto-syncs with selected partner school &amp; section
-        </span>
+        <div className="flex items-center gap-2">
+          {syncedReceiptCount > 0 && !calc.isSec && (
+            <button
+              type="button"
+              onClick={() => {
+                const key = cfg.activeTerm === '1' ? 't1' : cfg.activeTerm === '2' ? 't2' : 't3';
+                setCfg((p) => ({ ...p, pupils: { ...p.pupils, [key]: String(syncedReceiptCount) } }));
+                toast.success(`Synced ${syncedReceiptCount} paid receipt${syncedReceiptCount === 1 ? '' : 's'} into Term ${cfg.activeTerm}.`);
+              }}
+              className="rounded-lg border border-emerald-600/35 bg-emerald-500/10 hover:bg-emerald-500/20 px-2.5 py-1 text-[10px] font-black uppercase tracking-wider text-emerald-800 dark:text-emerald-300 transition-colors"
+            >
+              Sync {syncedReceiptCount} Paid Receipt{syncedReceiptCount === 1 ? '' : 's'} → Term {cfg.activeTerm}
+            </button>
+          )}
+          <span className="text-[10px] font-bold text-muted-foreground hidden sm:inline">
+            Heading auto-syncs with school &amp; section
+          </span>
+        </div>
       </div>
 
       {/* Document Title, Session & Scope */}
