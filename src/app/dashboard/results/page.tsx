@@ -2545,10 +2545,17 @@ function ResultsPageInner() {
                                                                 const name = (reportToDisplay.student_name || 'Student').replace(/\s+/g, '_');
                                                                 const term = (reportToDisplay.report_term || 'Report').replace(/\s+/g, '_');
                                                                 const filename = `${name}_${term}.pdf`;
+                                                                const verifyUrl = reportToDisplay.verification_code
+                                                                    ? `https://rillcod.com/result-check/${reportToDisplay.verification_code}?via=link`
+                                                                    : null;
+                                                                const shareMessage = [
+                                                                    `Hello! Here is ${reportToDisplay.student_name || 'your child'}’s verified ${[reportToDisplay.report_term, (reportToDisplay as any).report_period].filter(Boolean).join(' ') || 'term'} Progress Report${reportToDisplay.course_name ? ` for ${reportToDisplay.course_name}` : ''} from Rillcod Technologies.`,
+                                                                    verifyUrl ? `Verify online anytime: ${verifyUrl}` : null,
+                                                                ].filter(Boolean).join('\n');
                                                                 const result = await shareReportCard(
                                                                     printableRef.current,
                                                                     filename,
-                                                                    `Progress report for ${reportToDisplay.student_name || 'your child'} — ${reportToDisplay.report_term || ''} — Rillcod Technologies`,
+                                                                    shareMessage,
                                                                 );
                                                                 if (result === 'downloaded') {
                                                                     toast.success('PDF downloaded — you can attach and send it to parents.');

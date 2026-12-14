@@ -305,11 +305,11 @@ export function buildWelcomeEmail(opts: {
   };
 
   const roleFeatures: Record<string, string[]> = {
-    student: ['View and submit assignments', 'Access your course curriculum', 'Track your progress and grades', 'Message your teachers directly', 'Earn XP and unlock badges'],
-    parent:  ['Monitor your child\'s progress in real time', 'Receive payment & assignment alerts', 'Communicate with teachers', 'View and pay invoices online', 'Access digital report cards'],
-    teacher: ['Create and manage assignments', 'Grade student work with WAEC-aligned rubrics', 'Build lesson plans and curricula', 'Message students and parents', 'Generate AI-assisted content'],
-    school:  ['Manage students, teachers, and classes', 'Configure billing and subscriptions', 'Track school-wide performance', 'Broadcast WhatsApp announcements', 'Access reports and analytics'],
-    admin:   ['Full platform access and oversight', 'Manage all schools and users', 'Configure system-wide settings'],
+    student: ['Access interactive lessons, coding labs, and CBT exams', 'Track your grades, progress reports, and earned badges', 'Submit assignments and get direct teacher feedback'],
+    parent:  ['Open your child’s verified termly report cards anytime', 'Track scores, attendance, and teacher growth notes in real time', 'View receipts and settle tuition effortlessly online'],
+    teacher: ['Manage class rosters, attendance, and flexible score sheets', 'Auto-sync CBT exams and publish WAEC-aligned report cards in minutes', 'Message students, parents, and partner schools seamlessly'],
+    school:  ['Monitor live student performance across every class', 'Download executive term reports and verified student report cards', 'Manage classes, timetables, and school communications in one place'],
+    admin:   ['Full platform oversight across schools, teachers, and learners', 'Manage proposals, MoUs, invoicing, and audit trails', 'Configure academic calendars and platform operations'],
   };
 
   const features = (roleFeatures[opts.role] || roleFeatures.student)
@@ -324,17 +324,16 @@ export function buildWelcomeEmail(opts: {
     title:    `Welcome to Rillcod Technologies, ${opts.recipientName.split(' ')[0]}!`,
     accentColor: BRAND.success,
     bodyHtml: `
-      <p style="margin:0 0 16px;color:${BRAND.text};font-size:15px;line-height:1.65;">
+      <p style="margin:0 0 14px;color:${BRAND.text};font-size:15px;line-height:1.65;">
         Hello <strong style="color:${BRAND.white};">${escapeHtml(opts.recipientName)}</strong>,
       </p>
       <p style="margin:0 0 16px;color:${BRAND.text};font-size:15px;line-height:1.65;">
-        Your <strong style="color:${BRAND.white};">${roleLabel[opts.role] ?? opts.role}</strong> account has been successfully created on the Rillcod Technologies platform.
-        ${opts.schoolName ? `You are enrolled with <strong style="color:${BRAND.white};">${escapeHtml(opts.schoolName)}</strong>.` : ''}
+        Your <strong style="color:${BRAND.white};">${roleLabel[opts.role] ?? opts.role}</strong> portal is live and ready${opts.schoolName ? ` for <strong style="color:${BRAND.white};">${escapeHtml(opts.schoolName)}</strong>` : ''}.
+        Everything you need is one click away:
       </p>
-      <p style="margin:0 0 14px;font-size:13px;color:${BRAND.textMuted};font-weight:800;text-transform:uppercase;letter-spacing:1px;">What you can do:</p>
       <table width="100%" cellpadding="0" cellspacing="0" border="0" style="margin:0 0 20px;">${features}</table>
     `,
-    cta:        { href: opts.loginUrl, label: 'Access Your Dashboard', color: BRAND.success },
+    cta:        { href: opts.loginUrl, label: 'Sign In & Get Started →', color: BRAND.success },
     footerNote: `<span style="color:${BRAND.textMuted};">If you didn't create this account, please contact us immediately.</span>`,
   });
 }
@@ -364,8 +363,8 @@ export function buildPaymentConfirmationEmail(opts: {
       <p style="margin:0 0 16px;color:${BRAND.text};font-size:15px;">
         Hello <strong style="color:${BRAND.white};">${escapeHtml(opts.recipientName)}</strong>,
       </p>
-      <p style="margin:0 0 20px;color:${BRAND.text};font-size:15px;line-height:1.65;">
-        We have successfully received your payment. Thank you! Your transaction details are below.
+      <p style="margin:0 0 18px;color:${BRAND.text};font-size:15px;line-height:1.65;">
+        Thank you — your payment has been received and verified. Your official receipt summary is below for your records.
       </p>
       <!-- Amount highlight -->
       <table width="100%" cellpadding="0" cellspacing="0" border="0" style="margin:0 0 20px;">
@@ -383,7 +382,7 @@ export function buildPaymentConfirmationEmail(opts: {
       { label: 'Date',        value: dateStr },
       { label: 'Status',      value: '✓ Confirmed',   highlight: true },
     ],
-    cta:        { href: opts.portalUrl, label: 'View Receipt', color: BRAND.success },
+    cta:        { href: opts.portalUrl, label: 'View Official Receipt →', color: BRAND.success },
     footerNote: 'Please keep this email as proof of payment. Contact support if you have any questions about this transaction.',
   });
 }
@@ -637,27 +636,24 @@ export function buildSchoolPerformanceReportEmail(opts: {
 
   return buildRillcodTransactionalEmailHtml({
     appUrl: opts.appUrl,
-    eyebrow: 'School performance report',
-    title: 'Performance report attached',
+    eyebrow: 'Executive School Performance Report',
+    title: `${opts.termLabel} Performance Report Ready`,
     accentColor: BRAND.primary,
     bodyHtml: `
-      <p style="margin:0 0 16px;color:${BRAND.text};font-size:15px;">
-        Hello <strong style="color:${BRAND.white};">${escapeHtml(opts.recipientName)}</strong>,
+      <p style="margin:0 0 14px;color:${BRAND.text};font-size:15px;">
+        Dear <strong style="color:${BRAND.white};">${escapeHtml(opts.recipientName)}</strong>,
       </p>
-      <p style="margin:0 0 16px;color:${BRAND.text};font-size:15px;line-height:1.65;">
-        <strong style="color:${BRAND.white};">${escapeHtml(opts.senderName)}</strong> from Rillcod Technologies has shared the
-        <strong style="color:${BRAND.white};">${escapeHtml(opts.termLabel)}</strong> performance report for
-        <strong style="color:${BRAND.white};">${escapeHtml(opts.schoolName)}</strong>.
-        The full report book is attached as a PDF.
+      <p style="margin:0 0 14px;color:${BRAND.text};font-size:15px;line-height:1.65;">
+        <strong style="color:${BRAND.white};">${escapeHtml(opts.senderName)}</strong> has prepared and attached the verified PDF performance report book — giving your leadership team a clear view of class outcomes, top performers, and learner progress at a glance.
       </p>
       ${note}
-      <p style="margin:0;color:${BRAND.textMuted};font-size:12px;line-height:1.6;">
-        You can also open the live report in the Rillcod portal using the button below.
+      <p style="margin:0;color:${BRAND.textMuted};font-size:12.5px;line-height:1.6;">
+        Tap below anytime to open the live interactive version or share it with stakeholders.
       </p>
     `,
     summaryRows,
-    cta: { href: opts.portalUrl, label: 'Open in Rillcod', color: BRAND.primary },
-    footerNote: 'This report was generated from verified school data on the Rillcod platform.',
+    cta: { href: opts.portalUrl, label: 'Open Live Report Book →', color: BRAND.primary },
+    footerNote: 'Generated from verified school assessment records on the Rillcod platform.',
   });
 }
 
@@ -687,24 +683,24 @@ export function buildReportEmail(opts: {
     ? `<img src="${opts.trackingPixelUrl}" width="1" height="1" alt="" style="display:block;border:0;line-height:0;font-size:0;" />`
     : '';
 
+  const firstName = opts.studentName.trim().split(/\s+/)[0] || opts.studentName;
+
   return buildRillcodTransactionalEmailHtml({
     appUrl:      opts.appUrl,
     eyebrow:     opts.schoolName ?? BRAND.name,
-    title:       'Report Card Released',
+    title:       `${firstName}’s ${opts.term} Report Card Is Ready`,
     accentColor: BRAND.primary,
     bodyHtml: `
-      <p style="margin:0 0 16px;color:${BRAND.text};font-size:15px;">
-        Hello <strong style="color:${BRAND.white};">${escapeHtml(opts.recipientName)}</strong>,
+      <p style="margin:0 0 14px;color:${BRAND.text};font-size:15px;">
+        Dear <strong style="color:${BRAND.white};">${escapeHtml(opts.recipientName)}</strong>,
       </p>
-      <p style="margin:0 0 16px;color:${BRAND.text};font-size:15px;line-height:1.65;">
-        The <strong style="color:${BRAND.white};">${escapeHtml(opts.term)}</strong> report card for
-        <strong style="color:${BRAND.white};">${escapeHtml(opts.studentName)}</strong> is now available on the Rillcod platform.
-        Log in to view the full performance breakdown, subject grades, and teacher comments.
+      <p style="margin:0 0 14px;color:${BRAND.text};font-size:15px;line-height:1.65;">
+        We are pleased to share <strong style="color:${BRAND.white};">${escapeHtml(firstName)}’s</strong> verified progress report. Tap the button below to review their scores, key strengths, teacher growth notes, and download a print-ready copy.
       </p>${pixel}
     `,
     summaryRows,
-    cta:        { href: opts.portalUrl, label: 'View Report Card', color: BRAND.primary },
-    footerNote: `Report cards are digitally verified. Share the QR code link with third parties for instant verification.`,
+    cta:        { href: opts.portalUrl, label: 'Open Verified Report Card →', color: BRAND.primary },
+    footerNote: `Every Rillcod report card carries a secure QR verification seal for instant authenticity checks.`,
   });
 }
 
