@@ -14,6 +14,7 @@ export interface XlsxSheetSpec {
 
 function xmlEscape(val: string): string {
   return val
+    .replace(/[\x00-\x08\x0B\x0C\x0E-\x1F]/g, '')
     .replace(/&/g, '&amp;')
     .replace(/</g, '&lt;')
     .replace(/>/g, '&gt;')
@@ -294,6 +295,210 @@ export interface PdfTableSection {
   head: string[];
   body: Array<Array<string | number>>;
   signatories?: Array<{ role: string; name: string }>;
+  summaryItems?: Array<{ label: string; value: string }>;
+}
+
+function buildDocxDocumentXml(
+  pages: PdfTableSection[],
+  orientation: 'landscape' | 'portrait',
+): string {
+  const isLand = orientation === 'landscape';
+  const pgW = isLand ? 16838 : 11906;
+  const pgH = isLand ? 11906 : 16838;
+  const margin = 720; // 0.5 inch (~12.7mm) for crisp single-page fit
+  const contentWidth = pgW - margin * 2;
+
+  const pText = (
+    text: string,
+    opts: { bold?: boolean; size?: number; color?: string; align?: 'left' | 'center' | 'right'; spaceAfter?: number; spaceBefore?: number } = {},
+  ) => {
+    const jc = opts.align ? `<w:jc w:val="${opts.align}"/>` : '';
+    const spBefore = opts.spaceBefore !== undefined ? ` w:before="${opts.spaceBefore}"` : '';
+    const spAfter = opts.spaceAfter !== undefined ? ` w:after="${opts.spaceAfter}"` : ' w:after="60"';
+    const b = opts.bold ? '<w:b/>' : '';
+    const sz = opts.size ? `<w:sz w:val="${opts.size}"/><w:szCs w:val="${opts.size}"/>` : '<w:sz w:val="20"/><w:szCs w:val="20"/>';
+    const col = opts.color ? `<w:color w:val="${opts.color}"/>` : '<w:color w:val="0F172A"/>';
+    return `<w:p><w:pPr>${jc}<w:spacing${spBefore}${spAfter}/></w:pPr><w:r><w:rPr><w:rFonts w:ascii="Calibri" w:hAnsi="Calibri"/>${b}${sz}${col}</w:rPr><w:t xml:space="preserve">${xmlEscape(text)}</w:t></w:r></w:p>`;
+  };
+
+  const tblBorders = `<w:tblBorders>
+    <w:top w:val="single" w:sz="8" w:space="0" w:color="334155"/>
+    <w:left w:val="single" w:sz="8" w:space="0" w:color="334155"/>
+    <w:bottom w:val="single" w:sz="8" w:space="0" w:color="334155"/>
+    <w:right w:val="single" w:sz="8" w:space="0" w:color="334155"/>
+    <w:insideH w:val="single" w:sz="6" w:space="0" w:color="94A3B8"/>
+    <w:insideV w:val="single" w:sz="6" w:space="0" w:color="94A3B8"/>
+  </w:tblBorders>`;
+
+  const makeCell = (
+    text: string,
+    widthTwips: number,
+    opts: { fill?: string; bold?: boolean; color?: string; align?: 'left' | 'center' | 'right'; size?: number } = {},
+  ) => {
+    const shd = opts.fill ? `<w:shd w:val="clear" w:color="auto" w:fill="${opts.fill}"/>` : '';
+    return `<w:tc><w:tcPr><w:tcW w:w="${Math.max(500, Math.round(widthTwips))}" w:type="dxa"/>${shd}<w:vAlign w:val="center"/><w:tcMar><w:top w:w="75" w:type="dxa"/><w:bottom w:w="75" w:type="dxa"/><w:left w:w="110" w:type="dxa"/><w:right w:w="110" w:type="dxa"/></w:tcMar></w:tcPr>${pText(text, {
+      bold: opts.bold,
+      color: opts.color,
+      align: opts.align,
+      size: opts.size ?? 19,
+      spaceAfter: 0,
+    })}</w:tc>`;
+  };
+
+  const bodyParts: string[] = [];
+
+  pages.forEach((page, pageIdx) => {
+    if (pageIdx > 0) {
+      bodyParts.push('<w:p><w:r><w:br w:type="page"/></w:r></w:p>');
+    }
+
+    bodyParts.push(pText(page.title, { bold: true, size: 30, color: '0F172A', align: 'center', spaceAfter: 40 }));
+    if (page.subtitle) {
+      bodyParts.push(pText(page.subtitle, { bold: true, size: 20, color: '334155', align: 'center', spaceAfter: 120 }));
+    }
+
+    if (page.summaryItems && page.summaryItems.length > 0) {
+      const sCount = page.summaryItems.length;
+      const sW = Math.floor(contentWidth / sCount);
+      const sCells = page.summaryItems
+        .map((item) => {
+          const inner = `${pText(item.label.toUpperCase(), { bold: true, size: 15, color: '475569', align: 'center', spaceAfter: 20 })}${pText(item.value, { bold: true, size: 22, color: '0F172A', align: 'center', spaceAfter: 0 })}`;
+          return `<w:tc><w:tcPr><w:tcW w:w="${sW}" w:type="dxa"/><w:shd w:val="clear" w:color="auto" w:fill="F8FAFC"/><w:tcMar><w:top w:w="70" w:type="dxa"/><w:bottom w:w="70" w:type="dxa"/><w:left w:w="80" w:type="dxa"/><w:right w:w="80" w:type="dxa"/></w:tcMar></w:tcPr>${inner}</w:tc>`;
+        })
+        .join('');
+      bodyParts.push(`<w:tbl><w:tblPr><w:tblW w:w="${contentWidth}" w:type="dxa"/>${tblBorders}</w:tblPr><w:tr>${sCells}</w:tr></w:tbl>`);
+      bodyParts.push(pText('', { size: 8, spaceAfter: 80 }));
+    }
+
+    const colCount = Math.max(1, page.head.length);
+    const firstColW = colCount >= 4 ? Math.round(contentWidth * 0.28) : Math.round(contentWidth * 0.4);
+    const otherColW = Math.floor((contentWidth - firstColW) / Math.max(1, colCount - 1));
+    const colWidths = page.head.map((_, idx) => (idx === 0 ? firstColW : otherColW));
+
+    const headerCells = page.head
+      .map((h, idx) =>
+        makeCell(String(h ?? ''), colWidths[idx], {
+          fill: '0F172A',
+          bold: true,
+          color: 'FFFFFF',
+          align: idx === 0 ? 'left' : 'right',
+          size: 18,
+        }),
+      )
+      .join('');
+    const headerRow = `<w:tr><w:trPr><w:tblHeader/><w:cantSplit/></w:trPr>${headerCells}</w:tr>`;
+
+    const dataRows = page.body
+      .map((row, rIdx) => {
+        const firstText = String(row[0] ?? '').toUpperCase();
+        const isBanner = row.slice(1).every((c) => String(c ?? '').trim() === '') && firstText.length > 0;
+        const isHighlight = /\b(TOTAL|RILLCOD|GRAND TOTAL|NET DISTRIBUTABLE)\b/.test(firstText);
+        const fill = isBanner ? 'E2E8F0' : isHighlight ? 'ECFDF5' : rIdx % 2 === 1 ? 'F8FAFC' : undefined;
+        const textColor = isHighlight ? '064E3B' : '0F172A';
+        const cells = page.head
+          .map((_, cIdx) => {
+            const raw = row[cIdx];
+            const text = raw === null || raw === undefined ? '' : String(raw);
+            return makeCell(text, colWidths[cIdx], {
+              fill,
+              bold: isBanner || isHighlight || cIdx === 0 || cIdx === page.head.length - 1,
+              color: textColor,
+              align: cIdx === 0 ? 'left' : 'right',
+              size: isBanner ? 18 : 19,
+            });
+          })
+          .join('');
+        return `<w:tr><w:trPr><w:cantSplit/></w:trPr>${cells}</w:tr>`;
+      })
+      .join('');
+
+    bodyParts.push(
+      `<w:tbl><w:tblPr><w:tblW w:w="${contentWidth}" w:type="dxa"/>${tblBorders}</w:tblPr>${headerRow}${dataRows}</w:tbl>`,
+    );
+
+    if (page.signatories && page.signatories.length > 0) {
+      bodyParts.push(pText('', { size: 10, spaceAfter: 100 }));
+      const sigW1 = Math.round(contentWidth * 0.18);
+      const sigW2 = Math.round(contentWidth * 0.44);
+      const sigW3 = contentWidth - sigW1 - sigW2;
+      const noBorders = `<w:tblBorders>
+        <w:top w:val="none"/><w:left w:val="none"/><w:bottom w:val="none"/>
+        <w:right w:val="none"/><w:insideH w:val="none"/><w:insideV w:val="none"/>
+      </w:tblBorders>`;
+      const sigRows = page.signatories
+        .map((s) => `<w:tr><w:trPr><w:cantSplit/></w:trPr>
+          ${makeCell(`${s.role}:`, sigW1, { bold: true, color: '1E293B', align: 'left', size: 20 })}
+          ${makeCell(s.name || '____________________________', sigW2, { bold: true, color: '0F172A', align: 'left', size: 20 })}
+          ${makeCell('___________________________  (Sign / Date)', sigW3, { bold: false, color: '334155', align: 'right', size: 18 })}
+        </w:tr>`)
+        .join('');
+      bodyParts.push(`<w:tbl><w:tblPr><w:tblW w:w="${contentWidth}" w:type="dxa"/>${noBorders}</w:tblPr>${sigRows}</w:tbl>`);
+    }
+  });
+
+  const pgSz = isLand
+    ? `<w:pgSz w:w="${pgW}" w:h="${pgH}" w:orient="landscape"/>`
+    : `<w:pgSz w:w="${pgW}" w:h="${pgH}"/>`;
+
+  return `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">
+  <w:body>
+    ${bodyParts.join('\n    ')}
+    <w:sectPr>
+      ${pgSz}
+      <w:pgMar w:top="${margin}" w:right="${margin}" w:bottom="${margin}" w:left="${margin}" w:header="400" w:footer="400" w:gutter="0"/>
+    </w:sectPr>
+  </w:body>
+</w:document>`;
+}
+
+/**
+ * Generates a genuine, spec-compliant OOXML `.docx` file (ZIP archive)
+ * that opens cleanly in Microsoft Word, Google Docs, LibreOffice, and WPS
+ * with zero "file format / corrupt" warnings.
+ */
+export function downloadStructuredDocx(
+  filename: string,
+  pages: PdfTableSection[],
+  orientation: 'landscape' | 'portrait' = 'landscape',
+): void {
+  const safePages = pages.length > 0 ? pages : [{ title: 'Document', subtitle: '', head: ['Item'], body: [] }];
+  const entries: Array<{ name: string; content: string }> = [
+    {
+      name: '[Content_Types].xml',
+      content: `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">
+  <Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>
+  <Default Extension="xml" ContentType="application/xml"/>
+  <Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/>
+</Types>`,
+    },
+    {
+      name: '_rels/.rels',
+      content: `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
+  <Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/>
+</Relationships>`,
+    },
+    {
+      name: 'word/_rels/document.xml.rels',
+      content: `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"/>`,
+    },
+    {
+      name: 'word/document.xml',
+      content: buildDocxDocumentXml(safePages, orientation),
+    },
+  ];
+
+  const zipBytes = buildZipBytes(entries);
+  const safeFile = filename.toLowerCase().endsWith('.docx')
+    ? filename
+    : `${filename.replace(/\.doc$/i, '')}.docx`;
+  const blob = new Blob([zipBytes.buffer as ArrayBuffer], {
+    type: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+  });
+  triggerBlobDownload(blob, safeFile);
 }
 
 export async function downloadStructuredPdf(

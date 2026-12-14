@@ -27,7 +27,7 @@ import {
 import { extractDocumentText } from '@/lib/files/extract-document-text';
 import { normalizePaymentDate, parseMoneyCell, parsePaymentUploadText } from '@/lib/finance/parse-payment-upload';
 import { downloadXlsxWorkbook, type XlsxSheetSpec } from '@/lib/finance/export-xlsx';
-import { downloadStructuredPdf, downloadWordDoc } from '@/lib/billing/office-export';
+import { downloadStructuredDocx, downloadStructuredPdf } from '@/lib/billing/office-export';
 
 const QUICK_CLASSES = [
   'Nursery 1', 'Nursery 2', 'Nursery 3',
@@ -1358,10 +1358,37 @@ ${autoPrint ? '<script>window.onload = () => { setTimeout(() => window.print(), 
       toast.error('No rows to export.');
       return;
     }
-    const { html, docRef } = buildSheetHtml('filled', false, false);
     const slug = (schoolName || 'school').toLowerCase().replace(/[^a-z0-9]+/g, '-');
-    downloadWordDoc(`collection-sheet-${slug}.doc`, html, `${schoolName || 'School'} Collection Sheet (${docRef})`);
-    toast.success('Downloaded Word document (.doc).');
+    const receiptedCount = visibleEntries.filter((r) => Boolean(r.receipt_no?.trim())).length;
+    downloadStructuredDocx(
+      `collection-sheet-${slug}.docx`,
+      [
+        {
+          title: `${(schoolName || 'PARTNER SCHOOL').toUpperCase()} — FEE COLLECTION REGISTER`,
+          subtitle: `${termLabel}${activeClassFilter ? ` · ${activeClassFilter}` : ''} · ${visibleEntries.length} Students`,
+          summaryItems: [
+            { label: 'Total Students', value: String(visibleEntries.length) },
+            { label: 'Receipted', value: String(receiptedCount) },
+            { label: 'Total Collected', value: fmtMoney(totals.totalAmount) },
+            { label: 'Term', value: termLabel },
+          ],
+          head: ['#', 'Student Name', 'Class', 'Amount', 'Receipt No.', 'Date Paid'],
+          body: [
+            ...visibleEntries.map((r, i) => [
+              i + 1,
+              r.full_name,
+              r.class_label || '—',
+              fmtMoney(r.amount),
+              r.receipt_no || '—',
+              r.payment_date || '—',
+            ]),
+            ['', 'TOTAL', `${visibleEntries.length} students`, fmtMoney(totals.totalAmount), `${receiptedCount} receipted`, ''],
+          ],
+        },
+      ],
+      'portrait',
+    );
+    toast.success('Downloaded genuine Word document (.docx).');
   };
 
   const handleExportPdf = async () => {
@@ -2373,7 +2400,7 @@ ${autoPrint ? '<script>window.onload = () => { setTimeout(() => window.print(), 
             disabled={visibleEntries.length === 0}
             className="inline-flex min-h-10 items-center gap-1.5 px-3 py-2 rounded-xl border border-sky-500/35 bg-sky-500/10 hover:bg-sky-500/20 disabled:opacity-40 text-sky-800 dark:text-sky-300 text-xs font-black"
           >
-            Word (.doc)
+            Word (.docx)
           </button>
           <button
             type="button"

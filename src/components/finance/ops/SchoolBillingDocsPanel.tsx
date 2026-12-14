@@ -18,7 +18,7 @@
  * Recent documents are archived server-side (localStorage is offline fallback).
  */
 
-import { useEffect, useState, useCallback, useRef } from 'react';
+import { useEffect, useState, useCallback, useRef, useMemo } from 'react';
 import { toast } from 'sonner';
 import { useAuth } from '@/contexts/auth-context';
 import { brandContact } from '@/config/brand';
@@ -38,9 +38,9 @@ import {
   normalizeCollectionClass,
 } from '@/lib/billing/class-grouping';
 import { ManualCollectionSheetPanel, type ManualSheetEntry } from './ManualCollectionSheetPanel';
-import { SpecialSettlementSheetPanel, type SettlementConfig } from './SpecialSettlementSheetPanel';
+import { SpecialSettlementSheetPanel, type SettlementConfig, type SettlementSourceAudit } from './SpecialSettlementSheetPanel';
 import { BillingArchiveList } from './BillingArchiveList';
-import { downloadStructuredPdf, downloadWordDoc, downloadXlsxWorkbook } from '@/lib/billing/office-export';
+import { downloadStructuredDocx, downloadStructuredPdf, downloadXlsxWorkbook } from '@/lib/billing/office-export';
 import { extractDocumentText } from '@/lib/files/extract-document-text';
 import { normalizePaymentDate, parseMoneyCell, parsePaymentUploadText } from '@/lib/finance/parse-payment-upload';
 
@@ -2714,12 +2714,142 @@ body{background:#fff;color:#111;-webkit-print-color-adjust:exact;print-color-adj
   }, [lastStudents, school, lastStatement, termLabel, currency, docType]);
 
   const downloadBillingDoc = useCallback(() => {
-    if (!lastStatementHtml) return;
+    if (!lastStudents.length) return;
     const activeMeta = DOC_META[docType === 'fee_slips' ? 'billing_statement' : docType];
     const slug = `${activeMeta.code.toLowerCase()}-${(school?.name ?? 'school').replace(/[^a-z0-9]/gi, '-')}-${(lastStatement?.period ?? termLabel).replace(/[^a-z0-9]/gi, '-')}`;
-    downloadWordDoc(`${slug}.doc`, lastStatementHtml, `${school?.name ?? 'School'} ${activeMeta.title}`);
-    toast.success(`Downloaded ${activeMeta.short} Word document (.doc).`);
-  }, [lastStatementHtml, school, lastStatement, termLabel, docType]);
+    const totalAmt = lastStudents.reduce((s, r) => s + (r.amount ?? 0), 0);
+    const paidCount = lastStudents.filter((s) => Boolean(s.receiptNumber && s.receiptNumber !== '—')).length;
+    downloadStructuredDocx(
+      `${slug}.docx`,
+      [
+        {
+          title: `${(school?.name ?? 'PARTNER SCHOOL').toUpperCase()} — ${activeMeta.title.toUpperCase()}`,
+          subtitle: `${lastStatement?.period ?? termLabel} · Ref: ${lastStatement?.invoiceRef ?? lastStatement?.docRef ?? ''} · ${lastStudents.length} Students`,
+          summaryItems: [
+            { label: 'Total Students', value: String(lastStudents.length) },
+            { label: 'With Receipt No.', value: String(paidCount) },
+            { label: 'Total Amount', value: fmt(totalAmt, currency) },
+            { label: 'Document Ref', value: lastStatement?.invoiceRef ?? lastStatement?.docRef ?? '—' },
+          ],
+          head: ['#', 'Student Name', 'Class', 'Amount', 'Receipt No.', 'Date Paid', 'Status'],
+          body: [
+            ...lastStudents.map((s, i) => [
+              i + 1,
+              s.name,
+              s.grade || s.cls || '—',
+              s.amount != null ? fmt(s.amount, currency) : '—',
+              s.receiptNumber || '—',
+              s.paymentDate || '—',
+              s.status,
+            ]),
+            ['', 'TOTAL', `${lastStudents.length} students`, fmt(totalAmt, currency), `${paidCount} receipted`, '', ''],
+          ],
+        },
+      ],
+      'portrait',
+    );
+    toast.success(`Downloaded ${activeMeta.short} Word document (.docx).`);
+  }, [lastStudents, school, lastStatement, termLabel, currency, docType]);
+
+  const settlementSourceAudit = useMemo<SettlementSourceAudit | null>(() => {
+    if (!schoolId) return null;
+    const tNum: '1' | '2' | '3' = termNumber === '2' || termNumber === '3' ? termNumber : '1';
+    type RawRow = { receiptNo: string; datePaid: string; amount: number; classLabel: string };
+    const rows: RawRow[] = [];
+
+    if (typeof window !== 'undefined') {
+      try {
+        const rawSheet = localStorage.getItem(`rillcod_manual_sheet_v1_${schoolId}_${academicYear}_${termNumber}`);
+        if (rawSheet) {
+          const parsed = JSON.parse(rawSheet);
+          if (Array.isArray(parsed)) {
+            for (const item of parsed) {
+              const rec = String(item?.receipt_no || '').trim();
+              const amt = Number(item?.amount) || 0;
+              if (rec || amt > 0) {
+                rows.push({
+                  receiptNo: rec,
+                  datePaid: String(item?.payment_date || '').trim(),
+                  amount: amt,
+                  classLabel: String(item?.class_label || '').trim(),
+                });
+              }
+            }
+          }
+        }
+      } catch { /* ignore */ }
+    }
+
+    if (rows.length === 0) {
+      for (const entry of Object.values(manualReceipts)) {
+        const rec = String(entry?.receiptNo || '').trim();
+        const amt = parseFloat(String(entry?.amount || '0')) || 0;
+        if (rec || amt > 0) {
+          rows.push({
+            receiptNo: rec,
+            datePaid: String(entry?.datePaid || '').trim(),
+            amount: amt,
+            classLabel: '',
+          });
+        }
+      }
+    }
+
+    if (rows.length === 0) return null;
+
+    const receipts = rows.map((r) => r.receiptNo).filter(Boolean).sort();
+    const receiptRange =
+      receipts.length === 0
+        ? undefined
+        : receipts.length === 1
+          ? receipts[0]
+          : `${receipts[0]} – ${receipts[receipts.length - 1]}`;
+
+    const dates = rows.map((r) => r.datePaid).filter(Boolean).sort();
+    const fmtShortDate = (iso: string) => {
+      const d = new Date(iso);
+      return Number.isNaN(d.getTime())
+        ? iso
+        : d.toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' });
+    };
+    const paymentPeriod =
+      dates.length === 0
+        ? undefined
+        : dates[0] === dates[dates.length - 1]
+          ? fmtShortDate(dates[0])
+          : `${fmtShortDate(dates[0])} – ${fmtShortDate(dates[dates.length - 1])}`;
+
+    let jssCount = 0;
+    let sssCount = 0;
+    let hasClassLabels = false;
+    for (const r of rows) {
+      if (r.classLabel) {
+        hasClassLabels = true;
+        if (/\b(sss|ss\s*[1-3]|senior|grade\s*1[0-2]|year\s*1[0-2])\b/i.test(r.classLabel)) sssCount++;
+        else jssCount++;
+      }
+    }
+
+    const totalAmount = rows.reduce((s, r) => s + r.amount, 0);
+    const fingerprintSrc = `${schoolId}|${academicYear}|${tNum}|${rows.length}|${totalAmount}|${receipts.join(',')}`;
+    let h = 2166136261;
+    for (let i = 0; i < fingerprintSrc.length; i++) {
+      h ^= fingerprintSrc.charCodeAt(i);
+      h = Math.imul(h, 16777619);
+    }
+    const checksum = `AUD-${(h >>> 0).toString(16).toUpperCase().padStart(8, '0')}`;
+
+    return {
+      termNumber: tNum,
+      sourceRef: lastStatement?.docRef || lastStatement?.invoiceRef || undefined,
+      receiptedCount: rows.length,
+      totalAmount,
+      receiptRange,
+      paymentPeriod,
+      ...(hasClassLabels ? { jssCount, sssCount } : {}),
+      checksum,
+    };
+  }, [schoolId, academicYear, termNumber, manualReceipts, manualSheetCount, lastStatement]);
 
   const downloadBillingPdf = useCallback(async () => {
     if (!lastStudents.length) return;
@@ -3701,6 +3831,7 @@ body{background:#fff;color:#111;-webkit-print-color-adjust:exact;print-color-adj
           defaultRillcodPct={docRillcodPct}
           defaultFlatRate={flatRate}
           syncedReceiptCount={Math.max(manualReceiptCount, manualSheetCount)}
+          sourceAudit={settlementSourceAudit}
           editingRef={editingDoc?.ref ?? null}
           bankAccounts={bankAccounts}
           recalledConfig={recalledSettlementConfig}
@@ -3836,7 +3967,7 @@ body{background:#fff;color:#111;-webkit-print-color-adjust:exact;print-color-adj
                     className="flex items-center gap-1.5 px-3.5 py-3 rounded-xl border border-sky-500/35 bg-sky-500/10 text-sky-800 dark:text-sky-300 text-[10px] font-black uppercase tracking-widest hover:bg-sky-500/20 transition-colors"
                     title="Download billing statement as Word document (.doc)"
                   >
-                    <DocumentTextIcon className="w-3.5 h-3.5" /> Word (.doc)
+                    <DocumentTextIcon className="w-3.5 h-3.5" /> Word (.docx)
                   </button>
                 )}
                 <button
