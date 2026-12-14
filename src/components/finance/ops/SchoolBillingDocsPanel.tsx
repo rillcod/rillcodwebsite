@@ -2159,7 +2159,8 @@ ${brandFooterContact(docRef)}
   }, [schoolId, dateFrom, dateTo, sessionRate, currency, school, profile, fmt, saveRecentDoc]); // eslint-disable-line
 
   // ── Build and print unified School Billing Statement ──────────────
-  const generateBillingStatement = useCallback(async () => {
+  const generateBillingStatement = useCallback(async (modeOverride?: 'combined' | 'individual' | 'preview') => {
+    const activePrintMode = modeOverride ?? printMode;
     if (!schoolId) return;
     if (billStyle === 'attendance' && (!dateFrom || !dateTo)) return;
     setLoading(true);
@@ -2280,7 +2281,7 @@ ${brandFooterContact(docRef)}
       setLastStudents(students);
 
       const docRef = (!saveAsNewCopyRef.current && (manualDocRef.trim() || editingDoc?.ref))
-        || buildShortDocRef(printMode === 'individual' ? 'SLIP' : 'STMT');
+        || buildShortDocRef(activePrintMode === 'individual' ? 'SLIP' : 'STMT');
 
       // Look up school invoice
       const linkedRes = await fetch('/api/billing/docs/data?mode=linked&schoolId=' + encodeURIComponent(schoolId) + '&academicYear=' + encodeURIComponent(academicYear) + '&termNumber=' + encodeURIComponent(termNumber), { cache: 'no-store' });
@@ -2567,10 +2568,10 @@ body{background:#fff;color:#111;-webkit-print-color-adjust:exact;print-color-adj
 <body>${slips}<script>window.onload = () => { setTimeout(() => window.print(), 500); }</script></body></html>`;
       };
 
-      // ── Output based on printMode ───────────────────────────────────
-      const archivedHtml = printMode === 'individual' ? buildIndividualHtml() : buildCombinedHtml(false);
-      const archiveType: DocType = printMode === 'individual' ? 'fee_slips' : 'billing_statement';
-      if (printMode === 'individual') {
+      // ── Output based on activePrintMode ───────────────────────────────────
+      const archivedHtml = activePrintMode === 'individual' ? buildIndividualHtml() : buildCombinedHtml(false);
+      const archiveType: DocType = activePrintMode === 'individual' ? 'fee_slips' : 'billing_statement';
+      if (activePrintMode === 'individual') {
         const html = archivedHtml;
         const w = window.open('', '_blank', 'width=960,height=820');
         if (!w) {
@@ -2580,9 +2581,9 @@ body{background:#fff;color:#111;-webkit-print-color-adjust:exact;print-color-adj
           w.document.write(html);
           w.document.close();
         }
-      } else if (printMode === 'preview') {
+      } else if (activePrintMode === 'preview') {
         setPreviewHtml(buildCombinedHtml(false));
-        setTimeout(() => resultRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 200);
+        setTimeout(() => resultRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 150);
       } else {
         const html = buildCombinedHtml(true);
         const w = window.open('', '_blank', 'width=960,height=820');
@@ -3729,100 +3730,100 @@ body{background:#fff;color:#111;-webkit-print-color-adjust:exact;print-color-adj
       <div ref={workspaceRef} />
       {docType === 'settlement_pack' ? (
         <div id="finance-settlement-anchor" className="scroll-mt-4">
-        <SpecialSettlementSheetPanel
-          key={`settlement-${aiSyncVersion}`}
-          schoolId={schoolId}
-          schoolName={school?.name || ''}
-          academicYear={academicYear}
-          termNumber={termNumber}
-          currency={currency}
-          defaultRillcodPct={docRillcodPct}
-          defaultFlatRate={flatRate}
-          syncedReceiptCount={Math.max(manualReceiptCount, manualSheetCount)}
-          sourceAudit={settlementSourceAudit}
-          editingRef={editingDoc?.ref ?? null}
-          bankAccounts={bankAccounts}
-          recalledConfig={recalledSettlementConfig}
-          onDocumentPrinted={(info) => {
-            if (!isAdmin) return;
-            saveRecentDoc({
-              ref: (!saveAsNewCopyRef.current && editingDoc?.ref) || info.ref,
-              type: 'settlement_pack',
-              school: school?.name || info.config.documentTitle || 'Word of Faith Primary School',
-              schoolId: schoolId || undefined,
-              term: info.config.scopeMode === 'single_term'
-                ? `${info.config.activeTerm === '1' ? 'First' : info.config.activeTerm === '2' ? 'Second' : 'Third'} Term · ${info.config.sessionLabel}`
-                : info.config.sessionLabel,
-              amount: info.amount,
-              currency,
-              date: new Date().toISOString(),
-              studentCount: info.studentCount,
-              html: info.html,
-              settlementConfig: info.config,
-            });
-          }}
-        />
+          <SpecialSettlementSheetPanel
+            key={`settlement-${aiSyncVersion}`}
+            schoolId={schoolId}
+            schoolName={school?.name || ''}
+            academicYear={academicYear}
+            termNumber={termNumber}
+            currency={currency}
+            defaultRillcodPct={docRillcodPct}
+            defaultFlatRate={flatRate}
+            syncedReceiptCount={Math.max(manualReceiptCount, manualSheetCount)}
+            sourceAudit={settlementSourceAudit}
+            editingRef={editingDoc?.ref ?? null}
+            bankAccounts={bankAccounts}
+            recalledConfig={recalledSettlementConfig}
+            onDocumentPrinted={(info) => {
+              if (!isAdmin) return;
+              saveRecentDoc({
+                ref: (!saveAsNewCopyRef.current && editingDoc?.ref) || info.ref,
+                type: 'settlement_pack',
+                school: school?.name || info.config.documentTitle || 'Word of Faith Primary School',
+                schoolId: schoolId || undefined,
+                term: info.config.scopeMode === 'single_term'
+                  ? `${info.config.activeTerm === '1' ? 'First' : info.config.activeTerm === '2' ? 'Second' : 'Third'} Term · ${info.config.sessionLabel}`
+                  : info.config.sessionLabel,
+                amount: info.amount,
+                currency,
+                date: new Date().toISOString(),
+                studentCount: info.studentCount,
+                html: info.html,
+                settlementConfig: info.config,
+              });
+            }}
+          />
         </div>
       ) : docType === 'manual_sheet' ? (
         <div id="finance-manual-sheet-anchor" className="scroll-mt-4">
-        <ManualCollectionSheetPanel
-          key={`manual-${aiSyncVersion}`}
-          schoolId={schoolId}
-          schoolName={school?.name || ''}
-          termLabel={termLabel}
-          academicYear={academicYear}
-          termNumber={termNumber}
-          defaultRate={flatRate}
-          currency={currency}
-          preparedBy={profile?.full_name || 'Finance Officer'}
-          bankAccounts={bankAccounts}
-          logoSrc={logoSrc}
-          selectedGrade={gradeFilter}
-          showBottomSummary={showBottomSummary}
-          onToggleBottomSummary={setShowBottomSummary}
-          recalledEntries={recalledManualEntries}
-          editingRef={editingDoc?.ref ?? null}
-          onOpenAiImport={() => setAiBatchOpen(true)}
-          onChangeTerm={(t) => setTermNumber(t)}
-          onSyncToSharedReceipts={(sheetEntries: ManualSheetEntry[]) => {
-            setManualSheetCount(sheetEntries.length);
-            setManualReceipts((prev) => {
-              let changed = false;
-              const next = { ...prev };
-              for (const row of sheetEntries) {
-                if (!row.student_id) continue;
-                const rec = row.receipt_no?.trim() || '';
-                const dt = row.payment_date?.trim() || undefined;
-                const amt = row.amount > 0 ? String(row.amount) : undefined;
-                if (!rec && !dt && !amt) continue;
-                const cur = next[row.student_id];
-                if (!cur || cur.receiptNo !== rec || cur.datePaid !== dt || cur.amount !== amt) {
-                  next[row.student_id] = { receiptNo: rec, datePaid: dt, amount: amt };
-                  changed = true;
+          <ManualCollectionSheetPanel
+            key={`manual-${aiSyncVersion}`}
+            schoolId={schoolId}
+            schoolName={school?.name || ''}
+            termLabel={termLabel}
+            academicYear={academicYear}
+            termNumber={termNumber}
+            defaultRate={flatRate}
+            currency={currency}
+            preparedBy={profile?.full_name || 'Finance Officer'}
+            bankAccounts={bankAccounts}
+            logoSrc={logoSrc}
+            selectedGrade={gradeFilter}
+            showBottomSummary={showBottomSummary}
+            onToggleBottomSummary={setShowBottomSummary}
+            recalledEntries={recalledManualEntries}
+            editingRef={editingDoc?.ref ?? null}
+            onOpenAiImport={() => setAiBatchOpen(true)}
+            onChangeTerm={(t) => setTermNumber(t)}
+            onSyncToSharedReceipts={(sheetEntries: ManualSheetEntry[]) => {
+              setManualSheetCount(sheetEntries.length);
+              setManualReceipts((prev) => {
+                let changed = false;
+                const next = { ...prev };
+                for (const row of sheetEntries) {
+                  if (!row.student_id) continue;
+                  const rec = row.receipt_no?.trim() || '';
+                  const dt = row.payment_date?.trim() || undefined;
+                  const amt = row.amount > 0 ? String(row.amount) : undefined;
+                  if (!rec && !dt && !amt) continue;
+                  const cur = next[row.student_id];
+                  if (!cur || cur.receiptNo !== rec || cur.datePaid !== dt || cur.amount !== amt) {
+                    next[row.student_id] = { receiptNo: rec, datePaid: dt, amount: amt };
+                    changed = true;
+                  }
                 }
-              }
-              if (changed && manualReceiptStorageKey && typeof window !== 'undefined') {
-                try { localStorage.setItem(manualReceiptStorageKey, JSON.stringify(next)); } catch { /* ignore */ }
-              }
-              return changed ? next : prev;
-            });
-          }}
-          onSheetPrinted={(info) => {
-            if (!isAdmin) return;
-            saveRecentDoc({
-              ref: (!saveAsNewCopyRef.current && editingDoc?.ref) || info.ref,
-              type: 'manual_sheet',
-              school: school?.name ?? (schoolId || 'Partner School'),
-              term: termLabel,
-              amount: info.amount,
-              currency,
-              date: new Date().toISOString(),
-              studentCount: info.studentCount,
-              html: info.html,
-              manualSheetEntries: info.entries,
-            });
-          }}
-        />
+                if (changed && manualReceiptStorageKey && typeof window !== 'undefined') {
+                  try { localStorage.setItem(manualReceiptStorageKey, JSON.stringify(next)); } catch { /* ignore */ }
+                }
+                return changed ? next : prev;
+              });
+            }}
+            onSheetPrinted={(info) => {
+              if (!isAdmin) return;
+              saveRecentDoc({
+                ref: (!saveAsNewCopyRef.current && editingDoc?.ref) || info.ref,
+                type: 'manual_sheet',
+                school: school?.name ?? (schoolId || 'Partner School'),
+                term: termLabel,
+                amount: info.amount,
+                currency,
+                date: new Date().toISOString(),
+                studentCount: info.studentCount,
+                html: info.html,
+                manualSheetEntries: info.entries,
+              });
+            }}
+          />
         </div>
       ) : (
         <div>
@@ -3855,8 +3856,7 @@ body{background:#fff;color:#111;-webkit-print-color-adjust:exact;print-color-adj
                 disabled={!canGenerate || loading}
                 onClick={() => {
                   saveAsNewCopyRef.current = false;
-                  setPrintMode('preview');
-                  setTimeout(() => void generateBillingStatement(), 10);
+                  void generateBillingStatement('preview');
                 }}
                 className="w-full sm:w-auto min-h-12 flex items-center justify-center gap-2 px-4 py-3 rounded-xl border border-border bg-card hover:bg-muted text-foreground text-xs font-black uppercase tracking-wider disabled:opacity-40 transition-colors"
               >
@@ -3972,31 +3972,50 @@ body{background:#fff;color:#111;-webkit-print-color-adjust:exact;print-color-adj
       {/* ── Inline preview pane (iPhone & Desktop pop-up-free preview) ── */}
       {previewHtml && (
         <div ref={resultRef} className="rounded-xl border-2 border-primary/20 overflow-hidden">
-          <div className="flex items-center justify-between px-4 py-2.5 bg-primary/5 border-b border-primary/20">
-            <div className="flex items-center gap-2">
-              <DocumentTextIcon className="w-4 h-4 text-primary" />
-              <p className="text-[10px] font-black uppercase tracking-widest text-primary">
-                {DOC_META.billing_statement.code} · {DOC_META.billing_statement.title} Preview
+          <div className="flex flex-wrap items-center justify-between gap-2 px-3 sm:px-4 py-2.5 bg-primary/5 border-b border-primary/20">
+            <div className="flex items-center gap-2 min-w-0">
+              <DocumentTextIcon className="w-4 h-4 text-primary shrink-0" />
+              <p className="text-xs font-black text-primary truncate">
+                {DOC_META.billing_statement.title} Preview
               </p>
-              <span className="text-[9px] text-muted-foreground">(scroll to inspect · use Print to output)</span>
             </div>
-            <div className="flex items-center gap-2">
+            <div className="flex items-center gap-1.5 shrink-0">
               <button
-                onClick={() => iframeRef.current?.contentWindow?.print()}
-                className="flex items-center gap-1.5 px-3 py-1.5 bg-primary hover:bg-primary/90 text-primary-foreground rounded-lg text-[9px] font-black uppercase tracking-widest transition-colors shadow-sm shadow-primary/20"
+                type="button"
+                onClick={() => {
+                  try {
+                    const frameWin = iframeRef.current?.contentWindow;
+                    if (frameWin) {
+                      frameWin.focus();
+                      frameWin.print();
+                      return;
+                    }
+                  } catch { /* fall through */ }
+                  const w = window.open('', '_blank', 'width=960,height=820');
+                  if (w) {
+                    w.document.open();
+                    w.document.write(previewHtml);
+                    w.document.close();
+                    setTimeout(() => w.print(), 350);
+                  } else {
+                    toast.info('Use browser Share → Print / Save as PDF.');
+                  }
+                }}
+                className="inline-flex min-h-10 sm:min-h-8 items-center gap-1.5 px-3 py-1.5 bg-primary hover:bg-primary/90 text-primary-foreground rounded-lg text-xs font-black transition-colors shadow-sm"
               >
-                <PrinterIcon className="w-3 h-3" /> Print
+                <PrinterIcon className="w-3.5 h-3.5" /> Print / PDF
               </button>
               <button
+                type="button"
                 onClick={() => setPreviewHtml(null)}
-                className="p-1.5 rounded-lg border border-border text-muted-foreground hover:text-foreground transition-colors"
+                className="inline-flex min-h-10 sm:min-h-8 items-center gap-1 px-3 py-1.5 rounded-lg border border-rose-500/35 bg-rose-500/10 text-rose-700 dark:text-rose-300 hover:bg-rose-500/20 text-xs font-black transition-colors"
                 title="Close preview"
               >
-                <XMarkIcon className="w-3.5 h-3.5" />
+                <XMarkIcon className="w-3.5 h-3.5" /> Close
               </button>
             </div>
           </div>
-          <div className="p-2.5 sm:p-4 bg-slate-100 dark:bg-slate-950/70">
+          <div className="p-2 sm:p-4 bg-slate-100 dark:bg-slate-950/70">
             <ScaledIframePreview
               html={previewHtml}
               label={`${DOC_META.billing_statement.title} Preview`}
@@ -4008,7 +4027,7 @@ body{background:#fff;color:#111;-webkit-print-color-adjust:exact;print-color-adj
             ref={iframeRef}
             srcDoc={previewHtml}
             title={`${DOC_META.billing_statement.title} print frame`}
-            className="hidden"
+            style={{ position: 'fixed', width: 1, height: 1, opacity: 0, pointerEvents: 'none', border: 'none' }}
           />
         </div>
       )}

@@ -264,7 +264,7 @@ export function BillingArchiveList<TDocType extends string>({
                       <button
                         type="button"
                         onClick={() => onRestore(doc)}
-                        className="min-h-8 px-2.5 py-1 rounded-lg text-[10px] font-black uppercase tracking-wider bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 border border-emerald-500/25 hover:bg-emerald-500/20"
+                        className="min-h-10 sm:min-h-8 px-2.5 py-1.5 sm:py-1 rounded-lg text-[11px] sm:text-[10px] font-black uppercase tracking-wider bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 border border-emerald-500/25 hover:bg-emerald-500/20 text-center"
                       >
                         Restore
                       </button>
@@ -273,7 +273,7 @@ export function BillingArchiveList<TDocType extends string>({
                     <button
                       type="button"
                       onClick={() => onArchive(doc)}
-                      className="min-h-8 px-2.5 py-1 rounded-lg text-[10px] font-black uppercase tracking-wider bg-amber-500/10 text-amber-800 dark:text-amber-300 border border-amber-500/25 hover:bg-amber-500/20"
+                      className="min-h-10 sm:min-h-8 px-2.5 py-1.5 sm:py-1 rounded-lg text-[11px] sm:text-[10px] font-black uppercase tracking-wider bg-amber-500/10 text-amber-800 dark:text-amber-300 border border-amber-500/25 hover:bg-amber-500/20 text-center"
                     >
                       Archive
                     </button>
@@ -283,7 +283,7 @@ export function BillingArchiveList<TDocType extends string>({
                       type="button"
                       onClick={() => onDeletePermanent(doc)}
                       title="Permanently delete this document from the vault"
-                      className="min-h-8 px-2.5 py-1 rounded-lg text-[10px] font-black uppercase tracking-wider bg-rose-500/10 text-rose-700 dark:text-rose-400 border border-rose-500/25 hover:bg-rose-500/20"
+                      className="min-h-10 sm:min-h-8 px-2.5 py-1.5 sm:py-1 rounded-lg text-[11px] sm:text-[10px] font-black uppercase tracking-wider bg-rose-500/10 text-rose-700 dark:text-rose-400 border border-rose-500/25 hover:bg-rose-500/20 text-center"
                     >
                       Delete
                     </button>
@@ -295,7 +295,7 @@ export function BillingArchiveList<TDocType extends string>({
         </div>
       )}
       <p className="text-[10px] text-muted-foreground">
-        <strong>View</strong> opens the printable copy · <strong>Edit</strong> restores every saved setting &amp; receipt for in-place updates (or auto-pulls live records on older docs) · <strong>Switch Type</strong> converts the document into another format.
+        <strong>View</strong> opens the printable copy with zoom &amp; pan · <strong>Edit</strong> reloads the saved document right into its editor for updates.
       </p>
     </div>
   );
