@@ -1804,11 +1804,29 @@ export function SchoolBillingDocsPanel() {
           `).join('')
         : computedRows.map((r, i) => renderRegRow(r, i + 1)).join('');
 
+      const totalRegStudents = computedRows.length;
+      const pendingCount = Math.max(0, totalRegStudents - paidCount);
+      const regReceiptedCount = computedRows.filter((r) => r.hasReceipt).length;
       const rPct = Math.min(100, Math.max(0, parseFloat(docRillcodPct) || 0));
       const sPct = Math.max(0, Math.round((100 - rPct) * 100) / 100);
       const rillcodDue = Math.round((totalCollected * rPct) / 100);
       const schoolRetained = Math.max(0, totalCollected - rillcodDue);
-      const regCollectionPct = students.length > 0 ? Math.round((paidCount / students.length) * 100) : 0;
+      const regCollectionPct = totalRegStudents > 0 ? Math.min(100, Math.round((paidCount / totalRegStudents) * 100)) : 0;
+
+      const regTfootHtml = totalRegStudents > 0
+        ? `<tfoot>
+            <tr style="background:#ecfdf5;font-weight:900;border-top:2px solid #065f46">
+              <td class="num-cell" style="text-align:center">—</td>
+              <td style="font-weight:900;text-transform:uppercase;color:#064e3b">GRAND TOTAL (${totalRegStudents} STUDENT${totalRegStudents === 1 ? '' : 'S'})</td>
+              <td style="text-align:center;color:#065f46">${gradeFilter || 'All'}</td>
+              ${showColSection ? '<td style="text-align:center">—</td>' : ''}
+              <td class="num-cell" style="text-align:right;font-weight:900;color:#064e3b;font-size:11px">${fmt(totalCollected, currency)}</td>
+              ${showColReceipt ? `<td style="text-align:center;font-weight:800;color:#065f46">${regReceiptedCount} Receipted</td>` : ''}
+              ${showColDate ? '<td style="text-align:center">—</td>' : ''}
+              ${showColStatus ? `<td style="text-align:center;font-weight:800;color:#065f46">${paidCount} Paid / ${pendingCount} Pend</td>` : ''}
+            </tr>
+          </tfoot>`
+        : '';
 
       const regClassSummaryHtml = groupPdfByClass && regGroups.length > 1
         ? buildClassSummaryTableHtml(regGroups, {
@@ -1841,17 +1859,17 @@ ${printDocCss({ accent: '059669', accentSoft: 'f0fdf4', pageSize: 'A4 landscape'
   <div><strong>Period:</strong> ${termLabel}</div>
   ${invRef ? `<div><strong>Invoice:</strong> ${invRef}</div>` : ''}
   ${rate ? `<div><strong>Rate:</strong> ${fmt(rate, currency)}/student</div>` : ''}
-  <div><strong>Status:</strong> ${paidCount}/${students.length} Paid (${regCollectionPct}%)</div>
+  <div><strong>Status:</strong> ${paidCount}/${totalRegStudents} Paid (${regCollectionPct}%)</div>
 </div>
 
 <div class="kpi-strip keep">
   <div class="kpi-item">
     <div class="kpi-lbl">Total Students</div>
-    <div class="kpi-val">${students.length}</div>
+    <div class="kpi-val">${totalRegStudents}</div>
   </div>
   <div class="kpi-item">
     <div class="kpi-lbl">Collection Rate</div>
-    <div class="kpi-val">${paidCount}/${students.length} <span style="font-size:10px;color:#059669">(${regCollectionPct}%)</span></div>
+    <div class="kpi-val">${paidCount}/${totalRegStudents} <span style="font-size:10px;color:#059669">(${regCollectionPct}%)</span></div>
     <div class="kpi-bar"><div class="kpi-bar-fill" style="width:${regCollectionPct}%"></div></div>
   </div>
   <div class="kpi-item">
@@ -1878,18 +1896,19 @@ ${printDocCss({ accent: '059669', accentSoft: 'f0fdf4', pageSize: 'A4 landscape'
 <table>
 <thead><tr>${regHeadersHtml}</tr></thead>
 <tbody>${rows}</tbody>
+${regTfootHtml}
 </table>
 
 <div class="after-table">
-${showBottomSummary ? (regClassSummaryHtml || `<div class="summary-bar keep">
-  <div class="sum-cell"><div class="sum-lbl">Students</div><div class="sum-val">${students.length}</div></div>
-  <div class="sum-cell"><div class="sum-lbl">Paid / Pending</div><div class="sum-val">${paidCount} / ${students.length - paidCount}</div></div>
+${showBottomSummary ? `${regClassSummaryHtml}<div class="summary-bar keep">
+  <div class="sum-cell"><div class="sum-lbl">Students</div><div class="sum-val">${totalRegStudents}</div></div>
+  <div class="sum-cell"><div class="sum-lbl">Paid / Pending</div><div class="sum-val">${paidCount} / ${pendingCount}</div></div>
   <div class="sum-cell"><div class="sum-lbl">Gross Collected</div><div class="sum-val">${fmt(totalCollected, currency)}</div></div>
   ${showDocSplit && totalCollected > 0 ? `
     <div class="sum-cell"><div class="sum-lbl">School (${sPct}%)</div><div class="sum-val">${fmt(schoolRetained, currency)}</div></div>
     <div class="sum-cell highlight"><div class="sum-lbl">Net to Rillcod (${rPct}%)</div><div class="sum-val">${fmt(rillcodDue, currency)}</div></div>
   ` : ''}
-</div>`) : ''}
+</div>` : ''}
 
 ${brandSigFooter(`Prepared by: ${profile?.full_name ?? 'Staff'}${profile?.role ? ` · ${profile.role}` : ''}`)}
 ${brandFooterContact(docRef)}
@@ -2073,14 +2092,25 @@ ${printDocCss({ accent: '0369a1', accentSoft: 'f0f9ff', pageSize: 'A4 portrait' 
   <th style="width:10%;text-align:center">Verified</th>
 </tr></thead>
 <tbody>${rows}</tbody>
+${students.length > 0 ? `<tfoot>
+  <tr style="background:#f0f9ff;font-weight:900;border-top:2px solid #0369a1">
+    <td class="num-cell" style="text-align:center">—</td>
+    <td style="font-weight:900;text-transform:uppercase;color:#0c4a6e">GRAND TOTAL (${students.length} STUDENT${students.length === 1 ? '' : 'S'})</td>
+    <td style="text-align:center;color:#0369a1">${gradeFilter || 'All'}</td>
+    <td style="text-align:center">—</td>
+    <td class="num-cell" style="text-align:center;font-weight:900;color:#0c4a6e">${totalSessions}</td>
+    <td class="num-cell" style="text-align:right;font-weight:900;color:#0c4a6e;font-size:11px">${totalOwed ? fmt(totalOwed, currency) : '—'}</td>
+    <td style="text-align:center">—</td>
+  </tr>
+</tfoot>` : ''}
 </table>
 
 <div class="after-table">
-${showBottomSummary ? (attClassSummaryHtml || `<div class="summary-bar keep">
+${showBottomSummary ? `${attClassSummaryHtml}<div class="summary-bar keep">
   <div class="sum-cell"><div class="sum-lbl">Students Present</div><div class="sum-val">${students.length}</div></div>
   <div class="sum-cell"><div class="sum-lbl">Total Sessions</div><div class="sum-val">${totalSessions}</div></div>
   ${totalOwed ? `<div class="sum-cell highlight"><div class="sum-lbl">Total Amount Due</div><div class="sum-val">${fmt(totalOwed, currency)}</div></div>` : ''}
-</div>`) : ''}
+</div>` : ''}
 
 <div class="note keep">
   <strong>Note:</strong> Confirms students who attended Rillcod STEM sessions during the stated period. Remittance due within 14 days.
@@ -2256,7 +2286,7 @@ ${brandFooterContact(docRef)}
       const linkedRes = await fetch('/api/billing/docs/data?mode=linked&schoolId=' + encodeURIComponent(schoolId) + '&academicYear=' + encodeURIComponent(academicYear) + '&termNumber=' + encodeURIComponent(termNumber), { cache: 'no-store' });
       const linkedJson = await linkedRes.json().catch(() => ({}));
       const schoolInv = (linkedJson.data?.invoice ?? null) as (LinkedInvoice & { due_date?: string | null; payment_link?: string | null }) | null;
-      const invoiceTotal = schoolInv ? Number(schoolInv.amount) : totalAmount;
+      const invoiceTotal = totalAmount > 0 ? totalAmount : (schoolInv ? Number(schoolInv.amount) : 0);
       const invoiceRef = manualDocRef.trim() || schoolInv?.invoice_number || docRef;
       const dueDate = schoolInv?.due_date ?? new Date(Date.now() + 30 * 86400000).toISOString().split('T')[0];
       const periodLabel = billStyle === 'payment' ? termLabel : `${fmtDate(dateFrom)} – ${fmtDate(dateTo)}`;
@@ -2338,7 +2368,34 @@ ${brandFooterContact(docRef)}
         const stmtRillcodDue = Math.round((invoiceTotal * rPct) / 100);
         const stmtSchoolShare = Math.max(0, invoiceTotal - stmtRillcodDue);
         const stmtPaidCount = students.filter((s) => s.status === 'PAID').length;
-        const stmtPaidPct = students.length > 0 ? Math.round((stmtPaidCount / students.length) * 100) : 0;
+        const stmtPaidPct = students.length > 0 ? Math.min(100, Math.round((stmtPaidCount / students.length) * 100)) : 0;
+        const stmtReceiptedCount = students.filter((s) => Boolean(s.receiptNumber && s.receiptNumber !== '—' && !s.receiptNumber.startsWith('___'))).length;
+        const stmtTotalSessions = students.reduce((sum, s) => sum + (s.sessions ?? 0), 0);
+        const stmtTfootHtml = students.length > 0
+          ? (billStyle === 'payment'
+            ? `<tfoot>
+                <tr style="background:#f5f3ff;font-weight:900;border-top:2px solid #4c1d95">
+                  <td class="num-cell" style="text-align:center">—</td>
+                  <td style="font-weight:900;text-transform:uppercase;color:#3b0764">GRAND TOTAL (${students.length} STUDENT${students.length === 1 ? '' : 'S'})</td>
+                  <td style="text-align:center;color:#4c1d95">${gradeFilter || 'All'}</td>
+                  ${showColSection ? '<td style="text-align:center">—</td>' : ''}
+                  <td class="num-cell" style="text-align:right;font-weight:900;color:#3b0764;font-size:11px">${fmt(invoiceTotal, currency)}</td>
+                  ${showColReceipt ? `<td style="text-align:center;font-weight:800;color:#4c1d95">${stmtReceiptedCount} Receipted</td>` : ''}
+                  ${showColDate ? '<td style="text-align:center">—</td>' : ''}
+                  ${showColStatus ? `<td style="text-align:center;font-weight:800;color:#4c1d95">${stmtPaidCount} Paid</td>` : ''}
+                </tr>
+              </tfoot>`
+            : `<tfoot>
+                <tr style="background:#f5f3ff;font-weight:900;border-top:2px solid #4c1d95">
+                  <td class="num-cell" style="text-align:center">—</td>
+                  <td style="font-weight:900;text-transform:uppercase;color:#3b0764">GRAND TOTAL (${students.length} STUDENT${students.length === 1 ? '' : 'S'})</td>
+                  <td style="text-align:center;color:#4c1d95">${gradeFilter || 'All'}</td>
+                  ${showColSection ? '<td style="text-align:center">—</td>' : ''}
+                  <td class="num-cell" style="text-align:center;font-weight:900;color:#3b0764">${stmtTotalSessions}</td>
+                  <td class="num-cell" style="text-align:right;font-weight:900;color:#3b0764;font-size:11px">${fmt(invoiceTotal, currency)}</td>
+                </tr>
+              </tfoot>`)
+          : '';
         const watermarkCss = autoprint ? '' : `body::before{content:'PREVIEW';position:fixed;top:50%;left:50%;transform:translate(-50%,-50%) rotate(-45deg);font-size:90px;font-weight:900;color:rgba(124,58,237,0.06);pointer-events:none;z-index:9999;letter-spacing:8px;white-space:nowrap;}`;
         return `<!DOCTYPE html><html><head><meta charset="UTF-8"/><title>${DOC_META.billing_statement.code} · ${DOC_META.billing_statement.title} — ${school?.name}</title>
 <style>
@@ -2407,16 +2464,16 @@ ${printDocCss({
     </div>
   `}
 </div>
-<table><thead><tr>${colHeaders}</tr></thead><tbody>${rows}</tbody></table>
+<table><thead><tr>${colHeaders}</tr></thead><tbody>${rows}</tbody>${stmtTfootHtml}</table>
 <div class="after-table">
-${showBottomSummary ? (stmtClassSummaryHtml || `<div class="summary-bar keep">
+${showBottomSummary ? `${stmtClassSummaryHtml}<div class="summary-bar keep">
   <div class="sum-cell"><div class="sum-lbl">Students</div><div class="sum-val">${students.length}</div></div>
   <div class="sum-cell"><div class="sum-lbl">Gross Billed</div><div class="sum-val">${fmt(invoiceTotal, currency)}</div></div>
   ${billStyle === 'payment' && showDocSplit && invoiceTotal > 0 ? `
     <div class="sum-cell"><div class="sum-lbl">School (${sPct}%)</div><div class="sum-val">${fmt(stmtSchoolShare, currency)}</div></div>
     <div class="sum-cell highlight"><div class="sum-lbl">Net Due to Rillcod (${rPct}%)</div><div class="sum-val">${fmt(stmtRillcodDue, currency)}</div></div>
   ` : `<div class="sum-cell highlight"><div class="sum-lbl">Total Amount Due</div><div class="sum-val">${fmt(invoiceTotal, currency)}</div></div>`}
-</div>`) : ''}
+</div>` : ''}
 <div class="pay-section">
   <div style="font-size:9px;font-weight:800;color:#475569;text-transform:uppercase;letter-spacing:0.8px;margin-bottom:6px;break-after:avoid;page-break-after:avoid">Payment Instructions — Quote Ref: ${invoiceRef}</div>
   ${bankHtml}

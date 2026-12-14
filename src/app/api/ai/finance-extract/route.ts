@@ -40,27 +40,30 @@ function inferSection(classLabel: string, contextText = ''): ExtractedSection {
 }
 
 function inferTerm(textHint: string, paymentDateIso: string, fallbackTerm: ExtractedTerm): ExtractedTerm {
-  if (/\b(3rd|third|term\s*3|t3|trinity\s+term)\b/i.test(textHint)) return '3';
-  if (/\b(2nd|second|term\s*2|t2|lent\s+term)\b/i.test(textHint)) return '2';
-  if (/\b(1st|first|term\s*1|t1|michaelmas\s+term)\b/i.test(textHint)) return '1';
+  // 1. Trust each student's actual payment date range first (Nigerian academic calendar):
+  //    Sep–Dec = 1st Term, Jan–Apr = 2nd Term, May–Aug = 3rd Term
   if (/^\d{4}-\d{2}-\d{2}$/.test(paymentDateIso)) {
     const month = parseInt(paymentDateIso.slice(5, 7), 10);
     if (month >= 9 && month <= 12) return '1';
     if (month >= 1 && month <= 4) return '2';
     if (month >= 5 && month <= 8) return '3';
   }
+  // 2. If row has no date, fall back to heading/filename hint
+  if (/\b(3rd|third|term\s*3|t3|trinity\s+term)\b/i.test(textHint)) return '3';
+  if (/\b(2nd|second|term\s*2|t2|lent\s+term)\b/i.test(textHint)) return '2';
+  if (/\b(1st|first|term\s*1|t1|michaelmas\s+term)\b/i.test(textHint)) return '1';
   return fallbackTerm;
 }
 
 function inferAcademicYear(textHint: string, paymentDateIso: string, fallbackYear: string): string {
-  const sessionMatch = textHint.match(/\b(20\d{2})\s*[/\-]\s*(20\d{2})\b/);
-  if (sessionMatch) return sessionMatch[1];
+  // 1. Payment date accurately pins the session start year (Jan–Aug belongs to prior Sep start year)
   if (/^\d{4}-\d{2}-\d{2}$/.test(paymentDateIso)) {
     const yr = parseInt(paymentDateIso.slice(0, 4), 10);
     const mo = parseInt(paymentDateIso.slice(5, 7), 10);
-    // Jan–Aug belongs to the session that started the previous September
     return String(mo <= 8 ? yr - 1 : yr);
   }
+  const sessionMatch = textHint.match(/\b(20\d{2})\s*[/\-]\s*(20\d{2})\b/);
+  if (sessionMatch) return sessionMatch[1];
   return fallbackYear;
 }
 
@@ -268,15 +271,21 @@ export async function POST(request: NextRequest) {
                     ? rawSec
                     : inferSection(normClass, headerContext);
                 const rawTerm = String(r?.term_number || '').trim();
+                const dateDerivedTerm = /^\d{4}-\d{2}-\d{2}$/.test(rawDate)
+                  ? inferTerm('', rawDate, defaultTerm)
+                  : null;
                 const term_number: ExtractedTerm =
                   forcedTerm ??
+                  dateDerivedTerm ??
                   (rawTerm === '1' || rawTerm === '2' || rawTerm === '3'
                     ? rawTerm
                     : inferTerm(headerContext, rawDate, defaultTerm));
                 const rawYr = String(r?.academic_year || '').trim();
-                const academic_year = /^\d{4}$/.test(rawYr)
-                  ? rawYr
-                  : inferAcademicYear(headerContext, rawDate, defaultYear);
+                const academic_year = /^\d{4}-\d{2}-\d{2}$/.test(rawDate)
+                  ? inferAcademicYear(headerContext, rawDate, defaultYear)
+                  : /^\d{4}$/.test(rawYr)
+                    ? rawYr
+                    : inferAcademicYear(headerContext, rawDate, defaultYear);
                 const amt = Number(String(r?.amount ?? '0').replace(/[^0-9.]/g, '')) || defaultRate;
                 return {
                   student_name: name,

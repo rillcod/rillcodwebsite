@@ -62,6 +62,15 @@ function inferSectionFromClass(cls: string): ExtractedSection {
   return 'primary';
 }
 
+function decipherTermAndYearFromDate(iso: string): { term: SettlementTermKey; year: string } | null {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(iso)) return null;
+  const yr = parseInt(iso.slice(0, 4), 10);
+  const mo = parseInt(iso.slice(5, 7), 10);
+  const term: SettlementTermKey = mo >= 9 ? '1' : mo <= 4 ? '2' : '3';
+  const year = String(mo <= 8 ? yr - 1 : yr);
+  return { term, year };
+}
+
 function fmtDmy(iso?: string): string {
   if (!iso) return '—';
   const raw = iso.trim();
@@ -720,6 +729,14 @@ export function AiFinanceBatchImportModal({
                         <strong className="text-foreground">
                           {curSym}{Math.round(bucket.total).toLocaleString()}
                         </strong>
+                        {(() => {
+                          const dates = bucket.rows.map((x) => x.payment_date).filter((d) => /^\d{4}-\d{2}-\d{2}$/.test(d)).sort();
+                          if (dates.length === 0) return null;
+                          const span = dates[0] === dates[dates.length - 1]
+                            ? fmtDmy(dates[0])
+                            : `${fmtDmy(dates[0])} – ${fmtDmy(dates[dates.length - 1])}`;
+                          return <span className="ml-1.5 text-[11px] font-semibold text-emerald-800 dark:text-emerald-300">· {span}</span>;
+                        })()}
                       </span>
                     </div>
                     <div className="flex items-center gap-1.5 flex-wrap">
@@ -860,11 +877,21 @@ export function AiFinanceBatchImportModal({
                             type="date"
                             aria-label={`Payment date for ${r.student_name}`}
                             value={r.payment_date}
-                            onChange={(e) =>
+                            onChange={(e) => {
+                              const nextDate = e.target.value;
+                              const derived = forcedTermMode === 'auto' ? decipherTermAndYearFromDate(nextDate) : null;
                               setRows((prev) =>
-                                prev.map((x) => (x.uid === r.uid ? { ...x, payment_date: e.target.value } : x)),
-                              )
-                            }
+                                prev.map((x) =>
+                                  x.uid === r.uid
+                                    ? {
+                                      ...x,
+                                      payment_date: nextDate,
+                                      ...(derived ? { term_number: derived.term, academic_year: derived.year } : {}),
+                                    }
+                                    : x,
+                                ),
+                              );
+                            }}
                             className="min-h-9 rounded-lg border border-border bg-card px-2 py-1 text-xs font-semibold text-foreground focus:border-emerald-600 focus:outline-none"
                           />
                         </div>

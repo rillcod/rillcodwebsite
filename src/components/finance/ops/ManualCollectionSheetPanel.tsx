@@ -1066,6 +1066,20 @@ export function ManualCollectionSheetPanel({
           ? formatPaymentDateShort(datedRows[0])
           : `${formatPaymentDateShort(datedRows[0])} – ${formatPaymentDateShort(datedRows[datedRows.length - 1])}`;
 
+    const receiptedCount = printScope.filter((e) => Boolean(e.receipt_no?.trim())).length;
+    const tfootHtml = mode === 'filled' && printScope.length > 0
+      ? `<tfoot>
+          <tr style="background:#f1f5f9;font-weight:900;border-top:2px solid #0f172a">
+            <td style="text-align:center;border:1px solid #64748b">—</td>
+            <td style="font-weight:900;text-transform:uppercase;color:#0f172a;border:1px solid #64748b">GRAND TOTAL (${printScope.length} STUDENT${printScope.length === 1 ? '' : 'S'})</td>
+            <td style="text-align:center;color:#334155;border:1px solid #64748b">${escapeHtml(sectionScopeLabel || 'All')}</td>
+            <td style="text-align:right;font-weight:900;color:#0f172a;font-size:13px;border:1px solid #64748b">${fmtMoney(printTotalAmt)}</td>
+            <td style="text-align:center;color:#0f172a;font-weight:800;border:1px solid #64748b">${receiptedCount} Receipted</td>
+            <td style="text-align:center;color:#475569;border:1px solid #64748b">${escapeHtml(smartDateSpan || today)}</td>
+          </tr>
+        </tfoot>`
+      : '';
+
     const renderRow = (e: ManualSheetEntry, num: number) => `<tr>
       <td style="text-align:center;color:#64748b;font-weight:700">${num}</td>
       <td style="font-weight:700;color:#0f172a">${escapeHtml(e.full_name)}</td>
@@ -1237,21 +1251,21 @@ ${!isExecutive ? `
     </tr>
   </thead>
   <tbody>${rowsHtml}</tbody>
+  ${tfootHtml}
 </table>
 ` : ''}
 
-${effectiveShowBottomSummary ? classSummaryHtml : ''}
-
-${effectiveShowBottomSummary ? (mode === 'filled' ? (classSummaryHtml ? '' : `
+${effectiveShowBottomSummary ? (mode === 'filled' ? `
 <div class="totals-bar keep">
   <div class="t-cell"><div class="t-lbl">Students</div><div class="t-val">${printScope.length}</div></div>
+  <div class="t-cell"><div class="t-lbl">Receipted</div><div class="t-val">${receiptedCount}/${printScope.length}</div></div>
   <div class="t-cell"><div class="t-lbl">Gross Total</div><div class="t-val">${fmtMoney(printTotalAmt)}</div></div>
   ${showSplit ? `
     <div class="t-cell"><div class="t-lbl">School (${sPct}%)</div><div class="t-val">${fmtMoney(printSchoolAmt)}</div></div>
     <div class="t-cell hi"><div class="t-lbl">Net to Rillcod (${rPct}%)</div><div class="t-val">${fmtMoney(printRillcodAmt)}</div></div>
   ` : ''}
 </div>
-`) : `
+` : `
 <div class="totals-bar keep">
   <div class="t-cell"><div class="t-lbl">Total Students</div><div class="t-val" style="color:#94a3b8">______</div></div>
   <div class="t-cell"><div class="t-lbl">Gross Collected (${currency === 'USD' ? '$' : '₦'})</div><div class="t-val" style="color:#94a3b8">____________</div></div>
