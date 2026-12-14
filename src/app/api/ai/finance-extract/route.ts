@@ -72,10 +72,17 @@ async function extractRowsFromImageViaVision(
   const openRouterKey = (process.env.OPENROUTER_API_KEY || '').trim();
   const geminiKey = (process.env.GEMINI_API_KEY || process.env.GOOGLE_AI_API_KEY || '').trim();
 
-  // 1. Try OpenRouter via the central model policy queue (never hardcode model IDs)
+  // 1. Try OpenRouter via the central model policy queue, prioritizing vision-capable models first
   if (openRouterKey) {
-    const models = (await modelQueueFor({ needsJson: true, intelligence: 'standard' })).slice(0, 6);
-    for (const model of models) {
+    const queue = await modelQueueFor({ needsJson: true, intelligence: 'standard' });
+    const isVisionCapable = (id: string) =>
+      /(gemini|vision|vl|gpt-4o|claude-3|llama-4|pixtral|multimodal)/i.test(id);
+    const visionFirst = [
+      ...queue.filter(isVisionCapable),
+      ...queue.filter((id) => !isVisionCapable(id)),
+    ].slice(0, 8);
+
+    for (const model of visionFirst) {
       try {
         const res = await fetch('https://openrouter.ai/api/v1/chat/completions', {
           method: 'POST',
@@ -189,6 +196,9 @@ export async function POST(request: NextRequest) {
     const defaultYear = String(body?.defaultAcademicYear || new Date().getFullYear()).trim();
     const rawFallbackTerm = String(body?.defaultTerm || '1').trim();
     const defaultTerm: ExtractedTerm = rawFallbackTerm === '2' || rawFallbackTerm === '3' ? rawFallbackTerm : '1';
+    const rawForcedTerm = String(body?.forcedTerm || '').trim();
+    const forcedTerm: ExtractedTerm | null =
+      rawForcedTerm === '1' || rawForcedTerm === '2' || rawForcedTerm === '3' ? rawForcedTerm : null;
     const defaultRate = Number(body?.defaultRate) || 0;
 
     const allRows: AiExtractedFinanceRow[] = [];
@@ -259,9 +269,10 @@ export async function POST(request: NextRequest) {
                     : inferSection(normClass, headerContext);
                 const rawTerm = String(r?.term_number || '').trim();
                 const term_number: ExtractedTerm =
-                  rawTerm === '1' || rawTerm === '2' || rawTerm === '3'
+                  forcedTerm ??
+                  (rawTerm === '1' || rawTerm === '2' || rawTerm === '3'
                     ? rawTerm
-                    : inferTerm(headerContext, rawDate, defaultTerm);
+                    : inferTerm(headerContext, rawDate, defaultTerm));
                 const rawYr = String(r?.academic_year || '').trim();
                 const academic_year = /^\d{4}$/.test(rawYr)
                   ? rawYr
@@ -286,24 +297,30 @@ export async function POST(request: NextRequest) {
         // Fall through to deterministic parser below
       }
 
-      // Deterministic fallback if AI returned empty or was unavailable
-      if (fileRows.length === 0) {
-        const localRows = parsePaymentUploadText(file.text);
-        fileRows = localRows.map((r) => {
-          const normClass = normalizeCollectionClass(r.class_name || '') || '';
-          const normDate = normalizePaymentDate(r.payment_date || '');
-          return {
-            student_name: r.student_name,
-            class_label: normClass,
-            section: inferSection(normClass, headerContext),
-            term_number: inferTerm(headerContext, normDate, defaultTerm),
-            academic_year: inferAcademicYear(headerContext, normDate, defaultYear),
-            amount: r.amount > 0 ? r.amount : defaultRate,
-            receipt_no: r.receipt_no || '',
-            payment_date: normDate,
-            source_file: file.name,
-          };
-        });
+      // Deterministic fallback with multi-sheet / multi-term banner tracking
+      if (fileRows.length === 0 && file.text) {
+        const chunks = file.text.split(/(?=^\[Sheet:[^\]]+\]|^(?:1ST|2ND|3RD|FIRST|SECOND|THIRD)\s+TERM\b)/gim);
+        for (const chunk of chunks) {
+          const trimmedChunk = chunk.trim();
+          if (trimmedChunk.length < 5) continue;
+          const chunkHead = `${file.name}\n${trimmedChunk.slice(0, 300)}`;
+          const localRows = parsePaymentUploadText(trimmedChunk);
+          for (const r of localRows) {
+            const normClass = normalizeCollectionClass(r.class_name || '') || '';
+            const normDate = normalizePaymentDate(r.payment_date || '');
+            fileRows.push({
+              student_name: r.student_name,
+              class_label: normClass,
+              section: inferSection(normClass, chunkHead),
+              term_number: forcedTerm ?? inferTerm(chunkHead, normDate, defaultTerm),
+              academic_year: inferAcademicYear(chunkHead, normDate, defaultYear),
+              amount: r.amount > 0 ? r.amount : defaultRate,
+              receipt_no: r.receipt_no || '',
+              payment_date: normDate,
+              source_file: file.name,
+            });
+          }
+        }
       }
 
       allRows.push(...fileRows);

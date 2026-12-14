@@ -4,7 +4,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { toast } from 'sonner';
 import { SparklesIcon, TrashIcon, XMarkIcon, CheckCircleIcon, ArrowPathIcon } from '@/lib/icons';
-import { prepareFinanceFilePayload } from '@/lib/files/extract-document-text';
+import { extractDocumentText, prepareFinanceFilePayload } from '@/lib/files/extract-document-text';
 import type { ManualSheetEntry } from './ManualCollectionSheetPanel';
 import type { SettlementConfig, SettlementSection, SettlementSourceAudit, SettlementTermKey } from './SpecialSettlementSheetPanel';
 
@@ -147,6 +147,8 @@ export function AiFinanceBatchImportModal({
   const [aiUsed, setAiUsed] = useState(false);
   const [showPasteBox, setShowPasteBox] = useState(false);
   const [pasteText, setPasteText] = useState('');
+  const [forcedTermMode, setForcedTermMode] = useState<'auto' | SettlementTermKey>('auto');
+  const [isDragging, setIsDragging] = useState(false);
 
   useEffect(() => {
     if (!open) return;
@@ -218,12 +220,42 @@ export function AiFinanceBatchImportModal({
           schoolName,
           defaultAcademicYear: academicYear,
           defaultTerm: termNumber,
+          forcedTerm: forcedTermMode === 'auto' ? '' : forcedTermMode,
           defaultRate: parseFloat(defaultRate) || 0,
           files: extractedPayload,
         }),
       });
-      const json = await res.json().catch(() => ({}));
+      let json = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(json.error || 'AI extraction failed');
+
+      // 2nd-pass OCR safety net if Vision AI returned 0 rows on an uploaded photo
+      if ((!Array.isArray(json.rows) || json.rows.length === 0) && extractedPayload.some((p) => p.imageDataUrl)) {
+        const ocrPayload: Array<{ name: string; text: string }> = [];
+        for (const f of files) {
+          if (f.type.startsWith('image/') || /\.(png|jpe?g|webp)$/i.test(f.name)) {
+            setStatusText(`Running backup OCR on photo ${f.name}…`);
+            const ocr = await extractDocumentText(f, 32_000, (m) => setStatusText(m), { preserveLines: true });
+            if (ocr.text.trim().length >= 5) ocrPayload.push({ name: f.name, text: ocr.text });
+          }
+        }
+        if (ocrPayload.length > 0) {
+          const retryRes = await fetch('/api/ai/finance-extract', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              schoolName,
+              defaultAcademicYear: academicYear,
+              defaultTerm: termNumber,
+              forcedTerm: forcedTermMode === 'auto' ? '' : forcedTermMode,
+              defaultRate: parseFloat(defaultRate) || 0,
+              files: ocrPayload,
+            }),
+          });
+          if (retryRes.ok) {
+            json = await retryRes.json().catch(() => json);
+          }
+        }
+      }
 
       const incoming: ReviewRow[] = (Array.isArray(json.rows) ? json.rows : []).map((r: any, idx: number) => ({
         uid: `ai-${Date.now()}-${idx}-${Math.random().toString(36).slice(2, 6)}`,
@@ -275,6 +307,7 @@ export function AiFinanceBatchImportModal({
           schoolName,
           defaultAcademicYear: academicYear,
           defaultTerm: termNumber,
+          forcedTerm: forcedTermMode === 'auto' ? '' : forcedTermMode,
           defaultRate: parseFloat(defaultRate) || 0,
           files: [{ name: 'Pasted List', text: cleaned }],
         }),
@@ -529,8 +562,25 @@ export function AiFinanceBatchImportModal({
 
         {/* Body */}
         <div className="flex-1 overflow-y-auto p-4 space-y-4">
-          {/* Upload Dropzone */}
-          <div className="rounded-xl border-2 border-dashed border-emerald-600/40 bg-emerald-500/5 p-4 text-center space-y-2">
+          {/* Upload Dropzone (Drag & Drop + Term Target Selector) */}
+          <div
+            onDragOver={(e) => {
+              e.preventDefault();
+              setIsDragging(true);
+            }}
+            onDragLeave={() => setIsDragging(false)}
+            onDrop={(e) => {
+              e.preventDefault();
+              setIsDragging(false);
+              if (!extracting && e.dataTransfer?.files?.length) {
+                void handleFilesSelected(e.dataTransfer.files);
+              }
+            }}
+            className={`rounded-xl border-2 border-dashed p-4 text-center space-y-2.5 transition-colors ${isDragging
+              ? 'border-emerald-600 bg-emerald-500/15'
+              : 'border-emerald-600/40 bg-emerald-500/5'
+              }`}
+          >
             <input
               ref={fileInputRef}
               type="file"
@@ -539,6 +589,27 @@ export function AiFinanceBatchImportModal({
               onChange={(e) => void handleFilesSelected(e.target.files)}
               className="hidden"
             />
+            <div className="flex flex-wrap items-center justify-center gap-1.5 text-[11px]">
+              <span className="font-black uppercase tracking-wider text-muted-foreground mr-0.5">Target Term:</span>
+              {([
+                { id: 'auto' as const, label: 'Auto-Detect' },
+                { id: '1' as const, label: '1st Term' },
+                { id: '2' as const, label: '2nd Term' },
+                { id: '3' as const, label: '3rd Term' },
+              ]).map((t) => (
+                <button
+                  key={t.id}
+                  type="button"
+                  onClick={() => setForcedTermMode(t.id)}
+                  className={`px-2.5 py-1 rounded-lg border font-bold transition-colors ${forcedTermMode === t.id
+                    ? 'bg-slate-900 text-white border-slate-900 dark:bg-primary dark:text-primary-foreground dark:border-primary'
+                    : 'bg-card text-foreground border-border hover:bg-muted'
+                    }`}
+                >
+                  {t.label}
+                </button>
+              ))}
+            </div>
             <div className="flex flex-wrap items-center justify-center gap-2">
               <button
                 type="button"
