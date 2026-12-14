@@ -48,6 +48,13 @@ export interface SettlementConfig {
   approvedBy: string;
 }
 
+export interface SettlementBankAccount {
+  bank_name: string;
+  account_name: string;
+  account_number: string;
+  label?: string;
+}
+
 interface SpecialSettlementSheetPanelProps {
   schoolId: string;
   schoolName: string;
@@ -58,6 +65,7 @@ interface SpecialSettlementSheetPanelProps {
   defaultFlatRate?: string;
   syncedReceiptCount?: number;
   editingRef?: string | null;
+  bankAccounts?: SettlementBankAccount[];
   recalledConfig?: Partial<SettlementConfig> | null;
   onDocumentPrinted?: (info: {
     ref: string;
@@ -163,6 +171,7 @@ export function SpecialSettlementSheetPanel({
   defaultFlatRate,
   syncedReceiptCount = 0,
   editingRef,
+  bankAccounts = [],
   recalledConfig,
   onDocumentPrinted,
 }: SpecialSettlementSheetPanelProps) {
@@ -523,13 +532,13 @@ export function SpecialSettlementSheetPanel({
       vGrand: string,
       rowClass = '',
     ) => isSingle
-      ? `<tr class="${rowClass}">
+        ? `<tr class="${rowClass}">
            <td class="item-col">${label}</td>
            <td class="num-col">${rateText}</td>
            <td class="num-col">${vSingle}</td>
            <td class="num-col grand-col">${vGrand}</td>
          </tr>`
-      : `<tr class="${rowClass}">
+        : `<tr class="${rowClass}">
            <td class="item-col">${label}</td>
            <td class="num-col">${rateText}</td>
            <td class="num-col">${v1}</td>
@@ -542,20 +551,35 @@ export function SpecialSettlementSheetPanel({
       <div class="sigs">
         <div class="sig-row">
           <div class="sig-role">Prepared by:</div>
-          <div class="sig-name">${escapeHtml(cfg.preparedBy || '____________________________')}</div>
-          <div class="sig-line">Sign/Date</div>
+          <div class="sig-name">${escapeHtml(cfg.preparedBy || '__________________________________')}</div>
+          <div class="sig-box"><div class="sig-space"></div><div class="sig-line">Sign / Date</div></div>
         </div>
         <div class="sig-row">
           <div class="sig-role">Audited by:</div>
-          <div class="sig-name">${escapeHtml(cfg.auditedBy || '____________________________')}</div>
-          <div class="sig-line">Sign/Date</div>
+          <div class="sig-name">${escapeHtml(cfg.auditedBy || '__________________________________')}</div>
+          <div class="sig-box"><div class="sig-space"></div><div class="sig-line">Sign / Date</div></div>
         </div>
         <div class="sig-row">
           <div class="sig-role">Approved by:</div>
-          <div class="sig-name">${escapeHtml(cfg.approvedBy || '____________________________')}</div>
-          <div class="sig-line">Sign/Date</div>
+          <div class="sig-name">${escapeHtml(cfg.approvedBy || '__________________________________')}</div>
+          <div class="sig-box"><div class="sig-space"></div><div class="sig-line">Sign / Date</div></div>
         </div>
       </div>`;
+
+    const rillcodBankBlock = bankAccounts.length > 0
+      ? `<div class="bank-box">
+          <div class="bank-title">RILLCOD TECHNOLOGIES — OFFICIAL REMITTANCE ACCOUNT</div>
+          <div class="bank-grid">
+            ${bankAccounts.slice(0, 2).map((b) => `
+              <div class="bank-card">
+                <div class="bank-name">${escapeHtml(b.bank_name)}</div>
+                <div class="bank-acct">${escapeHtml(b.account_number)}</div>
+                <div class="bank-holder">${escapeHtml(b.account_name)}</div>
+              </div>
+            `).join('')}
+          </div>
+        </div>`
+      : '';
 
     const colSpan = isSingle ? 4 : 6;
     const sectionBanner = (label: string) =>
@@ -575,61 +599,61 @@ export function SpecialSettlementSheetPanel({
       const sCol = cfg.activeTerm === '1' ? cols.t1 : cfg.activeTerm === '2' ? cols.t2 : cols.t3;
       return `
         ${rowCells(
-          `NO. OF ${unitLabel}`,
-          '—',
-          cols.t1.count ? String(cols.t1.count) : '—',
-          cols.t2.count ? String(cols.t2.count) : '—',
-          cols.t3.count ? String(cols.t3.count) : '—',
-          sCol.count ? String(sCol.count) : '0',
-          String(cols.grand.count),
-        )}
+        `NO. OF ${unitLabel}`,
+        '—',
+        cols.t1.count ? String(cols.t1.count) : '—',
+        cols.t2.count ? String(cols.t2.count) : '—',
+        cols.t3.count ? String(cols.t3.count) : '—',
+        sCol.count ? String(sCol.count) : '0',
+        String(cols.grand.count),
+      )}
         ${rowCells(
-          'AMOUNT PAID (GROSS)',
-          fmtNaira(g, currency),
-          cols.t1.amountPaid ? fmtNaira(cols.t1.amountPaid, currency) : '—',
-          cols.t2.amountPaid ? fmtNaira(cols.t2.amountPaid, currency) : '—',
-          cols.t3.amountPaid ? fmtNaira(cols.t3.amountPaid, currency) : '—',
-          fmtNaira(sCol.amountPaid, currency),
-          fmtNaira(cols.grand.amountPaid, currency),
-        )}
+        'AMOUNT PAID (GROSS)',
+        fmtNaira(g, currency),
+        cols.t1.amountPaid ? fmtNaira(cols.t1.amountPaid, currency) : '—',
+        cols.t2.amountPaid ? fmtNaira(cols.t2.amountPaid, currency) : '—',
+        cols.t3.amountPaid ? fmtNaira(cols.t3.amountPaid, currency) : '—',
+        fmtNaira(sCol.amountPaid, currency),
+        fmtNaira(cols.grand.amountPaid, currency),
+      )}
         ${showDedRow ? rowCells(
-          escapeHtml(dedLabel),
-          fmtNaira(f, currency),
-          cols.t1.facilities ? fmtNaira(cols.t1.facilities, currency) : '—',
-          cols.t2.facilities ? fmtNaira(cols.t2.facilities, currency) : '—',
-          cols.t3.facilities ? fmtNaira(cols.t3.facilities, currency) : '—',
-          fmtNaira(sCol.facilities, currency),
-          fmtNaira(cols.grand.facilities, currency),
-        ) : ''}
+        escapeHtml(dedLabel),
+        fmtNaira(f, currency),
+        cols.t1.facilities ? fmtNaira(cols.t1.facilities, currency) : '—',
+        cols.t2.facilities ? fmtNaira(cols.t2.facilities, currency) : '—',
+        cols.t3.facilities ? fmtNaira(cols.t3.facilities, currency) : '—',
+        fmtNaira(sCol.facilities, currency),
+        fmtNaira(cols.grand.facilities, currency),
+      ) : ''}
         ${showDedRow ? rowCells(
-          `BALANCE PER ${unitLabel === 'PUPILS' ? 'PUPIL' : 'STUDENT'} (NET)`,
-          fmtNaira(b, currency),
-          cols.t1.balance ? fmtNaira(cols.t1.balance, currency) : '—',
-          cols.t2.balance ? fmtNaira(cols.t2.balance, currency) : '—',
-          cols.t3.balance ? fmtNaira(cols.t3.balance, currency) : '—',
-          fmtNaira(sCol.balance, currency),
-          fmtNaira(cols.grand.balance, currency),
-          'subtotal-row',
-        ) : ''}
+        `BALANCE PER ${unitLabel === 'PUPILS' ? 'PUPIL' : 'STUDENT'} (NET)`,
+        fmtNaira(b, currency),
+        cols.t1.balance ? fmtNaira(cols.t1.balance, currency) : '—',
+        cols.t2.balance ? fmtNaira(cols.t2.balance, currency) : '—',
+        cols.t3.balance ? fmtNaira(cols.t3.balance, currency) : '—',
+        fmtNaira(sCol.balance, currency),
+        fmtNaira(cols.grand.balance, currency),
+        'subtotal-row',
+      ) : ''}
         ${rowCells(
-          `EXTERNAL INSTRUCTORS — RILLCOD (${calc.rPct}%)`,
-          `${calc.rPct}%`,
-          cols.t1.rillcod ? fmtNaira(cols.t1.rillcod, currency) : '—',
-          cols.t2.rillcod ? fmtNaira(cols.t2.rillcod, currency) : '—',
-          cols.t3.rillcod ? fmtNaira(cols.t3.rillcod, currency) : '—',
-          fmtNaira(sCol.rillcod, currency),
-          fmtNaira(cols.grand.rillcod, currency),
-          highlightFinal ? 'highlight-row' : '',
-        )}
+        `EXTERNAL INSTRUCTORS — RILLCOD (${calc.rPct}%)`,
+        `${calc.rPct}%`,
+        cols.t1.rillcod ? fmtNaira(cols.t1.rillcod, currency) : '—',
+        cols.t2.rillcod ? fmtNaira(cols.t2.rillcod, currency) : '—',
+        cols.t3.rillcod ? fmtNaira(cols.t3.rillcod, currency) : '—',
+        fmtNaira(sCol.rillcod, currency),
+        fmtNaira(cols.grand.rillcod, currency),
+        highlightFinal ? 'highlight-row' : '',
+      )}
         ${rowCells(
-          `SCHOOL / OTHERS (${calc.sPct}%)`,
-          `${calc.sPct}%`,
-          cols.t1.schoolOthers ? fmtNaira(cols.t1.schoolOthers, currency) : '—',
-          cols.t2.schoolOthers ? fmtNaira(cols.t2.schoolOthers, currency) : '—',
-          cols.t3.schoolOthers ? fmtNaira(cols.t3.schoolOthers, currency) : '—',
-          fmtNaira(sCol.schoolOthers, currency),
-          fmtNaira(cols.grand.schoolOthers, currency),
-        )}`;
+        `SCHOOL / OTHERS (${calc.sPct}%)`,
+        `${calc.sPct}%`,
+        cols.t1.schoolOthers ? fmtNaira(cols.t1.schoolOthers, currency) : '—',
+        cols.t2.schoolOthers ? fmtNaira(cols.t2.schoolOthers, currency) : '—',
+        cols.t3.schoolOthers ? fmtNaira(cols.t3.schoolOthers, currency) : '—',
+        fmtNaira(sCol.schoolOthers, currency),
+        fmtNaira(cols.grand.schoolOthers, currency),
+      )}`;
     };
 
     const accountBodyHtml = calc.isSec
@@ -640,77 +664,118 @@ export function SpecialSettlementSheetPanel({
         ${buildAccountBlock('SSS STUDENTS', calc.sssGross, calc.sssFac, calc.sssBalPerPupil, calc.sss, false)}
         ${sectionBanner('COMBINED SECONDARY GRAND TOTAL (JSS + SSS)')}
         ${rowCells(
-          'TOTAL SECONDARY STUDENTS (JSS + SSS)',
-          '—',
-          calc.t1.count ? String(calc.t1.count) : '—',
-          calc.t2.count ? String(calc.t2.count) : '—',
-          calc.t3.count ? String(calc.t3.count) : '—',
-          String(singleCol.count),
-          String(calc.grand.count),
-        )}
+        'TOTAL SECONDARY STUDENTS (JSS + SSS)',
+        '—',
+        calc.t1.count ? String(calc.t1.count) : '—',
+        calc.t2.count ? String(calc.t2.count) : '—',
+        calc.t3.count ? String(calc.t3.count) : '—',
+        String(singleCol.count),
+        String(calc.grand.count),
+      )}
         ${rowCells(
-          'TOTAL AMOUNT PAID (GROSS)',
-          '—',
-          calc.t1.amountPaid ? fmtNaira(calc.t1.amountPaid, currency) : '—',
-          calc.t2.amountPaid ? fmtNaira(calc.t2.amountPaid, currency) : '—',
-          calc.t3.amountPaid ? fmtNaira(calc.t3.amountPaid, currency) : '—',
-          fmtNaira(singleCol.amountPaid, currency),
-          fmtNaira(calc.grand.amountPaid, currency),
-        )}
+        'TOTAL AMOUNT PAID (GROSS)',
+        '—',
+        calc.t1.amountPaid ? fmtNaira(calc.t1.amountPaid, currency) : '—',
+        calc.t2.amountPaid ? fmtNaira(calc.t2.amountPaid, currency) : '—',
+        calc.t3.amountPaid ? fmtNaira(calc.t3.amountPaid, currency) : '—',
+        fmtNaira(singleCol.amountPaid, currency),
+        fmtNaira(calc.grand.amountPaid, currency),
+      )}
         ${showDedRow ? rowCells(
-          'TOTAL LESS SCHOOL FACILITIES',
-          '—',
-          calc.t1.facilities ? fmtNaira(calc.t1.facilities, currency) : '—',
-          calc.t2.facilities ? fmtNaira(calc.t2.facilities, currency) : '—',
-          calc.t3.facilities ? fmtNaira(calc.t3.facilities, currency) : '—',
-          fmtNaira(singleCol.facilities, currency),
-          fmtNaira(calc.grand.facilities, currency),
-        ) : ''}
+        'TOTAL LESS SCHOOL FACILITIES',
+        '—',
+        calc.t1.facilities ? fmtNaira(calc.t1.facilities, currency) : '—',
+        calc.t2.facilities ? fmtNaira(calc.t2.facilities, currency) : '—',
+        calc.t3.facilities ? fmtNaira(calc.t3.facilities, currency) : '—',
+        fmtNaira(singleCol.facilities, currency),
+        fmtNaira(calc.grand.facilities, currency),
+      ) : ''}
         ${showDedRow ? rowCells(
-          'TOTAL NET DISTRIBUTABLE BALANCE',
-          '—',
-          calc.t1.balance ? fmtNaira(calc.t1.balance, currency) : '—',
-          calc.t2.balance ? fmtNaira(calc.t2.balance, currency) : '—',
-          calc.t3.balance ? fmtNaira(calc.t3.balance, currency) : '—',
-          fmtNaira(singleCol.balance, currency),
-          fmtNaira(calc.grand.balance, currency),
-          'subtotal-row',
-        ) : ''}
+        'TOTAL NET DISTRIBUTABLE BALANCE',
+        '—',
+        calc.t1.balance ? fmtNaira(calc.t1.balance, currency) : '—',
+        calc.t2.balance ? fmtNaira(calc.t2.balance, currency) : '—',
+        calc.t3.balance ? fmtNaira(calc.t3.balance, currency) : '—',
+        fmtNaira(singleCol.balance, currency),
+        fmtNaira(calc.grand.balance, currency),
+        'subtotal-row',
+      ) : ''}
         ${rowCells(
-          `TOTAL EXTERNAL INSTRUCTORS — RILLCOD (${calc.rPct}%)`,
-          `${calc.rPct}%`,
-          calc.t1.rillcod ? fmtNaira(calc.t1.rillcod, currency) : '—',
-          calc.t2.rillcod ? fmtNaira(calc.t2.rillcod, currency) : '—',
-          calc.t3.rillcod ? fmtNaira(calc.t3.rillcod, currency) : '—',
-          fmtNaira(singleCol.rillcod, currency),
-          fmtNaira(calc.grand.rillcod, currency),
-          'highlight-row',
-        )}
+        `TOTAL EXTERNAL INSTRUCTORS — RILLCOD (${calc.rPct}%)`,
+        `${calc.rPct}%`,
+        calc.t1.rillcod ? fmtNaira(calc.t1.rillcod, currency) : '—',
+        calc.t2.rillcod ? fmtNaira(calc.t2.rillcod, currency) : '—',
+        calc.t3.rillcod ? fmtNaira(calc.t3.rillcod, currency) : '—',
+        fmtNaira(singleCol.rillcod, currency),
+        fmtNaira(calc.grand.rillcod, currency),
+        'highlight-row',
+      )}
         ${rowCells(
-          `TOTAL SCHOOL / OTHERS POOL (${calc.sPct}%)`,
-          `${calc.sPct}%`,
-          calc.t1.schoolOthers ? fmtNaira(calc.t1.schoolOthers, currency) : '—',
-          calc.t2.schoolOthers ? fmtNaira(calc.t2.schoolOthers, currency) : '—',
-          calc.t3.schoolOthers ? fmtNaira(calc.t3.schoolOthers, currency) : '—',
-          fmtNaira(singleCol.schoolOthers, currency),
-          fmtNaira(calc.grand.schoolOthers, currency),
-        )}`
+        `TOTAL SCHOOL / OTHERS POOL (${calc.sPct}%)`,
+        `${calc.sPct}%`,
+        calc.t1.schoolOthers ? fmtNaira(calc.t1.schoolOthers, currency) : '—',
+        calc.t2.schoolOthers ? fmtNaira(calc.t2.schoolOthers, currency) : '—',
+        calc.t3.schoolOthers ? fmtNaira(calc.t3.schoolOthers, currency) : '—',
+        fmtNaira(singleCol.schoolOthers, currency),
+        fmtNaira(calc.grand.schoolOthers, currency),
+      )}`
       : buildAccountBlock('PUPILS', calc.gross, calc.fac, calc.balPerPupil, { t1: calc.t1, t2: calc.t2, t3: calc.t3, grand: calc.grand }, true);
+
+    const origin = typeof window !== 'undefined' ? window.location.origin : '';
+    const isWofDoc = /word\s+of\s+faith/i.test(`${schoolName} ${cfg.documentTitle}`);
+    const schoolLogoSrc = isWofDoc ? `${origin}/images/schools/word-of-faith-logo.jpg` : '';
+    const rillcodLogoSrc = `${origin}/logo.png`;
+
+    const buildDocHeader = (tagLine: string) => `
+      <div class="doc-header">
+        <div class="doc-header-inner">
+          ${schoolLogoSrc ? `<img src="${schoolLogoSrc}" alt="School Crest" class="doc-logo" onerror="this.style.display='none'" />` : '<div class="doc-logo-spacer"></div>'}
+          <div class="doc-header-text">
+            <div class="doc-title">${escapeHtml(cfg.documentTitle)}</div>
+            <div class="doc-sub">${escapeHtml(periodHeading)}</div>
+            <div class="doc-tag">${tagLine}</div>
+          </div>
+          <img src="${rillcodLogoSrc}" alt="Rillcod" class="doc-logo-right" onerror="this.style.display='none'" />
+        </div>
+      </div>`;
+
+    const accountKpiStrip = `
+      <div class="kpi-row">
+        <div class="kpi-card">
+          <div class="kpi-lbl">Total ${calc.isSec ? 'Students' : 'Pupils'}</div>
+          <div class="kpi-val">${calc.grand.count}</div>
+        </div>
+        <div class="kpi-card">
+          <div class="kpi-lbl">Gross Paid</div>
+          <div class="kpi-val">${fmtNaira(calc.grand.amountPaid, currency)}</div>
+        </div>
+        <div class="kpi-card kpi-focus">
+          <div class="kpi-lbl">External Instructors — Rillcod (${calc.rPct}%)</div>
+          <div class="kpi-val">${fmtNaira(calc.grand.rillcod, currency)}</div>
+        </div>
+        <div class="kpi-card">
+          <div class="kpi-lbl">Total Retained by School</div>
+          <div class="kpi-val">${fmtNaira(calc.grand.totalSchoolRetained, currency)}</div>
+        </div>
+      </div>`;
+
+    const docFooterLine = `<div class="doc-foot">Official Financial Settlement Schedule · Generated ${dateStr} · Ref: ${docRef}</div>`;
 
     const accountPage = `
       <div class="doc-page">
-        <div class="doc-header">
-          <div class="doc-title">${escapeHtml(cfg.documentTitle)}</div>
-          <div class="doc-sub">${escapeHtml(periodHeading)}</div>
-          <div class="doc-tag">ACCOUNT SETTLEMENT SCHEDULE (${calc.isSec ? 'SECONDARY: JSS & SSS SEPARATED' : 'PRIMARY SECTION'}) — FEE DEDUCTION &amp; ${calc.rPct}% / ${calc.sPct}% SPLIT · Ref: ${docRef} · ${dateStr}</div>
-        </div>
+        ${buildDocHeader(`ACCOUNT SETTLEMENT SCHEDULE (${calc.isSec ? 'SECONDARY: JSS &amp; SSS SEPARATED' : 'PRIMARY SECTION'}) · ${calc.rPct}% / ${calc.sPct}% SPLIT · Ref: ${docRef} · ${dateStr}`)}
+        ${accountKpiStrip}
         <table>
           <thead><tr>${colHeaders}</tr></thead>
           <tbody>
             ${accountBodyHtml}
           </tbody>
         </table>
-        ${sigBlock}
+        <div class="doc-bottom">
+          ${rillcodBankBlock}
+          ${sigBlock}
+          ${docFooterLine}
+        </div>
       </div>`;
 
     const adminColHeaders = isSingle
@@ -803,11 +868,7 @@ export function SpecialSettlementSheetPanel({
 
     const adminPage = `
       <div class="doc-page${kind === 'both' ? ' page-break' : ''}">
-        <div class="doc-header">
-          <div class="doc-title">${escapeHtml(cfg.documentTitle)}</div>
-          <div class="doc-sub">${escapeHtml(periodHeading)}</div>
-          <div class="doc-tag">ADMINISTRATIVE ${calc.sPct}% SCHOOL / OTHERS DISBURSEMENT SCHEDULE · Ref: ${docRef} · ${dateStr}</div>
-        </div>
+        ${buildDocHeader(`ADMINISTRATIVE ${calc.sPct}% SCHOOL / OTHERS DISBURSEMENT SCHEDULE · Ref: ${docRef} · ${dateStr}`)}
         <table>
           <thead><tr>${adminColHeaders}</tr></thead>
           <tbody>
@@ -815,13 +876,13 @@ export function SpecialSettlementSheetPanel({
             ${adminPoolRow}
             ${adminRecipientRows}
             ${isSingle
-              ? `<tr class="highlight-row">
+        ? `<tr class="highlight-row">
                    <td class="item-col">TOTAL DISBURSED (${calc.sPct}% POOL)</td>
                    <td style="text-align:center">${calc.recipientPctTotal}%</td>
                    <td class="num-col">${fmtNaira(singleCol.schoolOthers, currency)}</td>
                    <td style="text-align:center;font-size:10px">+ Facilities ${fmtNaira(singleCol.facilities, currency)}</td>
                  </tr>`
-              : `<tr class="highlight-row">
+        : `<tr class="highlight-row">
                    <td class="item-col">TOTAL DISBURSED (${calc.sPct}% POOL)</td>
                    <td style="text-align:center">${calc.recipientPctTotal}%</td>
                    <td class="num-col">${calc.t1.schoolOthers ? fmtNaira(calc.t1.schoolOthers, currency) : '—'}</td>
@@ -832,7 +893,10 @@ export function SpecialSettlementSheetPanel({
                  </tr>`}
           </tbody>
         </table>
-        ${sigBlock}
+        <div class="doc-bottom">
+          ${sigBlock}
+          ${docFooterLine}
+        </div>
       </div>`;
 
     const effectiveKind = kind === 'both' && !cfg.includeSchoolShareDoc ? 'account' : kind;
@@ -851,11 +915,23 @@ export function SpecialSettlementSheetPanel({
   .toolbar { max-width: 272mm; margin: 0 auto 14px; display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 10px 16px; background: #fff; border: 1px solid #cbd5e1; border-radius: 10px; }
   .tb-btn { border: 1px solid #cbd5e1; background: #fff; color: #0f172a; font-size: 13px; font-weight: 800; padding: 8px 16px; border-radius: 8px; cursor: pointer; }
   .tb-btn-primary { background: #0f172a; border-color: #0f172a; color: #fff; }
-  .doc-page { max-width: 272mm; margin: 0 auto 20px; background: #fff; padding: 14mm 15mm 13mm; border-radius: 8px; box-shadow: 0 3px 16px rgba(15,23,42,.10); }
-  .doc-header { border-bottom: 3px solid #0f172a; padding-bottom: 12px; margin-bottom: 18px; }
+  .doc-page { max-width: 272mm; min-height: 182mm; display: flex; flex-direction: column; margin: 0 auto 20px; background: #fff; padding: 14mm 15mm 12mm; border-radius: 8px; box-shadow: 0 3px 16px rgba(15,23,42,.10); }
+  .doc-bottom { margin-top: auto; padding-top: 20px; }
+  .doc-header { border-top: 4px solid #0f172a; border-bottom: 2.5px solid #0f172a; padding: 12px 0 12px; margin-bottom: 16px; }
+  .doc-header-inner { display: flex; align-items: center; justify-content: space-between; gap: 18px; }
+  .doc-header-text { flex: 1; min-width: 0; text-align: center; }
+  .doc-logo { width: 80px; height: 80px; object-fit: contain; flex-shrink: 0; }
+  .doc-logo-spacer { width: 56px; flex-shrink: 0; }
+  .doc-logo-right { width: 60px; height: 60px; object-fit: contain; flex-shrink: 0; opacity: 0.95; }
   .doc-title { font-size: 23px; font-weight: 900; letter-spacing: 0.4px; text-transform: uppercase; color: #0f172a; line-height: 1.2; }
-  .doc-sub { font-size: 16px; font-weight: 800; color: #1e293b; margin-top: 5px; text-transform: uppercase; }
-  .doc-tag { font-size: 12px; font-weight: 700; color: #334155; margin-top: 6px; letter-spacing: 0.2px; }
+  .doc-sub { font-size: 16px; font-weight: 800; color: #1e293b; margin-top: 4px; text-transform: uppercase; }
+  .doc-tag { font-size: 11.5px; font-weight: 700; color: #334155; margin-top: 6px; letter-spacing: 0.25px; }
+  .kpi-row { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin-bottom: 16px; break-inside: avoid; }
+  .kpi-card { border: 1.5px solid #64748b; border-radius: 6px; padding: 9px 12px; background: #fff; text-align: center; }
+  .kpi-focus { border: 2px solid #0f172a; background: #f8fafc; }
+  .kpi-lbl { font-size: 10px; font-weight: 800; text-transform: uppercase; letter-spacing: 0.35px; color: #475569; }
+  .kpi-val { font-size: 18px; font-weight: 900; color: #0f172a; margin-top: 3px; }
+  .doc-foot { margin-top: 22px; padding-top: 8px; border-top: 1px solid #cbd5e1; text-align: center; font-size: 10.5px; font-weight: 700; color: #475569; letter-spacing: 0.2px; }
   table { width: 100%; border-collapse: collapse; margin-bottom: 26px; font-size: 14.5px; }
   thead th { background: #0f172a; color: #fff; font-size: 12.5px; font-weight: 800; text-transform: uppercase; letter-spacing: 0.4px; padding: 12px 13px; border: 1.5px solid #0f172a; text-align: left; }
   tbody td { padding: 12px 13px; border: 1.5px solid #64748b; color: #0f172a; font-weight: 700; line-height: 1.3; }
@@ -865,16 +941,27 @@ export function SpecialSettlementSheetPanel({
   tr.subtotal-row td { background: #f1f5f9; font-weight: 900; border-top: 2.5px solid #334155; }
   tr.sec-banner td { background: #e2e8f0; color: #0f172a; font-weight: 900; font-size: 12.5px; letter-spacing: 0.5px; text-transform: uppercase; padding: 8px 13px; }
   tr.highlight-row td { background: #ecfdf5; color: #064e3b; font-weight: 900; font-size: 15px; border-top: 2.5px solid #047857; border-bottom: 2.5px solid #047857; }
-  .sigs { margin-top: 30px; display: flex; flex-direction: column; gap: 26px; }
-  .sig-row { display: grid; grid-template-columns: 145px 1fr 220px; align-items: end; gap: 18px; font-size: 15px; }
-  .sig-role { font-weight: 800; color: #1e293b; }
-  .sig-name { font-weight: 800; color: #0f172a; }
-  .sig-line { border-top: 1.5px solid #0f172a; padding-top: 5px; text-align: center; font-size: 12.5px; font-weight: 700; color: #1e293b; }
+  .bank-box { margin-top: 16px; margin-bottom: 10px; border: 1.5px solid #0f172a; border-radius: 6px; padding: 11px 14px; background: #fff; break-inside: avoid; }
+  .bank-title { font-size: 11.5px; font-weight: 900; text-transform: uppercase; letter-spacing: 0.5px; color: #0f172a; border-bottom: 1px solid #cbd5e1; padding-bottom: 5px; margin-bottom: 8px; }
+  .bank-grid { display: flex; flex-wrap: wrap; gap: 18px; }
+  .bank-card { flex: 1; min-width: 210px; }
+  .bank-name { font-size: 12px; font-weight: 800; color: #334155; text-transform: uppercase; }
+  .bank-acct { font-size: 17px; font-weight: 900; font-family: monospace; letter-spacing: 1px; color: #0f172a; margin: 2px 0; }
+  .bank-holder { font-size: 12.5px; font-weight: 700; color: #1e293b; }
+  .sigs { margin-top: 36px; display: flex; flex-direction: column; gap: 22px; break-inside: avoid; }
+  .sig-row { display: grid; grid-template-columns: 155px 1fr 310px; align-items: end; gap: 22px; font-size: 15.5px; }
+  .sig-role { font-weight: 800; color: #1e293b; padding-bottom: 20px; }
+  .sig-name { font-weight: 800; color: #0f172a; padding-bottom: 20px; }
+  .sig-box { display: flex; flex-direction: column; }
+  .sig-space { height: 42px; }
+  .sig-line { border-top: 1.5px solid #0f172a; padding-top: 6px; text-align: center; font-size: 13px; font-weight: 700; color: #1e293b; }
   @media print {
     body { background: #fff; padding: 0; }
     .toolbar { display: none !important; }
     .doc-page { max-width: none; margin: 0; padding: 0; box-shadow: none; border-radius: 0; }
     .page-break { break-before: page; page-break-before: always; }
+    thead th { background: #f1f5f9 !important; color: #0f172a !important; border: 1.5px solid #0f172a !important; }
+    tr.highlight-row td { background: #f8fafc !important; color: #0f172a !important; border-top: 2.5px solid #0f172a !important; border-bottom: 2.5px solid #0f172a !important; }
   }
 </style></head><body>
 <div class="toolbar">
@@ -979,13 +1066,13 @@ ${autoPrint ? '<script>window.onload = () => { setTimeout(() => window.print(), 
       ...(calc.isSec
         ? isSingle
           ? [
-              [`JUNIOR SECONDARY (JNR) ${calc.sPct}% POOL`, 'JNR', (cfg.activeTerm === '1' ? calc.jss.t1 : cfg.activeTerm === '2' ? calc.jss.t2 : calc.jss.t3).schoolOthers, ''],
-              [`SENIOR SECONDARY (SNR) ${calc.sPct}% POOL`, 'SNR', (cfg.activeTerm === '1' ? calc.sss.t1 : cfg.activeTerm === '2' ? calc.sss.t2 : calc.sss.t3).schoolOthers, ''],
-            ]
+            [`JUNIOR SECONDARY (JNR) ${calc.sPct}% POOL`, 'JNR', (cfg.activeTerm === '1' ? calc.jss.t1 : cfg.activeTerm === '2' ? calc.jss.t2 : calc.jss.t3).schoolOthers, ''],
+            [`SENIOR SECONDARY (SNR) ${calc.sPct}% POOL`, 'SNR', (cfg.activeTerm === '1' ? calc.sss.t1 : cfg.activeTerm === '2' ? calc.sss.t2 : calc.sss.t3).schoolOthers, ''],
+          ]
           : [
-              [`JUNIOR SECONDARY (JNR) ${calc.sPct}% POOL`, 'JNR', calc.jss.t1.schoolOthers, calc.jss.t2.schoolOthers, calc.jss.t3.schoolOthers, calc.jss.grand.schoolOthers, ''],
-              [`SENIOR SECONDARY (SNR) ${calc.sPct}% POOL`, 'SNR', calc.sss.t1.schoolOthers, calc.sss.t2.schoolOthers, calc.sss.t3.schoolOthers, calc.sss.grand.schoolOthers, ''],
-            ]
+            [`JUNIOR SECONDARY (JNR) ${calc.sPct}% POOL`, 'JNR', calc.jss.t1.schoolOthers, calc.jss.t2.schoolOthers, calc.jss.t3.schoolOthers, calc.jss.grand.schoolOthers, ''],
+            [`SENIOR SECONDARY (SNR) ${calc.sPct}% POOL`, 'SNR', calc.sss.t1.schoolOthers, calc.sss.t2.schoolOthers, calc.sss.t3.schoolOthers, calc.sss.grand.schoolOthers, ''],
+          ]
         : []),
       isSingle
         ? [`${calc.sPct}% FOR SCHOOL / OTHERS (POOL)`, `${calc.recipientPctTotal}%`, singleCol.schoolOthers, '']
@@ -1024,17 +1111,17 @@ ${autoPrint ? '<script>window.onload = () => { setTimeout(() => window.print(), 
       },
       ...(cfg.includeSchoolShareDoc
         ? [{
-            name: `Doc 2 - ${calc.sPct}% School Share`,
-            rows: [
-              [cfg.documentTitle],
-              [periodHeading],
-              [],
-              adminHead,
-              ...adminBody,
-              [],
-              ...sigs.map((s) => [s.role, s.name, 'Sign/Date']),
-            ],
-          }]
+          name: `Doc 2 - ${calc.sPct}% School Share`,
+          rows: [
+            [cfg.documentTitle],
+            [periodHeading],
+            [],
+            adminHead,
+            ...adminBody,
+            [],
+            ...sigs.map((s) => [s.role, s.name, 'Sign/Date']),
+          ],
+        }]
         : []),
     ];
     downloadXlsxWorkbook(`${fileSlug}.xlsx`, sheets);
@@ -1059,12 +1146,12 @@ ${autoPrint ? '<script>window.onload = () => { setTimeout(() => window.print(), 
       },
       ...(cfg.includeSchoolShareDoc
         ? [{
-            title: cfg.documentTitle,
-            subtitle: `${periodHeading} · ${calc.sPct}% School / Others Disbursement Schedule`,
-            head: adminHead,
-            body: adminBody,
-            signatories: sigs,
-          }]
+          title: cfg.documentTitle,
+          subtitle: `${periodHeading} · ${calc.sPct}% School / Others Disbursement Schedule`,
+          head: adminHead,
+          body: adminBody,
+          signatories: sigs,
+        }]
         : []),
     ];
     await downloadStructuredPdf(`${fileSlug}.pdf`, pages, 'landscape');
@@ -1153,11 +1240,10 @@ ${autoPrint ? '<script>window.onload = () => { setTimeout(() => window.print(), 
               key={sec.id}
               type="button"
               onClick={() => switchSection(sec.id)}
-              className={`px-3 py-1.5 rounded-lg text-xs font-black transition-colors ${
-                cfg.section === sec.id
-                  ? 'bg-slate-900 text-white dark:bg-primary dark:text-primary-foreground shadow-sm'
-                  : 'border border-border bg-card text-muted-foreground hover:text-foreground'
-              }`}
+              className={`px-3 py-1.5 rounded-lg text-xs font-black transition-colors ${cfg.section === sec.id
+                ? 'bg-slate-900 text-white dark:bg-primary dark:text-primary-foreground shadow-sm'
+                : 'border border-border bg-card text-muted-foreground hover:text-foreground'
+                }`}
             >
               {sec.label}
             </button>
@@ -1471,127 +1557,126 @@ ${autoPrint ? '<script>window.onload = () => { setTimeout(() => window.print(), 
 
       {/* Document 2: Optional School / Others Share Breakdown Table */}
       {cfg.includeSchoolShareDoc !== false && (
-      <div className="rounded-xl border border-border bg-muted/20 p-3 space-y-2.5">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div>
-            <p className="text-[11px] font-black uppercase tracking-wider text-foreground">
-              Document 2 — {calc.sPct}% School / Others Disbursement ({fmtNaira(calc.grand.schoolOthers, currency)})
-            </p>
-            <p className="text-[10px] text-muted-foreground">
-              Splits the {calc.sPct}% school/others pool across school offices with Account Numbers.
-            </p>
-          </div>
-          <div className="flex items-center gap-2">
-            <span
-              className={`rounded-full px-2.5 py-0.5 text-[10px] font-black uppercase tracking-wider border ${
-                Math.abs(calc.recipientPctTotal - 100) < 0.01
+        <div className="rounded-xl border border-border bg-muted/20 p-3 space-y-2.5">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <p className="text-[11px] font-black uppercase tracking-wider text-foreground">
+                Document 2 — {calc.sPct}% School / Others Disbursement ({fmtNaira(calc.grand.schoolOthers, currency)})
+              </p>
+              <p className="text-[10px] text-muted-foreground">
+                Splits the {calc.sPct}% school/others pool across school offices with Account Numbers.
+              </p>
+            </div>
+            <div className="flex items-center gap-2">
+              <span
+                className={`rounded-full px-2.5 py-0.5 text-[10px] font-black uppercase tracking-wider border ${Math.abs(calc.recipientPctTotal - 100) < 0.01
                   ? 'bg-emerald-500/15 text-emerald-800 dark:text-emerald-300 border-emerald-500/30'
                   : 'bg-rose-500/15 text-rose-700 dark:text-rose-300 border-rose-500/30'
-              }`}
-            >
-              Total: {calc.recipientPctTotal}%
-            </span>
-            <button
-              type="button"
-              onClick={() =>
-                setCfg((p) => ({
-                  ...p,
-                  schoolShareRecipients: [
-                    ...(p.schoolShareRecipients ?? []),
-                    { id: `row-${Date.now()}`, role: 'OTHER', pct: '0', accountNumber: '' },
-                  ],
-                }))
-              }
-              className="inline-flex items-center gap-1 rounded-lg border border-border bg-card hover:bg-muted px-2.5 py-1 text-[10px] font-black uppercase tracking-wider text-foreground"
-            >
-              <PlusIcon className="h-3 w-3" /> Add Row
-            </button>
+                  }`}
+              >
+                Total: {calc.recipientPctTotal}%
+              </span>
+              <button
+                type="button"
+                onClick={() =>
+                  setCfg((p) => ({
+                    ...p,
+                    schoolShareRecipients: [
+                      ...(p.schoolShareRecipients ?? []),
+                      { id: `row-${Date.now()}`, role: 'OTHER', pct: '0', accountNumber: '' },
+                    ],
+                  }))
+                }
+                className="inline-flex items-center gap-1 rounded-lg border border-border bg-card hover:bg-muted px-2.5 py-1 text-[10px] font-black uppercase tracking-wider text-foreground"
+              >
+                <PlusIcon className="h-3 w-3" /> Add Row
+              </button>
+            </div>
           </div>
-        </div>
 
-        <div className="space-y-1.5">
-          {calc.recipients.map((rec, idx) => (
-            <div key={rec.id} className="grid grid-cols-12 gap-1.5 items-center rounded-lg border border-border bg-card px-2 py-1.5">
-              <div className="col-span-5 sm:col-span-4">
-                <input
-                  type="text"
-                  aria-label={`Recipient role ${idx + 1}`}
-                  value={rec.role}
-                  onChange={(e) => {
-                    const val = e.target.value;
-                    setCfg((p) => ({
-                      ...p,
-                      schoolShareRecipients: p.schoolShareRecipients.map((r) =>
-                        r.id === rec.id ? { ...r, role: val } : r,
-                      ),
-                    }));
-                  }}
-                  className="w-full rounded-md border border-border bg-background px-2 py-1 text-xs font-bold text-foreground uppercase focus:border-primary focus:outline-none"
-                />
-              </div>
-              <div className="col-span-2 sm:col-span-2">
-                <div className="relative">
+          <div className="space-y-1.5">
+            {calc.recipients.map((rec, idx) => (
+              <div key={rec.id} className="grid grid-cols-12 gap-1.5 items-center rounded-lg border border-border bg-card px-2 py-1.5">
+                <div className="col-span-5 sm:col-span-4">
                   <input
-                    type="number"
-                    min={0}
-                    max={100}
-                    step="0.5"
-                    aria-label={`Percentage for ${rec.role}`}
-                    value={rec.pct}
+                    type="text"
+                    aria-label={`Recipient role ${idx + 1}`}
+                    value={rec.role}
                     onChange={(e) => {
                       const val = e.target.value;
                       setCfg((p) => ({
                         ...p,
                         schoolShareRecipients: p.schoolShareRecipients.map((r) =>
-                          r.id === rec.id ? { ...r, pct: val } : r,
+                          r.id === rec.id ? { ...r, role: val } : r,
                         ),
                       }));
                     }}
-                    className="w-full rounded-md border border-border bg-background px-2 py-1 pr-5 text-xs font-black text-foreground tabular-nums focus:border-primary focus:outline-none"
+                    className="w-full rounded-md border border-border bg-background px-2 py-1 text-xs font-bold text-foreground uppercase focus:border-primary focus:outline-none"
                   />
-                  <span className="pointer-events-none absolute right-1.5 top-1/2 -translate-y-1/2 text-[10px] font-bold text-muted-foreground">%</span>
+                </div>
+                <div className="col-span-2 sm:col-span-2">
+                  <div className="relative">
+                    <input
+                      type="number"
+                      min={0}
+                      max={100}
+                      step="0.5"
+                      aria-label={`Percentage for ${rec.role}`}
+                      value={rec.pct}
+                      onChange={(e) => {
+                        const val = e.target.value;
+                        setCfg((p) => ({
+                          ...p,
+                          schoolShareRecipients: p.schoolShareRecipients.map((r) =>
+                            r.id === rec.id ? { ...r, pct: val } : r,
+                          ),
+                        }));
+                      }}
+                      className="w-full rounded-md border border-border bg-background px-2 py-1 pr-5 text-xs font-black text-foreground tabular-nums focus:border-primary focus:outline-none"
+                    />
+                    <span className="pointer-events-none absolute right-1.5 top-1/2 -translate-y-1/2 text-[10px] font-bold text-muted-foreground">%</span>
+                  </div>
+                </div>
+                <div className="col-span-5 sm:col-span-2 text-right text-xs font-black text-emerald-800 dark:text-emerald-300 tabular-nums pr-1">
+                  {fmtNaira(rec.grandAmt, currency)}
+                </div>
+                <div className="col-span-10 sm:col-span-3">
+                  <input
+                    type="text"
+                    aria-label={`Account number for ${rec.role}`}
+                    placeholder="Account No."
+                    value={rec.accountNumber}
+                    onChange={(e) => {
+                      const val = e.target.value;
+                      setCfg((p) => ({
+                        ...p,
+                        schoolShareRecipients: p.schoolShareRecipients.map((r) =>
+                          r.id === rec.id ? { ...r, accountNumber: val } : r,
+                        ),
+                      }));
+                    }}
+                    className="w-full rounded-md border border-border bg-background px-2 py-1 text-xs font-mono text-foreground focus:border-primary focus:outline-none"
+                  />
+                </div>
+                <div className="col-span-2 sm:col-span-1 flex justify-end">
+                  <button
+                    type="button"
+                    aria-label={`Remove ${rec.role}`}
+                    onClick={() =>
+                      setCfg((p) => ({
+                        ...p,
+                        schoolShareRecipients: p.schoolShareRecipients.filter((r) => r.id !== rec.id),
+                      }))
+                    }
+                    className="p-1 rounded-md text-rose-600 dark:text-rose-400 hover:bg-rose-500/10"
+                  >
+                    <TrashIcon className="h-3.5 w-3.5" />
+                  </button>
                 </div>
               </div>
-              <div className="col-span-5 sm:col-span-2 text-right text-xs font-black text-emerald-800 dark:text-emerald-300 tabular-nums pr-1">
-                {fmtNaira(rec.grandAmt, currency)}
-              </div>
-              <div className="col-span-10 sm:col-span-3">
-                <input
-                  type="text"
-                  aria-label={`Account number for ${rec.role}`}
-                  placeholder="Account No."
-                  value={rec.accountNumber}
-                  onChange={(e) => {
-                    const val = e.target.value;
-                    setCfg((p) => ({
-                      ...p,
-                      schoolShareRecipients: p.schoolShareRecipients.map((r) =>
-                        r.id === rec.id ? { ...r, accountNumber: val } : r,
-                      ),
-                    }));
-                  }}
-                  className="w-full rounded-md border border-border bg-background px-2 py-1 text-xs font-mono text-foreground focus:border-primary focus:outline-none"
-                />
-              </div>
-              <div className="col-span-2 sm:col-span-1 flex justify-end">
-                <button
-                  type="button"
-                  aria-label={`Remove ${rec.role}`}
-                  onClick={() =>
-                    setCfg((p) => ({
-                      ...p,
-                      schoolShareRecipients: p.schoolShareRecipients.filter((r) => r.id !== rec.id),
-                    }))
-                  }
-                  className="p-1 rounded-md text-rose-600 dark:text-rose-400 hover:bg-rose-500/10"
-                >
-                  <TrashIcon className="h-3.5 w-3.5" />
-                </button>
-              </div>
-            </div>
-          ))}
+            ))}
+          </div>
         </div>
-      </div>
       )}
 
       {/* Signatories */}
@@ -1711,23 +1796,22 @@ ${autoPrint ? '<script>window.onload = () => { setTimeout(() => window.print(), 
               </span>
               {(cfg.includeSchoolShareDoc !== false
                 ? [
-                    { id: 'both' as const, label: 'Both Pages (2-Doc)' },
-                    { id: 'account' as const, label: `Doc 1 · Account (${calc.rPct}%)` },
-                    { id: 'admin' as const, label: `Doc 2 · ${calc.sPct}% School/Others` },
-                  ]
+                  { id: 'both' as const, label: 'Both Pages (2-Doc)' },
+                  { id: 'account' as const, label: `Doc 1 · Account (${calc.rPct}%)` },
+                  { id: 'admin' as const, label: `Doc 2 · ${calc.sPct}% School/Others` },
+                ]
                 : [
-                    { id: 'account' as const, label: `Account Settlement (${calc.rPct}%/${calc.sPct}%)` },
-                  ]
+                  { id: 'account' as const, label: `Account Settlement (${calc.rPct}%/${calc.sPct}%)` },
+                ]
               ).map((tab) => (
                 <button
                   key={tab.id}
                   type="button"
                   onClick={() => setCanvasTab(tab.id)}
-                  className={`px-2.5 py-1 rounded-lg text-[11px] font-black transition-colors ${
-                    canvasTab === tab.id
-                      ? 'bg-slate-900 text-white dark:bg-primary dark:text-primary-foreground'
-                      : 'border border-border bg-background text-muted-foreground hover:text-foreground'
-                  }`}
+                  className={`px-2.5 py-1 rounded-lg text-[11px] font-black transition-colors ${canvasTab === tab.id
+                    ? 'bg-slate-900 text-white dark:bg-primary dark:text-primary-foreground'
+                    : 'border border-border bg-background text-muted-foreground hover:text-foreground'
+                    }`}
                 >
                   {tab.label}
                 </button>

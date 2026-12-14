@@ -24,7 +24,7 @@ import { useAuth } from '@/contexts/auth-context';
 import { brandContact } from '@/config/brand';
 import {
   PrinterIcon, DocumentTextIcon, ArrowPathIcon, BuildingOfficeIcon,
-  CheckCircleIcon, ClockIcon, PlusIcon, XMarkIcon,
+  CheckCircleIcon, ClockIcon, PlusIcon, XMarkIcon, SparklesIcon,
 } from '@/lib/icons';
 import { deriveSchoolPricingFromInvoice } from '@/lib/billing/derive-school-pricing';
 import { liveSchoolTermRef, buildSchoolTermMetadata, schoolSessionDisplay } from '@/lib/finance/school-term';
@@ -41,6 +41,8 @@ import { ManualCollectionSheetPanel, type ManualSheetEntry } from './ManualColle
 import { SpecialSettlementSheetPanel, type SettlementConfig } from './SpecialSettlementSheetPanel';
 import { BillingArchiveList } from './BillingArchiveList';
 import { downloadStructuredPdf, downloadWordDoc, downloadXlsxWorkbook } from '@/lib/billing/office-export';
+import { extractDocumentText } from '@/lib/files/extract-document-text';
+import { normalizePaymentDate, parseMoneyCell, parsePaymentUploadText } from '@/lib/finance/parse-payment-upload';
 
 type DocType = 'payment_register' | 'attendance_roster' | 'billing_statement' | 'fee_slips' | 'manual_sheet' | 'settlement_pack';
 const DOCS_STORAGE_KEY = 'rillcod_billing_docs_recent';
@@ -154,7 +156,7 @@ function printDocCss(opts: {
   return `
 *{box-sizing:border-box;margin:0;padding:0}
 html,body{height:auto;width:100%}
-body{font-family:'Segoe UI',system-ui,-apple-system,Arial,sans-serif;background:#fff;color:#0f172a;padding:14px 16px;font-size:12px;line-height:1.38;-webkit-print-color-adjust:exact;print-color-adjust:exact;font-variant-numeric:tabular-nums}
+body{font-family:'Segoe UI',system-ui,-apple-system,Arial,sans-serif;background:#fff;color:#0f172a;padding:14px 16px;font-size:12px;line-height:1.38;min-height:268mm;display:flex;flex-direction:column;-webkit-print-color-adjust:exact;print-color-adjust:exact;font-variant-numeric:tabular-nums}
 @page{
   size:${pageSize};
   margin:9mm 9mm 12mm 9mm;
@@ -162,20 +164,22 @@ body{font-family:'Segoe UI',system-ui,-apple-system,Arial,sans-serif;background:
   @bottom-right{content:"Page " counter(page) " of " counter(pages);font-family:'Segoe UI',Arial,sans-serif;font-size:8.5pt;color:#334155;font-weight:800}
 }
 @media print{
-  html,body{width:100% !important;height:auto !important;margin:0 !important;padding:0 !important;overflow:visible !important}
+  html,body{width:100% !important;min-height:268mm !important;height:auto !important;margin:0 !important;padding:0 !important;overflow:visible !important}
   .no-print{display:none !important}
   .keep{break-inside:avoid;page-break-inside:avoid}
   .header,.meta-strip,.kpi-strip,.summary-bar,.footer,.note,.total-bar,.total-box,.brand-foot{break-inside:avoid;page-break-inside:avoid}
   .inv-block,.pay-section,.after-table,.class-summary-section{break-inside:auto !important;page-break-inside:auto !important}
   thead{display:table-header-group}
+  thead tr{background:#f1f5f9 !important;color:#0f172a !important}
+  thead th{color:#0f172a !important;border:1.5px solid #0f172a !important;padding:8px 8px !important}
   tfoot{display:table-row-group}
   tr{break-inside:avoid;page-break-inside:avoid}
   tr.class-band{break-after:avoid;page-break-after:avoid}
   table{width:100% !important;break-inside:auto !important;page-break-inside:auto !important;border-collapse:collapse}
   tbody td{padding:7px 8px !important}
-  thead th{padding:8px 8px !important}
   .summary-bar,.kpi-strip{overflow:visible !important}
 }
+.after-table{margin-top:auto;padding-top:16px}
 .header{display:flex;align-items:center;justify-content:space-between;gap:14px;border-top:4px solid #${accent};border-bottom:2px solid #94a3b8;padding:10px 0 10px 0;margin-bottom:10px}
 .logo-block{display:flex;align-items:center;gap:12px;min-width:0}
 .logo{width:48px;height:48px;object-fit:contain;flex-shrink:0}
@@ -216,10 +220,10 @@ tbody td{padding:7px 8px;color:#0f172a;font-weight:600;vertical-align:middle;wor
 .sum-cell.highlight .sum-lbl{color:rgba(255,255,255,0.9)}
 .sum-val{font-size:16px;font-weight:900;color:#0f172a;margin-top:2px}
 .sum-cell.highlight .sum-val{color:#fff}
-.footer{margin-top:16px;border-top:1.5px solid #94a3b8;padding-top:10px;display:grid;grid-template-columns:1fr 1fr 1fr;gap:18px;font-size:10.5px;color:#334155}
+.footer{margin-top:24px;border-top:1.5px solid #94a3b8;padding-top:12px;display:grid;grid-template-columns:1fr 1fr 1fr;gap:24px;font-size:11px;color:#334155}
 .sig-box{text-align:center}
-.sig-line{border-bottom:1.5px solid #0f172a;height:28px;margin-bottom:4px}
-.sig-label{font-size:10px;color:#334155;text-transform:uppercase;font-weight:800;letter-spacing:0.35px}
+.sig-line{border-bottom:1.5px solid #0f172a;height:40px;margin-bottom:5px}
+.sig-label{font-size:10.5px;color:#1e293b;text-transform:uppercase;font-weight:800;letter-spacing:0.35px}
 .note{margin-top:10px;background:#fffbeb;border:1.5px solid #fcd34d;border-radius:6px;padding:9px 12px;font-size:11px;color:#78350f;font-weight:600}
 .brand-foot{margin-top:10px;font-size:9.5px;color:#64748b;text-align:center;font-weight:600}
 ${opts.watermark || ''}
@@ -512,6 +516,9 @@ export function SchoolBillingDocsPanel() {
   const [blankFillLines, setBlankFillLines] = useState(false);
   const [manualReceipts, setManualReceipts] = useState<Record<string, { receiptNo: string; datePaid?: string; amount?: string }>>({});
   const [showReceiptEditor, setShowReceiptEditor] = useState(false);
+  const [aiRestoringReceipts, setAiRestoringReceipts] = useState(false);
+  const [savingReceiptsCloud, setSavingReceiptsCloud] = useState(false);
+  const receiptUploadInputRef = useRef<HTMLInputElement | null>(null);
   const [editorStudents, setEditorStudents] = useState<StudentRow[]>([]);
   const [loadingEditorStudents, setLoadingEditorStudents] = useState(false);
   const [editorSearch, setEditorSearch] = useState('');
@@ -557,7 +564,7 @@ export function SchoolBillingDocsPanel() {
     return { byId, byName };
   }, [schoolId, academicYear, termNumber]);
 
-  // Restore saved manual receipt numbers whenever school / academic year / term changes
+  // Auto-recover saved manual receipt numbers from server Vault, manual sheet, AND localStorage
   useEffect(() => {
     if (skipNextReceiptResetRef.current) {
       skipNextReceiptResetRef.current = false;
@@ -567,13 +574,58 @@ export function SchoolBillingDocsPanel() {
       setManualReceipts({});
       return;
     }
+    const merged: Record<string, { receiptNo: string; datePaid?: string; amount?: string }> = {};
+
+    for (const doc of recentDocs) {
+      if (doc.archived) continue;
+      if (doc.schoolId && doc.schoolId !== schoolId) continue;
+      if (doc.academicYear && String(doc.academicYear) !== String(academicYear)) continue;
+      if (doc.termNumber && String(doc.termNumber) !== String(termNumber)) continue;
+      const snapReceipts = doc.entrySnapshot?.manualReceipts;
+      if (snapReceipts && typeof snapReceipts === 'object') {
+        for (const [sid, val] of Object.entries(snapReceipts)) {
+          if (!merged[sid] && (val?.receiptNo?.trim() || val?.datePaid?.trim() || val?.amount?.trim())) {
+            merged[sid] = { ...val };
+          }
+        }
+      }
+      const snapEntries = doc.entrySnapshot?.manualSheetEntries;
+      if (Array.isArray(snapEntries)) {
+        for (const row of snapEntries) {
+          if (!row?.student_id) continue;
+          const rec = String(row.receipt_no || '').trim();
+          const dt = row.payment_date ? String(row.payment_date).trim() : undefined;
+          const amt = Number(row.amount) > 0 ? String(row.amount) : undefined;
+          if (!merged[row.student_id] && (rec || dt || amt)) {
+            merged[row.student_id] = { receiptNo: rec, datePaid: dt, amount: amt };
+          }
+        }
+      }
+    }
+
+    const sheetLookup = loadManualSheetLookup();
+    sheetLookup.byId.forEach((val, sid) => {
+      if (!merged[sid] || !merged[sid].receiptNo) {
+        merged[sid] = { ...(merged[sid] ?? { receiptNo: '' }), ...val };
+      }
+    });
+
     try {
       const raw = localStorage.getItem(manualReceiptStorageKey);
-      setManualReceipts(raw ? JSON.parse(raw) : {});
-    } catch {
-      setManualReceipts({});
-    }
-  }, [manualReceiptStorageKey]);
+      if (raw) {
+        const parsed = JSON.parse(raw) as Record<string, { receiptNo: string; datePaid?: string; amount?: string }>;
+        if (parsed && typeof parsed === 'object') {
+          for (const [sid, val] of Object.entries(parsed)) {
+            if (val?.receiptNo?.trim() || val?.datePaid?.trim() || val?.amount?.trim()) {
+              merged[sid] = { ...val };
+            }
+          }
+        }
+      }
+    } catch { /* ignore */ }
+
+    setManualReceipts(merged);
+  }, [manualReceiptStorageKey, recentDocs, schoolId, academicYear, termNumber, loadManualSheetLookup]);
 
   const updateManualReceipt = useCallback(
     (studentId: string, patch: { receiptNo?: string; datePaid?: string; amount?: string }) => {
@@ -1332,6 +1384,197 @@ export function SchoolBillingDocsPanel() {
 
   const termLabel = schoolSessionDisplay(academicYear, termNumber);
   const school = schools.find(s => s.id === schoolId);
+
+  const saveReceiptsToCloud = useCallback(async (overrideReceipts?: Record<string, { receiptNo: string; datePaid?: string; amount?: string }>) => {
+    if (!schoolId || !isAdmin) return;
+    const receiptsToSave = overrideReceipts ?? manualReceipts;
+    const filledEntries = Object.values(receiptsToSave).filter((v) => v.receiptNo?.trim() || v.datePaid?.trim() || v.amount?.trim());
+    if (filledEntries.length === 0) {
+      toast.error('Fill or upload at least one student receipt before saving to cloud.');
+      return;
+    }
+    setSavingReceiptsCloud(true);
+    try {
+      const ledgerRef = editingDoc?.ref || manualDocRef.trim() || `RCPT-${schoolId.slice(0, 6).toUpperCase()}-${academicYear}-T${termNumber}`;
+      const totalAmount = filledEntries.reduce((sum, v) => sum + (parseFloat(v.amount || flatRate || '0') || 0), 0);
+      const snapshot: BillingEntrySnapshot = {
+        ...buildEntrySnapshot(docType === 'settlement_pack' ? 'payment_register' : docType, school?.name),
+        manualReceipts: receiptsToSave,
+      };
+      const res = await fetch('/api/billing/docs/archive', {
+        method: editingDoc ? 'PATCH' : 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          ...(editingDoc ? { id: editingDoc.archiveId || undefined, doc_ref: editingDoc.ref } : { doc_ref: ledgerRef }),
+          doc_type: 'payment_register',
+          school_id: schoolId,
+          school_name: school?.name || schoolId,
+          term_label: termLabel,
+          amount: totalAmount,
+          currency,
+          student_count: filledEntries.length,
+          period_label: termLabel,
+          metadata: {
+            variant: 'payment_register',
+            document_title: DOC_META.payment_register.title,
+            document_code: DOC_META.payment_register.code,
+            academic_year: academicYear,
+            term_number: termNumber,
+            entry_snapshot: snapshot,
+          },
+        }),
+      });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(json.error || 'Failed to save receipts to cloud');
+      const savedId = json?.data?.id as string | undefined;
+      const nowIso = new Date().toISOString();
+      setRecentDocs((prev) => {
+        const entry: RecentDoc = {
+          ref: ledgerRef,
+          type: 'payment_register',
+          school: school?.name || schoolId,
+          schoolId,
+          term: termLabel,
+          academicYear,
+          termNumber,
+          amount: totalAmount,
+          currency,
+          studentCount: filledEntries.length,
+          date: editingDoc?.date || nowIso,
+          updatedAt: nowIso,
+          archiveId: savedId || editingDoc?.archiveId,
+          hasHtml: Boolean(editingDoc?.hasHtml),
+          hasSnapshot: true,
+          entrySnapshot: snapshot,
+        };
+        return [entry, ...prev.filter((d) => d.ref !== ledgerRef)].slice(0, 40);
+      });
+      toast.success(`Saved ${filledEntries.length} receipt${filledEntries.length === 1 ? '' : 's'} to cloud database (${ledgerRef}) — synced across all devices!`);
+    } catch (e: any) {
+      toast.error(e?.message || 'Could not save receipts to cloud database.');
+    } finally {
+      setSavingReceiptsCloud(false);
+    }
+  }, [schoolId, isAdmin, manualReceipts, editingDoc, manualDocRef, academicYear, termNumber, flatRate, buildEntrySnapshot, docType, school, termLabel, currency]);
+
+  const handleAiRestoreReceiptsFile = async (file: File) => {
+    if (!schoolId) {
+      toast.error('Select a partner school first.');
+      return;
+    }
+    setAiRestoringReceipts(true);
+    try {
+      const lower = file.name.toLowerCase();
+      let rawText = '';
+      if (lower.endsWith('.csv') || lower.endsWith('.tsv') || lower.endsWith('.txt')) {
+        rawText = await file.text();
+      } else {
+        const extracted = await extractDocumentText(file, 32_000);
+        rawText = extracted.text || '';
+      }
+
+      if (!rawText.trim()) {
+        toast.error(`Could not read text from ${file.name}. Try a clearer photo, PDF, Word doc, or CSV.`);
+        return;
+      }
+
+      const fallbackAmt = parseFloat(flatRate) || 0;
+      let parsedRows = parsePaymentUploadText(rawText, { defaultAmount: fallbackAmt, defaultDate: '' });
+
+      const hasReceipts = parsedRows.some((r) => Boolean(r.receipt_no?.trim()));
+      if (parsedRows.length === 0 || !hasReceipts) {
+        try {
+          const aiRes = await fetch('/api/ai/generate', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              type: 'custom',
+              prompt: `Extract every student fee/receipt row from this school finance document into a strict JSON array ONLY (no markdown, no explanation). Each object must have: {"student_name": string, "amount": number, "receipt_no": string, "payment_date": "YYYY-MM-DD or empty string"}. Skip headers, totals, and signatures.\n\nDOCUMENT:\n${rawText.slice(0, 12000)}`,
+            }),
+          });
+          if (aiRes.ok) {
+            const aiJson = await aiRes.json().catch(() => ({}));
+            const content = String(aiJson?.data ?? aiJson?.text ?? aiJson?.result ?? '');
+            const match = content.match(/\[[\s\S]*\]/);
+            if (match) {
+              const arr = JSON.parse(match[0]);
+              if (Array.isArray(arr) && arr.length > 0) {
+                parsedRows = arr
+                  .filter((r: any) => r && typeof r.student_name === 'string' && r.student_name.trim().length >= 2)
+                  .map((r: any) => ({
+                    student_name: String(r.student_name).trim(),
+                    class_name: '',
+                    amount: parseMoneyCell(String(r.amount ?? '')) ?? fallbackAmt,
+                    receipt_no: String(r.receipt_no ?? '').trim(),
+                    payment_date: normalizePaymentDate(String(r.payment_date ?? '')) || '',
+                  }));
+              }
+            }
+          }
+        } catch { /* keep deterministic rows if any */ }
+      }
+
+      if (parsedRows.length === 0) {
+        toast.error('No student receipt rows could be extracted from that file.');
+        return;
+      }
+
+      let targetStudents = editorStudents;
+      if (targetStudents.length === 0) {
+        const regRes = await fetch(buildRegisterQueryUrl(), { cache: 'no-store' });
+        const regJson = await regRes.json().catch(() => ({}));
+        targetStudents = byGrade((regJson.data?.students ?? []) as StudentRow[], gradeFilter);
+        setEditorStudents(targetStudents);
+      }
+
+      const tokenKey = (name: string) =>
+        name.toLowerCase().replace(/[^a-z0-9\s]/g, ' ').split(/\s+/).filter((t) => t.length > 1).sort().join(' ');
+
+      const next = { ...manualReceipts };
+      let matched = 0;
+
+      for (const row of parsedRows) {
+        const rowLower = row.student_name.toLowerCase().trim();
+        const rowTokens = tokenKey(row.student_name);
+        const hit =
+          targetStudents.find((s) => s.full_name.toLowerCase().trim() === rowLower) ??
+          targetStudents.find((s) => tokenKey(s.full_name) === rowTokens) ??
+          targetStudents.find((s) => {
+            const sn = s.full_name.toLowerCase();
+            return sn.includes(rowLower) || rowLower.includes(sn);
+          });
+
+        if (hit && (row.receipt_no || row.payment_date || row.amount > 0)) {
+          const cur = next[hit.id] ?? { receiptNo: '' };
+          next[hit.id] = {
+            receiptNo: row.receipt_no || cur.receiptNo || '',
+            datePaid: row.payment_date || cur.datePaid,
+            amount: row.amount > 0 ? String(row.amount) : cur.amount,
+          };
+          matched++;
+        }
+      }
+
+      if (matched === 0) {
+        toast.error(`AI read ${parsedRows.length} row(s), but none matched this school's students. Try Custom / Off-System Sheet → Upload File to import all rows directly.`);
+        return;
+      }
+
+      setManualReceipts(next);
+      if (manualReceiptStorageKey && typeof window !== 'undefined') {
+        try { localStorage.setItem(manualReceiptStorageKey, JSON.stringify(next)); } catch { /* ignore */ }
+      }
+      setShowReceiptEditor(true);
+      toast.success(`AI restored ${matched} student receipt${matched === 1 ? '' : 's'} from ${file.name}!`);
+      if (isAdmin) {
+        void saveReceiptsToCloud(next);
+      }
+    } catch (e: any) {
+      toast.error(e?.message || 'Failed to read receipt file.');
+    } finally {
+      setAiRestoringReceipts(false);
+    }
+  };
 
   // ── Create school invoice from attendance roster total ────────────
   const createInvoiceFromRoster = useCallback(async () => {
@@ -3039,6 +3282,39 @@ body{background:#fff;color:#111;-webkit-print-color-adjust:exact;print-color-adj
               )}
             </div>
             <div className="flex flex-wrap items-center gap-2">
+              <input
+                ref={receiptUploadInputRef}
+                type="file"
+                accept=".csv,.tsv,.txt,.pdf,.docx,.doc,.png,.jpg,.jpeg,.webp"
+                aria-label="Upload old receipt sheet, PDF, Word doc, or photo for AI restoration"
+                className="hidden"
+                onChange={(e) => {
+                  const f = e.target.files?.[0];
+                  e.target.value = '';
+                  if (f) void handleAiRestoreReceiptsFile(f);
+                }}
+              />
+              <button
+                type="button"
+                disabled={aiRestoringReceipts}
+                onClick={() => receiptUploadInputRef.current?.click()}
+                title="Upload any old PDF, Word doc, CSV, or receipt photo — AI extracts and restores student receipt numbers, dates & amounts"
+                className="inline-flex items-center gap-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 dark:bg-primary dark:text-primary-foreground px-3 py-1.5 text-xs font-black text-white shadow-sm transition-colors disabled:opacity-50"
+              >
+                <SparklesIcon className={`w-3.5 h-3.5 ${aiRestoringReceipts ? 'animate-spin' : ''}`} />
+                <span>{aiRestoringReceipts ? 'AI Reading…' : 'AI Restore from File / Photo'}</span>
+              </button>
+              {isAdmin && manualReceiptCount > 0 && (
+                <button
+                  type="button"
+                  disabled={savingReceiptsCloud}
+                  onClick={() => void saveReceiptsToCloud()}
+                  title="Permanently save these student receipts to the database so they sync across devices and stay editable"
+                  className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-800 hover:bg-emerald-900 disabled:opacity-50 px-3 py-1.5 text-xs font-black text-white shadow-sm transition-colors"
+                >
+                  <span>{savingReceiptsCloud ? 'Saving…' : 'Save to Cloud'}</span>
+                </button>
+              )}
               <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-border bg-card px-2.5 py-1.5 text-[11px] font-bold text-foreground">
                 <input
                   type="checkbox"
@@ -3317,6 +3593,7 @@ body{background:#fff;color:#111;-webkit-print-color-adjust:exact;print-color-adj
           defaultFlatRate={flatRate}
           syncedReceiptCount={Math.max(manualReceiptCount, manualSheetCount)}
           editingRef={editingDoc?.ref ?? null}
+          bankAccounts={bankAccounts}
           recalledConfig={recalledSettlementConfig}
           onDocumentPrinted={(info) => {
             if (!isAdmin) return;
