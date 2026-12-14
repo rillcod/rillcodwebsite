@@ -1917,35 +1917,16 @@ ${brandFooterContact(docRef)}
 </body></html>`;
 
       setLastStudents(
-        students.map((s) => {
-          const inv = invMap[s.id];
-          const rec = recMap[s.id];
-          const normName = String(s.full_name || '').trim().toLowerCase().replace(/\s+/g, ' ');
-          const sheetManual = sheetLookup.byId.get(s.id) ?? (normName ? sheetLookup.byName.get(normName) : undefined);
-          const directManual = manualReceipts[s.id];
-          const manualNo = directManual?.receiptNo?.trim() || sheetManual?.receiptNo || '';
-          const manualDate = directManual?.datePaid?.trim() || sheetManual?.datePaid || '';
-          const manualAmtRaw = directManual?.amount?.trim() || sheetManual?.amount || '';
-          const manualAmt = manualAmtRaw ? parseFloat(manualAmtRaw) : null;
-          const amount =
-            (manualAmt != null && !Number.isNaN(manualAmt) && manualAmt > 0 ? manualAmt : null)
-            ?? (rec ? Number(rec.amount) : null)
-            ?? (inv ? Number(inv.amount) : null)
-            ?? rate;
-          const receiptNumber = manualNo || rec?.receipt_number || '';
-          const paymentDate = manualDate ? fmtDate(manualDate) : (rec?.issued_at ? fmtDate(rec.issued_at) : '');
-          const isPaid = Boolean(receiptNumber) || inv?.status === 'paid';
-          return {
-            name: s.full_name,
-            grade: s.grade || '',
-            cls: s.section_class || '',
-            amount,
-            receiptNumber: receiptNumber || undefined,
-            paymentDate: paymentDate || undefined,
-            status: isPaid ? 'Paid' : 'Pending',
-            statusColor: isPaid ? '#059669' : '#d97706',
-          };
-        }),
+        computedRows.map((r) => ({
+          name: r.full_name,
+          grade: r.grade || '',
+          cls: r.cls === '—' ? '' : r.cls,
+          amount: r.amount > 0 ? r.amount : null,
+          receiptNumber: r.hasReceipt ? r.receiptNoHtml.replace(/<[^>]+>/g, '').trim() : undefined,
+          paymentDate: r.datePaid && r.datePaid !== '—' && !r.datePaid.includes('<span') ? r.datePaid : undefined,
+          status: r.isPaid ? 'Paid' : 'Pending',
+          statusColor: r.isPaid ? '#059669' : '#d97706',
+        })),
       );
       setLastStatementHtml(html);
 
@@ -1966,7 +1947,7 @@ ${brandFooterContact(docRef)}
         amount: totalCollected,
         currency,
         date: new Date().toISOString(),
-        studentCount: students.length,
+        studentCount: totalRegStudents,
         html,
       });
     } catch (e: any) {
@@ -2640,6 +2621,10 @@ body{background:#fff;color:#111;-webkit-print-color-adjust:exact;print-color-adj
     const activeMeta = DOC_META[docType === 'fee_slips' ? 'billing_statement' : docType];
     const slug = `${activeMeta.code.toLowerCase()}-${(school?.name ?? 'school').replace(/[^a-z0-9]/gi, '-')}-${(lastStatement?.period ?? termLabel).replace(/[^a-z0-9]/gi, '-')}`;
     const totalAmt = lastStudents.reduce((s, r) => s + (r.amount ?? 0), 0);
+    const rPct = Math.min(100, Math.max(0, parseFloat(docRillcodPct) || 0));
+    const sPct = Math.max(0, Math.round((100 - rPct) * 100) / 100);
+    const rillcodDue = Math.round((totalAmt * rPct) / 100);
+    const schoolShare = Math.max(0, totalAmt - rillcodDue);
     downloadXlsxWorkbook(`${slug}.xlsx`, [
       {
         name: activeMeta.short,
@@ -2659,12 +2644,18 @@ body{background:#fff;color:#111;-webkit-print-color-adjust:exact;print-color-adj
             s.status,
           ]),
           [],
-          ['', 'TOTAL', '', `${lastStudents.length} students`, totalAmt, '', '', ''],
+          ['', 'GRAND TOTAL', '', `${lastStudents.length} students`, totalAmt, '', '', ''],
+          ...(showDocSplit && totalAmt > 0
+            ? [
+              ['', `School Share (${sPct}%)`, '', '', schoolShare, '', '', ''],
+              ['', `Net Due to Rillcod (${rPct}%)`, '', '', rillcodDue, '', '', ''],
+            ]
+            : []),
         ],
       },
     ]);
     toast.success(`Downloaded ${activeMeta.short} Excel workbook (.xlsx).`);
-  }, [lastStudents, school, lastStatement, termLabel, currency, docType]);
+  }, [lastStudents, school, lastStatement, termLabel, currency, docType, showDocSplit, docRillcodPct]);
 
   const downloadBillingDoc = useCallback(() => {
     if (!lastStudents.length) return;
@@ -2672,6 +2663,10 @@ body{background:#fff;color:#111;-webkit-print-color-adjust:exact;print-color-adj
     const slug = `${activeMeta.code.toLowerCase()}-${(school?.name ?? 'school').replace(/[^a-z0-9]/gi, '-')}-${(lastStatement?.period ?? termLabel).replace(/[^a-z0-9]/gi, '-')}`;
     const totalAmt = lastStudents.reduce((s, r) => s + (r.amount ?? 0), 0);
     const paidCount = lastStudents.filter((s) => Boolean(s.receiptNumber && s.receiptNumber !== '—')).length;
+    const rPct = Math.min(100, Math.max(0, parseFloat(docRillcodPct) || 0));
+    const sPct = Math.max(0, Math.round((100 - rPct) * 100) / 100);
+    const rillcodDue = Math.round((totalAmt * rPct) / 100);
+    const schoolShare = Math.max(0, totalAmt - rillcodDue);
     downloadStructuredDocx(
       `${slug}.docx`,
       [
@@ -2681,8 +2676,13 @@ body{background:#fff;color:#111;-webkit-print-color-adjust:exact;print-color-adj
           summaryItems: [
             { label: 'Total Students', value: String(lastStudents.length) },
             { label: 'With Receipt No.', value: String(paidCount) },
-            { label: 'Total Amount', value: fmt(totalAmt, currency) },
-            { label: 'Document Ref', value: lastStatement?.invoiceRef ?? lastStatement?.docRef ?? '—' },
+            { label: 'Gross Total', value: fmt(totalAmt, currency) },
+            ...(showDocSplit && totalAmt > 0
+              ? [
+                { label: `School Share (${sPct}%)`, value: fmt(schoolShare, currency) },
+                { label: `Net to Rillcod (${rPct}%)`, value: fmt(rillcodDue, currency) },
+              ]
+              : [{ label: 'Document Ref', value: lastStatement?.invoiceRef ?? lastStatement?.docRef ?? '—' }]),
           ],
           head: ['#', 'Student Name', 'Class', 'Amount', 'Receipt No.', 'Date Paid', 'Status'],
           body: [
@@ -2695,14 +2695,14 @@ body{background:#fff;color:#111;-webkit-print-color-adjust:exact;print-color-adj
               s.paymentDate || '—',
               s.status,
             ]),
-            ['', 'TOTAL', `${lastStudents.length} students`, fmt(totalAmt, currency), `${paidCount} receipted`, '', ''],
+            ['', 'GRAND TOTAL', `${lastStudents.length} students`, fmt(totalAmt, currency), `${paidCount} receipted`, '', ''],
           ],
         },
       ],
       'portrait',
     );
     toast.success(`Downloaded ${activeMeta.short} Word document (.docx).`);
-  }, [lastStudents, school, lastStatement, termLabel, currency, docType]);
+  }, [lastStudents, school, lastStatement, termLabel, currency, docType, showDocSplit, docRillcodPct, fmt]);
 
   const settlementSourceAudit = useMemo<SettlementSourceAudit | null>(() => {
     if (!schoolId) return null;

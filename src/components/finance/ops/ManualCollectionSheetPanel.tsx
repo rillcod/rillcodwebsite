@@ -1494,8 +1494,13 @@ ${autoPrint ? '<script>window.onload = () => { setTimeout(() => window.print(), 
           summaryItems: [
             { label: 'Total Students', value: String(orderedRows.length) },
             { label: 'Receipted', value: String(receiptedCount) },
-            { label: 'Total Amount', value: fmtMoney(totals.totalAmount) },
-            { label: 'Term', value: termLabel },
+            { label: 'Gross Total', value: fmtMoney(totals.totalAmount) },
+            ...(showSplit && totals.totalAmount > 0
+              ? [
+                { label: `School Share (${totals.sPct}%)`, value: fmtMoney(totals.schoolAmount) },
+                { label: `Net to Rillcod (${totals.rPct}%)`, value: fmtMoney(totals.rillcodAmount) },
+              ]
+              : [{ label: 'Term', value: termLabel }]),
           ],
           head: ['#', 'Student Name', 'Class', 'Amount', 'Receipt No.', 'Date Paid'],
           body: [
@@ -1507,7 +1512,7 @@ ${autoPrint ? '<script>window.onload = () => { setTimeout(() => window.print(), 
               r.receipt_no || '—',
               formatPaymentDateShort(r.payment_date),
             ]),
-            ['', 'TOTAL', `${orderedRows.length} students`, fmtMoney(totals.totalAmount), `${receiptedCount} receipted`, ''],
+            ['', 'GRAND TOTAL', `${orderedRows.length} students`, fmtMoney(totals.totalAmount), `${receiptedCount} receipted`, ''],
           ],
         },
       ],
@@ -1540,7 +1545,13 @@ ${autoPrint ? '<script>window.onload = () => { setTimeout(() => window.print(), 
               r.receipt_no || '—',
               formatPaymentDateShort(r.payment_date),
             ]),
-            ['', 'TOTAL', `${orderedRows.length} students`, fmtMoney(totals.totalAmount), '', ''],
+            ['', 'GRAND TOTAL', `${orderedRows.length} students`, fmtMoney(totals.totalAmount), `${orderedRows.filter((r) => Boolean(r.receipt_no?.trim())).length} receipted`, ''],
+            ...(showSplit && totals.totalAmount > 0
+              ? [
+                ['', `School Share (${totals.sPct}%)`, '', fmtMoney(totals.schoolAmount), '', ''],
+                ['', `Net Due to Rillcod (${totals.rPct}%)`, '', fmtMoney(totals.rillcodAmount), '', ''],
+              ]
+              : []),
           ],
         },
       ],
