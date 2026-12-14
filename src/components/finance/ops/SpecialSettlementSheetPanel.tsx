@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { toast } from 'sonner';
 import { PrinterIcon, EyeIcon, XMarkIcon, ArrowPathIcon, PlusIcon, TrashIcon, ArrowDownTrayIcon } from '@/lib/icons';
 import {
@@ -272,6 +273,7 @@ export function SpecialSettlementSheetPanel({
   const [previewContainerWidth, setPreviewContainerWidth] = useState(960);
   const [measuredSheetHeight, setMeasuredSheetHeight] = useState<number | null>(null);
   const previewWrapRef = useRef<HTMLDivElement | null>(null);
+  const previewCardRef = useRef<HTMLDivElement | null>(null);
   const iframeRef = useRef<HTMLIFrameElement | null>(null);
   const skipNextStorageLoadRef = useRef(false);
 
@@ -1268,6 +1270,7 @@ export function SpecialSettlementSheetPanel({
   <strong style="font-size:12px">${escapeHtml(titleLabel)}</strong>
   <div style="display:flex;gap:8px">
     <button type="button" class="tb-btn tb-btn-primary" onclick="window.print()">Print / Save PDF</button>
+    <button type="button" class="tb-btn" onclick="window.close()">Close</button>
     <button type="button" class="tb-btn" onclick="window.close(); if (!window.closed) history.back();">Close</button>
   </div>
 </div>
@@ -2284,7 +2287,13 @@ ${autoPrint ? '<script>window.onload = () => { setTimeout(() => window.print(), 
           type="button"
           onClick={() => {
             setPreviewFullscreen(false);
-            setCanvasOpen((v) => !v);
+            setCanvasOpen((v) => {
+              const next = !v;
+              if (next) {
+                setTimeout(() => previewCardRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 60);
+              }
+              return next;
+            });
           }}
           className="inline-flex min-h-10 items-center gap-1.5 rounded-xl border border-border bg-background hover:bg-muted px-3 py-2 text-xs font-bold text-foreground transition-colors ml-auto"
         >
@@ -2293,15 +2302,17 @@ ${autoPrint ? '<script>window.onload = () => { setTimeout(() => window.print(), 
         </button>
       </div>
 
-      {/* Live WYSIWYG A4 Document Canvas (Responsive Fit-to-Width on Mobile & Desktop + Fullscreen) */}
-      {canvasOpen && (
-        <div
-          className={
-            previewFullscreen
-              ? 'fixed inset-0 z-[10060] flex flex-col bg-slate-900/95 backdrop-blur-sm p-2 sm:p-4'
-              : 'rounded-xl border-2 border-primary/30 overflow-hidden bg-slate-100 dark:bg-slate-900'
-          }
-        >
+      {/* Live WYSIWYG A4 Document Canvas (Responsive Fit-to-Width on Mobile & Desktop + Portal Fullscreen) */}
+      {canvasOpen && (() => {
+        const previewNode = (
+          <div
+            ref={previewFullscreen ? undefined : previewCardRef}
+            className={
+              previewFullscreen
+                ? 'fixed inset-0 z-[10060] flex flex-col bg-slate-900/95 backdrop-blur-sm p-2 sm:p-4'
+                : 'rounded-xl border-2 border-primary/30 overflow-hidden bg-slate-100 dark:bg-slate-900'
+            }
+          >
           <div className={`flex flex-wrap items-center justify-between gap-2 bg-card border-b border-border px-3 py-2 ${previewFullscreen ? 'rounded-t-xl' : ''}`}>
             <div className="flex flex-wrap items-center gap-1.5">
               <span className="text-[10px] font-black uppercase tracking-wider text-primary mr-1">
@@ -2366,7 +2377,7 @@ ${autoPrint ? '<script>window.onload = () => { setTimeout(() => window.print(), 
               <button
                 type="button"
                 onClick={() => setPreviewFullscreen((v) => !v)}
-                className="inline-flex items-center gap-1 rounded-lg border border-border bg-background hover:bg-muted px-2.5 py-1.5 text-[11px] font-black text-foreground transition-colors"
+                className="inline-flex min-h-9 items-center gap-1 rounded-lg border border-border bg-background hover:bg-muted px-2.5 py-1.5 text-[11px] font-black text-foreground transition-colors"
               >
                 {previewFullscreen ? 'Exit Full' : 'Full Screen'}
               </button>
@@ -2429,7 +2440,12 @@ ${autoPrint ? '<script>window.onload = () => { setTimeout(() => window.print(), 
             </div>
           </div>
         </div>
-      )}
+        );
+        if (previewFullscreen && typeof document !== 'undefined') {
+          return createPortal(previewNode, document.body);
+        }
+        return previewNode;
+      })()}
     </div>
   );
 }

@@ -19,6 +19,7 @@
  */
 
 import { useEffect, useState, useCallback, useRef, useMemo } from 'react';
+import { createPortal } from 'react-dom';
 import { toast } from 'sonner';
 import { useAuth } from '@/contexts/auth-context';
 import { brandContact } from '@/config/brand';
@@ -4163,8 +4164,8 @@ body{background:#fff;color:#111;-webkit-print-color-adjust:exact;print-color-adj
         }}
       />
 
-      {/* ── In-App Saved Document Viewer Modal (Zero Pop-up Blocker on Mobile & Desktop) ── */}
-      {viewerDoc && (
+      {/* ── In-App Saved Document Viewer Modal (Portal on document.body — Never Trapped Underneath!) ── */}
+      {viewerDoc && typeof document !== 'undefined' && createPortal(
         <div
           className="fixed inset-0 z-[10060] flex flex-col bg-slate-900/90 backdrop-blur-sm p-2 sm:p-4"
           onClick={(e) => {
@@ -4240,7 +4241,8 @@ body{background:#fff;color:#111;-webkit-print-color-adjust:exact;print-color-adj
             title={`${viewerDoc.title} print frame`}
             className="hidden"
           />
-        </div>
+        </div>,
+        document.body,
       )}
     </div>
   );

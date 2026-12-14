@@ -1,6 +1,7 @@
 'use client';
 
 import { useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { toast } from 'sonner';
 import { SparklesIcon, TrashIcon, XMarkIcon, CheckCircleIcon, ArrowPathIcon } from '@/lib/icons';
 import { extractDocumentText } from '@/lib/files/extract-document-text';
@@ -162,7 +163,7 @@ export function AiFinanceBatchImportModal({
     );
   }, [rows]);
 
-  if (!open) return null;
+  if (!open || typeof document === 'undefined') return null;
 
   const handleFilesSelected = async (fileList: FileList | null) => {
     if (!fileList || fileList.length === 0) return;
@@ -419,7 +420,7 @@ export function AiFinanceBatchImportModal({
     onClose();
   };
 
-  return (
+  return createPortal(
     <div
       className="fixed inset-0 z-[10060] flex items-end sm:items-center justify-center bg-slate-950/75 backdrop-blur-sm p-0 sm:p-4"
       onClick={(e) => {
@@ -809,6 +810,7 @@ export function AiFinanceBatchImportModal({
           </div>
         </div>
       </div>
-    </div>
+    </div>,
+    document.body,
   );
 }

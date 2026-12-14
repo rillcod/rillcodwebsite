@@ -205,6 +205,11 @@ export function ManualCollectionSheetPanel({
   // Inline PDF Preview (works even when mobile browsers block pop-ups!)
   const [previewDoc, setPreviewDoc] = useState<{ title: string; html: string; mode: 'filled' | 'blank' } | null>(null);
   const previewIframeRef = useRef<HTMLIFrameElement | null>(null);
+  const previewSectionRef = useRef<HTMLDivElement | null>(null);
+  useEffect(() => {
+    if (!previewDoc) return;
+    setTimeout(() => previewSectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 60);
+  }, [previewDoc]);
   const [pdfDisplayMode, setPdfDisplayMode] = useState<'detailed' | 'executive' | 'compact'>('detailed');
   const [sortBy, setSortBy] = useState<'class_name' | 'name_asc' | 'date_desc' | 'amount_desc' | 'receipt_asc'>('class_name');
 
@@ -2590,7 +2595,7 @@ ${autoPrint ? '<script>window.onload = () => { setTimeout(() => window.print(), 
 
       {/* Inline PDF Preview Pane (Responsive Fit-to-Width on Phones & Tablets) */}
       {previewDoc && (
-        <div className="rounded-2xl border-2 border-teal-600/30 bg-card overflow-hidden shadow-lg">
+        <div ref={previewSectionRef} className="rounded-2xl border-2 border-teal-600/30 bg-card overflow-hidden shadow-lg">
           <div className="flex flex-wrap items-center justify-between gap-2 px-3 sm:px-4 py-2.5 bg-teal-500/10 border-b border-border">
             <span className="text-xs font-black text-teal-900 dark:text-teal-200 truncate">{previewDoc.title}</span>
             <div className="flex items-center gap-2 shrink-0">
