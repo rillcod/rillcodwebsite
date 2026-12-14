@@ -79,9 +79,10 @@ function todayIsoDate(): string {
 
 function formatPaymentDateShort(iso?: string | null): string {
   if (!iso) return '—';
-  const d = new Date(`${iso}T00:00:00`);
-  if (Number.isNaN(d.getTime())) return iso;
-  return d.toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' });
+  const raw = iso.trim();
+  const d = new Date(/^\d{4}-\d{2}-\d{2}$/.test(raw) ? `${raw}T00:00:00` : raw);
+  if (Number.isNaN(d.getTime())) return raw;
+  return `${d.getDate()}/${d.getMonth() + 1}/${d.getFullYear()}`;
 }
 
 interface ManualCollectionSheetPanelProps {
@@ -948,7 +949,8 @@ export function ManualCollectionSheetPanel({
     const rawScope = forceAllClasses ? entries : visibleEntries;
     const printScope = sortPaymentRows(rawScope, activeSort);
     const scopeClass = forceAllClasses ? '' : activeClassFilter;
-    const today = new Date().toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' });
+    const now = new Date();
+    const today = `${now.getDate()}/${now.getMonth() + 1}/${now.getFullYear()}`;
     const schoolWords = (schoolName || 'SCH')
       .replace(/[^a-zA-Z0-9\s]/g, ' ')
       .trim()
@@ -1226,7 +1228,7 @@ ${autoPrint ? '<script>window.onload = () => { setTimeout(() => window.print(), 
           normalizeCollectionClass(e.class_label) || e.class_label || '',
           Number(e.amount) || 0,
           e.receipt_no || '',
-          e.payment_date || '',
+          e.payment_date ? formatPaymentDateShort(e.payment_date) : '',
         ]),
         totalsRow: ['', `GRAND TOTAL (${sorted.length} Students)`, '', totalAmt, '', ''],
         columnWidths: [6, 30, 14, 16, 18, 16],
@@ -1415,7 +1417,7 @@ ${autoPrint ? '<script>window.onload = () => { setTimeout(() => window.print(), 
               r.class_label || '—',
               fmtMoney(r.amount),
               r.receipt_no || '—',
-              r.payment_date || '—',
+              formatPaymentDateShort(r.payment_date),
             ]),
             ['', 'TOTAL', `${visibleEntries.length} students`, fmtMoney(totals.totalAmount), `${receiptedCount} receipted`, ''],
           ],
@@ -1446,7 +1448,7 @@ ${autoPrint ? '<script>window.onload = () => { setTimeout(() => window.print(), 
               r.class_label || '—',
               fmtMoney(r.amount),
               r.receipt_no || '—',
-              r.payment_date || '—',
+              formatPaymentDateShort(r.payment_date),
             ]),
             ['', 'TOTAL', `${visibleEntries.length} students`, fmtMoney(totals.totalAmount), '', ''],
           ],
@@ -1471,7 +1473,7 @@ ${autoPrint ? '<script>window.onload = () => { setTimeout(() => window.print(), 
         `"${(normalizeCollectionClass(e.class_label) || e.class_label).replace(/"/g, '""')}"`,
         e.amount,
         `"${e.receipt_no.replace(/"/g, '""')}"`,
-        `"${(e.payment_date || '').replace(/"/g, '""')}"`,
+        `"${(e.payment_date ? formatPaymentDateShort(e.payment_date) : '').replace(/"/g, '""')}"`,
         e.on_system ? 'System' : 'Manual',
       ].join(','),
     );

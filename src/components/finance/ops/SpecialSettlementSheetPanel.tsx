@@ -662,7 +662,8 @@ export function SpecialSettlementSheetPanel({
     const activeTerms = calc.activeTerms;
     const isSingle = activeTerms.length === 1;
     const periodHeading = buildPeriodHeading(activeTerms, cfg.sessionLabel);
-    const dateStr = new Date().toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' });
+    const now = new Date();
+    const dateStr = `${now.getDate()}/${now.getMonth() + 1}/${now.getFullYear()}`;
     const secCode =
       cfg.section === 'junior_secondary'
         ? 'JNR'

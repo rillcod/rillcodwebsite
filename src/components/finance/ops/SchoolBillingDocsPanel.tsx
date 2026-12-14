@@ -452,6 +452,15 @@ interface LastStatement {
   currency: string;
 }
 
+function fmtDmy(input?: string | Date | null): string {
+  if (!input) return '—';
+  const d = input instanceof Date
+    ? input
+    : new Date(/^\d{4}-\d{2}-\d{2}$/.test(input.trim()) ? `${input.trim()}T00:00:00` : input);
+  if (Number.isNaN(d.getTime())) return typeof input === 'string' ? input : '—';
+  return `${d.getDate()}/${d.getMonth() + 1}/${d.getFullYear()}`;
+}
+
 export function SchoolBillingDocsPanel() {
   const { profile } = useAuth();
   const isAdmin = profile?.role === 'admin';
@@ -1673,7 +1682,7 @@ export function SchoolBillingDocsPanel() {
     try {
       const dueDate = new Date(Date.now() + 30 * 86400000).toISOString().split('T')[0];
       const dateRange = dateFrom && dateTo
-        ? ` (${new Date(dateFrom).toLocaleDateString('en-GB', { day: '2-digit', month: 'short' })} – ${new Date(dateTo).toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' })})`
+        ? ` (${fmtDmy(dateFrom)} – ${fmtDmy(dateTo)})`
         : '';
       const response = await fetch('/api/invoices', {
         method: 'POST',
@@ -1753,8 +1762,8 @@ export function SchoolBillingDocsPanel() {
       });
 
       const rate = parseFloat(flatRate) || null;
-      const fmtDate = (d: string) => new Date(d).toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' });
-      const today = new Date().toLocaleDateString('en-GB', { day: '2-digit', month: 'long', year: 'numeric' });
+      const fmtDate = (d: string) => fmtDmy(d);
+      const today = fmtDmy(new Date());
       const docRef = (!saveAsNewCopyRef.current && (manualDocRef.trim() || editingDoc?.ref))
         || buildShortDocRef('RCPT');
       const invRef = linkedInvoice?.invoice_number ?? null;
@@ -2052,8 +2061,8 @@ ${brandFooterContact(docRef)}
         gradeFilter,
       );
       const rate = parseFloat(sessionRate) || null;
-      const fmtDate = (d: string) => new Date(d).toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' });
-      const today = new Date().toLocaleDateString('en-GB', { day: '2-digit', month: 'long', year: 'numeric' });
+      const fmtDate = (d: string) => fmtDmy(d);
+      const today = fmtDmy(new Date());
       const docRef = (!saveAsNewCopyRef.current && (manualDocRef.trim() || editingDoc?.ref))
         || buildShortDocRef('ATT');
 
@@ -2208,8 +2217,8 @@ ${brandFooterContact(docRef)}
     setPreviewHtml(null);
     try {
       const rate = parseFloat(billStyle === 'attendance' ? sessionRate : flatRate) || null;
-      const fmtDate = (d: string) => new Date(d).toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' });
-      const today = new Date().toLocaleDateString('en-GB', { day: '2-digit', month: 'long', year: 'numeric' });
+      const fmtDate = (d: string) => fmtDmy(d);
+      const today = fmtDmy(new Date());
       const sheetLookup = loadManualSheetLookup();
 
       // ── Collect student billing data ────────────────────────────────
@@ -2744,12 +2753,7 @@ body{background:#fff;color:#111;-webkit-print-color-adjust:exact;print-color-adj
           : `${receipts[0]} – ${receipts[receipts.length - 1]}`;
 
     const dates = rows.map((r) => r.datePaid).filter(Boolean).sort();
-    const fmtShortDate = (iso: string) => {
-      const d = new Date(iso);
-      return Number.isNaN(d.getTime())
-        ? iso
-        : d.toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' });
-    };
+    const fmtShortDate = (iso: string) => fmtDmy(iso);
     const paymentPeriod =
       dates.length === 0
         ? undefined
