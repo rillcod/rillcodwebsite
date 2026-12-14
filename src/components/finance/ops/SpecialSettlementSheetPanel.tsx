@@ -32,6 +32,9 @@ export interface SettlementConfig {
   sessionLabel: string;
   scopeMode: 'full_session' | 'single_term';
   activeTerm: '1' | '2' | '3';
+  enableDeduction: boolean;
+  deductionLabel: string;
+  includeSchoolShareDoc: boolean;
   grossPerPupil: string;
   facilitiesPerPupil: string;
   sssGrossPerPupil: string;
@@ -65,6 +68,10 @@ interface SpecialSettlementSheetPanelProps {
     config: SettlementConfig;
   }) => void;
 }
+
+const STANDARD_DEFAULT_RECIPIENTS: SchoolShareRecipient[] = [
+  { id: 'school', role: 'SCHOOL MANAGEMENT', pct: '100', accountNumber: '' },
+];
 
 const WOF_DEFAULT_RECIPIENTS: SchoolShareRecipient[] = [
   { id: 'school', role: 'SCHOOL', pct: '22', accountNumber: '' },
@@ -176,14 +183,17 @@ export function SpecialSettlementSheetPanel({
     sessionLabel: defaultSessionLabel,
     scopeMode: 'full_session',
     activeTerm: termNumber === '2' || termNumber === '3' ? termNumber : '1',
+    enableDeduction: isWof,
+    deductionLabel: 'LESS FOR SCHOOL FACILITIES',
+    includeSchoolShareDoc: isWof,
     grossPerPupil: defaultFlatRate && parseFloat(defaultFlatRate) > 0 ? defaultFlatRate : WOF_DEFAULTS.grossPerPupil,
-    facilitiesPerPupil: WOF_DEFAULTS.facilitiesPerPupil,
+    facilitiesPerPupil: isWof ? WOF_DEFAULTS.facilitiesPerPupil : '0',
     sssGrossPerPupil: defaultFlatRate && parseFloat(defaultFlatRate) > 0 ? defaultFlatRate : WOF_DEFAULTS.grossPerPupil,
-    sssFacilitiesPerPupil: WOF_DEFAULTS.facilitiesPerPupil,
-    rillcodPct: isWof ? WOF_DEFAULTS.rillcodPct : (defaultRillcodPct || WOF_DEFAULTS.rillcodPct),
+    sssFacilitiesPerPupil: isWof ? WOF_DEFAULTS.facilitiesPerPupil : '0',
+    rillcodPct: isWof ? WOF_DEFAULTS.rillcodPct : (defaultRillcodPct || '70'),
     pupils: { t1: '', t2: '', t3: '' },
     sssPupils: { t1: '', t2: '', t3: '' },
-    schoolShareRecipients: WOF_DEFAULT_RECIPIENTS.map((r) => ({ ...r })),
+    schoolShareRecipients: (isWof ? WOF_DEFAULT_RECIPIENTS : STANDARD_DEFAULT_RECIPIENTS).map((r) => ({ ...r })),
     preparedBy: isWof ? WOF_DEFAULTS.preparedBy : '',
     auditedBy: isWof ? WOF_DEFAULTS.auditedBy : '',
     approvedBy: isWof ? WOF_DEFAULTS.approvedBy : '',
@@ -296,14 +306,17 @@ export function SpecialSettlementSheetPanel({
       sessionLabel: nextSession,
       scopeMode: 'full_session',
       activeTerm: nextTerm,
+      enableDeduction: nextWof,
+      deductionLabel: 'LESS FOR SCHOOL FACILITIES',
+      includeSchoolShareDoc: nextWof,
       grossPerPupil: defaultFlatRate && parseFloat(defaultFlatRate) > 0 ? defaultFlatRate : WOF_DEFAULTS.grossPerPupil,
-      facilitiesPerPupil: WOF_DEFAULTS.facilitiesPerPupil,
+      facilitiesPerPupil: nextWof ? WOF_DEFAULTS.facilitiesPerPupil : '0',
       sssGrossPerPupil: defaultFlatRate && parseFloat(defaultFlatRate) > 0 ? defaultFlatRate : WOF_DEFAULTS.grossPerPupil,
-      sssFacilitiesPerPupil: WOF_DEFAULTS.facilitiesPerPupil,
-      rillcodPct: nextWof ? WOF_DEFAULTS.rillcodPct : (defaultRillcodPct || WOF_DEFAULTS.rillcodPct),
+      sssFacilitiesPerPupil: nextWof ? WOF_DEFAULTS.facilitiesPerPupil : '0',
+      rillcodPct: nextWof ? WOF_DEFAULTS.rillcodPct : (defaultRillcodPct || '70'),
       pupils: { t1: '', t2: '', t3: '' },
       sssPupils: { t1: '', t2: '', t3: '' },
-      schoolShareRecipients: WOF_DEFAULT_RECIPIENTS.map((r) => ({ ...r })),
+      schoolShareRecipients: (nextWof ? WOF_DEFAULT_RECIPIENTS : STANDARD_DEFAULT_RECIPIENTS).map((r) => ({ ...r })),
       preparedBy: nextWof ? WOF_DEFAULTS.preparedBy : '',
       auditedBy: nextWof ? WOF_DEFAULTS.auditedBy : '',
       approvedBy: nextWof ? WOF_DEFAULTS.approvedBy : '',
@@ -320,12 +333,13 @@ export function SpecialSettlementSheetPanel({
 
   const calc = useMemo(() => {
     const isSec = cfg.section === 'secondary';
+    const hasDed = cfg.enableDeduction !== false;
     const gross = Math.max(0, parseFloat(cfg.grossPerPupil) || 0);
-    const fac = Math.max(0, parseFloat(cfg.facilitiesPerPupil) || 0);
+    const fac = hasDed ? Math.max(0, parseFloat(cfg.facilitiesPerPupil) || 0) : 0;
     const balPerPupil = Math.max(0, gross - fac);
 
     const sssGross = Math.max(0, parseFloat(cfg.sssGrossPerPupil) || 0);
-    const sssFac = Math.max(0, parseFloat(cfg.sssFacilitiesPerPupil) || 0);
+    const sssFac = hasDed ? Math.max(0, parseFloat(cfg.sssFacilitiesPerPupil) || 0) : 0;
     const sssBalPerPupil = Math.max(0, sssGross - sssFac);
 
     const rPct = Math.min(100, Math.max(0, parseFloat(cfg.rillcodPct) || 0));
@@ -547,6 +561,9 @@ export function SpecialSettlementSheetPanel({
     const sectionBanner = (label: string) =>
       `<tr class="sec-banner"><td colspan="${colSpan}">${label}</td></tr>`;
 
+    const dedLabel = (cfg.deductionLabel || 'LESS FOR SCHOOL FACILITIES').trim().toUpperCase();
+    const showDedRow = cfg.enableDeduction !== false;
+
     const buildAccountBlock = (
       unitLabel: string,
       g: number,
@@ -575,16 +592,16 @@ export function SpecialSettlementSheetPanel({
           fmtNaira(sCol.amountPaid, currency),
           fmtNaira(cols.grand.amountPaid, currency),
         )}
-        ${rowCells(
-          'LESS FOR SCHOOL FACILITIES',
+        ${showDedRow ? rowCells(
+          escapeHtml(dedLabel),
           fmtNaira(f, currency),
           cols.t1.facilities ? fmtNaira(cols.t1.facilities, currency) : '—',
           cols.t2.facilities ? fmtNaira(cols.t2.facilities, currency) : '—',
           cols.t3.facilities ? fmtNaira(cols.t3.facilities, currency) : '—',
           fmtNaira(sCol.facilities, currency),
           fmtNaira(cols.grand.facilities, currency),
-        )}
-        ${rowCells(
+        ) : ''}
+        ${showDedRow ? rowCells(
           `BALANCE PER ${unitLabel === 'PUPILS' ? 'PUPIL' : 'STUDENT'} (NET)`,
           fmtNaira(b, currency),
           cols.t1.balance ? fmtNaira(cols.t1.balance, currency) : '—',
@@ -593,7 +610,7 @@ export function SpecialSettlementSheetPanel({
           fmtNaira(sCol.balance, currency),
           fmtNaira(cols.grand.balance, currency),
           'subtotal-row',
-        )}
+        ) : ''}
         ${rowCells(
           `EXTERNAL INSTRUCTORS — RILLCOD (${calc.rPct}%)`,
           `${calc.rPct}%`,
@@ -640,7 +657,7 @@ export function SpecialSettlementSheetPanel({
           fmtNaira(singleCol.amountPaid, currency),
           fmtNaira(calc.grand.amountPaid, currency),
         )}
-        ${rowCells(
+        ${showDedRow ? rowCells(
           'TOTAL LESS SCHOOL FACILITIES',
           '—',
           calc.t1.facilities ? fmtNaira(calc.t1.facilities, currency) : '—',
@@ -648,8 +665,8 @@ export function SpecialSettlementSheetPanel({
           calc.t3.facilities ? fmtNaira(calc.t3.facilities, currency) : '—',
           fmtNaira(singleCol.facilities, currency),
           fmtNaira(calc.grand.facilities, currency),
-        )}
-        ${rowCells(
+        ) : ''}
+        ${showDedRow ? rowCells(
           'TOTAL NET DISTRIBUTABLE BALANCE',
           '—',
           calc.t1.balance ? fmtNaira(calc.t1.balance, currency) : '—',
@@ -658,7 +675,7 @@ export function SpecialSettlementSheetPanel({
           fmtNaira(singleCol.balance, currency),
           fmtNaira(calc.grand.balance, currency),
           'subtotal-row',
-        )}
+        ) : ''}
         ${rowCells(
           `TOTAL EXTERNAL INSTRUCTORS — RILLCOD (${calc.rPct}%)`,
           `${calc.rPct}%`,
@@ -818,40 +835,41 @@ export function SpecialSettlementSheetPanel({
         ${sigBlock}
       </div>`;
 
-    const pagesHtml = kind === 'account' ? accountPage : kind === 'admin' ? adminPage : `${accountPage}${adminPage}`;
-    const titleLabel = kind === 'account'
+    const effectiveKind = kind === 'both' && !cfg.includeSchoolShareDoc ? 'account' : kind;
+    const pagesHtml = effectiveKind === 'account' ? accountPage : effectiveKind === 'admin' ? adminPage : `${accountPage}${adminPage}`;
+    const titleLabel = effectiveKind === 'account'
       ? `${cfg.documentTitle} — Account Settlement`
-      : kind === 'admin'
+      : effectiveKind === 'admin'
         ? `${cfg.documentTitle} — School Share Summary`
         : `${cfg.documentTitle} — Consolidated 2-Doc Pack`;
 
     const html = `<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${escapeHtml(titleLabel)}</title>
 <style>
-  @page { size: A4 landscape; margin: 14mm; }
+  @page { size: A4 landscape; margin: 12mm; }
   * { box-sizing: border-box; margin: 0; padding: 0; }
-  body { font-family: 'Segoe UI', system-ui, Arial, sans-serif; color: #0f172a; background: #f1f5f9; padding: 16px; -webkit-print-color-adjust: exact; print-color-adjust: exact; font-variant-numeric: tabular-nums; }
-  .toolbar { max-width: 265mm; margin: 0 auto 14px; display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 10px 14px; background: #fff; border: 1px solid #cbd5e1; border-radius: 10px; }
-  .tb-btn { border: 1px solid #cbd5e1; background: #fff; color: #0f172a; font-size: 12px; font-weight: 800; padding: 7px 14px; border-radius: 8px; cursor: pointer; }
+  body { font-family: 'Segoe UI', system-ui, Arial, sans-serif; color: #0f172a; background: #e2e8f0; padding: 18px; -webkit-print-color-adjust: exact; print-color-adjust: exact; font-variant-numeric: tabular-nums; }
+  .toolbar { max-width: 272mm; margin: 0 auto 14px; display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 10px 16px; background: #fff; border: 1px solid #cbd5e1; border-radius: 10px; }
+  .tb-btn { border: 1px solid #cbd5e1; background: #fff; color: #0f172a; font-size: 13px; font-weight: 800; padding: 8px 16px; border-radius: 8px; cursor: pointer; }
   .tb-btn-primary { background: #0f172a; border-color: #0f172a; color: #fff; }
-  .doc-page { max-width: 265mm; margin: 0 auto 18px; background: #fff; padding: 14mm 14mm 12mm; border-radius: 8px; box-shadow: 0 2px 12px rgba(15,23,42,.08); }
-  .doc-header { border-bottom: 2.5px solid #0f172a; padding-bottom: 10px; margin-bottom: 16px; }
-  .doc-title { font-size: 18px; font-weight: 900; letter-spacing: 0.4px; text-transform: uppercase; color: #0f172a; }
-  .doc-sub { font-size: 13px; font-weight: 800; color: #334155; margin-top: 3px; text-transform: uppercase; }
-  .doc-tag { font-size: 10px; font-weight: 700; color: #475569; margin-top: 6px; letter-spacing: 0.3px; }
-  table { width: 100%; border-collapse: collapse; margin-bottom: 24px; font-size: 12px; }
-  thead th { background: #0f172a; color: #fff; font-size: 10.5px; font-weight: 800; text-transform: uppercase; letter-spacing: 0.4px; padding: 9px 10px; border: 1px solid #0f172a; text-align: left; }
-  tbody td { padding: 10px 10px; border: 1px solid #94a3b8; color: #0f172a; font-weight: 600; }
-  .item-col { font-weight: 800; text-transform: uppercase; font-size: 11px; letter-spacing: 0.2px; }
-  .num-col { text-align: right; font-weight: 700; white-space: nowrap; }
-  .grand-col { background: #f8fafc; font-weight: 900; }
-  tr.subtotal-row td { background: #f1f5f9; font-weight: 900; border-top: 2px solid #475569; }
-  tr.sec-banner td { background: #e2e8f0; color: #0f172a; font-weight: 900; font-size: 10.5px; letter-spacing: 0.5px; text-transform: uppercase; padding: 6px 10px; }
-  tr.highlight-row td { background: #ecfdf5; color: #064e3b; font-weight: 900; border-top: 2px solid #047857; border-bottom: 2px solid #047857; }
-  .sigs { margin-top: 26px; display: flex; flex-direction: column; gap: 22px; }
-  .sig-row { display: grid; grid-template-columns: 120px 1fr 190px; align-items: end; gap: 16px; font-size: 12.5px; }
-  .sig-role { font-weight: 700; color: #334155; }
+  .doc-page { max-width: 272mm; margin: 0 auto 20px; background: #fff; padding: 14mm 15mm 13mm; border-radius: 8px; box-shadow: 0 3px 16px rgba(15,23,42,.10); }
+  .doc-header { border-bottom: 3px solid #0f172a; padding-bottom: 12px; margin-bottom: 18px; }
+  .doc-title { font-size: 23px; font-weight: 900; letter-spacing: 0.4px; text-transform: uppercase; color: #0f172a; line-height: 1.2; }
+  .doc-sub { font-size: 16px; font-weight: 800; color: #1e293b; margin-top: 5px; text-transform: uppercase; }
+  .doc-tag { font-size: 12px; font-weight: 700; color: #334155; margin-top: 6px; letter-spacing: 0.2px; }
+  table { width: 100%; border-collapse: collapse; margin-bottom: 26px; font-size: 14.5px; }
+  thead th { background: #0f172a; color: #fff; font-size: 12.5px; font-weight: 800; text-transform: uppercase; letter-spacing: 0.4px; padding: 12px 13px; border: 1.5px solid #0f172a; text-align: left; }
+  tbody td { padding: 12px 13px; border: 1.5px solid #64748b; color: #0f172a; font-weight: 700; line-height: 1.3; }
+  .item-col { font-weight: 800; text-transform: uppercase; font-size: 13.5px; letter-spacing: 0.2px; }
+  .num-col { text-align: right; font-weight: 800; font-size: 14.5px; white-space: nowrap; }
+  .grand-col { background: #f8fafc; font-weight: 900; font-size: 15px; }
+  tr.subtotal-row td { background: #f1f5f9; font-weight: 900; border-top: 2.5px solid #334155; }
+  tr.sec-banner td { background: #e2e8f0; color: #0f172a; font-weight: 900; font-size: 12.5px; letter-spacing: 0.5px; text-transform: uppercase; padding: 8px 13px; }
+  tr.highlight-row td { background: #ecfdf5; color: #064e3b; font-weight: 900; font-size: 15px; border-top: 2.5px solid #047857; border-bottom: 2.5px solid #047857; }
+  .sigs { margin-top: 30px; display: flex; flex-direction: column; gap: 26px; }
+  .sig-row { display: grid; grid-template-columns: 145px 1fr 220px; align-items: end; gap: 18px; font-size: 15px; }
+  .sig-role { font-weight: 800; color: #1e293b; }
   .sig-name { font-weight: 800; color: #0f172a; }
-  .sig-line { border-top: 1px solid #0f172a; padding-top: 4px; text-align: center; font-size: 11px; font-weight: 700; color: #334155; }
+  .sig-line { border-top: 1.5px solid #0f172a; padding-top: 5px; text-align: center; font-size: 12.5px; font-weight: 700; color: #1e293b; }
   @media print {
     body { background: #fff; padding: 0; }
     .toolbar { display: none !important; }
@@ -936,8 +954,10 @@ ${autoPrint ? '<script>window.onload = () => { setTimeout(() => window.print(), 
         isSingle ? [lbl, rt, vs, vg] : [lbl, rt, v1, v2, v3, vg];
       target.push(mk(`NO. OF ${unit}`, '-', cols.t1.count, cols.t2.count, cols.t3.count, sCol.count, cols.grand.count));
       target.push(mk('AMOUNT PAID (GROSS)', g, cols.t1.amountPaid, cols.t2.amountPaid, cols.t3.amountPaid, sCol.amountPaid, cols.grand.amountPaid));
-      target.push(mk('LESS FOR SCHOOL FACILITIES', f, cols.t1.facilities, cols.t2.facilities, cols.t3.facilities, sCol.facilities, cols.grand.facilities));
-      target.push(mk('BALANCE (NET DISTRIBUTABLE)', b, cols.t1.balance, cols.t2.balance, cols.t3.balance, sCol.balance, cols.grand.balance));
+      if (cfg.enableDeduction !== false) {
+        target.push(mk((cfg.deductionLabel || 'LESS FOR SCHOOL FACILITIES').toUpperCase(), f, cols.t1.facilities, cols.t2.facilities, cols.t3.facilities, sCol.facilities, cols.grand.facilities));
+        target.push(mk('BALANCE (NET DISTRIBUTABLE)', b, cols.t1.balance, cols.t2.balance, cols.t3.balance, sCol.balance, cols.grand.balance));
+      }
       target.push(mk(`EXTERNAL INSTRUCTORS - RILLCOD (${calc.rPct}%)`, `${calc.rPct}%`, cols.t1.rillcod, cols.t2.rillcod, cols.t3.rillcod, sCol.rillcod, cols.grand.rillcod));
       target.push(mk(`SCHOOL / OTHERS (${calc.sPct}%)`, `${calc.sPct}%`, cols.t1.schoolOthers, cols.t2.schoolOthers, cols.t3.schoolOthers, sCol.schoolOthers, cols.grand.schoolOthers));
     };
@@ -1002,21 +1022,23 @@ ${autoPrint ? '<script>window.onload = () => { setTimeout(() => window.print(), 
           ...sigs.map((s) => [s.role, s.name, 'Sign/Date']),
         ],
       },
-      {
-        name: `Doc 2 - ${calc.sPct}% School Share`,
-        rows: [
-          [cfg.documentTitle],
-          [periodHeading],
-          [],
-          adminHead,
-          ...adminBody,
-          [],
-          ...sigs.map((s) => [s.role, s.name, 'Sign/Date']),
-        ],
-      },
+      ...(cfg.includeSchoolShareDoc
+        ? [{
+            name: `Doc 2 - ${calc.sPct}% School Share`,
+            rows: [
+              [cfg.documentTitle],
+              [periodHeading],
+              [],
+              adminHead,
+              ...adminBody,
+              [],
+              ...sigs.map((s) => [s.role, s.name, 'Sign/Date']),
+            ],
+          }]
+        : []),
     ];
     downloadXlsxWorkbook(`${fileSlug}.xlsx`, sheets);
-    toast.success('Downloaded Excel workbook (.xlsx) with both sheets.');
+    toast.success(`Downloaded Excel workbook (.xlsx) with ${sheets.length} sheet${sheets.length === 1 ? '' : 's'}.`);
   };
 
   const handleExportDoc = () => {
@@ -1035,16 +1057,18 @@ ${autoPrint ? '<script>window.onload = () => { setTimeout(() => window.print(), 
         body: accBody,
         signatories: sigs,
       },
-      {
-        title: cfg.documentTitle,
-        subtitle: `${periodHeading} · ${calc.sPct}% School / Others Disbursement Schedule`,
-        head: adminHead,
-        body: adminBody,
-        signatories: sigs,
-      },
+      ...(cfg.includeSchoolShareDoc
+        ? [{
+            title: cfg.documentTitle,
+            subtitle: `${periodHeading} · ${calc.sPct}% School / Others Disbursement Schedule`,
+            head: adminHead,
+            body: adminBody,
+            signatories: sigs,
+          }]
+        : []),
     ];
     await downloadStructuredPdf(`${fileSlug}.pdf`, pages, 'landscape');
-    toast.success('Downloaded 2-page PDF (.pdf).');
+    toast.success(`Downloaded ${pages.length}-page PDF (.pdf).`);
   };
 
   const liveCanvasDoc = useMemo(
@@ -1067,26 +1091,52 @@ ${autoPrint ? '<script>window.onload = () => { setTimeout(() => window.print(), 
             Consolidates the 3 manual sheets into <strong>1 Account Settlement Sheet</strong> (Fees − Facilities = Balance → {calc.rPct}%/{calc.sPct}% split) + <strong>1 School Share Admin Sheet</strong> across Terms 1–3 with automatic Grand Totals.
           </p>
         </div>
-        <button
-          type="button"
-          onClick={() => {
-            setCfg((prev) => ({
-              ...prev,
-              documentTitle: WOF_DEFAULTS.documentTitle,
-              grossPerPupil: WOF_DEFAULTS.grossPerPupil,
-              facilitiesPerPupil: WOF_DEFAULTS.facilitiesPerPupil,
-              rillcodPct: WOF_DEFAULTS.rillcodPct,
-              schoolShareRecipients: WOF_DEFAULT_RECIPIENTS.map((r) => ({ ...r })),
-              preparedBy: WOF_DEFAULTS.preparedBy,
-              auditedBy: WOF_DEFAULTS.auditedBy,
-              approvedBy: WOF_DEFAULTS.approvedBy,
-            }));
-            toast.success('Loaded Word of Faith default arrangement (₦20,000 − ₦5,000 = ₦15,000 @ 65% / 35%).');
-          }}
-          className="shrink-0 rounded-xl border border-slate-300 dark:border-border bg-background hover:bg-muted px-3 py-1.5 text-xs font-bold text-foreground transition-colors"
-        >
-          Load Word of Faith Preset
-        </button>
+        <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+          <button
+            type="button"
+            onClick={() => {
+              setCfg((prev) => ({
+                ...prev,
+                documentTitle: buildOfficialHeading(schoolName, prev.section),
+                enableDeduction: false,
+                facilitiesPerPupil: '0',
+                sssFacilitiesPerPupil: '0',
+                includeSchoolShareDoc: false,
+                rillcodPct: defaultRillcodPct || '70',
+                schoolShareRecipients: STANDARD_DEFAULT_RECIPIENTS.map((r) => ({ ...r })),
+              }));
+              toast.success('Switched to Standard Partner Split (no facility deduction, 1-page Account Settlement).');
+            }}
+            className="rounded-xl border border-slate-300 dark:border-border bg-background hover:bg-muted px-3 py-1.5 text-xs font-bold text-foreground transition-colors"
+          >
+            Standard Split Preset
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setCfg((prev) => ({
+                ...prev,
+                documentTitle: buildOfficialHeading(schoolName || 'WORD OF FAITH', prev.section),
+                enableDeduction: true,
+                deductionLabel: 'LESS FOR SCHOOL FACILITIES',
+                includeSchoolShareDoc: true,
+                grossPerPupil: WOF_DEFAULTS.grossPerPupil,
+                facilitiesPerPupil: WOF_DEFAULTS.facilitiesPerPupil,
+                sssGrossPerPupil: WOF_DEFAULTS.grossPerPupil,
+                sssFacilitiesPerPupil: WOF_DEFAULTS.facilitiesPerPupil,
+                rillcodPct: WOF_DEFAULTS.rillcodPct,
+                schoolShareRecipients: WOF_DEFAULT_RECIPIENTS.map((r) => ({ ...r })),
+                preparedBy: WOF_DEFAULTS.preparedBy,
+                auditedBy: WOF_DEFAULTS.auditedBy,
+                approvedBy: WOF_DEFAULTS.approvedBy,
+              }));
+              toast.success('Loaded Word of Faith preset (₦20,000 − ₦5,000 = ₦15,000 @ 65% / 35% + 8-office Doc 2).');
+            }}
+            className="rounded-xl border border-emerald-600/35 bg-emerald-500/10 hover:bg-emerald-500/20 px-3 py-1.5 text-xs font-black text-emerald-800 dark:text-emerald-300 transition-colors"
+          >
+            Word of Faith Preset
+          </button>
+        </div>
       </div>
 
       {/* School Section Switcher (Primary / JNR / SNR / Combined Secondary) */}
@@ -1180,6 +1230,38 @@ ${autoPrint ? '<script>window.onload = () => { setTimeout(() => window.print(), 
         </div>
       </div>
 
+      {/* Optional Arrangement Features (Scalable for Any Partner School) */}
+      <div className="flex flex-wrap items-center gap-3 rounded-xl border border-border bg-card px-3 py-2">
+        <label className="inline-flex cursor-pointer items-center gap-1.5 text-xs font-bold text-foreground">
+          <input
+            type="checkbox"
+            checked={cfg.enableDeduction !== false}
+            onChange={(e) => setCfg((p) => ({ ...p, enableDeduction: e.target.checked }))}
+            className="h-3.5 w-3.5 accent-emerald-700"
+          />
+          <span>Deduct School Facilities / Levy before Split</span>
+        </label>
+        {cfg.enableDeduction !== false && (
+          <input
+            type="text"
+            aria-label="Deduction line label"
+            value={cfg.deductionLabel}
+            onChange={(e) => setCfg((p) => ({ ...p, deductionLabel: e.target.value }))}
+            placeholder="LESS FOR SCHOOL FACILITIES"
+            className="rounded-lg border border-border bg-background px-2.5 py-1 text-[11px] font-bold text-foreground uppercase focus:border-primary focus:outline-none w-56"
+          />
+        )}
+        <label className="inline-flex cursor-pointer items-center gap-1.5 text-xs font-bold text-foreground sm:ml-auto">
+          <input
+            type="checkbox"
+            checked={cfg.includeSchoolShareDoc !== false}
+            onChange={(e) => setCfg((p) => ({ ...p, includeSchoolShareDoc: e.target.checked }))}
+            className="h-3.5 w-3.5 accent-emerald-700"
+          />
+          <span>Include Document 2 ({calc.sPct}% School/Others Breakdown)</span>
+        </label>
+      </div>
+
       {/* Per-Pupil Fee & Split Formula */}
       <div className="space-y-2.5 rounded-xl border border-border bg-muted/20 p-3">
         <div className="flex items-center justify-between">
@@ -1190,7 +1272,7 @@ ${autoPrint ? '<script>window.onload = () => { setTimeout(() => window.print(), 
             Split: Rillcod {calc.rPct}% · School/Others {calc.sPct}%
           </span>
         </div>
-        <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+        <div className={`grid grid-cols-2 ${cfg.enableDeduction !== false ? 'sm:grid-cols-4' : 'sm:grid-cols-2'} gap-3`}>
           <div>
             <label className="block text-[10px] font-black uppercase tracking-wider text-muted-foreground mb-1">
               {calc.isSec ? 'JSS Paid / Student' : 'Amount Paid / Pupil'}
@@ -1203,26 +1285,30 @@ ${autoPrint ? '<script>window.onload = () => { setTimeout(() => window.print(), 
               className="w-full rounded-lg border border-border bg-card px-2.5 py-1.5 text-sm font-black text-foreground tabular-nums"
             />
           </div>
-          <div>
-            <label className="block text-[10px] font-black uppercase tracking-wider text-muted-foreground mb-1">
-              {calc.isSec ? 'JSS Less Facilities' : 'Less School Facilities'}
-            </label>
-            <input
-              type="number"
-              min={0}
-              value={cfg.facilitiesPerPupil}
-              onChange={(e) => setCfg((p) => ({ ...p, facilitiesPerPupil: e.target.value }))}
-              className="w-full rounded-lg border border-border bg-card px-2.5 py-1.5 text-sm font-black text-foreground tabular-nums"
-            />
-          </div>
-          <div>
-            <span className="block text-[10px] font-black uppercase tracking-wider text-muted-foreground mb-1">
-              {calc.isSec ? 'JSS Net Balance' : 'Balance / Pupil'}
-            </span>
-            <div className="rounded-lg border border-border bg-muted/50 px-2.5 py-1.5 text-sm font-black text-foreground tabular-nums">
-              {fmtNaira(calc.balPerPupil, currency)}
-            </div>
-          </div>
+          {cfg.enableDeduction !== false && (
+            <>
+              <div>
+                <label className="block text-[10px] font-black uppercase tracking-wider text-muted-foreground mb-1">
+                  {calc.isSec ? 'JSS Less Deduction' : 'Less Deduction / Pupil'}
+                </label>
+                <input
+                  type="number"
+                  min={0}
+                  value={cfg.facilitiesPerPupil}
+                  onChange={(e) => setCfg((p) => ({ ...p, facilitiesPerPupil: e.target.value }))}
+                  className="w-full rounded-lg border border-border bg-card px-2.5 py-1.5 text-sm font-black text-foreground tabular-nums"
+                />
+              </div>
+              <div>
+                <span className="block text-[10px] font-black uppercase tracking-wider text-muted-foreground mb-1">
+                  {calc.isSec ? 'JSS Net Balance' : 'Balance / Pupil'}
+                </span>
+                <div className="rounded-lg border border-border bg-muted/50 px-2.5 py-1.5 text-sm font-black text-foreground tabular-nums">
+                  {fmtNaira(calc.balPerPupil, currency)}
+                </div>
+              </div>
+            </>
+          )}
           <div>
             <label className="block text-[10px] font-black uppercase tracking-wider text-muted-foreground mb-1">
               Rillcod % / School ({calc.sPct}%)
@@ -1239,7 +1325,7 @@ ${autoPrint ? '<script>window.onload = () => { setTimeout(() => window.print(), 
         </div>
 
         {calc.isSec && (
-          <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 pt-2.5 border-t border-border/70">
+          <div className={`grid grid-cols-2 ${cfg.enableDeduction !== false ? 'sm:grid-cols-4' : 'sm:grid-cols-2'} gap-3 pt-2.5 border-t border-border/70`}>
             <div>
               <label className="block text-[10px] font-black uppercase tracking-wider text-indigo-700 dark:text-indigo-300 mb-1">
                 SSS Paid / Student
@@ -1252,29 +1338,33 @@ ${autoPrint ? '<script>window.onload = () => { setTimeout(() => window.print(), 
                 className="w-full rounded-lg border border-border bg-card px-2.5 py-1.5 text-sm font-black text-foreground tabular-nums"
               />
             </div>
-            <div>
-              <label className="block text-[10px] font-black uppercase tracking-wider text-indigo-700 dark:text-indigo-300 mb-1">
-                SSS Less Facilities
-              </label>
-              <input
-                type="number"
-                min={0}
-                value={cfg.sssFacilitiesPerPupil}
-                onChange={(e) => setCfg((p) => ({ ...p, sssFacilitiesPerPupil: e.target.value }))}
-                className="w-full rounded-lg border border-border bg-card px-2.5 py-1.5 text-sm font-black text-foreground tabular-nums"
-              />
-            </div>
-            <div>
-              <span className="block text-[10px] font-black uppercase tracking-wider text-indigo-700 dark:text-indigo-300 mb-1">
-                SSS Net Balance
-              </span>
-              <div className="rounded-lg border border-border bg-muted/50 px-2.5 py-1.5 text-sm font-black text-foreground tabular-nums">
-                {fmtNaira(calc.sssBalPerPupil, currency)}
-              </div>
-            </div>
+            {cfg.enableDeduction !== false && (
+              <>
+                <div>
+                  <label className="block text-[10px] font-black uppercase tracking-wider text-indigo-700 dark:text-indigo-300 mb-1">
+                    SSS Less Deduction
+                  </label>
+                  <input
+                    type="number"
+                    min={0}
+                    value={cfg.sssFacilitiesPerPupil}
+                    onChange={(e) => setCfg((p) => ({ ...p, sssFacilitiesPerPupil: e.target.value }))}
+                    className="w-full rounded-lg border border-border bg-card px-2.5 py-1.5 text-sm font-black text-foreground tabular-nums"
+                  />
+                </div>
+                <div>
+                  <span className="block text-[10px] font-black uppercase tracking-wider text-indigo-700 dark:text-indigo-300 mb-1">
+                    SSS Net Balance
+                  </span>
+                  <div className="rounded-lg border border-border bg-muted/50 px-2.5 py-1.5 text-sm font-black text-foreground tabular-nums">
+                    {fmtNaira(calc.sssBalPerPupil, currency)}
+                  </div>
+                </div>
+              </>
+            )}
             <div className="flex items-end">
               <p className="text-[10px] text-muted-foreground leading-snug">
-                JSS &amp; SSS are calculated separately in Doc 1 and combined into the {calc.sPct}% pool in Doc 2.
+                JSS &amp; SSS are calculated separately in Doc 1{cfg.includeSchoolShareDoc !== false ? ` and combined into the ${calc.sPct}% pool in Doc 2.` : '.'}
               </p>
             </div>
           </div>
@@ -1379,7 +1469,8 @@ ${autoPrint ? '<script>window.onload = () => { setTimeout(() => window.print(), 
         </div>
       </div>
 
-      {/* Document 2: 35% School / Others Share Breakdown Table */}
+      {/* Document 2: Optional School / Others Share Breakdown Table */}
+      {cfg.includeSchoolShareDoc !== false && (
       <div className="rounded-xl border border-border bg-muted/20 p-3 space-y-2.5">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
@@ -1501,6 +1592,7 @@ ${autoPrint ? '<script>window.onload = () => { setTimeout(() => window.print(), 
           ))}
         </div>
       </div>
+      )}
 
       {/* Signatories */}
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
@@ -1536,32 +1628,36 @@ ${autoPrint ? '<script>window.onload = () => { setTimeout(() => window.print(), 
         </div>
       </div>
 
-      {/* Action Buttons: Consolidated 2 Documents */}
+      {/* Action Buttons: Consolidated Documents + PDF/Word/Excel */}
       <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-border">
         <button
           type="button"
-          onClick={() => openPrint('both')}
+          onClick={() => openPrint(cfg.includeSchoolShareDoc !== false ? 'both' : 'account')}
           className="inline-flex min-h-10 items-center gap-1.5 rounded-xl bg-slate-900 hover:bg-slate-800 dark:bg-primary dark:text-primary-foreground px-4 py-2 text-xs font-black text-white shadow-sm transition-colors"
         >
           <PrinterIcon className="h-4 w-4" />
-          <span>Print Both (2-Doc Pack)</span>
+          <span>{cfg.includeSchoolShareDoc !== false ? 'Print Both (2-Doc Pack)' : 'Print Settlement Sheet'}</span>
         </button>
-        <button
-          type="button"
-          onClick={() => openPrint('account')}
-          className="inline-flex min-h-10 items-center gap-1.5 rounded-xl bg-emerald-800 hover:bg-emerald-900 px-3.5 py-2 text-xs font-black text-white shadow-sm transition-colors"
-        >
-          <PrinterIcon className="h-4 w-4" />
-          <span>Doc 1: Account ({calc.rPct}%/{calc.sPct}%)</span>
-        </button>
-        <button
-          type="button"
-          onClick={() => openPrint('admin')}
-          className="inline-flex min-h-10 items-center gap-1.5 rounded-xl border border-slate-300 dark:border-border bg-background hover:bg-muted px-3.5 py-2 text-xs font-bold text-foreground transition-colors"
-        >
-          <PrinterIcon className="h-4 w-4" />
-          <span>Doc 2: {calc.sPct}% School/Others</span>
-        </button>
+        {cfg.includeSchoolShareDoc !== false && (
+          <>
+            <button
+              type="button"
+              onClick={() => openPrint('account')}
+              className="inline-flex min-h-10 items-center gap-1.5 rounded-xl bg-emerald-800 hover:bg-emerald-900 px-3.5 py-2 text-xs font-black text-white shadow-sm transition-colors"
+            >
+              <PrinterIcon className="h-4 w-4" />
+              <span>Doc 1: Account ({calc.rPct}%/{calc.sPct}%)</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => openPrint('admin')}
+              className="inline-flex min-h-10 items-center gap-1.5 rounded-xl border border-slate-300 dark:border-border bg-background hover:bg-muted px-3.5 py-2 text-xs font-bold text-foreground transition-colors"
+            >
+              <PrinterIcon className="h-4 w-4" />
+              <span>Doc 2: {calc.sPct}% School/Others</span>
+            </button>
+          </>
+        )}
         <button
           type="button"
           onClick={() => void handleExportPdf()}
@@ -1613,11 +1709,16 @@ ${autoPrint ? '<script>window.onload = () => { setTimeout(() => window.print(), 
               <span className="text-[10px] font-black uppercase tracking-wider text-primary mr-1">
                 Live Document Canvas
               </span>
-              {([
-                { id: 'both' as const, label: 'Both Pages (2-Doc)' },
-                { id: 'account' as const, label: `Doc 1 · Account (${calc.rPct}%)` },
-                { id: 'admin' as const, label: `Doc 2 · ${calc.sPct}% School/Others` },
-              ]).map((tab) => (
+              {(cfg.includeSchoolShareDoc !== false
+                ? [
+                    { id: 'both' as const, label: 'Both Pages (2-Doc)' },
+                    { id: 'account' as const, label: `Doc 1 · Account (${calc.rPct}%)` },
+                    { id: 'admin' as const, label: `Doc 2 · ${calc.sPct}% School/Others` },
+                  ]
+                : [
+                    { id: 'account' as const, label: `Account Settlement (${calc.rPct}%/${calc.sPct}%)` },
+                  ]
+              ).map((tab) => (
                 <button
                   key={tab.id}
                   type="button"

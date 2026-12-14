@@ -308,17 +308,17 @@ export async function downloadStructuredPdf(
   pages.forEach((page, idx) => {
     if (idx > 0) doc.addPage('a4', orientation);
     doc.setFont('helvetica', 'bold');
-    doc.setFontSize(14);
+    doc.setFontSize(16);
     doc.setTextColor(15, 23, 42);
     doc.text(page.title, 14, 16);
 
-    doc.setFont('helvetica', 'normal');
-    doc.setFontSize(9.5);
-    doc.setTextColor(71, 85, 105);
-    doc.text(page.subtitle, 14, 22);
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(10.5);
+    doc.setTextColor(51, 65, 85);
+    doc.text(page.subtitle, 14, 23);
 
     autoTable(doc, {
-      startY: 27,
+      startY: 28,
       head: [page.head],
       body: page.body.map((r) => r.map((c) => String(c ?? ''))),
       theme: 'grid',
@@ -326,14 +326,16 @@ export async function downloadStructuredPdf(
         fillColor: [15, 23, 42],
         textColor: [255, 255, 255],
         fontStyle: 'bold',
-        fontSize: 8.5,
+        fontSize: 10,
+        cellPadding: 3.5,
       },
       styles: {
-        fontSize: 8.5,
-        cellPadding: 2.5,
+        fontSize: 10.5,
+        fontStyle: 'bold',
+        cellPadding: 3.5,
         textColor: [15, 23, 42],
-        lineColor: [148, 163, 184],
-        lineWidth: 0.25,
+        lineColor: [100, 116, 139],
+        lineWidth: 0.35,
       },
       alternateRowStyles: {
         fillColor: [248, 250, 252],
@@ -341,23 +343,23 @@ export async function downloadStructuredPdf(
     });
 
     if (page.signatories && page.signatories.length > 0) {
-      const finalY = ((doc as unknown as { lastAutoTable?: { finalY?: number } }).lastAutoTable?.finalY ?? 130) + 12;
-      let y = Math.min(finalY, orientation === 'landscape' ? 168 : 250);
-      doc.setFontSize(9.5);
+      const finalY = ((doc as unknown as { lastAutoTable?: { finalY?: number } }).lastAutoTable?.finalY ?? 135) + 14;
+      let y = Math.min(finalY, orientation === 'landscape' ? 164 : 246);
+      doc.setFontSize(11);
       for (const sig of page.signatories) {
         doc.setFont('helvetica', 'bold');
-        doc.setTextColor(51, 65, 85);
+        doc.setTextColor(30, 41, 59);
         doc.text(`${sig.role}:`, 14, y);
         doc.setTextColor(15, 23, 42);
-        doc.text(sig.name || '____________________________', 46, y);
+        doc.text(sig.name || '____________________________', 50, y);
         doc.setDrawColor(15, 23, 42);
-        const lineX = orientation === 'landscape' ? 215 : 140;
-        doc.line(lineX, y, lineX + 60, y);
+        const lineX = orientation === 'landscape' ? 210 : 135;
+        doc.line(lineX, y, lineX + 66, y);
         doc.setFont('helvetica', 'normal');
-        doc.setFontSize(8);
-        doc.text('Sign/Date', lineX + 22, y + 4);
-        doc.setFontSize(9.5);
-        y += 12;
+        doc.setFontSize(9);
+        doc.text('Sign/Date', lineX + 24, y + 4.5);
+        doc.setFontSize(11);
+        y += 13;
       }
     }
   });
