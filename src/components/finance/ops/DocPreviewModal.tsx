@@ -4,6 +4,7 @@ import { useEffect, useState } from 'react';
 import { toast } from 'sonner';
 import SmartDocument from '@/components/finance/SmartDocument';
 import { FinanceModalPortal } from '@/components/finance/FinanceModalPortal';
+import { ScaledIframePreview } from './ScaledIframePreview';
 import {
   XMarkIcon,
   CheckBadgeIcon,
@@ -203,23 +204,26 @@ export function DocPreviewModal({
   return (
     <FinanceModalPortal onEscape={() => !anyBusy && onClose()}>
       <div
-        className="fixed inset-0 z-[300] bg-black/65 backdrop-blur-md overflow-y-auto flex flex-col"
+        className="fixed inset-0 z-[10060] bg-black/65 backdrop-blur-md overflow-y-auto flex flex-col"
         role="dialog"
         aria-modal="true"
         aria-label={`${type === 'invoice' ? 'Invoice' : 'Receipt'} ${data.number} preview`}
+        onClick={(e) => {
+          if (e.target === e.currentTarget && !anyBusy) onClose();
+        }}
       >
         {/* Full-width sticky top toolbar (mobile & desktop friendly) */}
-        <div className="sticky top-0 z-[310] bg-card/95 backdrop-blur-md border-b border-border shadow-sm pt-[env(safe-area-inset-top,0px)]">
+        <div className="sticky top-0 z-[10070] bg-card/95 backdrop-blur-md border-b border-border shadow-sm pt-[env(safe-area-inset-top,0px)]">
         <div className="max-w-[920px] mx-auto px-3 sm:px-5 py-2.5 flex items-center justify-between gap-2">
           <div className="flex items-center gap-2 min-w-0 shrink-0">
             <button
               type="button"
               onClick={onClose}
-              className="inline-flex items-center gap-1.5 min-h-9 px-2.5 sm:px-3 bg-muted hover:bg-muted/80 border border-border rounded-lg text-xs font-black uppercase tracking-widest text-foreground transition-colors"
+              className="inline-flex items-center gap-1.5 min-h-9 px-2.5 sm:px-3 bg-rose-500/10 hover:bg-rose-500/20 border border-rose-500/35 rounded-lg text-xs font-black uppercase tracking-widest text-rose-700 dark:text-rose-300 transition-colors"
               aria-label="Close preview"
             >
               <XMarkIcon className="w-4 h-4" />
-              <span className="hidden sm:inline">Close</span>
+              <span>Close</span>
             </button>
             <span className="text-xs font-mono font-bold text-muted-foreground truncate max-w-[110px] sm:max-w-[200px]">
               #{data.number}
@@ -415,13 +419,14 @@ export function DocPreviewModal({
               style={{ minHeight: '1200px', background: '#fff' }}
             />
           ) : data.rawHtml ? (
-            <iframe
-              srcDoc={data.rawHtml}
-              title={`Invoice ${data.number}`}
-              className="w-full border-0"
-              style={{ minHeight: '1200px', background: '#fff' }}
-              sandbox="allow-popups allow-scripts allow-same-origin"
-            />
+            <div className="p-2 sm:p-3 bg-slate-100 dark:bg-slate-950/60">
+              <ScaledIframePreview
+                html={data.rawHtml}
+                label={`${type === 'invoice' ? 'Invoice' : 'Receipt'} ${data.number}`}
+                baseWidth={840}
+                minHeight={960}
+              />
+            </div>
           ) : (
             <SmartDocument type={type} data={data} />
           )}

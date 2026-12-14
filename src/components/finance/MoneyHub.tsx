@@ -102,7 +102,10 @@ const formatMoney = (amount: number, currency = 'NGN') => {
 
 const formatDate = (iso?: string | null) => {
   if (!iso) return '—';
-  return new Date(iso).toLocaleDateString('en-NG', { day: '2-digit', month: 'short', year: 'numeric' });
+  const raw = iso.trim();
+  const d = new Date(/^\d{4}-\d{2}-\d{2}$/.test(raw) ? `${raw}T00:00:00` : raw);
+  if (Number.isNaN(d.getTime())) return raw;
+  return `${d.getDate()}/${d.getMonth() + 1}/${d.getFullYear()}`;
 };
 
 const STATUS_STYLES: Record<string, { label: string; cls: string }> = {
