@@ -23,6 +23,7 @@ export interface BillingArchiveDocItem<TDocType extends string = string> {
   updatedAt?: string;
   hasHtml?: boolean;
   hasSnapshot?: boolean;
+  archived?: boolean;
 }
 
 export interface BillingArchiveListProps<TDocType extends string> {
@@ -34,10 +35,14 @@ export interface BillingArchiveListProps<TDocType extends string> {
   onChangeTypeFilter: (t: 'all' | TDocType) => void;
   editingRef?: string | null;
   recallingRef?: string | null;
+  showArchived?: boolean;
+  onToggleShowArchived?: () => void;
   onOpen: (doc: BillingArchiveDocItem<TDocType>) => void;
   onEdit: (doc: BillingArchiveDocItem<TDocType>) => void;
   onSwitchType: (doc: BillingArchiveDocItem<TDocType>, nextType: TDocType) => void;
   onArchive: (doc: BillingArchiveDocItem<TDocType>) => void;
+  onRestore?: (doc: BillingArchiveDocItem<TDocType>) => void;
+  onDeletePermanent?: (doc: BillingArchiveDocItem<TDocType>) => void;
   onArchiveAll: () => void;
 }
 
@@ -54,10 +59,14 @@ export function BillingArchiveList<TDocType extends string>({
   onChangeTypeFilter,
   editingRef,
   recallingRef,
+  showArchived = false,
+  onToggleShowArchived,
   onOpen,
   onEdit,
   onSwitchType,
   onArchive,
+  onRestore,
+  onDeletePermanent,
   onArchiveAll,
 }: BillingArchiveListProps<TDocType>) {
   const [termFilter, setTermFilter] = useState<string>('all');
@@ -65,7 +74,7 @@ export function BillingArchiveList<TDocType extends string>({
     () => Array.from(new Set(docs.map((d) => d.term).filter(Boolean))),
     [docs],
   );
-  if (docs.length === 0) return null;
+  if (docs.length === 0 && !showArchived) return null;
 
   const docTypes = Object.keys(docMeta) as TDocType[];
   const q = archiveQuery.trim().toLowerCase();
@@ -92,13 +101,30 @@ export function BillingArchiveList<TDocType extends string>({
         <span className="text-[10px] text-muted-foreground hidden sm:inline">
           · Every generated document is held here by school, year &amp; term for instant recall
         </span>
-        <button
-          type="button"
-          onClick={onArchiveAll}
-          className="ml-auto text-[9px] text-rose-600 dark:text-rose-400 hover:text-rose-700 dark:hover:text-rose-300 uppercase tracking-widest font-black"
-        >
-          Archive all
-        </button>
+        <div className="ml-auto flex items-center gap-3">
+          {onToggleShowArchived && (
+            <button
+              type="button"
+              onClick={onToggleShowArchived}
+              className={`text-[10px] font-black uppercase tracking-wider px-2.5 py-1 rounded-lg border transition-colors ${
+                showArchived
+                  ? 'border-amber-600/40 bg-amber-500/15 text-amber-800 dark:text-amber-300'
+                  : 'border-border bg-card text-muted-foreground hover:text-foreground'
+              }`}
+            >
+              {showArchived ? 'Hide Archived' : 'Show Archived'}
+            </button>
+          )}
+          {docs.some((d) => !d.archived) && (
+            <button
+              type="button"
+              onClick={onArchiveAll}
+              className="text-[9px] text-rose-600 dark:text-rose-400 hover:text-rose-700 dark:hover:text-rose-300 uppercase tracking-widest font-black"
+            >
+              Archive all
+            </button>
+          )}
+        </div>
       </div>
 
       {/* Search, Year/Term & Document Type filters */}
@@ -160,15 +186,19 @@ export function BillingArchiveList<TDocType extends string>({
                     ? 'bg-fuchsia-500/10 text-fuchsia-600 dark:text-fuchsia-400'
                     : doc.type === 'manual_sheet'
                       ? 'bg-amber-500/10 text-amber-700 dark:text-amber-300'
-                      : 'bg-violet-500/10 text-violet-600 dark:text-violet-400';
+                      : doc.type === 'settlement_pack'
+                        ? 'bg-indigo-500/10 text-indigo-700 dark:text-indigo-300'
+                        : 'bg-violet-500/10 text-violet-600 dark:text-violet-400';
 
             return (
               <div
                 key={`${doc.ref}-${doc.type}-${doc.date}`}
                 className={`flex flex-col sm:flex-row sm:items-center gap-2.5 px-3 py-2.5 bg-card border rounded-xl transition-colors ${
-                  isEditingThis
-                    ? 'border-primary ring-2 ring-primary/25 bg-primary/[0.03]'
-                    : 'border-border'
+                  doc.archived
+                    ? 'border-amber-500/30 bg-amber-500/[0.03] opacity-90'
+                    : isEditingThis
+                      ? 'border-primary ring-2 ring-primary/25 bg-primary/[0.03]'
+                      : 'border-border'
                 }`}
               >
                 <div className="flex items-center gap-3 flex-1 min-w-0">
@@ -192,6 +222,11 @@ export function BillingArchiveList<TDocType extends string>({
                       ) : (
                         <span className="text-[9px] font-bold text-amber-700 dark:text-amber-300 bg-amber-500/10 px-1.5 py-0.5 rounded-full">
                           Auto Re-Pull
+                        </span>
+                      )}
+                      {doc.archived && (
+                        <span className="text-[9px] font-black text-amber-800 dark:text-amber-300 bg-amber-500/15 border border-amber-500/30 px-1.5 py-0.5 rounded-full uppercase tracking-wider">
+                          Archived
                         </span>
                       )}
                       {isEditingThis && (
@@ -246,13 +281,35 @@ export function BillingArchiveList<TDocType extends string>({
                         </option>
                       ))}
                   </select>
-                  <button
-                    type="button"
-                    onClick={() => onArchive(doc)}
-                    className="min-h-8 px-2.5 py-1 rounded-lg text-[10px] font-black uppercase tracking-wider bg-rose-500/10 text-rose-600 dark:text-rose-400 border border-rose-500/20 hover:bg-rose-500/20"
-                  >
-                    Archive
-                  </button>
+                  {doc.archived ? (
+                    onRestore && (
+                      <button
+                        type="button"
+                        onClick={() => onRestore(doc)}
+                        className="min-h-8 px-2.5 py-1 rounded-lg text-[10px] font-black uppercase tracking-wider bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 border border-emerald-500/25 hover:bg-emerald-500/20"
+                      >
+                        Restore
+                      </button>
+                    )
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => onArchive(doc)}
+                      className="min-h-8 px-2.5 py-1 rounded-lg text-[10px] font-black uppercase tracking-wider bg-amber-500/10 text-amber-800 dark:text-amber-300 border border-amber-500/25 hover:bg-amber-500/20"
+                    >
+                      Archive
+                    </button>
+                  )}
+                  {onDeletePermanent && (
+                    <button
+                      type="button"
+                      onClick={() => onDeletePermanent(doc)}
+                      title="Permanently delete this document from the vault"
+                      className="min-h-8 px-2.5 py-1 rounded-lg text-[10px] font-black uppercase tracking-wider bg-rose-500/10 text-rose-700 dark:text-rose-400 border border-rose-500/25 hover:bg-rose-500/20"
+                    >
+                      Delete
+                    </button>
+                  )}
                 </div>
               </div>
             );

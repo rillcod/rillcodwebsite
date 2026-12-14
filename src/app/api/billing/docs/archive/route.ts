@@ -10,8 +10,8 @@ import { logAudit } from '@/lib/audit/log';
  * Optional ?ref=DOC-REF returns a single doc (with html_body).
  *
  * POST /api/billing/docs/archive — admin only, create/upsert by doc_ref (stores html_body + entry_snapshot).
- * PATCH /api/billing/docs/archive — admin only, update existing doc in-place (including changing doc_type/variant & entry_snapshot).
- * DELETE /api/billing/docs/archive?ref=… or ?id=… — admin only, soft-archive (preserves financial history).
+ * PATCH /api/billing/docs/archive — admin only, update existing doc in-place (including changing doc_type/variant, entry_snapshot, or restoring archived=false).
+ * DELETE /api/billing/docs/archive?ref=… or ?id=… — admin only, soft-archive by default, or permanent delete when ?permanent=1.
  */
 const DB_DOC_TYPES = ['payment_register', 'attendance_roster', 'billing_statement'] as const;
 
@@ -25,6 +25,9 @@ function normalizeDocTypeForDb(rawType: string): { dbType: string; variant: stri
   }
   if (t === 'manual_sheet') {
     return { dbType: 'payment_register', variant: 'manual_sheet' };
+  }
+  if (t === 'settlement_pack') {
+    return { dbType: 'billing_statement', variant: 'settlement_pack' };
   }
   return null;
 }
@@ -262,7 +265,7 @@ export async function PATCH(req: NextRequest) {
   }
 
   const updatedAt = new Date().toISOString();
-  patchRow.metadata = {
+  const nextMeta: Record<string, unknown> = {
     ...existingMeta,
     ...incomingMeta,
     variant: nextVariant,
@@ -270,6 +273,16 @@ export async function PATCH(req: NextRequest) {
     updated_at: updatedAt,
     updated_by: caller.id,
   };
+  if (body.archived === false) {
+    nextMeta.archived = false;
+    nextMeta.restored_at = updatedAt;
+    nextMeta.restored_by = caller.id;
+  } else if (body.archived === true) {
+    nextMeta.archived = true;
+    nextMeta.archived_at = updatedAt;
+    nextMeta.archived_by = caller.id;
+  }
+  patchRow.metadata = nextMeta;
 
   let { data, error } = await db
     .from('billing_document_archive')
@@ -326,14 +339,15 @@ export async function DELETE(req: NextRequest) {
   const { searchParams } = new URL(req.url);
   const docRef = searchParams.get('ref');
   const id = searchParams.get('id');
+  const permanent = searchParams.get('permanent') === '1' || searchParams.get('permanent') === 'true';
   if (!docRef && !id) {
     return NextResponse.json({ error: 'ref or id is required' }, { status: 400 });
   }
 
   const db = billingDocsDb();
   const lookup = id
-    ? await db.from('billing_document_archive').select('id, doc_ref, metadata').eq('id', id).maybeSingle()
-    : await db.from('billing_document_archive').select('id, doc_ref, metadata').eq('doc_ref', docRef!).maybeSingle();
+    ? await db.from('billing_document_archive').select('id, doc_ref, school_name, metadata').eq('id', id).maybeSingle()
+    : await db.from('billing_document_archive').select('id, doc_ref, school_name, metadata').eq('doc_ref', docRef!).maybeSingle();
   const record = lookup.data;
   if (!record && !lookup.error) {
     return NextResponse.json({ error: 'Not found' }, { status: 404 });
@@ -341,7 +355,9 @@ export async function DELETE(req: NextRequest) {
   const metadata = record?.metadata && typeof record.metadata === 'object' ? record.metadata as Record<string, unknown> : {};
   const result = lookup.error
     ? { error: lookup.error }
-    : await db.from('billing_document_archive').update({ metadata: { ...metadata, archived: true, archived_at: new Date().toISOString(), archived_by: caller.id } }).eq('id', record!.id);
+    : permanent
+      ? await db.from('billing_document_archive').delete().eq('id', record!.id)
+      : await db.from('billing_document_archive').update({ metadata: { ...metadata, archived: true, archived_at: new Date().toISOString(), archived_by: caller.id } }).eq('id', record!.id);
   const { error } = result;
   if (error) {
     if (error.code === '42P01' || /does not exist/i.test(error.message)) {
@@ -350,13 +366,18 @@ export async function DELETE(req: NextRequest) {
     return NextResponse.json({ error: error.message }, { status: 500 });
   }
   await logAudit(db as any, {
-    action: 'archive_billing_document',
+    action: permanent ? 'delete_billing_document' : 'archive_billing_document',
     actorId: caller.id,
     resourceType: 'billing_document',
     resourceId: record!.id,
-    oldValue: 'active',
-    newValue: 'archived',
-    newValues: { doc_ref: record!.doc_ref, record_preserved: true },
+    oldValue: metadata.archived === true ? 'archived' : 'active',
+    newValue: permanent ? 'deleted' : 'archived',
+    newValues: {
+      doc_ref: record!.doc_ref,
+      school_name: record!.school_name ?? null,
+      record_preserved: !permanent,
+      permanent,
+    },
   });
-  return NextResponse.json({ success: true, action: 'archived' });
+  return NextResponse.json({ success: true, action: permanent ? 'deleted' : 'archived' });
 }
