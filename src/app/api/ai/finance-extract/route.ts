@@ -1,0 +1,230 @@
+import { NextRequest, NextResponse } from 'next/server';
+import { createClient as createServerClient } from '@/lib/supabase/server';
+import { generateTextFreeFirst } from '@/lib/ai/text-free-first';
+import { normalizePaymentDate, parsePaymentUploadText } from '@/lib/finance/parse-payment-upload';
+import { normalizeCollectionClass } from '@/lib/billing/class-grouping';
+
+export type ExtractedSection = 'primary' | 'junior_secondary' | 'senior_secondary';
+export type ExtractedTerm = '1' | '2' | '3';
+
+export interface AiExtractedFinanceRow {
+  student_name: string;
+  class_label: string;
+  section: ExtractedSection;
+  term_number: ExtractedTerm;
+  academic_year: string;
+  amount: number;
+  receipt_no: string;
+  payment_date: string;
+  source_file: string;
+}
+
+function stripJsonFences(raw: string): string {
+  const trimmed = raw.trim();
+  const match = trimmed.match(/```(?:json)?\s*([\s\S]*?)```/i);
+  return (match ? match[1] : trimmed).trim();
+}
+
+function inferSection(classLabel: string, contextText = ''): ExtractedSection {
+  // Always trust the student's own class_label first so mixed-section files never misroute
+  const cls = (classLabel || '').trim();
+  if (cls) {
+    if (/\b(sss|ss\s*[1-3]|senior|grade\s*1[0-2]|year\s*1[0-2])\b/i.test(cls)) return 'senior_secondary';
+    if (/\b(jss|js\s*[1-3]|junior|grade\s*[7-9]|year\s*[7-9])\b/i.test(cls)) return 'junior_secondary';
+    if (/\b(creche|nursery|kg|kindergarten|reception|basic|primary|pry|grade\s*[1-6]|year\s*[1-6])\b/i.test(cls)) return 'primary';
+  }
+  if (/\b(sss|ss\s*[1-3]|senior\s+sec)\b/i.test(contextText)) return 'senior_secondary';
+  if (/\b(jss|js\s*[1-3]|junior\s+sec)\b/i.test(contextText)) return 'junior_secondary';
+  return 'primary';
+}
+
+function inferTerm(textHint: string, paymentDateIso: string, fallbackTerm: ExtractedTerm): ExtractedTerm {
+  if (/\b(3rd|third|term\s*3|t3|trinity\s+term)\b/i.test(textHint)) return '3';
+  if (/\b(2nd|second|term\s*2|t2|lent\s+term)\b/i.test(textHint)) return '2';
+  if (/\b(1st|first|term\s*1|t1|michaelmas\s+term)\b/i.test(textHint)) return '1';
+  if (/^\d{4}-\d{2}-\d{2}$/.test(paymentDateIso)) {
+    const month = parseInt(paymentDateIso.slice(5, 7), 10);
+    if (month >= 9 && month <= 12) return '1';
+    if (month >= 1 && month <= 4) return '2';
+    if (month >= 5 && month <= 8) return '3';
+  }
+  return fallbackTerm;
+}
+
+function inferAcademicYear(textHint: string, paymentDateIso: string, fallbackYear: string): string {
+  const sessionMatch = textHint.match(/\b(20\d{2})\s*[/\-]\s*(20\d{2})\b/);
+  if (sessionMatch) return sessionMatch[1];
+  if (/^\d{4}-\d{2}-\d{2}$/.test(paymentDateIso)) {
+    const yr = parseInt(paymentDateIso.slice(0, 4), 10);
+    const mo = parseInt(paymentDateIso.slice(5, 7), 10);
+    // Jan–Aug belongs to the session that started the previous September
+    return String(mo <= 8 ? yr - 1 : yr);
+  }
+  return fallbackYear;
+}
+
+export async function POST(request: NextRequest) {
+  try {
+    const supabase = await createServerClient();
+    const { data: { user } } = await supabase.auth.getUser();
+    if (!user) {
+      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+    }
+
+    const { data: profile } = await supabase
+      .from('portal_users')
+      .select('id, role')
+      .eq('id', user.id)
+      .maybeSingle();
+
+    if (!profile || !['admin', 'teacher', 'school'].includes(profile.role ?? '')) {
+      return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
+    }
+
+    const body = await request.json().catch(() => ({}));
+    const files: Array<{ name: string; text: string }> = Array.isArray(body?.files)
+      ? body.files
+          .map((f: any) => ({
+            name: String(f?.name || 'Document').trim(),
+            text: String(f?.text || '').trim(),
+          }))
+          .filter((f: { name: string; text: string }) => f.text.length >= 10)
+          .slice(0, 12)
+      : [];
+
+    if (files.length === 0) {
+      return NextResponse.json(
+        { error: 'No readable text found in the uploaded file(s).' },
+        { status: 400 },
+      );
+    }
+
+    const schoolName = String(body?.schoolName || 'Partner School').trim();
+    const defaultYear = String(body?.defaultAcademicYear || new Date().getFullYear()).trim();
+    const rawFallbackTerm = String(body?.defaultTerm || '1').trim();
+    const defaultTerm: ExtractedTerm = rawFallbackTerm === '2' || rawFallbackTerm === '3' ? rawFallbackTerm : '1';
+    const defaultRate = Number(body?.defaultRate) || 0;
+
+    const allRows: AiExtractedFinanceRow[] = [];
+    let aiUsed = false;
+
+    for (const file of files) {
+      const clipped = file.text.slice(0, 14_000);
+      const headerContext = `${file.name}\n${clipped.slice(0, 500)}`;
+
+      const systemPrompt = [
+        'You are a precision school finance & billing data extraction engine for Rillcod Academy (Nigeria).',
+        'Extract EVERY student fee payment row from the uploaded school register, receipt sheet, spreadsheet, or scanned document.',
+        'Classification Rules:',
+        '- student_name: Clean full name of the student (skip header rows, totals, subtotals, blank lines).',
+        '- class_label: Normalize to clean Nigerian school class names (Nursery 1-3, Reception, Basic 1-6, JSS 1-3, SSS 1-3). Preserve arm letter if explicitly given (e.g. Basic 4A).',
+        '- section: "primary" for Creche/Nursery/Basic/Primary 1-6; "junior_secondary" for JSS 1-3; "senior_secondary" for SSS 1-3.',
+        '- term_number: "1", "2", or "3". Detect from document heading, filename, section banner, or payment date (Sep-Dec = "1", Jan-Apr = "2", May-Aug = "3"). Fallback to defaultTerm if unknown.',
+        '- academic_year: 4-digit start year of academic session (e.g. "2025" for 2025/2026). Fallback to defaultAcademicYear.',
+        '- amount: Numeric fee paid in Naira (no commas or currency symbol). Use 0 if absent.',
+        '- receipt_no: Exact receipt number string (empty string if absent).',
+        '- payment_date: ISO YYYY-MM-DD (Nigerian documents use DD/MM/YYYY, e.g. 8/12/2025 means 2025-12-08!). Empty string if absent.',
+        '- Return STRICT JSON ONLY: {"rows":[{"student_name":"string","class_label":"string","section":"primary|junior_secondary|senior_secondary","term_number":"1|2|3","academic_year":"2025","amount":20000,"receipt_no":"00142","payment_date":"2025-12-08"}]}',
+      ].join('\n');
+
+      const userPrompt = [
+        `School: ${schoolName}`,
+        `Filename: ${file.name}`,
+        `Defaults: academic_year=${defaultYear}, term_number=${defaultTerm}, default_fee=${defaultRate}`,
+        '',
+        'DOCUMENT CONTENT:',
+        clipped,
+      ].join('\n');
+
+      let fileRows: AiExtractedFinanceRow[] = [];
+
+      try {
+        const aiRes = await generateTextFreeFirst(systemPrompt, userPrompt, true, {
+          maxOutputTokens: 4096,
+          temperature: 0.1,
+          minLength: 15,
+          fastFirst: true,
+        });
+
+        if (aiRes?.text) {
+          const parsed = JSON.parse(stripJsonFences(aiRes.text));
+          const arr = Array.isArray(parsed) ? parsed : Array.isArray(parsed?.rows) ? parsed.rows : [];
+          if (arr.length > 0) {
+            aiUsed = true;
+            fileRows = arr
+              .map((r: any): AiExtractedFinanceRow | null => {
+                const name = String(r?.student_name || r?.name || '').replace(/\s+/g, ' ').trim();
+                if (!name || name.length < 2 || /^(total|subtotal|grand\s+total|s\/n|name|student)/i.test(name)) {
+                  return null;
+                }
+                const normClass = normalizeCollectionClass(String(r?.class_label || r?.class_name || '')) || '';
+                const rawDate = normalizePaymentDate(String(r?.payment_date || r?.date || ''));
+                const rawSec = String(r?.section || '').toLowerCase();
+                const section: ExtractedSection =
+                  rawSec === 'junior_secondary' || rawSec === 'senior_secondary' || rawSec === 'primary'
+                    ? rawSec
+                    : inferSection(normClass, headerContext);
+                const rawTerm = String(r?.term_number || '').trim();
+                const term_number: ExtractedTerm =
+                  rawTerm === '1' || rawTerm === '2' || rawTerm === '3'
+                    ? rawTerm
+                    : inferTerm(headerContext, rawDate, defaultTerm);
+                const rawYr = String(r?.academic_year || '').trim();
+                const academic_year = /^\d{4}$/.test(rawYr)
+                  ? rawYr
+                  : inferAcademicYear(headerContext, rawDate, defaultYear);
+                const amt = Number(String(r?.amount ?? '0').replace(/[^0-9.]/g, '')) || defaultRate;
+                return {
+                  student_name: name,
+                  class_label: normClass,
+                  section,
+                  term_number,
+                  academic_year,
+                  amount: amt,
+                  receipt_no: String(r?.receipt_no || r?.receipt || '').trim(),
+                  payment_date: rawDate,
+                  source_file: file.name,
+                };
+              })
+              .filter((r: AiExtractedFinanceRow | null): r is AiExtractedFinanceRow => Boolean(r));
+          }
+        }
+      } catch {
+        // Fall through to deterministic parser below
+      }
+
+      // Deterministic fallback if AI returned empty or was unavailable
+      if (fileRows.length === 0) {
+        const localRows = parsePaymentUploadText(file.text);
+        fileRows = localRows.map((r) => {
+          const normClass = normalizeCollectionClass(r.class_name || '') || '';
+          const normDate = normalizePaymentDate(r.payment_date || '');
+          return {
+            student_name: r.student_name,
+            class_label: normClass,
+            section: inferSection(normClass, headerContext),
+            term_number: inferTerm(headerContext, normDate, defaultTerm),
+            academic_year: inferAcademicYear(headerContext, normDate, defaultYear),
+            amount: r.amount > 0 ? r.amount : defaultRate,
+            receipt_no: r.receipt_no || '',
+            payment_date: normDate,
+            source_file: file.name,
+          };
+        });
+      }
+
+      allRows.push(...fileRows);
+    }
+
+    return NextResponse.json({
+      rows: allRows,
+      aiUsed,
+      filesProcessed: files.length,
+    });
+  } catch (err: any) {
+    return NextResponse.json(
+      { error: err?.message || 'Failed to extract finance records.' },
+      { status: 500 },
+    );
+  }
+}

@@ -40,6 +40,7 @@ import {
 import { ManualCollectionSheetPanel, type ManualSheetEntry } from './ManualCollectionSheetPanel';
 import { SpecialSettlementSheetPanel, type SettlementConfig, type SettlementSourceAudit } from './SpecialSettlementSheetPanel';
 import { ScaledIframePreview } from './ScaledIframePreview';
+import { AiFinanceBatchImportModal } from './AiFinanceBatchImportModal';
 import { BillingArchiveList } from './BillingArchiveList';
 import { downloadStructuredDocx, downloadStructuredPdf, downloadXlsxWorkbook } from '@/lib/billing/office-export';
 import { extractDocumentText } from '@/lib/files/extract-document-text';
@@ -513,6 +514,8 @@ export function SchoolBillingDocsPanel() {
   const [recentDocs, setRecentDocs] = useState<RecentDoc[]>([]);
   const [editingDoc, setEditingDoc] = useState<RecentDoc | null>(null);
   const [viewerDoc, setViewerDoc] = useState<{ doc: RecentDoc; title: string; html: string } | null>(null);
+  const [aiBatchOpen, setAiBatchOpen] = useState(false);
+  const [aiSyncVersion, setAiSyncVersion] = useState(0);
   const viewerPrintFrameRef = useRef<HTMLIFrameElement | null>(null);
   const workspaceRef = useRef<HTMLDivElement | null>(null);
   const [recallingRef, setRecallingRef] = useState<string | null>(null);
@@ -3154,6 +3157,29 @@ body{background:#fff;color:#111;-webkit-print-color-adjust:exact;print-color-adj
           </div>
         </div>
 
+        {/* AI Multi-File Smart Sorter Bar */}
+        {schoolId && (
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-emerald-500/30 bg-emerald-500/5 px-3 py-2">
+            <div className="min-w-0">
+              <p className="text-xs font-black text-foreground flex items-center gap-1.5">
+                <SparklesIcon className="h-3.5 w-3.5 text-emerald-700 dark:text-emerald-300 shrink-0" />
+                <span>AI Smart Sort — Upload Multiple Files / Photos Across Terms &amp; Sections</span>
+              </p>
+              <p className="text-[11px] text-muted-foreground">
+                Auto-extracts Name, Class, Amount, Receipt # &amp; Date, sorts into Term 1/2/3 &amp; Primary/JSS/SSS, and merges without overwriting existing work.
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => setAiBatchOpen(true)}
+              className="inline-flex min-h-10 items-center gap-1.5 rounded-xl bg-emerald-800 hover:bg-emerald-900 px-3.5 py-2 text-xs font-black text-white shadow-sm transition-colors shrink-0"
+            >
+              <SparklesIcon className="h-3.5 w-3.5" />
+              <span>AI Smart Sort Files</span>
+            </button>
+          </div>
+        )}
+
         {/* Fee Per Student + Quick Chips (Fees & Receipts mode) */}
         {(docType === 'billing_statement' || docType === 'payment_register') && (
           <div className="grid grid-cols-1 sm:grid-cols-12 gap-3 items-end pt-1 border-t border-border/60">
@@ -3766,6 +3792,7 @@ body{background:#fff;color:#111;-webkit-print-color-adjust:exact;print-color-adj
       <div ref={workspaceRef} />
       {docType === 'settlement_pack' ? (
         <SpecialSettlementSheetPanel
+          key={`settlement-${aiSyncVersion}`}
           schoolId={schoolId}
           schoolName={school?.name || ''}
           academicYear={academicYear}
@@ -3799,6 +3826,7 @@ body{background:#fff;color:#111;-webkit-print-color-adjust:exact;print-color-adj
         />
       ) : docType === 'manual_sheet' ? (
         <ManualCollectionSheetPanel
+          key={`manual-${aiSyncVersion}`}
           schoolId={schoolId}
           schoolName={school?.name || ''}
           termLabel={termLabel}
@@ -4114,9 +4142,35 @@ body{background:#fff;color:#111;-webkit-print-color-adjust:exact;print-color-adj
         onArchiveAll={() => void clearRecentDocs()}
       />
 
+      {/* ── AI Multi-File Smart Sorter Modal ── */}
+      <AiFinanceBatchImportModal
+        open={aiBatchOpen}
+        onClose={() => setAiBatchOpen(false)}
+        schoolId={schoolId}
+        schoolName={school?.name || ''}
+        academicYear={academicYear}
+        termNumber={termNumber}
+        defaultRate={flatRate}
+        currency={currency}
+        onImportApplied={({ targetTerm, targetYear }) => {
+          setAcademicYear(targetYear);
+          setTermNumber(targetTerm);
+          setAiSyncVersion((v) => v + 1);
+          setManualSheetCount((c) => c + 1);
+          if (docType !== 'settlement_pack') {
+            setDocType('manual_sheet');
+          }
+        }}
+      />
+
       {/* ── In-App Saved Document Viewer Modal (Zero Pop-up Blocker on Mobile & Desktop) ── */}
       {viewerDoc && (
-        <div className="fixed inset-0 z-50 flex flex-col bg-slate-900/90 backdrop-blur-sm p-2 sm:p-4">
+        <div
+          className="fixed inset-0 z-[10060] flex flex-col bg-slate-900/90 backdrop-blur-sm p-2 sm:p-4"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setViewerDoc(null);
+          }}
+        >
           <div className="flex flex-wrap items-center justify-between gap-2 rounded-t-xl bg-card border-b border-border px-3 sm:px-4 py-2.5">
             <div className="min-w-0">
               <p className="text-xs sm:text-sm font-black text-foreground truncate">{viewerDoc.title}</p>
@@ -4163,9 +4217,10 @@ body{background:#fff;color:#111;-webkit-print-color-adjust:exact;print-color-adj
                 type="button"
                 onClick={() => setViewerDoc(null)}
                 aria-label="Close document viewer"
-                className="inline-flex min-h-9 items-center justify-center rounded-lg border border-border bg-background hover:bg-muted px-2.5 py-1.5 text-foreground"
+                className="inline-flex min-h-9 items-center gap-1 rounded-lg border border-rose-500/35 bg-rose-500/10 hover:bg-rose-500/20 px-3 py-1.5 text-xs font-black text-rose-700 dark:text-rose-300 transition-colors"
               >
                 <XMarkIcon className="w-4 h-4" />
+                <span>Close</span>
               </button>
             </div>
           </div>

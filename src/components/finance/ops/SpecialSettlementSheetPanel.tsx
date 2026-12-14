@@ -276,6 +276,15 @@ export function SpecialSettlementSheetPanel({
   const skipNextStorageLoadRef = useRef(false);
 
   useEffect(() => {
+    if (!previewFullscreen) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setPreviewFullscreen(false);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [previewFullscreen]);
+
+  useEffect(() => {
     if (!canvasOpen) return;
     const el = previewWrapRef.current;
     if (!el || typeof ResizeObserver === 'undefined') return;
@@ -381,7 +390,7 @@ export function SpecialSettlementSheetPanel({
             schoolShareRecipients:
               Array.isArray(parsed.schoolShareRecipients) && parsed.schoolShareRecipients.length > 0
                 ? parsed.schoolShareRecipients
-                : WOF_DEFAULT_RECIPIENTS.map((r) => ({ ...r })),
+                : (nextWof ? WOF_DEFAULT_RECIPIENTS : STANDARD_DEFAULT_RECIPIENTS).map((r) => ({ ...r })),
           }));
           return;
         }
@@ -556,6 +565,98 @@ export function SpecialSettlementSheetPanel({
     toast.success(`Matched columns to filled terms: ${buildTermsSummary(filled)}.`);
   };
 
+  const syncAllTermsFromRegisters = () => {
+    if (!schoolId || typeof window === 'undefined') {
+      toast.error('Select a partner school first.');
+      return;
+    }
+    const classifySec = (cls: string): 'primary' | 'junior_secondary' | 'senior_secondary' => {
+      if (/\b(sss|ss\s*[1-3]|senior|grade\s*1[0-2]|year\s*1[0-2])\b/i.test(cls)) return 'senior_secondary';
+      if (/\b(jss|js\s*[1-3]|junior|grade\s*[7-9]|year\s*[7-9])\b/i.test(cls)) return 'junior_secondary';
+      return 'primary';
+    };
+    const nextPupils = { ...cfg.pupils };
+    const nextSss = { ...(cfg.sssPupils ?? { t1: '', t2: '', t3: '' }) };
+    const nextAudits: Partial<Record<SettlementTermKey, SettlementSourceAudit>> = { ...(cfg.sourceAudits ?? {}) };
+    const foundTerms: SettlementTermKey[] = [];
+
+    (['1', '2', '3'] as const).forEach((t) => {
+      const pKey = t === '1' ? 't1' : t === '2' ? 't2' : 't3';
+      let rows: Array<{ class_label?: string; receipt_no?: string; payment_date?: string; amount?: number }> = [];
+      try {
+        const raw =
+          localStorage.getItem(`rillcod_manual_collection_sheet_${schoolId}_${startYr}_T${t}`)
+          || localStorage.getItem(`rillcod_manual_sheet_v1_${schoolId}_${startYr}_${t}`);
+        if (raw) rows = JSON.parse(raw);
+      } catch { /* ignore */ }
+      if (!Array.isArray(rows) || rows.length === 0) return;
+
+      const filtered =
+        cfg.section === 'secondary'
+          ? rows.filter((r) => {
+            const s = classifySec(r.class_label || '');
+            return s === 'junior_secondary' || s === 'senior_secondary';
+          })
+          : rows.filter((r) => classifySec(r.class_label || '') === cfg.section);
+
+      if (filtered.length === 0) return;
+      foundTerms.push(t);
+
+      let jssCount: number | undefined;
+      let sssCount: number | undefined;
+      if (cfg.section === 'secondary') {
+        jssCount = filtered.filter((r) => classifySec(r.class_label || '') === 'junior_secondary').length;
+        sssCount = filtered.filter((r) => classifySec(r.class_label || '') === 'senior_secondary').length;
+        nextPupils[pKey] = String(jssCount);
+        nextSss[pKey] = String(sssCount);
+      } else {
+        nextPupils[pKey] = String(filtered.length);
+      }
+
+      const receipts = filtered.map((r) => String(r.receipt_no || '').trim()).filter(Boolean).sort();
+      const dates = filtered.map((r) => String(r.payment_date || '').trim()).filter(Boolean).sort();
+      const fmtDmyLocal = (iso: string) => {
+        const d = new Date(/^\d{4}-\d{2}-\d{2}$/.test(iso) ? `${iso}T00:00:00` : iso);
+        return Number.isNaN(d.getTime()) ? iso : `${d.getDate()}/${d.getMonth() + 1}/${d.getFullYear()}`;
+      };
+      const totalAmount = filtered.reduce((s, r) => s + (Number(r.amount) || 0), 0);
+      const fp = `${schoolId}|${startYr}|${t}|${filtered.length}|${totalAmount}|${receipts.join(',')}`;
+      let h = 2166136261;
+      for (let i = 0; i < fp.length; i++) {
+        h ^= fp.charCodeAt(i);
+        h = Math.imul(h, 16777619);
+      }
+      nextAudits[t] = {
+        termNumber: t,
+        receiptedCount: filtered.length,
+        totalAmount,
+        receiptRange:
+          receipts.length === 0 ? undefined : receipts.length === 1 ? receipts[0] : `${receipts[0]} – ${receipts[receipts.length - 1]}`,
+        paymentPeriod:
+          dates.length === 0 ? undefined : dates[0] === dates[dates.length - 1] ? fmtDmyLocal(dates[0]) : `${fmtDmyLocal(dates[0])} – ${fmtDmyLocal(dates[dates.length - 1])}`,
+        ...(cfg.section === 'secondary' ? { jssCount, sssCount } : {}),
+        checksum: `AUD-${(h >>> 0).toString(16).toUpperCase().padStart(8, '0')}`,
+        linkedAt: new Date().toISOString(),
+      };
+    });
+
+    if (foundTerms.length === 0) {
+      toast.info('No saved Fee Collection Register rows found for this section yet.');
+      return;
+    }
+
+    setCfg((p) => ({
+      ...p,
+      pupils: nextPupils,
+      sssPupils: nextSss,
+      includedTerms: foundTerms,
+      scopeMode: foundTerms.length === 1 ? 'single_term' : 'full_session',
+      activeTerm: foundTerms[0],
+      sourceAudits: nextAudits,
+    }));
+    toast.success(`Synced & verified ${foundTerms.map((t) => `Term ${t}`).join(', ')} from Fee Collection Registers.`);
+  };
+
   const pullActivePupilCount = async (targetTerm: SettlementTermKey) => {
     if (!schoolId) {
       toast.error('Select a partner school above first.');
@@ -696,12 +797,12 @@ export function SpecialSettlementSheetPanel({
       vGrand: string,
       rowClass = '',
     ) => isSingle
-      ? `<tr class="${rowClass}">
+        ? `<tr class="${rowClass}">
            <td class="item-col">${label}</td>
            <td class="num-col">${rateText}</td>
            <td class="num-col grand-col">${vGrand}</td>
          </tr>`
-      : `<tr class="${rowClass}">
+        : `<tr class="${rowClass}">
            <td class="item-col">${label}</td>
            <td class="num-col">${rateText}</td>
            ${activeTerms.map((t) => `<td class="num-col">${byTerm[t]}</td>`).join('')}
@@ -764,43 +865,43 @@ export function SpecialSettlementSheetPanel({
       highlightFinal: boolean,
     ) => `
         ${rowCells(
-        `NO. OF ${unitLabel}`,
-        '—',
-        { '1': fmtTermNum(cols.t1.count), '2': fmtTermNum(cols.t2.count), '3': fmtTermNum(cols.t3.count) },
-        String(cols.grand.count),
-      )}
+      `NO. OF ${unitLabel}`,
+      '—',
+      { '1': fmtTermNum(cols.t1.count), '2': fmtTermNum(cols.t2.count), '3': fmtTermNum(cols.t3.count) },
+      String(cols.grand.count),
+    )}
         ${rowCells(
-        'AMOUNT PAID (GROSS)',
-        fmtNaira(g, currency),
-        { '1': fmtTermMoney(cols.t1.amountPaid), '2': fmtTermMoney(cols.t2.amountPaid), '3': fmtTermMoney(cols.t3.amountPaid) },
-        fmtNaira(cols.grand.amountPaid, currency),
-      )}
+      'AMOUNT PAID (GROSS)',
+      fmtNaira(g, currency),
+      { '1': fmtTermMoney(cols.t1.amountPaid), '2': fmtTermMoney(cols.t2.amountPaid), '3': fmtTermMoney(cols.t3.amountPaid) },
+      fmtNaira(cols.grand.amountPaid, currency),
+    )}
         ${showDedRow ? rowCells(
-        escapeHtml(dedLabel),
-        fmtNaira(f, currency),
-        { '1': fmtTermMoney(cols.t1.facilities), '2': fmtTermMoney(cols.t2.facilities), '3': fmtTermMoney(cols.t3.facilities) },
-        fmtNaira(cols.grand.facilities, currency),
-      ) : ''}
+      escapeHtml(dedLabel),
+      fmtNaira(f, currency),
+      { '1': fmtTermMoney(cols.t1.facilities), '2': fmtTermMoney(cols.t2.facilities), '3': fmtTermMoney(cols.t3.facilities) },
+      fmtNaira(cols.grand.facilities, currency),
+    ) : ''}
         ${showDedRow ? rowCells(
-        `BALANCE PER ${unitLabel === 'PUPILS' ? 'PUPIL' : 'STUDENT'} (NET)`,
-        fmtNaira(b, currency),
-        { '1': fmtTermMoney(cols.t1.balance), '2': fmtTermMoney(cols.t2.balance), '3': fmtTermMoney(cols.t3.balance) },
-        fmtNaira(cols.grand.balance, currency),
-        'subtotal-row',
-      ) : ''}
+      `BALANCE PER ${unitLabel === 'PUPILS' ? 'PUPIL' : 'STUDENT'} (NET)`,
+      fmtNaira(b, currency),
+      { '1': fmtTermMoney(cols.t1.balance), '2': fmtTermMoney(cols.t2.balance), '3': fmtTermMoney(cols.t3.balance) },
+      fmtNaira(cols.grand.balance, currency),
+      'subtotal-row',
+    ) : ''}
         ${rowCells(
-        `EXTERNAL INSTRUCTORS — RILLCOD (${calc.rPct}%)`,
-        `${calc.rPct}%`,
-        { '1': fmtTermMoney(cols.t1.rillcod), '2': fmtTermMoney(cols.t2.rillcod), '3': fmtTermMoney(cols.t3.rillcod) },
-        fmtNaira(cols.grand.rillcod, currency),
-        highlightFinal ? 'highlight-row' : '',
-      )}
+      `EXTERNAL INSTRUCTORS — RILLCOD (${calc.rPct}%)`,
+      `${calc.rPct}%`,
+      { '1': fmtTermMoney(cols.t1.rillcod), '2': fmtTermMoney(cols.t2.rillcod), '3': fmtTermMoney(cols.t3.rillcod) },
+      fmtNaira(cols.grand.rillcod, currency),
+      highlightFinal ? 'highlight-row' : '',
+    )}
         ${rowCells(
-        `SCHOOL / OTHERS (${calc.sPct}%)`,
-        `${calc.sPct}%`,
-        { '1': fmtTermMoney(cols.t1.schoolOthers), '2': fmtTermMoney(cols.t2.schoolOthers), '3': fmtTermMoney(cols.t3.schoolOthers) },
-        fmtNaira(cols.grand.schoolOthers, currency),
-      )}`;
+      `SCHOOL / OTHERS (${calc.sPct}%)`,
+      `${calc.sPct}%`,
+      { '1': fmtTermMoney(cols.t1.schoolOthers), '2': fmtTermMoney(cols.t2.schoolOthers), '3': fmtTermMoney(cols.t3.schoolOthers) },
+      fmtNaira(cols.grand.schoolOthers, currency),
+    )}`;
 
     const accountBodyHtml = calc.isSec
       ? `
@@ -864,8 +965,8 @@ export function SpecialSettlementSheetPanel({
             <div class="doc-tag">${tagLine}</div>
           </div>
           ${showRillcodLogo
-            ? `<img src="${rillcodLogoSrc}" alt="Rillcod" class="doc-logo-right" onerror="this.style.display='none'" />`
-            : `<div class="doc-logo-spacer"></div>`}
+        ? `<img src="${rillcodLogoSrc}" alt="Rillcod" class="doc-logo-right" onerror="this.style.display='none'" />`
+        : `<div class="doc-logo-spacer"></div>`}
         </div>
       </div>`;
 
@@ -895,17 +996,17 @@ export function SpecialSettlementSheetPanel({
 
     const auditSummaryText = linkedAudits.length > 0
       ? linkedAudits
-          .map((a) => {
-            const parts = [
-              `T${a.termNumber}: ${a.receiptedCount} verified receipt${a.receiptedCount === 1 ? '' : 's'}`,
-              a.receiptRange ? `(${a.receiptRange})` : '',
-              a.paymentPeriod ? a.paymentPeriod : '',
-              a.sourceRef ? `Src ${a.sourceRef}` : '',
-              `Audit ${a.checksum}`,
-            ].filter(Boolean);
-            return parts.join(' · ');
-          })
-          .join('  |  ')
+        .map((a) => {
+          const parts = [
+            `T${a.termNumber}: ${a.receiptedCount} verified receipt${a.receiptedCount === 1 ? '' : 's'}`,
+            a.receiptRange ? `(${a.receiptRange})` : '',
+            a.paymentPeriod ? a.paymentPeriod : '',
+            a.sourceRef ? `Src ${a.sourceRef}` : '',
+            `Audit ${a.checksum}`,
+          ].filter(Boolean);
+          return parts.join(' · ');
+        })
+        .join('  |  ')
       : '';
 
     const docFooterLine = `
@@ -960,9 +1061,9 @@ export function SpecialSettlementSheetPanel({
            <td class="item-col">${calc.sPct}% FOR SCHOOL / OTHERS (POOL)</td>
            <td style="text-align:center;font-weight:900">${calc.recipientPctTotal}%</td>
            ${activeTerms.map((t) => {
-             const v = adminTermVal(calc, t);
-             return `<td class="num-col">${v ? fmtNaira(v, currency) : '—'}</td>`;
-           }).join('')}
+        const v = adminTermVal(calc, t);
+        return `<td class="num-col">${v ? fmtNaira(v, currency) : '—'}</td>`;
+      }).join('')}
            <td class="num-col grand-col">${fmtNaira(calc.grand.schoolOthers, currency)}</td>
            <td style="text-align:center;color:#64748b">—</td>
          </tr>`;
@@ -982,9 +1083,9 @@ export function SpecialSettlementSheetPanel({
           <td class="item-col">${escapeHtml(r.role)}</td>
           <td style="text-align:center;font-weight:800">${r.pctNum}</td>
           ${activeTerms.map((t) => {
-            const amt = t === '1' ? r.t1Amt : t === '2' ? r.t2Amt : r.t3Amt;
-            return `<td class="num-col">${amt ? fmtNaira(amt, currency) : '—'}</td>`;
-          }).join('')}
+          const amt = t === '1' ? r.t1Amt : t === '2' ? r.t2Amt : r.t3Amt;
+          return `<td class="num-col">${amt ? fmtNaira(amt, currency) : '—'}</td>`;
+        }).join('')}
           <td class="num-col grand-col">${r.grandAmt ? fmtNaira(r.grandAmt, currency) : '—'}</td>
           <td style="text-align:center;font-family:monospace;font-weight:700;letter-spacing:0.4px">${acct}</td>
         </tr>`;
@@ -1009,9 +1110,9 @@ export function SpecialSettlementSheetPanel({
              <td class="item-col" style="color:#475569">↳ JUNIOR SECONDARY (JNR) ${calc.sPct}% POOL</td>
              <td style="text-align:center;color:#64748b">JNR</td>
              ${activeTerms.map((t) => {
-               const v = adminTermVal(calc.jss, t);
-               return `<td class="num-col">${v ? fmtNaira(v, currency) : '—'}</td>`;
-             }).join('')}
+          const v = adminTermVal(calc.jss, t);
+          return `<td class="num-col">${v ? fmtNaira(v, currency) : '—'}</td>`;
+        }).join('')}
              <td class="num-col">${fmtNaira(calc.jss.grand.schoolOthers, currency)}</td>
              <td style="text-align:center;color:#64748b">—</td>
            </tr>
@@ -1019,9 +1120,9 @@ export function SpecialSettlementSheetPanel({
              <td class="item-col" style="color:#475569">↳ SENIOR SECONDARY (SNR) ${calc.sPct}% POOL</td>
              <td style="text-align:center;color:#64748b">SNR</td>
              ${activeTerms.map((t) => {
-               const v = adminTermVal(calc.sss, t);
-               return `<td class="num-col">${v ? fmtNaira(v, currency) : '—'}</td>`;
-             }).join('')}
+          const v = adminTermVal(calc.sss, t);
+          return `<td class="num-col">${v ? fmtNaira(v, currency) : '—'}</td>`;
+        }).join('')}
              <td class="num-col">${fmtNaira(calc.sss.grand.schoolOthers, currency)}</td>
              <td style="text-align:center;color:#64748b">—</td>
            </tr>`
@@ -1068,9 +1169,9 @@ export function SpecialSettlementSheetPanel({
                    <td class="item-col">TOTAL DISBURSED (${calc.sPct}% POOL)</td>
                    <td style="text-align:center">${calc.recipientPctTotal}%</td>
                    ${activeTerms.map((t) => {
-                     const v = adminTermVal(calc, t);
-                     return `<td class="num-col">${v ? fmtNaira(v, currency) : '—'}</td>`;
-                   }).join('')}
+          const v = adminTermVal(calc, t);
+          return `<td class="num-col">${v ? fmtNaira(v, currency) : '—'}</td>`;
+        }).join('')}
                    <td class="num-col">${fmtNaira(calc.grand.schoolOthers, currency)}</td>
                    <td style="text-align:center;font-size:10px">${showDedRow ? `+ Facilities ${fmtNaira(calc.grand.facilities, currency)}` : `${calc.recipients.length} office${calc.recipients.length === 1 ? '' : 's'}`}</td>
                  </tr>`}
@@ -1167,7 +1268,7 @@ export function SpecialSettlementSheetPanel({
   <strong style="font-size:12px">${escapeHtml(titleLabel)}</strong>
   <div style="display:flex;gap:8px">
     <button type="button" class="tb-btn tb-btn-primary" onclick="window.print()">Print / Save PDF</button>
-    <button type="button" class="tb-btn" onclick="window.close()">Close</button>
+    <button type="button" class="tb-btn" onclick="window.close(); if (!window.closed) history.back();">Close</button>
   </div>
 </div>
 ${pagesHtml}
@@ -1495,6 +1596,16 @@ ${autoPrint ? '<script>window.onload = () => { setTimeout(() => window.print(), 
           ))}
         </div>
         <div className="flex items-center gap-2 flex-wrap">
+          {schoolId && (
+            <button
+              type="button"
+              onClick={syncAllTermsFromRegisters}
+              className="rounded-lg border border-slate-300 dark:border-border bg-card hover:bg-muted px-2.5 py-1.5 text-[10px] font-black uppercase tracking-wider text-foreground transition-colors"
+              title="Scan Terms 1, 2 & 3 saved Fee Collection Registers for this section and auto-sync counts + audit hashes"
+            >
+              Sync All Terms
+            </button>
+          )}
           {sourceAudit && sourceAudit.receiptedCount > 0 && (
             <button
               type="button"
@@ -1964,6 +2075,29 @@ ${autoPrint ? '<script>window.onload = () => { setTimeout(() => window.print(), 
               >
                 Total: {calc.recipientPctTotal}%
               </span>
+              {Math.abs(calc.recipientPctTotal - 100) >= 0.01 && calc.recipients.length > 0 && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    const diff = Math.round((100 - calc.recipientPctTotal) * 100) / 100;
+                    setCfg((p) => {
+                      if (!p.schoolShareRecipients?.length) return p;
+                      const first = p.schoolShareRecipients[0];
+                      const nextFirstPct = Math.max(0, Math.round(((parseFloat(first.pct) || 0) + diff) * 100) / 100);
+                      return {
+                        ...p,
+                        schoolShareRecipients: p.schoolShareRecipients.map((r, idx) =>
+                          idx === 0 ? { ...r, pct: String(nextFirstPct) } : r,
+                        ),
+                      };
+                    });
+                    toast.success('Balanced recipient percentages cleanly to 100%.');
+                  }}
+                  className="rounded-lg border border-rose-500/35 bg-rose-500/10 hover:bg-rose-500/20 px-2.5 py-1 text-[10px] font-black uppercase tracking-wider text-rose-700 dark:text-rose-300 transition-colors"
+                >
+                  Auto-Balance 100%
+                </button>
+              )}
               <button
                 type="button"
                 onClick={() =>
@@ -2101,60 +2235,42 @@ ${autoPrint ? '<script>window.onload = () => { setTimeout(() => window.print(), 
         </div>
       </div>
 
-      {/* Action Buttons: Consolidated Documents + PDF/Word/Excel */}
-      <div className="grid grid-cols-2 sm:flex sm:flex-wrap items-center gap-2 pt-2 border-t border-border">
+      {/* Consolidated Print & Export Bar */}
+      <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-border">
         <button
           type="button"
           onClick={() => openPrint(cfg.includeSchoolShareDoc !== false ? 'both' : 'account')}
-          className="col-span-2 sm:col-span-1 inline-flex min-h-11 items-center justify-center gap-1.5 rounded-xl bg-slate-900 hover:bg-slate-800 dark:bg-primary dark:text-primary-foreground px-4 py-2.5 text-xs font-black text-white shadow-sm transition-colors"
+          className="inline-flex min-h-11 items-center justify-center gap-1.5 rounded-xl bg-slate-900 hover:bg-slate-800 dark:bg-primary dark:text-primary-foreground px-4 py-2.5 text-xs font-black text-white shadow-sm transition-colors"
         >
           <PrinterIcon className="h-4 w-4" />
-          <span>{cfg.includeSchoolShareDoc !== false ? 'Print Both (2-Doc Pack)' : 'Print Settlement Sheet'}</span>
+          <span>{cfg.includeSchoolShareDoc !== false ? 'Print Consolidated Pack (2 Pages)' : 'Print Settlement Sheet'}</span>
         </button>
-        {cfg.includeSchoolShareDoc !== false && (
-          <>
-            <button
-              type="button"
-              onClick={() => openPrint('account')}
-              className="inline-flex min-h-10 items-center gap-1.5 rounded-xl bg-emerald-800 hover:bg-emerald-900 px-3.5 py-2 text-xs font-black text-white shadow-sm transition-colors"
-            >
-              <PrinterIcon className="h-4 w-4" />
-              <span>Doc 1: Account ({calc.rPct}%/{calc.sPct}%)</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => openPrint('admin')}
-              className="inline-flex min-h-10 items-center gap-1.5 rounded-xl border border-slate-300 dark:border-border bg-background hover:bg-muted px-3.5 py-2 text-xs font-bold text-foreground transition-colors"
-            >
-              <PrinterIcon className="h-4 w-4" />
-              <span>Doc 2: {calc.sPct}% School/Others</span>
-            </button>
-          </>
-        )}
-        <button
-          type="button"
-          onClick={() => void handleExportPdf()}
-          className="inline-flex min-h-10 items-center gap-1.5 rounded-xl border border-rose-500/35 bg-rose-500/10 hover:bg-rose-500/20 px-3 py-2 text-xs font-black text-rose-700 dark:text-rose-300 transition-colors"
-        >
-          <ArrowDownTrayIcon className="h-4 w-4" />
-          <span>PDF</span>
-        </button>
-        <button
-          type="button"
-          onClick={handleExportDoc}
-          className="inline-flex min-h-10 items-center gap-1.5 rounded-xl border border-sky-500/35 bg-sky-500/10 hover:bg-sky-500/20 px-3 py-2 text-xs font-black text-sky-800 dark:text-sky-300 transition-colors"
-        >
-          <ArrowDownTrayIcon className="h-4 w-4" />
-          <span>Word (.docx)</span>
-        </button>
-        <button
-          type="button"
-          onClick={handleExportXlsx}
-          className="inline-flex min-h-10 items-center gap-1.5 rounded-xl border border-emerald-600/35 bg-emerald-500/10 hover:bg-emerald-500/20 px-3 py-2 text-xs font-black text-emerald-800 dark:text-emerald-300 transition-colors"
-        >
-          <ArrowDownTrayIcon className="h-4 w-4" />
-          <span>Excel (.xlsx)</span>
-        </button>
+        <div className="inline-flex flex-wrap items-center gap-1.5">
+          <button
+            type="button"
+            onClick={() => void handleExportPdf()}
+            className="inline-flex min-h-10 items-center gap-1.5 rounded-xl border border-rose-500/35 bg-rose-500/10 hover:bg-rose-500/20 px-3 py-2 text-xs font-black text-rose-700 dark:text-rose-300 transition-colors"
+          >
+            <ArrowDownTrayIcon className="h-4 w-4" />
+            <span>PDF</span>
+          </button>
+          <button
+            type="button"
+            onClick={handleExportDoc}
+            className="inline-flex min-h-10 items-center gap-1.5 rounded-xl border border-sky-500/35 bg-sky-500/10 hover:bg-sky-500/20 px-3 py-2 text-xs font-black text-sky-800 dark:text-sky-300 transition-colors"
+          >
+            <ArrowDownTrayIcon className="h-4 w-4" />
+            <span>Word (.docx)</span>
+          </button>
+          <button
+            type="button"
+            onClick={handleExportXlsx}
+            className="inline-flex min-h-10 items-center gap-1.5 rounded-xl border border-emerald-600/35 bg-emerald-500/10 hover:bg-emerald-500/20 px-3 py-2 text-xs font-black text-emerald-800 dark:text-emerald-300 transition-colors"
+          >
+            <ArrowDownTrayIcon className="h-4 w-4" />
+            <span>Excel (.xlsx)</span>
+          </button>
+        </div>
         {onDocumentPrinted && (
           <button
             type="button"
@@ -2166,11 +2282,14 @@ ${autoPrint ? '<script>window.onload = () => { setTimeout(() => window.print(), 
         )}
         <button
           type="button"
-          onClick={() => setCanvasOpen((v) => !v)}
+          onClick={() => {
+            setPreviewFullscreen(false);
+            setCanvasOpen((v) => !v);
+          }}
           className="inline-flex min-h-10 items-center gap-1.5 rounded-xl border border-border bg-background hover:bg-muted px-3 py-2 text-xs font-bold text-foreground transition-colors ml-auto"
         >
           <EyeIcon className="h-4 w-4" />
-          <span>{canvasOpen ? 'Hide Live Canvas' : 'Show Live Canvas'}</span>
+          <span>{canvasOpen ? 'Hide Preview' : 'Show Preview'}</span>
         </button>
       </div>
 
@@ -2179,7 +2298,7 @@ ${autoPrint ? '<script>window.onload = () => { setTimeout(() => window.print(), 
         <div
           className={
             previewFullscreen
-              ? 'fixed inset-0 z-50 flex flex-col bg-slate-900/95 backdrop-blur-sm p-2 sm:p-4'
+              ? 'fixed inset-0 z-[10060] flex flex-col bg-slate-900/95 backdrop-blur-sm p-2 sm:p-4'
               : 'rounded-xl border-2 border-primary/30 overflow-hidden bg-slate-100 dark:bg-slate-900'
           }
         >
@@ -2253,21 +2372,25 @@ ${autoPrint ? '<script>window.onload = () => { setTimeout(() => window.print(), 
               </button>
               <button
                 type="button"
-                onClick={() => iframeRef.current?.contentWindow?.print()}
-                className="inline-flex items-center gap-1 rounded-lg bg-slate-900 hover:bg-slate-800 px-3 py-1.5 text-[11px] font-black text-white transition-colors"
+                onClick={() => openPrint(canvasTab)}
+                className="inline-flex min-h-9 items-center gap-1 rounded-lg bg-slate-900 hover:bg-slate-800 px-3 py-1.5 text-[11px] font-black text-white transition-colors"
               >
-                <PrinterIcon className="h-3.5 w-3.5" /> Print
+                <PrinterIcon className="h-3.5 w-3.5" /> Print {canvasTab === 'both' ? 'Both' : canvasTab === 'account' ? 'Doc 1' : 'Doc 2'}
               </button>
               <button
                 type="button"
                 onClick={() => {
-                  setPreviewFullscreen(false);
-                  setCanvasOpen(false);
+                  if (previewFullscreen) {
+                    setPreviewFullscreen(false);
+                  } else {
+                    setCanvasOpen(false);
+                  }
                 }}
-                aria-label="Hide live document canvas"
-                className="rounded-lg border border-border bg-card p-1 text-foreground hover:bg-muted"
+                aria-label={previewFullscreen ? 'Exit full screen preview' : 'Close live preview'}
+                className="inline-flex min-h-9 items-center gap-1 rounded-lg border border-rose-500/35 bg-rose-500/10 hover:bg-rose-500/20 px-2.5 py-1.5 text-[11px] font-black text-rose-700 dark:text-rose-300 transition-colors"
               >
                 <XMarkIcon className="h-4 w-4" />
+                <span>Close</span>
               </button>
             </div>
           </div>
