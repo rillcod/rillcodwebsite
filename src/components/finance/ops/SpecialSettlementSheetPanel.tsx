@@ -220,8 +220,6 @@ export function SpecialSettlementSheetPanel({
   currency = 'NGN',
   defaultRillcodPct,
   defaultFlatRate,
-  syncedReceiptCount = 0,
-  sourceAudit = null,
   editingRef,
   bankAccounts = [],
   recalledConfig,
@@ -302,22 +300,106 @@ export function SpecialSettlementSheetPanel({
 
   const storageKey = makeStorageKey(cfg.section);
 
+  const readRegistersForSection = (sec: SettlementSection) => {
+    const empty = {
+      pupils: { t1: '', t2: '', t3: '' },
+      sssPupils: { t1: '', t2: '', t3: '' },
+      audits: {} as Partial<Record<SettlementTermKey, SettlementSourceAudit>>,
+      foundTerms: [] as SettlementTermKey[],
+    };
+    if (!schoolId || typeof window === 'undefined') return empty;
+    const classifySec = (cls: string): 'primary' | 'junior_secondary' | 'senior_secondary' => {
+      if (/\b(sss|ss\s*[1-3]|senior|grade\s*1[0-2]|year\s*1[0-2])\b/i.test(cls)) return 'senior_secondary';
+      if (/\b(jss|js\s*[1-3]|junior|grade\s*[7-9]|year\s*[7-9])\b/i.test(cls)) return 'junior_secondary';
+      return 'primary';
+    };
+    const fmtDmyLocal = (iso: string) => {
+      const d = new Date(/^\d{4}-\d{2}-\d{2}$/.test(iso) ? `${iso}T00:00:00` : iso);
+      return Number.isNaN(d.getTime()) ? iso : `${d.getDate()}/${d.getMonth() + 1}/${d.getFullYear()}`;
+    };
+
+    (['1', '2', '3'] as const).forEach((t) => {
+      const pKey = t === '1' ? 't1' : t === '2' ? 't2' : 't3';
+      let rows: Array<{ class_label?: string; receipt_no?: string; payment_date?: string; amount?: number }> = [];
+      try {
+        const raw =
+          localStorage.getItem(`rillcod_manual_collection_sheet_${schoolId}_${startYr}_T${t}`)
+          || localStorage.getItem(`rillcod_manual_sheet_v1_${schoolId}_${startYr}_${t}`);
+        if (raw) rows = JSON.parse(raw);
+      } catch { /* ignore */ }
+      if (!Array.isArray(rows) || rows.length === 0) return;
+
+      const filtered =
+        sec === 'secondary'
+          ? rows.filter((r) => {
+            const s = classifySec(r.class_label || '');
+            return s === 'junior_secondary' || s === 'senior_secondary';
+          })
+          : rows.filter((r) => classifySec(r.class_label || '') === sec);
+      if (filtered.length === 0) return;
+
+      empty.foundTerms.push(t);
+      let jssCount: number | undefined;
+      let sssCount: number | undefined;
+      if (sec === 'secondary') {
+        jssCount = filtered.filter((r) => classifySec(r.class_label || '') === 'junior_secondary').length;
+        sssCount = filtered.filter((r) => classifySec(r.class_label || '') === 'senior_secondary').length;
+        empty.pupils[pKey] = String(jssCount);
+        empty.sssPupils[pKey] = String(sssCount);
+      } else {
+        empty.pupils[pKey] = String(filtered.length);
+      }
+
+      const receipts = filtered.map((r) => String(r.receipt_no || '').trim()).filter(Boolean).sort();
+      const dates = filtered.map((r) => String(r.payment_date || '').trim()).filter(Boolean).sort();
+      const totalAmount = filtered.reduce((s, r) => s + (Number(r.amount) || 0), 0);
+      const fp = `${schoolId}|${startYr}|${t}|${filtered.length}|${totalAmount}|${receipts.join(',')}`;
+      let h = 2166136261;
+      for (let i = 0; i < fp.length; i++) {
+        h ^= fp.charCodeAt(i);
+        h = Math.imul(h, 16777619);
+      }
+      empty.audits[t] = {
+        termNumber: t,
+        receiptedCount: filtered.length,
+        totalAmount,
+        receiptRange:
+          receipts.length === 0 ? undefined : receipts.length === 1 ? receipts[0] : `${receipts[0]} – ${receipts[receipts.length - 1]}`,
+        paymentPeriod:
+          dates.length === 0 ? undefined : dates[0] === dates[dates.length - 1] ? fmtDmyLocal(dates[0]) : `${fmtDmyLocal(dates[0])} – ${fmtDmyLocal(dates[dates.length - 1])}`,
+        ...(sec === 'secondary' ? { jssCount, sssCount } : {}),
+        checksum: `AUD-${(h >>> 0).toString(16).toUpperCase().padStart(8, '0')}`,
+        linkedAt: new Date().toISOString(),
+      };
+    });
+    return empty;
+  };
+
   const switchSection = (nextSec: SettlementSection) => {
     const nextWof = /word\s+of\s+faith/i.test(schoolName || '') || !schoolName;
+    const reg = readRegistersForSection(nextSec);
     if (typeof window !== 'undefined') {
       try {
         const raw = localStorage.getItem(makeStorageKey(nextSec));
         if (raw) {
           const parsed = JSON.parse(raw) as Partial<SettlementConfig>;
+          const savedPupils = { t1: '', t2: '', t3: '', ...(parsed.pupils ?? {}) };
+          const savedSss = { t1: '', t2: '', t3: '', ...(parsed.sssPupils ?? {}) };
+          const hasSavedCounts =
+            Boolean(savedPupils.t1 || savedPupils.t2 || savedPupils.t3 || savedSss.t1 || savedSss.t2 || savedSss.t3);
+          const useReg = !hasSavedCounts && reg.foundTerms.length > 0;
           setCfg((prev) => ({
             ...prev,
             ...parsed,
             section: nextSec,
             sessionLabel: defaultSessionLabel,
-            includedTerms: resolveIncludedTerms(parsed),
+            includedTerms: useReg ? reg.foundTerms : resolveIncludedTerms(parsed),
+            scopeMode: useReg ? (reg.foundTerms.length === 1 ? 'single_term' : 'full_session') : (parsed.scopeMode ?? prev.scopeMode),
+            activeTerm: useReg ? reg.foundTerms[0] : (parsed.activeTerm ?? prev.activeTerm),
             documentTitle: parsed.documentTitle || buildOfficialHeading(schoolName, nextSec),
-            pupils: { t1: '', t2: '', t3: '', ...(parsed.pupils ?? {}) },
-            sssPupils: { t1: '', t2: '', t3: '', ...(parsed.sssPupils ?? {}) },
+            pupils: useReg ? reg.pupils : savedPupils,
+            sssPupils: useReg ? reg.sssPupils : savedSss,
+            sourceAudits: useReg ? reg.audits : (parsed.sourceAudits ?? {}),
             schoolShareRecipients:
               Array.isArray(parsed.schoolShareRecipients) && parsed.schoolShareRecipients.length > 0
                 ? parsed.schoolShareRecipients
@@ -327,13 +409,18 @@ export function SpecialSettlementSheetPanel({
         }
       } catch { /* ignore */ }
     }
+    const useReg = reg.foundTerms.length > 0;
     setCfg((prev) => ({
       ...prev,
       section: nextSec,
       sessionLabel: defaultSessionLabel,
       documentTitle: buildOfficialHeading(schoolName, nextSec),
-      pupils: { t1: '', t2: '', t3: '' },
-      sssPupils: { t1: '', t2: '', t3: '' },
+      includedTerms: useReg ? reg.foundTerms : prev.includedTerms,
+      scopeMode: useReg ? (reg.foundTerms.length === 1 ? 'single_term' : 'full_session') : prev.scopeMode,
+      activeTerm: useReg ? reg.foundTerms[0] : prev.activeTerm,
+      pupils: useReg ? reg.pupils : { t1: '', t2: '', t3: '' },
+      sssPupils: useReg ? reg.sssPupils : { t1: '', t2: '', t3: '' },
+      sourceAudits: useReg ? reg.audits : {},
       preparedBy: prev.preparedBy || (nextWof ? WOF_DEFAULTS.preparedBy : ''),
       auditedBy: prev.auditedBy || (nextWof ? WOF_DEFAULTS.auditedBy : ''),
       approvedBy: prev.approvedBy || (nextWof ? WOF_DEFAULTS.approvedBy : ''),
@@ -637,116 +724,26 @@ export function SpecialSettlementSheetPanel({
     });
   };
 
-  const autoFitFilledTerms = () => {
-    const filled = (['1', '2', '3'] as const).filter((t) => {
-      const k = t === '1' ? 't1' : t === '2' ? 't2' : 't3';
-      const pCount = parseInt(cfg.pupils[k], 10) || 0;
-      const sCount = cfg.section === 'secondary' ? (parseInt(cfg.sssPupils?.[k] || '', 10) || 0) : 0;
-      return pCount + sCount > 0;
-    });
-    if (filled.length === 0) {
-      toast.info('Enter at least one term pupil count first to auto-fit.');
-      return;
-    }
-    setCfg((prev) => ({
-      ...prev,
-      includedTerms: filled,
-      scopeMode: filled.length === 1 ? 'single_term' : 'full_session',
-      activeTerm: filled[0],
-    }));
-    toast.success(`Matched columns to filled terms: ${buildTermsSummary(filled)}.`);
-  };
-
   const syncAllTermsFromRegisters = () => {
     if (!schoolId || typeof window === 'undefined') {
       toast.error('Select a partner school first.');
       return;
     }
-    const classifySec = (cls: string): 'primary' | 'junior_secondary' | 'senior_secondary' => {
-      if (/\b(sss|ss\s*[1-3]|senior|grade\s*1[0-2]|year\s*1[0-2])\b/i.test(cls)) return 'senior_secondary';
-      if (/\b(jss|js\s*[1-3]|junior|grade\s*[7-9]|year\s*[7-9])\b/i.test(cls)) return 'junior_secondary';
-      return 'primary';
-    };
-    const nextPupils = { ...cfg.pupils };
-    const nextSss = { ...(cfg.sssPupils ?? { t1: '', t2: '', t3: '' }) };
-    const nextAudits: Partial<Record<SettlementTermKey, SettlementSourceAudit>> = { ...(cfg.sourceAudits ?? {}) };
-    const foundTerms: SettlementTermKey[] = [];
-
-    (['1', '2', '3'] as const).forEach((t) => {
-      const pKey = t === '1' ? 't1' : t === '2' ? 't2' : 't3';
-      let rows: Array<{ class_label?: string; receipt_no?: string; payment_date?: string; amount?: number }> = [];
-      try {
-        const raw =
-          localStorage.getItem(`rillcod_manual_collection_sheet_${schoolId}_${startYr}_T${t}`)
-          || localStorage.getItem(`rillcod_manual_sheet_v1_${schoolId}_${startYr}_${t}`);
-        if (raw) rows = JSON.parse(raw);
-      } catch { /* ignore */ }
-      if (!Array.isArray(rows) || rows.length === 0) return;
-
-      const filtered =
-        cfg.section === 'secondary'
-          ? rows.filter((r) => {
-            const s = classifySec(r.class_label || '');
-            return s === 'junior_secondary' || s === 'senior_secondary';
-          })
-          : rows.filter((r) => classifySec(r.class_label || '') === cfg.section);
-
-      if (filtered.length === 0) return;
-      foundTerms.push(t);
-
-      let jssCount: number | undefined;
-      let sssCount: number | undefined;
-      if (cfg.section === 'secondary') {
-        jssCount = filtered.filter((r) => classifySec(r.class_label || '') === 'junior_secondary').length;
-        sssCount = filtered.filter((r) => classifySec(r.class_label || '') === 'senior_secondary').length;
-        nextPupils[pKey] = String(jssCount);
-        nextSss[pKey] = String(sssCount);
-      } else {
-        nextPupils[pKey] = String(filtered.length);
-      }
-
-      const receipts = filtered.map((r) => String(r.receipt_no || '').trim()).filter(Boolean).sort();
-      const dates = filtered.map((r) => String(r.payment_date || '').trim()).filter(Boolean).sort();
-      const fmtDmyLocal = (iso: string) => {
-        const d = new Date(/^\d{4}-\d{2}-\d{2}$/.test(iso) ? `${iso}T00:00:00` : iso);
-        return Number.isNaN(d.getTime()) ? iso : `${d.getDate()}/${d.getMonth() + 1}/${d.getFullYear()}`;
-      };
-      const totalAmount = filtered.reduce((s, r) => s + (Number(r.amount) || 0), 0);
-      const fp = `${schoolId}|${startYr}|${t}|${filtered.length}|${totalAmount}|${receipts.join(',')}`;
-      let h = 2166136261;
-      for (let i = 0; i < fp.length; i++) {
-        h ^= fp.charCodeAt(i);
-        h = Math.imul(h, 16777619);
-      }
-      nextAudits[t] = {
-        termNumber: t,
-        receiptedCount: filtered.length,
-        totalAmount,
-        receiptRange:
-          receipts.length === 0 ? undefined : receipts.length === 1 ? receipts[0] : `${receipts[0]} – ${receipts[receipts.length - 1]}`,
-        paymentPeriod:
-          dates.length === 0 ? undefined : dates[0] === dates[dates.length - 1] ? fmtDmyLocal(dates[0]) : `${fmtDmyLocal(dates[0])} – ${fmtDmyLocal(dates[dates.length - 1])}`,
-        ...(cfg.section === 'secondary' ? { jssCount, sssCount } : {}),
-        checksum: `AUD-${(h >>> 0).toString(16).toUpperCase().padStart(8, '0')}`,
-        linkedAt: new Date().toISOString(),
-      };
-    });
-
-    if (foundTerms.length === 0) {
-      toast.info('No saved Fee Collection Register rows found for this section yet.');
+    const reg = readRegistersForSection(cfg.section);
+    if (reg.foundTerms.length === 0) {
+      toast.info('No saved register rows found for this section yet.');
       return;
     }
-
     setCfg((p) => ({
       ...p,
-      pupils: nextPupils,
-      sssPupils: nextSss,
-      includedTerms: foundTerms,
-      scopeMode: foundTerms.length === 1 ? 'single_term' : 'full_session',
-      activeTerm: foundTerms[0],
-      sourceAudits: nextAudits,
+      pupils: { ...p.pupils, ...Object.fromEntries(reg.foundTerms.map((t) => [t === '1' ? 't1' : t === '2' ? 't2' : 't3', reg.pupils[t === '1' ? 't1' : t === '2' ? 't2' : 't3']])) },
+      sssPupils: { ...(p.sssPupils ?? { t1: '', t2: '', t3: '' }), ...Object.fromEntries(reg.foundTerms.map((t) => [t === '1' ? 't1' : t === '2' ? 't2' : 't3', reg.sssPupils[t === '1' ? 't1' : t === '2' ? 't2' : 't3']])) },
+      includedTerms: reg.foundTerms,
+      scopeMode: reg.foundTerms.length === 1 ? 'single_term' : 'full_session',
+      activeTerm: reg.foundTerms[0],
+      sourceAudits: { ...(p.sourceAudits ?? {}), ...reg.audits },
     }));
-    toast.success(`Synced & verified ${foundTerms.map((t) => `Term ${t}`).join(', ')} from Fee Collection Registers.`);
+    toast.success(`Synced ${reg.foundTerms.map((t) => `Term ${t}`).join(', ')} from registers.`);
   };
 
   const pullActivePupilCount = async (targetTerm: SettlementTermKey) => {
@@ -1646,16 +1643,14 @@ ${autoPrint ? '<script>window.onload = () => { setTimeout(() => window.print(), 
 
   return (
     <div className="rounded-2xl border border-border bg-card p-4 sm:p-5 space-y-4 shadow-sm">
-      <div className="flex flex-wrap items-start justify-between gap-3 border-b border-border pb-3">
+      {/* Clean Compact Header + Preset Pills */}
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border pb-3">
         <div>
-          <span className="inline-flex items-center rounded-full bg-emerald-100 text-emerald-950 border border-emerald-300 dark:bg-emerald-500/15 dark:text-emerald-200 dark:border-emerald-500/30 px-2.5 py-0.5 text-[10px] font-black uppercase tracking-wider">
-            Consolidated 2-Document Settlement
-          </span>
-          <h3 className="mt-1.5 text-sm sm:text-base font-black text-foreground">
-            Fee Deduction + {calc.rPct}% / {calc.sPct}% Split &amp; School Share Sheets
+          <h3 className="text-sm sm:text-base font-black text-foreground">
+            Split &amp; Settlement ({calc.rPct}% / {calc.sPct}%)
           </h3>
-          <p className="text-xs text-muted-foreground mt-0.5">
-            Consolidates the 3 manual sheets into <strong>1 Account Settlement Sheet</strong> (Fees − Facilities = Balance → {calc.rPct}%/{calc.sPct}% split) + <strong>1 School Share Admin Sheet</strong> across Terms 1–3 with automatic Grand Totals.
+          <p className="text-[11px] text-muted-foreground">
+            {cfg.documentTitle} · {cfg.sessionLabel}
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-1.5 shrink-0">
@@ -1672,11 +1667,11 @@ ${autoPrint ? '<script>window.onload = () => { setTimeout(() => window.print(), 
                 rillcodPct: defaultRillcodPct || '70',
                 schoolShareRecipients: STANDARD_DEFAULT_RECIPIENTS.map((r) => ({ ...r })),
               }));
-              toast.success('Switched to Standard Partner Split (no facility deduction, 1-page Account Settlement).');
+              toast.success('Switched to Standard Split (no deduction, 1-page Account Settlement).');
             }}
-            className="rounded-xl border border-slate-300 dark:border-border bg-background hover:bg-muted px-3 py-1.5 text-xs font-bold text-foreground transition-colors"
+            className="rounded-lg border border-border bg-background hover:bg-muted px-2.5 py-1.5 text-[11px] font-bold text-foreground transition-colors"
           >
-            Standard Split Preset
+            Standard Split
           </button>
           <button
             type="button"
@@ -1697,30 +1692,29 @@ ${autoPrint ? '<script>window.onload = () => { setTimeout(() => window.print(), 
                 auditedBy: WOF_DEFAULTS.auditedBy,
                 approvedBy: WOF_DEFAULTS.approvedBy,
               }));
-              toast.success('Loaded Word of Faith preset (₦20,000 − ₦5,000 = ₦15,000 @ 65% / 35% + 8-office Doc 2).');
+              toast.success('Loaded Word of Faith preset (65% / 35% + Doc 2).');
             }}
-            className="rounded-xl border border-emerald-600/35 bg-emerald-500/10 hover:bg-emerald-500/20 px-3 py-1.5 text-xs font-black text-emerald-800 dark:text-emerald-300 transition-colors"
+            className="rounded-lg border border-emerald-600/35 bg-emerald-500/10 hover:bg-emerald-500/20 px-2.5 py-1.5 text-[11px] font-black text-emerald-800 dark:text-emerald-300 transition-colors"
           >
             Word of Faith Preset
           </button>
         </div>
       </div>
 
-      {/* School Section Switcher (Primary / JNR / SNR / Combined Secondary) */}
-      <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-border bg-muted/30 px-3 py-2">
+      {/* Unified Section, Terms & Single Register Sync Bar */}
+      <div className="flex flex-wrap items-center justify-between gap-2.5 rounded-xl border border-border bg-muted/25 px-3 py-2.5">
         <div className="flex items-center gap-1.5 flex-wrap">
-          <span className="text-[10px] font-black uppercase tracking-wider text-muted-foreground mr-1">School Section:</span>
           {([
             { id: 'primary' as const, label: 'Primary' },
-            { id: 'junior_secondary' as const, label: 'Junior Sec (JNR)' },
-            { id: 'senior_secondary' as const, label: 'Senior Sec (SNR)' },
-            { id: 'secondary' as const, label: 'Secondary (JNR + SNR Separate)' },
+            { id: 'junior_secondary' as const, label: 'JSS' },
+            { id: 'senior_secondary' as const, label: 'SSS' },
+            { id: 'secondary' as const, label: 'Secondary (JSS+SSS)' },
           ]).map((sec) => (
             <button
               key={sec.id}
               type="button"
               onClick={() => switchSection(sec.id)}
-              className={`px-3 py-1.5 rounded-lg text-xs font-black transition-colors ${cfg.section === sec.id
+              className={`px-2.5 py-1.5 rounded-lg text-xs font-black transition-colors ${cfg.section === sec.id
                 ? 'bg-slate-900 text-white dark:bg-primary dark:text-primary-foreground shadow-sm'
                 : 'border border-border bg-card text-muted-foreground hover:text-foreground'
                 }`}
@@ -1729,68 +1723,39 @@ ${autoPrint ? '<script>window.onload = () => { setTimeout(() => window.print(), 
             </button>
           ))}
         </div>
-        <div className="flex items-center gap-2 flex-wrap">
+
+        <div className="flex items-center gap-1.5 flex-wrap">
+          {([
+            { num: '1' as const, label: '1st Term' },
+            { num: '2' as const, label: '2nd Term' },
+            { num: '3' as const, label: '3rd Term' },
+          ]).map((t) => {
+            const checked = calc.activeTerms.includes(t.num);
+            return (
+              <button
+                key={t.num}
+                type="button"
+                onClick={() => toggleTerm(t.num)}
+                aria-pressed={checked}
+                className={`inline-flex items-center gap-1 rounded-lg border px-2.5 py-1.5 text-xs font-black transition-colors ${checked
+                  ? 'border-slate-900 bg-slate-900 text-white dark:border-primary dark:bg-primary dark:text-primary-foreground shadow-sm'
+                  : 'border-border bg-card text-muted-foreground hover:text-foreground'
+                  }`}
+              >
+                <span>{checked ? '✓' : '+'}</span>
+                <span>{t.label}</span>
+              </button>
+            );
+          })}
           {schoolId && (
             <button
               type="button"
               onClick={syncAllTermsFromRegisters}
-              className="rounded-lg border border-slate-300 dark:border-border bg-card hover:bg-muted px-2.5 py-1.5 text-[10px] font-black uppercase tracking-wider text-foreground transition-colors"
-              title="Scan Terms 1, 2 & 3 saved Fee Collection Registers for this section and auto-sync counts + audit hashes"
+              className="inline-flex items-center gap-1 rounded-lg bg-emerald-800 hover:bg-emerald-900 px-3 py-1.5 text-xs font-black text-white shadow-sm transition-colors"
+              title="Sync Terms 1–3 counts and verified audit IDs from saved registers"
             >
-              Sync All Terms
-            </button>
-          )}
-          {sourceAudit && sourceAudit.receiptedCount > 0 && (
-            <button
-              type="button"
-              onClick={() => {
-                const tKey = sourceAudit.termNumber;
-                const pKey = tKey === '1' ? 't1' : tKey === '2' ? 't2' : 't3';
-                setCfg((p) => {
-                  const curTerms = resolveIncludedTerms(p);
-                  const nextTerms = curTerms.includes(tKey)
-                    ? curTerms
-                    : (['1', '2', '3'] as const).filter((t) => curTerms.includes(t) || t === tKey);
-                  const nextPupils = { ...p.pupils };
-                  const nextSss = { ...(p.sssPupils ?? { t1: '', t2: '', t3: '' }) };
-                  if (p.section === 'secondary' && (sourceAudit.jssCount !== undefined || sourceAudit.sssCount !== undefined)) {
-                    nextPupils[pKey] = String(sourceAudit.jssCount ?? sourceAudit.receiptedCount);
-                    nextSss[pKey] = String(sourceAudit.sssCount ?? 0);
-                  } else {
-                    nextPupils[pKey] = String(sourceAudit.receiptedCount);
-                  }
-                  return {
-                    ...p,
-                    includedTerms: nextTerms,
-                    scopeMode: nextTerms.length === 1 ? 'single_term' : 'full_session',
-                    activeTerm: nextTerms[0],
-                    pupils: nextPupils,
-                    sssPupils: nextSss,
-                    sourceAudits: {
-                      ...(p.sourceAudits ?? {}),
-                      [tKey]: { ...sourceAudit, linkedAt: new Date().toISOString() },
-                    },
-                  };
-                });
-                toast.success(`Linked Term ${tKey} to Verified Register (${sourceAudit.receiptedCount} receipts · ${sourceAudit.checksum}).`);
-              }}
-              className="rounded-lg border border-emerald-700/40 bg-emerald-800 hover:bg-emerald-900 px-3 py-1.5 text-[10px] font-black uppercase tracking-wider text-white shadow-sm transition-colors"
-              title="Strongly bind pupil count, receipt range, and Audit ID from the Payment Register to this document"
-            >
-              Link &amp; Verify {sourceAudit.receiptedCount} Register Receipt{sourceAudit.receiptedCount === 1 ? '' : 's'} → Term {sourceAudit.termNumber}
-            </button>
-          )}
-          {!sourceAudit && syncedReceiptCount > 0 && !calc.isSec && (
-            <button
-              type="button"
-              onClick={() => {
-                const key = cfg.activeTerm === '1' ? 't1' : cfg.activeTerm === '2' ? 't2' : 't3';
-                setCfg((p) => ({ ...p, pupils: { ...p.pupils, [key]: String(syncedReceiptCount) } }));
-                toast.success(`Synced ${syncedReceiptCount} paid receipt${syncedReceiptCount === 1 ? '' : 's'} into Term ${cfg.activeTerm}.`);
-              }}
-              className="rounded-lg border border-emerald-600/35 bg-emerald-500/10 hover:bg-emerald-500/20 px-2.5 py-1 text-[10px] font-black uppercase tracking-wider text-emerald-800 dark:text-emerald-300 transition-colors"
-            >
-              Sync {syncedReceiptCount} Paid Receipt{syncedReceiptCount === 1 ? '' : 's'} → Term {cfg.activeTerm}
+              <ArrowPathIcon className="h-3.5 w-3.5" />
+              <span>Sync Registers</span>
             </button>
           )}
         </div>
@@ -1821,7 +1786,7 @@ ${autoPrint ? '<script>window.onload = () => { setTimeout(() => window.print(), 
                     <code className="font-mono text-[10px] font-black text-emerald-900 dark:text-emerald-300">{audit.checksum}</code>
                     {!matches && (
                       <span className="ml-1.5 inline-flex items-center rounded bg-rose-500/15 text-rose-700 dark:text-rose-300 px-1.5 py-0.5 text-[9px] font-black">
-                        Count edited ({entered} vs {audit.receiptedCount})
+                        Edited ({entered} vs {audit.receiptedCount})
                       </span>
                     )}
                   </span>
@@ -1839,120 +1804,111 @@ ${autoPrint ? '<script>window.onload = () => { setTimeout(() => window.print(), 
         );
       })()}
 
-      {/* Document Title, Session & Flexible Term Selector */}
-      <div className="grid grid-cols-1 sm:grid-cols-12 gap-3">
-        <div className="sm:col-span-5">
-          <label className="block text-[10px] font-black uppercase tracking-wider text-muted-foreground mb-1">
-            Official Document Title
-          </label>
-          <input
-            type="text"
-            value={cfg.documentTitle}
-            onChange={(e) => setCfg((p) => ({ ...p, documentTitle: e.target.value }))}
-            className="w-full min-h-11 rounded-xl border border-border bg-background px-3 py-2 text-base sm:text-xs font-bold text-foreground focus:border-primary focus:outline-none"
-          />
-        </div>
-        <div className="sm:col-span-3">
-          <label className="block text-[10px] font-black uppercase tracking-wider text-muted-foreground mb-1">
-            Academic Session / Year
-          </label>
-          <input
-            type="text"
-            value={cfg.sessionLabel}
-            onChange={(e) => setCfg((p) => ({ ...p, sessionLabel: e.target.value }))}
-            placeholder="2025/2026 ACADEMIC SESSION"
-            className="w-full min-h-11 rounded-xl border border-border bg-background px-3 py-2 text-base sm:text-xs font-bold text-foreground focus:border-primary focus:outline-none"
-          />
-        </div>
-        <div className="sm:col-span-4">
-          <div className="flex items-center justify-between gap-2 mb-1">
-            <label className="block text-[10px] font-black uppercase tracking-wider text-muted-foreground">
-              Terms Included ({buildTermsSummary(calc.activeTerms)})
-            </label>
-            <div className="flex items-center gap-2">
-              <button
-                type="button"
-                onClick={() =>
-                  setCfg((p) => ({
-                    ...p,
-                    includedTerms: ['1', '2', '3'],
-                    scopeMode: 'full_session',
-                    activeTerm: '1',
-                  }))
-                }
-                className="text-[10px] font-black text-muted-foreground hover:text-foreground hover:underline"
-                title="Show all 3 terms side-by-side"
-              >
-                All 3
-              </button>
-              <button
-                type="button"
-                onClick={autoFitFilledTerms}
-                className="text-[10px] font-black text-emerald-800 dark:text-emerald-300 hover:underline"
-                title="Automatically check only the terms that have pupil counts entered"
-              >
-                Auto-fit filled
-              </button>
+      {/* Collapsible Document Title, Options & Signatories */}
+      <details className="rounded-xl border border-border bg-muted/20 px-3.5 py-2.5">
+        <summary className="flex flex-wrap items-center justify-between gap-2 cursor-pointer list-none select-none">
+          <span className="text-xs font-black text-foreground">
+            Document Title, Options &amp; Signatories
+          </span>
+          <span className="text-[11px] text-muted-foreground">
+            {cfg.enableDeduction !== false ? 'With Facility Deduction' : 'No Deduction'}
+            {' · '}
+            {cfg.includeSchoolShareDoc !== false ? '2 Docs' : '1 Doc'}
+            {' · '}Customize ▾
+          </span>
+        </summary>
+        <div className="mt-3 pt-3 border-t border-border/70 space-y-3">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div>
+              <label className="block text-[10px] font-black uppercase tracking-wider text-muted-foreground mb-1">
+                Official Document Title
+              </label>
+              <input
+                type="text"
+                value={cfg.documentTitle}
+                onChange={(e) => setCfg((p) => ({ ...p, documentTitle: e.target.value }))}
+                className="w-full min-h-10 rounded-xl border border-border bg-background px-3 py-1.5 text-sm sm:text-xs font-bold text-foreground focus:border-primary focus:outline-none"
+              />
+            </div>
+            <div>
+              <label className="block text-[10px] font-black uppercase tracking-wider text-muted-foreground mb-1">
+                Academic Session / Year
+              </label>
+              <input
+                type="text"
+                value={cfg.sessionLabel}
+                onChange={(e) => setCfg((p) => ({ ...p, sessionLabel: e.target.value }))}
+                placeholder="2025/2026 ACADEMIC SESSION"
+                className="w-full min-h-10 rounded-xl border border-border bg-background px-3 py-1.5 text-sm sm:text-xs font-bold text-foreground focus:border-primary focus:outline-none"
+              />
             </div>
           </div>
-          <div className="grid grid-cols-3 gap-1.5 min-h-11">
-            {([
-              { num: '1' as const, label: '1st Term' },
-              { num: '2' as const, label: '2nd Term' },
-              { num: '3' as const, label: '3rd Term' },
-            ]).map((t) => {
-              const checked = calc.activeTerms.includes(t.num);
-              return (
-                <button
-                  key={t.num}
-                  type="button"
-                  onClick={() => toggleTerm(t.num)}
-                  aria-pressed={checked}
-                  className={`inline-flex items-center justify-center gap-1.5 rounded-xl border px-2 py-2 text-xs font-black transition-colors ${checked
-                    ? 'border-slate-900 bg-slate-900 text-white dark:border-primary dark:bg-primary dark:text-primary-foreground shadow-sm'
-                    : 'border-border bg-background text-muted-foreground hover:text-foreground hover:bg-muted/50'
-                    }`}
-                >
-                  <span>{checked ? '✓' : '+'}</span>
-                  <span>{t.label}</span>
-                </button>
-              );
-            })}
+
+          <div className="flex flex-wrap items-center gap-3">
+            <label className="inline-flex cursor-pointer items-center gap-1.5 text-xs font-bold text-foreground">
+              <input
+                type="checkbox"
+                checked={cfg.enableDeduction !== false}
+                onChange={(e) => setCfg((p) => ({ ...p, enableDeduction: e.target.checked }))}
+                className="h-3.5 w-3.5 accent-emerald-700"
+              />
+              <span>Deduct Facilities before Split</span>
+            </label>
+            {cfg.enableDeduction !== false && (
+              <input
+                type="text"
+                aria-label="Deduction line label"
+                value={cfg.deductionLabel}
+                onChange={(e) => setCfg((p) => ({ ...p, deductionLabel: e.target.value }))}
+                placeholder="LESS FOR SCHOOL FACILITIES"
+                className="rounded-lg border border-border bg-background px-2.5 py-1 text-[11px] font-bold text-foreground uppercase focus:border-primary focus:outline-none w-56"
+              />
+            )}
+            <label className="inline-flex cursor-pointer items-center gap-1.5 text-xs font-bold text-foreground sm:ml-auto">
+              <input
+                type="checkbox"
+                checked={cfg.includeSchoolShareDoc !== false}
+                onChange={(e) => setCfg((p) => ({ ...p, includeSchoolShareDoc: e.target.checked }))}
+                className="h-3.5 w-3.5 accent-emerald-700"
+              />
+              <span>Include Doc 2 ({calc.sPct}% School Breakdown)</span>
+            </label>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+            <div>
+              <label className="block text-[10px] font-black uppercase tracking-wider text-muted-foreground mb-1">Prepared By</label>
+              <input
+                type="text"
+                value={cfg.preparedBy}
+                onChange={(e) => setCfg((p) => ({ ...p, preparedBy: e.target.value }))}
+                placeholder="Prepared by name"
+                className="w-full min-h-10 rounded-xl border border-border bg-background px-3 py-1.5 text-sm sm:text-xs font-semibold text-foreground"
+              />
+            </div>
+            <div>
+              <label className="block text-[10px] font-black uppercase tracking-wider text-muted-foreground mb-1">Audited By</label>
+              <input
+                type="text"
+                value={cfg.auditedBy}
+                onChange={(e) => setCfg((p) => ({ ...p, auditedBy: e.target.value }))}
+                placeholder="Audited by name"
+                className="w-full min-h-10 rounded-xl border border-border bg-background px-3 py-1.5 text-sm sm:text-xs font-semibold text-foreground"
+              />
+            </div>
+            <div>
+              <label className="block text-[10px] font-black uppercase tracking-wider text-muted-foreground mb-1">Approved By</label>
+              <input
+                type="text"
+                value={cfg.approvedBy}
+                onChange={(e) => setCfg((p) => ({ ...p, approvedBy: e.target.value }))}
+                placeholder="Approved by name"
+                className="w-full min-h-10 rounded-xl border border-border bg-background px-3 py-1.5 text-sm sm:text-xs font-semibold text-foreground"
+              />
+            </div>
           </div>
         </div>
-      </div>
-
-      {/* Optional Arrangement Features (Scalable for Any Partner School) */}
-      <div className="flex flex-wrap items-center gap-3 rounded-xl border border-border bg-card px-3 py-2">
-        <label className="inline-flex cursor-pointer items-center gap-1.5 text-xs font-bold text-foreground">
-          <input
-            type="checkbox"
-            checked={cfg.enableDeduction !== false}
-            onChange={(e) => setCfg((p) => ({ ...p, enableDeduction: e.target.checked }))}
-            className="h-3.5 w-3.5 accent-emerald-700"
-          />
-          <span>Deduct School Facilities / Levy before Split</span>
-        </label>
-        {cfg.enableDeduction !== false && (
-          <input
-            type="text"
-            aria-label="Deduction line label"
-            value={cfg.deductionLabel}
-            onChange={(e) => setCfg((p) => ({ ...p, deductionLabel: e.target.value }))}
-            placeholder="LESS FOR SCHOOL FACILITIES"
-            className="rounded-lg border border-border bg-background px-2.5 py-1 text-[11px] font-bold text-foreground uppercase focus:border-primary focus:outline-none w-56"
-          />
-        )}
-        <label className="inline-flex cursor-pointer items-center gap-1.5 text-xs font-bold text-foreground sm:ml-auto">
-          <input
-            type="checkbox"
-            checked={cfg.includeSchoolShareDoc !== false}
-            onChange={(e) => setCfg((p) => ({ ...p, includeSchoolShareDoc: e.target.checked }))}
-            className="h-3.5 w-3.5 accent-emerald-700"
-          />
-          <span>Include Document 2 ({calc.sPct}% School/Others Breakdown)</span>
-        </label>
-      </div>
+      </details>
 
       {/* Per-Pupil Fee & Split Formula */}
       <div className="space-y-2.5 rounded-xl border border-border bg-muted/20 p-3">
@@ -2334,40 +2290,6 @@ ${autoPrint ? '<script>window.onload = () => { setTimeout(() => window.print(), 
           </div>
         </div>
       )}
-
-      {/* Signatories */}
-      <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
-        <div>
-          <label className="block text-[10px] font-black uppercase tracking-wider text-muted-foreground mb-1">Prepared By</label>
-          <input
-            type="text"
-            value={cfg.preparedBy}
-            onChange={(e) => setCfg((p) => ({ ...p, preparedBy: e.target.value }))}
-            placeholder="Prepared by name"
-            className="w-full min-h-11 rounded-xl border border-border bg-background px-3 py-2 text-base sm:text-xs font-semibold text-foreground"
-          />
-        </div>
-        <div>
-          <label className="block text-[10px] font-black uppercase tracking-wider text-muted-foreground mb-1">Audited By</label>
-          <input
-            type="text"
-            value={cfg.auditedBy}
-            onChange={(e) => setCfg((p) => ({ ...p, auditedBy: e.target.value }))}
-            placeholder="Audited by name"
-            className="w-full min-h-11 rounded-xl border border-border bg-background px-3 py-2 text-base sm:text-xs font-semibold text-foreground"
-          />
-        </div>
-        <div>
-          <label className="block text-[10px] font-black uppercase tracking-wider text-muted-foreground mb-1">Approved By</label>
-          <input
-            type="text"
-            value={cfg.approvedBy}
-            onChange={(e) => setCfg((p) => ({ ...p, approvedBy: e.target.value }))}
-            placeholder="Approved by name"
-            className="w-full min-h-11 rounded-xl border border-border bg-background px-3 py-2 text-base sm:text-xs font-semibold text-foreground"
-          />
-        </div>
-      </div>
 
       {/* Consolidated Print & Export Bar */}
       <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-border">

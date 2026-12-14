@@ -25,7 +25,9 @@ export function ScaledIframePreview({
   minHeight?: number;
 }) {
   const containerRef = useRef<HTMLDivElement>(null);
-  const [scale, setScale] = useState(0.48);
+  const [fitScale, setFitScale] = useState(0.42);
+  const [zoomMode, setZoomMode] = useState<'fit' | 'custom'>('fit');
+  const [customScale, setCustomScale] = useState(0.85);
   const [height, setHeight] = useState(minHeight);
 
   useEffect(() => {
@@ -33,7 +35,7 @@ export function ScaledIframePreview({
     if (!el) return;
     const update = () => {
       if (el.clientWidth > 0) {
-        setScale(Math.min(1, el.clientWidth / baseWidth));
+        setFitScale(Math.min(1, Math.max(0.28, (el.clientWidth - 4) / baseWidth)));
       }
     };
     update();
@@ -42,53 +44,85 @@ export function ScaledIframePreview({
     return () => ro.disconnect();
   }, [baseWidth]);
 
-  const openFullPreview = () => {
-    const win = window.open('', '_blank', 'noopener,noreferrer');
-    if (!win) return;
-    win.document.open();
-    win.document.write(html);
-    win.document.close();
+  const activeScale = zoomMode === 'fit' ? fitScale : customScale;
+  const scaledW = Math.round(baseWidth * activeScale);
+  const scaledH = Math.max(240, Math.round(height * activeScale));
+
+  const stepZoom = (delta: number) => {
+    setZoomMode('custom');
+    setCustomScale((prev) => {
+      const base = zoomMode === 'fit' ? fitScale : prev;
+      return Math.min(1.5, Math.max(0.35, Math.round((base + delta) * 100) / 100));
+    });
   };
 
   return (
     <div className="space-y-2">
-      <div className="flex items-center justify-between gap-2">
-        <p className="text-[9px] font-black text-muted-foreground uppercase tracking-widest">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <p className="text-[10px] font-black text-muted-foreground uppercase tracking-wider truncate max-w-[55%]">
           {label}
         </p>
-        <button
-          type="button"
-          onClick={openFullPreview}
-          className="text-[10px] font-black uppercase tracking-widest text-primary hover:underline"
-        >
-          Full preview ↗
-        </button>
+        <div className="inline-flex items-center gap-1 rounded-lg border border-border bg-card p-0.5">
+          <button
+            type="button"
+            onClick={() => stepZoom(-0.15)}
+            aria-label="Zoom out document"
+            className="min-h-8 min-w-8 px-2 rounded-md text-xs font-black text-foreground hover:bg-muted transition-colors"
+          >
+            −
+          </button>
+          <button
+            type="button"
+            onClick={() => setZoomMode('fit')}
+            className={`min-h-8 px-2 rounded-md text-[11px] font-black transition-colors ${zoomMode === 'fit' ? 'bg-primary text-primary-foreground' : 'text-muted-foreground hover:text-foreground'}`}
+          >
+            Fit ({Math.round(activeScale * 100)}%)
+          </button>
+          <button
+            type="button"
+            onClick={() => { setZoomMode('custom'); setCustomScale(1); }}
+            className={`min-h-8 px-2 rounded-md text-[11px] font-black transition-colors ${zoomMode === 'custom' && Math.abs(customScale - 1) < 0.02 ? 'bg-primary text-primary-foreground' : 'text-muted-foreground hover:text-foreground'}`}
+          >
+            100%
+          </button>
+          <button
+            type="button"
+            onClick={() => stepZoom(0.15)}
+            aria-label="Zoom in document"
+            className="min-h-8 min-w-8 px-2 rounded-md text-xs font-black text-foreground hover:bg-muted transition-colors"
+          >
+            +
+          </button>
+        </div>
       </div>
       <div
         ref={containerRef}
-        className="w-full overflow-hidden rounded-lg bg-white shadow-inner ring-1 ring-black/10"
-        style={{ height: Math.max(220, height * scale) }}
+        className="w-full overflow-auto rounded-lg bg-white shadow-inner ring-1 ring-black/10"
+        style={{ maxHeight: '78dvh', WebkitOverflowScrolling: 'touch' }}
       >
-        <div
-          style={{
-            width: baseWidth,
-            transformOrigin: 'top left',
-            transform: `scale(${scale})`,
-          }}
-        >
-          <iframe
-            srcDoc={html}
-            title={label}
-            style={{ width: baseWidth, height, border: 'none', display: 'block', background: '#ffffff' }}
-            onLoad={(e) => {
-              try {
-                const h = (e.target as HTMLIFrameElement).contentDocument?.body?.scrollHeight;
-                if (h && h > 100) setHeight(h + 32);
-              } catch {
-                /* cross-origin — keep current height */
-              }
+        <div style={{ width: scaledW, height: scaledH, position: 'relative', margin: zoomMode === 'fit' ? '0 auto' : undefined }}>
+          <div
+            style={{
+              width: baseWidth,
+              height,
+              transformOrigin: 'top left',
+              transform: `scale(${activeScale})`,
             }}
-          />
+          >
+            <iframe
+              srcDoc={html}
+              title={label}
+              style={{ width: baseWidth, height, border: 'none', display: 'block', background: '#ffffff' }}
+              onLoad={(e) => {
+                try {
+                  const h = (e.target as HTMLIFrameElement).contentDocument?.body?.scrollHeight;
+                  if (h && h > 100) setHeight(h + 36);
+                } catch {
+                  /* cross-origin — keep current height */
+                }
+              }}
+            />
+          </div>
         </div>
       </div>
     </div>

@@ -1118,7 +1118,10 @@ export function SchoolBillingDocsPanel() {
 
       const hasManualRows = Array.isArray(snapshot?.manualSheetEntries) && snapshot.manualSheetEntries.length > 0;
       const rawDesiredType = targetType ?? (doc.type === 'manual_sheet' || hasManualRows ? 'manual_sheet' : (snapshot?.docType ?? doc.type));
-      const effectiveDocType: DocType = rawDesiredType === 'fee_slips' ? 'billing_statement' : rawDesiredType;
+      const effectiveDocType: DocType =
+        rawDesiredType === 'fee_slips' || rawDesiredType === 'payment_register'
+          ? 'billing_statement'
+          : rawDesiredType;
 
       const resolvedSchoolId = snapshot?.schoolId || serverRecord?.school_id || doc.schoolId || '';
       const resolvedSchoolName = snapshot?.schoolName || serverRecord?.school_name || doc.school || '';
@@ -1186,7 +1189,7 @@ export function SchoolBillingDocsPanel() {
         setManualDocRef(doc.ref);
         setSelectedClassId('');
         setPrintMode(rawDesiredType === 'fee_slips' ? 'individual' : 'combined');
-        if (effectiveDocType === 'payment_register' || effectiveDocType === 'billing_statement') {
+        if (effectiveDocType === 'billing_statement') {
           setShowReceiptEditor(true);
         }
       }
@@ -1270,6 +1273,11 @@ export function SchoolBillingDocsPanel() {
         setDateTo(end.toISOString().split('T')[0]);
       }
 
+      const savedHtmlForPreview =
+        typeof serverRecord?.html_body === 'string'
+          ? serverRecord.html_body
+          : (typeof serverRecord?.metadata?.html === 'string' ? serverRecord.metadata.html : '');
+
       setDocType(effectiveDocType);
       setEditingDoc({
         ...doc,
@@ -1280,16 +1288,27 @@ export function SchoolBillingDocsPanel() {
       });
       setRosterResult(null);
       setInvoiceCreated(null);
-      setPreviewHtml(null);
+      // For Statement / Attendance edits, keep the saved document visible in preview so the user immediately sees what they are modifying
+      if ((effectiveDocType === 'billing_statement' || effectiveDocType === 'attendance_roster') && savedHtmlForPreview) {
+        setPreviewHtml(savedHtmlForPreview.replace(/<script>[\s\S]*?<\/script>/gi, ''));
+      } else {
+        setPreviewHtml(null);
+      }
 
       setTimeout(() => {
-        const target = workspaceRef.current ?? formTopRef.current;
+        const panelTarget =
+          effectiveDocType === 'manual_sheet'
+            ? document.getElementById('finance-manual-sheet-anchor')
+            : effectiveDocType === 'settlement_pack'
+              ? document.getElementById('finance-settlement-anchor')
+              : null;
+        const target = panelTarget ?? workspaceRef.current ?? formTopRef.current;
         if (target) {
           target.scrollIntoView({ behavior: 'smooth', block: 'start' });
         } else if (typeof window !== 'undefined') {
           window.scrollTo({ top: 0, behavior: 'smooth' });
         }
-      }, 80);
+      }, 180);
       const targetLabel = DOC_META[effectiveDocType]?.short || effectiveDocType;
       toast.success(
         snapshot
@@ -3709,6 +3728,7 @@ body{background:#fff;color:#111;-webkit-print-color-adjust:exact;print-color-adj
       {/* Step 3 — Generate (or Phone-First Manual Sheet / 2-Doc Settlement Pack) */}
       <div ref={workspaceRef} />
       {docType === 'settlement_pack' ? (
+        <div id="finance-settlement-anchor" className="scroll-mt-4">
         <SpecialSettlementSheetPanel
           key={`settlement-${aiSyncVersion}`}
           schoolId={schoolId}
@@ -3742,7 +3762,9 @@ body{background:#fff;color:#111;-webkit-print-color-adjust:exact;print-color-adj
             });
           }}
         />
+        </div>
       ) : docType === 'manual_sheet' ? (
+        <div id="finance-manual-sheet-anchor" className="scroll-mt-4">
         <ManualCollectionSheetPanel
           key={`manual-${aiSyncVersion}`}
           schoolId={schoolId}
@@ -3801,6 +3823,7 @@ body{background:#fff;color:#111;-webkit-print-color-adjust:exact;print-color-adj
             });
           }}
         />
+        </div>
       ) : (
         <div>
           <p className="text-[10px] font-black uppercase tracking-widest text-primary mb-2">
@@ -4121,22 +4144,32 @@ body{background:#fff;color:#111;-webkit-print-color-adjust:exact;print-color-adj
         }}
       />
 
-      {/* ── In-App Saved Document Viewer Modal (Portal on document.body — Never Trapped Underneath!) ── */}
+      {/* ── In-App Saved Document Viewer Modal (Portal on document.body — Full-Bleed Mobile-First!) ── */}
       {viewerDoc && typeof document !== 'undefined' && createPortal(
         <div
-          className="fixed inset-0 z-[10060] flex flex-col bg-slate-900/90 backdrop-blur-sm p-2 sm:p-4"
+          className="fixed inset-0 z-[10060] flex flex-col h-[100dvh] bg-slate-900/90 backdrop-blur-sm p-0 sm:p-4"
           onClick={(e) => {
             if (e.target === e.currentTarget) setViewerDoc(null);
           }}
         >
-          <div className="flex flex-wrap items-center justify-between gap-2 rounded-t-xl bg-card border-b border-border px-3 sm:px-4 py-2.5">
-            <div className="min-w-0">
-              <p className="text-xs sm:text-sm font-black text-foreground truncate">{viewerDoc.title}</p>
-              <p className="text-[10px] text-muted-foreground">
-                Saved Vault Document · Tap Print or Edit in Datasheet to modify
-              </p>
+          <div className="shrink-0 flex flex-col sm:flex-row sm:items-center justify-between gap-2 sm:rounded-t-xl bg-card border-b border-border px-3 sm:px-4 py-2.5">
+            <div className="flex items-center justify-between gap-2 min-w-0">
+              <div className="min-w-0">
+                <p className="text-xs sm:text-sm font-black text-foreground truncate">{viewerDoc.title}</p>
+                <p className="text-[10px] text-muted-foreground hidden sm:block">
+                  Saved Vault Document · Tap Print or Edit to modify
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setViewerDoc(null)}
+                aria-label="Close document viewer"
+                className="sm:hidden inline-flex min-h-10 min-w-10 items-center justify-center rounded-lg border border-rose-500/35 bg-rose-500/10 text-rose-700 dark:text-rose-300 shrink-0"
+              >
+                <XMarkIcon className="w-5 h-5" />
+              </button>
             </div>
-            <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+            <div className="grid grid-cols-2 sm:flex sm:flex-wrap items-center gap-1.5 shrink-0">
               <button
                 type="button"
                 onClick={() => {
@@ -4144,45 +4177,47 @@ body{background:#fff;color:#111;-webkit-print-color-adjust:exact;print-color-adj
                   setViewerDoc(null);
                   void recallArchivedDoc(targetDoc);
                 }}
-                className="inline-flex min-h-9 items-center gap-1 rounded-lg border border-primary/40 bg-primary/10 hover:bg-primary/20 px-3 py-1.5 text-xs font-black text-primary transition-colors"
+                className="inline-flex min-h-10 items-center justify-center gap-1 rounded-lg border border-primary/40 bg-primary/10 hover:bg-primary/20 px-3 py-1.5 text-xs font-black text-primary transition-colors"
               >
-                Edit in Datasheet
-              </button>
-              <button
-                type="button"
-                onClick={() => viewerPrintFrameRef.current?.contentWindow?.print()}
-                className="inline-flex min-h-9 items-center gap-1 rounded-lg bg-slate-900 hover:bg-slate-800 px-3 py-1.5 text-xs font-black text-white transition-colors"
-              >
-                <PrinterIcon className="w-3.5 h-3.5" /> Print / PDF
+                Edit Document
               </button>
               <button
                 type="button"
                 onClick={() => {
+                  try {
+                    const frameWin = viewerPrintFrameRef.current?.contentWindow;
+                    if (frameWin) {
+                      frameWin.focus();
+                      frameWin.print();
+                      return;
+                    }
+                  } catch { /* fall through */ }
                   const w = window.open('', '_blank', 'width=1024,height=800');
                   if (w) {
                     w.document.open();
                     w.document.write(viewerDoc.html);
                     w.document.close();
+                    setTimeout(() => w.print(), 350);
                   } else {
-                    toast.info('Use the Print / PDF button right here — pop-up was blocked.');
+                    toast.info('Tap browser Share → Print / Save as PDF.');
                   }
                 }}
-                className="hidden sm:inline-flex min-h-9 items-center gap-1 rounded-lg border border-border bg-background hover:bg-muted px-2.5 py-1.5 text-xs font-bold text-foreground transition-colors"
+                className="inline-flex min-h-10 items-center justify-center gap-1 rounded-lg bg-slate-900 hover:bg-slate-800 px-3 py-1.5 text-xs font-black text-white transition-colors"
               >
-                New Tab ↗
+                <PrinterIcon className="w-3.5 h-3.5" /> Print / PDF
               </button>
               <button
                 type="button"
                 onClick={() => setViewerDoc(null)}
                 aria-label="Close document viewer"
-                className="inline-flex min-h-9 items-center gap-1 rounded-lg border border-rose-500/35 bg-rose-500/10 hover:bg-rose-500/20 px-3 py-1.5 text-xs font-black text-rose-700 dark:text-rose-300 transition-colors"
+                className="hidden sm:inline-flex min-h-10 items-center justify-center gap-1 rounded-lg border border-rose-500/35 bg-rose-500/10 hover:bg-rose-500/20 px-3 py-1.5 text-xs font-black text-rose-700 dark:text-rose-300 transition-colors"
               >
                 <XMarkIcon className="w-4 h-4" />
                 <span>Close</span>
               </button>
             </div>
           </div>
-          <div className="flex-1 overflow-auto rounded-b-xl bg-slate-200 dark:bg-slate-950 p-2.5 sm:p-4">
+          <div className="flex-1 min-h-0 overflow-auto sm:rounded-b-xl bg-slate-200 dark:bg-slate-950 p-2 sm:p-4">
             <div className="mx-auto max-w-5xl">
               <ScaledIframePreview
                 html={viewerDoc.html}
@@ -4196,7 +4231,7 @@ body{background:#fff;color:#111;-webkit-print-color-adjust:exact;print-color-adj
             ref={viewerPrintFrameRef}
             srcDoc={viewerDoc.html}
             title={`${viewerDoc.title} print frame`}
-            className="hidden"
+            style={{ position: 'fixed', width: 1, height: 1, opacity: 0, pointerEvents: 'none', border: 'none' }}
           />
         </div>,
         document.body,
