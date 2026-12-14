@@ -171,7 +171,7 @@ export function AiFinanceBatchImportModal({
   const [statusText, setStatusText] = useState('');
   const [rows, setRows] = useState<ReviewRow[]>([]);
   const [mergeMode, setMergeMode] = useState<'append' | 'replace'>('append');
-  const [syncSettlement, setSyncSettlement] = useState(true);
+  const [syncSettlement, setSyncSettlement] = useState(false);
   const [aiUsed, setAiUsed] = useState(false);
   const [showPasteBox, setShowPasteBox] = useState(false);
   const [pasteText, setPasteText] = useState('');
@@ -606,11 +606,25 @@ export function AiFinanceBatchImportModal({
     }
 
     const sortedTerms = (['1', '2', '3'] as const).filter((t) => affectedTerms.has(t));
-    const targetTerm = sortedTerms[0] ?? '1';
-    const targetYear = rows[0]?.academic_year || academicYear;
+    // Stay on the user's current Year & Term if it received rows (or if they filtered to a specific Term/Year tab)
+    let targetYear = academicYear;
+    let targetTerm: SettlementTermKey = termNumber === '2' || termNumber === '3' ? termNumber : '1';
+    if (activeTermYearFilter !== 'all' && activeTermYearFilter.includes('|')) {
+      const [fYr, fTm] = activeTermYearFilter.split('|');
+      if (fYr && (fTm === '1' || fTm === '2' || fTm === '3')) {
+        targetYear = fYr;
+        targetTerm = fTm;
+      }
+    } else {
+      const currentReceived = rows.some((r) => r.academic_year === targetYear && r.term_number === targetTerm);
+      if (!currentReceived && rows.length > 0) {
+        targetYear = rows[0].academic_year || academicYear;
+        targetTerm = sortedTerms[0] ?? rows[0].term_number ?? '1';
+      }
+    }
 
     toast.success(
-      `Routed ${totalAdded} new student record${totalAdded === 1 ? '' : 's'} into ${sortedTerms.map(termLabel).join(', ')}${syncSettlement ? ' and synced Split & Settlement!' : '!'}`,
+      `Saved ${totalAdded} student${totalAdded === 1 ? '' : 's'} into ${sortedTerms.map(termLabel).join(', ')}${syncSettlement ? ' (Settlement synced)' : ''}.`,
     );
     const snapshotRows = rows.map((r) => ({
       student_name: r.student_name.trim(),
@@ -1220,12 +1234,12 @@ export function AiFinanceBatchImportModal({
 
         {/* Footer */}
         <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border bg-card px-4 py-3">
-          <p className="text-[11px] text-muted-foreground">
+          <p className="text-xs font-bold text-muted-foreground">
             {rows.length > 0
-              ? `Ready to ${mergeMode === 'append' ? 'append & merge' : 'replace'} ${rows.length} student record${rows.length === 1 ? '' : 's'} into ${buckets.length} bucket${buckets.length === 1 ? '' : 's'}.`
-              : 'Select one or more school payment files above to begin.'}
+              ? `${rows.length} student${rows.length === 1 ? '' : 's'} across ${termYearTabs.length} term${termYearTabs.length === 1 ? '' : 's'}${syncSettlement ? ' · Auto-syncs Settlement' : ''}`
+              : 'Upload a file or paste a list above to begin.'}
           </p>
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-2 w-full sm:w-auto justify-end">
             <button
               type="button"
               onClick={onClose}
@@ -1237,10 +1251,10 @@ export function AiFinanceBatchImportModal({
               type="button"
               disabled={rows.length === 0 || extracting}
               onClick={handleRouteAndApply}
-              className="inline-flex min-h-10 items-center gap-1.5 rounded-xl bg-emerald-800 hover:bg-emerald-900 px-4 py-2 text-xs font-black text-white shadow-sm transition-colors disabled:opacity-40"
+              className="flex-1 sm:flex-initial inline-flex min-h-10 items-center justify-center gap-1.5 rounded-xl bg-emerald-800 hover:bg-emerald-900 px-4 py-2 text-xs font-black text-white shadow-sm transition-colors disabled:opacity-40"
             >
               <CheckCircleIcon className="h-4 w-4" />
-              <span>Route &amp; Apply to Terms + Settlement</span>
+              <span>{rows.length > 0 ? `Save ${rows.length} Student${rows.length === 1 ? '' : 's'}` : 'Save Students'}</span>
             </button>
           </div>
         </div>

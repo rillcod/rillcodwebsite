@@ -4157,8 +4157,13 @@ body{background:#fff;color:#111;-webkit-print-color-adjust:exact;print-color-adj
               return changed ? next : prev;
             });
           }
-          if (docType !== 'settlement_pack' && docType !== 'billing_statement') {
+          // Land directly on the live student datasheet so the user immediately sees & verifies
+          // their imported students before ever choosing to move to Split & Settlement.
+          if (docType !== 'settlement_pack') {
             setDocType('manual_sheet');
+            setTimeout(() => {
+              document.getElementById('finance-manual-sheet-anchor')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+            }, 120);
           }
         }}
       />

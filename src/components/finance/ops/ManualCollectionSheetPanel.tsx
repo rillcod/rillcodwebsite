@@ -1730,12 +1730,10 @@ ${autoPrint ? '<script>window.onload = () => { setTimeout(() => window.print(), 
 
   return (
     <div className="space-y-4">
-      {/* Termly Segregation, Seamless Section Flow & Document Role Bar */}
+      {/* 1. Clean Scope Bar: Term, Document Mode, Section & Default Fee */}
       <div className="rounded-2xl border border-border bg-card p-3.5 space-y-2.5 shadow-sm">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          {/* Termly Segregation Tabs */}
           <div className="flex flex-wrap items-center gap-1.5">
-            <span className="text-[10px] font-black uppercase tracking-wider text-muted-foreground mr-0.5">Term:</span>
             {(['1', '2', '3'] as const).map((t) => {
               const info = termCountsSummary[t];
               const active = termNumber === t;
@@ -1751,7 +1749,7 @@ ${autoPrint ? '<script>window.onload = () => { setTimeout(() => window.print(), 
                 >
                   {t === '1' ? '1st Term' : t === '2' ? '2nd Term' : '3rd Term'}
                   {info.count > 0 && (
-                    <span className={`ml-1.5 text-[10px] font-bold ${active ? 'opacity-90' : 'text-muted-foreground'}`}>
+                    <span className={`ml-1 text-[10px] font-bold ${active ? 'opacity-90' : 'text-muted-foreground'}`}>
                       ({info.count})
                     </span>
                   )}
@@ -1760,7 +1758,6 @@ ${autoPrint ? '<script>window.onload = () => { setTimeout(() => window.print(), 
             })}
           </div>
 
-          {/* Document Role Toggle (Billing Statement vs Fee Collection Schedule) */}
           <div className="inline-flex rounded-lg border border-border bg-muted/40 p-0.5 gap-0.5">
             {([
               { id: 'billing_statement' as const, label: 'Billing Statement' },
@@ -1784,16 +1781,14 @@ ${autoPrint ? '<script>window.onload = () => { setTimeout(() => window.print(), 
           </div>
         </div>
 
-        {/* Seamless Section Flow Selector + Fee & Tools */}
         <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-border/60">
           <div className="flex flex-wrap items-center gap-1.5">
-            <span className="text-[10px] font-black uppercase tracking-wider text-muted-foreground mr-0.5">Section:</span>
             {([
               { id: 'all' as const, label: 'All' },
               { id: 'primary' as const, label: 'Primary' },
               { id: 'junior_secondary' as const, label: 'JSS' },
               { id: 'senior_secondary' as const, label: 'SSS' },
-              { id: 'secondary' as const, label: 'Secondary (JSS+SSS)' },
+              { id: 'secondary' as const, label: 'Secondary' },
             ]).map((s) => (
               <button
                 key={s.id}
@@ -1813,49 +1808,37 @@ ${autoPrint ? '<script>window.onload = () => { setTimeout(() => window.print(), 
           </div>
 
           <div className="flex flex-wrap items-center gap-1.5">
-            <div className="inline-flex items-center gap-1">
-              <span className="text-[10px] font-black uppercase text-muted-foreground">Fee:</span>
-              <input
-                type="number"
-                aria-label="Default fee per student"
-                inputMode="numeric"
-                min={0}
-                value={unitPrice}
-                onChange={(e) => {
-                  setUnitPrice(e.target.value);
-                  setAmountInput(e.target.value);
-                  savePricingPrefs(e.target.value, rillcodPct, showSplit);
-                }}
-                placeholder="20000"
-                className="w-24 min-h-8 px-2 py-1 rounded-lg border border-border bg-background text-xs font-black text-foreground"
-              />
-              {entries.length > 0 && unitPrice && (
-                <button
-                  type="button"
-                  onClick={applyUnitPriceToVisible}
-                  className="px-2 py-1 rounded-lg border border-emerald-600/35 bg-emerald-500/10 text-[10px] font-black text-emerald-800 dark:text-emerald-300 hover:bg-emerald-500/20"
-                >
-                  Apply All
-                </button>
-              )}
-            </div>
+            <input
+              type="number"
+              aria-label="Default fee per student"
+              inputMode="numeric"
+              min={0}
+              value={unitPrice}
+              onChange={(e) => {
+                setUnitPrice(e.target.value);
+                setAmountInput(e.target.value);
+                savePricingPrefs(e.target.value, rillcodPct, showSplit);
+              }}
+              placeholder="Fee (20000)"
+              className="w-28 min-h-9 px-2.5 py-1 rounded-lg border border-border bg-background text-xs font-black text-foreground"
+            />
             {schoolId && (
               <button
                 type="button"
                 onClick={() => setOpenDrawer(openDrawer === 'import' ? 'none' : 'import')}
-                className={`px-2.5 py-1 rounded-lg border text-[11px] font-bold ${openDrawer === 'import' ? 'bg-slate-900 text-white border-slate-900 dark:bg-primary dark:text-primary-foreground' : 'bg-muted/40 text-foreground border-border hover:bg-muted'
+                className={`min-h-9 px-2.5 py-1 rounded-lg border text-[11px] font-bold ${openDrawer === 'import' ? 'bg-slate-900 text-white border-slate-900 dark:bg-primary dark:text-primary-foreground' : 'bg-muted/40 text-foreground border-border hover:bg-muted'
                   }`}
               >
-                {loadingStudents ? 'Syncing…' : `Load Roster (${systemStudents.length})`}
+                {loadingStudents ? 'Loading…' : `Roster (${systemStudents.length})`}
               </button>
             )}
             <button
               type="button"
               onClick={() => setOpenDrawer(openDrawer === 'options' ? 'none' : 'options')}
-              className={`px-2.5 py-1 rounded-lg border text-[11px] font-bold ${openDrawer === 'options' ? 'bg-slate-900 text-white border-slate-900 dark:bg-primary dark:text-primary-foreground' : 'bg-muted/40 text-foreground border-border hover:bg-muted'
+              className={`min-h-9 px-2.5 py-1 rounded-lg border text-[11px] font-bold ${openDrawer === 'options' ? 'bg-slate-900 text-white border-slate-900 dark:bg-primary dark:text-primary-foreground' : 'bg-muted/40 text-foreground border-border hover:bg-muted'
                 }`}
             >
-              Options
+              Options ▾
             </button>
           </div>
         </div>
@@ -1961,41 +1944,72 @@ ${autoPrint ? '<script>window.onload = () => { setTimeout(() => window.print(), 
         )}
 
         {openDrawer === 'options' && (
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 rounded-xl border border-border bg-muted/20 p-3">
-            <div>
-              <label className="block text-[10px] font-black uppercase text-muted-foreground mb-1">Ref No. (optional)</label>
-              <input
-                type="text"
-                aria-label="Document reference number"
-                value={docRefInput}
-                onChange={(e) => setDocRefInput(e.target.value)}
-                placeholder="Auto-generated"
-                className="w-full px-2.5 py-1.5 rounded-lg border border-border bg-background text-xs font-mono text-foreground"
-              />
+          <div className="space-y-3 rounded-xl border border-border bg-muted/20 p-3">
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+              <div>
+                <label className="block text-[10px] font-black uppercase text-muted-foreground mb-1">Ref No. (optional)</label>
+                <input
+                  type="text"
+                  aria-label="Document reference number"
+                  value={docRefInput}
+                  onChange={(e) => setDocRefInput(e.target.value)}
+                  placeholder="Auto-generated"
+                  className="w-full px-2.5 py-1.5 rounded-lg border border-border bg-background text-xs font-mono text-foreground"
+                />
+              </div>
+              <div>
+                <label className="block text-[10px] font-black uppercase text-muted-foreground mb-1">Footer Note (optional)</label>
+                <input
+                  type="text"
+                  aria-label="Note on printed collection sheet"
+                  value={sheetNote}
+                  onChange={(e) => setSheetNote(e.target.value)}
+                  placeholder="e.g. Old-term arrears"
+                  className="w-full px-2.5 py-1.5 rounded-lg border border-border bg-background text-xs text-foreground"
+                />
+              </div>
+              <div>
+                <label className="block text-[10px] font-black uppercase text-muted-foreground mb-1">Blank Sheet Rows</label>
+                <select
+                  aria-label="Blank paper row count"
+                  value={blankRowCount}
+                  onChange={(e) => setBlankRowCount(Number(e.target.value))}
+                  className="w-full px-2.5 py-1.5 rounded-lg border border-border bg-background text-xs font-bold text-foreground"
+                >
+                  <option value={15}>15 rows (1 page, spacious)</option>
+                  <option value={25}>25 rows (1 page, standard)</option>
+                  <option value={40}>40 rows (2 pages)</option>
+                </select>
+              </div>
             </div>
-            <div>
-              <label className="block text-[10px] font-black uppercase text-muted-foreground mb-1">Footer Note (optional)</label>
-              <input
-                type="text"
-                aria-label="Note on printed collection sheet"
-                value={sheetNote}
-                onChange={(e) => setSheetNote(e.target.value)}
-                placeholder="e.g. Old-term arrears"
-                className="w-full px-2.5 py-1.5 rounded-lg border border-border bg-background text-xs text-foreground"
-              />
-            </div>
-            <div>
-              <label className="block text-[10px] font-black uppercase text-muted-foreground mb-1">Blank Sheet Rows</label>
-              <select
-                aria-label="Blank paper row count"
-                value={blankRowCount}
-                onChange={(e) => setBlankRowCount(Number(e.target.value))}
-                className="w-full px-2.5 py-1.5 rounded-lg border border-border bg-background text-xs font-bold text-foreground"
-              >
-                <option value={15}>15 rows (1 page, spacious)</option>
-                <option value={25}>25 rows (1 page, standard)</option>
-                <option value={40}>40 rows (2 pages)</option>
-              </select>
+            <div className="flex flex-wrap items-center gap-3 pt-2 border-t border-border/60 text-xs">
+              <label className="inline-flex cursor-pointer items-center gap-1.5 font-bold text-foreground">
+                <input
+                  type="checkbox"
+                  checked={groupByClass}
+                  onChange={(e) => setGroupByClass(e.target.checked)}
+                  className="h-3.5 w-3.5 accent-teal-600"
+                />
+                <span>Group by Class</span>
+              </label>
+              <label className="inline-flex cursor-pointer items-center gap-1.5 font-bold text-foreground">
+                <input
+                  type="checkbox"
+                  checked={effectiveShowBottomSummary}
+                  onChange={(e) => handleToggleBottomSummary(e.target.checked)}
+                  className="h-3.5 w-3.5 accent-teal-600"
+                />
+                <span>Show Bottom Summary</span>
+              </label>
+              {entries.length > 0 && unitPrice && (
+                <button
+                  type="button"
+                  onClick={applyUnitPriceToVisible}
+                  className="px-2.5 py-1 rounded-lg border border-emerald-600/35 bg-emerald-500/10 text-[11px] font-black text-emerald-800 dark:text-emerald-300 hover:bg-emerald-500/20"
+                >
+                  Apply Fee ({unitPrice}) to All Rows
+                </button>
+              )}
             </div>
           </div>
         )}
@@ -2209,62 +2223,9 @@ ${autoPrint ? '<script>window.onload = () => { setTimeout(() => window.print(), 
             </button>
           </div>
         </div>
-
-        {/* Thumb-Friendly Sectioned Class Picker (Nursery / Primary / JSS / SSS) */}
-        <div className="space-y-1.5 pt-0.5">
-          <div className="flex flex-wrap items-center gap-1.5">
-            <span className="text-[10px] font-black uppercase tracking-wider text-muted-foreground mr-0.5">
-              Section:
-            </span>
-            {GRADE_SECTIONS.map((sec) => {
-              const isCurrent = activeGradeSection === sec.id;
-              return (
-                <button
-                  key={sec.id}
-                  type="button"
-                  onClick={() => setActiveGradeSection(sec.id)}
-                  className={`px-2.5 py-1 rounded-lg text-[11px] font-black border transition-colors ${isCurrent
-                    ? 'bg-slate-900 text-white border-slate-900 dark:bg-primary dark:text-primary-foreground dark:border-primary'
-                    : 'bg-card text-muted-foreground border-border hover:text-foreground'
-                    }`}
-                >
-                  {sec.label}
-                </button>
-              );
-            })}
-            {classInput && (
-              <span className="ml-auto text-[10px] font-black text-teal-800 dark:text-teal-300">
-                Active: {classInput}
-              </span>
-            )}
-          </div>
-          <div className="flex flex-wrap gap-1.5">
-            {(GRADE_SECTIONS.find((s) => s.id === activeGradeSection)?.classes ?? []).map((g) => {
-              const active = matchesClassFilter(classInput, g) && classInput.trim();
-              return (
-                <button
-                  key={g}
-                  type="button"
-                  onClick={() => {
-                    setCustomClassMode(false);
-                    setClassInput(g);
-                    const fee = resolveFeeForClass(g);
-                    if (fee > 0) setAmountInput(String(fee));
-                  }}
-                  className={`min-h-9 px-3 py-1.5 rounded-xl text-xs font-black border transition-colors ${active
-                    ? 'bg-teal-700 text-white border-teal-700 shadow-sm'
-                    : 'bg-card text-foreground border-border hover:border-teal-500/60'
-                    }`}
-                >
-                  {g}
-                </button>
-              );
-            })}
-          </div>
-        </div>
       </div>
 
-      {/* Full-CRUD Editable Sheet */}
+      {/* 3. Full-CRUD Editable Sheet */}
       {entries.length > 0 && (
         <div className="rounded-2xl border border-border bg-card overflow-hidden">
           <div className="flex flex-wrap items-center justify-between gap-2 px-3.5 py-2.5 bg-muted/30 border-b border-border">
@@ -2278,52 +2239,43 @@ ${autoPrint ? '<script>window.onload = () => { setTimeout(() => window.print(), 
                 </span>
               )}
             </div>
-            <div className="flex flex-wrap items-center gap-2">
+            <div className="flex flex-wrap items-center gap-1.5">
               <input
                 type="search"
                 aria-label="Search entries in collection sheet"
                 value={sheetSearch}
                 onChange={(e) => setSheetSearch(e.target.value)}
-                placeholder="Search sheet…"
-                className="w-32 sm:w-36 px-2.5 py-1 rounded-lg border border-border bg-background text-xs text-foreground"
+                placeholder="Search…"
+                className="w-28 sm:w-36 min-h-8 px-2.5 py-1 rounded-lg border border-border bg-background text-xs text-foreground"
               />
-              {unmatchedManualCount > 0 && systemStudents.length > 0 && (
+              <select
+                aria-label="Sort student list"
+                value={sortBy}
+                onChange={(e) => {
+                  const nextSort = e.target.value as typeof sortBy;
+                  setSortBy(nextSort);
+                  if (previewDoc?.mode === 'filled') openInlinePreview('filled', pdfDisplayMode, nextSort);
+                }}
+                className="min-h-8 px-2 py-1 rounded-lg border border-border bg-background text-xs font-bold text-foreground"
+              >
+                <option value="class_name">Class → Name</option>
+                <option value="name_asc">Name (A–Z)</option>
+                <option value="date_desc">Date</option>
+                <option value="amount_desc">Amount</option>
+                <option value="receipt_asc">Receipt #</option>
+              </select>
+              {missingReceiptCount > 0 && (
                 <button
                   type="button"
-                  onClick={autoMatchManualRows}
-                  className="inline-flex items-center gap-1 px-2 py-1 rounded-md bg-violet-500/15 text-violet-800 dark:text-violet-300 text-[10px] font-black hover:bg-violet-500/25"
+                  onClick={() => setOnlyMissingReceipt((v) => !v)}
+                  className={`min-h-8 px-2.5 py-1 rounded-lg text-[10px] font-black border ${onlyMissingReceipt
+                    ? 'bg-amber-600 text-white border-amber-600'
+                    : 'bg-amber-500/10 text-amber-800 dark:text-amber-300 border-amber-500/30'
+                    }`}
                 >
-                  <SparklesIcon className="w-3 h-3" />
-                  Auto-Match ({unmatchedManualCount})
+                  No Rcpt ({missingReceiptCount})
                 </button>
               )}
-              <label className="inline-flex cursor-pointer items-center gap-1 text-[10px] font-bold text-foreground">
-                <input
-                  type="checkbox"
-                  aria-label="Group sheet and PDF by class with subtotals"
-                  checked={groupByClass}
-                  onChange={(e) => setGroupByClass(e.target.checked)}
-                  className="h-3.5 w-3.5 accent-teal-600"
-                />
-                <span>Group</span>
-              </label>
-              <label className="inline-flex cursor-pointer items-center gap-1 text-[10px] font-bold text-foreground">
-                <input
-                  type="checkbox"
-                  aria-label="Show bottom summary block on printed sheet"
-                  checked={effectiveShowBottomSummary}
-                  onChange={(e) => handleToggleBottomSummary(e.target.checked)}
-                  className="h-3.5 w-3.5 accent-teal-600"
-                />
-                <span>Bottom Summary</span>
-              </label>
-              <button
-                type="button"
-                onClick={sortEntriesByClass}
-                className="px-2 py-1 rounded-md border border-border bg-card hover:bg-muted text-[10px] font-bold text-foreground"
-              >
-                Sort
-              </button>
               <button
                 type="button"
                 onClick={() => {
@@ -2333,97 +2285,94 @@ ${autoPrint ? '<script>window.onload = () => { setTimeout(() => window.print(), 
                     action: { label: 'Undo', onClick: () => persistEntries(snapshot) },
                   });
                 }}
-                className="text-[10px] font-black text-rose-600 dark:text-rose-400 hover:underline"
+                className="min-h-8 px-2 text-[11px] font-black text-rose-600 dark:text-rose-400 hover:underline"
               >
                 Clear
               </button>
             </div>
           </div>
 
-          {/* Fast Batch Strip: Sequential Receipts & Batch Date */}
-          <div className="flex flex-wrap items-center gap-2 px-3.5 py-2 bg-teal-500/[0.04] border-b border-border text-xs">
-            <span className="text-[10px] font-black uppercase tracking-wider text-teal-900 dark:text-teal-300">
-              Batch Fill:
-            </span>
-            <div className="inline-flex items-center gap-1">
-              <input
-                type="text"
-                aria-label="Starting receipt number for batch fill"
-                value={batchReceiptStart}
-                onChange={(e) => setBatchReceiptStart(e.target.value)}
-                placeholder="Start e.g. WOF-001"
-                className="w-32 px-2 py-1 rounded-md border border-border bg-card text-xs font-mono text-foreground"
-              />
-              <button
-                type="button"
-                onClick={handleBatchSequentialReceipts}
-                className="px-2.5 py-1 rounded-md bg-teal-700 hover:bg-teal-800 text-white text-[10px] font-black uppercase tracking-wider"
-              >
-                Fill Receipts
-              </button>
-            </div>
-            <div className="inline-flex items-center gap-1">
-              <input
-                type="date"
-                aria-label="Batch payment date for all visible rows"
-                value={batchDate}
-                onChange={(e) => setBatchDate(e.target.value)}
-                className="px-2 py-1 rounded-md border border-border bg-card text-xs text-foreground"
-              />
-              <button
-                type="button"
-                onClick={handleBatchDateApply}
-                className="px-2.5 py-1 rounded-md border border-teal-600/35 bg-card hover:bg-teal-500/10 text-teal-800 dark:text-teal-300 text-[10px] font-black uppercase tracking-wider"
-              >
-                Set Date All
-              </button>
-            </div>
-          </div>
-
-          {/* Class & Missing-Receipt Filter Pills */}
-          {(allClassGroups.length > 1 || missingReceiptCount > 0) && (
-            <div className="flex flex-wrap items-center gap-1.5 px-3.5 py-2 bg-muted/15 border-b border-border">
-              <button
-                type="button"
-                onClick={() => {
-                  setActiveClassFilter('');
-                  setOnlyMissingReceipt(false);
-                }}
-                className={`px-2.5 py-0.5 rounded-full text-[10px] font-black border ${!activeClassFilter && !onlyMissingReceipt
-                  ? 'bg-teal-700 text-white border-teal-700'
-                  : 'bg-card text-muted-foreground border-border'
-                  }`}
-              >
-                All ({entries.length})
-              </button>
-              {missingReceiptCount > 0 && (
-                <button
-                  type="button"
-                  onClick={() => setOnlyMissingReceipt((v) => !v)}
-                  className={`px-2.5 py-0.5 rounded-full text-[10px] font-black border ${onlyMissingReceipt
-                    ? 'bg-amber-600 text-white border-amber-600'
-                    : 'bg-amber-500/10 text-amber-800 dark:text-amber-300 border-amber-500/30'
-                    }`}
-                >
-                  Missing Receipt ({missingReceiptCount})
-                </button>
-              )}
-              {allClassGroups.length > 1 &&
-                allClassGroups.map((grp) => (
+          {/* Collapsible Batch Fill & Auto-Match Strip (Hidden until needed!) */}
+          <details className="border-b border-border bg-teal-500/[0.03] px-3.5 py-2 text-xs">
+            <summary className="cursor-pointer list-none select-none flex items-center justify-between text-[11px] font-black text-teal-900 dark:text-teal-300">
+              <span>Batch Fill Receipts / Dates &amp; Class Filter</span>
+              <span className="text-[10px] font-bold text-muted-foreground">Expand ▾</span>
+            </summary>
+            <div className="mt-2.5 pt-2.5 border-t border-border/60 space-y-2.5">
+              <div className="flex flex-wrap items-center gap-2">
+                <div className="inline-flex items-center gap-1">
+                  <input
+                    type="text"
+                    aria-label="Starting receipt number for batch fill"
+                    value={batchReceiptStart}
+                    onChange={(e) => setBatchReceiptStart(e.target.value)}
+                    placeholder="Start e.g. WOF-001"
+                    className="w-32 px-2 py-1.5 rounded-md border border-border bg-card text-xs font-mono text-foreground"
+                  />
                   <button
-                    key={grp.classLabel}
                     type="button"
-                    onClick={() => setActiveClassFilter(activeClassFilter === grp.classLabel ? '' : grp.classLabel)}
-                    className={`px-2.5 py-0.5 rounded-full text-[10px] font-black border ${activeClassFilter === grp.classLabel
+                    onClick={handleBatchSequentialReceipts}
+                    className="px-2.5 py-1.5 rounded-md bg-teal-700 hover:bg-teal-800 text-white text-[10px] font-black uppercase"
+                  >
+                    Fill Receipts
+                  </button>
+                </div>
+                <div className="inline-flex items-center gap-1">
+                  <input
+                    type="date"
+                    aria-label="Batch payment date for all visible rows"
+                    value={batchDate}
+                    onChange={(e) => setBatchDate(e.target.value)}
+                    className="px-2 py-1.5 rounded-md border border-border bg-card text-xs text-foreground"
+                  />
+                  <button
+                    type="button"
+                    onClick={handleBatchDateApply}
+                    className="px-2.5 py-1.5 rounded-md border border-teal-600/35 bg-card hover:bg-teal-500/10 text-teal-800 dark:text-teal-300 text-[10px] font-black uppercase"
+                  >
+                    Set Date All
+                  </button>
+                </div>
+                {unmatchedManualCount > 0 && systemStudents.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={autoMatchManualRows}
+                    className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-md bg-violet-500/15 text-violet-800 dark:text-violet-300 text-[10px] font-black hover:bg-violet-500/25"
+                  >
+                    <SparklesIcon className="w-3 h-3" />
+                    Auto-Match ({unmatchedManualCount})
+                  </button>
+                )}
+              </div>
+              {allClassGroups.length > 1 && (
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => setActiveClassFilter('')}
+                    className={`px-2.5 py-0.5 rounded-full text-[10px] font-black border ${!activeClassFilter
                       ? 'bg-teal-700 text-white border-teal-700'
-                      : 'bg-card text-foreground border-border'
+                      : 'bg-card text-muted-foreground border-border'
                       }`}
                   >
-                    {grp.classLabel} ({grp.studentCount})
+                    All Classes ({entries.length})
                   </button>
-                ))}
+                  {allClassGroups.map((grp) => (
+                    <button
+                      key={grp.classLabel}
+                      type="button"
+                      onClick={() => setActiveClassFilter(activeClassFilter === grp.classLabel ? '' : grp.classLabel)}
+                      className={`px-2.5 py-0.5 rounded-full text-[10px] font-black border ${activeClassFilter === grp.classLabel
+                        ? 'bg-teal-700 text-white border-teal-700'
+                        : 'bg-card text-foreground border-border'
+                        }`}
+                    >
+                      {grp.classLabel} ({grp.studentCount})
+                    </button>
+                  ))}
+                </div>
+              )}
             </div>
-          )}
+          </details>
 
           <div className="divide-y divide-border max-h-96 overflow-y-auto">
             {groupByClass && visibleClassGroups.length > 1
@@ -2443,113 +2392,87 @@ ${autoPrint ? '<script>window.onload = () => { setTimeout(() => window.print(), 
         </div>
       )}
 
-      {/* Clean Sort & Export Bar */}
-      <div className="rounded-2xl border border-border bg-card p-3.5 space-y-3">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <span className="text-xs font-black text-foreground">
-            {docRole === 'billing_statement' ? 'School Billing Statement' : 'Fee Collection Schedule'}
-            {sectionScopeLabel ? ` · ${sectionScopeLabel}` : ''}
-            {' · '}
-            <span className="text-muted-foreground font-bold">{visibleEntries.length} student{visibleEntries.length === 1 ? '' : 's'}</span>
-          </span>
-          {/* Smart Sort Selector */}
-          <div className="flex items-center gap-1.5 text-[11px]">
-            <label htmlFor="finance-smart-sort" className="font-black uppercase tracking-wider text-muted-foreground">
-              Sort:
-            </label>
-            <select
-              id="finance-smart-sort"
-              value={sortBy}
-              onChange={(e) => {
-                const nextSort = e.target.value as typeof sortBy;
-                setSortBy(nextSort);
-                if (previewDoc?.mode === 'filled') openInlinePreview('filled', pdfDisplayMode, nextSort);
-              }}
-              className="px-2.5 py-1 rounded-lg border border-border bg-background text-xs font-bold text-foreground focus:outline-none focus:border-teal-600"
-            >
-              <option value="class_name">Class → Name</option>
-              <option value="name_asc">Name (A–Z)</option>
-              <option value="date_desc">Payment Date (Newest)</option>
-              <option value="amount_desc">Amount (High → Low)</option>
-              <option value="receipt_asc">Receipt No.</option>
-            </select>
-          </div>
-        </div>
-
-        {/* Clean Print, Preview & Export Action Buttons */}
-        <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-border/60">
+      {/* Clean Mobile-First Print, Preview & Export Bar */}
+      <div className="rounded-2xl border border-border bg-card p-3.5 space-y-2.5">
+        <div className="grid grid-cols-1 sm:flex sm:flex-wrap items-center gap-2">
           <button
             type="button"
             onClick={() => printSheet('filled', false)}
             disabled={visibleEntries.length === 0}
-            className="inline-flex min-h-11 items-center gap-2 px-4 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 dark:bg-primary dark:text-primary-foreground disabled:opacity-40 text-white text-xs font-black uppercase tracking-wider shadow-sm"
+            className="w-full sm:w-auto inline-flex min-h-11 items-center justify-center gap-2 px-4 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 dark:bg-primary dark:text-primary-foreground disabled:opacity-40 text-white text-xs font-black uppercase tracking-wider shadow-sm"
           >
             <PrinterIcon className="w-4 h-4" />
             {`Print ${docRole === 'billing_statement' ? 'Statement' : 'Schedule'} (${visibleEntries.length})`}
           </button>
-          <button
-            type="button"
-            onClick={() => openInlinePreview(visibleEntries.length > 0 ? 'filled' : 'blank')}
-            className="inline-flex min-h-11 items-center gap-1.5 px-3.5 py-2 rounded-xl border border-border bg-background hover:bg-muted text-xs font-bold text-foreground"
-          >
-            <EyeIcon className="w-4 h-4" /> Live Preview
-          </button>
-          {onSheetPrinted && (
+          <div className="grid grid-cols-2 sm:flex items-center gap-2">
             <button
               type="button"
-              onClick={() => {
-                if (visibleEntries.length === 0) {
-                  toast.error('Add at least one student row first.');
-                  return;
-                }
-                const { html, docRef, amount, studentCount } = buildSheetHtml('filled', false, false);
-                onSheetPrinted({
-                  ref: editingRef || docRef,
-                  amount,
-                  studentCount,
-                  html,
-                  entries,
-                });
-                toast.success(editingRef ? `Updated ${editingRef} in the Document Vault.` : `Saved ${docRef} to the Document Vault.`);
-              }}
-              disabled={visibleEntries.length === 0}
-              className="inline-flex min-h-11 items-center gap-1.5 px-3.5 py-2 rounded-xl border border-emerald-600/40 bg-emerald-500/10 hover:bg-emerald-500/20 disabled:opacity-40 text-emerald-900 dark:text-emerald-200 text-xs font-black"
+              onClick={() => openInlinePreview(visibleEntries.length > 0 ? 'filled' : 'blank')}
+              className="inline-flex min-h-11 items-center justify-center gap-1.5 px-3.5 py-2 rounded-xl border border-border bg-background hover:bg-muted text-xs font-bold text-foreground"
             >
-              {editingRef ? `Save & Update ${editingRef}` : 'Save to Vault'}
+              <EyeIcon className="w-4 h-4" /> Preview
             </button>
-          )}
-          <button
-            type="button"
-            onClick={() => void handleExportPdf()}
-            disabled={visibleEntries.length === 0}
-            className="inline-flex min-h-10 items-center gap-1.5 px-3 py-2 rounded-xl border border-rose-500/35 bg-rose-500/10 hover:bg-rose-500/20 disabled:opacity-40 text-rose-700 dark:text-rose-300 text-xs font-black"
-          >
-            PDF
-          </button>
-          <button
-            type="button"
-            onClick={handleExportDoc}
-            disabled={visibleEntries.length === 0}
-            className="inline-flex min-h-10 items-center gap-1.5 px-3 py-2 rounded-xl border border-sky-500/35 bg-sky-500/10 hover:bg-sky-500/20 disabled:opacity-40 text-sky-800 dark:text-sky-300 text-xs font-black"
-          >
-            Word (.docx)
-          </button>
-          <button
-            type="button"
-            onClick={handleExportXlsx}
-            disabled={visibleEntries.length === 0}
-            className="inline-flex min-h-10 items-center gap-1.5 px-3 py-2 rounded-xl border border-emerald-600/35 bg-emerald-500/10 hover:bg-emerald-500/20 disabled:opacity-40 text-emerald-800 dark:text-emerald-300 text-xs font-black"
-          >
-            Excel (.xlsx)
-          </button>
-          <button
-            type="button"
-            onClick={handleCopySummary}
-            disabled={visibleEntries.length === 0}
-            className="inline-flex min-h-10 items-center gap-1.5 px-3 py-2 rounded-xl border border-border bg-background hover:bg-muted disabled:opacity-40 text-xs font-bold text-foreground"
-          >
-            <ClipboardIcon className="w-4 h-4" /> WhatsApp
-          </button>
+            {onSheetPrinted && (
+              <button
+                type="button"
+                onClick={() => {
+                  if (visibleEntries.length === 0) {
+                    toast.error('Add at least one student row first.');
+                    return;
+                  }
+                  const { html, docRef, amount, studentCount } = buildSheetHtml('filled', false, false);
+                  onSheetPrinted({
+                    ref: editingRef || docRef,
+                    amount,
+                    studentCount,
+                    html,
+                    entries,
+                  });
+                  toast.success(editingRef ? `Updated ${editingRef} in the Document Vault.` : `Saved ${docRef} to the Document Vault.`);
+                }}
+                disabled={visibleEntries.length === 0}
+                className="inline-flex min-h-11 items-center justify-center gap-1.5 px-3.5 py-2 rounded-xl border border-emerald-600/40 bg-emerald-500/10 hover:bg-emerald-500/20 disabled:opacity-40 text-emerald-900 dark:text-emerald-200 text-xs font-black"
+              >
+                {editingRef ? 'Update Vault' : 'Save Vault'}
+              </button>
+            )}
+          </div>
+          <div className="grid grid-cols-4 sm:flex items-center gap-1.5 sm:ml-auto">
+            <button
+              type="button"
+              onClick={() => void handleExportPdf()}
+              disabled={visibleEntries.length === 0}
+              className="inline-flex min-h-10 items-center justify-center px-2.5 py-2 rounded-xl border border-rose-500/35 bg-rose-500/10 hover:bg-rose-500/20 disabled:opacity-40 text-rose-700 dark:text-rose-300 text-xs font-black"
+            >
+              PDF
+            </button>
+            <button
+              type="button"
+              onClick={handleExportDoc}
+              disabled={visibleEntries.length === 0}
+              className="inline-flex min-h-10 items-center justify-center px-2.5 py-2 rounded-xl border border-sky-500/35 bg-sky-500/10 hover:bg-sky-500/20 disabled:opacity-40 text-sky-800 dark:text-sky-300 text-xs font-black"
+            >
+              Word
+            </button>
+            <button
+              type="button"
+              onClick={handleExportXlsx}
+              disabled={visibleEntries.length === 0}
+              className="inline-flex min-h-10 items-center justify-center px-2.5 py-2 rounded-xl border border-emerald-600/35 bg-emerald-500/10 hover:bg-emerald-500/20 disabled:opacity-40 text-emerald-800 dark:text-emerald-300 text-xs font-black"
+            >
+              Excel
+            </button>
+            <button
+              type="button"
+              onClick={handleCopySummary}
+              disabled={visibleEntries.length === 0}
+              className="inline-flex min-h-10 items-center justify-center gap-1 px-2.5 py-2 rounded-xl border border-border bg-background hover:bg-muted disabled:opacity-40 text-xs font-bold text-foreground"
+              title="Copy summary for WhatsApp"
+            >
+              <ClipboardIcon className="w-3.5 h-3.5" />
+              <span className="hidden sm:inline">WhatsApp</span>
+            </button>
+          </div>
         </div>
       </div>
 
