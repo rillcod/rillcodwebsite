@@ -760,8 +760,15 @@ export default function ClassDetailPage() {
       });
       const json = await res.json();
       if (!res.ok) throw new Error(json.error ?? 'Failed to enroll student');
-      await fetchData();
-      await loadAvailableStudents();
+      // Optimistically remove from the modal pool so rapid 1-tap Adopt never flickers/reloads
+      setAvailableStudents((prev) => prev.filter((s: any) => s.id !== studentId));
+      setSelectedStudentIds((prev) => {
+        if (!prev.has(studentId)) return prev;
+        const next = new Set(prev);
+        next.delete(studentId);
+        return next;
+      });
+      void fetchData({ silent: true });
     } catch (e: any) {
       alert(e.message);
     } finally {
@@ -5167,40 +5174,58 @@ export default function ClassDetailPage() {
                           onChange={e => { setStudentSearch(e.target.value); setShowMoreStudents(false); }}
                           className="flex-1 min-w-0 px-3.5 py-2 bg-background border border-border rounded-xl text-sm text-foreground placeholder:text-muted-foreground focus:outline-none focus:border-primary transition-colors"
                         />
-                        {selectedStudentIds.size > 0 && (
+                        {studentSearch && (
                           <button
                             type="button"
-                            onClick={() => syncSelectedStudents()}
-                            disabled={!!processingStudent}
-                            className="shrink-0 px-3.5 py-2 bg-primary text-primary-foreground text-xs font-black rounded-xl transition-all disabled:opacity-50 flex items-center gap-1.5 shadow-sm"
+                            onClick={() => setStudentSearch('')}
+                            className="shrink-0 px-2.5 py-2 text-xs font-bold text-muted-foreground hover:text-foreground rounded-xl border border-border bg-background"
                           >
-                            {processingStudent === 'loading'
-                              ? <><ArrowPathIcon className="w-3.5 h-3.5 animate-spin" /> Saving…</>
-                              : <>Adopt ({selectedStudentIds.size})</>}
+                            Clear
                           </button>
                         )}
                       </div>
-                      <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5 scrollbar-none">
-                        {([
-                          { id: 'all', label: `All (${availableStudents.length})` },
-                          ...(feederStudents.length > 0
-                            ? [{ id: 'feeder' as const, label: `${feederGradeName || 'Prior'} (${feederStudents.length})` }]
-                            : []),
-                          { id: 'unassigned', label: `Unassigned (${totalUnassignedCount})` },
-                          { id: 'other', label: `Other classes (${totalOtherCount})` },
-                        ] as const).map(tab => (
-                          <button
-                            key={tab.id}
-                            type="button"
-                            onClick={() => { setModalPlacementFilter(tab.id); setShowMoreStudents(false); }}
-                            className={`shrink-0 px-2.5 py-1 rounded-lg border text-[10px] font-black uppercase tracking-wider transition-all ${modalPlacementFilter === tab.id
-                              ? 'border-primary bg-primary/15 text-primary'
-                              : 'border-border bg-background text-muted-foreground hover:text-foreground'
-                              }`}
-                          >
-                            {tab.label}
-                          </button>
-                        ))}
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5 scrollbar-none">
+                          {([
+                            { id: 'all', label: `All (${availableStudents.length})` },
+                            ...(feederStudents.length > 0
+                              ? [{ id: 'feeder' as const, label: `${feederGradeName || 'Prior'} (${feederStudents.length})` }]
+                              : []),
+                            { id: 'unassigned', label: `Unassigned (${totalUnassignedCount})` },
+                            { id: 'other', label: `Other (${totalOtherCount})` },
+                          ] as const).map(tab => (
+                            <button
+                              key={tab.id}
+                              type="button"
+                              onClick={() => { setModalPlacementFilter(tab.id); setShowMoreStudents(false); }}
+                              className={`shrink-0 px-2.5 py-1 rounded-lg border text-[10px] font-black uppercase tracking-wider transition-all ${modalPlacementFilter === tab.id
+                                ? 'border-primary bg-primary/15 text-primary'
+                                : 'border-border bg-background text-muted-foreground hover:text-foreground'
+                                }`}
+                            >
+                              {tab.label}
+                            </button>
+                          ))}
+                        </div>
+                        <div className="inline-flex items-center gap-0.5 rounded-lg border border-border bg-muted/40 p-0.5 text-[10px] font-black shrink-0" role="group" aria-label="Grade action on adopt">
+                          {([
+                            { id: 'promote', label: '⬆ +1' },
+                            { id: 'retain', label: '↔ Keep' },
+                            { id: 'demote', label: '⬇ -1' },
+                          ] as const).map((act) => (
+                            <button
+                              key={act.id}
+                              type="button"
+                              onClick={() => setModalGradeAction(act.id)}
+                              className={`px-2 py-1 rounded-md transition-colors ${modalGradeAction === act.id
+                                ? 'bg-emerald-700 text-white shadow-xs'
+                                : 'text-muted-foreground hover:text-foreground'
+                                }`}
+                            >
+                              {act.label}
+                            </button>
+                          ))}
+                        </div>
                       </div>
                     </div>
                   )}
@@ -5458,41 +5483,13 @@ export default function ClassDetailPage() {
                                 </div>
                               </div>
                               <div className="flex flex-wrap items-center gap-1.5 pl-8 sm:pl-0 sm:shrink-0" onClick={(e) => e.stopPropagation()}>
-                                {isChecked && !requiresRequest && (
-                                  <div className="flex items-center gap-1">
-                                    {(['promote', 'demote', 'retain'] as const).map((act) => {
-                                      const effective = modalStudentActions[student.id] || modalGradeAction;
-                                      const active = effective === act;
-                                      return (
-                                        <button
-                                          key={act}
-                                          type="button"
-                                          onClick={() =>
-                                            setModalStudentActions((prev) => ({ ...prev, [student.id]: act }))
-                                          }
-                                          title={act === 'promote' ? 'Promote grade' : act === 'demote' ? 'Demote 1 grade' : 'Keep current grade'}
-                                          className={`px-2 py-1 rounded-md text-[10px] font-black uppercase border transition-colors ${active
-                                            ? act === 'demote'
-                                              ? 'bg-amber-500 text-black border-amber-500'
-                                              : act === 'retain'
-                                                ? 'bg-primary text-primary-foreground border-primary'
-                                                : 'bg-emerald-700 text-white border-emerald-700'
-                                            : 'bg-background text-muted-foreground border-border hover:text-foreground'
-                                            }`}
-                                        >
-                                          {act === 'promote' ? '⬆ +1' : act === 'demote' ? '⬇ -1' : '↔ Keep'}
-                                        </button>
-                                      );
-                                    })}
-                                  </div>
-                                )}
                                 {!requiresRequest && !isBlocked && (
                                   <button
                                     type="button"
                                     disabled={!!processingStudent}
                                     onClick={(e) => {
                                       e.stopPropagation();
-                                      void assignStudent(student.id, modalStudentActions[student.id] || modalGradeAction || 'promote');
+                                      void assignStudent(student.id, modalGradeAction || 'promote');
                                     }}
                                     title={`Adopt ${student.full_name} into ${cls?.name ?? 'this class'} immediately`}
                                     className="shrink-0 rounded-lg bg-emerald-700 px-3 py-1.5 text-[11px] font-black uppercase text-white hover:bg-emerald-800 disabled:opacity-40 ml-auto sm:ml-0"
@@ -5527,32 +5524,10 @@ export default function ClassDetailPage() {
                           <>
                             {filtUnassigned.length > 0 && (
                               <div>
-                                <div className="flex items-center justify-between gap-2 mb-2">
-                                  <p className="text-[10px] font-black text-muted-foreground uppercase tracking-widest">
-                                    Available · Unassigned ({filtUnassigned.length})
-                                    {filtUnassigned.length > visibleUnassigned.length && <span className="text-muted-foreground"> — showing {visibleUnassigned.length}</span>}
-                                  </p>
-                                  <button
-                                    type="button"
-                                    onClick={() => {
-                                      setSelectedStudentIds(prev => {
-                                        const next = new Set(prev);
-                                        if (allUnassignedSelected) {
-                                          filtUnassigned.forEach((s: any) => next.delete(s.id));
-                                        } else {
-                                          for (const s of filtUnassigned) {
-                                            if (next.size >= seatsLeft) break;
-                                            next.add(s.id);
-                                          }
-                                        }
-                                        return next;
-                                      });
-                                    }}
-                                    className="text-[10px] font-black text-primary hover:underline uppercase tracking-wider"
-                                  >
-                                    {allUnassignedSelected ? 'Deselect unassigned' : `Select all ${filtUnassigned.length} unassigned`}
-                                  </button>
-                                </div>
+                                <p className="text-[10px] font-black text-muted-foreground uppercase tracking-widest mb-2">
+                                  Available · Unassigned ({filtUnassigned.length})
+                                  {filtUnassigned.length > visibleUnassigned.length && <span className="text-muted-foreground"> — showing {visibleUnassigned.length}</span>}
+                                </p>
                                 <div className="space-y-1.5">{visibleUnassigned.map(s => renderStudent(s, 'orange'))}</div>
                               </div>
                             )}
@@ -5580,23 +5555,25 @@ export default function ClassDetailPage() {
                   </div>
 
                   <div className="px-4 sm:px-6 py-3 border-t border-border bg-card flex-shrink-0 flex items-center justify-between gap-3">
-                    <span className="text-xs font-bold text-muted-foreground">{selectedStudentIds.size} selected</span>
+                    <span className="text-xs font-bold text-muted-foreground">
+                      {selectedStudentIds.size} selected{seatsLeft < 999 ? ` · ${seatsLeft} seats left` : ''}
+                    </span>
                     <div className="flex items-center gap-2">
                       <button onClick={() => { setShowStudentModal(false); setEnrolMode('current'); }} className="px-4 py-2 text-xs font-semibold text-muted-foreground hover:text-foreground bg-card shadow-sm hover:bg-muted border border-border rounded-xl transition-all">
-                        Cancel
+                        Close
                       </button>
                       {selectedStudentIds.size > 0 && (
                         <button
                           type="button"
                           onClick={() => syncSelectedStudents()}
                           disabled={!!processingStudent}
-                          className="px-4 py-2 bg-primary hover:bg-primary/90 text-xs font-black text-primary-foreground rounded-xl transition-all disabled:opacity-50 flex items-center gap-1.5 shadow-sm"
+                          className="px-4 py-2 bg-emerald-700 hover:bg-emerald-800 text-xs font-black text-white rounded-xl transition-all disabled:opacity-50 flex items-center gap-1.5 shadow-sm"
                         >
                           {processingStudent === 'loading'
-                            ? <><ArrowPathIcon className="w-3.5 h-3.5 animate-spin" /> Enrolling…</>
+                            ? <><ArrowPathIcon className="w-3.5 h-3.5 animate-spin" /> Adopting…</>
                             : pasteClaimEnabled
-                              ? <>Claim {selectedStudentIds.size} now</>
-                              : <>Enrol {selectedStudentIds.size} Selected</>}
+                              ? <>Claim {selectedStudentIds.size} Selected</>
+                              : <>Adopt {selectedStudentIds.size} Selected</>}
                         </button>
                       )}
                     </div>
