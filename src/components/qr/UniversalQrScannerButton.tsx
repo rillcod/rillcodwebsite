@@ -169,7 +169,7 @@ export function UniversalQrScannerButton({ compact = false, floating = false }: 
     } else {
       toast.info(`Checking verification code ${trimmed}…`);
     }
-    router.push(`/result-check?code=${encodeURIComponent(trimmed)}`);
+    router.push(`/result-check/${encodeURIComponent(trimmed)}?via=qr`);
   };
 
   return (
@@ -252,7 +252,7 @@ export function UniversalQrScannerButton({ compact = false, floating = false }: 
                 onClick={() => {
                   const code = scannedStudentCode;
                   setScannedStudentCode(null);
-                  router.push(`/result-check?code=${encodeURIComponent(code)}`);
+                  router.push(`/result-check/${encodeURIComponent(code)}?via=qr`);
                 }}
                 className="w-full min-h-12 flex items-center gap-3 rounded-xl bg-emerald-800 hover:bg-emerald-900 px-4 py-3 text-left text-white shadow-sm transition-colors"
               >

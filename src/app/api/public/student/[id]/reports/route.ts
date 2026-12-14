@@ -272,9 +272,13 @@ async function studentHasPublishedReports(db: AdminDb, studentUserId: string): P
   return !error && (count ?? 0) > 0;
 }
 
-async function studentIsOnboarded(db: AdminDb, studentUserId: string): Promise<boolean> {
-  const { data } = await db.from('students').select('id').eq('user_id', studentUserId).maybeSingle();
-  return !!data?.id;
+async function studentIsOnboarded(db: AdminDb, student: StudentAccessRow): Promise<boolean> {
+  if (student.class_id) return true;
+  const [{ data }, hasReports] = await Promise.all([
+    db.from('students').select('id').eq('user_id', student.id).maybeSingle(),
+    studentHasPublishedReports(db, student.id),
+  ]);
+  return !!data?.id || hasReports;
 }
 
 /**
@@ -454,7 +458,7 @@ async function resolveStudent(db: AdminDb, rawId: string): Promise<StudentAccess
     if (data.length < 1000) break;
   }
   if (matches.length === 1) await cacheStudentAccessCode(db, matches[0]);
-  return matches.length === 1 ? matches[0] : null;
+  return matches.length === 1 ? matches[0] : (matches.length === 0 ? await resolveStudentByCredential(db, rawId) : null);
 }
 
 export async function GET(
@@ -550,7 +554,7 @@ export async function GET(
     );
   }
 
-  const onboarded = await studentIsOnboarded(db, student.id);
+  const onboarded = await studentIsOnboarded(db, student);
   if (!onboarded) {
     const staffEarly = await resolveStaffResultBypass(db, student.school_id);
     await logResultAccessEvent(db, req, {
@@ -816,7 +820,7 @@ export async function POST(
       return NextResponse.json({ error: 'Result access not verified' }, { status: 403 });
     }
 
-    const onboarded = await studentIsOnboarded(db, student.id);
+    const onboarded = await studentIsOnboarded(db, student);
     if (!onboarded) {
       return NextResponse.json({ error: 'This student number is not active yet.' }, { status: 404 });
     }

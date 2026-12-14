@@ -947,13 +947,24 @@ export function ManualCollectionSheetPanel({
     const isExecutive = activeDisplay === 'executive';
     const useClassGrouping = groupByClass && activeSort === 'class_name' && printGroups.length > 1;
 
+    const datedRows = printScope
+      .map((e) => (e.payment_date || '').trim())
+      .filter((d) => /^\d{4}-\d{2}-\d{2}/.test(d))
+      .sort();
+    const smartDateSpan =
+      datedRows.length === 0
+        ? ''
+        : datedRows[0] === datedRows[datedRows.length - 1]
+          ? formatPaymentDateShort(datedRows[0])
+          : `${formatPaymentDateShort(datedRows[0])} – ${formatPaymentDateShort(datedRows[datedRows.length - 1])}`;
+
     const renderRow = (e: ManualSheetEntry, num: number) => `<tr>
       <td style="text-align:center;color:#64748b;font-weight:700">${num}</td>
       <td style="font-weight:700;color:#0f172a">${escapeHtml(e.full_name)}</td>
       <td style="text-align:center;font-weight:600">${escapeHtml(normalizeCollectionClass(e.class_label) || e.class_label || '—')}</td>
       <td style="text-align:right;font-weight:700">${e.amount > 0 ? fmtMoney(e.amount) : '—'}</td>
       <td style="text-align:center;font-family:monospace;font-weight:700">${e.receipt_no ? escapeHtml(e.receipt_no) : '<span style="display:inline-block;width:85%;border-bottom:1px solid #94a3b8;height:11px">&nbsp;</span>'}</td>
-      <td style="text-align:center;font-size:${isCompact ? '8.5px' : '9.5px'};font-weight:700;color:#0f172a">${e.payment_date ? escapeHtml(formatPaymentDateShort(e.payment_date)) : '<span style="color:#94a3b8">—</span>'}</td>
+      <td style="text-align:center;font-size:${isCompact ? '10.5px' : '11.5px'};font-weight:700;color:#0f172a;white-space:nowrap">${e.payment_date ? escapeHtml(formatPaymentDateShort(e.payment_date)) : '<span style="color:#94a3b8">—</span>'}</td>
     </tr>`;
 
     const rowsHtml =
@@ -1032,7 +1043,7 @@ export function ManualCollectionSheetPanel({
 <style>
 *{box-sizing:border-box;margin:0;padding:0}
 html,body{height:auto;width:100%}
-body{font-family:'Segoe UI',system-ui,-apple-system,Arial,sans-serif;background:#fff;color:#0f172a;padding:${isCompact ? '10px 12px' : '14px 16px'};font-size:${isCompact ? '11px' : '12px'};line-height:${isCompact ? '1.3' : '1.38'};-webkit-print-color-adjust:exact;print-color-adjust:exact;font-variant-numeric:tabular-nums}
+body{font-family:'Segoe UI',system-ui,-apple-system,Arial,sans-serif;background:#fff;color:#0f172a;padding:${isCompact ? '10px 12px' : '14px 16px'};font-size:${isCompact ? '11px' : '12px'};line-height:${isCompact ? '1.3' : '1.38'};min-height:268mm;display:flex;flex-direction:column;-webkit-print-color-adjust:exact;print-color-adjust:exact;font-variant-numeric:tabular-nums}
 @page{
   size:A4 portrait;
   margin:${isCompact ? '7mm 8mm 11mm 8mm' : '9mm 9mm 12mm 9mm'};
@@ -1040,16 +1051,19 @@ body{font-family:'Segoe UI',system-ui,-apple-system,Arial,sans-serif;background:
   @bottom-right{content:"Page " counter(page) " of " counter(pages);font-family:'Segoe UI',Arial,sans-serif;font-size:8.5pt;color:#334155;font-weight:800}
 }
 @media print{
-  html,body{width:100% !important;height:auto !important;margin:0 !important;padding:0 !important;overflow:visible !important}
+  html,body{width:100% !important;min-height:268mm !important;height:auto !important;margin:0 !important;padding:0 !important;overflow:visible !important}
   .keep{break-inside:avoid;page-break-inside:avoid}
   .class-summary-section{break-inside:auto !important;page-break-inside:auto !important}
   thead{display:table-header-group}
+  thead tr{background:#f1f5f9 !important;color:#0f172a !important}
+  thead th{color:#0f172a !important;border:1.5px solid #0f172a !important}
   tfoot{display:table-row-group}
   tr{break-inside:avoid;page-break-inside:avoid}
   tr.class-band{break-after:avoid;page-break-after:avoid}
   table{width:100% !important;break-inside:auto !important;page-break-inside:auto !important;border-collapse:collapse}
   .totals-bar{overflow:visible !important}
 }
+.sheet-bottom{margin-top:auto;padding-top:16px}
 .header{display:flex;align-items:center;justify-content:space-between;gap:14px;border-top:${isCompact ? '3px' : '4px'} solid ${accentColor};border-bottom:2px solid #94a3b8;padding:${isCompact ? '7px 0' : '10px 0'};margin-bottom:${isCompact ? '8px' : '10px'}}
 .logo-block{display:flex;align-items:center;gap:11px}
 .logo{width:${isCompact ? '36px' : '46px'};height:${isCompact ? '36px' : '46px'};object-fit:contain}
@@ -1074,10 +1088,10 @@ tbody tr.class-band td{background:${isCompact ? '#f1f5f9' : '#ccfbf1'}!important
 .t-val{font-size:16px;font-weight:900;margin-top:2px}
 .bank-line{padding:8px 12px;border:1.5px solid #94a3b8;border-radius:5px;background:#f8fafc;font-size:11px;color:#1e293b;font-weight:600;margin-bottom:9px}
 .note-line{padding:8px 12px;border:1.5px solid #fcd34d;border-radius:5px;background:#fffbeb;font-size:11px;color:#78350f;font-weight:600;margin-bottom:9px}
-.sigs{display:grid;grid-template-columns:1fr 1fr 1fr;gap:18px;margin-top:16px}
+.sigs{display:grid;grid-template-columns:1fr 1fr 1fr;gap:24px;margin-top:22px}
 .sig{text-align:center}
-.sig-line{border-bottom:1.5px solid #0f172a;height:28px;margin-bottom:4px}
-.sig-lbl{font-size:10px;font-weight:800;text-transform:uppercase;color:#334155}
+.sig-line{border-bottom:1.5px solid #0f172a;height:40px;margin-bottom:5px}
+.sig-lbl{font-size:10.5px;font-weight:800;text-transform:uppercase;color:#1e293b}
 </style></head><body>
 <div class="header keep">
   <div class="logo-block">
@@ -1097,8 +1111,8 @@ tbody tr.class-band td{background:${isCompact ? '#f1f5f9' : '#ccfbf1'}!important
   <div><strong>School:</strong> ${escapeHtml(schoolName || '____________________________')}</div>
   <div><strong>Term:</strong> ${escapeHtml(termLabel)}</div>
   ${scopeClass ? `<div><strong>Class:</strong> ${escapeHtml(scopeClass)}</div>` : ''}
+  ${mode === 'filled' && smartDateSpan ? `<div><strong>Payment Period:</strong> ${escapeHtml(smartDateSpan)}</div>` : ''}
   ${mode === 'filled' && rateNum > 0 ? `<div><strong>Rate:</strong> ${fmtMoney(rateNum)}</div>` : ''}
-  ${mode === 'filled' && !isExecutive ? `<div><strong>Sorted:</strong> ${escapeHtml(sortLabels[activeSort])}</div>` : ''}
 </div>
 
 ${!isExecutive ? `
@@ -1137,6 +1151,7 @@ ${effectiveShowBottomSummary ? (mode === 'filled' ? (classSummaryHtml ? '' : `
 </div>
 `) : ''}
 
+<div class="sheet-bottom">
 ${sheetNote.trim() ? `<div class="note-line keep"><strong>Note:</strong> ${escapeHtml(sheetNote.trim())}</div>` : ''}
 ${compactBankHtml}
 
@@ -1144,6 +1159,7 @@ ${compactBankHtml}
   <div class="sig"><div class="sig-line"></div><div class="sig-lbl">Prepared By (${escapeHtml(preparedBy)})</div></div>
   <div class="sig"><div class="sig-line"></div><div class="sig-lbl">School Bursar / Principal</div></div>
   <div class="sig"><div class="sig-line"></div><div class="sig-lbl">Date &amp; Stamp</div></div>
+</div>
 </div>
 ${autoPrint ? '<script>window.onload = () => { setTimeout(() => window.print(), 400); }</script>' : ''}
 </body></html>`;

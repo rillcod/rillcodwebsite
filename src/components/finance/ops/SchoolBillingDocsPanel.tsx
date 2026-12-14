@@ -92,9 +92,9 @@ const DOC_META: Record<DocType, {
   },
   manual_sheet: {
     code: 'CS',
-    title: 'Custom / Manual Entry Sheet',
-    short: 'Manual Entries',
-    subtitle: 'Add off-system, old-term, or ex-students + blank pen sheet',
+    title: 'Fee Collection Schedule',
+    short: 'Collection Schedule',
+    subtitle: 'Batch receipts, off-system/ex-students, AI file import & blank pen sheet',
     emoji: '✍️',
     uiTone: 'teal',
   },
@@ -1149,11 +1149,6 @@ export function SchoolBillingDocsPanel() {
         } else {
           setRecalledSettlementConfig(null);
         }
-        if (Array.isArray(snapshot.manualSheetEntries) && snapshot.manualSheetEntries.length > 0) {
-          setRecalledManualEntries(snapshot.manualSheetEntries);
-        } else {
-          setRecalledManualEntries(null);
-        }
         if (Object.keys(snapshot.manualReceipts ?? {}).length > 0 && effectiveDocType !== 'attendance_roster' && effectiveDocType !== 'settlement_pack') {
           setShowReceiptEditor(true);
         }
@@ -1176,6 +1171,146 @@ export function SchoolBillingDocsPanel() {
         if (effectiveDocType === 'payment_register' || effectiveDocType === 'billing_statement') {
           setShowReceiptEditor(true);
         }
+      }
+
+      // Restore or Smart-Revive Manual Sheet rows (works for BOTH snapshot docs AND older HTML-only Vault docs!)
+      if (effectiveDocType === 'manual_sheet') {
+        if (Array.isArray(snapshot?.manualSheetEntries) && snapshot.manualSheetEntries.length > 0) {
+          setRecalledManualEntries(snapshot.manualSheetEntries);
+        } else {
+          const savedHtml = typeof serverRecord?.html_body === 'string'
+            ? serverRecord.html_body
+            : (typeof serverRecord?.metadata?.html === 'string' ? serverRecord.metadata.html : '');
+          const revived: ManualSheetEntry[] = [];
+          if (savedHtml && typeof window !== 'undefined' && typeof DOMParser !== 'undefined') {
+            try {
+              const parsedDoc = new DOMParser().parseFromString(savedHtml, 'text/html');
+              let currentBandClass = '';
+              const trs = Array.from(parsedDoc.querySelectorAll('tbody tr'));
+              trs.forEach((tr, idx) => {
+                if (tr.classList.contains('class-band')) {
+                  const bandTxt = (tr.textContent || '').replace(/·.*$/, '').replace(/\(\d+.*$/, '').trim();
+                  if (bandTxt) currentBandClass = bandTxt;
+                  return;
+                }
+                const tds = Array.from(tr.querySelectorAll('td')).map((td) => (td.textContent || '').replace(/\s+/g, ' ').trim());
+                if (tds.length < 3) return;
+                if (/^(total|subtotal|grand\s+total)/i.test(tds[0]) || /^(total|subtotal|grand\s+total)/i.test(tds[1] || '')) return;
+                const looksLikeRowNum = /^\d+$/.test(tds[0]);
+                const fullName = (looksLikeRowNum ? tds[1] : tds[0]) || '';
+                if (!fullName || fullName.length < 2 || /^[_—-]+$/.test(fullName)) return;
+                const rest = looksLikeRowNum ? tds.slice(2) : tds.slice(1);
+                let amount = 0;
+                let receiptNo = '';
+                let datePaid = '';
+                let classLabel = currentBandClass;
+                for (const cell of rest) {
+                  if (!cell || /^[_—-]+$/.test(cell)) continue;
+                  const moneyVal = parseMoneyCell(cell);
+                  if (moneyVal != null && moneyVal >= 500 && amount === 0) {
+                    amount = moneyVal;
+                    continue;
+                  }
+                  const normDate = normalizePaymentDate(cell);
+                  if (normDate && !datePaid) {
+                    datePaid = normDate;
+                    continue;
+                  }
+                  if (!classLabel && /^(nursery|basic|primary|pry|jss|js|sss|ss|grade|year)\b/i.test(cell)) {
+                    classLabel = cell;
+                    continue;
+                  }
+                  if (!receiptNo && /[A-Z0-9]{2,}/i.test(cell) && cell.length <= 28 && !/^(paid|pending|unpaid|sent)$/i.test(cell)) {
+                    receiptNo = cell;
+                  }
+                }
+                revived.push({
+                  uid: `revived-${Date.now()}-${idx}`,
+                  student_id: null,
+                  full_name: fullName,
+                  class_label: classLabel,
+                  amount,
+                  receipt_no: receiptNo,
+                  payment_date: datePaid,
+                  on_system: false,
+                });
+              });
+            } catch { /* ignore HTML parse errors */ }
+          }
+          setRecalledManualEntries(revived.length > 0 ? revived : null);
+        }
+      } else {
+        setRecalledManualEntries(null);
+      }
+
+      // Restore or Smart-Revive Manual Sheet rows (works for BOTH snapshot docs AND older HTML-only Vault docs!)
+      if (effectiveDocType === 'manual_sheet') {
+        if (Array.isArray(snapshot?.manualSheetEntries) && snapshot.manualSheetEntries.length > 0) {
+          setRecalledManualEntries(snapshot.manualSheetEntries);
+        } else {
+          const savedHtml = typeof serverRecord?.html_body === 'string'
+            ? serverRecord.html_body
+            : (typeof serverRecord?.metadata?.html === 'string' ? serverRecord.metadata.html : '');
+          const revived: ManualSheetEntry[] = [];
+          if (savedHtml && typeof window !== 'undefined' && typeof DOMParser !== 'undefined') {
+            try {
+              const parsedDoc = new DOMParser().parseFromString(savedHtml, 'text/html');
+              let currentBandClass = '';
+              const trs = Array.from(parsedDoc.querySelectorAll('tbody tr'));
+              trs.forEach((tr, idx) => {
+                if (tr.classList.contains('class-band')) {
+                  const bandTxt = (tr.textContent || '').replace(/·.*$/, '').replace(/\(\d+.*$/, '').trim();
+                  if (bandTxt) currentBandClass = bandTxt;
+                  return;
+                }
+                const tds = Array.from(tr.querySelectorAll('td')).map((td) => (td.textContent || '').replace(/\s+/g, ' ').trim());
+                if (tds.length < 3) return;
+                if (/^(total|subtotal|grand\s+total)/i.test(tds[0]) || /^(total|subtotal|grand\s+total)/i.test(tds[1] || '')) return;
+                const looksLikeRowNum = /^\d+$/.test(tds[0]);
+                const fullName = (looksLikeRowNum ? tds[1] : tds[0]) || '';
+                if (!fullName || fullName.length < 2 || /^[_—-]+$/.test(fullName)) return;
+                const rest = looksLikeRowNum ? tds.slice(2) : tds.slice(1);
+                let amount = 0;
+                let receiptNo = '';
+                let datePaid = '';
+                let classLabel = currentBandClass;
+                for (const cell of rest) {
+                  if (!cell || /^[_—-]+$/.test(cell)) continue;
+                  const moneyVal = parseMoneyCell(cell);
+                  if (moneyVal != null && moneyVal >= 500 && amount === 0) {
+                    amount = moneyVal;
+                    continue;
+                  }
+                  const normDate = normalizePaymentDate(cell);
+                  if (normDate && !datePaid) {
+                    datePaid = normDate;
+                    continue;
+                  }
+                  if (!classLabel && /^(nursery|basic|primary|pry|jss|js|sss|ss|grade|year)\b/i.test(cell)) {
+                    classLabel = cell;
+                    continue;
+                  }
+                  if (!receiptNo && /[A-Z0-9]{2,}/i.test(cell) && cell.length <= 28 && !/^(paid|pending|unpaid|sent)$/i.test(cell)) {
+                    receiptNo = cell;
+                  }
+                }
+                revived.push({
+                  uid: `revived-${Date.now()}-${idx}`,
+                  student_id: null,
+                  full_name: fullName,
+                  class_label: classLabel,
+                  amount,
+                  receipt_no: receiptNo,
+                  payment_date: datePaid,
+                  on_system: false,
+                });
+              });
+            } catch { /* ignore HTML parse errors */ }
+          }
+          setRecalledManualEntries(revived.length > 0 ? revived : null);
+        }
+      } else {
+        setRecalledManualEntries(null);
       }
 
       // Smart date auto-fill when converting into Attendance Roster with no dates set
@@ -2778,7 +2913,7 @@ body{background:#fff;color:#111;-webkit-print-color-adjust:exact;print-color-adj
                 },
                 {
                   id: 'manual' as const,
-                  label: 'Custom / Off-System Sheet',
+                  label: 'Fee Collection Schedule',
                   active: docType === 'manual_sheet',
                   onPick: () => {
                     setDocType('manual_sheet');

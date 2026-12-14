@@ -21,6 +21,15 @@ export default function ResultCheckEntryPage() {
   const [recentCodes, setRecentCodes] = useState<string[]>([]);
   const [scannerOpen, setScannerOpen] = useState(false);
 
+  // Support deep links like /result-check?code=RC-1234-5678
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const qp = new URLSearchParams(window.location.search).get('code')?.trim();
+    if (!qp) return;
+    const target = resolveResultCheckTarget(qp) || qp;
+    router.replace(`/result-check/${encodeURIComponent(target)}?via=link`);
+  }, [router]);
+
   useEffect(() => {
     try {
       const raw = localStorage.getItem('rillcod_recent_rc_codes');
