@@ -3219,19 +3219,18 @@ body{background:#fff;color:#111;-webkit-print-color-adjust:exact;print-color-adj
 
             {docType === 'billing_statement' && (
               <div className="sm:col-span-7">
-                <DocsLbl>Output Format</DocsLbl>
-                <div className="grid grid-cols-3 rounded-xl overflow-hidden border border-border text-[11px] font-bold">
+                <DocsLbl>Document Layout</DocsLbl>
+                <div className="grid grid-cols-2 rounded-xl overflow-hidden border border-border text-xs font-bold">
                   {([
-                    { id: 'combined' as const, label: DOC_META.billing_statement.short, tip: DOC_META.billing_statement.subtitle },
-                    { id: 'individual' as const, label: DOC_META.fee_slips.short, tip: DOC_META.fee_slips.subtitle },
-                    { id: 'preview' as const, label: 'Live Preview', tip: 'Preview inside this page before printing' },
+                    { id: 'combined' as const, label: 'Full Account Statement', tip: 'Complete school account statement & receipt table' },
+                    { id: 'individual' as const, label: 'Parent Fee Slips', tip: 'Individual printable fee slips per student' },
                   ]).map((m, i) => (
                     <button
                       key={m.id}
                       type="button"
                       title={m.tip}
                       onClick={() => { setPrintMode(m.id); setPreviewHtml(null); }}
-                      className={`min-h-11 px-2 sm:px-3 py-2 text-center transition-colors ${i > 0 ? 'border-l border-border' : ''} ${printMode === m.id ? 'bg-primary text-primary-foreground font-black' : 'text-muted-foreground hover:text-foreground hover:bg-primary/5'}`}
+                      className={`min-h-11 px-3 py-2 text-center transition-colors ${i > 0 ? 'border-l border-border' : ''} ${(printMode === 'individual' ? m.id === 'individual' : m.id === 'combined') ? 'bg-primary text-primary-foreground font-black' : 'text-muted-foreground hover:text-foreground hover:bg-primary/5'}`}
                     >
                       {m.label}
                     </button>
@@ -3432,17 +3431,6 @@ body{background:#fff;color:#111;-webkit-print-color-adjust:exact;print-color-adj
                     </>
                   )}
                 </div>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setDocType('settlement_pack');
-                    setRosterResult(null);
-                    setPreviewHtml(null);
-                  }}
-                  className="px-3 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 dark:bg-primary dark:text-primary-foreground text-white text-[10px] font-black uppercase tracking-wider transition-colors"
-                >
-                  Termly Split &amp; Settlement →
-                </button>
               </div>
             </div>
           </details>
@@ -3492,16 +3480,7 @@ body{background:#fff;color:#111;-webkit-print-color-adjust:exact;print-color-adj
                 <span className="text-[11px] text-muted-foreground">Optional — fill student receipts or print blank lines</span>
               )}
             </div>
-            <div className="grid grid-cols-2 sm:flex sm:flex-wrap items-center gap-2 w-full sm:w-auto">
-              <button
-                type="button"
-                onClick={() => setAiBatchOpen(true)}
-                title="Open the unified AI Smart Import & Sort system to extract receipts, dates & amounts from any PDF, Excel, Word, CSV, or photo"
-                className="col-span-2 sm:col-span-1 min-h-10 inline-flex items-center justify-center gap-1.5 rounded-xl bg-slate-900 hover:bg-slate-800 dark:bg-primary dark:text-primary-foreground px-3 py-2 text-xs font-black text-white shadow-sm transition-colors"
-              >
-                <SparklesIcon className="w-3.5 h-3.5" />
-                <span>AI Smart Import</span>
-              </button>
+            <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto">
               {isAdmin && manualReceiptCount > 0 && (
                 <button
                   type="button"
@@ -3524,7 +3503,7 @@ body{background:#fff;color:#111;-webkit-print-color-adjust:exact;print-color-adj
                 <DocumentTextIcon className="w-3.5 h-3.5" />
                 <span>{showReceiptEditor ? 'Hide Receipts' : `Fill Receipts${manualReceiptCount > 0 ? ` (${manualReceiptCount})` : ''}`}</span>
               </button>
-              <label className="col-span-2 sm:col-span-1 min-h-10 inline-flex cursor-pointer items-center justify-center sm:justify-start gap-1.5 rounded-xl border border-border bg-card px-3 py-2 text-xs font-bold text-foreground">
+              <label className="min-h-10 inline-flex cursor-pointer items-center gap-1.5 rounded-xl border border-border bg-card px-3 py-2 text-xs font-bold text-foreground">
                 <input
                   type="checkbox"
                   aria-label="Print blank writing lines for pen"
@@ -3898,6 +3877,21 @@ body{background:#fff;color:#111;-webkit-print-color-adjust:exact;print-color-adj
                 return `${verb} ${DOC_META.billing_statement.title}`;
               })()}
             </button>
+            {docType === 'billing_statement' && (
+              <button
+                type="button"
+                disabled={!canGenerate || loading}
+                onClick={() => {
+                  saveAsNewCopyRef.current = false;
+                  setPrintMode('preview');
+                  setTimeout(() => void generateBillingStatement(), 10);
+                }}
+                className="w-full sm:w-auto min-h-12 flex items-center justify-center gap-2 px-4 py-3 rounded-xl border border-border bg-card hover:bg-muted text-foreground text-xs font-black uppercase tracking-wider disabled:opacity-40 transition-colors"
+              >
+                <DocumentTextIcon className="w-4 h-4" />
+                <span>Preview First</span>
+              </button>
+            )}
             {editingDoc && (
               <button
                 type="button"
