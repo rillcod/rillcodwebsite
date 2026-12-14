@@ -135,14 +135,14 @@ export function BillingArchiveList<TDocType extends string>({
           value={archiveQuery}
           onChange={(e) => onChangeQuery(e.target.value)}
           placeholder="Retrieve by school, ref number, invoice #, or term…"
-          className="flex-1 min-h-9 rounded-lg border border-border bg-card px-3 py-1.5 text-xs text-foreground placeholder:text-muted-foreground outline-none focus:border-primary"
+          className="flex-1 min-h-11 rounded-xl border border-border bg-card px-3 py-2 text-base sm:text-xs text-foreground placeholder:text-muted-foreground outline-none focus:border-primary"
         />
         {uniqueTerms.length > 1 && (
           <select
             aria-label="Filter saved documents by term and session"
             value={termFilter}
             onChange={(e) => setTermFilter(e.target.value)}
-            className="min-h-9 rounded-lg border border-border bg-card px-3 py-1.5 text-xs font-bold text-foreground outline-none focus:border-primary"
+            className="min-h-11 rounded-xl border border-border bg-card px-3 py-2 text-base sm:text-xs font-bold text-foreground outline-none focus:border-primary"
           >
             <option value="all">All Years &amp; Terms</option>
             {uniqueTerms.map((t) => (
@@ -156,7 +156,7 @@ export function BillingArchiveList<TDocType extends string>({
           aria-label="Filter saved documents by type"
           value={archiveTypeFilter}
           onChange={(e) => onChangeTypeFilter(e.target.value as 'all' | TDocType)}
-          className="min-h-9 rounded-lg border border-border bg-card px-3 py-1.5 text-xs font-bold text-foreground outline-none focus:border-primary"
+          className="min-h-11 rounded-xl border border-border bg-card px-3 py-2 text-base sm:text-xs font-bold text-foreground outline-none focus:border-primary"
         >
           <option value="all">All Document Types</option>
           {docTypes.map((k) => (
@@ -245,11 +245,11 @@ export function BillingArchiveList<TDocType extends string>({
                     </p>
                   </div>
                 </div>
-                <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+                <div className="grid grid-cols-2 sm:flex sm:flex-wrap items-center gap-1.5 w-full sm:w-auto shrink-0">
                   <button
                     type="button"
                     onClick={() => onOpen(doc)}
-                    className="min-h-8 px-2.5 py-1 rounded-lg text-[10px] font-black uppercase tracking-wider bg-primary/10 text-primary border border-primary/25 hover:bg-primary/20"
+                    className="min-h-10 sm:min-h-8 px-2.5 py-1.5 sm:py-1 rounded-lg text-[11px] sm:text-[10px] font-black uppercase tracking-wider bg-primary/10 text-primary border border-primary/25 hover:bg-primary/20 text-center"
                   >
                     {doc.hasHtml ? 'View' : 'Re-Pull'}
                   </button>
@@ -258,7 +258,7 @@ export function BillingArchiveList<TDocType extends string>({
                     disabled={isRecallingThis}
                     onClick={() => onEdit(doc)}
                     title="Recall full saved entry and receipts into the editor above to edit or update"
-                    className="min-h-8 px-2.5 py-1 rounded-lg text-[10px] font-black uppercase tracking-wider bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 border border-emerald-500/25 hover:bg-emerald-500/20 disabled:opacity-50"
+                    className="min-h-10 sm:min-h-8 px-2.5 py-1.5 sm:py-1 rounded-lg text-[11px] sm:text-[10px] font-black uppercase tracking-wider bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 border border-emerald-500/25 hover:bg-emerald-500/20 disabled:opacity-50 text-center"
                   >
                     {isRecallingThis ? 'Loading…' : 'Edit'}
                   </button>
@@ -270,7 +270,7 @@ export function BillingArchiveList<TDocType extends string>({
                       const next = e.target.value as TDocType;
                       if (next) onSwitchType(doc, next);
                     }}
-                    className="min-h-8 rounded-lg border border-border bg-background px-2 py-1 text-[10px] font-bold text-foreground outline-none focus:border-primary"
+                    className="col-span-2 sm:col-span-1 min-h-10 sm:min-h-8 rounded-lg border border-border bg-background px-2.5 py-1.5 sm:py-1 text-base sm:text-[10px] font-bold text-foreground outline-none focus:border-primary"
                   >
                     <option value="">Switch Type…</option>
                     {docTypes

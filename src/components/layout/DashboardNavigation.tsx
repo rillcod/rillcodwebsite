@@ -53,7 +53,6 @@ import { motion, AnimatePresence } from "framer-motion";
 import ThemeToggle from "@/components/ThemeToggle";
 import ViewAsSwitcher from "./ViewAsSwitcher";
 import NotificationDropdown from "@/components/notifications/NotificationDropdown";
-import { UniversalQrScannerButton } from "@/components/qr/UniversalQrScannerButton";
 import MobileNavSheet from "@/components/mobile/MobileNavSheet";
 import { useSmartBack } from "@/hooks/useSmartBack";
 import { resolveMobileScreenTitle } from "@/lib/navigation/smart-back";
@@ -1110,7 +1109,6 @@ export default function DashboardNavigation() {
           </div>
         </div>
         <div className="flex items-center gap-1">
-          <UniversalQrScannerButton compact />
           <NotificationDropdown />
           <button
             type="button"

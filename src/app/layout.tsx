@@ -2,6 +2,7 @@ import type { Metadata, Viewport } from "next";
 import { Inter } from "next/font/google";
 import "./globals.css";
 import AppProviders from "@/components/layout/AppProviders";
+import { UniversalQrScannerButton } from "@/components/qr/UniversalQrScannerButton";
 import { OrganizationJsonLd, WebSiteJsonLd } from "@/components/landing/JsonLd";
 import { createClient } from "@/lib/supabase/server";
 
@@ -200,7 +201,10 @@ export default async function RootLayout({
         />
       </head>
       <body className={`${inter.className} app-visual-standard bg-background text-foreground`}>
-        <AppProviders>{children}</AppProviders>
+        <AppProviders>
+          {children}
+          <UniversalQrScannerButton floating />
+        </AppProviders>
       </body>
     </html>
   );

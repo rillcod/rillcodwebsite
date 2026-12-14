@@ -1,7 +1,7 @@
 'use client';
 
-import { useState } from 'react';
-import { useRouter } from 'next/navigation';
+import { useEffect, useRef, useState } from 'react';
+import { usePathname, useRouter } from 'next/navigation';
 import { QrCode, Award, LogIn, ClipboardCheck, Users, FileSpreadsheet, X } from 'lucide-react';
 import { toast } from 'sonner';
 import { useAuth } from '@/contexts/auth-context';
@@ -9,8 +9,10 @@ import RcQrScannerModal from '@/components/result-check/RcQrScannerModal';
 import { resolveResultCheckTarget } from '@/lib/access-card-code';
 
 interface UniversalQrScannerButtonProps {
-  /** Compact icon-only pill for mobile top header. */
+  /** Compact icon-only pill for inline toolbars. */
   compact?: boolean;
+  /** Dynamic thumb-zone floating pill (auto-hides on scroll down, context-aware per route). */
+  floating?: boolean;
 }
 
 const PUBLIC_SAFE_PREFIXES = ['/result-check', '/verify', '/certificate', '/certificates', '/proposal', '/proposals', '/mou', '/programs', '/schools'];
@@ -28,11 +30,56 @@ function isPublicSafePath(path: string): boolean {
  *   internal `/dashboard/*` or staff-only refs prompt sign-in with `?next=` redirect.
  * - Authenticated users route directly to what their role is permitted to access.
  */
-export function UniversalQrScannerButton({ compact = false }: UniversalQrScannerButtonProps) {
+export function UniversalQrScannerButton({ compact = false, floating = false }: UniversalQrScannerButtonProps) {
   const router = useRouter();
+  const pathname = usePathname() || '/';
   const { user, profile } = useAuth();
   const [open, setOpen] = useState(false);
   const [scannedStudentCode, setScannedStudentCode] = useState<string | null>(null);
+  const [hiddenOnScroll, setHiddenOnScroll] = useState(false);
+  const lastScrollYRef = useRef(0);
+
+  // Auto-hide floating pill while scrolling down, glide back when scrolling up
+  useEffect(() => {
+    if (!floating || typeof window === 'undefined') return;
+    const onScroll = () => {
+      const y = window.scrollY;
+      if (y > lastScrollYRef.current + 18 && y > 120) {
+        setHiddenOnScroll(true);
+      } else if (y < lastScrollYRef.current - 12 || y < 80) {
+        setHiddenOnScroll(false);
+      }
+      lastScrollYRef.current = y;
+    };
+    const onKeyDown = (e: KeyboardEvent) => {
+      if ((e.metaKey || e.ctrlKey) && e.shiftKey && e.key.toLowerCase() === 'q') {
+        e.preventDefault();
+        setOpen((v) => !v);
+      }
+    };
+    window.addEventListener('scroll', onScroll, { passive: true });
+    window.addEventListener('keydown', onKeyDown);
+    return () => {
+      window.removeEventListener('scroll', onScroll);
+      window.removeEventListener('keydown', onKeyDown);
+    };
+  }, [floating]);
+
+  // Hide floating pill on pages that already have a dedicated inline QR scanner
+  if (floating && (pathname.startsWith('/login') || pathname.startsWith('/result-check'))) {
+    return null;
+  }
+
+  const isDashboard = pathname.startsWith('/dashboard');
+  const dynamicLabel = pathname.startsWith('/dashboard/finance')
+    ? 'Scan Receipt / Doc'
+    : pathname.startsWith('/dashboard/results')
+      ? 'Scan Result Card'
+      : pathname.startsWith('/dashboard/partnerships')
+        ? 'Scan Proposal'
+        : pathname.startsWith('/dashboard/attendance')
+          ? 'Scan Attendance'
+          : 'Scan QR';
 
   const role = profile?.role ?? null;
   const isStaff = role === 'admin' || role === 'teacher';
@@ -127,20 +174,40 @@ export function UniversalQrScannerButton({ compact = false }: UniversalQrScanner
 
   return (
     <>
-      <button
-        type="button"
-        onClick={() => setOpen(true)}
-        aria-label="Scan QR code for performance, proposal, or document"
-        title="Scan QR (Performance, Proposal, MOU, Certificate, or Billing Document)"
-        className={
-          compact
-            ? 'flex min-h-10 min-w-10 items-center justify-center rounded-full border border-border bg-background text-foreground hover:bg-muted active:scale-95 transition-all'
-            : 'inline-flex items-center gap-1.5 rounded-xl border border-border bg-background hover:bg-muted px-3 py-1.5 text-xs font-black text-foreground transition-colors'
-        }
-      >
-        <QrCode className={compact ? 'h-4 w-4 text-primary' : 'h-3.5 w-3.5 text-primary'} />
-        {!compact && <span>Scan QR</span>}
-      </button>
+      {floating ? (
+        <div
+          className={`fixed z-40 print:hidden transition-all duration-300 ease-out ${
+            isDashboard ? 'bottom-[82px] right-4 md:bottom-6 md:right-6' : 'bottom-5 right-4 md:bottom-6 md:right-6'
+          } ${hiddenOnScroll ? 'translate-y-20 opacity-0 pointer-events-none' : 'translate-y-0 opacity-100'}`}
+          style={{ paddingBottom: 'env(safe-area-inset-bottom, 0px)' }}
+        >
+          <button
+            type="button"
+            onClick={() => setOpen(true)}
+            aria-label="Scan QR code for performance, proposal, or document"
+            title={`${dynamicLabel} (Ctrl+Shift+Q)`}
+            className="group inline-flex min-h-12 items-center gap-2 rounded-full bg-slate-900 hover:bg-slate-800 dark:bg-primary dark:hover:bg-primary/90 text-white px-4 py-2.5 text-xs font-black shadow-xl shadow-slate-900/25 ring-2 ring-white/80 dark:ring-slate-900/80 active:scale-95 transition-all"
+          >
+            <QrCode className="h-4 w-4 shrink-0" />
+            <span>{dynamicLabel}</span>
+          </button>
+        </div>
+      ) : (
+        <button
+          type="button"
+          onClick={() => setOpen(true)}
+          aria-label="Scan QR code for performance, proposal, or document"
+          title="Scan QR (Performance, Proposal, MOU, Certificate, or Billing Document)"
+          className={
+            compact
+              ? 'flex min-h-10 min-w-10 items-center justify-center rounded-full border border-border bg-background text-foreground hover:bg-muted active:scale-95 transition-all'
+              : 'inline-flex items-center gap-1.5 rounded-xl border border-border bg-background hover:bg-muted px-3 py-1.5 text-xs font-black text-foreground transition-colors'
+          }
+        >
+          <QrCode className={compact ? 'h-4 w-4 text-primary' : 'h-3.5 w-3.5 text-primary'} />
+          {!compact && <span>Scan QR</span>}
+        </button>
+      )}
 
       <RcQrScannerModal
         open={open}

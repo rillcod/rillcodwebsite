@@ -1279,7 +1279,7 @@ ${autoPrint ? '<script>window.onload = () => { setTimeout(() => window.print(), 
             type="text"
             value={cfg.documentTitle}
             onChange={(e) => setCfg((p) => ({ ...p, documentTitle: e.target.value }))}
-            className="w-full rounded-xl border border-border bg-background px-3 py-2 text-xs font-bold text-foreground focus:border-primary focus:outline-none"
+            className="w-full min-h-11 rounded-xl border border-border bg-background px-3 py-2 text-base sm:text-xs font-bold text-foreground focus:border-primary focus:outline-none"
           />
         </div>
         <div className="sm:col-span-3">
@@ -1291,7 +1291,7 @@ ${autoPrint ? '<script>window.onload = () => { setTimeout(() => window.print(), 
             value={cfg.sessionLabel}
             onChange={(e) => setCfg((p) => ({ ...p, sessionLabel: e.target.value }))}
             placeholder="2025/2026 ACADEMIC SESSION"
-            className="w-full rounded-xl border border-border bg-background px-3 py-2 text-xs font-bold text-foreground focus:border-primary focus:outline-none"
+            className="w-full min-h-11 rounded-xl border border-border bg-background px-3 py-2 text-base sm:text-xs font-bold text-foreground focus:border-primary focus:outline-none"
           />
         </div>
         <div className="sm:col-span-3">
@@ -1306,7 +1306,7 @@ ${autoPrint ? '<script>window.onload = () => { setTimeout(() => window.print(), 
               if (v === 'full_session') setCfg((p) => ({ ...p, scopeMode: 'full_session' }));
               else setCfg((p) => ({ ...p, scopeMode: 'single_term', activeTerm: v.replace('term_', '') as '1' | '2' | '3' }));
             }}
-            className="w-full rounded-xl border border-border bg-background px-3 py-2 text-xs font-bold text-foreground focus:border-primary focus:outline-none"
+            className="w-full min-h-11 rounded-xl border border-border bg-background px-3 py-2 text-base sm:text-xs font-bold text-foreground focus:border-primary focus:outline-none"
           >
             <option value="full_session">Full Year (Term 1 + 2 + 3 + Grand Total)</option>
             <option value="term_1">First Term Only</option>
@@ -1688,7 +1688,7 @@ ${autoPrint ? '<script>window.onload = () => { setTimeout(() => window.print(), 
             value={cfg.preparedBy}
             onChange={(e) => setCfg((p) => ({ ...p, preparedBy: e.target.value }))}
             placeholder="Prepared by name"
-            className="w-full rounded-lg border border-border bg-background px-3 py-1.5 text-xs font-semibold text-foreground"
+            className="w-full min-h-11 rounded-xl border border-border bg-background px-3 py-2 text-base sm:text-xs font-semibold text-foreground"
           />
         </div>
         <div>
@@ -1698,7 +1698,7 @@ ${autoPrint ? '<script>window.onload = () => { setTimeout(() => window.print(), 
             value={cfg.auditedBy}
             onChange={(e) => setCfg((p) => ({ ...p, auditedBy: e.target.value }))}
             placeholder="Audited by name"
-            className="w-full rounded-lg border border-border bg-background px-3 py-1.5 text-xs font-semibold text-foreground"
+            className="w-full min-h-11 rounded-xl border border-border bg-background px-3 py-2 text-base sm:text-xs font-semibold text-foreground"
           />
         </div>
         <div>
@@ -1708,7 +1708,7 @@ ${autoPrint ? '<script>window.onload = () => { setTimeout(() => window.print(), 
             value={cfg.approvedBy}
             onChange={(e) => setCfg((p) => ({ ...p, approvedBy: e.target.value }))}
             placeholder="Approved by name"
-            className="w-full rounded-lg border border-border bg-background px-3 py-1.5 text-xs font-semibold text-foreground"
+            className="w-full min-h-11 rounded-xl border border-border bg-background px-3 py-2 text-base sm:text-xs font-semibold text-foreground"
           />
         </div>
       </div>

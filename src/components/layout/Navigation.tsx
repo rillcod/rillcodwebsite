@@ -26,7 +26,6 @@ import {
 import { ArrowRight, Rocket } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
 import ThemeToggle from '@/components/ThemeToggle';
-import { UniversalQrScannerButton } from '@/components/qr/UniversalQrScannerButton';
 import { useFeaturedSpecialProgram } from '@/hooks/useFeaturedSpecialProgram';
 import { isAppUtilityRoute } from '@/lib/layout/public-route-policy';
 import { performSmartBack } from '@/lib/navigation/smart-back';
@@ -289,12 +288,6 @@ export const Navigation = () => {
 
             {/* ── Top Header Actions ── */}
             <div suppressHydrationWarning className="flex items-center gap-2">
-              <div className="sm:hidden">
-                <UniversalQrScannerButton compact />
-              </div>
-              <div className="hidden sm:inline-flex">
-                <UniversalQrScannerButton />
-              </div>
               <ThemeToggle />
 
               {/* Desktop Auth CTAs */}
