@@ -461,10 +461,10 @@ function LoginContent() {
           )}
           <Link
             href="/result-check"
-            className="hidden min-h-11 sm:inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-bold bg-amber-500/10 text-amber-700 dark:text-amber-300 border border-amber-500/20 hover:bg-amber-500/15 transition-colors"
+            className="hidden min-h-11 sm:inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full text-xs font-black bg-amber-500/15 text-amber-800 dark:text-amber-300 border border-amber-500/35 hover:bg-amber-500/25 transition-colors"
           >
-            <QrCode className="w-3.5 h-3.5" />
-            <span>Check Access Card Result</span>
+            <QrCode className="w-4 h-4 shrink-0" />
+            <span>Check Result (RC Card)</span>
           </Link>
           <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[10px] font-black uppercase tracking-wider bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-500/20">
             <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" />
@@ -655,22 +655,32 @@ function LoginContent() {
                     </div>
                 </form>
 
+                {/* Prominent 1-Tap Result Check CTA — works on mobile, desktop & native app with no password */}
+                <Link
+                  href="/result-check"
+                  className="mt-3 flex items-center justify-between gap-3 w-full min-h-12 px-3.5 py-2.5 rounded-xl border border-amber-500/35 bg-amber-500/10 hover:bg-amber-500/20 text-left transition-colors group"
+                >
+                  <div className="flex items-center gap-2.5 min-w-0">
+                    <div className="w-8 h-8 rounded-lg bg-amber-800 text-white flex items-center justify-center shrink-0 shadow-sm">
+                      <QrCode className="w-4 h-4" />
+                    </div>
+                    <div className="min-w-0">
+                      <p className="text-xs font-black text-amber-900 dark:text-amber-200 leading-tight">
+                        Check Child&apos;s Result (RC Card / QR)
+                      </p>
+                      <p className="text-[10px] font-semibold text-amber-800/80 dark:text-amber-300/80 truncate">
+                        No password needed — enter RC code or scan card
+                      </p>
+                    </div>
+                  </div>
+                  <ArrowRight className="w-4 h-4 text-amber-800 dark:text-amber-300 shrink-0 group-hover:translate-x-0.5 transition-transform" />
+                </Link>
+
                 {/* Sub-links */}
-                <div className="mt-3.5 pt-2.5 border-t border-border flex items-center justify-between text-[11px] text-muted-foreground">
+                <div className="mt-3 pt-2.5 border-t border-border flex items-center justify-between text-[11px] text-muted-foreground">
                   <Link href="/partnership" className="inline-flex min-h-11 items-center hover:text-primary transition-colors font-medium">
                     School Partnership
                   </Link>
-                  {/*
-                    The separators only make sense while the links sit next to
-                    each other. From `sm` up "Check Results" moves to the header
-                    chip and `justify-between` pushes the two survivors to
-                    opposite edges, which left a dot stranded in open space.
-                  */}
-                  <span className="sm:hidden" aria-hidden>·</span>
-                  <Link href="/result-check" className="min-h-11 items-center hover:text-primary transition-colors font-medium inline-flex sm:hidden">
-                    Check Results
-                  </Link>
-                  <span className="sm:hidden" aria-hidden>·</span>
                   <Link href="/student-registration" className="inline-flex min-h-11 items-center hover:text-primary transition-colors font-medium">
                     Register a student
                   </Link>

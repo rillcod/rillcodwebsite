@@ -357,6 +357,7 @@ interface BillingEntrySnapshot {
   showColDate: boolean;
   showColStatus: boolean;
   groupPdfByClass: boolean;
+  showBottomSummary?: boolean;
   showDocSplit: boolean;
   docRillcodPct: string;
   manualDocRef: string;
@@ -460,6 +461,8 @@ export function SchoolBillingDocsPanel() {
   const [showColStatus, setShowColStatus] = useState(false);
   /** Default true: group printed registers/rosters/statements by class with per-class subtotals. */
   const [groupPdfByClass, setGroupPdfByClass] = useState(true);
+  /** Default true: show the bottom summary bar/table below the student table on printed PDFs. */
+  const [showBottomSummary, setShowBottomSummary] = useState(true);
   /** Show Rillcod % vs School % remittance split on Payment Register & Billing Statement. */
   const [showDocSplit, setShowDocSplit] = useState(true);
   const [docRillcodPct, setDocRillcodPct] = useState('70');
@@ -499,10 +502,12 @@ export function SchoolBillingDocsPanel() {
   const [showPasteReceipts, setShowPasteReceipts] = useState(false);
   const [pasteReceiptsText, setPasteReceiptsText] = useState('');
   const receiptInputRefs = useRef<Record<string, HTMLInputElement | null>>({});
+  const formTopRef = useRef<HTMLDivElement | null>(null);
   const resultRef = useRef<HTMLDivElement>(null);
   const iframeRef = useRef<HTMLIFrameElement>(null);
   const skipNextSchoolResetsRef = useRef(false);
   const skipNextReceiptResetRef = useRef(false);
+  const skipNextInvoiceAutofillRef = useRef(false);
   const saveAsNewCopyRef = useRef(false);
 
   const manualReceiptStorageKey = schoolId
@@ -807,7 +812,9 @@ export function SchoolBillingDocsPanel() {
       .then((j) => {
         const inv = (j.data?.invoice ?? null) as LinkedInvoice | null;
         setLinkedInvoice(inv);
-        if (inv) {
+        if (skipNextInvoiceAutofillRef.current) {
+          skipNextInvoiceAutofillRef.current = false;
+        } else if (inv) {
           setCurrency(inv.currency ?? 'NGN');
           const pricing = deriveSchoolPricingFromInvoice(inv);
           if (pricing?.flat_rate) setFlatRate(pricing.flat_rate);
@@ -840,6 +847,7 @@ export function SchoolBillingDocsPanel() {
     showColDate,
     showColStatus,
     groupPdfByClass,
+    showBottomSummary,
     showDocSplit,
     docRillcodPct,
     manualDocRef,
@@ -849,7 +857,7 @@ export function SchoolBillingDocsPanel() {
   }), [
     schoolId, academicYear, termNumber, currency, flatRate, sessionRate, dateFrom, dateTo,
     gradeFilter, selectedClassId, includeHistorical, currentSessionOnly, billStyle, printMode,
-    showColSection, showColReceipt, showColDate, showColStatus, groupPdfByClass, showDocSplit,
+    showColSection, showColReceipt, showColDate, showColStatus, groupPdfByClass, showBottomSummary, showDocSplit,
     docRillcodPct, manualDocRef, blankFillLines, manualReceipts, recipientEmail,
   ]);
 
@@ -999,6 +1007,7 @@ export function SchoolBillingDocsPanel() {
 
       skipNextSchoolResetsRef.current = true;
       skipNextReceiptResetRef.current = true;
+      skipNextInvoiceAutofillRef.current = Boolean(snapshot);
 
       if (matchedSchool) {
         setSchoolId(matchedSchool.id);
@@ -1025,6 +1034,7 @@ export function SchoolBillingDocsPanel() {
         setShowColDate(snapshot.showColDate ?? true);
         setShowColStatus(snapshot.showColStatus ?? false);
         setGroupPdfByClass(snapshot.groupPdfByClass ?? true);
+        setShowBottomSummary(snapshot.showBottomSummary ?? true);
         setShowDocSplit(snapshot.showDocSplit ?? true);
         if (snapshot.docRillcodPct) setDocRillcodPct(snapshot.docRillcodPct);
         setManualDocRef(snapshot.manualDocRef || doc.ref);
@@ -1075,9 +1085,13 @@ export function SchoolBillingDocsPanel() {
       setInvoiceCreated(null);
       setPreviewHtml(null);
 
-      if (typeof window !== 'undefined') {
-        window.scrollTo({ top: 0, behavior: 'smooth' });
-      }
+      requestAnimationFrame(() => {
+        if (formTopRef.current) {
+          formTopRef.current.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        } else if (typeof window !== 'undefined') {
+          window.scrollTo({ top: 0, behavior: 'smooth' });
+        }
+      });
       const targetLabel = DOC_META[rawDesiredType]?.short || rawDesiredType;
       toast.success(
         snapshot
@@ -1442,7 +1456,7 @@ ${printDocCss({ accent: '059669', accentSoft: 'f0fdf4', pageSize: 'A4 landscape'
 </table>
 
 <div class="after-table">
-${regClassSummaryHtml || `<div class="summary-bar keep">
+${showBottomSummary ? (regClassSummaryHtml || `<div class="summary-bar keep">
   <div class="sum-cell"><div class="sum-lbl">Students</div><div class="sum-val">${students.length}</div></div>
   <div class="sum-cell"><div class="sum-lbl">Paid / Pending</div><div class="sum-val">${paidCount} / ${students.length - paidCount}</div></div>
   <div class="sum-cell"><div class="sum-lbl">Gross Collected</div><div class="sum-val">${fmt(totalCollected, currency)}</div></div>
@@ -1450,7 +1464,7 @@ ${regClassSummaryHtml || `<div class="summary-bar keep">
     <div class="sum-cell"><div class="sum-lbl">School (${sPct}%)</div><div class="sum-val">${fmt(schoolRetained, currency)}</div></div>
     <div class="sum-cell highlight"><div class="sum-lbl">Net to Rillcod (${rPct}%)</div><div class="sum-val">${fmt(rillcodDue, currency)}</div></div>
   ` : ''}
-</div>`}
+</div>`) : ''}
 
 ${brandSigFooter(`Prepared by: ${profile?.full_name ?? 'Staff'}${profile?.role ? ` · ${profile.role}` : ''}`)}
 ${brandFooterContact(docRef)}
@@ -1600,11 +1614,11 @@ ${printDocCss({ accent: '0369a1', accentSoft: 'f0f9ff', pageSize: 'A4 portrait' 
 </table>
 
 <div class="after-table">
-${attClassSummaryHtml || `<div class="summary-bar keep">
+${showBottomSummary ? (attClassSummaryHtml || `<div class="summary-bar keep">
   <div class="sum-cell"><div class="sum-lbl">Students Present</div><div class="sum-val">${students.length}</div></div>
   <div class="sum-cell"><div class="sum-lbl">Total Sessions</div><div class="sum-val">${totalSessions}</div></div>
   ${totalOwed ? `<div class="sum-cell highlight"><div class="sum-lbl">Total Amount Due</div><div class="sum-val">${fmt(totalOwed, currency)}</div></div>` : ''}
-</div>`}
+</div>`) : ''}
 
 <div class="note keep">
   <strong>Note:</strong> Confirms students who attended Rillcod STEM sessions during the stated period. Remittance due within 14 days.
@@ -1882,14 +1896,14 @@ ${printDocCss({
 </div>
 <table><thead><tr>${colHeaders}</tr></thead><tbody>${rows}</tbody></table>
 <div class="after-table">
-${stmtClassSummaryHtml || `<div class="summary-bar keep">
+${showBottomSummary ? (stmtClassSummaryHtml || `<div class="summary-bar keep">
   <div class="sum-cell"><div class="sum-lbl">Students</div><div class="sum-val">${students.length}</div></div>
   <div class="sum-cell"><div class="sum-lbl">Gross Billed</div><div class="sum-val">${fmt(invoiceTotal, currency)}</div></div>
   ${billStyle === 'payment' && showDocSplit && invoiceTotal > 0 ? `
     <div class="sum-cell"><div class="sum-lbl">School (${sPct}%)</div><div class="sum-val">${fmt(stmtSchoolShare, currency)}</div></div>
     <div class="sum-cell highlight"><div class="sum-lbl">Net Due to Rillcod (${rPct}%)</div><div class="sum-val">${fmt(stmtRillcodDue, currency)}</div></div>
   ` : `<div class="sum-cell highlight"><div class="sum-lbl">Total Amount Due</div><div class="sum-val">${fmt(invoiceTotal, currency)}</div></div>`}
-</div>`}
+</div>`) : ''}
 <div class="pay-section">
   <div style="font-size:9px;font-weight:800;color:#475569;text-transform:uppercase;letter-spacing:0.8px;margin-bottom:6px;break-after:avoid;page-break-after:avoid">Payment Instructions — Quote Ref: ${invoiceRef}</div>
   ${bankHtml}
@@ -2067,7 +2081,7 @@ body{background:#fff;color:#111;-webkit-print-color-adjust:exact;print-color-adj
       : !!schoolId && !!dateFrom && !!dateTo;
 
   return (
-    <div className="space-y-6">
+    <div ref={formTopRef} className="space-y-6">
       {/* Header */}
       <div className="flex items-center gap-3 pb-2 border-b border-border">
         <DocumentTextIcon className="w-5 h-5 text-primary" />
@@ -2136,6 +2150,13 @@ body{background:#fff;color:#111;-webkit-print-color-adjust:exact;print-color-adj
               type="button"
               onClick={() => {
                 setDocType('attendance_roster');
+                if (!dateFrom || !dateTo) {
+                  const end = new Date();
+                  const start = new Date();
+                  start.setDate(end.getDate() - 90);
+                  setDateFrom(start.toISOString().split('T')[0]);
+                  setDateTo(end.toISOString().split('T')[0]);
+                }
                 setRosterResult(null);
                 setInvoiceCreated(null);
                 setPreviewHtml(null);
@@ -2191,7 +2212,7 @@ body{background:#fff;color:#111;-webkit-print-color-adjust:exact;print-color-adj
           docType === 'billing_statement' && printMode === 'individual' ? 'fee_slips' : docType;
         const typeChanged = currentEffectiveType !== editingDoc.type;
         return (
-          <div className="rounded-xl border-2 border-primary/40 bg-primary/[0.06] px-3.5 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+          <div className="sticky top-2 z-20 rounded-xl border-2 border-primary/50 bg-card/95 backdrop-blur-md shadow-lg px-3.5 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
             <div className="min-w-0 space-y-0.5">
               <div className="flex items-center gap-2 flex-wrap">
                 <span className="text-[10px] font-black uppercase tracking-widest px-2 py-0.5 rounded-md bg-primary text-primary-foreground">
@@ -2207,7 +2228,7 @@ body{background:#fff;color:#111;-webkit-print-color-adjust:exact;print-color-adj
                 )}
               </div>
               <p className="text-[11px] text-muted-foreground">
-                Changes will update <span className="font-mono font-bold text-foreground">{editingDoc.ref}</span> in-place, or use <strong className="text-foreground">Save as New Copy</strong> below.
+                Edit any detail or switch document type below — saving updates <span className="font-mono font-bold text-foreground">{editingDoc.ref}</span> in-place.
               </p>
             </div>
             <div className="flex items-center gap-2 shrink-0 flex-wrap">
@@ -2235,7 +2256,7 @@ body{background:#fff;color:#111;-webkit-print-color-adjust:exact;print-color-adj
                   setRosterResult(null);
                   setPreviewHtml(null);
                 }}
-                className="min-h-8 rounded-lg border border-border bg-card px-2.5 py-1 text-xs font-bold text-foreground outline-none focus:border-primary"
+                className="min-h-8 rounded-lg border border-border bg-background px-2.5 py-1 text-xs font-bold text-foreground outline-none focus:border-primary"
               >
                 {(Object.keys(DOC_META) as DocType[]).map((k) => (
                   <option key={`edit-type-${k}`} value={k}>
@@ -2243,10 +2264,25 @@ body{background:#fff;color:#111;-webkit-print-color-adjust:exact;print-color-adj
                   </option>
                 ))}
               </select>
+              {docType !== 'manual_sheet' && (
+                <button
+                  type="button"
+                  disabled={!canGenerate || loading}
+                  onClick={() => {
+                    saveAsNewCopyRef.current = false;
+                    if (docType === 'payment_register') void generatePaymentRegister();
+                    else if (docType === 'attendance_roster') void generateAttendanceRoster();
+                    else void generateBillingStatement();
+                  }}
+                  className="min-h-8 px-3 py-1 rounded-lg bg-primary hover:bg-primary/90 text-primary-foreground text-[10px] font-black uppercase tracking-wider disabled:opacity-40 transition-colors"
+                >
+                  {loading ? 'Updating…' : 'Save & Update'}
+                </button>
+              )}
               <button
                 type="button"
                 onClick={exitEditMode}
-                className="min-h-8 px-3 py-1 rounded-lg border border-border bg-card text-[10px] font-black uppercase tracking-wider text-muted-foreground hover:text-foreground transition-colors"
+                className="min-h-8 px-3 py-1 rounded-lg border border-border bg-background text-[10px] font-black uppercase tracking-wider text-muted-foreground hover:text-foreground transition-colors"
               >
                 Start Fresh
               </button>
@@ -2343,6 +2379,16 @@ body{background:#fff;color:#111;-webkit-print-color-adjust:exact;print-color-adj
                     className="h-3.5 w-3.5 accent-emerald-600"
                   />
                   <span>Group PDF by Class &amp; Subtotals</span>
+                </label>
+                <label className="inline-flex cursor-pointer items-center gap-1.5 text-xs font-bold text-foreground">
+                  <input
+                    type="checkbox"
+                    aria-label="Show bottom summary block on printed PDF"
+                    checked={showBottomSummary}
+                    onChange={(e) => setShowBottomSummary(e.target.checked)}
+                    className="h-3.5 w-3.5 accent-emerald-600"
+                  />
+                  <span>Bottom Summary</span>
                 </label>
                 <span className="text-border hidden sm:inline">|</span>
                 <span className="text-[10px] font-black uppercase tracking-wider text-muted-foreground">PDF Columns:</span>
@@ -2911,6 +2957,8 @@ body{background:#fff;color:#111;-webkit-print-color-adjust:exact;print-color-adj
           bankAccounts={bankAccounts}
           logoSrc={logoSrc}
           selectedGrade={gradeFilter}
+          showBottomSummary={showBottomSummary}
+          onToggleBottomSummary={setShowBottomSummary}
           onSyncToSharedReceipts={(sheetEntries: ManualSheetEntry[]) => {
             setManualReceipts((prev) => {
               let changed = false;

@@ -94,6 +94,8 @@ interface ManualCollectionSheetPanelProps {
   bankAccounts: SheetBankAccount[];
   logoSrc: string;
   selectedGrade?: string;
+  showBottomSummary?: boolean;
+  onToggleBottomSummary?: (next: boolean) => void;
   onSheetPrinted?: (info: { ref: string; amount: number; studentCount: number; html: string }) => void;
   /** Mirrors student-linked payment rows into the parent billing panel's shared receipt ledger. */
   onSyncToSharedReceipts?: (entries: ManualSheetEntry[]) => void;
@@ -130,9 +132,17 @@ export function ManualCollectionSheetPanel({
   bankAccounts,
   logoSrc,
   selectedGrade = '',
+  showBottomSummary,
+  onToggleBottomSummary,
   onSheetPrinted,
   onSyncToSharedReceipts,
 }: ManualCollectionSheetPanelProps) {
+  const [localShowBottomSummary, setLocalShowBottomSummary] = useState(true);
+  const effectiveShowBottomSummary = showBottomSummary ?? localShowBottomSummary;
+  const handleToggleBottomSummary = (next: boolean) => {
+    setLocalShowBottomSummary(next);
+    onToggleBottomSummary?.(next);
+  };
   const [systemStudents, setSystemStudents] = useState<SystemStudent[]>([]);
   const [loadingStudents, setLoadingStudents] = useState(false);
   const [termReportCount, setTermReportCount] = useState(0);
@@ -1080,9 +1090,9 @@ ${!isExecutive ? `
 </table>
 ` : ''}
 
-${classSummaryHtml}
+${effectiveShowBottomSummary ? classSummaryHtml : ''}
 
-${mode === 'filled' ? (classSummaryHtml ? '' : `
+${effectiveShowBottomSummary ? (mode === 'filled' ? (classSummaryHtml ? '' : `
 <div class="totals-bar keep">
   <div class="t-cell"><div class="t-lbl">Students</div><div class="t-val">${printScope.length}</div></div>
   <div class="t-cell"><div class="t-lbl">Gross Total</div><div class="t-val">${fmtMoney(printTotalAmt)}</div></div>
@@ -1098,7 +1108,7 @@ ${mode === 'filled' ? (classSummaryHtml ? '' : `
   ${showSplit ? `<div class="t-cell"><div class="t-lbl">School (${sPct}%)</div><div class="t-val" style="color:#94a3b8">__________</div></div>` : ''}
   <div class="t-cell"><div class="t-lbl">${showSplit ? `Rillcod Due (${rPct}%)` : 'Verified Total'}</div><div class="t-val" style="color:#94a3b8">____________</div></div>
 </div>
-`}
+`) : ''}
 
 ${sheetNote.trim() ? `<div class="note-line keep"><strong>Note:</strong> ${escapeHtml(sheetNote.trim())}</div>` : ''}
 ${compactBankHtml}
@@ -1980,6 +1990,16 @@ ${autoPrint ? '<script>window.onload = () => { setTimeout(() => window.print(), 
                   className="h-3.5 w-3.5 accent-teal-600"
                 />
                 <span>Group</span>
+              </label>
+              <label className="inline-flex cursor-pointer items-center gap-1 text-[10px] font-bold text-foreground">
+                <input
+                  type="checkbox"
+                  aria-label="Show bottom summary block on printed sheet"
+                  checked={effectiveShowBottomSummary}
+                  onChange={(e) => handleToggleBottomSummary(e.target.checked)}
+                  className="h-3.5 w-3.5 accent-teal-600"
+                />
+                <span>Bottom Summary</span>
               </label>
               <button
                 type="button"
