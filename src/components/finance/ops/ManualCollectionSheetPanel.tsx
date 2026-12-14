@@ -125,6 +125,15 @@ function nameTokenKey(name: string): string {
     .join(' ');
 }
 
+const GRADE_SECTIONS = [
+  { id: 'nursery' as const, label: 'Nursery', classes: ['Creche', 'Nursery 1', 'Nursery 2', 'Nursery 3', 'Reception'] },
+  { id: 'primary' as const, label: 'Primary', classes: ['Basic 1', 'Basic 2', 'Basic 3', 'Basic 4', 'Basic 5', 'Basic 6'] },
+  { id: 'jss' as const, label: 'JSS', classes: ['JSS 1', 'JSS 2', 'JSS 3'] },
+  { id: 'sss' as const, label: 'SSS', classes: ['SSS 1', 'SSS 2', 'SSS 3'] },
+];
+const STANDARD_GRADE_SET = new Set(GRADE_SECTIONS.flatMap((s) => s.classes.map((c) => c.toLowerCase())));
+type GradeSectionId = (typeof GRADE_SECTIONS)[number]['id'];
+
 export function ManualCollectionSheetPanel({
   schoolId,
   schoolName,
@@ -200,7 +209,27 @@ export function ManualCollectionSheetPanel({
   const [nameInput, setNameInput] = useState('');
   const [matchedStudentId, setMatchedStudentId] = useState<string | null>(null);
   const [classInput, setClassInput] = useState(selectedGrade || '');
+  const [customClassMode, setCustomClassMode] = useState(false);
+  const [activeGradeSection, setActiveGradeSection] = useState<GradeSectionId>(() => {
+    const n = (schoolName || '').toLowerCase();
+    if (/secondary|college|high\s+school|jss|sss/.test(n)) return 'jss';
+    if (/nursery|kindergarten|creche|montessori/.test(n)) return 'nursery';
+    return 'primary';
+  });
   const [amountInput, setAmountInput] = useState(defaultRate || '');
+
+  const extraSchoolClasses = useMemo(() => {
+    const extras = new Set<string>();
+    for (const s of systemStudents) {
+      const lbl = normalizeCollectionClass(s.section_class || s.grade || '');
+      if (lbl && lbl !== '—' && !STANDARD_GRADE_SET.has(lbl.toLowerCase())) extras.add(lbl);
+    }
+    for (const e of entries) {
+      const lbl = normalizeCollectionClass(e.class_label || '');
+      if (lbl && lbl !== '—' && !STANDARD_GRADE_SET.has(lbl.toLowerCase())) extras.add(lbl);
+    }
+    return Array.from(extras).sort((a, b) => a.localeCompare(b, undefined, { numeric: true }));
+  }, [systemStudents, entries]);
   const [receiptInput, setReceiptInput] = useState('');
   const [paymentDateInput, setPaymentDateInput] = useState(() => todayIsoDate());
   const [showSuggestions, setShowSuggestions] = useState(false);
@@ -1493,14 +1522,45 @@ ${autoPrint ? '<script>window.onload = () => { setTimeout(() => window.print(), 
         {/* Bottom 2x2 strip on mobile / inline cols on desktop: Class | Amount | Receipt No. | Date of Payment */}
         <div className="grid grid-cols-2 gap-1.5 sm:contents">
           <div className="sm:col-span-2">
-            <input
-              type="text"
-              aria-label={`Class for ${entry.full_name}`}
-              value={entry.class_label}
-              onChange={(e) => updateEntry(entry.uid, { class_label: e.target.value })}
-              placeholder="Class"
-              className="w-full px-2 py-1.5 rounded-lg border border-border bg-background text-xs font-semibold text-foreground"
-            />
+            {(() => {
+              const curVal = entry.class_label && entry.class_label !== '—' ? entry.class_label : '';
+              const isKnown =
+                !curVal ||
+                STANDARD_GRADE_SET.has(curVal.toLowerCase()) ||
+                extraSchoolClasses.some((c) => c.toLowerCase() === curVal.toLowerCase());
+              return (
+                <select
+                  aria-label={`Class for ${entry.full_name}`}
+                  value={curVal}
+                  onChange={(e) => {
+                    const nextCls = e.target.value;
+                    const nextFee = resolveFeeForClass(nextCls);
+                    updateEntry(entry.uid, {
+                      class_label: nextCls || '—',
+                      ...(entry.amount <= 0 && nextFee > 0 ? { amount: nextFee } : {}),
+                    });
+                  }}
+                  className="w-full min-h-9 px-2 py-1.5 rounded-lg border border-border bg-background text-xs font-bold text-foreground focus:border-teal-600 focus:outline-none"
+                >
+                  <option value="">Class…</option>
+                  {!isKnown && curVal && <option value={curVal}>{curVal}</option>}
+                  {GRADE_SECTIONS.map((sec) => (
+                    <optgroup key={sec.id} label={sec.label}>
+                      {sec.classes.map((cls) => (
+                        <option key={cls} value={cls}>{cls}</option>
+                      ))}
+                    </optgroup>
+                  ))}
+                  {extraSchoolClasses.length > 0 && (
+                    <optgroup label="School Classes">
+                      {extraSchoolClasses.map((cls) => (
+                        <option key={cls} value={cls}>{cls}</option>
+                      ))}
+                    </optgroup>
+                  )}
+                </select>
+              );
+            })()}
           </div>
           <div className="sm:col-span-1">
             <input
@@ -1934,14 +1994,64 @@ ${autoPrint ? '<script>window.onload = () => { setTimeout(() => window.print(), 
           </div>
           <div className="grid grid-cols-2 gap-1.5 sm:contents">
             <div className="sm:col-span-2">
-              <input
-                type="text"
-                aria-label="Student class or section"
-                value={classInput}
-                onChange={(e) => setClassInput(e.target.value)}
-                placeholder="Class"
-                className="w-full min-h-11 px-2.5 py-2 bg-card border border-border rounded-xl text-xs font-semibold text-foreground focus:outline-none focus:border-teal-600"
-              />
+              {customClassMode ? (
+                <div className="flex items-center gap-1">
+                  <input
+                    type="text"
+                    aria-label="Custom class or section"
+                    value={classInput}
+                    onChange={(e) => setClassInput(e.target.value)}
+                    placeholder="Type class…"
+                    className="w-full min-h-11 px-2.5 py-2 bg-card border border-teal-600 rounded-xl text-base sm:text-xs font-semibold text-foreground focus:outline-none"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setCustomClassMode(false)}
+                    aria-label="Switch back to class dropdown"
+                    className="shrink-0 min-h-11 px-2 rounded-xl border border-border bg-card text-[10px] font-black text-muted-foreground hover:text-foreground"
+                  >
+                    List
+                  </button>
+                </div>
+              ) : (
+                <select
+                  aria-label="Student class or section"
+                  value={classInput}
+                  onChange={(e) => {
+                    const val = e.target.value;
+                    if (val === '__custom__') {
+                      setCustomClassMode(true);
+                      return;
+                    }
+                    setClassInput(val);
+                    const fee = resolveFeeForClass(val);
+                    if (fee > 0) setAmountInput(String(fee));
+                  }}
+                  className="w-full min-h-11 px-2.5 py-2 bg-card border border-border rounded-xl text-base sm:text-xs font-bold text-foreground focus:outline-none focus:border-teal-600"
+                >
+                  <option value="">Select Class…</option>
+                  {classInput &&
+                    !STANDARD_GRADE_SET.has(classInput.toLowerCase()) &&
+                    !extraSchoolClasses.some((c) => c.toLowerCase() === classInput.toLowerCase()) && (
+                      <option value={classInput}>{classInput}</option>
+                    )}
+                  {GRADE_SECTIONS.map((sec) => (
+                    <optgroup key={sec.id} label={sec.label}>
+                      {sec.classes.map((cls) => (
+                        <option key={cls} value={cls}>{cls}</option>
+                      ))}
+                    </optgroup>
+                  ))}
+                  {extraSchoolClasses.length > 0 && (
+                    <optgroup label="School Classes">
+                      {extraSchoolClasses.map((cls) => (
+                        <option key={cls} value={cls}>{cls}</option>
+                      ))}
+                    </optgroup>
+                  )}
+                  <option value="__custom__">+ Other / Custom Class…</option>
+                </select>
+              )}
             </div>
             <div className="sm:col-span-1">
               <input
@@ -2078,26 +2188,59 @@ ${autoPrint ? '<script>window.onload = () => { setTimeout(() => window.print(), 
           )}
         </div>
 
-        {/* Quick Class Chips */}
-        <div className="flex flex-wrap gap-1">
-          {QUICK_CLASSES.map((g) => (
-            <button
-              key={g}
-              type="button"
-              onClick={() => {
-                setClassInput(g);
-                const fee = resolveFeeForClass(g);
-                if (fee > 0) setAmountInput(String(fee));
-              }}
-              className={`px-2 py-0.5 rounded-md text-[10px] font-bold border transition-colors ${
-                matchesClassFilter(classInput, g) && classInput.trim()
-                  ? 'bg-teal-700 text-white border-teal-700'
-                  : 'bg-card text-muted-foreground border-border hover:text-foreground'
-              }`}
-            >
-              {g}
-            </button>
-          ))}
+        {/* Thumb-Friendly Sectioned Class Picker (Nursery / Primary / JSS / SSS) */}
+        <div className="space-y-1.5 pt-0.5">
+          <div className="flex flex-wrap items-center gap-1.5">
+            <span className="text-[10px] font-black uppercase tracking-wider text-muted-foreground mr-0.5">
+              Section:
+            </span>
+            {GRADE_SECTIONS.map((sec) => {
+              const isCurrent = activeGradeSection === sec.id;
+              return (
+                <button
+                  key={sec.id}
+                  type="button"
+                  onClick={() => setActiveGradeSection(sec.id)}
+                  className={`px-2.5 py-1 rounded-lg text-[11px] font-black border transition-colors ${
+                    isCurrent
+                      ? 'bg-slate-900 text-white border-slate-900 dark:bg-primary dark:text-primary-foreground dark:border-primary'
+                      : 'bg-card text-muted-foreground border-border hover:text-foreground'
+                  }`}
+                >
+                  {sec.label}
+                </button>
+              );
+            })}
+            {classInput && (
+              <span className="ml-auto text-[10px] font-black text-teal-800 dark:text-teal-300">
+                Active: {classInput}
+              </span>
+            )}
+          </div>
+          <div className="flex flex-wrap gap-1.5">
+            {(GRADE_SECTIONS.find((s) => s.id === activeGradeSection)?.classes ?? []).map((g) => {
+              const active = matchesClassFilter(classInput, g) && classInput.trim();
+              return (
+                <button
+                  key={g}
+                  type="button"
+                  onClick={() => {
+                    setCustomClassMode(false);
+                    setClassInput(g);
+                    const fee = resolveFeeForClass(g);
+                    if (fee > 0) setAmountInput(String(fee));
+                  }}
+                  className={`min-h-9 px-3 py-1.5 rounded-xl text-xs font-black border transition-colors ${
+                    active
+                      ? 'bg-teal-700 text-white border-teal-700 shadow-sm'
+                      : 'bg-card text-foreground border-border hover:border-teal-500/60'
+                  }`}
+                >
+                  {g}
+                </button>
+              );
+            })}
+          </div>
         </div>
       </div>
 
