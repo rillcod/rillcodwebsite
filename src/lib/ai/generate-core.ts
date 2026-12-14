@@ -1481,14 +1481,30 @@ STRICT ACADEMIC QUALITY RULES:
       const mcqCount = plan.mcqCount;
       const openCount = plan.openCount;
       const totalQ = plan.totalQ;
+      const difficultyMode = (req.difficulty || "medium").toLowerCase();
+
+      const difficultyBlueprint =
+        difficultyMode === "easy"
+          ? `DIFFICULTY MODE: EASY (Foundation-First)
+- Target cognitive spread: ~70% foundation (clear recall, core definitions, direct recognition), ~25% guided application (simple 1-step examples), ~5% light reasoning.
+- Keep language clear, direct, and encouraging. Distractors should be clearly distinct from the right answer without trick wording.`
+          : difficultyMode === "hard"
+            ? `DIFFICULTY MODE: HARD (Mastery / Challenge)
+- Target cognitive spread: ~15% foundation, ~40% multi-step application/code tracing/debugging, ~45% higher-order reasoning (edge cases, root-cause diagnosis, design trade-offs, synthesis).
+- Avoid trivial definition recall. Write high-discrimination, plausible distractors that catch common student misconceptions.`
+            : difficultyMode === "mixed"
+              ? `DIFFICULTY MODE: MIXED (Progressive Ramp — Easy → Medium → Hard)
+- Order questions progressively within each section: start with accessible foundation items (~30%), ramp into applied scenarios (~40%), and finish with challenging reasoning/analysis items (~30%).`
+              : `DIFFICULTY MODE: MEDIUM (Standard Examination)
+- Target cognitive spread: ~35% foundation (core concepts & distinctions), ~45% application (practical scenarios, worked usage, output tracing), ~20% reasoning (debugging, comparison, justification).`;
 
       const mcqInstruction =
         mcqCount > 0
-          ? `SECTION A — Objective/MCQ: Generate EXACTLY ${mcqCount} multiple-choice or true/false questions. Each MUST have an "options" array of 4 choices and a "correct_answer". Set "question_type" to "multiple_choice" or "true_false". Use ${plan.objectivePoints} points unless a question is unusually demanding.`
+          ? `SECTION A — Objective (Questions 1 to ${mcqCount}): Generate EXACTLY ${mcqCount} clean multiple-choice questions ("question_type": "multiple_choice"). Each MUST test ONE clear concept with an "options" array of 4 distinct, parallel-length choices and a single unambiguous "correct_answer". Do NOT muddle multiple unrelated concepts into one stem. Use ${plan.objectivePoints} points each.`
           : "";
       const theoryInstruction =
         openCount > 0
-          ? `SECTION B — Theory / Essay / Coding: Generate EXACTLY ${openCount} open-ended questions mixing Theory/Essay ("essay"), Short Answer ("fill_blank"), and Coding/Practical ("essay" with fenced code or "coding_blocks" when the topic involves programming/algorithms/web/databases). These MUST have NO "options" array (or empty []). Use ${plan.theoryPoints} points for essay/coding and 3-5 points for fill_blank.`
+          ? `SECTION B — Theory & Structured Practical (Questions ${mcqCount + 1} to ${totalQ}): Generate EXACTLY ${openCount} structured open-ended questions ("question_type": "essay", with NO options array). Structure each theory prompt cleanly with clear sub-tasks (e.g., "(a) Explain..." and "(b) Apply/Demonstrate/Debug...") plus a concrete point-by-point "marking_guide" and complete Model Answer. Do NOT randomly mix trivial 1-word fill-in-the-blanks into Section B. Use ${plan.theoryPoints} points each.`
           : "";
 
       const premadeAlignBlock =
@@ -1543,19 +1559,21 @@ Duration to return: ${plan.durationMinutes} minutes. Passing score to return: ${
 ${mcqInstruction}
 ${theoryInstruction}
 
-CONTEXT-AWARE, ORIGINALITY & VERIFIED-ANSWER RULES:
-- Stay inside the selected programme/course/source scope. Do not introduce unrelated technologies or advanced topics not implied by the teacher context.
-- ANTI-COPY RULE (CRITICAL): NEVER copy raw paragraphs, slide titles, headings, or bullet lists verbatim from the source document as question stems. You MUST transform the facts, definitions, formulas, processes, and code in the document into genuine, self-contained examination questions.
-- If source material (.txt, .pdf, .pptx, .docx, or curriculum weeks) is provided, at least 85% of questions must be directly traceable to distinct concepts across the ENTIRE document (not just the first page).
+${difficultyBlueprint}
+
+CHIEF-EXAMINER UNIQUENESS, INTELLIGENCE & STRUCTURE RULES:
+- Stay strictly inside the selected programme/course/source scope. Never introduce unrelated technologies or off-topic filler.
+- ZERO REPETITION & UNIQUE ANGLES (CRITICAL): Every single question MUST test a DIFFERENT subtopic, concept, rule, or scenario (reflected in a distinct "metadata.curriculum_tag"). NEVER repeat the same concept in two questions and NEVER use lazy repetitive stem templates ("What is X?", "Which of the following is true about..."). Vary stems across: conceptual distinction, output/result prediction, error/bug diagnosis, real-world application, comparison, and "why/how" analysis.
+- ANTI-COPY RULE (CRITICAL): NEVER copy raw paragraphs, slide titles, headings, or bullet lists verbatim from the source document as question stems. Transform the facts, definitions, formulas, processes, and code into crisp, original, self-contained examination questions.
+- If source material (.txt, .pdf, .pptx, .docx, or curriculum weeks) is provided, cover distinct concepts distributed evenly across the ENTIRE document (beginning, middle, and end — not just page 1).
 - STRICT ANSWER ACCURACY & SELF-VERIFICATION (CRITICAL):
   1. Solve and double-check EVERY question step-by-step before choosing "correct_answer". For math, logic, or code-tracing questions, mentally execute every line to guarantee 100% factual accuracy.
   2. For EVERY MCQ: provide EXACTLY 4 distinct, plausible, parallel-length options (NO "A."/"B." prefixes, NO "All of the above" / "None of the above"). Ensure ONLY ONE option is unambiguously true, and copy that exact winning option text verbatim into "correct_answer".
   3. Write a crisp, authoritative "explanation" AND "marking_guide" for EVERY question: for MCQs explain clearly WHY the correct option is true (and why the main distractor is false); for Theory/Essay/Coding write a complete Model Answer + point-by-point marking rubric (e.g. "Award 2 marks for..., 3 marks for...").
 - If premade questions are provided (even if they have NO answers or NO marking guides), solve every objective question accurately and write a thorough point-by-point marking guide + model solution for every theory/essay/coding question.
-- Use realistic Nigerian classroom or academy scenarios only when they help the concept; avoid decorative stories that distract from assessment.
-- Difficulty spread (Blueprint distribution): about 40% foundation (recall/understanding), 40% application (code tracing/hands-on usage), 20% reasoning (debugging/design/evaluation).
-- For coding/web/database topics, include short code snippets in some questions using triple-backtick fences with the language. Keep snippets printable: 4-12 lines where possible.
-- For theory questions, ask for explain/apply/debug/compare tasks, not vague "discuss everything" prompts.
+- Use realistic classroom or real-world scenarios only when they sharpen understanding; avoid fluffy filler stories.
+- For coding/web/database topics, include short code snippets in triple-backtick fences with the language (4-12 lines, clean and printable).
+- For theory questions, require structured explain/apply/debug/compare tasks with clear parts (a)/(b), never vague "discuss everything" prompts.
 - Do not ask students to use tools, internet, phones, or unavailable hardware during the CBT.
 
 Return a JSON object with this exact shape:

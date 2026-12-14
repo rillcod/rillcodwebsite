@@ -461,12 +461,12 @@ function LoginContent() {
           )}
           <Link
             href="/result-check"
-            className="hidden min-h-11 sm:inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full text-xs font-black bg-amber-500/15 text-amber-800 dark:text-amber-300 border border-amber-500/35 hover:bg-amber-500/25 transition-colors"
+            className="hidden min-h-11 sm:inline-flex items-center gap-1.5 px-4 py-1.5 rounded-full text-xs font-black bg-slate-900 text-white hover:bg-slate-800 dark:bg-primary dark:text-primary-foreground dark:hover:bg-primary/90 shadow-sm transition-colors"
           >
             <QrCode className="w-4 h-4 shrink-0" />
             <span>Check Result (RC Card)</span>
           </Link>
-          <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[10px] font-black uppercase tracking-wider bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-500/20">
+          <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[10px] font-black uppercase tracking-wider bg-emerald-50 dark:bg-emerald-500/15 text-emerald-800 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-500/30">
             <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" />
             <span>Secure</span>
           </div>
@@ -655,25 +655,25 @@ function LoginContent() {
                     </div>
                 </form>
 
-                {/* Prominent 1-Tap Result Check CTA — works on mobile, desktop & native app with no password */}
+                {/* Prominent 1-Tap Result Check CTA — crisp solid high-contrast card button on light & dark mode */}
                 <Link
                   href="/result-check"
-                  className="mt-3 flex items-center justify-between gap-3 w-full min-h-12 px-3.5 py-2.5 rounded-xl border border-amber-500/35 bg-amber-500/10 hover:bg-amber-500/20 text-left transition-colors group"
+                  className="mt-3 flex items-center justify-between gap-3 w-full min-h-12 px-3.5 py-2.5 rounded-xl bg-slate-900 hover:bg-slate-800 dark:bg-slate-800 dark:hover:bg-slate-700 text-white border border-slate-800 dark:border-slate-700 shadow-md text-left transition-colors group"
                 >
                   <div className="flex items-center gap-2.5 min-w-0">
-                    <div className="w-8 h-8 rounded-lg bg-amber-800 text-white flex items-center justify-center shrink-0 shadow-sm">
+                    <div className="w-8 h-8 rounded-lg bg-emerald-700 text-white flex items-center justify-center shrink-0 shadow-sm">
                       <QrCode className="w-4 h-4" />
                     </div>
                     <div className="min-w-0">
-                      <p className="text-xs font-black text-amber-900 dark:text-amber-200 leading-tight">
+                      <p className="text-xs font-black text-white leading-tight">
                         Check Child&apos;s Result (RC Card / QR)
                       </p>
-                      <p className="text-[10px] font-semibold text-amber-800/80 dark:text-amber-300/80 truncate">
+                      <p className="text-[10px] font-medium text-slate-300 truncate">
                         No password needed — enter RC code or scan card
                       </p>
                     </div>
                   </div>
-                  <ArrowRight className="w-4 h-4 text-amber-800 dark:text-amber-300 shrink-0 group-hover:translate-x-0.5 transition-transform" />
+                  <ArrowRight className="w-4 h-4 text-white shrink-0 group-hover:translate-x-0.5 transition-transform" />
                 </Link>
 
                 {/* Sub-links */}

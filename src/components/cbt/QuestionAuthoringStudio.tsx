@@ -164,6 +164,8 @@ export default function QuestionAuthoringStudio({
   const [isWeekDerivedSource, setIsWeekDerivedSource] = useState(false);
   const [mcqCount, setMcqCount] = useState(String(defaultMcqCount));
   const [theoryCount, setTheoryCount] = useState(String(defaultTheoryCount));
+  const [aiDifficulty, setAiDifficulty] = useState<'easy' | 'medium' | 'hard' | 'mixed'>('medium');
+  const [aiMixApplied, setAiMixApplied] = useState(false);
   const [importBehavior, setImportBehavior] = useState<'append' | 'replace'>('append');
   const [aiGenerating, setAiGenerating] = useState(false);
   const [aiSolvingPremade, setAiSolvingPremade] = useState(false);
@@ -556,6 +558,7 @@ export default function QuestionAuthoringStudio({
       if (res.ok && json?.data) {
         const analysis = json.data as AiDocumentAnalysis;
         setAiDocAnalysis(analysis);
+        setAiMixApplied(false);
         setSelectedFocusConcepts(new Set(analysis.keyConcepts ?? []));
         if (!userEditedTopicRef.current && analysis.subject && analysis.subject !== 'General Studies') {
           setAiTopic(analysis.subject);
@@ -1217,7 +1220,12 @@ export default function QuestionAuthoringStudio({
       });
   };
 
-  const handleAiGenerate = async () => {
+  const handleAiGenerate = async (overrides?: {
+    mcq?: number;
+    theory?: number;
+    difficulty?: 'easy' | 'medium' | 'hard' | 'mixed';
+    topic?: string;
+  }) => {
     // Build combined source text from selected uploaded file(s) (PPTX/PDF/DOCX/TXT/Image) + any extra notes.
     // ALWAYS generate the teacher's exact requested MCQ + Theory count (never silently hijack into raw text copy!).
     const combinedFromFiles = buildCombinedSourceMaterial(
@@ -1257,13 +1265,16 @@ export default function QuestionAuthoringStudio({
     }
 
     const effectiveTopic =
-      aiTopic.trim() || effectiveSourceName || courseTitle?.trim() || programName?.trim() || '';
+      overrides?.topic?.trim() || aiTopic.trim() || effectiveSourceName || courseTitle?.trim() || programName?.trim() || '';
     if (!effectiveTopic && !effectiveSourceText) {
       setAiError('Enter a topic, select a course/week, or upload PPT / PDF / DOC / TXT file(s) first.');
       return;
     }
-    const mcq = Math.max(0, Math.min(maxQuestions, parseInt(mcqCount, 10) || 0));
-    const theory = Math.max(0, Math.min(maxQuestions, parseInt(theoryCount, 10) || 0));
+    const rawMcq = overrides?.mcq ?? (parseInt(mcqCount, 10) || 0);
+    const rawTheory = overrides?.theory ?? (parseInt(theoryCount, 10) || 0);
+    const effectiveDifficulty = overrides?.difficulty ?? aiDifficulty;
+    const mcq = Math.max(0, Math.min(maxQuestions, rawMcq));
+    const theory = Math.max(0, Math.min(maxQuestions, rawTheory));
     const total = mcq + theory;
     if (total < minQuestions) {
       setAiError(`Select at least ${minQuestions} question${minQuestions === 1 ? '' : 's'} to generate.`);
@@ -1302,6 +1313,7 @@ export default function QuestionAuthoringStudio({
           questionCount: total,
           mcqCount: mcq,
           theoryCount: theory,
+          difficulty: effectiveDifficulty,
           courseName: useStrictFileOnly ? undefined : (courseTitle || undefined),
           subject: useStrictFileOnly ? undefined : (courseTitle || undefined),
           programName: useStrictFileOnly ? undefined : (programName || undefined),
@@ -1369,6 +1381,7 @@ export default function QuestionAuthoringStudio({
               questionCount: missingMcq + missingTheory,
               mcqCount: missingMcq,
               theoryCount: missingTheory,
+              difficulty: effectiveDifficulty,
               courseName: useStrictFileOnly ? undefined : (courseTitle || undefined),
               subject: useStrictFileOnly ? undefined : (courseTitle || undefined),
               programName: useStrictFileOnly ? undefined : (programName || undefined),
@@ -2477,27 +2490,72 @@ export default function QuestionAuthoringStudio({
                               </span>
                             )}
                           </div>
-                          <div className="flex items-center gap-1.5 shrink-0">
+                          <div className="flex flex-wrap items-center gap-1.5 shrink-0">
                             <button
                               type="button"
                               onClick={() => setShowAiAnalysisDetails((v) => !v)}
-                              className="rounded-lg border border-border bg-card hover:bg-muted px-2 py-0.5 text-[10px] font-bold text-foreground transition-colors"
+                              className="rounded-lg border border-border bg-card hover:bg-muted px-2.5 py-1 text-[10px] font-bold text-foreground transition-colors"
                             >
                               {showAiAnalysisDetails ? 'Hide Details' : 'Details'}
                             </button>
-                            <button
-                              type="button"
-                              onClick={() => {
+                            {(() => {
+                              const recMcq = Math.max(0, Math.min(maxQuestions, Number(aiDocAnalysis.recommendedMix.mcq) || 10));
+                              const recTheory = Math.max(0, Math.min(maxQuestions - recMcq, Number(aiDocAnalysis.recommendedMix.theory) || 0));
+                              const rawDiff = String(aiDocAnalysis.recommendedMix.difficulty || 'medium').toLowerCase();
+                              const recDiff: 'easy' | 'medium' | 'hard' | 'mixed' =
+                                rawDiff === 'easy' || rawDiff === 'foundation'
+                                  ? 'easy'
+                                  : rawDiff === 'hard' || rawDiff === 'challenging'
+                                    ? 'hard'
+                                    : rawDiff === 'mixed'
+                                      ? 'mixed'
+                                      : 'medium';
+                              const applyMixValues = () => {
                                 userEditedCountsRef.current = true;
-                                setMcqCount(String(aiDocAnalysis.recommendedMix.mcq));
-                                setTheoryCount(String(aiDocAnalysis.recommendedMix.theory));
-                                onQuestionMixChange?.(aiDocAnalysis.recommendedMix.mcq, aiDocAnalysis.recommendedMix.theory);
-                                setAiSuccessMsg(`Applied AI recommended mix: ${aiDocAnalysis.recommendedMix.mcq} MCQ + ${aiDocAnalysis.recommendedMix.theory} Theory (${aiDocAnalysis.recommendedMix.difficulty}).`);
-                              }}
-                              className="rounded-lg bg-emerald-700 hover:bg-emerald-800 px-2 py-0.5 text-[10px] font-black text-white transition-colors"
-                            >
-                              Apply AI Mix ({aiDocAnalysis.recommendedMix.mcq}+{aiDocAnalysis.recommendedMix.theory})
-                            </button>
+                                setMcqCount(String(recMcq));
+                                setTheoryCount(String(recTheory));
+                                setAiDifficulty(recDiff);
+                                setAiMixApplied(true);
+                                if (!aiTopic.trim() && aiDocAnalysis.subject && aiDocAnalysis.subject !== 'General Studies') {
+                                  setAiTopic(aiDocAnalysis.subject);
+                                }
+                                onQuestionMixChange?.(recMcq, recTheory);
+                                setAiSuccessMsg(`Applied AI Mix: ${recMcq} Obj + ${recTheory} Theory (${recDiff.toUpperCase()} difficulty).`);
+                              };
+                              return (
+                                <>
+                                  <button
+                                    type="button"
+                                    onClick={applyMixValues}
+                                    className={`rounded-lg px-2.5 py-1 text-[10px] font-black transition-colors ${
+                                      aiMixApplied
+                                        ? 'border border-emerald-600/40 bg-emerald-500/15 text-emerald-800 dark:text-emerald-200'
+                                        : 'bg-emerald-700 hover:bg-emerald-800 text-white'
+                                    }`}
+                                  >
+                                    {aiMixApplied
+                                      ? `✓ Applied (${recMcq}+${recTheory} · ${recDiff})`
+                                      : `Apply AI Mix (${recMcq}+${recTheory} · ${recDiff})`}
+                                  </button>
+                                  <button
+                                    type="button"
+                                    disabled={aiGenerating || aiSolvingPremade}
+                                    onClick={() => {
+                                      applyMixValues();
+                                      void handleAiGenerate({
+                                        mcq: recMcq,
+                                        theory: recTheory,
+                                        difficulty: recDiff,
+                                        topic: !aiTopic.trim() && aiDocAnalysis.subject !== 'General Studies' ? aiDocAnalysis.subject : undefined,
+                                      });
+                                    }}
+                                    className="rounded-lg bg-primary hover:bg-primary/90 px-2.5 py-1 text-[10px] font-black text-primary-foreground transition-colors disabled:opacity-50"
+                                  >
+                                    {aiGenerating ? 'Generating…' : 'Apply & Generate'}
+                                  </button>
+                                </>
+                              );
+                            })()}
                           </div>
                         </div>
 
@@ -2636,6 +2694,7 @@ export default function QuestionAuthoringStudio({
                   value={mcqCount}
                   onChange={(e) => {
                     userEditedCountsRef.current = true;
+                    setAiMixApplied(false);
                     setMcqCount(e.target.value);
                     onQuestionMixChange?.(parseInt(e.target.value, 10) || 0, parseInt(theoryCount, 10) || 0);
                   }}
@@ -2657,6 +2716,7 @@ export default function QuestionAuthoringStudio({
                   value={theoryCount}
                   onChange={(e) => {
                     userEditedCountsRef.current = true;
+                    setAiMixApplied(false);
                     setTheoryCount(e.target.value);
                     onQuestionMixChange?.(parseInt(mcqCount, 10) || 0, parseInt(e.target.value, 10) || 0);
                   }}
@@ -2700,7 +2760,7 @@ export default function QuestionAuthoringStudio({
               <div className="flex items-center gap-2">
                 <button
                   type="button"
-                  onClick={handleAiGenerate}
+                  onClick={() => void handleAiGenerate()}
                   disabled={aiGenerating || aiSolvingPremade}
                   className="flex-1 flex items-center justify-center gap-2 px-4 py-2.5 bg-emerald-700 hover:bg-emerald-800 text-white font-black text-xs uppercase tracking-wider rounded-xl shadow-sm transition-all disabled:opacity-50"
                 >
@@ -2738,29 +2798,72 @@ export default function QuestionAuthoringStudio({
             </div>
           </div>
 
-          {/* Quick Section Mix Presets */}
-          <div className="flex flex-wrap items-center gap-1.5 pt-1 text-[11px]">
-            <span className="font-bold text-muted-foreground mr-1">Quick mix:</span>
-            {[
-              { label: '10 MCQ + 2 Theory', mcq: 10, theory: 2 },
-              { label: '20 MCQ + 5 Theory', mcq: 20, theory: 5 },
-              { label: '15 MCQ Only', mcq: 15, theory: 0 },
-              { label: '5 Theory / Essay', mcq: 0, theory: 5 },
-            ].map((preset) => (
-              <button
-                key={preset.label}
-                type="button"
-                onClick={() => {
-                  userEditedCountsRef.current = true;
-                  setMcqCount(String(preset.mcq));
-                  setTheoryCount(String(preset.theory));
-                  onQuestionMixChange?.(preset.mcq, preset.theory);
-                }}
-                className="px-2.5 py-1 rounded-lg border border-border bg-background hover:bg-muted font-bold text-foreground transition-colors"
-              >
-                {preset.label}
-              </button>
-            ))}
+          {/* Structured Difficulty Mode + Quick Section Mix Presets */}
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 pt-2 border-t border-border/60 text-[11px]">
+            <div className="flex flex-wrap items-center gap-1.5">
+              <span className="text-[10px] font-black uppercase tracking-wider text-muted-foreground mr-0.5">
+                Difficulty:
+              </span>
+              <div role="group" aria-label="Question difficulty mode" className="inline-flex rounded-xl border border-border bg-muted/40 p-0.5 gap-0.5">
+                {([
+                  { id: 'easy', label: 'Easy', tip: 'Foundation-first (70% recall, 25% guided, 5% reasoning)', activeCls: 'bg-emerald-700 text-white shadow-xs' },
+                  { id: 'medium', label: 'Medium', tip: 'Standard exam (35% foundation, 45% applied, 20% reasoning)', activeCls: 'bg-primary text-primary-foreground shadow-xs' },
+                  { id: 'hard', label: 'Hard', tip: 'Challenge / mastery (15% recall, 40% applied, 45% deep reasoning)', activeCls: 'bg-rose-700 text-white shadow-xs' },
+                  { id: 'mixed', label: 'Mixed', tip: 'Progressive ramp from Easy → Medium → Hard', activeCls: 'bg-slate-800 text-white shadow-xs' },
+                ] as const).map((mode) => (
+                  <button
+                    key={mode.id}
+                    type="button"
+                    title={mode.tip}
+                    aria-pressed={aiDifficulty === mode.id}
+                    onClick={() => {
+                      setAiDifficulty(mode.id);
+                      setAiMixApplied(false);
+                    }}
+                    className={`px-2.5 py-1 rounded-lg text-[11px] font-black transition-colors ${
+                      aiDifficulty === mode.id
+                        ? mode.activeCls
+                        : 'text-muted-foreground hover:text-foreground'
+                    }`}
+                  >
+                    {mode.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-1.5">
+              <span className="text-[10px] font-black uppercase tracking-wider text-muted-foreground mr-0.5">Quick mix:</span>
+              {[
+                { label: '10+2', mcq: 10, theory: 2 },
+                { label: '15+5', mcq: 15, theory: 5 },
+                { label: '20+5', mcq: 20, theory: 5 },
+                { label: '15 MCQ', mcq: 15, theory: 0 },
+                { label: '5 Theory', mcq: 0, theory: 5 },
+              ].map((preset) => {
+                const isSelectedPreset = (parseInt(mcqCount, 10) || 0) === preset.mcq && (parseInt(theoryCount, 10) || 0) === preset.theory;
+                return (
+                  <button
+                    key={preset.label}
+                    type="button"
+                    onClick={() => {
+                      userEditedCountsRef.current = true;
+                      setAiMixApplied(false);
+                      setMcqCount(String(preset.mcq));
+                      setTheoryCount(String(preset.theory));
+                      onQuestionMixChange?.(preset.mcq, preset.theory);
+                    }}
+                    className={`px-2.5 py-1 rounded-lg border font-bold transition-colors ${
+                      isSelectedPreset
+                        ? 'border-primary bg-primary/15 text-primary'
+                        : 'border-border bg-background hover:bg-muted text-foreground'
+                    }`}
+                  >
+                    {preset.label}
+                  </button>
+                );
+              })}
+            </div>
           </div>
         </div>
       )}
@@ -2856,7 +2959,7 @@ export default function QuestionAuthoringStudio({
                 </label>
                 <button
                   type="button"
-                  onClick={handleAiGenerate}
+                  onClick={() => void handleAiGenerate()}
                   disabled={aiGenerating}
                   className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-700 hover:bg-emerald-800 px-3.5 py-2 text-xs font-black text-white shadow-sm disabled:opacity-50"
                 >

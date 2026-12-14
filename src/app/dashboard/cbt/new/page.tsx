@@ -993,7 +993,8 @@ export default function NewExamPage() {
     }));
   };
 
-  if (authLoading || profileLoading) return (
+  // Keep the form & uploaded AI files mounted during background mobile token refreshes!
+  if (!profile && (authLoading || profileLoading)) return (
     <div className="min-h-screen bg-background flex items-center justify-center mobile-page-root">
       <div className="w-10 h-10 border-4 border-emerald-500 border-t-transparent rounded-full animate-spin" />
     </div>
@@ -1437,10 +1438,16 @@ export default function NewExamPage() {
               >
                 <span className="inline-flex items-center gap-2 text-xs font-black text-foreground">
                   <ChevronDownIcon className={`w-4 h-4 text-primary transition-transform ${showAdvancedSetup ? 'rotate-180' : ''}`} />
-                  {showAdvancedSetup ? 'Hide Exam Options' : 'Timing, Type, Schedule & Material Lock'}
+                  {showAdvancedSetup
+                    ? 'Hide Exam Options'
+                    : deliveryMode === 'print'
+                      ? 'Paper Timing, Type & Marks'
+                      : 'Timing, Type, Schedule & Material Lock'}
                 </span>
                 <span className="text-[11px] font-semibold text-muted-foreground">
-                  {form.duration_minutes}m · {form.passing_score}% pass · {form.exam_type === 'evaluation' ? 'Test' : 'Exam'} · {form.is_active ? 'Publish' : 'Draft'}
+                  {deliveryMode === 'print'
+                    ? `Written Paper · ${form.duration_minutes}m · ${form.passing_score}% pass · ${form.exam_type === 'evaluation' ? 'Test' : 'Exam'}`
+                    : `${form.duration_minutes}m · ${form.passing_score}% pass · ${form.exam_type === 'evaluation' ? 'Test' : 'Exam'} · ${form.is_active ? 'Publish' : 'Draft'}`}
                 </span>
               </button>
             </div>
@@ -1483,15 +1490,17 @@ export default function NewExamPage() {
                       }}
                       className="w-full px-3.5 py-2.5 bg-card border border-border rounded-xl text-sm text-foreground focus:outline-none focus:border-emerald-500" />
                   </div>
-                  <div>
-                    <label className="block text-xs font-semibold text-muted-foreground uppercase tracking-widest mb-1.5">Status</label>
-                    <select value={form.is_active ? 'active' : 'inactive'}
-                      onChange={e => setForm(f => ({ ...f, is_active: e.target.value === 'active' }))}
-                      className="w-full px-3.5 py-2.5 bg-card border border-border rounded-xl text-sm text-foreground focus:outline-none focus:border-emerald-500 cursor-pointer">
-                      <option value="active">Publish when saved</option>
-                      <option value="inactive">Keep as draft</option>
-                    </select>
-                  </div>
+                  {deliveryMode === 'cbt' && (
+                    <div>
+                      <label className="block text-xs font-semibold text-muted-foreground uppercase tracking-widest mb-1.5">Status</label>
+                      <select value={form.is_active ? 'active' : 'inactive'}
+                        onChange={e => setForm(f => ({ ...f, is_active: e.target.value === 'active' }))}
+                        className="w-full px-3.5 py-2.5 bg-card border border-border rounded-xl text-sm text-foreground focus:outline-none focus:border-emerald-500 cursor-pointer">
+                        <option value="active">Publish when saved</option>
+                        <option value="inactive">Keep as draft</option>
+                      </select>
+                    </div>
+                  )}
                 </div>
 
                 {/* Anti-Cheat Study Material Lock (only relevant for Online CBT) */}
