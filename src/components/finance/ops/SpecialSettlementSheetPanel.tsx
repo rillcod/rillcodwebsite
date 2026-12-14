@@ -2,7 +2,14 @@
 
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { toast } from 'sonner';
-import { PrinterIcon, EyeIcon, XMarkIcon, ArrowPathIcon, PlusIcon, TrashIcon } from '@/lib/icons';
+import { PrinterIcon, EyeIcon, XMarkIcon, ArrowPathIcon, PlusIcon, TrashIcon, ArrowDownTrayIcon } from '@/lib/icons';
+import {
+  downloadStructuredPdf,
+  downloadWordDoc,
+  downloadXlsxWorkbook,
+  type PdfTableSection,
+  type XlsxSheetSpec,
+} from '@/lib/billing/office-export';
 
 interface TermPupilCounts {
   t1: string;
@@ -17,15 +24,21 @@ export interface SchoolShareRecipient {
   accountNumber: string;
 }
 
+export type SettlementSection = 'primary' | 'junior_secondary' | 'senior_secondary' | 'secondary';
+
 export interface SettlementConfig {
+  section: SettlementSection;
   documentTitle: string;
   sessionLabel: string;
   scopeMode: 'full_session' | 'single_term';
   activeTerm: '1' | '2' | '3';
   grossPerPupil: string;
   facilitiesPerPupil: string;
+  sssGrossPerPupil: string;
+  sssFacilitiesPerPupil: string;
   rillcodPct: string;
   pupils: TermPupilCounts;
+  sssPupils: TermPupilCounts;
   schoolShareRecipients: SchoolShareRecipient[];
   preparedBy: string;
   auditedBy: string;
@@ -87,6 +100,37 @@ function termDisplayName(t: '1' | '2' | '3'): string {
   return t === '1' ? 'FIRST TERM' : t === '2' ? 'SECOND TERM' : 'THIRD TERM';
 }
 
+function buildOfficialHeading(schoolName: string, section: SettlementSection): string {
+  const raw = (schoolName || '').trim();
+  const base = raw || 'WORD OF FAITH';
+  const cleaned = base
+    .replace(/\b(primary|secondary|junior\s+secondary|senior\s+secondary)\s+school\b/gi, '')
+    .replace(/\bcoding\s+lesson\b/gi, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+  const root = (cleaned || base).toUpperCase();
+  const sectionLabel =
+    section === 'junior_secondary'
+      ? 'JUNIOR SECONDARY SCHOOL'
+      : section === 'senior_secondary'
+        ? 'SENIOR SECONDARY SCHOOL'
+        : section === 'secondary'
+          ? 'SECONDARY SCHOOL'
+          : 'PRIMARY SCHOOL';
+  if (/\bSCHOOLS?\b$/i.test(root)) {
+    const tag =
+      section === 'junior_secondary'
+        ? 'JUNIOR SECONDARY SECTION'
+        : section === 'senior_secondary'
+          ? 'SENIOR SECONDARY SECTION'
+          : section === 'secondary'
+            ? 'SECONDARY SECTION (JNR & SNR)'
+            : 'PRIMARY SECTION';
+    return `${root} (${tag}) CODING LESSON`;
+  }
+  return `${root} ${sectionLabel} CODING LESSON`;
+}
+
 export function SpecialSettlementSheetPanel({
   schoolId,
   schoolName,
@@ -100,19 +144,25 @@ export function SpecialSettlementSheetPanel({
   const defaultSessionLabel = `${startYr}/${startYr + 1} ACADEMIC SESSION`;
   const isWof = /word\s+of\s+faith/i.test(schoolName || '') || !schoolName;
 
+  const defaultSection: SettlementSection = /secondary|college|high\s+school|jss|sss/i.test(schoolName || '')
+    ? 'secondary'
+    : 'primary';
+
   const storageKey = `rillcod_special_settlement_${schoolId || 'default'}_${startYr}`;
 
   const [cfg, setCfg] = useState<SettlementConfig>(() => ({
-    documentTitle: isWof
-      ? WOF_DEFAULTS.documentTitle
-      : `${(schoolName || 'PARTNER SCHOOL').toUpperCase()} CODING LESSON`,
+    section: defaultSection,
+    documentTitle: buildOfficialHeading(schoolName, defaultSection),
     sessionLabel: defaultSessionLabel,
     scopeMode: 'full_session',
     activeTerm: termNumber === '2' || termNumber === '3' ? termNumber : '1',
     grossPerPupil: WOF_DEFAULTS.grossPerPupil,
     facilitiesPerPupil: WOF_DEFAULTS.facilitiesPerPupil,
+    sssGrossPerPupil: WOF_DEFAULTS.grossPerPupil,
+    sssFacilitiesPerPupil: WOF_DEFAULTS.facilitiesPerPupil,
     rillcodPct: WOF_DEFAULTS.rillcodPct,
     pupils: { t1: '', t2: '', t3: '' },
+    sssPupils: { t1: '', t2: '', t3: '' },
     schoolShareRecipients: WOF_DEFAULT_RECIPIENTS.map((r) => ({ ...r })),
     preparedBy: isWof ? WOF_DEFAULTS.preparedBy : '',
     auditedBy: isWof ? WOF_DEFAULTS.auditedBy : '',
@@ -130,7 +180,11 @@ export function SpecialSettlementSheetPanel({
     setCfg((prev) => ({
       ...prev,
       ...recalledConfig,
+      section: recalledConfig.section ?? prev.section ?? 'primary',
       pupils: { ...prev.pupils, ...(recalledConfig.pupils ?? {}) },
+      sssPupils: { ...prev.sssPupils, ...(recalledConfig.sssPupils ?? {}) },
+      sssGrossPerPupil: recalledConfig.sssGrossPerPupil ?? prev.sssGrossPerPupil ?? prev.grossPerPupil,
+      sssFacilitiesPerPupil: recalledConfig.sssFacilitiesPerPupil ?? prev.sssFacilitiesPerPupil ?? prev.facilitiesPerPupil,
       schoolShareRecipients:
         Array.isArray(recalledConfig.schoolShareRecipients) && recalledConfig.schoolShareRecipients.length > 0
           ? recalledConfig.schoolShareRecipients
@@ -141,6 +195,9 @@ export function SpecialSettlementSheetPanel({
   // Restore saved config when school or academic year changes
   useEffect(() => {
     const nextWof = /word\s+of\s+faith/i.test(schoolName || '') || !schoolName;
+    const nextSection: SettlementSection = /secondary|college|high\s+school|jss|sss/i.test(schoolName || '')
+      ? 'secondary'
+      : 'primary';
     const nextSession = `${startYr}/${startYr + 1} ACADEMIC SESSION`;
     if (typeof window !== 'undefined') {
       try {
@@ -150,7 +207,12 @@ export function SpecialSettlementSheetPanel({
           setCfg((prev) => ({
             ...prev,
             ...parsed,
+            section: parsed.section ?? nextSection,
+            documentTitle: parsed.documentTitle || buildOfficialHeading(schoolName, parsed.section ?? nextSection),
             pupils: { ...prev.pupils, ...(parsed.pupils ?? {}) },
+            sssPupils: { ...prev.sssPupils, ...(parsed.sssPupils ?? {}) },
+            sssGrossPerPupil: parsed.sssGrossPerPupil ?? parsed.grossPerPupil ?? WOF_DEFAULTS.grossPerPupil,
+            sssFacilitiesPerPupil: parsed.sssFacilitiesPerPupil ?? parsed.facilitiesPerPupil ?? WOF_DEFAULTS.facilitiesPerPupil,
             schoolShareRecipients:
               Array.isArray(parsed.schoolShareRecipients) && parsed.schoolShareRecipients.length > 0
                 ? parsed.schoolShareRecipients
@@ -161,16 +223,18 @@ export function SpecialSettlementSheetPanel({
       } catch { /* ignore */ }
     }
     setCfg({
-      documentTitle: nextWof
-        ? WOF_DEFAULTS.documentTitle
-        : `${(schoolName || 'PARTNER SCHOOL').toUpperCase()} CODING LESSON`,
+      section: nextSection,
+      documentTitle: buildOfficialHeading(schoolName, nextSection),
       sessionLabel: nextSession,
       scopeMode: 'full_session',
       activeTerm: termNumber === '2' || termNumber === '3' ? termNumber : '1',
       grossPerPupil: WOF_DEFAULTS.grossPerPupil,
       facilitiesPerPupil: WOF_DEFAULTS.facilitiesPerPupil,
+      sssGrossPerPupil: WOF_DEFAULTS.grossPerPupil,
+      sssFacilitiesPerPupil: WOF_DEFAULTS.facilitiesPerPupil,
       rillcodPct: WOF_DEFAULTS.rillcodPct,
       pupils: { t1: '', t2: '', t3: '' },
+      sssPupils: { t1: '', t2: '', t3: '' },
       schoolShareRecipients: WOF_DEFAULT_RECIPIENTS.map((r) => ({ ...r })),
       preparedBy: nextWof ? WOF_DEFAULTS.preparedBy : '',
       auditedBy: nextWof ? WOF_DEFAULTS.auditedBy : '',
@@ -187,32 +251,65 @@ export function SpecialSettlementSheetPanel({
   }, [storageKey, cfg]);
 
   const calc = useMemo(() => {
+    const isSec = cfg.section === 'secondary';
     const gross = Math.max(0, parseFloat(cfg.grossPerPupil) || 0);
     const fac = Math.max(0, parseFloat(cfg.facilitiesPerPupil) || 0);
     const balPerPupil = Math.max(0, gross - fac);
+
+    const sssGross = Math.max(0, parseFloat(cfg.sssGrossPerPupil) || 0);
+    const sssFac = Math.max(0, parseFloat(cfg.sssFacilitiesPerPupil) || 0);
+    const sssBalPerPupil = Math.max(0, sssGross - sssFac);
+
     const rPct = Math.min(100, Math.max(0, parseFloat(cfg.rillcodPct) || 0));
     const sPct = Math.max(0, Math.round((100 - rPct) * 100) / 100);
 
-    const p1 = Math.max(0, parseInt(cfg.pupils.t1, 10) || 0);
-    const p2 = Math.max(0, parseInt(cfg.pupils.t2, 10) || 0);
-    const p3 = Math.max(0, parseInt(cfg.pupils.t3, 10) || 0);
-
-    const buildCol = (count: number) => {
-      const amountPaid = count * gross;
-      const facilities = count * fac;
-      const balance = count * balPerPupil;
+    const buildCol = (count: number, g: number, f: number) => {
+      const b = Math.max(0, g - f);
+      const amountPaid = count * g;
+      const facilities = count * f;
+      const balance = count * b;
       const rillcod = Math.round((balance * rPct) / 100);
       const schoolOthers = Math.max(0, balance - rillcod);
       const totalSchoolRetained = facilities + schoolOthers;
       return { count, amountPaid, facilities, balance, rillcod, schoolOthers, totalSchoolRetained };
     };
 
-    const t1 = buildCol(p1);
-    const t2 = buildCol(p2);
-    const t3 = buildCol(p3);
-    const grand = cfg.scopeMode === 'single_term'
-      ? (cfg.activeTerm === '1' ? t1 : cfg.activeTerm === '2' ? t2 : t3)
-      : buildCol(p1 + p2 + p3);
+    const sumCols = (a: ReturnType<typeof buildCol>, b: ReturnType<typeof buildCol>) => ({
+      count: a.count + b.count,
+      amountPaid: a.amountPaid + b.amountPaid,
+      facilities: a.facilities + b.facilities,
+      balance: a.balance + b.balance,
+      rillcod: a.rillcod + b.rillcod,
+      schoolOthers: a.schoolOthers + b.schoolOthers,
+      totalSchoolRetained: a.totalSchoolRetained + b.totalSchoolRetained,
+    });
+
+    const p1 = Math.max(0, parseInt(cfg.pupils.t1, 10) || 0);
+    const p2 = Math.max(0, parseInt(cfg.pupils.t2, 10) || 0);
+    const p3 = Math.max(0, parseInt(cfg.pupils.t3, 10) || 0);
+
+    const jssT1 = buildCol(p1, gross, fac);
+    const jssT2 = buildCol(p2, gross, fac);
+    const jssT3 = buildCol(p3, gross, fac);
+    const jssGrand = cfg.scopeMode === 'single_term'
+      ? (cfg.activeTerm === '1' ? jssT1 : cfg.activeTerm === '2' ? jssT2 : jssT3)
+      : buildCol(p1 + p2 + p3, gross, fac);
+
+    const s1 = isSec ? Math.max(0, parseInt(cfg.sssPupils?.t1 || '', 10) || 0) : 0;
+    const s2 = isSec ? Math.max(0, parseInt(cfg.sssPupils?.t2 || '', 10) || 0) : 0;
+    const s3 = isSec ? Math.max(0, parseInt(cfg.sssPupils?.t3 || '', 10) || 0) : 0;
+
+    const sssT1 = buildCol(s1, sssGross, sssFac);
+    const sssT2 = buildCol(s2, sssGross, sssFac);
+    const sssT3 = buildCol(s3, sssGross, sssFac);
+    const sssGrand = cfg.scopeMode === 'single_term'
+      ? (cfg.activeTerm === '1' ? sssT1 : cfg.activeTerm === '2' ? sssT2 : sssT3)
+      : buildCol(s1 + s2 + s3, sssGross, sssFac);
+
+    const t1 = isSec ? sumCols(jssT1, sssT1) : jssT1;
+    const t2 = isSec ? sumCols(jssT2, sssT2) : jssT2;
+    const t3 = isSec ? sumCols(jssT3, sssT3) : jssT3;
+    const grand = isSec ? sumCols(jssGrand, sssGrand) : jssGrand;
 
     const recipients = (cfg.schoolShareRecipients ?? []).map((r) => {
       const pct = Math.max(0, parseFloat(r.pct) || 0);
@@ -227,7 +324,25 @@ export function SpecialSettlementSheetPanel({
     });
     const recipientPctTotal = Math.round(recipients.reduce((s, r) => s + r.pctNum, 0) * 100) / 100;
 
-    return { gross, fac, balPerPupil, rPct, sPct, t1, t2, t3, grand, recipients, recipientPctTotal };
+    return {
+      isSec,
+      gross,
+      fac,
+      balPerPupil,
+      sssGross,
+      sssFac,
+      sssBalPerPupil,
+      rPct,
+      sPct,
+      jss: { t1: jssT1, t2: jssT2, t3: jssT3, grand: jssGrand },
+      sss: { t1: sssT1, t2: sssT2, t3: sssT3, grand: sssGrand },
+      t1,
+      t2,
+      t3,
+      grand,
+      recipients,
+      recipientPctTotal,
+    };
   }, [cfg]);
 
   const pullActivePupilCount = async (targetTerm: '1' | '2' | '3') => {
@@ -243,10 +358,43 @@ export function SpecialSettlementSheetPanel({
       );
       const json = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(json.error || 'Could not load pupil count');
-      const count = Array.isArray(json.data?.students) ? json.data.students.length : 0;
+      const students: Array<{ grade?: string | null; section_class?: string | null }> = Array.isArray(json.data?.students)
+        ? json.data.students
+        : [];
       const key = targetTerm === '1' ? 't1' : targetTerm === '2' ? 't2' : 't3';
-      setCfg((prev) => ({ ...prev, pupils: { ...prev.pupils, [key]: String(count) } }));
-      toast.success(`Pulled ${count} pupil${count === 1 ? '' : 's'} for Term ${targetTerm}.`);
+
+      const isSssStudent = (st: { grade?: string | null; section_class?: string | null }) =>
+        /\b(sss|ss\s*[1-3]|senior|grade\s*1[0-2]|year\s*1[0-2])\b/i.test(`${st.grade || ''} ${st.section_class || ''}`);
+      const isJssStudent = (st: { grade?: string | null; section_class?: string | null }) =>
+        /\b(jss|js\s*[1-3]|junior|grade\s*[7-9]|year\s*[7-9])\b/i.test(`${st.grade || ''} ${st.section_class || ''}`);
+
+      if (cfg.section === 'secondary') {
+        let jssCount = 0;
+        let sssCount = 0;
+        for (const st of students) {
+          if (isSssStudent(st)) sssCount++;
+          else if (isJssStudent(st)) jssCount++;
+          else jssCount++;
+        }
+        setCfg((prev) => ({
+          ...prev,
+          pupils: { ...prev.pupils, [key]: String(jssCount) },
+          sssPupils: { ...prev.sssPupils, [key]: String(sssCount) },
+        }));
+        toast.success(`Pulled Term ${targetTerm}: ${jssCount} JNR + ${sssCount} SNR students.`);
+      } else if (cfg.section === 'junior_secondary') {
+        const count = students.filter((st) => isJssStudent(st) && !isSssStudent(st)).length;
+        setCfg((prev) => ({ ...prev, pupils: { ...prev.pupils, [key]: String(count) } }));
+        toast.success(`Pulled ${count} Junior Secondary (JNR) student${count === 1 ? '' : 's'} for Term ${targetTerm}.`);
+      } else if (cfg.section === 'senior_secondary') {
+        const count = students.filter((st) => isSssStudent(st)).length;
+        setCfg((prev) => ({ ...prev, pupils: { ...prev.pupils, [key]: String(count) } }));
+        toast.success(`Pulled ${count} Senior Secondary (SNR) student${count === 1 ? '' : 's'} for Term ${targetTerm}.`);
+      } else {
+        const count = students.length;
+        setCfg((prev) => ({ ...prev, pupils: { ...prev.pupils, [key]: String(count) } }));
+        toast.success(`Pulled ${count} pupil${count === 1 ? '' : 's'} for Term ${targetTerm}.`);
+      }
     } catch (e: any) {
       toast.error(e?.message || 'Failed to pull pupil count.');
     } finally {
@@ -319,72 +467,154 @@ export function SpecialSettlementSheetPanel({
         </div>
       </div>`;
 
+    const colSpan = isSingle ? 4 : 6;
+    const sectionBanner = (label: string) =>
+      `<tr class="sec-banner"><td colspan="${colSpan}">${label}</td></tr>`;
+
+    const buildAccountBlock = (
+      unitLabel: string,
+      g: number,
+      f: number,
+      b: number,
+      cols: { t1: typeof calc.t1; t2: typeof calc.t2; t3: typeof calc.t3; grand: typeof calc.grand },
+      highlightFinal: boolean,
+    ) => {
+      const sCol = cfg.activeTerm === '1' ? cols.t1 : cfg.activeTerm === '2' ? cols.t2 : cols.t3;
+      return `
+        ${rowCells(
+          `NO. OF ${unitLabel}`,
+          '—',
+          cols.t1.count ? String(cols.t1.count) : '—',
+          cols.t2.count ? String(cols.t2.count) : '—',
+          cols.t3.count ? String(cols.t3.count) : '—',
+          sCol.count ? String(sCol.count) : '0',
+          String(cols.grand.count),
+        )}
+        ${rowCells(
+          'AMOUNT PAID (GROSS)',
+          fmtNaira(g, currency),
+          cols.t1.amountPaid ? fmtNaira(cols.t1.amountPaid, currency) : '—',
+          cols.t2.amountPaid ? fmtNaira(cols.t2.amountPaid, currency) : '—',
+          cols.t3.amountPaid ? fmtNaira(cols.t3.amountPaid, currency) : '—',
+          fmtNaira(sCol.amountPaid, currency),
+          fmtNaira(cols.grand.amountPaid, currency),
+        )}
+        ${rowCells(
+          'LESS FOR SCHOOL FACILITIES',
+          fmtNaira(f, currency),
+          cols.t1.facilities ? fmtNaira(cols.t1.facilities, currency) : '—',
+          cols.t2.facilities ? fmtNaira(cols.t2.facilities, currency) : '—',
+          cols.t3.facilities ? fmtNaira(cols.t3.facilities, currency) : '—',
+          fmtNaira(sCol.facilities, currency),
+          fmtNaira(cols.grand.facilities, currency),
+        )}
+        ${rowCells(
+          `BALANCE PER ${unitLabel === 'PUPILS' ? 'PUPIL' : 'STUDENT'} (NET)`,
+          fmtNaira(b, currency),
+          cols.t1.balance ? fmtNaira(cols.t1.balance, currency) : '—',
+          cols.t2.balance ? fmtNaira(cols.t2.balance, currency) : '—',
+          cols.t3.balance ? fmtNaira(cols.t3.balance, currency) : '—',
+          fmtNaira(sCol.balance, currency),
+          fmtNaira(cols.grand.balance, currency),
+          'subtotal-row',
+        )}
+        ${rowCells(
+          `EXTERNAL INSTRUCTORS — RILLCOD (${calc.rPct}%)`,
+          `${calc.rPct}%`,
+          cols.t1.rillcod ? fmtNaira(cols.t1.rillcod, currency) : '—',
+          cols.t2.rillcod ? fmtNaira(cols.t2.rillcod, currency) : '—',
+          cols.t3.rillcod ? fmtNaira(cols.t3.rillcod, currency) : '—',
+          fmtNaira(sCol.rillcod, currency),
+          fmtNaira(cols.grand.rillcod, currency),
+          highlightFinal ? 'highlight-row' : '',
+        )}
+        ${rowCells(
+          `SCHOOL / OTHERS (${calc.sPct}%)`,
+          `${calc.sPct}%`,
+          cols.t1.schoolOthers ? fmtNaira(cols.t1.schoolOthers, currency) : '—',
+          cols.t2.schoolOthers ? fmtNaira(cols.t2.schoolOthers, currency) : '—',
+          cols.t3.schoolOthers ? fmtNaira(cols.t3.schoolOthers, currency) : '—',
+          fmtNaira(sCol.schoolOthers, currency),
+          fmtNaira(cols.grand.schoolOthers, currency),
+        )}`;
+    };
+
+    const accountBodyHtml = calc.isSec
+      ? `
+        ${sectionBanner('PART A — JUNIOR SECONDARY SECTION (JSS 1–3)')}
+        ${buildAccountBlock('JSS STUDENTS', calc.gross, calc.fac, calc.balPerPupil, calc.jss, false)}
+        ${sectionBanner('PART B — SENIOR SECONDARY SECTION (SSS 1–3)')}
+        ${buildAccountBlock('SSS STUDENTS', calc.sssGross, calc.sssFac, calc.sssBalPerPupil, calc.sss, false)}
+        ${sectionBanner('COMBINED SECONDARY GRAND TOTAL (JSS + SSS)')}
+        ${rowCells(
+          'TOTAL SECONDARY STUDENTS (JSS + SSS)',
+          '—',
+          calc.t1.count ? String(calc.t1.count) : '—',
+          calc.t2.count ? String(calc.t2.count) : '—',
+          calc.t3.count ? String(calc.t3.count) : '—',
+          String(singleCol.count),
+          String(calc.grand.count),
+        )}
+        ${rowCells(
+          'TOTAL AMOUNT PAID (GROSS)',
+          '—',
+          calc.t1.amountPaid ? fmtNaira(calc.t1.amountPaid, currency) : '—',
+          calc.t2.amountPaid ? fmtNaira(calc.t2.amountPaid, currency) : '—',
+          calc.t3.amountPaid ? fmtNaira(calc.t3.amountPaid, currency) : '—',
+          fmtNaira(singleCol.amountPaid, currency),
+          fmtNaira(calc.grand.amountPaid, currency),
+        )}
+        ${rowCells(
+          'TOTAL LESS SCHOOL FACILITIES',
+          '—',
+          calc.t1.facilities ? fmtNaira(calc.t1.facilities, currency) : '—',
+          calc.t2.facilities ? fmtNaira(calc.t2.facilities, currency) : '—',
+          calc.t3.facilities ? fmtNaira(calc.t3.facilities, currency) : '—',
+          fmtNaira(singleCol.facilities, currency),
+          fmtNaira(calc.grand.facilities, currency),
+        )}
+        ${rowCells(
+          'TOTAL NET DISTRIBUTABLE BALANCE',
+          '—',
+          calc.t1.balance ? fmtNaira(calc.t1.balance, currency) : '—',
+          calc.t2.balance ? fmtNaira(calc.t2.balance, currency) : '—',
+          calc.t3.balance ? fmtNaira(calc.t3.balance, currency) : '—',
+          fmtNaira(singleCol.balance, currency),
+          fmtNaira(calc.grand.balance, currency),
+          'subtotal-row',
+        )}
+        ${rowCells(
+          `TOTAL EXTERNAL INSTRUCTORS — RILLCOD (${calc.rPct}%)`,
+          `${calc.rPct}%`,
+          calc.t1.rillcod ? fmtNaira(calc.t1.rillcod, currency) : '—',
+          calc.t2.rillcod ? fmtNaira(calc.t2.rillcod, currency) : '—',
+          calc.t3.rillcod ? fmtNaira(calc.t3.rillcod, currency) : '—',
+          fmtNaira(singleCol.rillcod, currency),
+          fmtNaira(calc.grand.rillcod, currency),
+          'highlight-row',
+        )}
+        ${rowCells(
+          `TOTAL SCHOOL / OTHERS POOL (${calc.sPct}%)`,
+          `${calc.sPct}%`,
+          calc.t1.schoolOthers ? fmtNaira(calc.t1.schoolOthers, currency) : '—',
+          calc.t2.schoolOthers ? fmtNaira(calc.t2.schoolOthers, currency) : '—',
+          calc.t3.schoolOthers ? fmtNaira(calc.t3.schoolOthers, currency) : '—',
+          fmtNaira(singleCol.schoolOthers, currency),
+          fmtNaira(calc.grand.schoolOthers, currency),
+        )}`
+      : buildAccountBlock('PUPILS', calc.gross, calc.fac, calc.balPerPupil, { t1: calc.t1, t2: calc.t2, t3: calc.t3, grand: calc.grand }, true);
+
     const accountPage = `
       <div class="doc-page">
         <div class="doc-header">
           <div class="doc-title">${escapeHtml(cfg.documentTitle)}</div>
           <div class="doc-sub">${escapeHtml(periodHeading)}</div>
-          <div class="doc-tag">ACCOUNT SETTLEMENT SCHEDULE — FEE DEDUCTION &amp; ${calc.rPct}% / ${calc.sPct}% SPLIT · Ref: ${docRef} · ${dateStr}</div>
+          <div class="doc-tag">ACCOUNT SETTLEMENT SCHEDULE (${calc.isSec ? 'SECONDARY: JSS & SSS SEPARATED' : 'PRIMARY SECTION'}) — FEE DEDUCTION &amp; ${calc.rPct}% / ${calc.sPct}% SPLIT · Ref: ${docRef} · ${dateStr}</div>
         </div>
         <table>
           <thead><tr>${colHeaders}</tr></thead>
           <tbody>
-            ${rowCells(
-              'NO. OF PUPILS',
-              '—',
-              calc.t1.count ? String(calc.t1.count) : '—',
-              calc.t2.count ? String(calc.t2.count) : '—',
-              calc.t3.count ? String(calc.t3.count) : '—',
-              singleCol.count ? String(singleCol.count) : '0',
-              String(calc.grand.count),
-            )}
-            ${rowCells(
-              'AMOUNT PAID (GROSS)',
-              fmtNaira(calc.gross, currency),
-              calc.t1.amountPaid ? fmtNaira(calc.t1.amountPaid, currency) : '—',
-              calc.t2.amountPaid ? fmtNaira(calc.t2.amountPaid, currency) : '—',
-              calc.t3.amountPaid ? fmtNaira(calc.t3.amountPaid, currency) : '—',
-              fmtNaira(singleCol.amountPaid, currency),
-              fmtNaira(calc.grand.amountPaid, currency),
-            )}
-            ${rowCells(
-              'LESS FOR SCHOOL FACILITIES',
-              fmtNaira(calc.fac, currency),
-              calc.t1.facilities ? fmtNaira(calc.t1.facilities, currency) : '—',
-              calc.t2.facilities ? fmtNaira(calc.t2.facilities, currency) : '—',
-              calc.t3.facilities ? fmtNaira(calc.t3.facilities, currency) : '—',
-              fmtNaira(singleCol.facilities, currency),
-              fmtNaira(calc.grand.facilities, currency),
-            )}
-            ${rowCells(
-              'BALANCE PER PUPIL (NET DISTRIBUTABLE)',
-              fmtNaira(calc.balPerPupil, currency),
-              calc.t1.balance ? fmtNaira(calc.t1.balance, currency) : '—',
-              calc.t2.balance ? fmtNaira(calc.t2.balance, currency) : '—',
-              calc.t3.balance ? fmtNaira(calc.t3.balance, currency) : '—',
-              fmtNaira(singleCol.balance, currency),
-              fmtNaira(calc.grand.balance, currency),
-              'subtotal-row',
-            )}
-            ${rowCells(
-              `EXTERNAL INSTRUCTORS — RILLCOD (${calc.rPct}%)`,
-              `${calc.rPct}%`,
-              calc.t1.rillcod ? fmtNaira(calc.t1.rillcod, currency) : '—',
-              calc.t2.rillcod ? fmtNaira(calc.t2.rillcod, currency) : '—',
-              calc.t3.rillcod ? fmtNaira(calc.t3.rillcod, currency) : '—',
-              fmtNaira(singleCol.rillcod, currency),
-              fmtNaira(calc.grand.rillcod, currency),
-              'highlight-row',
-            )}
-            ${rowCells(
-              `SCHOOL / OTHERS (${calc.sPct}%)`,
-              `${calc.sPct}%`,
-              calc.t1.schoolOthers ? fmtNaira(calc.t1.schoolOthers, currency) : '—',
-              calc.t2.schoolOthers ? fmtNaira(calc.t2.schoolOthers, currency) : '—',
-              calc.t3.schoolOthers ? fmtNaira(calc.t3.schoolOthers, currency) : '—',
-              fmtNaira(singleCol.schoolOthers, currency),
-              fmtNaira(calc.grand.schoolOthers, currency),
-            )}
+            ${accountBodyHtml}
           </tbody>
         </table>
         ${sigBlock}
@@ -444,6 +674,40 @@ export function SpecialSettlementSheetPanel({
       })
       .join('');
 
+    const adminJssSssBreakout = calc.isSec
+      ? isSingle
+        ? `<tr>
+             <td class="item-col" style="color:#475569">↳ JUNIOR SECONDARY (JNR) ${calc.sPct}% POOL</td>
+             <td style="text-align:center;color:#64748b">JNR</td>
+             <td class="num-col">${fmtNaira((cfg.activeTerm === '1' ? calc.jss.t1 : cfg.activeTerm === '2' ? calc.jss.t2 : calc.jss.t3).schoolOthers, currency)}</td>
+             <td style="text-align:center;color:#64748b">—</td>
+           </tr>
+           <tr>
+             <td class="item-col" style="color:#475569">↳ SENIOR SECONDARY (SNR) ${calc.sPct}% POOL</td>
+             <td style="text-align:center;color:#64748b">SNR</td>
+             <td class="num-col">${fmtNaira((cfg.activeTerm === '1' ? calc.sss.t1 : cfg.activeTerm === '2' ? calc.sss.t2 : calc.sss.t3).schoolOthers, currency)}</td>
+             <td style="text-align:center;color:#64748b">—</td>
+           </tr>`
+        : `<tr>
+             <td class="item-col" style="color:#475569">↳ JUNIOR SECONDARY (JNR) ${calc.sPct}% POOL</td>
+             <td style="text-align:center;color:#64748b">JNR</td>
+             <td class="num-col">${calc.jss.t1.schoolOthers ? fmtNaira(calc.jss.t1.schoolOthers, currency) : '—'}</td>
+             <td class="num-col">${calc.jss.t2.schoolOthers ? fmtNaira(calc.jss.t2.schoolOthers, currency) : '—'}</td>
+             <td class="num-col">${calc.jss.t3.schoolOthers ? fmtNaira(calc.jss.t3.schoolOthers, currency) : '—'}</td>
+             <td class="num-col">${fmtNaira(calc.jss.grand.schoolOthers, currency)}</td>
+             <td style="text-align:center;color:#64748b">—</td>
+           </tr>
+           <tr>
+             <td class="item-col" style="color:#475569">↳ SENIOR SECONDARY (SNR) ${calc.sPct}% POOL</td>
+             <td style="text-align:center;color:#64748b">SNR</td>
+             <td class="num-col">${calc.sss.t1.schoolOthers ? fmtNaira(calc.sss.t1.schoolOthers, currency) : '—'}</td>
+             <td class="num-col">${calc.sss.t2.schoolOthers ? fmtNaira(calc.sss.t2.schoolOthers, currency) : '—'}</td>
+             <td class="num-col">${calc.sss.t3.schoolOthers ? fmtNaira(calc.sss.t3.schoolOthers, currency) : '—'}</td>
+             <td class="num-col">${fmtNaira(calc.sss.grand.schoolOthers, currency)}</td>
+             <td style="text-align:center;color:#64748b">—</td>
+           </tr>`
+      : '';
+
     const adminPage = `
       <div class="doc-page${kind === 'both' ? ' page-break' : ''}">
         <div class="doc-header">
@@ -454,6 +718,7 @@ export function SpecialSettlementSheetPanel({
         <table>
           <thead><tr>${adminColHeaders}</tr></thead>
           <tbody>
+            ${adminJssSssBreakout}
             ${adminPoolRow}
             ${adminRecipientRows}
             ${isSingle
@@ -504,6 +769,7 @@ export function SpecialSettlementSheetPanel({
   .num-col { text-align: right; font-weight: 700; white-space: nowrap; }
   .grand-col { background: #f8fafc; font-weight: 900; }
   tr.subtotal-row td { background: #f1f5f9; font-weight: 900; border-top: 2px solid #475569; }
+  tr.sec-banner td { background: #e2e8f0; color: #0f172a; font-weight: 900; font-size: 10.5px; letter-spacing: 0.5px; text-transform: uppercase; padding: 6px 10px; }
   tr.highlight-row td { background: #ecfdf5; color: #064e3b; font-weight: 900; border-top: 2px solid #047857; border-bottom: 2px solid #047857; }
   .sigs { margin-top: 26px; display: flex; flex-direction: column; gap: 22px; }
   .sig-row { display: grid; grid-template-columns: 120px 1fr 190px; align-items: end; gap: 16px; font-size: 12.5px; }
@@ -567,6 +833,133 @@ ${autoPrint ? '<script>window.onload = () => { setTimeout(() => window.print(), 
     toast.success(`Saved ${docRef} to the Preserved Document Vault.`);
   };
 
+  const fileSlug = `${(cfg.documentTitle || 'settlement').toLowerCase().replace(/[^a-z0-9]+/g, '-').slice(0, 48)}-${startYr}`;
+
+  const buildStructuredTables = () => {
+    const isSingle = cfg.scopeMode === 'single_term';
+    const singleCol = cfg.activeTerm === '1' ? calc.t1 : cfg.activeTerm === '2' ? calc.t2 : calc.t3;
+    const periodHeading = isSingle ? `${termDisplayName(cfg.activeTerm)} · ${cfg.sessionLabel}` : cfg.sessionLabel;
+    const sym = currency === 'USD' ? '$' : 'NGN ';
+
+    const accHead = isSingle
+      ? ['ITEMS', `RATE (${sym.trim()})`, termDisplayName(cfg.activeTerm), `GRAND TOTAL (${sym.trim()})`]
+      : ['ITEMS', 'RATE', '1ST TERM', '2ND TERM', '3RD TERM', `GRAND TOTAL (${sym.trim()})`];
+
+    const pushBlock = (
+      target: Array<Array<string | number>>,
+      heading: string | null,
+      unit: string,
+      g: number,
+      f: number,
+      b: number,
+      cols: { t1: typeof calc.t1; t2: typeof calc.t2; t3: typeof calc.t3; grand: typeof calc.grand },
+    ) => {
+      const sCol = cfg.activeTerm === '1' ? cols.t1 : cfg.activeTerm === '2' ? cols.t2 : cols.t3;
+      if (heading) target.push([heading, '', ...(isSingle ? ['', ''] : ['', '', '', ''])]);
+      const mk = (lbl: string, rt: string | number, v1: number, v2: number, v3: number, vs: number, vg: number) =>
+        isSingle ? [lbl, rt, vs, vg] : [lbl, rt, v1, v2, v3, vg];
+      target.push(mk(`NO. OF ${unit}`, '-', cols.t1.count, cols.t2.count, cols.t3.count, sCol.count, cols.grand.count));
+      target.push(mk('AMOUNT PAID (GROSS)', g, cols.t1.amountPaid, cols.t2.amountPaid, cols.t3.amountPaid, sCol.amountPaid, cols.grand.amountPaid));
+      target.push(mk('LESS FOR SCHOOL FACILITIES', f, cols.t1.facilities, cols.t2.facilities, cols.t3.facilities, sCol.facilities, cols.grand.facilities));
+      target.push(mk('BALANCE (NET DISTRIBUTABLE)', b, cols.t1.balance, cols.t2.balance, cols.t3.balance, sCol.balance, cols.grand.balance));
+      target.push(mk(`EXTERNAL INSTRUCTORS - RILLCOD (${calc.rPct}%)`, `${calc.rPct}%`, cols.t1.rillcod, cols.t2.rillcod, cols.t3.rillcod, sCol.rillcod, cols.grand.rillcod));
+      target.push(mk(`SCHOOL / OTHERS (${calc.sPct}%)`, `${calc.sPct}%`, cols.t1.schoolOthers, cols.t2.schoolOthers, cols.t3.schoolOthers, sCol.schoolOthers, cols.grand.schoolOthers));
+    };
+
+    const accBody: Array<Array<string | number>> = [];
+    if (calc.isSec) {
+      pushBlock(accBody, 'PART A - JUNIOR SECONDARY (JSS 1-3)', 'JSS STUDENTS', calc.gross, calc.fac, calc.balPerPupil, calc.jss);
+      pushBlock(accBody, 'PART B - SENIOR SECONDARY (SSS 1-3)', 'SSS STUDENTS', calc.sssGross, calc.sssFac, calc.sssBalPerPupil, calc.sss);
+      pushBlock(accBody, 'COMBINED SECONDARY GRAND TOTAL (JSS + SSS)', 'TOTAL STUDENTS', 0, 0, 0, { t1: calc.t1, t2: calc.t2, t3: calc.t3, grand: calc.grand });
+    } else {
+      pushBlock(accBody, null, 'PUPILS', calc.gross, calc.fac, calc.balPerPupil, { t1: calc.t1, t2: calc.t2, t3: calc.t3, grand: calc.grand });
+    }
+
+    const adminHead = isSingle
+      ? [`${calc.sPct}% FOR SCHOOL / OTHERS`, '%', `AMOUNT (${sym.trim()})`, 'ACCOUNT NUMBER']
+      : [`${calc.sPct}% FOR SCHOOL / OTHERS`, '%', '1ST TERM', '2ND TERM', '3RD TERM', `GRAND TOTAL (${sym.trim()})`, 'ACCOUNT NUMBER'];
+
+    const adminBody: Array<Array<string | number>> = [
+      isSingle
+        ? [`${calc.sPct}% FOR SCHOOL / OTHERS (POOL)`, `${calc.recipientPctTotal}%`, singleCol.schoolOthers, '']
+        : [`${calc.sPct}% FOR SCHOOL / OTHERS (POOL)`, `${calc.recipientPctTotal}%`, calc.t1.schoolOthers, calc.t2.schoolOthers, calc.t3.schoolOthers, calc.grand.schoolOthers, ''],
+      ...calc.recipients.map((r) => {
+        const sAmt = cfg.activeTerm === '1' ? r.t1Amt : cfg.activeTerm === '2' ? r.t2Amt : r.t3Amt;
+        return isSingle
+          ? [r.role, r.pctNum, sAmt, r.accountNumber || '']
+          : [r.role, r.pctNum, r.t1Amt, r.t2Amt, r.t3Amt, r.grandAmt, r.accountNumber || ''];
+      }),
+    ];
+
+    const sigs = [
+      { role: 'Prepared by', name: cfg.preparedBy },
+      { role: 'Audited by', name: cfg.auditedBy },
+      { role: 'Approved by', name: cfg.approvedBy },
+    ];
+
+    return { periodHeading, accHead, accBody, adminHead, adminBody, sigs };
+  };
+
+  const handleExportXlsx = () => {
+    const { periodHeading, accHead, accBody, adminHead, adminBody, sigs } = buildStructuredTables();
+    const sheets: XlsxSheetSpec[] = [
+      {
+        name: 'Doc 1 - Account Settlement',
+        rows: [
+          [cfg.documentTitle],
+          [periodHeading],
+          [],
+          accHead,
+          ...accBody,
+          [],
+          ...sigs.map((s) => [s.role, s.name, 'Sign/Date']),
+        ],
+      },
+      {
+        name: `Doc 2 - ${calc.sPct}% School Share`,
+        rows: [
+          [cfg.documentTitle],
+          [periodHeading],
+          [],
+          adminHead,
+          ...adminBody,
+          [],
+          ...sigs.map((s) => [s.role, s.name, 'Sign/Date']),
+        ],
+      },
+    ];
+    downloadXlsxWorkbook(`${fileSlug}.xlsx`, sheets);
+    toast.success('Downloaded Excel workbook (.xlsx) with both sheets.');
+  };
+
+  const handleExportDoc = () => {
+    const { html, titleLabel } = buildSheetHtml('both', false);
+    downloadWordDoc(`${fileSlug}.doc`, html, titleLabel);
+    toast.success('Downloaded Word document (.doc) with both pages.');
+  };
+
+  const handleExportPdf = async () => {
+    const { periodHeading, accHead, accBody, adminHead, adminBody, sigs } = buildStructuredTables();
+    const pages: PdfTableSection[] = [
+      {
+        title: cfg.documentTitle,
+        subtitle: `${periodHeading} · Account Settlement (${calc.rPct}% / ${calc.sPct}%)`,
+        head: accHead,
+        body: accBody,
+        signatories: sigs,
+      },
+      {
+        title: cfg.documentTitle,
+        subtitle: `${periodHeading} · ${calc.sPct}% School / Others Disbursement Schedule`,
+        head: adminHead,
+        body: adminBody,
+        signatories: sigs,
+      },
+    ];
+    await downloadStructuredPdf(`${fileSlug}.pdf`, pages, 'landscape');
+    toast.success('Downloaded 2-page PDF (.pdf).');
+  };
+
   const liveCanvasDoc = useMemo(
     () => buildSheetHtml(canvasTab, false),
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -607,6 +1000,41 @@ ${autoPrint ? '<script>window.onload = () => { setTimeout(() => window.print(), 
         >
           Load Word of Faith Preset
         </button>
+      </div>
+
+      {/* School Section Switcher (Primary / JNR / SNR / Combined Secondary) */}
+      <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-border bg-muted/30 px-3 py-2">
+        <div className="flex items-center gap-1.5 flex-wrap">
+          <span className="text-[10px] font-black uppercase tracking-wider text-muted-foreground mr-1">School Section:</span>
+          {([
+            { id: 'primary' as const, label: 'Primary' },
+            { id: 'junior_secondary' as const, label: 'Junior Sec (JNR)' },
+            { id: 'senior_secondary' as const, label: 'Senior Sec (SNR)' },
+            { id: 'secondary' as const, label: 'Secondary (JNR + SNR Separate)' },
+          ]).map((sec) => (
+            <button
+              key={sec.id}
+              type="button"
+              onClick={() =>
+                setCfg((p) => ({
+                  ...p,
+                  section: sec.id,
+                  documentTitle: buildOfficialHeading(schoolName, sec.id),
+                }))
+              }
+              className={`px-3 py-1.5 rounded-lg text-xs font-black transition-colors ${
+                cfg.section === sec.id
+                  ? 'bg-slate-900 text-white dark:bg-primary dark:text-primary-foreground shadow-sm'
+                  : 'border border-border bg-card text-muted-foreground hover:text-foreground'
+              }`}
+            >
+              {sec.label}
+            </button>
+          ))}
+        </div>
+        <span className="text-[10px] font-bold text-muted-foreground">
+          Heading auto-syncs with selected partner school &amp; section
+        </span>
       </div>
 
       {/* Document Title, Session & Scope */}
@@ -657,87 +1085,171 @@ ${autoPrint ? '<script>window.onload = () => { setTimeout(() => window.print(), 
       </div>
 
       {/* Per-Pupil Fee & Split Formula */}
-      <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 rounded-xl border border-border bg-muted/20 p-3">
-        <div>
-          <label className="block text-[10px] font-black uppercase tracking-wider text-muted-foreground mb-1">
-            Amount Paid / Pupil
-          </label>
-          <input
-            type="number"
-            min={0}
-            value={cfg.grossPerPupil}
-            onChange={(e) => setCfg((p) => ({ ...p, grossPerPupil: e.target.value }))}
-            className="w-full rounded-lg border border-border bg-card px-2.5 py-1.5 text-sm font-black text-foreground tabular-nums"
-          />
-        </div>
-        <div>
-          <label className="block text-[10px] font-black uppercase tracking-wider text-muted-foreground mb-1">
-            Less School Facilities
-          </label>
-          <input
-            type="number"
-            min={0}
-            value={cfg.facilitiesPerPupil}
-            onChange={(e) => setCfg((p) => ({ ...p, facilitiesPerPupil: e.target.value }))}
-            className="w-full rounded-lg border border-border bg-card px-2.5 py-1.5 text-sm font-black text-foreground tabular-nums"
-          />
-        </div>
-        <div>
-          <span className="block text-[10px] font-black uppercase tracking-wider text-muted-foreground mb-1">
-            Balance / Pupil
+      <div className="space-y-2.5 rounded-xl border border-border bg-muted/20 p-3">
+        <div className="flex items-center justify-between">
+          <span className="text-[10px] font-black uppercase tracking-wider text-foreground">
+            {calc.isSec ? 'Junior Secondary (JSS 1–3) Fee Structure' : 'Primary Per-Pupil Fee & Split Formula'}
           </span>
-          <div className="rounded-lg border border-border bg-muted/50 px-2.5 py-1.5 text-sm font-black text-foreground tabular-nums">
-            {fmtNaira(calc.balPerPupil, currency)}
+          <span className="text-[10px] font-bold text-muted-foreground">
+            Split: Rillcod {calc.rPct}% · School/Others {calc.sPct}%
+          </span>
+        </div>
+        <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+          <div>
+            <label className="block text-[10px] font-black uppercase tracking-wider text-muted-foreground mb-1">
+              {calc.isSec ? 'JSS Paid / Student' : 'Amount Paid / Pupil'}
+            </label>
+            <input
+              type="number"
+              min={0}
+              value={cfg.grossPerPupil}
+              onChange={(e) => setCfg((p) => ({ ...p, grossPerPupil: e.target.value }))}
+              className="w-full rounded-lg border border-border bg-card px-2.5 py-1.5 text-sm font-black text-foreground tabular-nums"
+            />
+          </div>
+          <div>
+            <label className="block text-[10px] font-black uppercase tracking-wider text-muted-foreground mb-1">
+              {calc.isSec ? 'JSS Less Facilities' : 'Less School Facilities'}
+            </label>
+            <input
+              type="number"
+              min={0}
+              value={cfg.facilitiesPerPupil}
+              onChange={(e) => setCfg((p) => ({ ...p, facilitiesPerPupil: e.target.value }))}
+              className="w-full rounded-lg border border-border bg-card px-2.5 py-1.5 text-sm font-black text-foreground tabular-nums"
+            />
+          </div>
+          <div>
+            <span className="block text-[10px] font-black uppercase tracking-wider text-muted-foreground mb-1">
+              {calc.isSec ? 'JSS Net Balance' : 'Balance / Pupil'}
+            </span>
+            <div className="rounded-lg border border-border bg-muted/50 px-2.5 py-1.5 text-sm font-black text-foreground tabular-nums">
+              {fmtNaira(calc.balPerPupil, currency)}
+            </div>
+          </div>
+          <div>
+            <label className="block text-[10px] font-black uppercase tracking-wider text-muted-foreground mb-1">
+              Rillcod % / School ({calc.sPct}%)
+            </label>
+            <input
+              type="number"
+              min={0}
+              max={100}
+              value={cfg.rillcodPct}
+              onChange={(e) => setCfg((p) => ({ ...p, rillcodPct: e.target.value }))}
+              className="w-full rounded-lg border border-border bg-card px-2.5 py-1.5 text-sm font-black text-foreground tabular-nums"
+            />
           </div>
         </div>
-        <div>
-          <label className="block text-[10px] font-black uppercase tracking-wider text-muted-foreground mb-1">
-            Rillcod % / School ({calc.sPct}%)
-          </label>
-          <input
-            type="number"
-            min={0}
-            max={100}
-            value={cfg.rillcodPct}
-            onChange={(e) => setCfg((p) => ({ ...p, rillcodPct: e.target.value }))}
-            className="w-full rounded-lg border border-border bg-card px-2.5 py-1.5 text-sm font-black text-foreground tabular-nums"
-          />
-        </div>
+
+        {calc.isSec && (
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 pt-2.5 border-t border-border/70">
+            <div>
+              <label className="block text-[10px] font-black uppercase tracking-wider text-indigo-700 dark:text-indigo-300 mb-1">
+                SSS Paid / Student
+              </label>
+              <input
+                type="number"
+                min={0}
+                value={cfg.sssGrossPerPupil}
+                onChange={(e) => setCfg((p) => ({ ...p, sssGrossPerPupil: e.target.value }))}
+                className="w-full rounded-lg border border-border bg-card px-2.5 py-1.5 text-sm font-black text-foreground tabular-nums"
+              />
+            </div>
+            <div>
+              <label className="block text-[10px] font-black uppercase tracking-wider text-indigo-700 dark:text-indigo-300 mb-1">
+                SSS Less Facilities
+              </label>
+              <input
+                type="number"
+                min={0}
+                value={cfg.sssFacilitiesPerPupil}
+                onChange={(e) => setCfg((p) => ({ ...p, sssFacilitiesPerPupil: e.target.value }))}
+                className="w-full rounded-lg border border-border bg-card px-2.5 py-1.5 text-sm font-black text-foreground tabular-nums"
+              />
+            </div>
+            <div>
+              <span className="block text-[10px] font-black uppercase tracking-wider text-indigo-700 dark:text-indigo-300 mb-1">
+                SSS Net Balance
+              </span>
+              <div className="rounded-lg border border-border bg-muted/50 px-2.5 py-1.5 text-sm font-black text-foreground tabular-nums">
+                {fmtNaira(calc.sssBalPerPupil, currency)}
+              </div>
+            </div>
+            <div className="flex items-end">
+              <p className="text-[10px] text-muted-foreground leading-snug">
+                JSS &amp; SSS are calculated separately in Doc 1 and combined into the {calc.sPct}% pool in Doc 2.
+              </p>
+            </div>
+          </div>
+        )}
       </div>
 
-      {/* Termly Pupil Counts */}
+      {/* Termly Pupil / Student Counts */}
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
         {([
-          { key: 't1' as const, num: '1' as const, label: '1st Term Pupils', col: calc.t1 },
-          { key: 't2' as const, num: '2' as const, label: '2nd Term Pupils', col: calc.t2 },
-          { key: 't3' as const, num: '3' as const, label: '3rd Term Pupils', col: calc.t3 },
+          { key: 't1' as const, num: '1' as const, label: '1st Term', col: calc.t1 },
+          { key: 't2' as const, num: '2' as const, label: '2nd Term', col: calc.t2 },
+          { key: 't3' as const, num: '3' as const, label: '3rd Term', col: calc.t3 },
         ]).map((t) => {
           const dimmed = cfg.scopeMode === 'single_term' && cfg.activeTerm !== t.num;
           return (
             <div key={t.key} className={`rounded-xl border border-border bg-background p-3 space-y-2 ${dimmed ? 'opacity-45' : ''}`}>
               <div className="flex items-center justify-between gap-2">
-                <label className="text-[11px] font-black uppercase tracking-wider text-foreground">{t.label}</label>
+                <label className="text-[11px] font-black uppercase tracking-wider text-foreground">
+                  {t.label} {calc.isSec ? 'Students' : 'Pupils'}
+                </label>
                 {schoolId && (
                   <button
                     type="button"
                     disabled={pullingCount}
                     onClick={() => void pullActivePupilCount(t.num)}
                     className="inline-flex items-center gap-1 rounded-md border border-border bg-card hover:bg-muted px-2 py-0.5 text-[10px] font-bold text-foreground transition-colors disabled:opacity-40"
-                    title="Auto-pull enrolled pupil count for this term"
+                    title={calc.isSec ? 'Auto-pull JSS and SSS counts for this term' : 'Auto-pull enrolled pupil count for this term'}
                   >
                     <ArrowPathIcon className={`h-3 w-3 ${pullingCount ? 'animate-spin' : ''}`} />
                     Pull
                   </button>
                 )}
               </div>
-              <input
-                type="number"
-                min={0}
-                placeholder="e.g. 12"
-                value={cfg.pupils[t.key]}
-                onChange={(e) => setCfg((p) => ({ ...p, pupils: { ...p.pupils, [t.key]: e.target.value } }))}
-                className="w-full rounded-lg border border-border bg-card px-3 py-2 text-base font-black text-foreground tabular-nums focus:border-primary focus:outline-none"
-              />
+              {calc.isSec ? (
+                <div className="grid grid-cols-2 gap-2">
+                  <div>
+                    <span className="block text-[9px] font-black uppercase tracking-wider text-muted-foreground mb-0.5">JSS</span>
+                    <input
+                      type="number"
+                      min={0}
+                      aria-label={`${t.label} Junior Secondary student count`}
+                      placeholder="JSS"
+                      value={cfg.pupils[t.key]}
+                      onChange={(e) => setCfg((p) => ({ ...p, pupils: { ...p.pupils, [t.key]: e.target.value } }))}
+                      className="w-full rounded-lg border border-border bg-card px-2.5 py-1.5 text-sm font-black text-foreground tabular-nums focus:border-primary focus:outline-none"
+                    />
+                  </div>
+                  <div>
+                    <span className="block text-[9px] font-black uppercase tracking-wider text-indigo-700 dark:text-indigo-300 mb-0.5">SSS</span>
+                    <input
+                      type="number"
+                      min={0}
+                      aria-label={`${t.label} Senior Secondary student count`}
+                      placeholder="SSS"
+                      value={cfg.sssPupils?.[t.key] ?? ''}
+                      onChange={(e) => setCfg((p) => ({ ...p, sssPupils: { ...(p.sssPupils ?? { t1: '', t2: '', t3: '' }), [t.key]: e.target.value } }))}
+                      className="w-full rounded-lg border border-border bg-card px-2.5 py-1.5 text-sm font-black text-foreground tabular-nums focus:border-primary focus:outline-none"
+                    />
+                  </div>
+                </div>
+              ) : (
+                <input
+                  type="number"
+                  min={0}
+                  aria-label={`${t.label} pupil count`}
+                  placeholder="e.g. 12"
+                  value={cfg.pupils[t.key]}
+                  onChange={(e) => setCfg((p) => ({ ...p, pupils: { ...p.pupils, [t.key]: e.target.value } }))}
+                  className="w-full rounded-lg border border-border bg-card px-3 py-2 text-base font-black text-foreground tabular-nums focus:border-primary focus:outline-none"
+                />
+              )}
               <div className="flex items-center justify-between text-[11px] text-muted-foreground">
                 <span>Rillcod ({calc.rPct}%): <strong className="text-foreground">{fmtNaira(t.col.rillcod, currency)}</strong></span>
                 <span>School: <strong className="text-foreground">{fmtNaira(t.col.totalSchoolRetained, currency)}</strong></span>
@@ -953,6 +1465,30 @@ ${autoPrint ? '<script>window.onload = () => { setTimeout(() => window.print(), 
         >
           <PrinterIcon className="h-4 w-4" />
           <span>Doc 2: {calc.sPct}% School/Others</span>
+        </button>
+        <button
+          type="button"
+          onClick={() => void handleExportPdf()}
+          className="inline-flex min-h-10 items-center gap-1.5 rounded-xl border border-rose-500/35 bg-rose-500/10 hover:bg-rose-500/20 px-3 py-2 text-xs font-black text-rose-700 dark:text-rose-300 transition-colors"
+        >
+          <ArrowDownTrayIcon className="h-4 w-4" />
+          <span>PDF</span>
+        </button>
+        <button
+          type="button"
+          onClick={handleExportDoc}
+          className="inline-flex min-h-10 items-center gap-1.5 rounded-xl border border-sky-500/35 bg-sky-500/10 hover:bg-sky-500/20 px-3 py-2 text-xs font-black text-sky-800 dark:text-sky-300 transition-colors"
+        >
+          <ArrowDownTrayIcon className="h-4 w-4" />
+          <span>Word (.doc)</span>
+        </button>
+        <button
+          type="button"
+          onClick={handleExportXlsx}
+          className="inline-flex min-h-10 items-center gap-1.5 rounded-xl border border-emerald-600/35 bg-emerald-500/10 hover:bg-emerald-500/20 px-3 py-2 text-xs font-black text-emerald-800 dark:text-emerald-300 transition-colors"
+        >
+          <ArrowDownTrayIcon className="h-4 w-4" />
+          <span>Excel (.xlsx)</span>
         </button>
         {onDocumentPrinted && (
           <button

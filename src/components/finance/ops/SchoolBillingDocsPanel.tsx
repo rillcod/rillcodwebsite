@@ -40,6 +40,7 @@ import {
 import { ManualCollectionSheetPanel, type ManualSheetEntry } from './ManualCollectionSheetPanel';
 import { SpecialSettlementSheetPanel, type SettlementConfig } from './SpecialSettlementSheetPanel';
 import { BillingArchiveList } from './BillingArchiveList';
+import { downloadStructuredPdf, downloadWordDoc, downloadXlsxWorkbook } from '@/lib/billing/office-export';
 
 type DocType = 'payment_register' | 'attendance_roster' | 'billing_statement' | 'fee_slips' | 'manual_sheet' | 'settlement_pack';
 const DOCS_STORAGE_KEY = 'rillcod_billing_docs_recent';
@@ -491,6 +492,7 @@ export function SchoolBillingDocsPanel() {
   const [invoiceCreated, setInvoiceCreated] = useState<{ id: string; invoice_number: string } | null>(null);
   const [showArchivedDocs, setShowArchivedDocs] = useState(false);
   const [recalledSettlementConfig, setRecalledSettlementConfig] = useState<Partial<SettlementConfig> | null>(null);
+  const [lastStatementHtml, setLastStatementHtml] = useState<string | null>(null);
   const [recentDocs, setRecentDocs] = useState<RecentDoc[]>([]);
   const [editingDoc, setEditingDoc] = useState<RecentDoc | null>(null);
   const [recallingRef, setRecallingRef] = useState<string | null>(null);
@@ -2171,6 +2173,7 @@ body{background:#fff;color:#111;-webkit-print-color-adjust:exact;print-color-adj
       }
 
       setLastStatement({ docRef, invoiceRef, amount: invoiceTotal, studentCount: students.length, period: periodLabel, dueDate, currency });
+      setLastStatementHtml(archivedHtml);
       setEmailSent(null);
       setEmailError(null);
 
@@ -2193,12 +2196,12 @@ body{background:#fff;color:#111;-webkit-print-color-adjust:exact;print-color-adj
     }
   }, [schoolId, billStyle, termNumber, academicYear, flatRate, sessionRate, currency, dateFrom, dateTo, school, profile, fmt, termLabel, bankAccounts, printMode, saveRecentDoc, manualReceipts, loadManualSheetLookup, blankFillLines, showBottomSummary, showColDate, showColReceipt, showColSection, showColStatus, groupPdfByClass, showDocSplit, docRillcodPct, manualDocRef, gradeFilter, selectedClassId, includeHistorical, currentSessionOnly]); // eslint-disable-line
 
-  // ── CSV export of last generated student list ─────────────────────
+  // ── CSV / XLSX / DOC / PDF export of last generated student list ─
   const downloadCsv = useCallback(() => {
     if (!lastStudents.length) return;
-    const headers = ['#', 'Name', 'Class', 'Section', 'Amount', 'Sessions', 'Receipt No.', 'Status'];
+    const headers = ['#', 'Name', 'Class', 'Section', 'Amount', 'Sessions', 'Receipt No.', 'Date Paid', 'Status'];
     const rows = lastStudents.map((s, i) =>
-      [i + 1, `"${s.name.replace(/"/g, '""')}"`, `"${(s.grade || '').replace(/"/g, '""')}"`, `"${(s.cls || '').replace(/"/g, '""')}"`, s.amount ?? '', s.sessions ?? '', `"${(s.receiptNumber ?? '').replace(/"/g, '""')}"`, s.status].join(',')
+      [i + 1, `"${s.name.replace(/"/g, '""')}"`, `"${(s.grade || '').replace(/"/g, '""')}"`, `"${(s.cls || '').replace(/"/g, '""')}"`, s.amount ?? '', s.sessions ?? '', `"${(s.receiptNumber ?? '').replace(/"/g, '""')}"`, `"${(s.paymentDate ?? '').replace(/"/g, '""')}"`, s.status].join(',')
     );
     const blob = new Blob([[headers.join(','), ...rows].join('\n')], { type: 'text/csv;charset=utf-8;' });
     const url = URL.createObjectURL(blob);
@@ -2208,6 +2211,73 @@ body{background:#fff;color:#111;-webkit-print-color-adjust:exact;print-color-adj
     a.click();
     URL.revokeObjectURL(url);
   }, [lastStudents, school, lastStatement]);
+
+  const downloadBillingXlsx = useCallback(() => {
+    if (!lastStudents.length) return;
+    const slug = `billing-${(school?.name ?? 'school').replace(/[^a-z0-9]/gi, '-')}-${(lastStatement?.period ?? 'export').replace(/[^a-z0-9]/gi, '-')}`;
+    const totalAmt = lastStudents.reduce((s, r) => s + (r.amount ?? 0), 0);
+    downloadXlsxWorkbook(`${slug}.xlsx`, [
+      {
+        name: 'Billing Statement',
+        rows: [
+          [`${(school?.name ?? 'PARTNER SCHOOL').toUpperCase()} — BILLING STATEMENT`],
+          [`Period: ${lastStatement?.period ?? termLabel} · Ref: ${lastStatement?.invoiceRef ?? lastStatement?.docRef ?? ''}`],
+          [],
+          ['#', 'Student Name', 'Class', 'Section', `Amount (${currency})`, 'Receipt No.', 'Date Paid', 'Status'],
+          ...lastStudents.map((s, i) => [
+            i + 1,
+            s.name,
+            s.grade || '',
+            s.cls || '',
+            s.amount ?? 0,
+            s.receiptNumber ?? '',
+            s.paymentDate ?? '',
+            s.status,
+          ]),
+          [],
+          ['', 'TOTAL', '', `${lastStudents.length} students`, totalAmt, '', '', ''],
+        ],
+      },
+    ]);
+    toast.success('Downloaded Excel workbook (.xlsx).');
+  }, [lastStudents, school, lastStatement, termLabel, currency]);
+
+  const downloadBillingDoc = useCallback(() => {
+    if (!lastStatementHtml) return;
+    const slug = `billing-${(school?.name ?? 'school').replace(/[^a-z0-9]/gi, '-')}-${(lastStatement?.period ?? 'export').replace(/[^a-z0-9]/gi, '-')}`;
+    downloadWordDoc(`${slug}.doc`, lastStatementHtml, `${school?.name ?? 'School'} Billing Statement`);
+    toast.success('Downloaded Word document (.doc).');
+  }, [lastStatementHtml, school, lastStatement]);
+
+  const downloadBillingPdf = useCallback(async () => {
+    if (!lastStudents.length) return;
+    const slug = `billing-${(school?.name ?? 'school').replace(/[^a-z0-9]/gi, '-')}-${(lastStatement?.period ?? 'export').replace(/[^a-z0-9]/gi, '-')}`;
+    const totalAmt = lastStudents.reduce((s, r) => s + (r.amount ?? 0), 0);
+    await downloadStructuredPdf(
+      `${slug}.pdf`,
+      [
+        {
+          title: `${(school?.name ?? 'PARTNER SCHOOL').toUpperCase()} — BILLING STATEMENT`,
+          subtitle: `${lastStatement?.period ?? termLabel} · Ref: ${lastStatement?.invoiceRef ?? lastStatement?.docRef ?? ''} · ${lastStudents.length} Students`,
+          head: ['#', 'Student Name', 'Class', 'Amount', 'Receipt No.', 'Date Paid', 'Status'],
+          body: [
+            ...lastStudents.map((s, i) => [
+              i + 1,
+              s.name,
+              s.grade || s.cls || '—',
+              s.amount != null ? fmt(s.amount, currency) : '—',
+              s.receiptNumber || '—',
+              s.paymentDate || '—',
+              s.status,
+            ]),
+            ['', 'TOTAL', `${lastStudents.length} students`, fmt(totalAmt, currency), '', '', ''],
+          ],
+        },
+      ],
+      'portrait',
+    );
+    toast.success('Downloaded PDF (.pdf).');
+  }, [lastStudents, school, lastStatement, termLabel, currency]);
 
   // ── Email billing statement to school ────────────────────────────
   const sendToSchool = useCallback(async () => {
@@ -3224,13 +3294,42 @@ body{background:#fff;color:#111;-webkit-print-color-adjust:exact;print-color-adj
               </button>
             )}
             {lastStudents.length > 0 && docType === 'billing_statement' && (
-              <button
-                onClick={downloadCsv}
-                className="flex items-center gap-1.5 px-4 py-3 rounded-xl border border-border text-muted-foreground text-[10px] font-black uppercase tracking-widest hover:text-foreground hover:border-primary/40 transition-colors"
-                title="Download student list as CSV"
-              >
-                <DocumentTextIcon className="w-3.5 h-3.5" /> Export CSV
-              </button>
+              <>
+                <button
+                  type="button"
+                  onClick={() => void downloadBillingPdf()}
+                  className="flex items-center gap-1.5 px-3.5 py-3 rounded-xl border border-rose-500/35 bg-rose-500/10 text-rose-700 dark:text-rose-300 text-[10px] font-black uppercase tracking-widest hover:bg-rose-500/20 transition-colors"
+                  title="Download billing statement as PDF"
+                >
+                  <DocumentTextIcon className="w-3.5 h-3.5" /> PDF
+                </button>
+                {lastStatementHtml && (
+                  <button
+                    type="button"
+                    onClick={downloadBillingDoc}
+                    className="flex items-center gap-1.5 px-3.5 py-3 rounded-xl border border-sky-500/35 bg-sky-500/10 text-sky-800 dark:text-sky-300 text-[10px] font-black uppercase tracking-widest hover:bg-sky-500/20 transition-colors"
+                    title="Download billing statement as Word document (.doc)"
+                  >
+                    <DocumentTextIcon className="w-3.5 h-3.5" /> Word (.doc)
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={downloadBillingXlsx}
+                  className="flex items-center gap-1.5 px-3.5 py-3 rounded-xl border border-emerald-600/35 bg-emerald-500/10 text-emerald-800 dark:text-emerald-300 text-[10px] font-black uppercase tracking-widest hover:bg-emerald-500/20 transition-colors"
+                  title="Download billing statement as Excel workbook (.xlsx)"
+                >
+                  <DocumentTextIcon className="w-3.5 h-3.5" /> Excel (.xlsx)
+                </button>
+                <button
+                  type="button"
+                  onClick={downloadCsv}
+                  className="flex items-center gap-1.5 px-3.5 py-3 rounded-xl border border-border text-muted-foreground text-[10px] font-black uppercase tracking-widest hover:text-foreground hover:border-primary/40 transition-colors"
+                  title="Download student list as CSV"
+                >
+                  <DocumentTextIcon className="w-3.5 h-3.5" /> CSV
+                </button>
+              </>
             )}
             {(rosterResult || invoiceCreated) && (
               <button
