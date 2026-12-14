@@ -6,6 +6,7 @@ import Link from 'next/link';
 import { useAuth } from '@/contexts/auth-context';
 import ThemeToggle from '@/components/ThemeToggle';
 import NotificationDropdown from '@/components/notifications/NotificationDropdown';
+import { UniversalQrScannerButton } from '@/components/qr/UniversalQrScannerButton';
 import {
   ChevronRightIcon,
   HomeIcon,
@@ -89,6 +90,8 @@ export default function DesktopTopNavbar() {
       </div>
 
       <div className="flex items-center gap-3 shrink-0">
+
+        <UniversalQrScannerButton />
 
         {profile?.role && (
           <span className="px-2.5 py-1 rounded-full bg-primary/10 text-primary text-[10px] font-bold capitalize">

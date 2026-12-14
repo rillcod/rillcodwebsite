@@ -8,9 +8,20 @@ interface RcQrScannerModalProps {
   open: boolean;
   onClose: () => void;
   onDetected: (targetCode: string) => void;
+  /** When true, accepts any Rillcod QR (Performance, Proposal, MOU, Verification, Finance) instead of RC card codes only. */
+  acceptAnyRillcodQr?: boolean;
+  title?: string;
+  subtitle?: string;
 }
 
-export default function RcQrScannerModal({ open, onClose, onDetected }: RcQrScannerModalProps) {
+export default function RcQrScannerModal({
+  open,
+  onClose,
+  onDetected,
+  acceptAnyRillcodQr = false,
+  title,
+  subtitle,
+}: RcQrScannerModalProps) {
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const streamRef = useRef<MediaStream | null>(null);
   const rafRef = useRef<number | null>(null);
@@ -39,7 +50,14 @@ export default function RcQrScannerModal({ open, onClose, onDetected }: RcQrScan
 
   const handleDecodedRaw = useCallback(
     (rawValue: string) => {
-      const target = resolveResultCheckTarget(rawValue);
+      const cleaned = String(rawValue || '').trim();
+      if (!cleaned) return false;
+      if (acceptAnyRillcodQr) {
+        stopCamera();
+        onDetected(cleaned);
+        return true;
+      }
+      const target = resolveResultCheckTarget(cleaned);
       if (!target) {
         setErrorMsg('QR code detected, but it is not a valid Rillcod RC Card code. Try scanning the card again.');
         return false;
@@ -48,7 +66,7 @@ export default function RcQrScannerModal({ open, onClose, onDetected }: RcQrScan
       onDetected(target);
       return true;
     },
-    [onDetected, stopCamera],
+    [acceptAnyRillcodQr, onDetected, stopCamera],
   );
 
   const startLiveScanner = useCallback(async () => {
@@ -160,8 +178,8 @@ export default function RcQrScannerModal({ open, onClose, onDetected }: RcQrScan
               <QrCode className="h-4 w-4" />
             </div>
             <div className="min-w-0">
-              <h2 className="text-sm font-black leading-tight text-foreground">Scan RC Result Card</h2>
-              <p className="text-[11px] text-muted-foreground truncate">Point camera at the QR code on the card</p>
+              <h2 className="text-sm font-black leading-tight text-foreground">{title || 'Scan RC Result Card'}</h2>
+              <p className="text-[11px] text-muted-foreground truncate">{subtitle || 'Point camera at the QR code on the card'}</p>
             </div>
           </div>
           <button
