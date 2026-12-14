@@ -39,6 +39,7 @@ import {
 } from '@/lib/billing/class-grouping';
 import { ManualCollectionSheetPanel, type ManualSheetEntry } from './ManualCollectionSheetPanel';
 import { SpecialSettlementSheetPanel, type SettlementConfig, type SettlementSourceAudit } from './SpecialSettlementSheetPanel';
+import { ScaledIframePreview } from './ScaledIframePreview';
 import { BillingArchiveList } from './BillingArchiveList';
 import { downloadStructuredDocx, downloadStructuredPdf, downloadXlsxWorkbook } from '@/lib/billing/office-export';
 import { extractDocumentText } from '@/lib/files/extract-document-text';
@@ -4067,12 +4068,19 @@ body{background:#fff;color:#111;-webkit-print-color-adjust:exact;print-color-adj
               </button>
             </div>
           </div>
+          <div className="p-2.5 sm:p-4 bg-slate-100 dark:bg-slate-950/70">
+            <ScaledIframePreview
+              html={previewHtml}
+              label={`${DOC_META.billing_statement.title} Preview`}
+              baseWidth={840}
+              minHeight={960}
+            />
+          </div>
           <iframe
             ref={iframeRef}
             srcDoc={previewHtml}
-            title={`${DOC_META.billing_statement.title} Preview`}
-            className="w-full"
-            style={{ height: '620px', border: 'none', background: '#fff' }}
+            title={`${DOC_META.billing_statement.title} print frame`}
+            className="hidden"
           />
         </div>
       )}

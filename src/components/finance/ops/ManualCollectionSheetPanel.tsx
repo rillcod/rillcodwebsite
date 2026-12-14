@@ -28,6 +28,7 @@ import { extractDocumentText } from '@/lib/files/extract-document-text';
 import { normalizePaymentDate, parseMoneyCell, parsePaymentUploadText } from '@/lib/finance/parse-payment-upload';
 import { downloadXlsxWorkbook, type XlsxSheetSpec } from '@/lib/finance/export-xlsx';
 import { downloadStructuredDocx, downloadStructuredPdf } from '@/lib/billing/office-export';
+import { ScaledIframePreview } from './ScaledIframePreview';
 
 const QUICK_CLASSES = [
   'Nursery 1', 'Nursery 2', 'Nursery 3',
@@ -2437,12 +2438,12 @@ ${autoPrint ? '<script>window.onload = () => { setTimeout(() => window.print(), 
         </div>
       </div>
 
-      {/* Inline PDF Preview Pane (Popup-Blocker Proof on Phones & Tablets) */}
+      {/* Inline PDF Preview Pane (Responsive Fit-to-Width on Phones & Tablets) */}
       {previewDoc && (
         <div className="rounded-2xl border-2 border-teal-600/30 bg-card overflow-hidden shadow-lg">
-          <div className="flex items-center justify-between gap-2 px-4 py-2.5 bg-teal-500/10 border-b border-border">
-            <span className="text-xs font-black text-teal-900 dark:text-teal-200">{previewDoc.title}</span>
-            <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center justify-between gap-2 px-3 sm:px-4 py-2.5 bg-teal-500/10 border-b border-border">
+            <span className="text-xs font-black text-teal-900 dark:text-teal-200 truncate">{previewDoc.title}</span>
+            <div className="flex items-center gap-2 shrink-0">
               <button
                 type="button"
                 onClick={() => previewIframeRef.current?.contentWindow?.print()}
@@ -2460,12 +2461,14 @@ ${autoPrint ? '<script>window.onload = () => { setTimeout(() => window.print(), 
               </button>
             </div>
           </div>
+          <div className="p-2.5 sm:p-4 bg-slate-100 dark:bg-slate-950/70">
+            <ScaledIframePreview html={previewDoc.html} label={previewDoc.title} baseWidth={820} minHeight={980} />
+          </div>
           <iframe
             ref={previewIframeRef}
             srcDoc={previewDoc.html}
-            title={previewDoc.title}
-            className="w-full bg-white"
-            style={{ height: '560px', border: 'none' }}
+            title={`${previewDoc.title} print frame`}
+            className="hidden"
           />
         </div>
       )}

@@ -266,8 +266,28 @@ export function SpecialSettlementSheetPanel({
   const [pullingCount, setPullingCount] = useState(false);
   const [canvasOpen, setCanvasOpen] = useState(true);
   const [canvasTab, setCanvasTab] = useState<'account' | 'admin' | 'both'>('both');
+  const [previewZoomMode, setPreviewZoomMode] = useState<'fit' | 'custom'>('fit');
+  const [previewCustomZoom, setPreviewCustomZoom] = useState(0.85);
+  const [previewFullscreen, setPreviewFullscreen] = useState(false);
+  const [previewContainerWidth, setPreviewContainerWidth] = useState(960);
+  const [measuredSheetHeight, setMeasuredSheetHeight] = useState<number | null>(null);
+  const previewWrapRef = useRef<HTMLDivElement | null>(null);
   const iframeRef = useRef<HTMLIFrameElement | null>(null);
   const skipNextStorageLoadRef = useRef(false);
+
+  useEffect(() => {
+    if (!canvasOpen) return;
+    const el = previewWrapRef.current;
+    if (!el || typeof ResizeObserver === 'undefined') return;
+    const update = () => {
+      const w = el.clientWidth;
+      if (w > 0) setPreviewContainerWidth(w);
+    };
+    update();
+    const ro = new ResizeObserver(update);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [canvasOpen, previewFullscreen]);
 
   const storageKey = makeStorageKey(cfg.section);
 
@@ -638,7 +658,7 @@ export function SpecialSettlementSheetPanel({
     }
   };
 
-  const buildSheetHtml = (kind: 'account' | 'admin' | 'both', autoPrint: boolean) => {
+  const buildSheetHtml = (kind: 'account' | 'admin' | 'both', autoPrint: boolean, embeddedPreview = false) => {
     const activeTerms = calc.activeTerms;
     const isSingle = activeTerms.length === 1;
     const periodHeading = buildPeriodHeading(activeTerms, cfg.sessionLabel);
@@ -1073,8 +1093,8 @@ export function SpecialSettlementSheetPanel({
 <style>
   @page { size: A4 landscape; margin: 9mm; }
   * { box-sizing: border-box; margin: 0; padding: 0; }
-  body { font-family: 'Segoe UI', system-ui, Arial, sans-serif; color: #0f172a; background: #e2e8f0; padding: 14px; -webkit-print-color-adjust: exact; print-color-adjust: exact; font-variant-numeric: tabular-nums; }
-  .toolbar { max-width: 279mm; margin: 0 auto 12px; display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 9px 14px; background: #fff; border: 1px solid #cbd5e1; border-radius: 10px; }
+  body { font-family: 'Segoe UI', system-ui, Arial, sans-serif; color: #0f172a; background: ${embeddedPreview ? 'transparent' : '#e2e8f0'}; padding: ${embeddedPreview ? '10px' : '14px'}; -webkit-print-color-adjust: exact; print-color-adjust: exact; font-variant-numeric: tabular-nums; }
+  .toolbar { max-width: 279mm; margin: 0 auto 12px; display: ${embeddedPreview ? 'none' : 'flex'}; align-items: center; justify-content: space-between; gap: 10px; padding: 9px 14px; background: #fff; border: 1px solid #cbd5e1; border-radius: 10px; }
   .tb-btn { border: 1px solid #cbd5e1; background: #fff; color: #0f172a; font-size: 13px; font-weight: 800; padding: 7px 14px; border-radius: 8px; cursor: pointer; }
   .tb-btn-primary { background: #0f172a; border-color: #0f172a; color: #fff; }
   .doc-page { max-width: 279mm; min-height: 186mm; display: flex; flex-direction: column; margin: 0 auto 16px; background: #fff; padding: 9mm 11mm 8mm; border-radius: 8px; box-shadow: 0 3px 16px rgba(15,23,42,.10); }
@@ -1373,10 +1393,20 @@ ${autoPrint ? '<script>window.onload = () => { setTimeout(() => window.print(), 
   };
 
   const liveCanvasDoc = useMemo(
-    () => buildSheetHtml(canvasTab, false),
+    () => buildSheetHtml(canvasTab, false, true),
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [cfg, calc, canvasTab, currency, startYr],
   );
+
+  // Responsive A4 Landscape preview scaling (1080px sheet width → fits any phone or desktop cleanly)
+  const SHEET_PX_W = 1080;
+  const pageCount = canvasTab === 'both' && cfg.includeSchoolShareDoc !== false ? 2 : 1;
+  const defaultSheetH = pageCount === 2 ? 1520 : 760;
+  const SHEET_PX_H = measuredSheetHeight && measuredSheetHeight > 200 ? measuredSheetHeight : defaultSheetH;
+  const fitScale = Math.min(1, Math.max(0.26, (previewContainerWidth - 20) / SHEET_PX_W));
+  const activePreviewScale = previewZoomMode === 'fit' ? fitScale : previewCustomZoom;
+  const scaledW = Math.round(SHEET_PX_W * activePreviewScale);
+  const scaledH = Math.round(SHEET_PX_H * activePreviewScale);
 
   return (
     <div className="rounded-2xl border border-border bg-card p-4 sm:p-5 space-y-4 shadow-sm">
@@ -2143,29 +2173,35 @@ ${autoPrint ? '<script>window.onload = () => { setTimeout(() => window.print(), 
         </button>
       </div>
 
-      {/* Live WYSIWYG A4 Document Canvas */}
+      {/* Live WYSIWYG A4 Document Canvas (Responsive Fit-to-Width on Mobile & Desktop + Fullscreen) */}
       {canvasOpen && (
-        <div className="rounded-xl border-2 border-primary/30 overflow-hidden bg-slate-100 dark:bg-slate-900">
-          <div className="flex flex-wrap items-center justify-between gap-2 bg-card border-b border-border px-3 py-2">
+        <div
+          className={
+            previewFullscreen
+              ? 'fixed inset-0 z-50 flex flex-col bg-slate-900/95 backdrop-blur-sm p-2 sm:p-4'
+              : 'rounded-xl border-2 border-primary/30 overflow-hidden bg-slate-100 dark:bg-slate-900'
+          }
+        >
+          <div className={`flex flex-wrap items-center justify-between gap-2 bg-card border-b border-border px-3 py-2 ${previewFullscreen ? 'rounded-t-xl' : ''}`}>
             <div className="flex flex-wrap items-center gap-1.5">
               <span className="text-[10px] font-black uppercase tracking-wider text-primary mr-1">
-                Live Document Canvas
+                Live Preview
               </span>
               {(cfg.includeSchoolShareDoc !== false
                 ? [
-                  { id: 'both' as const, label: 'Both Pages (2-Doc)' },
-                  { id: 'account' as const, label: `Doc 1 · Account (${calc.rPct}%)` },
-                  { id: 'admin' as const, label: `Doc 2 · ${calc.sPct}% School/Others` },
+                  { id: 'both' as const, label: 'Both Pages' },
+                  { id: 'account' as const, label: `Doc 1 · Account` },
+                  { id: 'admin' as const, label: `Doc 2 · ${calc.sPct}% Admin` },
                 ]
                 : [
-                  { id: 'account' as const, label: `Account Settlement (${calc.rPct}%/${calc.sPct}%)` },
+                  { id: 'account' as const, label: `Account (${calc.rPct}%/${calc.sPct}%)` },
                 ]
               ).map((tab) => (
                 <button
                   key={tab.id}
                   type="button"
                   onClick={() => setCanvasTab(tab.id)}
-                  className={`px-2.5 py-1 rounded-lg text-[11px] font-black transition-colors ${canvasTab === tab.id
+                  className={`px-2.5 py-1.5 rounded-lg text-[11px] font-black transition-colors ${canvasTab === tab.id
                     ? 'bg-slate-900 text-white dark:bg-primary dark:text-primary-foreground'
                     : 'border border-border bg-background text-muted-foreground hover:text-foreground'
                     }`}
@@ -2174,17 +2210,59 @@ ${autoPrint ? '<script>window.onload = () => { setTimeout(() => window.print(), 
                 </button>
               ))}
             </div>
-            <div className="flex items-center gap-1.5 shrink-0">
+            <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+              <div className="inline-flex items-center rounded-lg border border-border bg-background overflow-hidden">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setPreviewZoomMode('custom');
+                    setPreviewCustomZoom((z) => Math.max(0.3, Math.round(((previewZoomMode === 'fit' ? fitScale : z) - 0.15) * 100) / 100));
+                  }}
+                  aria-label="Zoom out preview"
+                  className="px-2 py-1 text-xs font-black text-foreground hover:bg-muted"
+                >
+                  −
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setPreviewZoomMode('fit')}
+                  className={`px-2 py-1 text-[10px] font-black uppercase tracking-wider border-x border-border ${previewZoomMode === 'fit' ? 'bg-slate-900 text-white dark:bg-primary dark:text-primary-foreground' : 'text-foreground hover:bg-muted'}`}
+                  title="Fit A4 page cleanly to screen width"
+                >
+                  Fit ({Math.round(activePreviewScale * 100)}%)
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setPreviewZoomMode('custom');
+                    setPreviewCustomZoom((z) => Math.min(1.4, Math.round(((previewZoomMode === 'fit' ? fitScale : z) + 0.15) * 100) / 100));
+                  }}
+                  aria-label="Zoom in preview"
+                  className="px-2 py-1 text-xs font-black text-foreground hover:bg-muted"
+                >
+                  +
+                </button>
+              </div>
+              <button
+                type="button"
+                onClick={() => setPreviewFullscreen((v) => !v)}
+                className="inline-flex items-center gap-1 rounded-lg border border-border bg-background hover:bg-muted px-2.5 py-1.5 text-[11px] font-black text-foreground transition-colors"
+              >
+                {previewFullscreen ? 'Exit Full' : 'Full Screen'}
+              </button>
               <button
                 type="button"
                 onClick={() => iframeRef.current?.contentWindow?.print()}
                 className="inline-flex items-center gap-1 rounded-lg bg-slate-900 hover:bg-slate-800 px-3 py-1.5 text-[11px] font-black text-white transition-colors"
               >
-                <PrinterIcon className="h-3.5 w-3.5" /> Print Canvas
+                <PrinterIcon className="h-3.5 w-3.5" /> Print
               </button>
               <button
                 type="button"
-                onClick={() => setCanvasOpen(false)}
+                onClick={() => {
+                  setPreviewFullscreen(false);
+                  setCanvasOpen(false);
+                }}
                 aria-label="Hide live document canvas"
                 className="rounded-lg border border-border bg-card p-1 text-foreground hover:bg-muted"
               >
@@ -2192,13 +2270,40 @@ ${autoPrint ? '<script>window.onload = () => { setTimeout(() => window.print(), 
               </button>
             </div>
           </div>
-          <iframe
-            ref={iframeRef}
-            srcDoc={liveCanvasDoc.html}
-            title={liveCanvasDoc.titleLabel}
-            className="w-full bg-white h-[420px] sm:h-[620px]"
-            style={{ border: 'none' }}
-          />
+
+          <div
+            ref={previewWrapRef}
+            className={`w-full overflow-auto bg-slate-200/90 dark:bg-slate-950/80 p-2.5 sm:p-4 ${previewFullscreen ? 'flex-1 rounded-b-xl' : 'max-h-[75vh]'}`}
+          >
+            <div
+              className="mx-auto relative"
+              style={{
+                width: `${scaledW}px`,
+                height: `${scaledH}px`,
+              }}
+            >
+              <iframe
+                ref={iframeRef}
+                srcDoc={liveCanvasDoc.html}
+                title={liveCanvasDoc.titleLabel}
+                scrolling="no"
+                onLoad={(e) => {
+                  try {
+                    const h = (e.target as HTMLIFrameElement).contentDocument?.body?.scrollHeight;
+                    if (h && h > 200) setMeasuredSheetHeight(h + 24);
+                  } catch { /* ignore */ }
+                }}
+                style={{
+                  width: `${SHEET_PX_W}px`,
+                  height: `${SHEET_PX_H}px`,
+                  transform: `scale(${activePreviewScale})`,
+                  transformOrigin: 'top left',
+                  border: 'none',
+                  background: 'transparent',
+                }}
+              />
+            </div>
+          </div>
         </div>
       )}
     </div>
