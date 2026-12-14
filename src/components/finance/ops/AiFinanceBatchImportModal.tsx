@@ -427,7 +427,7 @@ export function AiFinanceBatchImportModal({
             <div className="flex items-center gap-1.5">
               <SparklesIcon className="h-4 w-4 text-emerald-700 dark:text-emerald-300 shrink-0" />
               <h3 className="text-sm font-black text-foreground truncate">
-                AI Smart Sorter — Auto-Route Files to Terms &amp; Sections
+                Unified AI Smart Import &amp; Sort
               </h3>
             </div>
             <p className="text-[11px] text-muted-foreground mt-0.5">

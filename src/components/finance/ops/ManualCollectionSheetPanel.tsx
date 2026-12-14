@@ -105,6 +105,8 @@ interface ManualCollectionSheetPanelProps {
   onSheetPrinted?: (info: { ref: string; amount: number; studentCount: number; html: string; entries: ManualSheetEntry[] }) => void;
   /** Mirrors student-linked payment rows into the parent billing panel's shared receipt ledger. */
   onSyncToSharedReceipts?: (entries: ManualSheetEntry[]) => void;
+  /** Opens the unified AI Smart Import & Sort modal so there is only one AI upload system. */
+  onOpenAiImport?: () => void;
 }
 
 function escapeHtml(text: string): string {
@@ -153,6 +155,7 @@ export function ManualCollectionSheetPanel({
   editingRef,
   onSheetPrinted,
   onSyncToSharedReceipts,
+  onOpenAiImport,
 }: ManualCollectionSheetPanelProps) {
   const [localShowBottomSummary, setLocalShowBottomSummary] = useState(true);
   const effectiveShowBottomSummary = showBottomSummary ?? localShowBottomSummary;
@@ -1705,12 +1708,15 @@ ${autoPrint ? '<script>window.onload = () => { setTimeout(() => window.print(), 
             <button
               type="button"
               disabled={uploadingFile}
-              onClick={() => uploadInputRef.current?.click()}
-              title="Upload a CSV, PDF, Word doc, or receipt sheet image to auto-fill this form"
-              className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white text-[11px] font-black shadow-sm transition-colors disabled:opacity-50"
+              onClick={() => {
+                if (onOpenAiImport) onOpenAiImport();
+                else uploadInputRef.current?.click();
+              }}
+              title="Open the unified AI Smart Import & Sort system (PDF, Excel, Word, CSV, or photos)"
+              className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-emerald-800 hover:bg-emerald-900 text-white text-[11px] font-black shadow-sm transition-colors disabled:opacity-50"
             >
               <SparklesIcon className="w-3.5 h-3.5" />
-              {uploadingFile ? 'Reading File…' : 'Upload File (CSV / PDF / Word)'}
+              {uploadingFile ? 'Reading File…' : 'AI Smart Import'}
             </button>
             {schoolId && (
               <button

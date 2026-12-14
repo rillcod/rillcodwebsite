@@ -3226,16 +3226,16 @@ body{background:#fff;color:#111;-webkit-print-color-adjust:exact;print-color-adj
           </div>
         </div>
 
-        {/* AI Multi-File Smart Sorter Bar */}
+        {/* Unified AI Smart Import & Sort Bar */}
         {schoolId && (
           <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-emerald-500/30 bg-emerald-500/5 px-3 py-2">
             <div className="min-w-0">
               <p className="text-xs font-black text-foreground flex items-center gap-1.5">
                 <SparklesIcon className="h-3.5 w-3.5 text-emerald-700 dark:text-emerald-300 shrink-0" />
-                <span>AI Smart Sort — Upload Multiple Files / Photos Across Terms &amp; Sections</span>
+                <span>Unified AI Smart Import &amp; Sort</span>
               </p>
               <p className="text-[11px] text-muted-foreground">
-                Auto-extracts Name, Class, Amount, Receipt # &amp; Date, sorts into Term 1/2/3 &amp; Primary/JSS/SSS, and merges without overwriting existing work.
+                One AI engine for PDF, Excel, Word, CSV &amp; photos — extracts Name, Class, Amount, Receipt # &amp; Date, routes to Term 1–3 &amp; Primary/JSS/SSS, and syncs all sheets.
               </p>
             </div>
             <button
@@ -3244,7 +3244,7 @@ body{background:#fff;color:#111;-webkit-print-color-adjust:exact;print-color-adj
               className="inline-flex min-h-10 items-center gap-1.5 rounded-xl bg-emerald-800 hover:bg-emerald-900 px-3.5 py-2 text-xs font-black text-white shadow-sm transition-colors shrink-0"
             >
               <SparklesIcon className="h-3.5 w-3.5" />
-              <span>AI Smart Sort Files</span>
+              <span>AI Smart Import</span>
             </button>
           </div>
         )}
@@ -3572,13 +3572,12 @@ body{background:#fff;color:#111;-webkit-print-color-adjust:exact;print-color-adj
               />
               <button
                 type="button"
-                disabled={aiRestoringReceipts}
-                onClick={() => receiptUploadInputRef.current?.click()}
-                title="Upload any old PDF, Word doc, CSV, or receipt photo — AI extracts and restores student receipt numbers, dates & amounts"
-                className="col-span-2 sm:col-span-1 min-h-10 inline-flex items-center justify-center gap-1.5 rounded-xl bg-slate-900 hover:bg-slate-800 dark:bg-primary dark:text-primary-foreground px-3 py-2 text-xs font-black text-white shadow-sm transition-colors disabled:opacity-50"
+                onClick={() => setAiBatchOpen(true)}
+                title="Open the unified AI Smart Import & Sort system to extract receipts, dates & amounts from any PDF, Excel, Word, CSV, or photo"
+                className="col-span-2 sm:col-span-1 min-h-10 inline-flex items-center justify-center gap-1.5 rounded-xl bg-slate-900 hover:bg-slate-800 dark:bg-primary dark:text-primary-foreground px-3 py-2 text-xs font-black text-white shadow-sm transition-colors"
               >
-                <SparklesIcon className={`w-3.5 h-3.5 ${aiRestoringReceipts ? 'animate-spin' : ''}`} />
-                <span>{aiRestoringReceipts ? 'AI Reading…' : 'AI Restore File / Photo'}</span>
+                <SparklesIcon className="w-3.5 h-3.5" />
+                <span>AI Smart Import</span>
               </button>
               {isAdmin && manualReceiptCount > 0 && (
                 <button
@@ -3911,6 +3910,7 @@ body{background:#fff;color:#111;-webkit-print-color-adjust:exact;print-color-adj
           onToggleBottomSummary={setShowBottomSummary}
           recalledEntries={recalledManualEntries}
           editingRef={editingDoc?.ref ?? null}
+          onOpenAiImport={() => setAiBatchOpen(true)}
           onSyncToSharedReceipts={(sheetEntries: ManualSheetEntry[]) => {
             setManualSheetCount(sheetEntries.length);
             setManualReceipts((prev) => {
