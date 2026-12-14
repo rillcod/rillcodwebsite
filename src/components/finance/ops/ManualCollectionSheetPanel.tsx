@@ -462,6 +462,7 @@ export function ManualCollectionSheetPanel({
         try {
           localStorage.setItem(storageKey, JSON.stringify(next));
           setLastSavedAt(new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }));
+          window.dispatchEvent(new Event('rillcod-manual-sheet-updated'));
         } catch { /* ignore */ }
       }
     },

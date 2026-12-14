@@ -2771,12 +2771,16 @@ body{background:#fff;color:#111;-webkit-print-color-adjust:exact;print-color-adj
 
     let jssCount = 0;
     let sssCount = 0;
-    let hasClassLabels = false;
+    let hasSecondaryLabels = false;
     for (const r of rows) {
       if (r.classLabel) {
-        hasClassLabels = true;
-        if (/\b(sss|ss\s*[1-3]|senior|grade\s*1[0-2]|year\s*1[0-2])\b/i.test(r.classLabel)) sssCount++;
-        else jssCount++;
+        if (/\b(sss|ss\s*[1-3]|senior|grade\s*1[0-2]|year\s*1[0-2])\b/i.test(r.classLabel)) {
+          hasSecondaryLabels = true;
+          sssCount++;
+        } else if (/\b(jss|js\s*[1-3]|junior|grade\s*[7-9]|year\s*[7-9])\b/i.test(r.classLabel)) {
+          hasSecondaryLabels = true;
+          jssCount++;
+        }
       }
     }
 
@@ -2796,7 +2800,7 @@ body{background:#fff;color:#111;-webkit-print-color-adjust:exact;print-color-adj
       totalAmount,
       receiptRange,
       paymentPeriod,
-      ...(hasClassLabels ? { jssCount, sssCount } : {}),
+      ...(hasSecondaryLabels ? { jssCount, sssCount } : {}),
       checksum,
     };
   }, [schoolId, academicYear, termNumber, manualReceipts, manualSheetCount, lastStatement]);

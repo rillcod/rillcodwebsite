@@ -430,6 +430,96 @@ export function SpecialSettlementSheetPanel({
     } catch { /* ignore */ }
   }, [storageKey, cfg]);
 
+  // Live auto-sync whenever Manual Entry Add-On or AI Smart Import updates register data
+  useEffect(() => {
+    if (!schoolId || typeof window === 'undefined') return;
+    const classifySec = (cls: string): 'primary' | 'junior_secondary' | 'senior_secondary' => {
+      if (/\b(sss|ss\s*[1-3]|senior|grade\s*1[0-2]|year\s*1[0-2])\b/i.test(cls)) return 'senior_secondary';
+      if (/\b(jss|js\s*[1-3]|junior|grade\s*[7-9]|year\s*[7-9])\b/i.test(cls)) return 'junior_secondary';
+      return 'primary';
+    };
+    const handleSheetUpdated = () => {
+      setCfg((prev) => {
+        const nextPupils = { ...prev.pupils };
+        const nextSss = { ...(prev.sssPupils ?? { t1: '', t2: '', t3: '' }) };
+        const nextAudits: Partial<Record<SettlementTermKey, SettlementSourceAudit>> = { ...(prev.sourceAudits ?? {}) };
+        const foundTerms: SettlementTermKey[] = [];
+
+        (['1', '2', '3'] as const).forEach((t) => {
+          const pKey = t === '1' ? 't1' : t === '2' ? 't2' : 't3';
+          let rows: Array<{ class_label?: string; receipt_no?: string; payment_date?: string; amount?: number }> = [];
+          try {
+            const raw =
+              localStorage.getItem(`rillcod_manual_collection_sheet_${schoolId}_${startYr}_T${t}`)
+              || localStorage.getItem(`rillcod_manual_sheet_v1_${schoolId}_${startYr}_${t}`);
+            if (raw) rows = JSON.parse(raw);
+          } catch { /* ignore */ }
+          if (!Array.isArray(rows) || rows.length === 0) return;
+
+          const filtered =
+            prev.section === 'secondary'
+              ? rows.filter((r) => {
+                const s = classifySec(r.class_label || '');
+                return s === 'junior_secondary' || s === 'senior_secondary';
+              })
+              : rows.filter((r) => classifySec(r.class_label || '') === prev.section);
+          if (filtered.length === 0) return;
+
+          foundTerms.push(t);
+          let jssCount: number | undefined;
+          let sssCount: number | undefined;
+          if (prev.section === 'secondary') {
+            jssCount = filtered.filter((r) => classifySec(r.class_label || '') === 'junior_secondary').length;
+            sssCount = filtered.filter((r) => classifySec(r.class_label || '') === 'senior_secondary').length;
+            nextPupils[pKey] = String(jssCount);
+            nextSss[pKey] = String(sssCount);
+          } else {
+            nextPupils[pKey] = String(filtered.length);
+          }
+
+          const receipts = filtered.map((r) => String(r.receipt_no || '').trim()).filter(Boolean).sort();
+          const dates = filtered.map((r) => String(r.payment_date || '').trim()).filter(Boolean).sort();
+          const fmtDmyLocal = (iso: string) => {
+            const d = new Date(/^\d{4}-\d{2}-\d{2}$/.test(iso) ? `${iso}T00:00:00` : iso);
+            return Number.isNaN(d.getTime()) ? iso : `${d.getDate()}/${d.getMonth() + 1}/${d.getFullYear()}`;
+          };
+          const totalAmount = filtered.reduce((s, r) => s + (Number(r.amount) || 0), 0);
+          const fp = `${schoolId}|${startYr}|${t}|${filtered.length}|${totalAmount}|${receipts.join(',')}`;
+          let h = 2166136261;
+          for (let i = 0; i < fp.length; i++) {
+            h ^= fp.charCodeAt(i);
+            h = Math.imul(h, 16777619);
+          }
+          nextAudits[t] = {
+            termNumber: t,
+            receiptedCount: filtered.length,
+            totalAmount,
+            receiptRange:
+              receipts.length === 0 ? undefined : receipts.length === 1 ? receipts[0] : `${receipts[0]} – ${receipts[receipts.length - 1]}`,
+            paymentPeriod:
+              dates.length === 0 ? undefined : dates[0] === dates[dates.length - 1] ? fmtDmyLocal(dates[0]) : `${fmtDmyLocal(dates[0])} – ${fmtDmyLocal(dates[dates.length - 1])}`,
+            ...(prev.section === 'secondary' ? { jssCount, sssCount } : {}),
+            checksum: `AUD-${(h >>> 0).toString(16).toUpperCase().padStart(8, '0')}`,
+            linkedAt: new Date().toISOString(),
+          };
+        });
+
+        if (foundTerms.length === 0) return prev;
+        return {
+          ...prev,
+          pupils: nextPupils,
+          sssPupils: nextSss,
+          includedTerms: foundTerms,
+          scopeMode: foundTerms.length === 1 ? 'single_term' : 'full_session',
+          activeTerm: foundTerms[0],
+          sourceAudits: nextAudits,
+        };
+      });
+    };
+    window.addEventListener('rillcod-manual-sheet-updated', handleSheetUpdated);
+    return () => window.removeEventListener('rillcod-manual-sheet-updated', handleSheetUpdated);
+  }, [schoolId, startYr]);
+
   const calc = useMemo(() => {
     const isSec = cfg.section === 'secondary';
     const hasDed = cfg.enableDeduction !== false;
