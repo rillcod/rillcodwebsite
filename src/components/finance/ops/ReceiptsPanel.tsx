@@ -244,7 +244,7 @@ export function ReceiptsPanel() {
     setPreview({
       id: r.id,
       number: r.receipt_number,
-      date: new Date(r.issued_at).toLocaleDateString(),
+      date: formatShortDate(r.issued_at),
       status: isWithdrawnReceipt(r) ? 'withdrawn' : 'paid',
       stream,
       items,

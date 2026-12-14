@@ -15,6 +15,7 @@ import { normalizeEnrollmentType } from '@/lib/registration/enrollment-types';
 import { useIsNativeApp } from '@/hooks/useIsNativeApp';
 import { NativeBillingNotice } from '@/components/billing/NativeBillingNotice';
 import { txPrimaryLabel } from '@/lib/finance/contact-link';
+import { formatShortDate } from '@/lib/finance/formatters';
 
 interface Invoice {
   id: string;
@@ -319,7 +320,7 @@ export default function MyPaymentsPage() {
                         </p>
                         {inv.due_date && (
                           <p className={`text-xs mt-0.5 ${isOverdue ? 'text-rose-600 dark:text-rose-400 font-bold' : 'text-card-foreground/40'}`}>
-                            Due: {new Date(inv.due_date).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' })}
+                            Due: {formatShortDate(inv.due_date)}
                           </p>
                         )}
                       </div>
@@ -390,7 +391,7 @@ export default function MyPaymentsPage() {
                     <p className="text-xs text-card-foreground/50 mt-0.5">
                       {tx.currency === 'NGN' ? '₦' : tx.currency}{(tx.amount ?? 0).toLocaleString()}
                       {' · '}{tx.payment_method?.replace(/_/g, ' ')} ·{' '}
-                      {tx.paid_at ? new Date(tx.paid_at).toLocaleDateString('en-GB') : new Date(tx.created_at).toLocaleDateString('en-GB')}
+                      {formatShortDate(tx.paid_at || tx.created_at)}
                     </p>
                     {tx.transaction_reference && (
                       <p className="text-[10px] text-card-foreground/30 mt-0.5">Ref: {tx.transaction_reference}</p>

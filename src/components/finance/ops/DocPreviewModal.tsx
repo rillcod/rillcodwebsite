@@ -412,12 +412,14 @@ export function DocPreviewModal({
         {/* Document */}
         <div className="mt-2 rounded-xl overflow-hidden bg-white shadow-2xl">
           {data.documentUrl ? (
-            <iframe
-              src={data.documentUrl}
-              title={`Invoice ${data.number}`}
-              className="w-full border-0"
-              style={{ minHeight: '1200px', background: '#fff' }}
-            />
+            <div className="p-2 sm:p-3 bg-slate-100 dark:bg-slate-950/60">
+              <ScaledIframePreview
+                srcUrl={data.documentUrl}
+                label={`${type === 'invoice' ? 'Invoice' : 'Receipt'} ${data.number}`}
+                baseWidth={840}
+                minHeight={1100}
+              />
+            </div>
           ) : data.rawHtml ? (
             <div className="p-2 sm:p-3 bg-slate-100 dark:bg-slate-950/60">
               <ScaledIframePreview

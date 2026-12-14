@@ -635,8 +635,8 @@ export function InvoicesPanel({ editInvoiceId }: { editInvoiceId?: string | null
     setPreview({
       id: inv.id,
       number: inv.invoice_number,
-      date: new Date(inv.created_at).toLocaleDateString(),
-      dueDate: inv.due_date ? new Date(inv.due_date).toLocaleDateString() : undefined,
+      date: formatShortDate(inv.created_at),
+      dueDate: inv.due_date ? formatShortDate(inv.due_date) : undefined,
       status: inv.status,
       stream,
       items,
@@ -1926,8 +1926,8 @@ function QuickInvoiceForm({
     }));
     return {
       number: `DRAFT-${Date.now().toString(36).toUpperCase()}`,
-      date: new Date().toLocaleDateString(),
-      dueDate: dueDate ? new Date(dueDate).toLocaleDateString() : undefined,
+      date: formatShortDate(new Date()),
+      dueDate: dueDate ? formatShortDate(dueDate) : undefined,
       status: 'draft',
       items: rows,
       amount: total,

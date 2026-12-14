@@ -15,11 +15,13 @@ import { useEffect, useRef, useState } from 'react';
  */
 export function ScaledIframePreview({
   html,
+  srcUrl,
   label,
   baseWidth = 900,
   minHeight = 1100,
 }: {
-  html: string;
+  html?: string;
+  srcUrl?: string;
   label: string;
   baseWidth?: number;
   minHeight?: number;
@@ -110,7 +112,7 @@ export function ScaledIframePreview({
             }}
           >
             <iframe
-              srcDoc={html}
+              {...(srcUrl ? { src: srcUrl } : { srcDoc: html || '' })}
               title={label}
               style={{ width: baseWidth, height, border: 'none', display: 'block', background: '#ffffff' }}
               onLoad={(e) => {

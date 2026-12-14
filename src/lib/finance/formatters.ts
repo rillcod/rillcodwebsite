@@ -35,20 +35,23 @@ export function formatMoney(
 }
 
 export function formatLongDate(iso: string | Date | null | undefined): string {
-  if (!iso) return '—';
-  try {
-    const d = typeof iso === 'string' ? new Date(iso) : iso;
-    return d.toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' });
-  } catch {
-    return '—';
-  }
+  return formatShortDate(iso);
 }
 
 export function formatShortDate(iso: string | Date | null | undefined): string {
   if (!iso) return '—';
   try {
-    const d = typeof iso === 'string' ? new Date(iso) : iso;
-    return d.toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' });
+    if (iso instanceof Date) {
+      return Number.isNaN(iso.getTime()) ? '—' : `${iso.getDate()}/${iso.getMonth() + 1}/${iso.getFullYear()}`;
+    }
+    const raw = String(iso).trim();
+    if (!raw) return '—';
+    const dateOnly = /^(\d{4})-(\d{2})-(\d{2})$/.exec(raw);
+    if (dateOnly) {
+      return `${parseInt(dateOnly[3], 10)}/${parseInt(dateOnly[2], 10)}/${dateOnly[1]}`;
+    }
+    const d = new Date(raw);
+    return Number.isNaN(d.getTime()) ? raw : `${d.getDate()}/${d.getMonth() + 1}/${d.getFullYear()}`;
   } catch {
     return '—';
   }

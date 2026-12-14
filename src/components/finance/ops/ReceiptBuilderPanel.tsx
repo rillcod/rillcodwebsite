@@ -13,6 +13,7 @@ import {
   TrashIcon,
 } from '@/lib/icons';
 import { buildReceiptHTML } from '@/lib/finance/templates/html/receipt-html';
+import { formatShortDate } from '@/lib/finance/formatters';
 import { liveAcademicSession } from '@/lib/reports/academic-period';
 import { ScaledIframePreview } from './ScaledIframePreview';
 
@@ -116,17 +117,9 @@ export function ReceiptBuilderPanel() {
     const items = form.items.filter((i) => i.description && i.unit_price > 0);
     const payerLabel = form.payer_name || sch?.name || '\u2014 Enter payer name \u2014';
     const now = new Date();
-    const dateStr = now.toLocaleDateString('en-NG', {
-      year: 'numeric',
-      month: 'long',
-      day: 'numeric',
-    });
+    const dateStr = formatShortDate(now);
     const payDateStr = form.payment_date
-      ? new Date(form.payment_date).toLocaleDateString('en-NG', {
-          year: 'numeric',
-          month: 'long',
-          day: 'numeric',
-        })
+      ? formatShortDate(form.payment_date)
       : dateStr;
 
     return buildReceiptHTML({

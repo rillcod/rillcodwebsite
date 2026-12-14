@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
 import { toast } from 'sonner';
 import { createClient } from '@/lib/supabase/client';
+import { formatShortDate } from '@/lib/finance/formatters';
 import { useIsNativeApp } from '@/hooks/useIsNativeApp';
 import { NativeBillingNotice } from '@/components/billing/NativeBillingNotice';
 import {
@@ -50,11 +51,7 @@ function fmt(currency: string, amount: number) {
 }
 
 function relDate(d: string) {
-  try {
-    return new Date(d).toLocaleDateString('en-NG', { year: 'numeric', month: 'short', day: 'numeric' });
-  } catch {
-    return d;
-  }
+  return formatShortDate(d);
 }
 
 const STATUS_OPTIONS = ['due', 'past_due', 'paid', 'cancelled', 'rolled_over'] as const;

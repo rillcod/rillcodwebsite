@@ -3,6 +3,7 @@
 import Link from 'next/link';
 import { useState, useEffect, useCallback, useRef, type ReactNode } from 'react';
 import { useAuth } from '@/contexts/auth-context';
+import { formatShortDate } from '@/lib/finance/formatters';
 
 interface Settings {
   enabled: boolean;
@@ -316,7 +317,7 @@ export default function BalanceRemindersPanel({
                   <p className="text-[11px] text-muted-foreground mt-0.5">
                     Balance <span className="font-bold text-foreground">{naira(r.balanceDue)}</span> of{' '}
                     {naira(r.totalTuition)} · paid {naira(r.amountPaid)} · reminders {r.remindersSent}
-                    {r.lastReminded ? ` · last ${new Date(r.lastReminded).toLocaleDateString()}` : ''}
+                    {r.lastReminded ? ` · last ${formatShortDate(r.lastReminded)}` : ''}
                   </p>
                 </div>
                 <div className="flex items-center gap-1.5 flex-wrap">

@@ -14,6 +14,7 @@ import BillingStickyNotices from '@/components/billing/BillingStickyNotices';
 import { NativeBillingNotice } from '@/components/billing/NativeBillingNotice';
 import { useIsNativeApp } from '@/hooks/useIsNativeApp';
 import { txPrimaryLabel } from '@/lib/finance/contact-link';
+import { formatShortDate } from '@/lib/finance/formatters';
 
 interface Child { id: string; full_name: string; user_id: string | null }
 interface Invoice {
@@ -612,8 +613,8 @@ function ParentInvoicesContent() {
                           <div>
                             <p className="font-black text-foreground text-sm">Invoice #{inv.invoice_number}</p>
                             <p className="text-[10px] text-muted-foreground mt-0.5">
-                              {new Date(inv.created_at).toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' })}
-                              {inv.due_date && ` · Due ${new Date(inv.due_date).toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' })}`}
+                              {formatShortDate(inv.created_at)}
+                              {inv.due_date && ` · Due ${formatShortDate(inv.due_date)}`}
                             </p>
                           </div>
                           <div className="text-right flex-shrink-0">
@@ -696,18 +697,7 @@ function ParentInvoicesContent() {
                   </div>
                   <div className="divide-y divide-border">
                     {payments.map(pay => {
-                      const dateLabel = (pay.paid_at || pay.created_at)
-                        ? (() => {
-                            try {
-                              const d = new Date(pay.paid_at || pay.created_at || Date.now());
-                              return Number.isNaN(d.getTime())
-                                ? '—'
-                                : d.toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: '2-digit' });
-                            } catch {
-                              return '—';
-                            }
-                          })()
-                        : '—';
+                      const dateLabel = formatShortDate(pay.paid_at || pay.created_at);
                       const statusClass =
                         pay.payment_status === 'completed'
                           ? 'bg-emerald-500/10 border-emerald-500/30 text-emerald-600 dark:text-emerald-400'

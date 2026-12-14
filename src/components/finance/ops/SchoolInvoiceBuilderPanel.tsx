@@ -10,6 +10,7 @@ import {
   ShieldCheckIcon,
 } from '@/lib/icons';
 import { buildSchoolInvoiceHTML } from '@/lib/finance/templates/html/school-invoice-html';
+import { formatShortDate } from '@/lib/finance/formatters';
 import { ScaledIframePreview } from './ScaledIframePreview';
 import { DEFAULT_COMMISSION_RATE } from '@/lib/finance/streams';
 import type { ResolvedRateForBuilder } from '@/lib/billing/docs-data';
@@ -477,18 +478,8 @@ export function SchoolInvoiceBuilderPanel({
     }
     const payToAcc = accounts.find((a) => a.id === form.pay_to_account_id);
     const now = new Date();
-    const dateStr = now.toLocaleDateString('en-NG', {
-      year: 'numeric',
-      month: 'long',
-      day: 'numeric',
-    });
-    const dueStr = form.due_date
-      ? new Date(form.due_date).toLocaleDateString('en-NG', {
-          year: 'numeric',
-          month: 'long',
-          day: 'numeric',
-        })
-      : '\u2014';
+    const dateStr = formatShortDate(now);
+    const dueStr = form.due_date ? formatShortDate(form.due_date) : '\u2014';
 
     return buildSchoolInvoiceHTML({
       sch,
