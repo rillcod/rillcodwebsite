@@ -1758,42 +1758,37 @@ ${autoPrint ? '<script>window.onload = () => { setTimeout(() => window.print(), 
           </div>
         </div>
 
-        {/* Seamless Section Flow Selector (Primary together, JSS, SSS, Secondary Combined, or All) */}
-        <div className="flex flex-wrap items-center gap-1.5 pt-2 border-t border-border/60">
-          <span className="text-[10px] font-black uppercase tracking-wider text-muted-foreground mr-0.5">Section Flow:</span>
-          {([
-            { id: 'all' as const, label: 'All Sections' },
-            { id: 'primary' as const, label: 'Primary (All)' },
-            { id: 'junior_secondary' as const, label: 'Junior Sec (JSS)' },
-            { id: 'senior_secondary' as const, label: 'Senior Sec (SSS)' },
-            { id: 'secondary' as const, label: 'Secondary (JSS + SSS)' },
-          ]).map((s) => (
-            <button
-              key={s.id}
-              type="button"
-              onClick={() => {
-                setSectionScope(s.id);
-                setActiveClassFilter('');
-              }}
-              className={`px-2.5 py-1 rounded-lg border text-[11px] font-bold transition-colors ${sectionScope === s.id
-                ? 'bg-emerald-800 text-white border-emerald-800 shadow-sm'
-                : 'bg-background text-foreground border-border hover:bg-muted'
-                }`}
-            >
-              {s.label}
-            </button>
-          ))}
-        </div>
-      </div>
+        {/* Seamless Section Flow Selector + Fee & Tools */}
+        <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-border/60">
+          <div className="flex flex-wrap items-center gap-1.5">
+            <span className="text-[10px] font-black uppercase tracking-wider text-muted-foreground mr-0.5">Section:</span>
+            {([
+              { id: 'all' as const, label: 'All' },
+              { id: 'primary' as const, label: 'Primary' },
+              { id: 'junior_secondary' as const, label: 'JSS' },
+              { id: 'senior_secondary' as const, label: 'SSS' },
+              { id: 'secondary' as const, label: 'Secondary (JSS+SSS)' },
+            ]).map((s) => (
+              <button
+                key={s.id}
+                type="button"
+                onClick={() => {
+                  setSectionScope(s.id);
+                  setActiveClassFilter('');
+                }}
+                className={`px-2.5 py-1 rounded-lg border text-[11px] font-bold transition-colors ${sectionScope === s.id
+                  ? 'bg-emerald-800 text-white border-emerald-800 shadow-sm'
+                  : 'bg-background text-foreground border-border hover:bg-muted'
+                  }`}
+              >
+                {s.label}
+              </button>
+            ))}
+          </div>
 
-      {/* Compact Pricing, Split & Tools Strip */}
-      <div className="rounded-2xl border border-border bg-card p-3.5 space-y-3 shadow-sm">
-        <div className="flex flex-wrap items-end gap-3">
-          <div className="w-40">
-            <label className="block text-[10px] font-black uppercase tracking-widest text-muted-foreground mb-1">
-              Fee / Student ({currency === 'USD' ? '$' : '₦'})
-            </label>
-            <div className="flex gap-1">
+          <div className="flex flex-wrap items-center gap-1.5">
+            <div className="inline-flex items-center gap-1">
+              <span className="text-[10px] font-black uppercase text-muted-foreground">Fee:</span>
               <input
                 type="number"
                 aria-label="Default fee per student"
@@ -1805,114 +1800,36 @@ ${autoPrint ? '<script>window.onload = () => { setTimeout(() => window.print(), 
                   setAmountInput(e.target.value);
                   savePricingPrefs(e.target.value, rillcodPct, showSplit);
                 }}
-                placeholder="15000"
-                className="w-full min-h-9 px-2.5 py-1.5 rounded-lg border border-border bg-background text-xs font-black text-foreground"
+                placeholder="20000"
+                className="w-24 min-h-8 px-2 py-1 rounded-lg border border-border bg-background text-xs font-black text-foreground"
               />
               {entries.length > 0 && unitPrice && (
                 <button
                   type="button"
                   onClick={applyUnitPriceToVisible}
-                  className="shrink-0 px-2.5 py-1.5 rounded-lg bg-teal-500/15 text-[10px] font-black text-teal-800 dark:text-teal-300 hover:bg-teal-500/25"
+                  className="px-2 py-1 rounded-lg border border-emerald-600/35 bg-emerald-500/10 text-[10px] font-black text-emerald-800 dark:text-emerald-300 hover:bg-emerald-500/20"
                 >
-                  Apply to All
+                  Apply All
                 </button>
               )}
             </div>
-          </div>
-
-          <div className="flex items-center gap-2 pb-1">
-            <label className="inline-flex cursor-pointer items-center gap-1.5 text-xs font-bold text-foreground">
-              <input
-                type="checkbox"
-                aria-label="Show Rillcod and School revenue share split"
-                checked={showSplit}
-                onChange={(e) => {
-                  setShowSplit(e.target.checked);
-                  savePricingPrefs(unitPrice, rillcodPct, e.target.checked);
-                }}
-                className="h-3.5 w-3.5 accent-teal-600"
-              />
-              <span>Split %</span>
-            </label>
-            {showSplit && (
-              <div className="inline-flex items-center gap-1">
-                <input
-                  type="number"
-                  aria-label="Rillcod share percentage"
-                  min={0}
-                  max={100}
-                  value={rillcodPct}
-                  onChange={(e) => {
-                    setRillcodPct(e.target.value);
-                    savePricingPrefs(unitPrice, e.target.value, showSplit);
-                  }}
-                  className="w-14 px-2 py-1 rounded-lg border border-border bg-background text-xs font-black text-center text-teal-800 dark:text-teal-300"
-                />
-                <span className="text-[10px] text-muted-foreground font-bold">
-                  Rillcod / {totals.sPct}% School
-                </span>
-              </div>
-            )}
-          </div>
-
-          <div className="flex flex-wrap items-center gap-1.5 ml-auto">
-            <input
-              ref={uploadInputRef}
-              type="file"
-              accept=".csv,.tsv,.txt,.pdf,.docx,.doc,.png,.jpg,.jpeg,.webp"
-              aria-label="Upload finance file to auto-fill collection sheet"
-              className="hidden"
-              onChange={(e) => {
-                const file = e.target.files?.[0];
-                if (file) void handleSmartFileUpload(file);
-              }}
-            />
-            <button
-              type="button"
-              disabled={uploadingFile}
-              onClick={() => {
-                if (onOpenAiImport) onOpenAiImport();
-                else uploadInputRef.current?.click();
-              }}
-              title="Open the unified AI Smart Import & Sort system (PDF, Excel, Word, CSV, or photos)"
-              className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-emerald-800 hover:bg-emerald-900 text-white text-[11px] font-black shadow-sm transition-colors disabled:opacity-50"
-            >
-              <SparklesIcon className="w-3.5 h-3.5" />
-              {uploadingFile ? 'Reading File…' : 'AI Smart Import'}
-            </button>
             {schoolId && (
               <button
                 type="button"
                 onClick={() => setOpenDrawer(openDrawer === 'import' ? 'none' : 'import')}
-                className={`px-2.5 py-1.5 rounded-lg border text-[11px] font-bold ${openDrawer === 'import' ? 'bg-teal-700 text-white border-teal-700' : 'bg-muted/40 text-foreground border-border hover:bg-muted'
+                className={`px-2.5 py-1 rounded-lg border text-[11px] font-bold ${openDrawer === 'import' ? 'bg-slate-900 text-white border-slate-900 dark:bg-primary dark:text-primary-foreground' : 'bg-muted/40 text-foreground border-border hover:bg-muted'
                   }`}
               >
-                {loadingStudents ? 'Syncing…' : `Import (${systemStudents.length})`}
+                {loadingStudents ? 'Syncing…' : `Load Roster (${systemStudents.length})`}
               </button>
             )}
             <button
               type="button"
-              onClick={() => setOpenDrawer(openDrawer === 'paste' ? 'none' : 'paste')}
-              className={`px-2.5 py-1.5 rounded-lg border text-[11px] font-bold ${openDrawer === 'paste' ? 'bg-teal-700 text-white border-teal-700' : 'bg-muted/40 text-foreground border-border hover:bg-muted'
-                }`}
-            >
-              Bulk Paste
-            </button>
-            <button
-              type="button"
-              onClick={() => setOpenDrawer(openDrawer === 'class_fees' ? 'none' : 'class_fees')}
-              className={`px-2.5 py-1.5 rounded-lg border text-[11px] font-bold ${openDrawer === 'class_fees' ? 'bg-teal-700 text-white border-teal-700' : 'bg-muted/40 text-foreground border-border hover:bg-muted'
-                }`}
-            >
-              Class Fees
-            </button>
-            <button
-              type="button"
               onClick={() => setOpenDrawer(openDrawer === 'options' ? 'none' : 'options')}
-              className={`px-2.5 py-1.5 rounded-lg border text-[11px] font-bold ${openDrawer === 'options' ? 'bg-teal-700 text-white border-teal-700' : 'bg-muted/40 text-foreground border-border hover:bg-muted'
+              className={`px-2.5 py-1 rounded-lg border text-[11px] font-bold ${openDrawer === 'options' ? 'bg-slate-900 text-white border-slate-900 dark:bg-primary dark:text-primary-foreground' : 'bg-muted/40 text-foreground border-border hover:bg-muted'
                 }`}
             >
-              PDF Options
+              Options
             </button>
           </div>
         </div>
@@ -2267,86 +2184,6 @@ ${autoPrint ? '<script>window.onload = () => { setTimeout(() => window.print(), 
           </div>
         </div>
 
-        {/* Fast 1-Tap Date of Payment Strip (avoids slow mobile calendar scrolling) */}
-        <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
-          <span className="font-black uppercase tracking-wider text-muted-foreground mr-0.5">Payment Date:</span>
-          {([
-            { label: 'Today', offset: 0 },
-            { label: 'Yesterday', offset: -1 },
-            { label: '2 Days Ago', offset: -2 },
-          ]).map(({ label, offset }) => {
-            const d = new Date();
-            d.setDate(d.getDate() + offset);
-            const iso = d.toISOString().split('T')[0];
-            const active = paymentDateInput === iso;
-            return (
-              <button
-                key={label}
-                type="button"
-                onClick={() => setPaymentDateInput(iso)}
-                className={`px-2.5 py-1 rounded-lg border font-bold transition-colors ${active
-                  ? 'bg-teal-700 text-white border-teal-700'
-                  : 'bg-card text-foreground border-border hover:border-teal-500/50'
-                  }`}
-              >
-                {label}
-              </button>
-            );
-          })}
-          {entries.some((e) => !e.payment_date) && paymentDateInput && (
-            <button
-              type="button"
-              onClick={() => {
-                persistEntries(entries.map((e) => (e.payment_date ? e : { ...e, payment_date: paymentDateInput })));
-                toast.success('Applied payment date to undated rows.');
-              }}
-              className="ml-auto px-2.5 py-1 rounded-lg border border-teal-600/35 bg-teal-500/10 text-teal-800 dark:text-teal-300 font-bold hover:bg-teal-500/20"
-            >
-              Fill Blank Dates
-            </button>
-          )}
-        </div>
-
-        {/* Fast 1-Tap Quick Amount Strip (stops re-typing the same fee repeatedly) */}
-        <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
-          <span className="font-black uppercase tracking-wider text-muted-foreground mr-0.5">Quick Amount:</span>
-          {[10000, 15000, 20000, 25000, 30000].map((amt) => {
-            const val = String(amt);
-            const active = amountInput === val || unitPrice === val;
-            return (
-              <button
-                key={amt}
-                type="button"
-                onClick={() => {
-                  setUnitPrice(val);
-                  setAmountInput(val);
-                  savePricingPrefs(val, rillcodPct, showSplit);
-                }}
-                className={`px-2.5 py-1 rounded-lg border font-bold transition-colors ${active
-                  ? 'bg-teal-700 text-white border-teal-700'
-                  : 'bg-card text-foreground border-border hover:border-teal-500/50'
-                  }`}
-              >
-                {currency === 'USD' ? `$${amt.toLocaleString()}` : `₦${amt.toLocaleString()}`}
-              </button>
-            );
-          })}
-          {entries.some((e) => !e.amount || e.amount <= 0) && (Number(amountInput) > 0 || Number(unitPrice) > 0) && (
-            <button
-              type="button"
-              onClick={() => {
-                const fillVal = Number(amountInput) || Number(unitPrice) || 0;
-                if (fillVal <= 0) return;
-                persistEntries(entries.map((e) => (e.amount > 0 ? e : { ...e, amount: fillVal })));
-                toast.success(`Filled blank amounts with ${fmtMoney(fillVal)}.`);
-              }}
-              className="ml-auto px-2.5 py-1 rounded-lg border border-teal-600/35 bg-teal-500/10 text-teal-800 dark:text-teal-300 font-bold hover:bg-teal-500/20"
-            >
-              Fill Blank Amounts
-            </button>
-          )}
-        </div>
-
         {/* Thumb-Friendly Sectioned Class Picker (Nursery / Primary / JSS / SSS) */}
         <div className="space-y-1.5 pt-0.5">
           <div className="flex flex-wrap items-center gap-1.5">
@@ -2580,34 +2417,15 @@ ${autoPrint ? '<script>window.onload = () => { setTimeout(() => window.print(), 
         </div>
       )}
 
-      {/* Smart PDF Display Mode, Sort & Export Bar */}
+      {/* Clean Sort & Export Bar */}
       <div className="rounded-2xl border border-border bg-card p-3.5 space-y-3">
-        <div className="flex flex-wrap items-center justify-between gap-2.5">
-          {/* PDF Render Mode Selector */}
-          <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
-            <span className="font-black uppercase tracking-wider text-muted-foreground mr-0.5">PDF Style:</span>
-            {([
-              { id: 'detailed' as const, label: 'Detailed Schedule' },
-              { id: 'executive' as const, label: 'Executive Summary' },
-              { id: 'compact' as const, label: 'Compact Ink-Saver' },
-            ]).map((m) => (
-              <button
-                key={m.id}
-                type="button"
-                onClick={() => {
-                  setPdfDisplayMode(m.id);
-                  if (previewDoc?.mode === 'filled') openInlinePreview('filled', m.id, sortBy);
-                }}
-                className={`px-2.5 py-1 rounded-lg border font-bold transition-colors ${pdfDisplayMode === m.id
-                  ? 'bg-teal-700 text-white border-teal-700'
-                  : 'bg-background text-foreground border-border hover:border-teal-500/50'
-                  }`}
-              >
-                {m.label}
-              </button>
-            ))}
-          </div>
-
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <span className="text-xs font-black text-foreground">
+            {docRole === 'billing_statement' ? 'School Billing Statement' : 'Fee Collection Schedule'}
+            {sectionScopeLabel ? ` · ${sectionScopeLabel}` : ''}
+            {' · '}
+            <span className="text-muted-foreground font-bold">{visibleEntries.length} student{visibleEntries.length === 1 ? '' : 's'}</span>
+          </span>
           {/* Smart Sort Selector */}
           <div className="flex items-center gap-1.5 text-[11px]">
             <label htmlFor="finance-smart-sort" className="font-black uppercase tracking-wider text-muted-foreground">
