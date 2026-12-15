@@ -109,6 +109,10 @@ interface ManualCollectionSheetPanelProps {
   onOpenAiImport?: () => void;
   /** Switches the active academic term (1st / 2nd / 3rd Term) in-sync with the parent panel. */
   onChangeTerm?: (nextTerm: '1' | '2' | '3') => void;
+  /** Switches the active academic year (e.g. '2025', '2026') in-sync with the parent panel. */
+  onChangeYear?: (nextYear: string) => void;
+  /** Direct bridge: syncs these exact register counts into Split & Settlement and opens it. */
+  onOpenSettlement?: (targetYear?: string) => void;
 }
 
 function escapeHtml(text: string): string {
@@ -159,6 +163,8 @@ export function ManualCollectionSheetPanel({
   onSyncToSharedReceipts,
   onOpenAiImport,
   onChangeTerm,
+  onChangeYear,
+  onOpenSettlement,
 }: ManualCollectionSheetPanelProps) {
   const [localShowBottomSummary, setLocalShowBottomSummary] = useState(true);
   const effectiveShowBottomSummary = showBottomSummary ?? localShowBottomSummary;
@@ -1100,6 +1106,61 @@ export function ManualCollectionSheetPanel({
       }
       return [...prev, key];
     });
+  };
+
+  const handleDeleteTermBatch = (year: string, term: '1' | '2' | '3', label: string) => {
+    if (!schoolId || typeof window === 'undefined') return;
+    const key = `rillcod_manual_collection_sheet_${schoolId}_${year}_T${term}`;
+    const backup = localStorage.getItem(key);
+    try {
+      localStorage.removeItem(key);
+      if (year === academicYear && term === termNumber) {
+        setEntries([]);
+      }
+      setAllTermsVersion((v) => v + 1);
+      window.dispatchEvent(new Event('rillcod-manual-sheet-updated'));
+      toast(`Deleted ${label} batch`, {
+        action: backup
+          ? {
+            label: 'Undo',
+            onClick: () => {
+              try {
+                localStorage.setItem(key, backup);
+                if (year === academicYear && term === termNumber) {
+                  setEntries(JSON.parse(backup) as ManualSheetEntry[]);
+                }
+                setAllTermsVersion((v) => v + 1);
+                window.dispatchEvent(new Event('rillcod-manual-sheet-updated'));
+              } catch { /* ignore */ }
+            },
+          }
+          : undefined,
+      });
+    } catch { /* ignore */ }
+  };
+
+  const handleBridgeToSettlement = () => {
+    if (!schoolId || typeof window === 'undefined') {
+      toast.error('Select a partner school first.');
+      return;
+    }
+    const targetBuckets = allTermsMode ? selectedTermBuckets : [{
+      key: `${academicYear}|${termNumber}`,
+      year: academicYear,
+      term: (termNumber === '2' || termNumber === '3' ? termNumber : '1') as '1' | '2' | '3',
+      label: termLabel,
+      rows: visibleEntries,
+      totalAmount: totals.totalAmount,
+    }];
+    const totalRows = targetBuckets.reduce((s, b) => s + b.rows.length, 0);
+    if (totalRows === 0) {
+      toast.error('Add or import students first before linking to Split & Settlement.');
+      return;
+    }
+    const primaryYear = targetBuckets[0].year;
+    window.dispatchEvent(new Event('rillcod-manual-sheet-updated'));
+    onOpenSettlement?.(primaryYear);
+    toast.success(`Linked ${totalRows} student${totalRows === 1 ? '' : 's'} across ${targetBuckets.length} term${targetBuckets.length === 1 ? '' : 's'} into Split & Settlement.`);
   };
 
   // ── Build Clean, Professional Print-Friendly PDF HTML (Detailed | Executive | Compact) ──
@@ -2820,11 +2881,20 @@ ${autoPrint ? '<script>window.onload = () => { setTimeout(() => window.print(), 
                         type="button"
                         onClick={() => {
                           setAllTermsMode(false);
+                          onChangeYear?.(bucket.year);
                           onChangeTerm?.(bucket.term);
                         }}
                         className="rounded-md bg-white/15 hover:bg-white/25 px-2 py-0.5 text-[10px] font-black text-white transition-colors"
                       >
                         Edit Term
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleDeleteTermBatch(bucket.year, bucket.term, bucket.label)}
+                        title={`Delete ${bucket.label} batch (with Undo)`}
+                        className="rounded-md bg-rose-500/25 hover:bg-rose-500/40 px-2 py-0.5 text-[10px] font-black text-rose-100 transition-colors"
+                      >
+                        Delete
                       </button>
                     </div>
                   </div>
@@ -2899,6 +2969,17 @@ ${autoPrint ? '<script>window.onload = () => { setTimeout(() => window.print(), 
               </button>
             )}
           </div>
+          {onOpenSettlement && (
+            <button
+              type="button"
+              onClick={handleBridgeToSettlement}
+              disabled={(allTermsMode ? allTermsTotalCount : visibleEntries.length) === 0}
+              className="w-full sm:w-auto inline-flex min-h-11 items-center justify-center gap-1.5 px-3.5 py-2 rounded-xl bg-indigo-700 hover:bg-indigo-800 disabled:opacity-40 text-white text-xs font-black shadow-sm transition-colors"
+              title="Link these exact counts directly into the Split & Settlement sheet"
+            >
+              <span>Split &amp; Settlement →</span>
+            </button>
+          )}
           <div className="grid grid-cols-4 sm:flex items-center gap-1.5 sm:ml-auto">
             <button
               type="button"

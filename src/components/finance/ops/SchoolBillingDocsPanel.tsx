@@ -3785,6 +3785,15 @@ body{background:#fff;color:#111;-webkit-print-color-adjust:exact;print-color-adj
             editingRef={editingDoc?.ref ?? null}
             onOpenAiImport={() => setAiBatchOpen(true)}
             onChangeTerm={(t) => setTermNumber(t)}
+            onChangeYear={(y) => setAcademicYear(y)}
+            onOpenSettlement={(yr) => {
+              if (yr) setAcademicYear(yr);
+              setDocType('settlement_pack');
+              setAiSyncVersion((v) => v + 1);
+              setTimeout(() => {
+                document.getElementById('finance-settlement-anchor')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+              }, 140);
+            }}
             onSyncToSharedReceipts={(sheetEntries: ManualSheetEntry[]) => {
               setManualSheetCount(sheetEntries.length);
               setManualReceipts((prev) => {
