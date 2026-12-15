@@ -46,6 +46,7 @@ interface AiFinanceBatchImportModalProps {
     targetYear: string;
     totalAdded: number;
     savedTermCount?: number;
+    openDestination?: 'register' | 'settlement';
     affectedTerms: SettlementTermKey[];
     affectedSections: ExtractedSection[];
     importedRows: Array<{
@@ -548,11 +549,12 @@ export function AiFinanceBatchImportModal({
     );
   };
 
-  const handleRouteAndApply = () => {
+  const handleRouteAndApply = (destination: 'register' | 'settlement' = 'register') => {
     if (selectedRowsToSave.length === 0 || !schoolId || typeof window === 'undefined') {
       toast.error('Select at least one term to save.');
       return;
     }
+    const shouldSyncSettlement = syncSettlement || destination === 'settlement';
 
     // 1. Group selected rows by Year + Term for Fee Collection Register storage
     const byYearTerm = new Map<string, { year: string; term: SettlementTermKey; incoming: ReviewRow[] }>();
@@ -619,7 +621,7 @@ export function AiFinanceBatchImportModal({
     }
 
     // 2. Automatically sync Split & Settlement counts + activeTerms + Verified Source Audits per section
-    if (syncSettlement) {
+    if (shouldSyncSettlement) {
       const years = Array.from(new Set(rows.map((r) => r.academic_year)));
       const classifyRowSection = (cls: string): ExtractedSection => {
         if (/\b(sss|ss\s*[1-3]|senior|grade\s*1[0-2]|year\s*1[0-2])\b/i.test(cls)) return 'senior_secondary';
@@ -727,7 +729,7 @@ export function AiFinanceBatchImportModal({
     }));
 
     toast.success(
-      `Saved ${totalAdded} student${totalAdded === 1 ? '' : 's'} across ${byYearTerm.size} term${byYearTerm.size === 1 ? '' : 's'}${syncSettlement ? ' (Settlement synced)' : ''}.`,
+      `Saved ${totalAdded} student${totalAdded === 1 ? '' : 's'} across ${byYearTerm.size} term${byYearTerm.size === 1 ? '' : 's'}${shouldSyncSettlement ? ' · Settlement synced' : ''}.`,
     );
     const snapshotRows = selectedRowsToSave.map((r) => ({
       student_name: r.student_name.trim(),
@@ -745,6 +747,7 @@ export function AiFinanceBatchImportModal({
       targetYear,
       totalAdded,
       savedTermCount: byYearTerm.size,
+      openDestination: destination,
       affectedTerms: sortedTerms,
       affectedSections: Array.from(affectedSections),
       importedRows: snapshotRows,
@@ -1643,14 +1646,23 @@ export function AiFinanceBatchImportModal({
                 <button
                   type="button"
                   disabled={selectedRowsToSave.length === 0 || extracting}
-                  onClick={handleRouteAndApply}
-                  className="flex-1 inline-flex min-h-12 items-center justify-center gap-1.5 rounded-xl bg-primary hover:bg-primary/90 px-4 py-2 text-xs font-black text-primary-foreground shadow-sm transition-colors disabled:opacity-40"
+                  onClick={() => handleRouteAndApply('register')}
+                  className="flex-1 inline-flex min-h-12 items-center justify-center gap-1.5 rounded-xl bg-primary hover:bg-primary/90 px-3.5 py-2 text-xs font-black text-primary-foreground shadow-sm transition-colors disabled:opacity-40"
                 >
-                  <CheckCircleIcon className="h-4 w-4" />
+                  <CheckCircleIcon className="h-4 w-4 shrink-0" />
                   <span>
-                    Save {selectedRowsToSave.length} Student{selectedRowsToSave.length === 1 ? '' : 's'}
-                    {selectedTermCount > 1 ? ` (${selectedTermCount} Terms)` : ''}
+                    Save &amp; Open ({selectedRowsToSave.length}
+                    {selectedTermCount > 1 ? ` · ${selectedTermCount} Terms` : ''})
                   </span>
+                </button>
+                <button
+                  type="button"
+                  disabled={selectedRowsToSave.length === 0 || extracting}
+                  onClick={() => handleRouteAndApply('settlement')}
+                  className="inline-flex min-h-12 items-center justify-center gap-1 rounded-xl border border-primary/40 bg-primary/10 hover:bg-primary/15 px-3 py-2 text-xs font-black text-primary transition-colors disabled:opacity-40 shrink-0"
+                  title="Save these terms, sync counts into Split & Settlement, and open Settlement directly"
+                >
+                  <span>→ Settlement</span>
                 </button>
               </>
             )}

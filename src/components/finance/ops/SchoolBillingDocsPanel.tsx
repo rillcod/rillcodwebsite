@@ -4162,7 +4162,7 @@ body{background:#fff;color:#111;-webkit-print-color-adjust:exact;print-color-adj
         termNumber={termNumber}
         defaultRate={flatRate}
         currency={currency}
-        onImportApplied={({ targetTerm, targetYear, savedTermCount, affectedTerms, importedRows }) => {
+        onImportApplied={({ targetTerm, targetYear, savedTermCount, openDestination, affectedTerms, importedRows }) => {
           setAcademicYear(targetYear);
           setTermNumber(targetTerm);
           const multiTerm = (savedTermCount ?? affectedTerms.length) > 1;
@@ -4192,9 +4192,13 @@ body{background:#fff;color:#111;-webkit-print-color-adjust:exact;print-color-adj
               return changed ? next : prev;
             });
           }
-          // Land directly on the live student datasheet so the user immediately sees & verifies
-          // their imported students before ever choosing to move to Split & Settlement.
-          if (docType !== 'settlement_pack') {
+          // Smoothly route straight to the destination chosen at AI Import finish
+          if (openDestination === 'settlement') {
+            setDocType('settlement_pack');
+            setTimeout(() => {
+              document.getElementById('finance-settlement-anchor')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+            }, 120);
+          } else {
             setDocType('manual_sheet');
             setTimeout(() => {
               document.getElementById('finance-manual-sheet-anchor')?.scrollIntoView({ behavior: 'smooth', block: 'start' });

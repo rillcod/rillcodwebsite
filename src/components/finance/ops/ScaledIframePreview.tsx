@@ -27,10 +27,31 @@ export function ScaledIframePreview({
   minHeight?: number;
 }) {
   const containerRef = useRef<HTMLDivElement>(null);
+  const iframeElRef = useRef<HTMLIFrameElement>(null);
   const [fitScale, setFitScale] = useState(0.42);
   const [zoomMode, setZoomMode] = useState<'fit' | 'custom'>('fit');
   const [customScale, setCustomScale] = useState(0.85);
   const [height, setHeight] = useState(minHeight);
+
+  const measureIframeHeight = () => {
+    try {
+      const doc = iframeElRef.current?.contentDocument;
+      if (!doc) return;
+      const h = Math.max(
+        doc.body?.scrollHeight || 0,
+        doc.body?.offsetHeight || 0,
+        doc.documentElement?.scrollHeight || 0,
+        doc.documentElement?.offsetHeight || 0,
+      );
+      if (h > 100) setHeight(h + 48);
+    } catch {
+      /* cross-origin — keep current height */
+    }
+  };
+
+  useEffect(() => {
+    setHeight(minHeight);
+  }, [html, srcUrl, minHeight]);
 
   useEffect(() => {
     const el = containerRef.current;
@@ -112,16 +133,14 @@ export function ScaledIframePreview({
             }}
           >
             <iframe
+              ref={iframeElRef}
               {...(srcUrl ? { src: srcUrl } : { srcDoc: html || '' })}
               title={label}
               style={{ width: baseWidth, height, border: 'none', display: 'block', background: '#ffffff' }}
-              onLoad={(e) => {
-                try {
-                  const h = (e.target as HTMLIFrameElement).contentDocument?.body?.scrollHeight;
-                  if (h && h > 100) setHeight(h + 36);
-                } catch {
-                  /* cross-origin — keep current height */
-                }
+              onLoad={() => {
+                measureIframeHeight();
+                setTimeout(measureIframeHeight, 150);
+                setTimeout(measureIframeHeight, 500);
               }}
             />
           </div>

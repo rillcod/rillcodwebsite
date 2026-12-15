@@ -213,6 +213,9 @@ export function ManualCollectionSheetPanel({
   const [masterAddAmount, setMasterAddAmount] = useState(defaultRate || '');
   const [masterAddReceipt, setMasterAddReceipt] = useState('');
   const [masterAddDate, setMasterAddDate] = useState(() => todayIsoDate());
+  const [showAddTermPicker, setShowAddTermPicker] = useState(false);
+  const [newTermYear, setNewTermYear] = useState(academicYear || String(new Date().getFullYear()));
+  const [newTermNum, setNewTermNum] = useState<'1' | '2' | '3'>('1');
   const [masterEditingRow, setMasterEditingRow] = useState<{
     year: string;
     term: '1' | '2' | '3';
@@ -1692,12 +1695,12 @@ export function ManualCollectionSheetPanel({
 <style>
 *{box-sizing:border-box;margin:0;padding:0}
 html,body{height:auto;width:100%}
-body{font-family:'Segoe UI',system-ui,-apple-system,Arial,sans-serif;background:#fff;color:#0f172a;padding:${isCompact ? '8px 10px' : '12px 14px'};font-size:${isCompact ? '10.5px' : '11.5px'};line-height:${isCompact ? '1.28' : '1.34'};display:block;-webkit-print-color-adjust:exact;print-color-adjust:exact;font-variant-numeric:tabular-nums}
+body{font-family:'Segoe UI',system-ui,-apple-system,Arial,sans-serif;background:#fff;color:#0f172a;padding:${isCompact ? '6px 8px' : '8px 10px'};font-size:${isCompact ? '10px' : '10.5px'};line-height:1.25;display:block;-webkit-print-color-adjust:exact;print-color-adjust:exact;font-variant-numeric:tabular-nums}
 @page{
   size:A4 portrait;
-  margin:${isCompact ? '7mm 8mm 10mm 8mm' : '8mm 9mm 11mm 9mm'};
-  @bottom-left{content:"${brandContact.legalName} · Ref ${escapeHtml(docRef).replace(/["'\\]/g, '')}";font-family:'Segoe UI',Arial,sans-serif;font-size:8pt;color:#475569;font-weight:700}
-  @bottom-right{content:"Page " counter(page) " of " counter(pages);font-family:'Segoe UI',Arial,sans-serif;font-size:8pt;color:#0f172a;font-weight:800}
+  margin:6mm 7mm 9mm 7mm;
+  @bottom-left{content:"${brandContact.legalName} · Ref ${escapeHtml(docRef).replace(/["'\\]/g, '')}";font-family:'Segoe UI',Arial,sans-serif;font-size:7.5pt;color:#475569;font-weight:700}
+  @bottom-right{content:"Page " counter(page) " of " counter(pages);font-family:'Segoe UI',Arial,sans-serif;font-size:7.5pt;color:#0f172a;font-weight:800}
 }
 @media print{
   html,body{width:100% !important;height:auto !important;margin:0 !important;padding:0 !important;overflow:visible !important;display:block !important}
@@ -1705,43 +1708,43 @@ body{font-family:'Segoe UI',system-ui,-apple-system,Arial,sans-serif;background:
   .class-summary-section{break-inside:auto !important;page-break-inside:auto !important}
   thead{display:table-header-group}
   thead tr{background:#f1f5f9 !important;color:#0f172a !important}
-  thead th{color:#0f172a !important;border:1.25px solid #0f172a !important}
+  thead th{color:#0f172a !important;border:1px solid #0f172a !important}
   tfoot{display:table-row-group}
   tr{break-inside:avoid;page-break-inside:avoid}
   tr.class-band{break-after:avoid;page-break-after:avoid}
   table{width:100% !important;break-inside:auto !important;page-break-inside:auto !important;border-collapse:collapse}
   .totals-bar{overflow:visible !important}
 }
-.sheet-bottom{margin-top:12px;padding-top:4px;break-inside:avoid;page-break-inside:avoid}
-.header{display:flex;align-items:center;justify-content:space-between;gap:12px;border-top:3px solid ${accentColor};border-bottom:1.5px solid #64748b;padding:7px 0;margin-bottom:8px}
-.logo-block{display:flex;align-items:center;gap:10px}
-.logo{width:${isCompact ? '32px' : '40px'};height:${isCompact ? '32px' : '40px'};object-fit:contain}
-.org-name{font-size:${isCompact ? '14.5px' : '16.5px'};font-weight:900;color:${accentColor}}
-.org-sub{font-size:9.5px;color:#475569;font-weight:600;margin-top:1px}
+.sheet-bottom{margin-top:8px;padding-top:2px;break-inside:avoid;page-break-inside:avoid}
+.header{display:flex;align-items:center;justify-content:space-between;gap:10px;border-top:3px solid ${accentColor};border-bottom:1.5px solid #64748b;padding:5px 0;margin-bottom:6px}
+.logo-block{display:flex;align-items:center;gap:8px}
+.logo{width:32px;height:32px;object-fit:contain}
+.org-name{font-size:14.5px;font-weight:900;color:${accentColor}}
+.org-sub{font-size:9px;color:#475569;font-weight:600;margin-top:1px}
 .doc-right{text-align:right}
-.doc-title{font-size:${isCompact ? '13.5px' : '15px'};font-weight:900;text-transform:uppercase;color:#0f172a}
-.doc-ref{font-size:10px;color:#334155;font-weight:700;margin-top:2px}
-.meta-line{display:flex;flex-wrap:wrap;justify-content:space-between;gap:4px 12px;padding:7px 10px;background:#f1f5f9;border:1.5px solid #475569;border-radius:4px;margin-bottom:8px;font-size:11px;color:#0f172a}
-table{width:100%;border-collapse:collapse;table-layout:auto;margin-bottom:8px;font-size:${isCompact ? '10.5px' : '11.5px'}}
+.doc-title{font-size:13.5px;font-weight:900;text-transform:uppercase;color:#0f172a}
+.doc-ref{font-size:9.5px;color:#334155;font-weight:700;margin-top:1px}
+.meta-line{display:flex;flex-wrap:wrap;justify-content:space-between;gap:3px 10px;padding:5px 8px;background:#f1f5f9;border:1.25px solid #475569;border-radius:4px;margin-bottom:6px;font-size:10px;color:#0f172a}
+table{width:100%;border-collapse:collapse;table-layout:auto;margin-bottom:6px;font-size:${isCompact ? '9.5px' : '10.5px'}}
 thead tr{background:${isCompact ? '#f1f5f9' : accentColor};color:${isCompact ? '#0f172a' : '#fff'}}
-thead th{padding:${isCompact ? '5px 6px' : '6.5px 7px'};text-align:left;font-size:9.5px;font-weight:800;text-transform:uppercase;letter-spacing:.3px;border:1px solid ${isCompact ? '#475569' : accentColor};white-space:nowrap}
-tbody td{padding:${isCompact ? '4.5px 6px' : '5.5px 7px'};border:1px solid #cbd5e1;font-weight:600;color:#0f172a;vertical-align:middle;word-wrap:break-word;overflow-wrap:break-word}
+thead th{padding:4.5px 6px;text-align:left;font-size:9px;font-weight:800;text-transform:uppercase;letter-spacing:.25px;border:1px solid ${isCompact ? '#475569' : accentColor};white-space:nowrap}
+tbody td{padding:${isCompact ? '3px 5px' : '3.5px 6px'};border:1px solid #cbd5e1;font-weight:600;color:#0f172a;vertical-align:middle;word-wrap:break-word;overflow-wrap:break-word}
 tbody tr:nth-child(even){background:${isCompact ? '#fff' : '#f8fafc'}}
-tbody tr.class-band td{background:#e2e8f0 !important;font-weight:900;color:#0f172a}
-.totals-bar{display:flex;flex-wrap:wrap;border:1.5px solid #0f172a;border-radius:5px;margin:8px 0;background:#f1f5f9;overflow:hidden}
-.t-cell{flex:1;min-width:105px;padding:8px 10px;text-align:center;border-right:1.25px solid #64748b}
+tbody tr.class-band td{background:#e2e8f0 !important;font-weight:900;color:#0f172a;padding:4px 6px !important}
+.totals-bar{display:flex;flex-wrap:wrap;border:1.5px solid #0f172a;border-radius:4px;margin:6px 0;background:#f1f5f9;overflow:hidden}
+.t-cell{flex:1;min-width:95px;padding:5.5px 8px;text-align:center;border-right:1px solid #64748b}
 .t-cell:last-child{border-right:none}
 .t-cell.hi{background:#0f172a;color:#fff}
-.t-lbl{font-size:9px;font-weight:800;text-transform:uppercase;color:#334155}
+.t-lbl{font-size:8.5px;font-weight:800;text-transform:uppercase;color:#334155}
 .t-cell.hi .t-lbl{color:#cbd5e1}
-.t-val{font-size:15px;font-weight:900;margin-top:2px;color:#0f172a}
+.t-val{font-size:13.5px;font-weight:900;margin-top:1px;color:#0f172a}
 .t-cell.hi .t-val{color:#ffffff}
-.bank-line{padding:6px 10px;border:1px solid #94a3b8;border-radius:4px;background:#f8fafc;font-size:10.5px;color:#0f172a;font-weight:600;margin-bottom:7px}
-.note-line{padding:6px 10px;border:1px solid #d97706;border-radius:4px;background:#fffbeb;font-size:10.5px;color:#78350f;font-weight:600;margin-bottom:7px}
-.sigs{display:grid;grid-template-columns:1fr 1fr 1fr;gap:24px;margin-top:22px}
+.bank-line{padding:5px 8px;border:1px solid #94a3b8;border-radius:4px;background:#f8fafc;font-size:10px;color:#0f172a;font-weight:600;margin-bottom:5px}
+.note-line{padding:5px 8px;border:1px solid #d97706;border-radius:4px;background:#fffbeb;font-size:10px;color:#78350f;font-weight:600;margin-bottom:5px}
+.sigs{display:grid;grid-template-columns:1fr 1fr 1fr;gap:20px;margin-top:12px}
 .sig{text-align:center}
-.sig-line{border-bottom:1.5px solid #0f172a;height:40px;margin-bottom:5px}
-.sig-lbl{font-size:10.5px;font-weight:800;text-transform:uppercase;color:#1e293b}
+.sig-line{border-bottom:1.25px solid #0f172a;height:26px;margin-bottom:4px}
+.sig-lbl{font-size:9.5px;font-weight:800;text-transform:uppercase;color:#1e293b}
 </style></head><body>
 <div class="header keep">
   <div class="logo-block">
@@ -1969,6 +1972,7 @@ ${autoPrint ? '<script>window.onload = () => { setTimeout(() => window.print(), 
         html: buildSheetHtml(mode, forceAllClasses, false).html,
         mode,
       });
+      toast.success(`Preview ready (${built.studentCount} students) — tap Print / PDF at the top.`);
       return;
     }
     const w = window.open('', '_blank', 'width=940,height=820');
@@ -1979,11 +1983,12 @@ ${autoPrint ? '<script>window.onload = () => { setTimeout(() => window.print(), 
         html: buildSheetHtml(mode, forceAllClasses, false).html,
         mode,
       });
-      toast.info('Opened inline preview — tap Print PDF inside.');
+      toast.info('Opened inline preview — tap Print / PDF inside.');
       return;
     }
     w.document.write(built.html);
     w.document.close();
+    toast.success(`Opened print view (${built.studentCount} students).`);
   };
 
   const openInlinePreview = (
@@ -2367,13 +2372,13 @@ ${autoPrint ? '<script>window.onload = () => { setTimeout(() => window.print(), 
               <button
                 type="button"
                 onClick={() => setAllTermsMode(true)}
-                className={`shrink-0 min-h-10 px-3.5 py-1.5 rounded-xl border text-xs font-black whitespace-nowrap transition-colors ${allTermsMode
-                  ? 'bg-primary text-primary-foreground border-primary shadow-sm'
+                className={`shrink-0 min-h-10 px-3.5 py-1.5 rounded-xl border text-xs font-black whitespace-nowrap transition-all ${allTermsMode
+                  ? 'bg-primary text-primary-foreground border-primary ring-2 ring-primary/35 shadow-sm'
                   : 'bg-primary/10 text-primary border-primary/35 hover:bg-primary/15'
                   }`}
                 title="View and print ALL saved terms and sessions together as ONE master document separated by terms"
               >
-                All Terms ({allTermsTotalCount})
+                {allTermsMode ? '✓ ' : ''}All Terms ({allTermsTotalCount})
               </button>
             )}
             {(['1', '2', '3'] as const).map((t) => {
@@ -2387,12 +2392,12 @@ ${autoPrint ? '<script>window.onload = () => { setTimeout(() => window.print(), 
                     setAllTermsMode(false);
                     onChangeTerm?.(t);
                   }}
-                  className={`shrink-0 min-h-10 px-3.5 py-1.5 rounded-xl border text-xs font-black whitespace-nowrap transition-colors ${active
-                    ? 'bg-primary text-primary-foreground border-primary shadow-sm'
+                  className={`shrink-0 min-h-10 px-3.5 py-1.5 rounded-xl border text-xs font-black whitespace-nowrap transition-all ${active
+                    ? 'bg-primary text-primary-foreground border-primary ring-2 ring-primary/35 shadow-sm'
                     : 'bg-background text-foreground border-border hover:bg-muted'
                     }`}
                 >
-                  {t === '1' ? '1st Term' : t === '2' ? '2nd Term' : '3rd Term'}
+                  {active ? '✓ ' : ''}{t === '1' ? '1st Term' : t === '2' ? '2nd Term' : '3rd Term'}
                   {info.count > 0 && (
                     <span className={`ml-1 text-[11px] font-bold ${active ? 'opacity-90' : 'text-muted-foreground'}`}>
                       ({info.count})
@@ -2442,12 +2447,12 @@ ${autoPrint ? '<script>window.onload = () => { setTimeout(() => window.print(), 
                   setSectionScope(s.id);
                   setActiveClassFilter('');
                 }}
-                className={`shrink-0 min-h-9 px-3 py-1 rounded-xl border text-xs font-bold whitespace-nowrap transition-colors ${sectionScope === s.id
-                  ? 'bg-primary text-primary-foreground border-primary shadow-sm'
+                className={`shrink-0 min-h-9 px-3 py-1 rounded-xl border text-xs font-bold whitespace-nowrap transition-all ${sectionScope === s.id
+                  ? 'bg-primary text-primary-foreground border-primary ring-2 ring-primary/35 shadow-sm'
                   : 'bg-background text-foreground border-border hover:bg-muted'
                   }`}
               >
-                {s.label}
+                {sectionScope === s.id ? '✓ ' : ''}{s.label}
               </button>
             ))}
           </div>
@@ -3161,7 +3166,7 @@ ${autoPrint ? '<script>window.onload = () => { setTimeout(() => window.print(), 
               );
             })()}
 
-            {/* Intelligent Checkboxes: Pick Any Combination of Saved Terms & Years */}
+            {/* Intelligent Checkboxes: Pick Any Combination of Saved Terms & Years + Add New Term */}
             <div className="flex flex-wrap items-center gap-1.5">
               {allSavedTermBuckets.map((b) => {
                 const checked = !excludedTermKeys.includes(b.key);
@@ -3183,7 +3188,61 @@ ${autoPrint ? '<script>window.onload = () => { setTimeout(() => window.print(), 
                   </label>
                 );
               })}
+              {excludedTermKeys.length > 0 && (
+                <button
+                  type="button"
+                  onClick={() => setExcludedTermKeys([])}
+                  className="rounded-lg border border-border bg-card hover:bg-muted px-2.5 py-1 text-[11px] font-bold text-foreground transition-colors"
+                >
+                  Select All
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => setShowAddTermPicker((v) => !v)}
+                className="rounded-lg border border-primary/40 bg-card hover:bg-primary/10 px-2.5 py-1 text-[11px] font-black text-primary transition-colors"
+              >
+                {showAddTermPicker ? 'Close' : '+ Add Term / Session'}
+              </button>
             </div>
+            {showAddTermPicker && (
+              <div className="flex flex-wrap items-center gap-2 rounded-xl border border-primary/30 bg-card p-2.5 text-xs">
+                <span className="font-black text-foreground">Open / Start Term:</span>
+                <select
+                  aria-label="New term academic year"
+                  value={newTermYear}
+                  onChange={(e) => setNewTermYear(e.target.value)}
+                  className="min-h-9 rounded-lg border border-border bg-background px-2.5 py-1 text-xs font-bold text-foreground"
+                >
+                  {[2023, 2024, 2025, 2026, 2027, 2028].map((y) => (
+                    <option key={y} value={String(y)}>{y}/{y + 1}</option>
+                  ))}
+                </select>
+                <select
+                  aria-label="New term number"
+                  value={newTermNum}
+                  onChange={(e) => setNewTermNum(e.target.value as '1' | '2' | '3')}
+                  className="min-h-9 rounded-lg border border-border bg-background px-2.5 py-1 text-xs font-bold text-foreground"
+                >
+                  <option value="1">1st Term</option>
+                  <option value="2">2nd Term</option>
+                  <option value="3">3rd Term</option>
+                </select>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setShowAddTermPicker(false);
+                    setAllTermsMode(false);
+                    onChangeYear?.(newTermYear);
+                    onChangeTerm?.(newTermNum);
+                    toast.success(`Switched to ${newTermYear}/${parseInt(newTermYear, 10) + 1} · ${newTermNum === '1' ? '1st' : newTermNum === '2' ? '2nd' : '3rd'} Term — add or import students here.`);
+                  }}
+                  className="min-h-9 rounded-lg bg-primary hover:bg-primary/90 px-3 py-1 text-xs font-black text-primary-foreground"
+                >
+                  Open Term →
+                </button>
+              </div>
+            )}
           </div>
 
           <div className="divide-y divide-border max-h-[65vh] overflow-y-auto">
