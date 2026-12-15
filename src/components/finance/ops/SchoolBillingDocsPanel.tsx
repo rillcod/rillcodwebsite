@@ -3019,25 +3019,23 @@ body{background:#fff;color:#111;-webkit-print-color-adjust:exact;print-color-adj
                   setPreviewHtml(null);
                 }}
                 className={`inline-flex min-h-10 items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-black transition-colors ${docType === 'manual_sheet'
-                  ? 'border-teal-700 bg-teal-700 text-white shadow-sm'
-                  : 'border-teal-600/40 bg-teal-500/10 text-teal-800 dark:text-teal-300 hover:bg-teal-500/20'
+                  ? 'border-primary bg-primary text-primary-foreground shadow-sm'
+                  : 'border-primary/40 bg-primary/10 text-primary hover:bg-primary/15'
                   }`}
               >
                 <PlusIcon className="w-3.5 h-3.5" />
-                <span>{docType === 'manual_sheet' ? 'Back to Statement' : 'Manual Entry Add-On'}</span>
+                <span>{docType === 'manual_sheet' ? 'Back to Statement' : 'Manual Entry & SBS'}</span>
               </button>
             )}
-            {schoolId && (
-              <button
-                type="button"
-                onClick={() => setAiBatchOpen(true)}
-                className="inline-flex min-h-10 items-center gap-1.5 rounded-xl bg-emerald-800 hover:bg-emerald-900 px-3.5 py-2 text-xs font-black text-white shadow-sm transition-colors"
-                title="Upload any PDF, Excel, Word, CSV, photo, or paste text — AI extracts and sorts into Terms & Sections"
-              >
-                <SparklesIcon className="h-3.5 w-3.5" />
-                <span>AI Smart Import</span>
-              </button>
-            )}
+            <button
+              type="button"
+              onClick={() => setAiBatchOpen(true)}
+              className="inline-flex min-h-10 items-center gap-1.5 rounded-xl bg-primary hover:bg-primary/90 px-3.5 py-2 text-xs font-black text-primary-foreground shadow-sm transition-colors"
+              title="Upload any PDF, Excel, Word, CSV, photo, or paste text — AI extracts and sorts into Terms & Sections"
+            >
+              <SparklesIcon className="h-3.5 w-3.5" />
+              <span>AI Smart Import</span>
+            </button>
           </div>
         </div>
       </div>
