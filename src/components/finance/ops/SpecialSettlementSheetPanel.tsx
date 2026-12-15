@@ -1491,7 +1491,7 @@ export function SpecialSettlementSheetPanel({
         </div>`;
     };
 
-    const splitDoc2Pages = Boolean(cfg.doc2PerTerm) && activeTerms.length > 1;
+    const splitDoc2Pages = cfg.doc2PerTerm !== false && activeTerms.length > 1;
     const adminPage = splitDoc2Pages
       ? activeTerms.map((t, idx) => buildSingleTermAdminPage(t, idx)).join('')
       : `
@@ -1740,32 +1740,58 @@ ${autoPrint ? '<script>window.onload = () => { setTimeout(() => window.print(), 
         : [r.role, r.pctNum, ...activeTerms.map((t) => (t === '1' ? r.t1Amt : t === '2' ? r.t2Amt : r.t3Amt)), r.grandAmt, r.accountNumber || '']),
     ];
 
+    const perTermAdminTables = activeTerms.map((t) => {
+      const tName = t === '1' ? '1st Term' : t === '2' ? '2nd Term' : '3rd Term';
+      const tCol = t === '1' ? calc.t1 : t === '2' ? calc.t2 : calc.t3;
+      const tJss = t === '1' ? calc.jss.t1 : t === '2' ? calc.jss.t2 : calc.jss.t3;
+      const tSss = t === '1' ? calc.sss.t1 : t === '2' ? calc.sss.t2 : calc.sss.t3;
+      const head = ['OFFICE / RECIPIENT', '% SHARE', tName.toUpperCase(), 'ACCOUNT NUMBER'];
+      const body: (string | number)[][] = [
+        ...(calc.isSec
+          ? [
+            [`JUNIOR SECONDARY (JNR) ${calc.sPct}% POOL`, 'JNR', tJss.schoolOthers, `${tJss.count} students`],
+            [`SENIOR SECONDARY (SNR) ${calc.sPct}% POOL`, 'SNR', tSss.schoolOthers, `${tSss.count} students`],
+          ]
+          : []),
+        [`${tName.toUpperCase()} ${calc.sPct}% SCHOOL / OTHERS POOL`, `${calc.recipientPctTotal}%`, tCol.schoolOthers, `${tCol.count} ${calc.isSec ? 'students' : 'pupils'}`],
+        ...calc.recipients.map((r) => [
+          r.role,
+          r.pctNum,
+          t === '1' ? r.t1Amt : t === '2' ? r.t2Amt : r.t3Amt,
+          r.accountNumber || '',
+        ]),
+      ];
+      return { term: t, tName, tCol, head, body };
+    });
+
     const sigs = [
       { role: 'Prepared by', name: cfg.preparedBy },
       { role: 'Audited by', name: cfg.auditedBy },
       { role: 'Approved by', name: cfg.approvedBy },
     ];
 
-    return { periodHeading, accHead, accBody, adminHead, adminBody, sigs };
+    return { periodHeading, accHead, accBody, adminHead, adminBody, perTermAdminTables, sigs };
   };
 
   const handleExportXlsx = () => {
-    const { periodHeading, accHead, accBody, adminHead, adminBody, sigs } = buildStructuredTables();
-    const sheets: XlsxSheetSpec[] = [
-      {
-        name: 'Doc 1 - Account Settlement',
-        rows: [
-          [cfg.documentTitle],
-          [periodHeading],
-          [],
-          accHead,
-          ...accBody,
-          [],
-          ...sigs.map((s) => [s.role, s.name, 'Sign/Date']),
-        ],
-      },
-      ...(cfg.includeSchoolShareDoc
-        ? [{
+    const { periodHeading, accHead, accBody, adminHead, adminBody, perTermAdminTables, sigs } = buildStructuredTables();
+    const usePerTermDoc2 = cfg.doc2PerTerm !== false && calc.activeTerms.length > 1;
+    const doc2Sheets: XlsxSheetSpec[] = !cfg.includeSchoolShareDoc
+      ? []
+      : usePerTermDoc2
+        ? perTermAdminTables.map((pt) => ({
+          name: `Doc 2 - ${pt.tName}`,
+          rows: [
+            [cfg.documentTitle],
+            [`${cfg.sessionLabel} · ${pt.tName} · ${calc.sPct}% School Share`],
+            [],
+            pt.head,
+            ...pt.body,
+            [],
+            ...sigs.map((s) => [s.role, s.name, 'Sign/Date']),
+          ],
+        }))
+        : [{
           name: `Doc 2 - ${calc.sPct}% School Share`,
           rows: [
             [cfg.documentTitle],
@@ -1776,31 +1802,46 @@ ${autoPrint ? '<script>window.onload = () => { setTimeout(() => window.print(), 
             [],
             ...sigs.map((s) => [s.role, s.name, 'Sign/Date']),
           ],
-        }]
-        : []),
+        }];
+    const sheets: XlsxSheetSpec[] = [
+      {
+        name: 'Doc 1 - Master Settlement',
+        rows: [
+          [cfg.documentTitle],
+          [periodHeading],
+          [],
+          accHead,
+          ...accBody,
+          [],
+          ...sigs.map((s) => [s.role, s.name, 'Sign/Date']),
+        ],
+      },
+      ...doc2Sheets,
     ];
     downloadXlsxWorkbook(`${fileSlug}.xlsx`, sheets);
     toast.success(`Downloaded Excel workbook (.xlsx) with ${sheets.length} sheet${sheets.length === 1 ? '' : 's'}.`);
   };
 
   const handleExportDoc = () => {
-    const { periodHeading, accHead, accBody, adminHead, adminBody, sigs } = buildStructuredTables();
-    const pages: PdfTableSection[] = [
-      {
-        title: cfg.documentTitle,
-        subtitle: `${periodHeading} · Account Settlement (${calc.rPct}% / ${calc.sPct}%)`,
-        summaryItems: [
-          { label: calc.isSec ? 'Total Students' : 'Total Pupils', value: String(calc.grand.count) },
-          { label: 'Gross Paid', value: fmtNaira(calc.grand.amountPaid, currency) },
-          { label: `Rillcod (${calc.rPct}%)`, value: fmtNaira(calc.grand.rillcod, currency) },
-          { label: 'School Total', value: fmtNaira(calc.grand.totalSchoolRetained, currency) },
-        ],
-        head: accHead,
-        body: accBody,
-        signatories: sigs,
-      },
-      ...(cfg.includeSchoolShareDoc
-        ? [{
+    const { periodHeading, accHead, accBody, adminHead, adminBody, perTermAdminTables, sigs } = buildStructuredTables();
+    const usePerTermDoc2 = cfg.doc2PerTerm !== false && calc.activeTerms.length > 1;
+    const doc2Pages: PdfTableSection[] = !cfg.includeSchoolShareDoc
+      ? []
+      : usePerTermDoc2
+        ? perTermAdminTables.map((pt) => ({
+          title: cfg.documentTitle,
+          subtitle: `${cfg.sessionLabel} · ${pt.tName} · ${calc.sPct}% School / Others Disbursement Schedule`,
+          summaryItems: [
+            { label: 'Term', value: pt.tName },
+            { label: calc.isSec ? 'Students' : 'Pupils', value: String(pt.tCol.count) },
+            { label: `${calc.sPct}% Pool`, value: fmtNaira(pt.tCol.schoolOthers, currency) },
+            { label: 'Offices', value: String(calc.recipients.length) },
+          ],
+          head: pt.head,
+          body: pt.body,
+          signatories: sigs,
+        }))
+        : [{
           title: cfg.documentTitle,
           subtitle: `${periodHeading} · ${calc.sPct}% School / Others Disbursement Schedule`,
           summaryItems: [
@@ -1812,38 +1853,53 @@ ${autoPrint ? '<script>window.onload = () => { setTimeout(() => window.print(), 
           head: adminHead,
           body: adminBody,
           signatories: sigs,
-        }]
-        : []),
+        }];
+    const pages: PdfTableSection[] = [
+      {
+        title: cfg.documentTitle,
+        subtitle: `${periodHeading} · Master Account Settlement (${calc.rPct}% / ${calc.sPct}%)`,
+        summaryItems: [
+          { label: calc.isSec ? 'Total Students' : 'Total Pupils', value: String(calc.grand.count) },
+          { label: 'Gross Paid', value: fmtNaira(calc.grand.amountPaid, currency) },
+          { label: `Rillcod (${calc.rPct}%)`, value: fmtNaira(calc.grand.rillcod, currency) },
+          { label: 'School Total', value: fmtNaira(calc.grand.totalSchoolRetained, currency) },
+        ],
+        head: accHead,
+        body: accBody,
+        signatories: sigs,
+      },
+      ...doc2Pages,
     ];
     downloadStructuredDocx(`${fileSlug}.docx`, pages, pageOrientation);
     toast.success(`Downloaded genuine Word document (.docx · ${pageOrientation}) with ${pages.length} page${pages.length === 1 ? '' : 's'}.`);
   };
 
   const handleExportPdf = async () => {
-    const { periodHeading, accHead, accBody, adminHead, adminBody, sigs } = buildStructuredTables();
+    const { periodHeading, accHead, accBody, adminHead, adminBody, perTermAdminTables, sigs } = buildStructuredTables();
     const origin = typeof window !== 'undefined' ? window.location.origin : '';
     const isWofDoc = /word\s+of\s+faith/i.test(`${schoolName} ${cfg.documentTitle}`);
     const schoolLogoUrl = isWofDoc ? `${origin}/images/schools/word-of-faith-logo.jpg` : undefined;
     const rillcodLogoUrl = `${origin}/logo.png`;
-    const pages: PdfTableSection[] = [
-      {
-        title: cfg.documentTitle,
-        subtitle: `${periodHeading} · Account Settlement (${calc.rPct}% / ${calc.sPct}%)`,
-        leftLogoUrl: schoolLogoUrl,
-        rightLogoUrl: rillcodLogoUrl,
-        singlePageExecutive: !calc.isSec,
-        summaryItems: [
-          { label: calc.isSec ? 'Total Students' : 'Total Pupils', value: String(calc.grand.count) },
-          { label: 'Gross Paid', value: fmtNaira(calc.grand.amountPaid, currency) },
-          { label: 'School Retained', value: fmtNaira(calc.grand.totalSchoolRetained, currency) },
-          { label: `Rillcod (${calc.rPct}%)`, value: fmtNaira(calc.grand.rillcod, currency) },
-        ],
-        head: accHead,
-        body: accBody,
-        signatories: sigs,
-      },
-      ...(cfg.includeSchoolShareDoc
-        ? [{
+    const usePerTermDoc2 = cfg.doc2PerTerm !== false && calc.activeTerms.length > 1;
+    const doc2Pages: PdfTableSection[] = !cfg.includeSchoolShareDoc
+      ? []
+      : usePerTermDoc2
+        ? perTermAdminTables.map((pt) => ({
+          title: cfg.documentTitle,
+          subtitle: `${cfg.sessionLabel} · ${pt.tName} · ${calc.sPct}% School / Others Disbursement Schedule`,
+          leftLogoUrl: schoolLogoUrl,
+          singlePageExecutive: true,
+          summaryItems: [
+            { label: 'Term', value: pt.tName },
+            { label: calc.isSec ? 'Students' : 'Pupils', value: String(pt.tCol.count) },
+            { label: 'Offices', value: String(calc.recipients.length) },
+            { label: `${calc.sPct}% Pool`, value: fmtNaira(pt.tCol.schoolOthers, currency) },
+          ],
+          head: pt.head,
+          body: pt.body,
+          signatories: sigs,
+        }))
+        : [{
           title: cfg.documentTitle,
           subtitle: `${periodHeading} · ${calc.sPct}% School / Others Disbursement Schedule`,
           leftLogoUrl: schoolLogoUrl,
@@ -1857,8 +1913,25 @@ ${autoPrint ? '<script>window.onload = () => { setTimeout(() => window.print(), 
           head: adminHead,
           body: adminBody,
           signatories: sigs,
-        }]
-        : []),
+        }];
+    const pages: PdfTableSection[] = [
+      {
+        title: cfg.documentTitle,
+        subtitle: `${periodHeading} · Master Account Settlement (${calc.rPct}% / ${calc.sPct}%)`,
+        leftLogoUrl: schoolLogoUrl,
+        rightLogoUrl: rillcodLogoUrl,
+        singlePageExecutive: !calc.isSec,
+        summaryItems: [
+          { label: calc.isSec ? 'Total Students' : 'Total Pupils', value: String(calc.grand.count) },
+          { label: 'Gross Paid', value: fmtNaira(calc.grand.amountPaid, currency) },
+          { label: 'School Retained', value: fmtNaira(calc.grand.totalSchoolRetained, currency) },
+          { label: `Rillcod (${calc.rPct}%)`, value: fmtNaira(calc.grand.rillcod, currency) },
+        ],
+        head: accHead,
+        body: accBody,
+        signatories: sigs,
+      },
+      ...doc2Pages,
     ];
     await downloadStructuredPdf(`${fileSlug}.pdf`, pages, pageOrientation);
     toast.success(`Downloaded ${pages.length}-page PDF (.pdf · ${pageOrientation}).`);
@@ -1874,7 +1947,7 @@ ${autoPrint ? '<script>window.onload = () => { setTimeout(() => window.print(), 
   const SHEET_PX_W = pageOrientation === 'portrait' ? 800 : 1080;
   const doc2PageCount = cfg.includeSchoolShareDoc === false
     ? 0
-    : (cfg.doc2PerTerm && calc.activeTerms.length > 1 ? calc.activeTerms.length : 1);
+    : (cfg.doc2PerTerm !== false && calc.activeTerms.length > 1 ? calc.activeTerms.length : 1);
   const pageCount = canvasTab === 'account' ? 1 : canvasTab === 'admin' ? Math.max(1, doc2PageCount) : 1 + doc2PageCount;
   const defaultSheetH = pageOrientation === 'portrait'
     ? pageCount * 1060
@@ -2142,7 +2215,7 @@ ${autoPrint ? '<script>window.onload = () => { setTimeout(() => window.print(), 
                   <button
                     type="button"
                     onClick={() => setCfg((p) => ({ ...p, doc2PerTerm: false }))}
-                    className={`px-2 py-0.5 rounded-md transition-colors ${!cfg.doc2PerTerm ? 'bg-primary text-primary-foreground' : 'text-muted-foreground hover:text-foreground'}`}
+                    className={`px-2 py-0.5 rounded-md transition-colors ${cfg.doc2PerTerm === false ? 'bg-primary text-primary-foreground' : 'text-muted-foreground hover:text-foreground'}`}
                     title="One combined Doc 2 page showing all active terms together"
                   >
                     1 Combined Doc 2
@@ -2150,10 +2223,10 @@ ${autoPrint ? '<script>window.onload = () => { setTimeout(() => window.print(), 
                   <button
                     type="button"
                     onClick={() => setCfg((p) => ({ ...p, doc2PerTerm: true }))}
-                    className={`px-2 py-0.5 rounded-md transition-colors ${cfg.doc2PerTerm ? 'bg-primary text-primary-foreground' : 'text-muted-foreground hover:text-foreground'}`}
-                    title="1 Doc 1 sheet + 1 separate Doc 2 payout sheet for each active term"
+                    className={`px-2 py-0.5 rounded-md transition-colors ${cfg.doc2PerTerm !== false ? 'bg-primary text-primary-foreground' : 'text-muted-foreground hover:text-foreground'}`}
+                    title="1 Master Doc 1 sheet + 1 separate Doc 2 payout sheet for each active term"
                   >
-                    1 Doc 2 Per Term ({calc.activeTerms.length})
+                    Doc 2 By Term ({calc.activeTerms.length})
                   </button>
                 </div>
               )}
@@ -2609,7 +2682,7 @@ ${autoPrint ? '<script>window.onload = () => { setTimeout(() => window.print(), 
           className="w-full sm:w-auto inline-flex min-h-11 items-center justify-center gap-1.5 rounded-xl bg-slate-900 hover:bg-slate-800 dark:bg-primary dark:text-primary-foreground px-4 py-2.5 text-xs font-black text-white shadow-sm transition-colors"
         >
           <PrinterIcon className="h-4 w-4" />
-          <span>{cfg.includeSchoolShareDoc !== false ? 'Print Pack (2 Pages)' : 'Print Settlement'}</span>
+          <span>{cfg.includeSchoolShareDoc !== false ? `Print Pack (${1 + doc2PageCount} Pages)` : 'Print Settlement'}</span>
         </button>
         <div className="grid grid-cols-2 sm:flex items-center gap-2">
           {onDocumentPrinted && (
