@@ -2933,7 +2933,14 @@ body{background:#fff;color:#111;-webkit-print-color-adjust:exact;print-color-adj
                   </p>
                 </div>
                 <button
-                  onClick={() => { setSchoolId(ov.id); setDocType('billing_statement'); }}
+                  onClick={() => {
+                    setSchoolId(ov.id);
+                    setRecalledSettlementConfig(null);
+                    setRecalledManualEntries(null);
+                    if (docType !== 'manual_sheet' && docType !== 'settlement_pack') {
+                      setDocType('billing_statement');
+                    }
+                  }}
                   className="shrink-0 text-[9px] font-black uppercase tracking-widest px-2.5 py-1.5 rounded-lg border border-red-500/30 text-red-600 dark:text-red-400 hover:bg-red-500/10 transition-colors"
                 >
                   Generate Statement
@@ -2944,19 +2951,45 @@ body{background:#fff;color:#111;-webkit-print-color-adjust:exact;print-color-adj
         </div>
       )}
 
-      {/* Unified Single-Row Workspace Switcher (3 Clear Tabs — No Nested Mode Clutter) */}
+      {/* Unified Single-Row Workspace Switcher (4 Direct Tabs — No Hidden/Disappearing Modes) */}
       <div className="rounded-2xl border border-border bg-card p-3 sm:p-4 space-y-3">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
-          <div className="grid grid-cols-3 w-full sm:w-auto sm:inline-flex rounded-xl border border-border bg-muted/40 p-1 gap-1">
+          <div className="grid grid-cols-2 sm:inline-flex w-full sm:w-auto rounded-xl border border-border bg-muted/40 p-1 gap-1">
             {([
               {
                 id: 'payment' as const,
                 label: 'Payment Account',
-                active: docType === 'billing_statement' || docType === 'payment_register' || docType === 'fee_slips' || docType === 'manual_sheet',
+                active: docType === 'billing_statement' || docType === 'payment_register' || docType === 'fee_slips',
                 onPick: () => {
                   setDocType('billing_statement');
                   setBillStyle('payment');
                   setPrintMode('combined');
+                  setRosterResult(null);
+                  setInvoiceCreated(null);
+                  setPreviewHtml(null);
+                },
+              },
+              {
+                id: 'manual_sbs' as const,
+                label: 'Manual Entry & SBS',
+                active: docType === 'manual_sheet',
+                onPick: () => {
+                  setDocType('manual_sheet');
+                  setBillStyle('payment');
+                  setRosterResult(null);
+                  setInvoiceCreated(null);
+                  setPreviewHtml(null);
+                },
+              },
+              {
+                id: 'settlement' as const,
+                label: 'Split & Settlement',
+                active: docType === 'settlement_pack',
+                onPick: () => {
+                  if (editingDoc?.type !== 'settlement_pack') {
+                    setRecalledSettlementConfig(null);
+                  }
+                  setDocType('settlement_pack');
                   setRosterResult(null);
                   setInvoiceCreated(null);
                   setPreviewHtml(null);
@@ -2981,17 +3014,6 @@ body{background:#fff;color:#111;-webkit-print-color-adjust:exact;print-color-adj
                   setPreviewHtml(null);
                 },
               },
-              {
-                id: 'settlement' as const,
-                label: 'Split & Settlement',
-                active: docType === 'settlement_pack',
-                onPick: () => {
-                  setDocType('settlement_pack');
-                  setRosterResult(null);
-                  setInvoiceCreated(null);
-                  setPreviewHtml(null);
-                },
-              },
             ]).map((tab) => (
               <button
                 key={tab.id}
@@ -3008,29 +3030,10 @@ body{background:#fff;color:#111;-webkit-print-color-adjust:exact;print-color-adj
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
-            {(docType === 'billing_statement' || docType === 'payment_register' || docType === 'manual_sheet') && (
-              <button
-                type="button"
-                onClick={() => {
-                  setDocType((prev) => (prev === 'manual_sheet' ? 'billing_statement' : 'manual_sheet'));
-                  setBillStyle('payment');
-                  setRosterResult(null);
-                  setInvoiceCreated(null);
-                  setPreviewHtml(null);
-                }}
-                className={`inline-flex min-h-10 items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-black transition-colors ${docType === 'manual_sheet'
-                  ? 'border-primary bg-primary text-primary-foreground shadow-sm'
-                  : 'border-primary/40 bg-primary/10 text-primary hover:bg-primary/15'
-                  }`}
-              >
-                <PlusIcon className="w-3.5 h-3.5" />
-                <span>{docType === 'manual_sheet' ? 'Back to Statement' : 'Manual Entry & SBS'}</span>
-              </button>
-            )}
             <button
               type="button"
               onClick={() => setAiBatchOpen(true)}
-              className="inline-flex min-h-10 items-center gap-1.5 rounded-xl bg-primary hover:bg-primary/90 px-3.5 py-2 text-xs font-black text-primary-foreground shadow-sm transition-colors"
+              className="w-full sm:w-auto inline-flex min-h-10 items-center justify-center gap-1.5 rounded-xl bg-primary hover:bg-primary/90 px-3.5 py-2 text-xs font-black text-primary-foreground shadow-sm transition-colors"
               title="Upload any PDF, Excel, Word, CSV, photo, or paste text — AI extracts and sorts into Terms & Sections"
             >
               <SparklesIcon className="h-3.5 w-3.5" />
@@ -3135,6 +3138,8 @@ body{background:#fff;color:#111;-webkit-print-color-adjust:exact;print-color-adj
               onChange={(e) => {
                 const nextId = e.target.value;
                 setSchoolId(nextId);
+                setRecalledSettlementConfig(null);
+                setRecalledManualEntries(null);
                 if (typeof window !== 'undefined' && nextId) {
                   try { localStorage.setItem('rillcod_finance_last_school_id', nextId); } catch { /* ignore */ }
                 }
@@ -3769,6 +3774,10 @@ body{background:#fff;color:#111;-webkit-print-color-adjust:exact;print-color-adj
             editingRef={editingDoc?.ref ?? null}
             bankAccounts={bankAccounts}
             recalledConfig={recalledSettlementConfig}
+            onBackToSbs={() => {
+              setDocType('manual_sheet');
+              setPreviewHtml(null);
+            }}
             onDocumentPrinted={(info) => {
               if (!isAdmin) return;
               saveRecentDoc({
@@ -3814,9 +3823,9 @@ body{background:#fff;color:#111;-webkit-print-color-adjust:exact;print-color-adj
             onChangeTerm={(t) => { setPreferAllTerms(false); setAutoPreviewSbs(false); setTermNumber(t); }}
             onChangeYear={(y) => setAcademicYear(y)}
             onOpenSettlement={(yr) => {
+              setRecalledSettlementConfig(null);
               if (yr) setAcademicYear(yr);
               setDocType('settlement_pack');
-              setAiSyncVersion((v) => v + 1);
               setTimeout(() => {
                 document.getElementById('finance-settlement-anchor')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
               }, 140);
@@ -4163,8 +4172,9 @@ body{background:#fff;color:#111;-webkit-print-color-adjust:exact;print-color-adj
         defaultRate={flatRate}
         currency={currency}
         onImportApplied={({ targetTerm, targetYear, savedTermCount, inferredRate, openDestination, affectedTerms, importedRows }) => {
-          // Clear any stale recalled Vault draft so newly imported AI data is NEVER overwritten
+          // Clear any stale recalled Vault drafts so newly imported AI data is NEVER overwritten
           setRecalledManualEntries(null);
+          setRecalledSettlementConfig(null);
           setEditingDoc(null);
           setAcademicYear(targetYear);
           setTermNumber(targetTerm);

@@ -94,6 +94,7 @@ interface SpecialSettlementSheetPanelProps {
     html: string;
     config: SettlementConfig;
   }) => void;
+  onBackToSbs?: () => void;
 }
 
 const STANDARD_DEFAULT_RECIPIENTS: SchoolShareRecipient[] = [
@@ -225,6 +226,7 @@ export function SpecialSettlementSheetPanel({
   bankAccounts = [],
   recalledConfig,
   onDocumentPrinted,
+  onBackToSbs,
 }: SpecialSettlementSheetPanelProps) {
   const startYr = parseInt(academicYear, 10) || new Date().getFullYear();
   const defaultSessionLabel = `${startYr}/${startYr + 1} ACADEMIC SESSION`;
@@ -277,6 +279,7 @@ export function SpecialSettlementSheetPanel({
   const previewCardRef = useRef<HTMLDivElement | null>(null);
   const iframeRef = useRef<HTMLIFrameElement | null>(null);
   const skipNextStorageLoadRef = useRef(false);
+  const loadedKeyRef = useRef<string | null>(null);
 
   useEffect(() => {
     if (!previewFullscreen) return;
@@ -430,9 +433,11 @@ export function SpecialSettlementSheetPanel({
   const switchSection = (nextSec: SettlementSection) => {
     const nextWof = /word\s+of\s+faith/i.test(schoolName || '') || !schoolName;
     const reg = readRegistersForSection(nextSec);
+    const targetKey = makeStorageKey(nextSec);
+    loadedKeyRef.current = targetKey;
     if (typeof window !== 'undefined') {
       try {
-        const raw = localStorage.getItem(makeStorageKey(nextSec));
+        const raw = localStorage.getItem(targetKey);
         if (raw) {
           const parsed = JSON.parse(raw) as Partial<SettlementConfig>;
           const savedPupils = { t1: '', t2: '', t3: '', ...(parsed.pupils ?? {}) };
@@ -452,7 +457,7 @@ export function SpecialSettlementSheetPanel({
             ...(useReg && reg.inferredSssGross > 0 ? { sssGrossPerPupil: String(reg.inferredSssGross) } : {}),
             pupils: useReg ? reg.pupils : savedPupils,
             sssPupils: useReg ? reg.sssPupils : savedSss,
-            sourceAudits: useReg ? reg.audits : (parsed.sourceAudits ?? {}),
+            sourceAudits: useReg ? reg.audits : {},
             schoolShareRecipients:
               Array.isArray(parsed.schoolShareRecipients) && parsed.schoolShareRecipients.length > 0
                 ? parsed.schoolShareRecipients
@@ -471,6 +476,8 @@ export function SpecialSettlementSheetPanel({
       includedTerms: useReg ? reg.foundTerms : prev.includedTerms,
       scopeMode: useReg ? (reg.foundTerms.length === 1 ? 'single_term' : 'full_session') : prev.scopeMode,
       activeTerm: useReg ? reg.foundTerms[0] : prev.activeTerm,
+      ...(useReg && reg.inferredGross > 0 ? { grossPerPupil: String(reg.inferredGross) } : {}),
+      ...(useReg && reg.inferredSssGross > 0 ? { sssGrossPerPupil: String(reg.inferredSssGross) } : {}),
       pupils: useReg ? reg.pupils : { t1: '', t2: '', t3: '' },
       sssPupils: useReg ? reg.sssPupils : { t1: '', t2: '', t3: '' },
       sourceAudits: useReg ? reg.audits : {},
@@ -484,6 +491,8 @@ export function SpecialSettlementSheetPanel({
   useEffect(() => {
     if (!recalledConfig) return;
     skipNextStorageLoadRef.current = true;
+    const recalledSec = recalledConfig.section ?? defaultSection;
+    loadedKeyRef.current = makeStorageKey(recalledSec);
     setCfg((prev) => ({
       ...prev,
       ...recalledConfig,
@@ -498,37 +507,59 @@ export function SpecialSettlementSheetPanel({
           ? recalledConfig.schoolShareRecipients
           : prev.schoolShareRecipients,
     }));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [recalledConfig]);
 
-  // Restore saved config when school or academic year changes
+  // Restore saved preferences & ALWAYS overlay fresh live register counts when school or academic year changes
   useEffect(() => {
     if (skipNextStorageLoadRef.current) {
       skipNextStorageLoadRef.current = false;
       return;
     }
     const nextWof = /word\s+of\s+faith/i.test(schoolName || '') || !schoolName;
-    const nextSection: SettlementSection = /secondary|college|high\s+school|jss|sss/i.test(schoolName || '')
+    const guessedSection: SettlementSection = /secondary|college|high\s+school|jss|sss/i.test(schoolName || '')
       ? 'secondary'
       : 'primary';
+    // Smart section detection: prefer the section that actually has live register rows
+    const guessedReg = readRegistersForSection(guessedSection);
+    const altSection: SettlementSection = guessedSection === 'primary' ? 'secondary' : 'primary';
+    const altReg = guessedReg.foundTerms.length === 0 ? readRegistersForSection(altSection) : null;
+    const resolvedSection: SettlementSection =
+      altReg && altReg.foundTerms.length > 0 ? altSection : guessedSection;
+    const liveReg = resolvedSection === altSection && altReg ? altReg : guessedReg;
+    const hasLiveReg = liveReg.foundTerms.length > 0;
+
     const nextSession = `${startYr}/${startYr + 1} ACADEMIC SESSION`;
     const nextTerm: '1' | '2' | '3' = termNumber === '2' || termNumber === '3' ? termNumber : '1';
+    const targetKey = makeStorageKey(resolvedSection);
+    loadedKeyRef.current = targetKey;
+
     if (typeof window !== 'undefined') {
       try {
-        const raw = localStorage.getItem(`rillcod_special_settlement_${schoolId || 'default'}_${startYr}_${nextSection}`);
+        const raw = localStorage.getItem(targetKey);
         if (raw) {
           const parsed = JSON.parse(raw) as Partial<SettlementConfig>;
           setCfg((prev) => ({
             ...prev,
             ...parsed,
-            section: parsed.section ?? nextSection,
+            section: resolvedSection,
             sessionLabel: nextSession,
-            activeTerm: nextTerm,
-            includedTerms: resolveIncludedTerms(parsed),
-            documentTitle: parsed.documentTitle || buildOfficialHeading(schoolName, parsed.section ?? nextSection),
-            pupils: { t1: '', t2: '', t3: '', ...(parsed.pupils ?? {}) },
-            sssPupils: { t1: '', t2: '', t3: '', ...(parsed.sssPupils ?? {}) },
-            sssGrossPerPupil: parsed.sssGrossPerPupil ?? parsed.grossPerPupil ?? WOF_DEFAULTS.grossPerPupil,
+            activeTerm: hasLiveReg ? liveReg.foundTerms[0] : (parsed.activeTerm ?? nextTerm),
+            includedTerms: hasLiveReg ? liveReg.foundTerms : resolveIncludedTerms(parsed),
+            scopeMode: hasLiveReg
+              ? (liveReg.foundTerms.length === 1 ? 'single_term' : 'full_session')
+              : (parsed.scopeMode ?? prev.scopeMode),
+            documentTitle: parsed.documentTitle || buildOfficialHeading(schoolName, resolvedSection),
+            grossPerPupil: hasLiveReg && liveReg.inferredGross > 0
+              ? String(liveReg.inferredGross)
+              : (parsed.grossPerPupil ?? (defaultFlatRate && parseFloat(defaultFlatRate) > 0 ? defaultFlatRate : WOF_DEFAULTS.grossPerPupil)),
+            sssGrossPerPupil: hasLiveReg && liveReg.inferredSssGross > 0
+              ? String(liveReg.inferredSssGross)
+              : (parsed.sssGrossPerPupil ?? parsed.grossPerPupil ?? WOF_DEFAULTS.grossPerPupil),
             sssFacilitiesPerPupil: parsed.sssFacilitiesPerPupil ?? parsed.facilitiesPerPupil ?? WOF_DEFAULTS.facilitiesPerPupil,
+            pupils: hasLiveReg ? liveReg.pupils : { t1: '', t2: '', t3: '', ...(parsed.pupils ?? {}) },
+            sssPupils: hasLiveReg ? liveReg.sssPupils : { t1: '', t2: '', t3: '', ...(parsed.sssPupils ?? {}) },
+            sourceAudits: hasLiveReg ? liveReg.audits : {},
             schoolShareRecipients:
               Array.isArray(parsed.schoolShareRecipients) && parsed.schoolShareRecipients.length > 0
                 ? parsed.schoolShareRecipients
@@ -539,32 +570,39 @@ export function SpecialSettlementSheetPanel({
       } catch { /* ignore */ }
     }
     setCfg({
-      section: nextSection,
-      documentTitle: buildOfficialHeading(schoolName, nextSection),
+      section: resolvedSection,
+      documentTitle: buildOfficialHeading(schoolName, resolvedSection),
       sessionLabel: nextSession,
-      scopeMode: 'single_term',
-      activeTerm: nextTerm,
-      includedTerms: [nextTerm],
+      scopeMode: hasLiveReg ? (liveReg.foundTerms.length === 1 ? 'single_term' : 'full_session') : 'single_term',
+      activeTerm: hasLiveReg ? liveReg.foundTerms[0] : nextTerm,
+      includedTerms: hasLiveReg ? liveReg.foundTerms : [nextTerm],
       enableDeduction: nextWof,
       deductionLabel: 'LESS FOR SCHOOL FACILITIES',
       includeSchoolShareDoc: nextWof,
-      grossPerPupil: defaultFlatRate && parseFloat(defaultFlatRate) > 0 ? defaultFlatRate : WOF_DEFAULTS.grossPerPupil,
+      grossPerPupil: hasLiveReg && liveReg.inferredGross > 0
+        ? String(liveReg.inferredGross)
+        : (defaultFlatRate && parseFloat(defaultFlatRate) > 0 ? defaultFlatRate : WOF_DEFAULTS.grossPerPupil),
       facilitiesPerPupil: nextWof ? WOF_DEFAULTS.facilitiesPerPupil : '0',
-      sssGrossPerPupil: defaultFlatRate && parseFloat(defaultFlatRate) > 0 ? defaultFlatRate : WOF_DEFAULTS.grossPerPupil,
+      sssGrossPerPupil: hasLiveReg && liveReg.inferredSssGross > 0
+        ? String(liveReg.inferredSssGross)
+        : (defaultFlatRate && parseFloat(defaultFlatRate) > 0 ? defaultFlatRate : WOF_DEFAULTS.grossPerPupil),
       sssFacilitiesPerPupil: nextWof ? WOF_DEFAULTS.facilitiesPerPupil : '0',
       rillcodPct: nextWof ? WOF_DEFAULTS.rillcodPct : (defaultRillcodPct || '70'),
-      pupils: { t1: '', t2: '', t3: '' },
-      sssPupils: { t1: '', t2: '', t3: '' },
+      pupils: hasLiveReg ? liveReg.pupils : { t1: '', t2: '', t3: '' },
+      sssPupils: hasLiveReg ? liveReg.sssPupils : { t1: '', t2: '', t3: '' },
+      sourceAudits: hasLiveReg ? liveReg.audits : {},
       schoolShareRecipients: (nextWof ? WOF_DEFAULT_RECIPIENTS : STANDARD_DEFAULT_RECIPIENTS).map((r) => ({ ...r })),
       preparedBy: nextWof ? WOF_DEFAULTS.preparedBy : '',
       auditedBy: nextWof ? WOF_DEFAULTS.auditedBy : '',
       approvedBy: nextWof ? WOF_DEFAULTS.approvedBy : '',
     });
-  }, [schoolId, schoolName, startYr, termNumber, defaultRillcodPct, defaultFlatRate]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [schoolId, schoolName, startYr]);
 
-  // Auto-save edits
+  // Auto-save edits (guarded so a school/year change never writes old state into the new key)
   useEffect(() => {
     if (typeof window === 'undefined') return;
+    if (loadedKeyRef.current !== storageKey) return;
     try {
       localStorage.setItem(storageKey, JSON.stringify(cfg));
     } catch { /* ignore */ }
@@ -740,19 +778,27 @@ export function SpecialSettlementSheetPanel({
     }
     const reg = readRegistersForSection(cfg.section);
     if (reg.foundTerms.length === 0) {
-      toast.info('No saved register rows found for this section yet.');
+      setCfg((p) => ({
+        ...p,
+        pupils: { t1: '', t2: '', t3: '' },
+        sssPupils: { t1: '', t2: '', t3: '' },
+        sourceAudits: {},
+      }));
+      toast.info('No saved register rows found for this section — cleared stale counts.');
       return;
     }
     setCfg((p) => ({
       ...p,
-      pupils: { ...p.pupils, ...Object.fromEntries(reg.foundTerms.map((t) => [t === '1' ? 't1' : t === '2' ? 't2' : 't3', reg.pupils[t === '1' ? 't1' : t === '2' ? 't2' : 't3']])) },
-      sssPupils: { ...(p.sssPupils ?? { t1: '', t2: '', t3: '' }), ...Object.fromEntries(reg.foundTerms.map((t) => [t === '1' ? 't1' : t === '2' ? 't2' : 't3', reg.sssPupils[t === '1' ? 't1' : t === '2' ? 't2' : 't3']])) },
+      pupils: reg.pupils,
+      sssPupils: reg.sssPupils,
+      ...(reg.inferredGross > 0 ? { grossPerPupil: String(reg.inferredGross) } : {}),
+      ...(reg.inferredSssGross > 0 ? { sssGrossPerPupil: String(reg.inferredSssGross) } : {}),
       includedTerms: reg.foundTerms,
       scopeMode: reg.foundTerms.length === 1 ? 'single_term' : 'full_session',
       activeTerm: reg.foundTerms[0],
-      sourceAudits: { ...(p.sourceAudits ?? {}), ...reg.audits },
+      sourceAudits: reg.audits,
     }));
-    toast.success(`Synced ${reg.foundTerms.map((t) => `Term ${t}`).join(', ')} from registers.`);
+    toast.success(`Synced fresh counts for ${reg.foundTerms.map((t) => `Term ${t}`).join(', ')} (stale counts cleared).`);
   };
 
   const pullActivePupilCount = async (targetTerm: SettlementTermKey) => {
@@ -1688,6 +1734,15 @@ ${autoPrint ? '<script>window.onload = () => { setTimeout(() => window.print(), 
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+          {onBackToSbs && (
+            <button
+              type="button"
+              onClick={onBackToSbs}
+              className="rounded-lg border border-primary/40 bg-primary/10 hover:bg-primary/15 px-2.5 py-1.5 text-[11px] font-black text-primary transition-colors"
+            >
+              ← SBS Register
+            </button>
+          )}
           <button
             type="button"
             onClick={() => {
