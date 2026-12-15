@@ -1463,10 +1463,10 @@ export function ManualCollectionSheetPanel({
               const bReceipted = b.rows.filter((x) => Boolean(x.receipt_no?.trim())).length;
               return `
                 <tr class="class-band">
-                  <td colspan="6" style="background:#0f172a !important;color:#ffffff !important;font-weight:900;font-size:10.5px;text-transform:uppercase;letter-spacing:.5px;padding:6.5px 9px;border:1.5px solid #0f172a">
+                  <td colspan="6" style="background:#e2e8f0 !important;color:#0f172a !important;font-weight:900;font-size:10.5px;text-transform:uppercase;letter-spacing:.4px;padding:6px 9px;border:1.25px solid #64748b">
                     <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap">
                       <span>${escapeHtml(b.label)}</span>
-                      <span style="font-weight:800;color:#e2e8f0">${b.rows.length} Student${b.rows.length === 1 ? '' : 's'} · ${bReceipted} Receipted · Subtotal: ${fmtMoney(b.totalAmount)}</span>
+                      <span style="font-weight:800;color:#334155">${b.rows.length} Student${b.rows.length === 1 ? '' : 's'} · ${bReceipted} Receipted · Subtotal: ${fmtMoney(b.totalAmount)}</span>
                     </div>
                   </td>
                 </tr>
@@ -1538,7 +1538,7 @@ export function ManualCollectionSheetPanel({
 
     const termBreakdownHtml =
       showSectionMatrix
-        ? `<div class="${separateSummaryPage ? '' : 'keep'}" style="${separateSummaryPage ? 'break-before:page;page-break-before:always;padding-top:6px;' : 'margin:12px 0'}">
+        ? `<div class="class-summary-section" style="${separateSummaryPage ? 'break-before:page;page-break-before:always;padding-top:4px;' : 'margin:10px 0'}">
             ${separateSummaryPage ? `
               <div style="border-bottom:2px solid #0f172a;padding-bottom:6px;margin-bottom:10px;display:flex;justify-content:space-between;align-items:flex-end">
                 <div>
@@ -1654,51 +1654,51 @@ export function ManualCollectionSheetPanel({
 <style>
 *{box-sizing:border-box;margin:0;padding:0}
 html,body{height:auto;width:100%}
-body{font-family:'Segoe UI',system-ui,-apple-system,Arial,sans-serif;background:#fff;color:#0f172a;padding:${isCompact ? '10px 12px' : '14px 16px'};font-size:${isCompact ? '11.5px' : '12.5px'};line-height:${isCompact ? '1.32' : '1.42'};min-height:268mm;display:flex;flex-direction:column;-webkit-print-color-adjust:exact;print-color-adjust:exact;font-variant-numeric:tabular-nums}
+body{font-family:'Segoe UI',system-ui,-apple-system,Arial,sans-serif;background:#fff;color:#0f172a;padding:${isCompact ? '8px 10px' : '12px 14px'};font-size:${isCompact ? '10.5px' : '11.5px'};line-height:${isCompact ? '1.28' : '1.34'};display:block;-webkit-print-color-adjust:exact;print-color-adjust:exact;font-variant-numeric:tabular-nums}
 @page{
   size:A4 portrait;
-  margin:${isCompact ? '7mm 8mm 11mm 8mm' : '9mm 9mm 12mm 9mm'};
-  @bottom-left{content:"${brandContact.legalName} · Ref ${escapeHtml(docRef).replace(/["'\\]/g, '')}";font-family:'Segoe UI',Arial,sans-serif;font-size:8.5pt;color:#334155;font-weight:700}
-  @bottom-right{content:"Page " counter(page) " of " counter(pages);font-family:'Segoe UI',Arial,sans-serif;font-size:8.5pt;color:#0f172a;font-weight:800}
+  margin:${isCompact ? '7mm 8mm 10mm 8mm' : '8mm 9mm 11mm 9mm'};
+  @bottom-left{content:"${brandContact.legalName} · Ref ${escapeHtml(docRef).replace(/["'\\]/g, '')}";font-family:'Segoe UI',Arial,sans-serif;font-size:8pt;color:#475569;font-weight:700}
+  @bottom-right{content:"Page " counter(page) " of " counter(pages);font-family:'Segoe UI',Arial,sans-serif;font-size:8pt;color:#0f172a;font-weight:800}
 }
 @media print{
-  html,body{width:100% !important;min-height:268mm !important;height:auto !important;margin:0 !important;padding:0 !important;overflow:visible !important}
+  html,body{width:100% !important;height:auto !important;margin:0 !important;padding:0 !important;overflow:visible !important;display:block !important}
   .keep{break-inside:avoid;page-break-inside:avoid}
   .class-summary-section{break-inside:auto !important;page-break-inside:auto !important}
   thead{display:table-header-group}
   thead tr{background:#f1f5f9 !important;color:#0f172a !important}
-  thead th{color:#0f172a !important;border:1.5px solid #0f172a !important}
+  thead th{color:#0f172a !important;border:1.25px solid #0f172a !important}
   tfoot{display:table-row-group}
   tr{break-inside:avoid;page-break-inside:avoid}
   tr.class-band{break-after:avoid;page-break-after:avoid}
   table{width:100% !important;break-inside:auto !important;page-break-inside:auto !important;border-collapse:collapse}
   .totals-bar{overflow:visible !important}
 }
-.sheet-bottom{margin-top:auto;padding-top:16px}
-.header{display:flex;align-items:center;justify-content:space-between;gap:14px;border-top:${isCompact ? '3px' : '4px'} solid ${accentColor};border-bottom:2px solid #64748b;padding:${isCompact ? '8px 0' : '11px 0'};margin-bottom:${isCompact ? '8px' : '11px'}}
-.logo-block{display:flex;align-items:center;gap:11px}
-.logo{width:${isCompact ? '36px' : '46px'};height:${isCompact ? '36px' : '46px'};object-fit:contain}
-.org-name{font-size:${isCompact ? '15.5px' : '18px'};font-weight:900;color:${accentColor}}
-.org-sub{font-size:10.5px;color:#334155;font-weight:600;margin-top:2px}
+.sheet-bottom{margin-top:12px;padding-top:4px;break-inside:avoid;page-break-inside:avoid}
+.header{display:flex;align-items:center;justify-content:space-between;gap:12px;border-top:3px solid ${accentColor};border-bottom:1.5px solid #64748b;padding:7px 0;margin-bottom:8px}
+.logo-block{display:flex;align-items:center;gap:10px}
+.logo{width:${isCompact ? '32px' : '40px'};height:${isCompact ? '32px' : '40px'};object-fit:contain}
+.org-name{font-size:${isCompact ? '14.5px' : '16.5px'};font-weight:900;color:${accentColor}}
+.org-sub{font-size:9.5px;color:#475569;font-weight:600;margin-top:1px}
 .doc-right{text-align:right}
-.doc-title{font-size:${isCompact ? '14.5px' : '16.5px'};font-weight:900;text-transform:uppercase;color:#0f172a}
-.doc-ref{font-size:11px;color:#1e293b;font-weight:700;margin-top:3px}
-.meta-line{display:flex;flex-wrap:wrap;justify-content:space-between;gap:6px 14px;padding:${isCompact ? '6px 10px' : '9px 12px'};background:${tintBg};border:1.5px solid #64748b;border-radius:5px;margin-bottom:${isCompact ? '8px' : '11px'};font-size:${isCompact ? '11px' : '12px'};color:#0f172a}
-table{width:100%;border-collapse:collapse;table-layout:auto;margin-bottom:${isCompact ? '8px' : '11px'};font-size:${isCompact ? '11.5px' : '12.5px'}}
+.doc-title{font-size:${isCompact ? '13.5px' : '15px'};font-weight:900;text-transform:uppercase;color:#0f172a}
+.doc-ref{font-size:10px;color:#334155;font-weight:700;margin-top:2px}
+.meta-line{display:flex;flex-wrap:wrap;justify-content:space-between;gap:4px 12px;padding:6px 10px;background:${tintBg};border:1px solid #94a3b8;border-radius:4px;margin-bottom:8px;font-size:11px;color:#0f172a}
+table{width:100%;border-collapse:collapse;table-layout:auto;margin-bottom:8px;font-size:${isCompact ? '10.5px' : '11.5px'}}
 thead tr{background:${isCompact ? '#f1f5f9' : accentColor};color:${isCompact ? '#0f172a' : '#fff'}}
-thead th{padding:${isCompact ? '6.5px 8px' : '8.5px 9px'};text-align:left;font-size:${isCompact ? '10px' : '10.5px'};font-weight:800;text-transform:uppercase;letter-spacing:.3px;border:1.25px solid ${isCompact ? '#475569' : accentColor};white-space:nowrap}
-tbody td{padding:${isCompact ? '6px 8px' : '7.5px 9px'};border:1px solid #94a3b8;font-weight:600;color:#0f172a;vertical-align:middle;word-wrap:break-word;overflow-wrap:break-word}
+thead th{padding:${isCompact ? '5px 6px' : '6.5px 7px'};text-align:left;font-size:9.5px;font-weight:800;text-transform:uppercase;letter-spacing:.3px;border:1px solid ${isCompact ? '#475569' : accentColor};white-space:nowrap}
+tbody td{padding:${isCompact ? '4.5px 6px' : '5.5px 7px'};border:1px solid #cbd5e1;font-weight:600;color:#0f172a;vertical-align:middle;word-wrap:break-word;overflow-wrap:break-word}
 tbody tr:nth-child(even){background:${isCompact ? '#fff' : '#f8fafc'}}
-tbody tr.class-band td{background:${isCompact ? '#f1f5f9' : '#e2e8f0'}!important;font-weight:900;color:#0f172a}
-.totals-bar{display:flex;flex-wrap:wrap;border:1.5px solid ${accentColor};border-radius:6px;margin:11px 0;background:${tintBg}}
-.t-cell{flex:1;min-width:115px;padding:9px 12px;text-align:center;border-right:1px solid #94a3b8}
+tbody tr.class-band td{background:#e2e8f0 !important;font-weight:900;color:#0f172a}
+.totals-bar{display:flex;flex-wrap:wrap;border:1.25px solid ${accentColor};border-radius:5px;margin:8px 0;background:${tintBg}}
+.t-cell{flex:1;min-width:105px;padding:7px 10px;text-align:center;border-right:1px solid #cbd5e1}
 .t-cell:last-child{border-right:none}
 .t-cell.hi{background:${isCompact ? '#f1f5f9' : accentColor};color:${isCompact ? '#0f172a' : '#fff'}}
-.t-lbl{font-size:9.5px;font-weight:800;text-transform:uppercase;color:#334155}
-.t-cell.hi .t-lbl{color:${isCompact ? '#1e293b' : 'rgba(255,255,255,0.92)'}}
-.t-val{font-size:16.5px;font-weight:900;margin-top:2px}
-.bank-line{padding:8px 12px;border:1.5px solid #64748b;border-radius:5px;background:#f8fafc;font-size:11.5px;color:#0f172a;font-weight:600;margin-bottom:9px}
-.note-line{padding:8px 12px;border:1.5px solid #d97706;border-radius:5px;background:#fffbeb;font-size:11.5px;color:#78350f;font-weight:600;margin-bottom:9px}
+.t-lbl{font-size:9px;font-weight:800;text-transform:uppercase;color:#475569}
+.t-cell.hi .t-lbl{color:${isCompact ? '#1e293b' : 'rgba(255,255,255,0.9)'}}
+.t-val{font-size:14.5px;font-weight:900;margin-top:1px}
+.bank-line{padding:6px 10px;border:1px solid #94a3b8;border-radius:4px;background:#f8fafc;font-size:10.5px;color:#0f172a;font-weight:600;margin-bottom:7px}
+.note-line{padding:6px 10px;border:1px solid #d97706;border-radius:4px;background:#fffbeb;font-size:10.5px;color:#78350f;font-weight:600;margin-bottom:7px}
 .sigs{display:grid;grid-template-columns:1fr 1fr 1fr;gap:24px;margin-top:22px}
 .sig{text-align:center}
 .sig-line{border-bottom:1.5px solid #0f172a;height:40px;margin-bottom:5px}
@@ -2036,6 +2036,117 @@ ${autoPrint ? '<script>window.onload = () => { setTimeout(() => window.print(), 
     toast.success(`Applied date ${batchDate} to ${updated} student${updated === 1 ? '' : 's'}.`);
   };
 
+  const buildStructuredExportSections = () => {
+    const formalTitle = docRole === 'billing_statement' ? 'SCHOOL BILLING STATEMENT' : 'FEE COLLECTION SCHEDULE';
+    const exportBuckets = allTermsMode
+      ? selectedTermBuckets.map((b) => ({ label: b.label, rows: sortPaymentRows(b.rows, sortBy), total: b.totalAmount }))
+      : [{ label: termLabel, rows: sortPaymentRows(visibleEntries, sortBy), total: totals.totalAmount }];
+    const rPct = Math.min(100, Math.max(0, parseFloat(rillcodPct) || 0));
+    const sPct = Math.max(0, Math.round((100 - rPct) * 100) / 100);
+    const signatories = [
+      { role: 'Prepared By', name: preparedBy },
+      { role: 'School Bursar / Principal', name: '' },
+    ];
+
+    // Single Doc mode: ONE continuous well-organized document (NO unnecessary page splits between terms!)
+    if (!allTermsMode || !splitTermsByPage) {
+      const allRows = exportBuckets.flatMap((b) => b.rows);
+      const grandAmt = exportBuckets.reduce((s, b) => s + b.total, 0);
+      const totalRec = allRows.filter((r) => Boolean(r.receipt_no?.trim())).length;
+      const gRil = Math.round((grandAmt * rPct) / 100);
+      const gSch = Math.max(0, grandAmt - gRil);
+      const bodyRows: Array<Array<string | number>> = [];
+
+      exportBuckets.forEach((b) => {
+        const bRec = b.rows.filter((r) => Boolean(r.receipt_no?.trim())).length;
+        if (exportBuckets.length > 1) {
+          bodyRows.push([`=== ${b.label} (${b.rows.length} Students · ${bRec} Receipted · Subtotal: ${fmtMoney(b.total)}) ===`]);
+        }
+        b.rows.forEach((r, i) => {
+          bodyRows.push([
+            i + 1,
+            r.full_name,
+            normalizeCollectionClass(r.class_label) || r.class_label || '—',
+            fmtMoney(r.amount),
+            r.receipt_no || '—',
+            formatPaymentDateShort(r.payment_date),
+          ]);
+        });
+        if (exportBuckets.length > 1) {
+          bodyRows.push(['', `SUBTOTAL (${b.label})`, `${b.rows.length} students`, fmtMoney(b.total), `${bRec} receipted`, '']);
+        }
+      });
+
+      bodyRows.push(['', 'GRAND TOTAL', `${allRows.length} students`, fmtMoney(grandAmt), `${totalRec} receipted`, '']);
+      if (showSplit && grandAmt > 0) {
+        bodyRows.push(['', `School Share (${sPct}%)`, '', fmtMoney(gSch), '', '']);
+        bodyRows.push(['', `Net Due to Rillcod (${rPct}%)`, '', fmtMoney(gRil), '', '']);
+      }
+
+      return [
+        {
+          title: `${(schoolName || 'PARTNER SCHOOL').toUpperCase()} — ${formalTitle}`,
+          subtitle: `${exportBuckets.map((b) => b.label).join(' · ')}${sectionScopeLabel ? ` · ${sectionScopeLabel}` : ''} · ${allRows.length} Students`,
+          summaryItems: [
+            { label: 'Students', value: String(allRows.length) },
+            { label: 'Receipted', value: `${totalRec}/${allRows.length}` },
+            { label: 'Gross Total', value: fmtMoney(grandAmt) },
+            ...(showSplit && grandAmt > 0
+              ? [
+                { label: `School (${sPct}%)`, value: fmtMoney(gSch) },
+                { label: `Rillcod (${rPct}%)`, value: fmtMoney(gRil) },
+              ]
+              : []),
+          ],
+          head: ['#', 'Student Name', 'Class', 'Amount', 'Receipt No.', 'Date Paid'],
+          body: bodyRows,
+          signatories,
+        },
+      ];
+    }
+
+    // Split by Page mode: intentional 1 page per term
+    return exportBuckets.map((b) => {
+      const recCount = b.rows.filter((r) => Boolean(r.receipt_no?.trim())).length;
+      const bRil = Math.round((b.total * rPct) / 100);
+      const bSch = Math.max(0, b.total - bRil);
+      return {
+        title: `${(schoolName || 'PARTNER SCHOOL').toUpperCase()} — ${formalTitle}`,
+        subtitle: `${b.label}${sectionScopeLabel ? ` · ${sectionScopeLabel}` : ''} · ${b.rows.length} Students`,
+        summaryItems: [
+          { label: 'Students', value: String(b.rows.length) },
+          { label: 'Receipted', value: `${recCount}/${b.rows.length}` },
+          { label: 'Gross Total', value: fmtMoney(b.total) },
+          ...(showSplit && b.total > 0
+            ? [
+              { label: `School (${sPct}%)`, value: fmtMoney(bSch) },
+              { label: `Rillcod (${rPct}%)`, value: fmtMoney(bRil) },
+            ]
+            : []),
+        ],
+        head: ['#', 'Student Name', 'Class', 'Amount', 'Receipt No.', 'Date Paid'],
+        body: [
+          ...b.rows.map((r, i) => [
+            i + 1,
+            r.full_name,
+            normalizeCollectionClass(r.class_label) || r.class_label || '—',
+            fmtMoney(r.amount),
+            r.receipt_no || '—',
+            formatPaymentDateShort(r.payment_date),
+          ]),
+          ['', 'GRAND TOTAL', `${b.rows.length} students`, fmtMoney(b.total), `${recCount} receipted`, ''],
+          ...(showSplit && b.total > 0
+            ? [
+              ['', `School Share (${sPct}%)`, '', fmtMoney(bSch), '', ''],
+              ['', `Net Due to Rillcod (${rPct}%)`, '', fmtMoney(bRil), '', ''],
+            ]
+            : []),
+        ],
+        signatories,
+      };
+    });
+  };
+
   const handleExportDoc = () => {
     const activeCount = allTermsMode ? allTermsTotalCount : visibleEntries.length;
     if (activeCount === 0) {
@@ -2043,46 +2154,9 @@ ${autoPrint ? '<script>window.onload = () => { setTimeout(() => window.print(), 
       return;
     }
     const slug = (schoolName || 'school').toLowerCase().replace(/[^a-z0-9]+/g, '-');
-    const formalTitle = docRole === 'billing_statement' ? 'SCHOOL BILLING STATEMENT' : 'FEE COLLECTION SCHEDULE';
-    const exportBuckets = allTermsMode
-      ? selectedTermBuckets.map((b) => ({ label: b.label, rows: sortPaymentRows(b.rows, sortBy), total: b.totalAmount }))
-      : [{ label: termLabel, rows: sortPaymentRows(visibleEntries, sortBy), total: totals.totalAmount }];
-    const grandTotalAmt = exportBuckets.reduce((s, b) => s + b.total, 0);
-    const rPct = Math.min(100, Math.max(0, parseFloat(rillcodPct) || 0));
-    const sPct = Math.max(0, Math.round((100 - rPct) * 100) / 100);
-
     downloadStructuredDocx(
       `${allTermsMode ? 'master-register' : (docRole === 'billing_statement' ? 'billing-statement' : 'collection-schedule')}-${slug}.docx`,
-      exportBuckets.map((b) => {
-        const recCount = b.rows.filter((r) => Boolean(r.receipt_no?.trim())).length;
-        return {
-          title: `${(schoolName || 'PARTNER SCHOOL').toUpperCase()} — ${formalTitle}`,
-          subtitle: `${b.label}${sectionScopeLabel ? ` · ${sectionScopeLabel}` : ''} · ${b.rows.length} Students`,
-          summaryItems: [
-            { label: 'Total Students', value: String(b.rows.length) },
-            { label: 'Receipted', value: String(recCount) },
-            { label: 'Gross Total', value: fmtMoney(b.total) },
-            ...(showSplit && b.total > 0
-              ? [
-                { label: `School (${sPct}%)`, value: fmtMoney(Math.max(0, b.total - Math.round((b.total * rPct) / 100))) },
-                { label: `Rillcod (${rPct}%)`, value: fmtMoney(Math.round((b.total * rPct) / 100)) },
-              ]
-              : [{ label: 'Grand Total', value: fmtMoney(grandTotalAmt) }]),
-          ],
-          head: ['#', 'Student Name', 'Class', 'Amount', 'Receipt No.', 'Date Paid'],
-          body: [
-            ...b.rows.map((r, i) => [
-              i + 1,
-              r.full_name,
-              normalizeCollectionClass(r.class_label) || r.class_label || '—',
-              fmtMoney(r.amount),
-              r.receipt_no || '—',
-              formatPaymentDateShort(r.payment_date),
-            ]),
-            ['', 'GRAND TOTAL', `${b.rows.length} students`, fmtMoney(b.total), `${recCount} receipted`, ''],
-          ],
-        };
-      }),
+      buildStructuredExportSections(),
       'portrait',
     );
     toast.success(`Downloaded genuine Word document (.docx · ${activeCount} rows).`);
@@ -2095,42 +2169,9 @@ ${autoPrint ? '<script>window.onload = () => { setTimeout(() => window.print(), 
       return;
     }
     const slug = (schoolName || 'school').toLowerCase().replace(/[^a-z0-9]+/g, '-');
-    const formalTitle = docRole === 'billing_statement' ? 'SCHOOL BILLING STATEMENT' : 'FEE COLLECTION SCHEDULE';
-    const exportBuckets = allTermsMode
-      ? selectedTermBuckets.map((b) => ({ label: b.label, rows: sortPaymentRows(b.rows, sortBy), total: b.totalAmount }))
-      : [{ label: termLabel, rows: sortPaymentRows(visibleEntries, sortBy), total: totals.totalAmount }];
-    const rPct = Math.min(100, Math.max(0, parseFloat(rillcodPct) || 0));
-    const sPct = Math.max(0, Math.round((100 - rPct) * 100) / 100);
-
     await downloadStructuredPdf(
       `${allTermsMode ? 'master-register' : (docRole === 'billing_statement' ? 'billing-statement' : 'collection-schedule')}-${slug}.pdf`,
-      exportBuckets.map((b) => {
-        const recCount = b.rows.filter((r) => Boolean(r.receipt_no?.trim())).length;
-        const bRil = Math.round((b.total * rPct) / 100);
-        const bSch = Math.max(0, b.total - bRil);
-        return {
-          title: `${(schoolName || 'PARTNER SCHOOL').toUpperCase()} — ${formalTitle}`,
-          subtitle: `${b.label}${sectionScopeLabel ? ` · ${sectionScopeLabel}` : ''} · ${b.rows.length} Students`,
-          head: ['#', 'Student Name', 'Class', 'Amount', 'Receipt No.', 'Date Paid'],
-          body: [
-            ...b.rows.map((r, i) => [
-              i + 1,
-              r.full_name,
-              normalizeCollectionClass(r.class_label) || r.class_label || '—',
-              fmtMoney(r.amount),
-              r.receipt_no || '—',
-              formatPaymentDateShort(r.payment_date),
-            ]),
-            ['', 'GRAND TOTAL', `${b.rows.length} students`, fmtMoney(b.total), `${recCount} receipted`, ''],
-            ...(showSplit && b.total > 0
-              ? [
-                ['', `School Share (${sPct}%)`, '', fmtMoney(bSch), '', ''],
-                ['', `Net Due to Rillcod (${rPct}%)`, '', fmtMoney(bRil), '', ''],
-              ]
-              : []),
-          ],
-        };
-      }),
+      buildStructuredExportSections(),
       'portrait',
     );
     toast.success(`Downloaded PDF (.pdf · ${activeCount} rows).`);

@@ -298,6 +298,27 @@ export interface PdfTableSection {
   summaryItems?: Array<{ label: string; value: string }>;
 }
 
+function computeSmartColumns(
+  head: string[],
+  totalWidth: number,
+): Array<{ width: number; align: 'left' | 'center' | 'right' }> {
+  const weights = head.map((raw, idx) => {
+    const h = String(raw ?? '').toLowerCase().trim();
+    if (h === '#' || h === 's/n' || h === 'no' || h === 'no.') return { w: 0.65, align: 'center' as const };
+    if (/name|student|pupil|description|item|particular|school/.test(h)) return { w: 3.4, align: 'left' as const };
+    if (/class|grade|level|section/.test(h)) return { w: 1.35, align: 'center' as const };
+    if (/amount|total|gross|net|fee|balance|paid|due|share|rillcod|ngn|₦|\$/.test(h)) return { w: 1.65, align: 'right' as const };
+    if (/receipt|rcpt|ref|teller|account/.test(h)) return { w: 1.65, align: 'center' as const };
+    if (/date|period|term/.test(h)) return { w: 1.5, align: 'center' as const };
+    return { w: idx === 0 ? 2.4 : 1.4, align: idx === 0 ? ('left' as const) : ('right' as const) };
+  });
+  const sumW = weights.reduce((s, x) => s + x.w, 0) || 1;
+  return weights.map((x) => ({
+    width: Math.max(450, Math.round((x.w / sumW) * totalWidth)),
+    align: x.align,
+  }));
+}
+
 function buildDocxDocumentXml(
   pages: PdfTableSection[],
   orientation: 'landscape' | 'portrait',
@@ -305,7 +326,7 @@ function buildDocxDocumentXml(
   const isLand = orientation === 'landscape';
   const pgW = isLand ? 16838 : 11906;
   const pgH = isLand ? 11906 : 16838;
-  const margin = 720; // 0.5 inch (~12.7mm) for crisp single-page fit
+  const margin = 650; // ~11.5mm crisp print margin
   const contentWidth = pgW - margin * 2;
 
   const pText = (
@@ -370,10 +391,8 @@ function buildDocxDocumentXml(
       bodyParts.push(pText('', { size: 8, spaceAfter: 80 }));
     }
 
-    const colCount = Math.max(1, page.head.length);
-    const firstColW = colCount >= 4 ? Math.round(contentWidth * 0.28) : Math.round(contentWidth * 0.4);
-    const otherColW = Math.floor((contentWidth - firstColW) / Math.max(1, colCount - 1));
-    const colWidths = page.head.map((_, idx) => (idx === 0 ? firstColW : otherColW));
+    const colSpecs = computeSmartColumns(page.head, contentWidth);
+    const colWidths = colSpecs.map((c) => c.width);
 
     const headerCells = page.head
       .map((h, idx) =>
@@ -381,7 +400,7 @@ function buildDocxDocumentXml(
           fill: '0F172A',
           bold: true,
           color: 'FFFFFF',
-          align: idx === 0 ? 'left' : 'right',
+          align: colSpecs[idx].align,
           size: 18,
         }),
       )
@@ -390,21 +409,41 @@ function buildDocxDocumentXml(
 
     const dataRows = page.body
       .map((row, rIdx) => {
-        const firstText = String(row[0] ?? '').toUpperCase();
-        const isBanner = row.slice(1).every((c) => String(c ?? '').trim() === '') && firstText.length > 0;
-        const isHighlight = /\b(TOTAL|RILLCOD|GRAND TOTAL|NET DISTRIBUTABLE)\b/.test(firstText);
-        const fill = isBanner ? 'E2E8F0' : isHighlight ? 'ECFDF5' : rIdx % 2 === 1 ? 'F8FAFC' : undefined;
-        const textColor = isHighlight ? '064E3B' : '0F172A';
+        const c0 = String(row[0] ?? '').trim();
+        const c1 = String(row[1] ?? '').trim();
+        const joinedLabel = `${c0} ${c1}`.toUpperCase();
+        const isBanner =
+          (c0.startsWith('===') ||
+            (c0.length > 0 && row.slice(1).every((c) => String(c ?? '').trim() === ''))) &&
+          !/\b(TOTAL|SHARE|RILLCOD)\b/.test(joinedLabel);
+        const isHighlight = /\b(GRAND TOTAL|SUBTOTAL|TERM TOTAL|NET DUE|NET DISTRIBUTABLE|SCHOOL SHARE)\b/.test(joinedLabel) ||
+          /^TOTAL\b/.test(c0.toUpperCase()) ||
+          /^TOTAL\b/.test(c1.toUpperCase());
+
+        if (isBanner) {
+          const bannerLabel = c0.replace(/^=+\s*|\s*=+$/g, '').trim();
+          const spanCell = `<w:tc><w:tcPr><w:tcW w:w="${contentWidth}" w:type="dxa"/><w:gridSpan w:val="${page.head.length}"/><w:shd w:val="clear" w:color="auto" w:fill="E2E8F0"/><w:vAlign w:val="center"/><w:tcMar><w:top w:w="75" w:type="dxa"/><w:bottom w:w="75" w:type="dxa"/><w:left w:w="110" w:type="dxa"/><w:right w:w="110" w:type="dxa"/></w:tcMar></w:tcPr>${pText(bannerLabel, {
+            bold: true,
+            color: '0F172A',
+            align: 'left',
+            size: 18,
+            spaceAfter: 0,
+          })}</w:tc>`;
+          return `<w:tr><w:trPr><w:cantSplit/></w:trPr>${spanCell}</w:tr>`;
+        }
+
+        const fill = isHighlight ? 'F1F5F9' : rIdx % 2 === 1 ? 'F8FAFC' : undefined;
+        const textColor = '0F172A';
         const cells = page.head
           .map((_, cIdx) => {
             const raw = row[cIdx];
             const text = raw === null || raw === undefined ? '' : String(raw);
             return makeCell(text, colWidths[cIdx], {
               fill,
-              bold: isBanner || isHighlight || cIdx === 0 || cIdx === page.head.length - 1,
+              bold: isHighlight || (cIdx === 1 && page.head[0]?.trim() === '#'),
               color: textColor,
-              align: cIdx === 0 ? 'left' : 'right',
-              size: isBanner ? 18 : 19,
+              align: colSpecs[cIdx].align,
+              size: isHighlight ? 19 : 18,
             });
           })
           .join('');
@@ -553,29 +592,82 @@ export async function downloadStructuredPdf(
     }
 
     const headRow = page.head.map((h) => pdfSafeText(h));
-    const bodyRows = page.body.map((r) => r.map((c) => pdfSafeText(c)));
+    const pageW = doc.internal.pageSize.getWidth();
+    const pageH = doc.internal.pageSize.getHeight();
+    const marginLR = 12;
+    const usableW = pageW - marginLR * 2;
+    const pdfColSpecs = computeSmartColumns(page.head, usableW * 10);
+    const pdfTotalSpec = pdfColSpecs.reduce((s, c) => s + c.width, 0) || 1;
+    const columnStyles: Record<number, { cellWidth: number; halign: 'left' | 'center' | 'right' }> = {};
+    pdfColSpecs.forEach((spec, cIdx) => {
+      columnStyles[cIdx] = {
+        cellWidth: Number(((spec.width / pdfTotalSpec) * usableW).toFixed(2)),
+        halign: spec.align,
+      };
+    });
+
+    const bodyRows = page.body.map((r) => {
+      const c0 = pdfSafeText(r[0]);
+      const isBanner =
+        c0.startsWith('===') ||
+        (c0.length > 0 && r.slice(1).every((c) => pdfSafeText(c) === '') && !/\b(TOTAL|SHARE|RILLCOD)\b/i.test(c0));
+      if (isBanner) {
+        return [
+          {
+            content: c0.replace(/^=+\s*|\s*=+$/g, '').trim(),
+            colSpan: page.head.length,
+            styles: {
+              fillColor: [226, 232, 240],
+              textColor: [15, 23, 42],
+              fontStyle: 'bold',
+              halign: 'left',
+              fontSize: 8.5,
+              cellPadding: { top: 2.8, right: 3, bottom: 2.8, left: 3 },
+            },
+          },
+        ];
+      }
+      return r.map((c) => pdfSafeText(c));
+    });
+
     const tableOpts = {
       startY: tableStartY,
+      margin: { top: 14, right: marginLR, bottom: 15, left: marginLR },
       head: [headRow],
       body: bodyRows,
       theme: 'grid',
+      columnStyles,
       headStyles: {
         fillColor: [15, 23, 42],
         textColor: [255, 255, 255],
         fontStyle: 'bold',
-        fontSize: 9,
-        cellPadding: 3,
+        fontSize: 8.5,
+        cellPadding: 2.6,
       },
       styles: {
-        fontSize: 9,
+        fontSize: 8.5,
         fontStyle: 'normal',
-        cellPadding: 2.8,
+        cellPadding: 2.3,
         textColor: [15, 23, 42],
         lineColor: [148, 163, 184],
-        lineWidth: 0.25,
+        lineWidth: 0.2,
+        overflow: 'linebreak',
       },
       alternateRowStyles: {
         fillColor: [248, 250, 252],
+      },
+      didParseCell: (hookData: any) => {
+        if (hookData.section !== 'body') return;
+        const rawRow = hookData.row?.raw;
+        if (!Array.isArray(rawRow) || (rawRow[0] && typeof rawRow[0] === 'object')) return;
+        const label = `${String(rawRow[0] ?? '')} ${String(rawRow[1] ?? '')}`.toUpperCase();
+        if (/\b(GRAND TOTAL|SUBTOTAL|TERM TOTAL|NET DUE|NET DISTRIBUTABLE|SCHOOL SHARE)\b/.test(label)) {
+          hookData.cell.styles.fontStyle = 'bold';
+          hookData.cell.styles.fillColor = label.includes('GRAND TOTAL') || label.includes('NET DUE')
+            ? [241, 245, 249]
+            : [248, 250, 252];
+          hookData.cell.styles.textColor = [15, 23, 42];
+        }
       },
     };
 
@@ -586,26 +678,43 @@ export async function downloadStructuredPdf(
     }
 
     if (page.signatories && page.signatories.length > 0) {
-      const finalY = ((doc as unknown as { lastAutoTable?: { finalY?: number } }).lastAutoTable?.finalY ?? 135) + 14;
-      let y = Math.min(finalY, orientation === 'landscape' ? 164 : 246);
-      doc.setFontSize(10);
+      const lastY = (doc as unknown as { lastAutoTable?: { finalY?: number } }).lastAutoTable?.finalY ?? 135;
+      const neededH = page.signatories.length * 12 + 16;
+      let y = lastY + 12;
+      if (y + neededH > pageH - 14) {
+        doc.addPage('a4', orientation);
+        y = 22;
+      }
+      doc.setFontSize(9.5);
       for (const sig of page.signatories) {
         doc.setFont('helvetica', 'bold');
         doc.setTextColor(30, 41, 59);
-        doc.text(`${pdfSafeText(sig.role)}:`, 14, y);
+        doc.text(`${pdfSafeText(sig.role)}:`, marginLR, y);
         doc.setTextColor(15, 23, 42);
-        doc.text(pdfSafeText(sig.name) || '____________________________', 50, y);
+        doc.text(pdfSafeText(sig.name) || '____________________________', marginLR + 36, y);
         doc.setDrawColor(15, 23, 42);
-        const lineX = orientation === 'landscape' ? 210 : 135;
-        doc.line(lineX, y, lineX + 66, y);
+        const lineX = orientation === 'landscape' ? 210 : 132;
+        doc.line(lineX, y, lineX + 64, y);
         doc.setFont('helvetica', 'normal');
-        doc.setFontSize(8.5);
-        doc.text('Sign/Date', lineX + 24, y + 4.5);
-        doc.setFontSize(10);
+        doc.setFontSize(8);
+        doc.text('Sign / Date', lineX + 24, y + 4);
+        doc.setFontSize(9.5);
         y += 12;
       }
     }
   });
+
+  // Add crisp page numbers to every page
+  const totalPages = typeof doc.getNumberOfPages === 'function' ? doc.getNumberOfPages() : 1;
+  for (let p = 1; p <= totalPages; p++) {
+    doc.setPage(p);
+    const pw = doc.internal.pageSize.getWidth();
+    const ph = doc.internal.pageSize.getHeight();
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(8);
+    doc.setTextColor(100, 116, 139);
+    doc.text(`Page ${p} of ${totalPages}`, pw - 12, ph - 7, { align: 'right' });
+  }
 
   const safeFile = filename.toLowerCase().endsWith('.pdf') ? filename : `${filename}.pdf`;
   doc.save(safeFile);

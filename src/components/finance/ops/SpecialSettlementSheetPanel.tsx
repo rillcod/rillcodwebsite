@@ -269,6 +269,7 @@ export function SpecialSettlementSheetPanel({
   const [previewZoomMode, setPreviewZoomMode] = useState<'fit' | 'custom'>('fit');
   const [previewCustomZoom, setPreviewCustomZoom] = useState(0.85);
   const [previewFullscreen, setPreviewFullscreen] = useState(false);
+  const [pageOrientation, setPageOrientation] = useState<'portrait' | 'landscape'>('portrait');
   const [previewContainerWidth, setPreviewContainerWidth] = useState(960);
   const [measuredSheetHeight, setMeasuredSheetHeight] = useState<number | null>(null);
   const previewWrapRef = useRef<HTMLDivElement | null>(null);
@@ -943,22 +944,22 @@ export function SpecialSettlementSheetPanel({
     const sigBlock = `
       <div class="sigs">
         <div class="sig-card">
-          <div class="sig-role">Prepared by:</div>
-          <div class="sig-name">${escapeHtml(cfg.preparedBy || '__________________________')}</div>
           <div class="sig-space"></div>
-          <div class="sig-line">Sign / Date</div>
+          <div class="sig-rule"></div>
+          <div class="sig-name">${escapeHtml(cfg.preparedBy || '______________________')}</div>
+          <div class="sig-role">Prepared by · Sign &amp; Date</div>
         </div>
         <div class="sig-card">
-          <div class="sig-role">Audited by:</div>
-          <div class="sig-name">${escapeHtml(cfg.auditedBy || '__________________________')}</div>
           <div class="sig-space"></div>
-          <div class="sig-line">Sign / Date</div>
+          <div class="sig-rule"></div>
+          <div class="sig-name">${escapeHtml(cfg.auditedBy || '______________________')}</div>
+          <div class="sig-role">Audited by · Sign &amp; Date</div>
         </div>
         <div class="sig-card">
-          <div class="sig-role">Approved by:</div>
-          <div class="sig-name">${escapeHtml(cfg.approvedBy || '__________________________')}</div>
           <div class="sig-space"></div>
-          <div class="sig-line">Sign / Date</div>
+          <div class="sig-rule"></div>
+          <div class="sig-name">${escapeHtml(cfg.approvedBy || '______________________')}</div>
+          <div class="sig-role">Approved by · Sign &amp; Date</div>
         </div>
       </div>`;
 
@@ -1322,76 +1323,77 @@ export function SpecialSettlementSheetPanel({
         ? `${cfg.documentTitle} — School Share Summary`
         : `${cfg.documentTitle} — Consolidated 2-Doc Pack`;
 
+    const isPortrait = pageOrientation === 'portrait';
     const html = `<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${escapeHtml(titleLabel)}</title>
 <style>
-  @page { size: A4 landscape; margin: 9mm; }
+  @page { size: A4 ${isPortrait ? 'portrait' : 'landscape'}; margin: ${isPortrait ? '11mm 10mm' : '9mm'}; }
   * { box-sizing: border-box; margin: 0; padding: 0; }
   body { font-family: 'Segoe UI', system-ui, Arial, sans-serif; color: #0f172a; background: ${embeddedPreview ? 'transparent' : '#e2e8f0'}; padding: ${embeddedPreview ? '10px' : '14px'}; -webkit-print-color-adjust: exact; print-color-adjust: exact; font-variant-numeric: tabular-nums; }
-  .toolbar { max-width: 279mm; margin: 0 auto 12px; display: ${embeddedPreview ? 'none' : 'flex'}; align-items: center; justify-content: space-between; gap: 10px; padding: 9px 14px; background: #fff; border: 1px solid #cbd5e1; border-radius: 10px; }
+  .toolbar { max-width: ${isPortrait ? '194mm' : '279mm'}; margin: 0 auto 12px; display: ${embeddedPreview ? 'none' : 'flex'}; align-items: center; justify-content: space-between; gap: 10px; padding: 9px 14px; background: #fff; border: 1px solid #cbd5e1; border-radius: 10px; }
   .tb-btn { border: 1px solid #cbd5e1; background: #fff; color: #0f172a; font-size: 13px; font-weight: 800; padding: 7px 14px; border-radius: 8px; cursor: pointer; }
   .tb-btn-primary { background: #0f172a; border-color: #0f172a; color: #fff; }
-  .doc-page { max-width: 279mm; min-height: 186mm; display: flex; flex-direction: column; margin: 0 auto 16px; background: #fff; padding: 9mm 11mm 8mm; border-radius: 8px; box-shadow: 0 3px 16px rgba(15,23,42,.10); }
-  .doc-bottom { margin-top: auto; padding-top: 10px; break-inside: avoid; }
-  .doc-header { border-top: 3.5px solid #0f172a; border-bottom: 2px solid #0f172a; padding: 7px 0 8px; margin-bottom: 10px; }
-  .doc-header-inner { display: flex; align-items: center; justify-content: space-between; gap: 14px; }
+  .doc-page { max-width: ${isPortrait ? '194mm' : '279mm'}; display: block; margin: 0 auto 18px; background: #fff; padding: ${isPortrait ? '10mm 10mm 9mm' : '9mm 11mm 8mm'}; border-radius: 8px; box-shadow: 0 3px 16px rgba(15,23,42,.10); }
+  .doc-bottom { margin-top: ${isPortrait ? '22px' : '14px'}; padding-top: 6px; break-inside: avoid; page-break-inside: avoid; }
+  .doc-header { border-top: 3.5px solid #0f172a; border-bottom: 2px solid #0f172a; padding: 7px 0 8px; margin-bottom: ${isPortrait ? '12px' : '10px'}; }
+  .doc-header-inner { display: flex; align-items: center; justify-content: space-between; gap: ${isPortrait ? '10px' : '14px'}; }
   .doc-header-text { flex: 1; min-width: 0; text-align: center; }
-  .doc-logo { width: 62px; height: 62px; object-fit: contain; flex-shrink: 0; }
-  .doc-logo-spacer { width: 62px; flex-shrink: 0; }
-  .doc-logo-right { width: 52px; height: 52px; object-fit: contain; flex-shrink: 0; opacity: 0.95; }
-  .doc-title { font-size: 20px; font-weight: 900; letter-spacing: 0.35px; text-transform: uppercase; color: #0f172a; line-height: 1.15; }
-  .doc-sub { font-size: 14px; font-weight: 800; color: #1e293b; margin-top: 3px; text-transform: uppercase; }
-  .doc-tag { font-size: 10.5px; font-weight: 700; color: #334155; margin-top: 4px; letter-spacing: 0.2px; }
-  .kpi-row { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin-bottom: 10px; break-inside: avoid; }
-  .kpi-card { border: 1.5px solid #64748b; border-radius: 6px; padding: 6px 10px; background: #fff; text-align: center; }
+  .doc-logo { width: ${isPortrait ? '52px' : '62px'}; height: ${isPortrait ? '52px' : '62px'}; object-fit: contain; flex-shrink: 0; }
+  .doc-logo-spacer { width: ${isPortrait ? '52px' : '62px'}; flex-shrink: 0; }
+  .doc-logo-right { width: ${isPortrait ? '44px' : '52px'}; height: ${isPortrait ? '44px' : '52px'}; object-fit: contain; flex-shrink: 0; opacity: 0.95; }
+  .doc-title { font-size: ${isPortrait ? '17px' : '20px'}; font-weight: 900; letter-spacing: 0.3px; text-transform: uppercase; color: #0f172a; line-height: 1.18; }
+  .doc-sub { font-size: ${isPortrait ? '12px' : '14px'}; font-weight: 800; color: #1e293b; margin-top: 3px; text-transform: uppercase; }
+  .doc-tag { font-size: ${isPortrait ? '9.5px' : '10.5px'}; font-weight: 700; color: #334155; margin-top: 4px; letter-spacing: 0.15px; }
+  .kpi-row { display: grid; grid-template-columns: repeat(4, 1fr); gap: ${isPortrait ? '6px' : '8px'}; margin-bottom: ${isPortrait ? '12px' : '10px'}; break-inside: avoid; }
+  .kpi-card { border: 1.25px solid #64748b; border-radius: 5px; padding: ${isPortrait ? '6px 6px' : '6px 10px'}; background: #fff; text-align: center; }
   .kpi-focus { border: 2px solid #0f172a; background: #f8fafc; }
-  .kpi-lbl { font-size: 9.5px; font-weight: 800; text-transform: uppercase; letter-spacing: 0.3px; color: #475569; }
-  .kpi-val { font-size: 16px; font-weight: 900; color: #0f172a; margin-top: 2px; }
-  .doc-foot { margin-top: 8px; padding-top: 5px; border-top: 1px solid #cbd5e1; text-align: center; font-size: 9.5px; font-weight: 700; color: #475569; letter-spacing: 0.2px; }
-  .audit-strip { margin-top: 8px; padding: 4.5px 9px; border: 1px solid #94a3b8; border-radius: 4px; background: #f8fafc; text-align: center; font-size: 9px; font-weight: 700; color: #0f172a; letter-spacing: 0.15px; }
-  table { width: 100%; border-collapse: collapse; margin-bottom: 10px; font-size: 13.5px; }
-  thead th { background: #0f172a; color: #fff; font-size: 11.5px; font-weight: 800; text-transform: uppercase; letter-spacing: 0.35px; padding: 8px 11px; border: 1.5px solid #0f172a; text-align: left; }
-  tbody td { padding: 8.5px 11px; border: 1.5px solid #64748b; color: #0f172a; font-weight: 700; line-height: 1.25; }
-  .admin-page thead th { padding: 6.5px 10px; font-size: 11px; }
-  .admin-page tbody td { padding: 6px 10px; font-size: 12.5px; }
-  .compact-page thead th { padding: 5px 8px; font-size: 10px; }
-  .compact-page tbody td { padding: 4.5px 8px; font-size: 11.5px; }
+  .kpi-lbl { font-size: ${isPortrait ? '8.5px' : '9.5px'}; font-weight: 800; text-transform: uppercase; letter-spacing: 0.25px; color: #475569; }
+  .kpi-val { font-size: ${isPortrait ? '13.5px' : '16px'}; font-weight: 900; color: #0f172a; margin-top: 2px; }
+  .doc-foot { margin-top: 12px; padding-top: 6px; border-top: 1px solid #cbd5e1; text-align: center; font-size: 9px; font-weight: 700; color: #475569; letter-spacing: 0.2px; }
+  .audit-strip { margin-top: 10px; padding: 5px 9px; border: 1px solid #94a3b8; border-radius: 4px; background: #f8fafc; text-align: center; font-size: 8.5px; font-weight: 700; color: #0f172a; letter-spacing: 0.15px; }
+  table { width: 100%; border-collapse: collapse; margin-bottom: 10px; font-size: ${isPortrait ? '11.5px' : '13.5px'}; }
+  thead th { background: #0f172a; color: #fff; font-size: ${isPortrait ? '9.5px' : '11.5px'}; font-weight: 800; text-transform: uppercase; letter-spacing: 0.3px; padding: ${isPortrait ? '7px 6px' : '8px 11px'}; border: 1.25px solid #0f172a; text-align: left; }
+  tbody td { padding: ${isPortrait ? '7px 6px' : '8.5px 11px'}; border: 1.25px solid #64748b; color: #0f172a; font-weight: 700; line-height: 1.28; }
+  .admin-page thead th { padding: ${isPortrait ? '6.5px 6px' : '6.5px 10px'}; font-size: ${isPortrait ? '9.5px' : '11px'}; }
+  .admin-page tbody td { padding: ${isPortrait ? '6.5px 6px' : '6px 10px'}; font-size: ${isPortrait ? '11px' : '12.5px'}; }
+  .compact-page thead th { padding: ${isPortrait ? '5px 5px' : '5px 8px'}; font-size: ${isPortrait ? '8.5px' : '10px'}; }
+  .compact-page tbody td { padding: ${isPortrait ? '4.5px 5px' : '4.5px 8px'}; font-size: ${isPortrait ? '10px' : '11.5px'}; }
   .compact-page .doc-header { padding: 5px 0; margin-bottom: 6px; }
-  .compact-page .doc-logo { width: 48px; height: 48px; }
-  .compact-page .doc-logo-right { width: 42px; height: 42px; }
-  .compact-page .doc-title { font-size: 17px; }
-  .compact-page .kpi-row { margin-bottom: 6px; }
-  .compact-page .kpi-card { padding: 4px 8px; }
-  .compact-page .kpi-val { font-size: 14px; }
-  .compact-page .sig-space { height: 22px; }
-  .item-col { font-weight: 800; text-transform: uppercase; font-size: 12.5px; letter-spacing: 0.15px; }
-  .admin-page .item-col { font-size: 12px; }
-  .compact-page .item-col { font-size: 11px; }
-  .num-col { text-align: right; font-weight: 800; font-size: 13.5px; white-space: nowrap; }
-  .admin-page .num-col { font-size: 12.5px; }
-  .compact-page .num-col { font-size: 11.5px; }
-  .grand-col { background: #f8fafc; font-weight: 900; font-size: 14px; }
+  .compact-page .doc-logo { width: 42px; height: 42px; }
+  .compact-page .doc-logo-right { width: 36px; height: 36px; }
+  .compact-page .doc-title { font-size: ${isPortrait ? '14.5px' : '17px'}; }
+  .compact-page .kpi-row { margin-bottom: 7px; }
+  .compact-page .kpi-card { padding: 4px 6px; }
+  .compact-page .kpi-val { font-size: 12.5px; }
+  .compact-page .sig-space { height: 28px; }
+  .item-col { font-weight: 800; text-transform: uppercase; font-size: ${isPortrait ? '10.5px' : '12.5px'}; letter-spacing: 0.1px; }
+  .admin-page .item-col { font-size: ${isPortrait ? '10.5px' : '12px'}; }
+  .compact-page .item-col { font-size: ${isPortrait ? '9.5px' : '11px'}; }
+  .num-col { text-align: right; font-weight: 800; font-size: ${isPortrait ? '11px' : '13.5px'}; white-space: nowrap; }
+  .admin-page .num-col { font-size: ${isPortrait ? '10.5px' : '12.5px'}; }
+  .compact-page .num-col { font-size: ${isPortrait ? '10px' : '11.5px'}; }
+  .grand-col { background: #f8fafc; font-weight: 900; font-size: ${isPortrait ? '11.5px' : '14px'}; }
   tr.subtotal-row td { background: #f1f5f9; font-weight: 900; border-top: 2px solid #334155; }
-  tr.sec-banner td { background: #e2e8f0; color: #0f172a; font-weight: 900; font-size: 11px; letter-spacing: 0.45px; text-transform: uppercase; padding: 5px 10px; }
-  tr.highlight-row td { background: #ecfdf5; color: #064e3b; font-weight: 900; font-size: 14px; border-top: 2px solid #047857; border-bottom: 2px solid #047857; }
-  .bank-box { margin-top: 6px; margin-bottom: 10px; border: 1.5px solid #0f172a; border-radius: 6px; padding: 7px 12px; background: #fff; break-inside: avoid; }
-  .bank-title { font-size: 10.5px; font-weight: 900; text-transform: uppercase; letter-spacing: 0.45px; color: #0f172a; border-bottom: 1px solid #cbd5e1; padding-bottom: 4px; margin-bottom: 5px; }
-  .bank-grid { display: flex; flex-wrap: wrap; gap: 16px; }
-  .bank-card { flex: 1; min-width: 200px; }
-  .bank-name { font-size: 11px; font-weight: 800; color: #334155; text-transform: uppercase; }
-  .bank-acct { font-size: 15.5px; font-weight: 900; font-family: monospace; letter-spacing: 1px; color: #0f172a; margin: 1px 0; }
-  .bank-holder { font-size: 11.5px; font-weight: 700; color: #1e293b; }
-  .sigs { margin-top: 10px; display: grid; grid-template-columns: repeat(3, 1fr); gap: 22px; break-inside: avoid; }
-  .sig-card { display: flex; flex-direction: column; }
-  .sig-role { font-size: 11px; font-weight: 800; text-transform: uppercase; letter-spacing: 0.3px; color: #475569; }
-  .sig-name { font-size: 13.5px; font-weight: 900; color: #0f172a; margin-top: 2px; }
-  .sig-space { height: 32px; }
-  .sig-line { border-top: 1.5px solid #0f172a; padding-top: 4px; text-align: center; font-size: 11px; font-weight: 700; color: #334155; }
+  tr.sec-banner td { background: #e2e8f0; color: #0f172a; font-weight: 900; font-size: ${isPortrait ? '9.5px' : '11px'}; letter-spacing: 0.4px; text-transform: uppercase; padding: 5px 8px; }
+  tr.highlight-row td { background: #ecfdf5; color: #064e3b; font-weight: 900; font-size: ${isPortrait ? '11.5px' : '14px'}; border-top: 2px solid #047857; border-bottom: 2px solid #047857; }
+  .bank-box { margin-top: 8px; margin-bottom: 14px; border: 1.25px solid #0f172a; border-radius: 5px; padding: 7px 11px; background: #fff; break-inside: avoid; }
+  .bank-title { font-size: 9.5px; font-weight: 900; text-transform: uppercase; letter-spacing: 0.4px; color: #0f172a; border-bottom: 1px solid #cbd5e1; padding-bottom: 3px; margin-bottom: 5px; }
+  .bank-grid { display: flex; flex-wrap: wrap; gap: 14px; }
+  .bank-card { flex: 1; min-width: 170px; }
+  .bank-name { font-size: 10px; font-weight: 800; color: #334155; text-transform: uppercase; }
+  .bank-acct { font-size: 14px; font-weight: 900; font-family: monospace; letter-spacing: 0.8px; color: #0f172a; margin: 1px 0; }
+  .bank-holder { font-size: 10.5px; font-weight: 700; color: #1e293b; }
+  .sigs { margin-top: ${isPortrait ? '28px' : '18px'}; padding-top: 8px; display: grid; grid-template-columns: repeat(3, 1fr); gap: ${isPortrait ? '20px' : '26px'}; break-inside: avoid; page-break-inside: avoid; }
+  .sig-card { display: flex; flex-direction: column; align-items: center; text-align: center; }
+  .sig-space { height: ${isPortrait ? '38px' : '30px'}; width: 100%; }
+  .sig-rule { width: 100%; border-bottom: 1.5px solid #0f172a; margin-bottom: 5px; }
+  .sig-name { font-size: ${isPortrait ? '11.5px' : '12.5px'}; font-weight: 900; color: #0f172a; }
+  .sig-role { font-size: ${isPortrait ? '9px' : '10px'}; font-weight: 700; text-transform: uppercase; letter-spacing: 0.25px; color: #475569; margin-top: 2px; }
   @media print {
     body { background: #fff; padding: 0; }
     .toolbar { display: none !important; }
-    .doc-page { max-width: none; min-height: 186mm; margin: 0; padding: 0; box-shadow: none; border-radius: 0; page-break-after: avoid; }
+    .doc-page { max-width: none; margin: 0; padding: 0; box-shadow: none; border-radius: 0; break-after: auto; page-break-after: auto; }
     .page-break { break-before: page; page-break-before: always; }
-    thead th { background: #f1f5f9 !important; color: #0f172a !important; border: 1.5px solid #0f172a !important; }
+    thead th { background: #f1f5f9 !important; color: #0f172a !important; border: 1.25px solid #0f172a !important; }
     tr.highlight-row td { background: #f8fafc !important; color: #0f172a !important; border-top: 2px solid #0f172a !important; border-bottom: 2px solid #0f172a !important; }
   }
 </style></head><body>
@@ -1399,7 +1401,6 @@ export function SpecialSettlementSheetPanel({
   <strong style="font-size:12px">${escapeHtml(titleLabel)}</strong>
   <div style="display:flex;gap:8px">
     <button type="button" class="tb-btn tb-btn-primary" onclick="window.print()">Print / Save PDF</button>
-    <button type="button" class="tb-btn" onclick="window.close()">Close</button>
     <button type="button" class="tb-btn" onclick="window.close(); if (!window.closed) history.back();">Close</button>
   </div>
 </div>
@@ -1598,8 +1599,8 @@ ${autoPrint ? '<script>window.onload = () => { setTimeout(() => window.print(), 
         }]
         : []),
     ];
-    downloadStructuredDocx(`${fileSlug}.docx`, pages, 'landscape');
-    toast.success(`Downloaded genuine Word document (.docx) with ${pages.length} page${pages.length === 1 ? '' : 's'}.`);
+    downloadStructuredDocx(`${fileSlug}.docx`, pages, pageOrientation);
+    toast.success(`Downloaded genuine Word document (.docx · ${pageOrientation}) with ${pages.length} page${pages.length === 1 ? '' : 's'}.`);
   };
 
   const handleExportPdf = async () => {
@@ -1622,20 +1623,22 @@ ${autoPrint ? '<script>window.onload = () => { setTimeout(() => window.print(), 
         }]
         : []),
     ];
-    await downloadStructuredPdf(`${fileSlug}.pdf`, pages, 'landscape');
-    toast.success(`Downloaded ${pages.length}-page PDF (.pdf).`);
+    await downloadStructuredPdf(`${fileSlug}.pdf`, pages, pageOrientation);
+    toast.success(`Downloaded ${pages.length}-page PDF (.pdf · ${pageOrientation}).`);
   };
 
   const liveCanvasDoc = useMemo(
     () => buildSheetHtml(canvasTab, false, true),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [cfg, calc, canvasTab, currency, startYr],
+    [cfg, calc, canvasTab, currency, startYr, pageOrientation],
   );
 
-  // Responsive A4 Landscape preview scaling (1080px sheet width → fits any phone or desktop cleanly)
-  const SHEET_PX_W = 1080;
+  // Responsive A4 preview scaling (Portrait 800px / Landscape 1080px → fits any phone or desktop cleanly)
+  const SHEET_PX_W = pageOrientation === 'portrait' ? 800 : 1080;
   const pageCount = canvasTab === 'both' && cfg.includeSchoolShareDoc !== false ? 2 : 1;
-  const defaultSheetH = pageCount === 2 ? 1520 : 760;
+  const defaultSheetH = pageOrientation === 'portrait'
+    ? (pageCount === 2 ? 2100 : 1080)
+    : (pageCount === 2 ? 1520 : 760);
   const SHEET_PX_H = measuredSheetHeight && measuredSheetHeight > 200 ? measuredSheetHeight : defaultSheetH;
   const fitScale = Math.min(1, Math.max(0.26, (previewContainerWidth - 20) / SHEET_PX_W));
   const activePreviewScale = previewZoomMode === 'fit' ? fitScale : previewCustomZoom;
@@ -2375,7 +2378,7 @@ ${autoPrint ? '<script>window.onload = () => { setTimeout(() => window.print(), 
               else if (exportFormat === 'docx') handleExportDoc();
               else handleExportXlsx();
             }}
-            className="inline-flex min-h-11 items-center justify-center gap-1.5 rounded-xl bg-emerald-800 hover:bg-emerald-900 px-4 py-2 text-xs font-black text-white shadow-sm transition-colors shrink-0"
+            className="inline-flex min-h-11 items-center justify-center gap-1.5 rounded-xl bg-primary hover:bg-primary/90 px-4 py-2 text-xs font-black text-primary-foreground shadow-sm transition-colors shrink-0"
           >
             <ArrowDownTrayIcon className="h-4 w-4" />
             <span>Export</span>
@@ -2423,6 +2426,22 @@ ${autoPrint ? '<script>window.onload = () => { setTimeout(() => window.print(), 
               ))}
             </div>
             <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+              <div className="inline-flex items-center rounded-lg border border-border bg-background p-0.5">
+                <button
+                  type="button"
+                  onClick={() => { setPageOrientation('portrait'); setMeasuredSheetHeight(null); }}
+                  className={`px-2 py-1 rounded-md text-[10px] font-black transition-colors ${pageOrientation === 'portrait' ? 'bg-primary text-primary-foreground' : 'text-muted-foreground hover:text-foreground'}`}
+                >
+                  Portrait
+                </button>
+                <button
+                  type="button"
+                  onClick={() => { setPageOrientation('landscape'); setMeasuredSheetHeight(null); }}
+                  className={`px-2 py-1 rounded-md text-[10px] font-black transition-colors ${pageOrientation === 'landscape' ? 'bg-primary text-primary-foreground' : 'text-muted-foreground hover:text-foreground'}`}
+                >
+                  Landscape
+                </button>
+              </div>
               <div className="inline-flex items-center rounded-lg border border-border bg-background overflow-hidden">
                 <button
                   type="button"
