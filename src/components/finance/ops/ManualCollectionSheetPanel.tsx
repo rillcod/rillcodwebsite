@@ -193,6 +193,8 @@ export function ManualCollectionSheetPanel({
   const [docRole, setDocRole] = useState<'billing_statement' | 'collection_schedule'>('billing_statement');
   const [allTermsMode, setAllTermsMode] = useState(false);
   const [allTermsVersion, setAllTermsVersion] = useState(0);
+  const [excludedTermKeys, setExcludedTermKeys] = useState<string[]>([]);
+  const [splitTermsByPage, setSplitTermsByPage] = useState(false);
   const [onlyMissingReceipt, setOnlyMissingReceipt] = useState(false);
 
   useEffect(() => {
@@ -1075,14 +1077,29 @@ export function ManualCollectionSheetPanel({
     return found.sort((a, b) => `${a.year}-${a.term}`.localeCompare(`${b.year}-${b.term}`));
   }, [schoolId, entries, allTermsVersion, sectionScope, sheetSearch, onlyMissingReceipt]);
 
+  const selectedTermBuckets = useMemo(
+    () => allSavedTermBuckets.filter((b) => !excludedTermKeys.includes(b.key)),
+    [allSavedTermBuckets, excludedTermKeys],
+  );
   const allTermsTotalCount = useMemo(
-    () => allSavedTermBuckets.reduce((s, b) => s + b.rows.length, 0),
-    [allSavedTermBuckets],
+    () => selectedTermBuckets.reduce((s, b) => s + b.rows.length, 0),
+    [selectedTermBuckets],
   );
   const allTermsGrandAmount = useMemo(
-    () => allSavedTermBuckets.reduce((s, b) => s + b.totalAmount, 0),
-    [allSavedTermBuckets],
+    () => selectedTermBuckets.reduce((s, b) => s + b.totalAmount, 0),
+    [selectedTermBuckets],
   );
+
+  const toggleTermBucket = (key: string) => {
+    setExcludedTermKeys((prev) => {
+      if (prev.includes(key)) return prev.filter((k) => k !== key);
+      if (allSavedTermBuckets.length - prev.length <= 1) {
+        toast.info('Keep at least one term checked.');
+        return prev;
+      }
+      return [...prev, key];
+    });
+  };
 
   // ── Build Clean, Professional Print-Friendly PDF HTML (Detailed | Executive | Compact) ──
   const buildSheetHtml = (
@@ -1094,9 +1111,9 @@ export function ManualCollectionSheetPanel({
   ) => {
     const activeDisplay = mode === 'blank' ? 'detailed' : (overrideDisplay ?? pdfDisplayMode);
     const activeSort = overrideSort ?? sortBy;
-    const isCombinedMaster = mode === 'filled' && allTermsMode && allSavedTermBuckets.length > 0;
+    const isCombinedMaster = mode === 'filled' && allTermsMode && selectedTermBuckets.length > 0;
     const combinedBuckets = isCombinedMaster
-      ? allSavedTermBuckets.map((b) => ({ ...b, rows: sortPaymentRows(b.rows, activeSort) }))
+      ? selectedTermBuckets.map((b) => ({ ...b, rows: sortPaymentRows(b.rows, activeSort) }))
       : [];
     const rawScope = isCombinedMaster
       ? combinedBuckets.flatMap((b) => b.rows)
@@ -1197,7 +1214,7 @@ export function ManualCollectionSheetPanel({
               </tr>`,
           )
           .join('')
-        : isCombinedMaster
+        : isCombinedMaster && !splitTermsByPage
           ? combinedBuckets
             .map((b) => {
               const bReceipted = b.rows.filter((x) => Boolean(x.receipt_no?.trim())).length;
@@ -1214,6 +1231,8 @@ export function ManualCollectionSheetPanel({
               `;
             })
             .join('')
+        : isCombinedMaster && splitTermsByPage
+          ? ''
         : useClassGrouping
           ? printGroups
             .map(
@@ -1391,7 +1410,38 @@ tbody tr.class-band td{background:${isCompact ? '#f1f5f9' : '#ccfbf1'}!important
   ${mode === 'filled' && rateNum > 0 ? `<div><strong>Rate:</strong> ${fmtMoney(rateNum)}</div>` : ''}
 </div>
 
-${!isExecutive ? `
+${!isExecutive ? (isCombinedMaster && splitTermsByPage ? combinedBuckets.map((b, bIdx) => {
+  const bRec = b.rows.filter((x) => Boolean(x.receipt_no?.trim())).length;
+  return `<div style="${bIdx > 0 ? 'break-before:page;page-break-before:always;padding-top:4px;' : ''}">
+    <div style="display:flex;justify-content:space-between;align-items:center;background:#0f172a;color:#fff;padding:7px 10px;border-radius:5px 5px 0 0;font-size:11px;font-weight:900;text-transform:uppercase;letter-spacing:.4px">
+      <span>${escapeHtml(b.label)}</span>
+      <span style="color:#e2e8f0;font-weight:800">${b.rows.length} Student${b.rows.length === 1 ? '' : 's'} · ${bRec} Receipted · ${fmtMoney(b.totalAmount)}</span>
+    </div>
+    <table style="margin-top:0">
+      <thead>
+        <tr>
+          <th style="width:4%;text-align:center">#</th>
+          <th style="width:34%">Student Full Name</th>
+          <th style="width:14%;text-align:center">Class</th>
+          <th style="width:15%;text-align:right">Amount (${currency === 'USD' ? '$' : '₦'})</th>
+          <th style="width:17%;text-align:center">Receipt No.</th>
+          <th style="width:16%;text-align:center">Date of Payment</th>
+        </tr>
+      </thead>
+      <tbody>${b.rows.map((e, idx) => renderRow(e, idx + 1)).join('')}</tbody>
+      <tfoot>
+        <tr style="background:#f1f5f9;font-weight:900;border-top:2px solid #0f172a">
+          <td style="text-align:center;border:1px solid #64748b">—</td>
+          <td style="font-weight:900;text-transform:uppercase;color:#0f172a;border:1px solid #64748b">${escapeHtml(b.label)} TOTAL (${b.rows.length})</td>
+          <td style="text-align:center;border:1px solid #64748b">${escapeHtml(sectionScopeLabel || 'All')}</td>
+          <td style="text-align:right;font-weight:900;color:#0f172a;border:1px solid #64748b">${fmtMoney(b.totalAmount)}</td>
+          <td style="text-align:center;font-weight:800;border:1px solid #64748b">${bRec} Receipted</td>
+          <td style="text-align:center;border:1px solid #64748b">—</td>
+        </tr>
+      </tfoot>
+    </table>
+  </div>`;
+}).join('') : `
 <table>
   <thead>
     <tr>
@@ -1406,7 +1456,7 @@ ${!isExecutive ? `
   <tbody>${rowsHtml}</tbody>
   ${tfootHtml}
 </table>
-` : ''}
+`) : ''}
 
 ${effectiveShowBottomSummary ? (mode === 'filled' ? `
 <div class="totals-bar keep">
@@ -2184,7 +2234,8 @@ ${autoPrint ? '<script>window.onload = () => { setTimeout(() => window.print(), 
         )}
       </div>
 
-      {/* Fast Phone-First Add Row (Keyboard + Touch Fluid) */}
+      {/* Fast Phone-First Add Row (Hidden in Master All-Terms Mode to keep workspace calm & uncrowded) */}
+      {!allTermsMode && (
       <div className="rounded-2xl border-2 border-teal-500/30 bg-teal-500/[0.03] p-3.5 space-y-2.5">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2">
@@ -2393,9 +2444,10 @@ ${autoPrint ? '<script>window.onload = () => { setTimeout(() => window.print(), 
           </div>
         </div>
       </div>
+      )}
 
-      {/* 3. Full-CRUD Editable Sheet */}
-      {entries.length > 0 && (
+      {/* 3. Full-CRUD Editable Sheet (Single Term Mode only) */}
+      {!allTermsMode && entries.length > 0 && (
         <div className="rounded-2xl border border-border bg-card overflow-hidden">
           <div className="flex flex-wrap items-center justify-between gap-2 px-3.5 py-2.5 bg-muted/30 border-b border-border">
             <div className="flex flex-wrap items-center gap-2">
@@ -2561,43 +2613,85 @@ ${autoPrint ? '<script>window.onload = () => { setTimeout(() => window.print(), 
         </div>
       )}
 
-      {/* Scalable All-Terms Master View (Shows ALL Saved Years & Terms Separated Cleanly in One View) */}
+      {/* Scalable All-Terms Master View (Calm, Uncrowded + Intelligent Term Checkboxes + Single/Split Toggle) */}
       {allTermsMode && allSavedTermBuckets.length > 0 && (
         <div className="rounded-2xl border-2 border-emerald-600/35 bg-card overflow-hidden shadow-sm">
-          <div className="flex flex-wrap items-center justify-between gap-2 px-3.5 py-2.5 bg-emerald-500/10 border-b border-border">
-            <div className="flex flex-wrap items-center gap-2">
-              <span className="text-xs font-black text-emerald-950 dark:text-emerald-200">
-                Master Register · {allTermsTotalCount} Students · {fmtMoney(allTermsGrandAmount)}
-              </span>
-              <span className="rounded-full bg-card border border-border px-2 py-0.5 text-[10px] font-black text-muted-foreground">
-                {allSavedTermBuckets.length} Term{allSavedTermBuckets.length === 1 ? '' : 's'}
-              </span>
+          <div className="p-3.5 bg-emerald-500/10 border-b border-border space-y-2.5">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="text-xs font-black text-emerald-950 dark:text-emerald-200">
+                  {allTermsTotalCount} Students · {fmtMoney(allTermsGrandAmount)}
+                </span>
+                <span className="rounded-full bg-card border border-border px-2 py-0.5 text-[10px] font-black text-muted-foreground">
+                  {selectedTermBuckets.length} of {allSavedTermBuckets.length} Term{allSavedTermBuckets.length === 1 ? '' : 's'}
+                </span>
+              </div>
+              <div className="flex flex-wrap items-center gap-1.5">
+                <div className="inline-flex rounded-lg border border-border bg-card p-0.5">
+                  <button
+                    type="button"
+                    onClick={() => setSplitTermsByPage(false)}
+                    className={`px-2.5 py-1 rounded-md text-[11px] font-black transition-colors ${!splitTermsByPage ? 'bg-slate-900 text-white dark:bg-primary dark:text-primary-foreground' : 'text-muted-foreground hover:text-foreground'}`}
+                  >
+                    Single Doc
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setSplitTermsByPage(true)}
+                    className={`px-2.5 py-1 rounded-md text-[11px] font-black transition-colors ${splitTermsByPage ? 'bg-slate-900 text-white dark:bg-primary dark:text-primary-foreground' : 'text-muted-foreground hover:text-foreground'}`}
+                  >
+                    Split by Page
+                  </button>
+                </div>
+                <input
+                  type="search"
+                  aria-label="Search across all terms"
+                  value={sheetSearch}
+                  onChange={(e) => setSheetSearch(e.target.value)}
+                  placeholder="Search…"
+                  className="w-28 sm:w-40 min-h-8 px-2.5 py-1 rounded-lg border border-border bg-background text-xs text-foreground"
+                />
+                <select
+                  aria-label="Sort master register"
+                  value={sortBy}
+                  onChange={(e) => setSortBy(e.target.value as typeof sortBy)}
+                  className="min-h-8 px-2 py-1 rounded-lg border border-border bg-background text-xs font-bold text-foreground"
+                >
+                  <option value="class_name">Class → Name</option>
+                  <option value="name_asc">Name (A–Z)</option>
+                  <option value="date_desc">Date</option>
+                  <option value="receipt_asc">Receipt #</option>
+                </select>
+              </div>
             </div>
+
+            {/* Intelligent Checkboxes: Pick Any Combination of Saved Terms & Years */}
             <div className="flex flex-wrap items-center gap-1.5">
-              <input
-                type="search"
-                aria-label="Search across all terms"
-                value={sheetSearch}
-                onChange={(e) => setSheetSearch(e.target.value)}
-                placeholder="Search all terms…"
-                className="w-32 sm:w-44 min-h-8 px-2.5 py-1 rounded-lg border border-border bg-background text-xs text-foreground"
-              />
-              <select
-                aria-label="Sort master register"
-                value={sortBy}
-                onChange={(e) => setSortBy(e.target.value as typeof sortBy)}
-                className="min-h-8 px-2 py-1 rounded-lg border border-border bg-background text-xs font-bold text-foreground"
-              >
-                <option value="class_name">Class → Name</option>
-                <option value="name_asc">Name (A–Z)</option>
-                <option value="date_desc">Date</option>
-                <option value="receipt_asc">Receipt #</option>
-              </select>
+              {allSavedTermBuckets.map((b) => {
+                const checked = !excludedTermKeys.includes(b.key);
+                return (
+                  <label
+                    key={`chk-${b.key}`}
+                    className={`inline-flex cursor-pointer items-center gap-1.5 rounded-lg border px-2.5 py-1 text-[11px] font-black transition-colors ${checked
+                      ? 'border-emerald-700 bg-emerald-800 text-white shadow-sm'
+                      : 'border-border bg-card text-muted-foreground hover:text-foreground'
+                      }`}
+                  >
+                    <input
+                      type="checkbox"
+                      checked={checked}
+                      onChange={() => toggleTermBucket(b.key)}
+                      className="h-3.5 w-3.5 accent-emerald-600"
+                    />
+                    <span>{b.label} ({b.rows.length})</span>
+                  </label>
+                );
+              })}
             </div>
           </div>
 
           <div className="divide-y divide-border max-h-[65vh] overflow-y-auto">
-            {allSavedTermBuckets.map((bucket) => {
+            {selectedTermBuckets.map((bucket) => {
               const sortedBucketRows = sortPaymentRows(bucket.rows, sortBy);
               return (
                 <div key={bucket.key} className="divide-y divide-border/70">
