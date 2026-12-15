@@ -249,17 +249,39 @@ export async function POST(request: NextRequest) {
       // 1. Deterministic multi-term / multi-sheet extraction FIRST (zero truncation, handles single-space PDFs & wrapped rows)
       const detRows: AiExtractedFinanceRow[] = [];
       if (file.text) {
-        const docSessionMatch = headerContext.match(/\b(20\d{2})\s*[/\-]\s*(20\d{2})\b/);
-        const docSessionHint = docSessionMatch ? `${docSessionMatch[1]}/${docSessionMatch[2]}` : '';
-        const chunks = file.text.split(/(?=^\[Sheet:[^\]]+\]|^(?:1ST|2ND|3RD|FIRST|SECOND|THIRD)\s+TERM\b)/gim);
+        const cleanFileText = /<(?:style|script|html|table|tr|td|div|body)\b/i.test(file.text)
+          ? file.text
+            .replace(/<!--[\s\S]*?-->/g, ' ')
+            .replace(/<style\b[^>]*>[\s\S]*?<\/style>/gi, ' ')
+            .replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi, ' ')
+            .replace(/<head\b[^>]*>[\s\S]*?<\/head>/gi, ' ')
+            .replace(/<\/(?:td|th)>/gi, '\t')
+            .replace(/<\/(?:tr|p|div|li|h[1-6])>/gi, '\n')
+            .replace(/<br\s*\/?>/gi, '\n')
+            .replace(/<[^>]+>/g, ' ')
+          : file.text;
+
+        const cleanHeader = cleanFileText.slice(0, 700);
+        const docSessionMatch = cleanHeader.match(/\b(20\d{2})\s*[/\-]\s*(20\d{2})\b/);
+        const brokenSessionMatch = !docSessionMatch ? cleanHeader.match(/202\s*\/\s*(202\d)/) : null;
+        const docSessionHint = docSessionMatch
+          ? `${docSessionMatch[1]}/${docSessionMatch[2]}`
+          : brokenSessionMatch
+            ? `${parseInt(brokenSessionMatch[1], 10) - 1}/${brokenSessionMatch[1]}`
+            : '';
+
+        // Split on [Sheet: ...], "SECOND TERM ...", "2025/2026 · 2nd Term ...", or "=== 2025/2026 · 3rd Term ==="
+        const chunks = cleanFileText.split(
+          /(?=^\[Sheet:[^\]]+\]|^(?:=+\s*)?(?:(?:20\d{2}\s*[/\-]\s*20\d{2}\s*[·|\-]\s*)?(?:1ST|2ND|3RD|FIRST|SECOND|THIRD)\s+TERM\b))/gim,
+        );
         for (const chunk of chunks) {
           const trimmedChunk = chunk.trim();
           if (trimmedChunk.length < 5) continue;
           const chunkHead = `${trimmedChunk.slice(0, 320)}\n${docSessionHint}\n${file.name}`;
-          const localRows = parsePaymentUploadText(trimmedChunk);
+          const localRows = parsePaymentUploadText(docSessionHint ? `Session: ${docSessionHint}\n${trimmedChunk}` : trimmedChunk);
           for (const r of localRows) {
             const normClass = normalizeCollectionClass(r.class_name || '') || '';
-            const normDate = normalizePaymentDate(r.payment_date || '');
+            const normDate = normalizePaymentDate(r.payment_date || '', docSessionHint ? docSessionHint.slice(0, 4) : undefined);
             detRows.push({
               student_name: r.student_name,
               class_label: normClass,

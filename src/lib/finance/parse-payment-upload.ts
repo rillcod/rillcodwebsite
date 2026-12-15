@@ -8,6 +8,7 @@ export interface ParsedPaymentUploadRow {
 
 const CLASS_REGEX = /\b(?:jss|js|sss|ss|basic|pry|primary|grade|nursery|nur|kg|kindergarten|creche|year)\s*\d+[a-z]?\b/i;
 const SUMMARY_ROW_REGEX = /^(?:total|grand\s*total|sub\s*total|subtotal|summary|prepared\s*by|verified\s*by|approved\s*by|bursar|principal|remittance|net\s*to|school\s*share|rillcod\s*share|page\s*\d+|word\s+of\s+faith|rillcod\s+technologies|www\.|organization:|currency|session\s*\/|fee\s+collection|master\s+student|school:|term:|sorted:|ref:)/i;
+const CSS_OR_CODE_NOISE_REGEX = /[{};<>]|@(?:page|media|import|keyframes)|(?:font-family|font-size|font-weight|background(?:-color)?|border(?:-[a-z]+)?|padding(?:-[a-z]+)?|margin(?:-[a-z]+)?|display|text-align|line-height|box-sizing|border-collapse|flex-direction|justify-content|align-items|grid-template|color|width|height)\s*:|!important|\b\d+(?:\.\d+)?(?:px|mm|cm|pt|rem|em)\b/i;
 const STOP_SECTION_REGEX = /^(?:class-by-class\s+summary|register\s+notes|remittance\s+account|summary\s+breakdown)/i;
 const CLASS_BAND_REGEX = /^(?:(?:jss|js|sss|ss|basic|pry|primary|grade|nursery|nur|kg|kindergarten|creche|year)\s*\d+[a-z]?|unassigned)\s+\d+\s+students?\b/i;
 const DATE_TOKEN_REGEX = /\b(?:\d{4}[-/]\d{1,2}[-/]\d{1,2}|\d{1,2}[-/]\d{1,2}[-/]\d{2,4}|\d{1,2}\s+(?:jan|feb|mar|apr|may|jun|jul|aug|sep|sept|oct|nov|dec)[a-z]*,?\s+\d{3,4}|(?:jan|feb|mar|apr|may|jun|jul|aug|sep|sept|oct|nov|dec)[a-z]*\s+\d{1,2},?\s+\d{3,4})\b/i;
@@ -279,7 +280,7 @@ function parseSingleSpacePdfRow(
   defaultDate: string,
   contextYear?: string,
 ): ParsedPaymentUploadRow | null {
-  if (CLASS_BAND_REGEX.test(line) || SUMMARY_ROW_REGEX.test(line)) return null;
+  if (CLASS_BAND_REGEX.test(line) || SUMMARY_ROW_REGEX.test(line) || CSS_OR_CODE_NOISE_REGEX.test(line)) return null;
   if (/^(?:s\/?n|#|student(?:\s+full)?\s+name|amount|verifi|receipt|date\b)/i.test(line)) return null;
 
   // Must either start with a serial number OR contain a class/currency marker
@@ -325,6 +326,7 @@ function parseSingleSpacePdfRow(
 
   studentName = studentName.replace(/\s+/g, ' ').replace(/^[\-—–\s]+|[\-—–\s]+$/g, '').trim();
   if (!studentName || studentName.length < 2) return null;
+  if (CSS_OR_CODE_NOISE_REGEX.test(studentName)) return null;
   if (SUMMARY_ROW_REGEX.test(studentName) || /^(?:s\/?n|#|name|student|class|amount|receipt|date|verified|teller)/i.test(studentName)) {
     return null;
   }
@@ -389,12 +391,25 @@ export function parsePaymentUploadText(
   const defaultAmount = Number.isFinite(options?.defaultAmount) ? Math.max(0, Number(options?.defaultAmount)) : 0;
   const defaultDate = options?.defaultDate || '';
 
-  const rawLines = String(rawText || '')
+  // Strip any raw HTML/CSS blocks first so uploaded HTML-based .doc or web exports never leak CSS rules into rows
+  const sanitizedInput = /<(?:style|script|html|table|tr|td|div|body)\b/i.test(String(rawText || ''))
+    ? String(rawText || '')
+      .replace(/<!--[\s\S]*?-->/g, ' ')
+      .replace(/<style\b[^>]*>[\s\S]*?<\/style>/gi, ' ')
+      .replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi, ' ')
+      .replace(/<head\b[^>]*>[\s\S]*?<\/head>/gi, ' ')
+      .replace(/<\/(?:td|th)>/gi, '\t')
+      .replace(/<\/(?:tr|p|div|li|h[1-6])>/gi, '\n')
+      .replace(/<br\s*\/?>/gi, '\n')
+      .replace(/<[^>]+>/g, ' ')
+    : String(rawText || '');
+
+  const rawLines = sanitizedInput
     .replace(/\r\n/g, '\n')
     .replace(/\r/g, '\n')
     .split('\n')
     .map((l) => l.trim())
-    .filter((l) => l.length > 0 && !/^\[(?:Page|Slide)\s+\d+\]$/i.test(l));
+    .filter((l) => l.length > 0 && !/^\[(?:Page|Slide)\s+\d+\]$/i.test(l) && !CSS_OR_CODE_NOISE_REGEX.test(l));
 
   if (rawLines.length === 0) return [];
 
@@ -488,7 +503,7 @@ export function parsePaymentUploadText(
     }
 
     if (!studentName || studentName.length < 2) continue;
-    if (SUMMARY_ROW_REGEX.test(studentName)) continue;
+    if (SUMMARY_ROW_REGEX.test(studentName) || CSS_OR_CODE_NOISE_REGEX.test(studentName)) continue;
     // Skip repeated header rows inside multi-page PDFs
     if (/^(?:s\/?n|#|student(?:\s+full)?\s+name|full\s+name|learner)$/i.test(studentName)) continue;
 

@@ -107,6 +107,8 @@ interface ManualCollectionSheetPanelProps {
   onSyncToSharedReceipts?: (entries: ManualSheetEntry[]) => void;
   /** Opens the unified AI Smart Import & Sort modal so there is only one AI upload system. */
   onOpenAiImport?: () => void;
+  /** When true (e.g. after saving a multi-term AI import), opens directly into the All Terms Master View. */
+  initialAllTermsMode?: boolean;
   /** Switches the active academic term (1st / 2nd / 3rd Term) in-sync with the parent panel. */
   onChangeTerm?: (nextTerm: '1' | '2' | '3') => void;
   /** Switches the active academic year (e.g. '2025', '2026') in-sync with the parent panel. */
@@ -162,6 +164,7 @@ export function ManualCollectionSheetPanel({
   onSheetPrinted,
   onSyncToSharedReceipts,
   onOpenAiImport,
+  initialAllTermsMode = false,
   onChangeTerm,
   onChangeYear,
   onOpenSettlement,
@@ -197,7 +200,7 @@ export function ManualCollectionSheetPanel({
   const [activeClassFilter, setActiveClassFilter] = useState(selectedGrade || '');
   const [sectionScope, setSectionScope] = useState<'all' | 'primary' | 'junior_secondary' | 'senior_secondary' | 'secondary'>('all');
   const [docRole, setDocRole] = useState<'billing_statement' | 'collection_schedule'>('billing_statement');
-  const [allTermsMode, setAllTermsMode] = useState(false);
+  const [allTermsMode, setAllTermsMode] = useState<boolean>(Boolean(initialAllTermsMode));
   const [allTermsVersion, setAllTermsVersion] = useState(0);
   const [excludedTermKeys, setExcludedTermKeys] = useState<string[]>([]);
   const [splitTermsByPage, setSplitTermsByPage] = useState(false);
@@ -1215,6 +1218,7 @@ export function ManualCollectionSheetPanel({
     () => allSavedTermBuckets.filter((b) => !excludedTermKeys.includes(b.key)),
     [allSavedTermBuckets, excludedTermKeys],
   );
+  const showAllTermsView = allTermsMode && allSavedTermBuckets.length > 0;
   const allTermsTotalCount = useMemo(
     () => selectedTermBuckets.reduce((s, b) => s + b.rows.length, 0),
     [selectedTermBuckets],
@@ -1717,20 +1721,21 @@ body{font-family:'Segoe UI',system-ui,-apple-system,Arial,sans-serif;background:
 .doc-right{text-align:right}
 .doc-title{font-size:${isCompact ? '13.5px' : '15px'};font-weight:900;text-transform:uppercase;color:#0f172a}
 .doc-ref{font-size:10px;color:#334155;font-weight:700;margin-top:2px}
-.meta-line{display:flex;flex-wrap:wrap;justify-content:space-between;gap:4px 12px;padding:6px 10px;background:${tintBg};border:1px solid #94a3b8;border-radius:4px;margin-bottom:8px;font-size:11px;color:#0f172a}
+.meta-line{display:flex;flex-wrap:wrap;justify-content:space-between;gap:4px 12px;padding:7px 10px;background:#f1f5f9;border:1.5px solid #475569;border-radius:4px;margin-bottom:8px;font-size:11px;color:#0f172a}
 table{width:100%;border-collapse:collapse;table-layout:auto;margin-bottom:8px;font-size:${isCompact ? '10.5px' : '11.5px'}}
 thead tr{background:${isCompact ? '#f1f5f9' : accentColor};color:${isCompact ? '#0f172a' : '#fff'}}
 thead th{padding:${isCompact ? '5px 6px' : '6.5px 7px'};text-align:left;font-size:9.5px;font-weight:800;text-transform:uppercase;letter-spacing:.3px;border:1px solid ${isCompact ? '#475569' : accentColor};white-space:nowrap}
 tbody td{padding:${isCompact ? '4.5px 6px' : '5.5px 7px'};border:1px solid #cbd5e1;font-weight:600;color:#0f172a;vertical-align:middle;word-wrap:break-word;overflow-wrap:break-word}
 tbody tr:nth-child(even){background:${isCompact ? '#fff' : '#f8fafc'}}
 tbody tr.class-band td{background:#e2e8f0 !important;font-weight:900;color:#0f172a}
-.totals-bar{display:flex;flex-wrap:wrap;border:1.25px solid ${accentColor};border-radius:5px;margin:8px 0;background:${tintBg}}
-.t-cell{flex:1;min-width:105px;padding:7px 10px;text-align:center;border-right:1px solid #cbd5e1}
+.totals-bar{display:flex;flex-wrap:wrap;border:1.5px solid #0f172a;border-radius:5px;margin:8px 0;background:#f1f5f9;overflow:hidden}
+.t-cell{flex:1;min-width:105px;padding:8px 10px;text-align:center;border-right:1.25px solid #64748b}
 .t-cell:last-child{border-right:none}
-.t-cell.hi{background:${isCompact ? '#f1f5f9' : accentColor};color:${isCompact ? '#0f172a' : '#fff'}}
-.t-lbl{font-size:9px;font-weight:800;text-transform:uppercase;color:#475569}
-.t-cell.hi .t-lbl{color:${isCompact ? '#1e293b' : 'rgba(255,255,255,0.9)'}}
-.t-val{font-size:14.5px;font-weight:900;margin-top:1px}
+.t-cell.hi{background:#0f172a;color:#fff}
+.t-lbl{font-size:9px;font-weight:800;text-transform:uppercase;color:#334155}
+.t-cell.hi .t-lbl{color:#cbd5e1}
+.t-val{font-size:15px;font-weight:900;margin-top:2px;color:#0f172a}
+.t-cell.hi .t-val{color:#ffffff}
 .bank-line{padding:6px 10px;border:1px solid #94a3b8;border-radius:4px;background:#f8fafc;font-size:10.5px;color:#0f172a;font-weight:600;margin-bottom:7px}
 .note-line{padding:6px 10px;border:1px solid #d97706;border-radius:4px;background:#fffbeb;font-size:10.5px;color:#78350f;font-weight:600;margin-bottom:7px}
 .sigs{display:grid;grid-template-columns:1fr 1fr 1fr;gap:24px;margin-top:22px}
@@ -2121,6 +2126,7 @@ ${autoPrint ? '<script>window.onload = () => { setTimeout(() => window.print(), 
         {
           title: `${(schoolName || 'PARTNER SCHOOL').toUpperCase()} — ${formalTitle}`,
           subtitle: `${exportBuckets.map((b) => b.label).join(' · ')}${sectionScopeLabel ? ` · ${sectionScopeLabel}` : ''} · ${allRows.length} Students`,
+          leftLogoUrl: logoSrc || undefined,
           summaryItems: [
             { label: 'Students', value: String(allRows.length) },
             { label: 'Receipted', value: `${totalRec}/${allRows.length}` },
@@ -2655,7 +2661,7 @@ ${autoPrint ? '<script>window.onload = () => { setTimeout(() => window.print(), 
       </div>
 
       {/* Fast Phone-First Add Row (Hidden in Master All-Terms Mode to keep workspace calm & uncrowded) */}
-      {!allTermsMode && (
+      {!showAllTermsView && (
       <div className="rounded-2xl border-2 border-teal-500/30 bg-teal-500/[0.03] p-3.5 space-y-2.5">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2">
@@ -2867,7 +2873,7 @@ ${autoPrint ? '<script>window.onload = () => { setTimeout(() => window.print(), 
       )}
 
       {/* 3. Full-CRUD Editable Sheet (Single Term Mode only) */}
-      {!allTermsMode && entries.length > 0 && (
+      {!showAllTermsView && entries.length > 0 && (
         <div className="rounded-2xl border border-border bg-card overflow-hidden">
           <div className="flex flex-wrap items-center justify-between gap-2 px-3.5 py-2.5 bg-muted/30 border-b border-border">
             <div className="flex flex-wrap items-center gap-2">
@@ -3066,7 +3072,7 @@ ${autoPrint ? '<script>window.onload = () => { setTimeout(() => window.print(), 
       )}
 
       {/* Scalable All-Terms Master View (Calm, Uncrowded + Intelligent Term Checkboxes + Single/Split Toggle) */}
-      {allTermsMode && allSavedTermBuckets.length > 0 && (
+      {showAllTermsView && (
         <div className="rounded-2xl border-2 border-primary/35 bg-card overflow-hidden shadow-sm">
           <div className="p-3.5 bg-primary/10 border-b border-border space-y-2.5">
             <div className="flex flex-wrap items-center justify-between gap-2">

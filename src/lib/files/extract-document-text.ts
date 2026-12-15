@@ -503,15 +503,42 @@ function stripRtf(raw: string): string {
     .trim();
 }
 
+function stripHtmlToStructuredText(html: string): string {
+  return decodeXmlEntities(
+    html
+      .replace(/<!--[\s\S]*?-->/g, ' ')
+      .replace(/<style\b[^>]*>[\s\S]*?<\/style>/gi, ' ')
+      .replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi, ' ')
+      .replace(/<head\b[^>]*>[\s\S]*?<\/head>/gi, ' ')
+      .replace(/<xml\b[^>]*>[\s\S]*?<\/xml>/gi, ' ')
+      .replace(/<\/(?:td|th)>/gi, '\t')
+      .replace(/<\/(?:tr|p|div|li|h[1-6])>/gi, '\n')
+      .replace(/<br\s*\/?>/gi, '\n')
+      .replace(/<[^>]+>/g, ' '),
+  )
+    .replace(/[ \t]+\n/g, '\n')
+    .replace(/\n[ \t]+/g, '\n')
+    .replace(/\n{3,}/g, '\n\n')
+    .trim();
+}
+
 /**
  * Best-effort readable text recovery for legacy binary .doc / .ppt files (OLE2).
- * Scans UTF-16LE and ASCII text runs and filters out binary metadata noise.
+ * Also cleanly handles HTML-based Word (.doc) files by stripping <style>/<head> and converting tables to TSV.
  */
 async function extractLegacyOfficeBinaryText(file: File, maxChars: number): Promise<string> {
   const buf = await file.arrayBuffer();
   const bytes = new Uint8Array(buf);
 
-  // First check if the file is actually an OOXML zip renamed as .doc/.ppt
+  // First check if the file is actually an HTML-based Word (.doc) document (very common from web exports)
+  const headProbe = new TextDecoder('utf-8', { fatal: false }).decode(bytes.subarray(0, Math.min(bytes.length, 2048)));
+  if (/(?:<!doctype\s+html|<html\b|<table\b|<style\b|urn:schemas-microsoft-com:office:word)/i.test(headProbe)) {
+    const fullHtml = new TextDecoder('utf-8', { fatal: false }).decode(bytes);
+    const cleaned = stripHtmlToStructuredText(fullHtml);
+    if (cleaned.length >= 20) return cleaned.slice(0, maxChars).trim();
+  }
+
+  // Next check if the file is actually an OOXML zip renamed as .doc/.ppt
   if (bytes.length >= 4 && bytes[0] === 0x50 && bytes[1] === 0x4b && bytes[2] === 0x03 && bytes[3] === 0x04) {
     const kind = detectDocumentKind(file);
     try {

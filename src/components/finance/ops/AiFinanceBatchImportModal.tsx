@@ -45,6 +45,7 @@ interface AiFinanceBatchImportModalProps {
     targetTerm: SettlementTermKey;
     targetYear: string;
     totalAdded: number;
+    savedTermCount?: number;
     affectedTerms: SettlementTermKey[];
     affectedSections: ExtractedSection[];
     importedRows: Array<{
@@ -598,7 +599,18 @@ export function AiFinanceBatchImportModal({
           on_system: false,
         });
       }
-      const merged = [...existing, ...toAdd];
+      const merged = [...existing, ...toAdd].sort((a, b) => {
+        const ra = collectionGradeRank(a.class_label);
+        const rb = collectionGradeRank(b.class_label);
+        if (ra !== rb) return ra - rb;
+        const clsCmp = normalizeCollectionClass(a.class_label).localeCompare(
+          normalizeCollectionClass(b.class_label),
+          undefined,
+          { numeric: true, sensitivity: 'base' },
+        );
+        if (clsCmp !== 0) return clsCmp;
+        return a.full_name.localeCompare(b.full_name, undefined, { sensitivity: 'base' });
+      });
       totalAdded += toAdd.length;
       try {
         localStorage.setItem(storageKey, JSON.stringify(merged));
@@ -696,19 +708,16 @@ export function AiFinanceBatchImportModal({
     }
 
     const sortedTerms = (['1', '2', '3'] as const).filter((t) => affectedTerms.has(t));
-    let targetYear = academicYear;
-    let targetTerm: SettlementTermKey = termNumber === '2' || termNumber === '3' ? termNumber : '1';
+    const savedTabs = Array.from(byYearTerm.values()).sort((a, b) =>
+      `${a.year}-${a.term}`.localeCompare(`${b.year}-${b.term}`),
+    );
+    let targetYear = savedTabs[0]?.year || academicYear;
+    let targetTerm: SettlementTermKey = savedTabs[0]?.term || (termNumber === '2' || termNumber === '3' ? termNumber : '1');
     if (activeTermYearFilter !== 'all' && activeTermYearFilter.includes('|')) {
       const [fYr, fTm] = activeTermYearFilter.split('|');
-      if (fYr && (fTm === '1' || fTm === '2' || fTm === '3')) {
+      if (fYr && (fTm === '1' || fTm === '2' || fTm === '3') && byYearTerm.has(`${fYr}|${fTm}`)) {
         targetYear = fYr;
         targetTerm = fTm;
-      }
-    } else if (termYearTabs.length > 0) {
-      const currentHit = termYearTabs.find((t) => t.year === targetYear && t.term === targetTerm);
-      if (!currentHit) {
-        targetYear = termYearTabs[0].year;
-        targetTerm = termYearTabs[0].term;
       }
     }
 
@@ -735,6 +744,7 @@ export function AiFinanceBatchImportModal({
       targetTerm,
       targetYear,
       totalAdded,
+      savedTermCount: byYearTerm.size,
       affectedTerms: sortedTerms,
       affectedSections: Array.from(affectedSections),
       importedRows: snapshotRows,

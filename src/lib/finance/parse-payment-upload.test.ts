@@ -244,4 +244,36 @@ Inegbenose
       payment_date: '2026-01-09',
     });
   });
+
+  it('strips HTML/CSS blocks completely so CSS rules never leak into student names', () => {
+    const htmlDoc = `<!DOCTYPE html><html><head><style>
+      body { font-family: Arial, sans-serif; padding: 12px; color: #0f172a; }
+      .header { border-top: 3px solid #0f172a; display: flex; }
+      tbody td { border: 1px solid #cbd5e1; padding: 6px 8px; }
+    </style></head><body>
+      <table>
+        <thead><tr><th>#</th><th>Student Name</th><th>Class</th><th>Amount</th><th>Receipt No.</th><th>Date Paid</th></tr></thead>
+        <tbody>
+          <tr><td>1</td><td>Adaeze Okafor</td><td>Basic 4</td><td>₦20,000</td><td>WOF-101</td><td>08/12/2025</td></tr>
+          <tr><td>2</td><td>David Olubakin</td><td>JSS 1C</td><td>₦20,000</td><td>WOF-102</td><td>12/01/2026</td></tr>
+        </tbody>
+      </table>
+    </body></html>`;
+    const rows = parsePaymentUploadText(htmlDoc);
+    expect(rows).toHaveLength(2);
+    expect(rows[0]).toMatchObject({
+      student_name: 'Adaeze Okafor',
+      class_name: 'Basic 4',
+      amount: 20000,
+      receipt_no: 'WOF-101',
+      payment_date: '2025-12-08',
+    });
+    expect(rows[1]).toMatchObject({
+      student_name: 'David Olubakin',
+      class_name: 'JSS 1C',
+      amount: 20000,
+      receipt_no: 'WOF-102',
+      payment_date: '2026-01-12',
+    });
+  });
 });

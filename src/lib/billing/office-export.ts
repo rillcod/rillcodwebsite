@@ -296,6 +296,8 @@ export interface PdfTableSection {
   body: Array<Array<string | number>>;
   signatories?: Array<{ role: string; name: string }>;
   summaryItems?: Array<{ label: string; value: string }>;
+  leftLogoUrl?: string;
+  rightLogoUrl?: string;
 }
 
 function computeSmartColumns(
@@ -551,6 +553,25 @@ function pdfSafeText(raw: unknown): string {
     .trim();
 }
 
+async function loadImageDataUrl(url?: string): Promise<{ dataUrl: string; format: 'PNG' | 'JPEG' } | null> {
+  if (!url || typeof window === 'undefined') return null;
+  try {
+    const res = await fetch(url);
+    if (!res.ok) return null;
+    const blob = await res.blob();
+    const format: 'PNG' | 'JPEG' = /jpe?g/i.test(blob.type || url) ? 'JPEG' : 'PNG';
+    const dataUrl = await new Promise<string>((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onloadend = () => resolve(String(reader.result || ''));
+      reader.onerror = reject;
+      reader.readAsDataURL(blob);
+    });
+    return dataUrl ? { dataUrl, format } : null;
+  } catch {
+    return null;
+  }
+}
+
 export async function downloadStructuredPdf(
   filename: string,
   pages: PdfTableSection[],
@@ -569,33 +590,103 @@ export async function downloadStructuredPdf(
   const doc = new jsPDFCtor({ orientation, unit: 'mm', format: 'a4' });
   const safePages = pages.length > 0 ? pages : [{ title: 'Document', subtitle: '', head: ['Item'], body: [] }];
 
+  // Preload unique logos once so PDF header mirrors the Live Preview
+  const logoCache = new Map<string, { dataUrl: string; format: 'PNG' | 'JPEG' } | null>();
+  for (const p of safePages) {
+    for (const u of [p.leftLogoUrl, p.rightLogoUrl]) {
+      if (u && !logoCache.has(u)) {
+        logoCache.set(u, await loadImageDataUrl(u));
+      }
+    }
+  }
+
   safePages.forEach((page, idx) => {
     if (idx > 0) doc.addPage('a4', orientation);
+    const pageW = doc.internal.pageSize.getWidth();
+    const pageH = doc.internal.pageSize.getHeight();
+    const marginLR = 8;
+    const usableW = pageW - marginLR * 2;
+
+    // Executive top accent bar + crisp header with optional School & Rillcod logos
+    doc.setFillColor(15, 23, 42);
+    doc.rect(marginLR, 8, usableW, 2, 'F');
+
+    const leftImg = page.leftLogoUrl ? logoCache.get(page.leftLogoUrl) : null;
+    const rightImg = page.rightLogoUrl ? logoCache.get(page.rightLogoUrl) : null;
+    const hasLogo = Boolean(leftImg || rightImg);
+
+    if (leftImg) {
+      try {
+        doc.addImage(leftImg.dataUrl, leftImg.format, marginLR, 11.5, 13, 13);
+      } catch { /* ignore */ }
+    }
+    if (rightImg) {
+      try {
+        doc.addImage(rightImg.dataUrl, rightImg.format, pageW - marginLR - 12, 12, 12, 12);
+      } catch { /* ignore */ }
+    }
+
+    const textCenterX = pageW / 2;
+    const textMaxW = hasLogo ? usableW - 32 : usableW;
+
     doc.setFont('helvetica', 'bold');
-    doc.setFontSize(14);
+    doc.setFontSize(13);
     doc.setTextColor(15, 23, 42);
-    doc.text(pdfSafeText(page.title), 14, 15);
+    doc.text(pdfSafeText(page.title), hasLogo ? textCenterX : marginLR, 16.5, {
+      align: hasLogo ? 'center' : 'left',
+      maxWidth: textMaxW,
+    });
 
     doc.setFont('helvetica', 'normal');
-    doc.setFontSize(9.5);
+    doc.setFontSize(8.5);
     doc.setTextColor(51, 65, 85);
-    doc.text(pdfSafeText(page.subtitle), 14, 21);
+    doc.text(pdfSafeText(page.subtitle), hasLogo ? textCenterX : marginLR, 22, {
+      align: hasLogo ? 'center' : 'left',
+      maxWidth: textMaxW,
+    });
 
-    let tableStartY = 26;
+    const headerBottomY = hasLogo ? 26.5 : 24.5;
+    doc.setDrawColor(100, 116, 139);
+    doc.setLineWidth(0.4);
+    doc.line(marginLR, headerBottomY, pageW - marginLR, headerBottomY);
+
+    let tableStartY = headerBottomY + 3.5;
+
+    // Full-width bordered At-a-Glance KPI Strip (matching Preview visually on white paper)
     if (page.summaryItems && page.summaryItems.length > 0) {
-      const summaryLine = page.summaryItems.map((it) => `${pdfSafeText(it.label)}: ${pdfSafeText(it.value)}`).join('   |   ');
-      doc.setFont('helvetica', 'bold');
-      doc.setFontSize(9);
-      doc.setTextColor(15, 23, 42);
-      doc.text(summaryLine, 14, 27);
-      tableStartY = 32;
+      const kpiCount = page.summaryItems.length;
+      const boxW = usableW / kpiCount;
+      const boxH = 13.5;
+      const boxY = headerBottomY + 2.5;
+
+      page.summaryItems.forEach((it, kIdx) => {
+        const bx = marginLR + kIdx * boxW;
+        const isFocus = kIdx === kpiCount - 1;
+        if (isFocus) {
+          doc.setFillColor(15, 23, 42);
+          doc.setDrawColor(15, 23, 42);
+        } else {
+          doc.setFillColor(241, 245, 249);
+          doc.setDrawColor(100, 116, 139);
+        }
+        doc.setLineWidth(0.35);
+        doc.rect(bx, boxY, boxW, boxH, 'FD');
+
+        doc.setFont('helvetica', 'bold');
+        doc.setFontSize(7);
+        doc.setTextColor(isFocus ? 226 : 51, isFocus ? 232 : 65, isFocus ? 240 : 85);
+        doc.text(pdfSafeText(it.label).toUpperCase(), bx + boxW / 2, boxY + 4.5, { align: 'center', maxWidth: boxW - 3 });
+
+        doc.setFont('helvetica', 'bold');
+        doc.setFontSize(10.5);
+        doc.setTextColor(isFocus ? 255 : 15, isFocus ? 255 : 23, isFocus ? 255 : 42);
+        doc.text(pdfSafeText(it.value), bx + boxW / 2, boxY + 10.5, { align: 'center', maxWidth: boxW - 3 });
+      });
+
+      tableStartY = boxY + boxH + 4;
     }
 
     const headRow = page.head.map((h) => pdfSafeText(h));
-    const pageW = doc.internal.pageSize.getWidth();
-    const pageH = doc.internal.pageSize.getHeight();
-    const marginLR = 12;
-    const usableW = pageW - marginLR * 2;
     const pdfColSpecs = computeSmartColumns(page.head, usableW * 10);
     const pdfTotalSpec = pdfColSpecs.reduce((s, c) => s + c.width, 0) || 1;
     const columnStyles: Record<number, { cellWidth: number; halign: 'left' | 'center' | 'right' }> = {};
@@ -632,7 +723,8 @@ export async function downloadStructuredPdf(
 
     const tableOpts = {
       startY: tableStartY,
-      margin: { top: 14, right: marginLR, bottom: 15, left: marginLR },
+      tableWidth: usableW,
+      margin: { top: 12, right: marginLR, bottom: 14, left: marginLR },
       head: [headRow],
       body: bodyRows,
       theme: 'grid',
@@ -650,7 +742,7 @@ export async function downloadStructuredPdf(
         cellPadding: 2.3,
         textColor: [15, 23, 42],
         lineColor: [148, 163, 184],
-        lineWidth: 0.2,
+        lineWidth: 0.25,
         overflow: 'linebreak',
       },
       alternateRowStyles: {
@@ -664,8 +756,8 @@ export async function downloadStructuredPdf(
         if (/\b(GRAND TOTAL|SUBTOTAL|TERM TOTAL|NET DUE|NET DISTRIBUTABLE|SCHOOL SHARE)\b/.test(label)) {
           hookData.cell.styles.fontStyle = 'bold';
           hookData.cell.styles.fillColor = label.includes('GRAND TOTAL') || label.includes('NET DUE')
-            ? [241, 245, 249]
-            : [248, 250, 252];
+            ? [226, 232, 240]
+            : [241, 245, 249];
           hookData.cell.styles.textColor = [15, 23, 42];
         }
       },
@@ -677,43 +769,50 @@ export async function downloadStructuredPdf(
       doc.autoTable(tableOpts);
     }
 
+    // Formal horizontal signature columns (matching Preview!)
     if (page.signatories && page.signatories.length > 0) {
       const lastY = (doc as unknown as { lastAutoTable?: { finalY?: number } }).lastAutoTable?.finalY ?? 135;
-      const neededH = page.signatories.length * 12 + 16;
-      let y = lastY + 12;
-      if (y + neededH > pageH - 14) {
+      const sigBlockH = 26;
+      let y = lastY + 14;
+      if (y + sigBlockH > pageH - 12) {
         doc.addPage('a4', orientation);
-        y = 22;
+        y = 26;
       }
-      doc.setFontSize(9.5);
-      for (const sig of page.signatories) {
-        doc.setFont('helvetica', 'bold');
-        doc.setTextColor(30, 41, 59);
-        doc.text(`${pdfSafeText(sig.role)}:`, marginLR, y);
-        doc.setTextColor(15, 23, 42);
-        doc.text(pdfSafeText(sig.name) || '____________________________', marginLR + 36, y);
+      const sigCount = page.signatories.length;
+      const gap = 10;
+      const colW = (usableW - gap * (sigCount - 1)) / sigCount;
+      page.signatories.forEach((sig, sIdx) => {
+        const sx = marginLR + sIdx * (colW + gap);
+        const lineY = y + 11;
         doc.setDrawColor(15, 23, 42);
-        const lineX = orientation === 'landscape' ? 210 : 132;
-        doc.line(lineX, y, lineX + 64, y);
+        doc.setLineWidth(0.45);
+        doc.line(sx, lineY, sx + colW, lineY);
+        doc.setFont('helvetica', 'bold');
+        doc.setFontSize(8.5);
+        doc.setTextColor(15, 23, 42);
+        doc.text(pdfSafeText(sig.name) || '______________________', sx + colW / 2, lineY + 4.5, { align: 'center', maxWidth: colW });
         doc.setFont('helvetica', 'normal');
-        doc.setFontSize(8);
-        doc.text('Sign / Date', lineX + 24, y + 4);
-        doc.setFontSize(9.5);
-        y += 12;
-      }
+        doc.setFontSize(7.5);
+        doc.setTextColor(71, 85, 105);
+        doc.text(`${pdfSafeText(sig.role).toUpperCase()} | SIGN & DATE`, sx + colW / 2, lineY + 8.5, { align: 'center', maxWidth: colW });
+      });
     }
   });
 
-  // Add crisp page numbers to every page
+  // Add crisp full-width footer + page numbers to every page
   const totalPages = typeof doc.getNumberOfPages === 'function' ? doc.getNumberOfPages() : 1;
   for (let p = 1; p <= totalPages; p++) {
     doc.setPage(p);
     const pw = doc.internal.pageSize.getWidth();
     const ph = doc.internal.pageSize.getHeight();
+    doc.setDrawColor(203, 213, 225);
+    doc.setLineWidth(0.25);
+    doc.line(8, ph - 10, pw - 8, ph - 10);
     doc.setFont('helvetica', 'normal');
-    doc.setFontSize(8);
-    doc.setTextColor(100, 116, 139);
-    doc.text(`Page ${p} of ${totalPages}`, pw - 12, ph - 7, { align: 'right' });
+    doc.setFontSize(7.5);
+    doc.setTextColor(71, 85, 105);
+    doc.text('Official Financial Document', 8, ph - 6);
+    doc.text(`Page ${p} of ${totalPages}`, pw - 8, ph - 6, { align: 'right' });
   }
 
   const safeFile = filename.toLowerCase().endsWith('.pdf') ? filename : `${filename}.pdf`;

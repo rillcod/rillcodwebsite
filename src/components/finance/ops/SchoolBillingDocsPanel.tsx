@@ -517,6 +517,7 @@ export function SchoolBillingDocsPanel() {
   const [viewerDoc, setViewerDoc] = useState<{ doc: RecentDoc; title: string; html: string } | null>(null);
   const [aiBatchOpen, setAiBatchOpen] = useState(false);
   const [aiSyncVersion, setAiSyncVersion] = useState(0);
+  const [preferAllTerms, setPreferAllTerms] = useState(false);
   const viewerPrintFrameRef = useRef<HTMLIFrameElement | null>(null);
   const workspaceRef = useRef<HTMLDivElement | null>(null);
   const [recallingRef, setRecallingRef] = useState<string | null>(null);
@@ -3809,7 +3810,8 @@ body{background:#fff;color:#111;-webkit-print-color-adjust:exact;print-color-adj
             recalledEntries={recalledManualEntries}
             editingRef={editingDoc?.ref ?? null}
             onOpenAiImport={() => setAiBatchOpen(true)}
-            onChangeTerm={(t) => setTermNumber(t)}
+            initialAllTermsMode={preferAllTerms}
+            onChangeTerm={(t) => { setPreferAllTerms(false); setTermNumber(t); }}
             onChangeYear={(y) => setAcademicYear(y)}
             onOpenSettlement={(yr) => {
               if (yr) setAcademicYear(yr);
@@ -4160,9 +4162,11 @@ body{background:#fff;color:#111;-webkit-print-color-adjust:exact;print-color-adj
         termNumber={termNumber}
         defaultRate={flatRate}
         currency={currency}
-        onImportApplied={({ targetTerm, targetYear, importedRows }) => {
+        onImportApplied={({ targetTerm, targetYear, savedTermCount, affectedTerms, importedRows }) => {
           setAcademicYear(targetYear);
           setTermNumber(targetTerm);
+          const multiTerm = (savedTermCount ?? affectedTerms.length) > 1;
+          setPreferAllTerms(multiTerm);
           setAiSyncVersion((v) => v + 1);
           setManualSheetCount((c) => c + 1);
           // Also mirror matching student receipts straight into Receipts & Ref so every view stays in sync

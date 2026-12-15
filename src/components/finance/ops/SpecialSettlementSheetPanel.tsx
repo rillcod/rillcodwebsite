@@ -1344,10 +1344,12 @@ export function SpecialSettlementSheetPanel({
   .doc-sub { font-size: ${isPortrait ? '12px' : '14px'}; font-weight: 800; color: #1e293b; margin-top: 3px; text-transform: uppercase; }
   .doc-tag { font-size: ${isPortrait ? '9.5px' : '10.5px'}; font-weight: 700; color: #334155; margin-top: 4px; letter-spacing: 0.15px; }
   .kpi-row { display: grid; grid-template-columns: repeat(4, 1fr); gap: ${isPortrait ? '6px' : '8px'}; margin-bottom: ${isPortrait ? '12px' : '10px'}; break-inside: avoid; }
-  .kpi-card { border: 1.25px solid #64748b; border-radius: 5px; padding: ${isPortrait ? '6px 6px' : '6px 10px'}; background: #fff; text-align: center; }
-  .kpi-focus { border: 2px solid #0f172a; background: #f8fafc; }
-  .kpi-lbl { font-size: ${isPortrait ? '8.5px' : '9.5px'}; font-weight: 800; text-transform: uppercase; letter-spacing: 0.25px; color: #475569; }
+  .kpi-card { border: 1.5px solid #334155; border-radius: 5px; padding: ${isPortrait ? '7px 6px' : '7px 10px'}; background: #f1f5f9; text-align: center; }
+  .kpi-focus { border: 2px solid #0f172a; background: #0f172a; color: #fff; }
+  .kpi-lbl { font-size: ${isPortrait ? '8.5px' : '9.5px'}; font-weight: 800; text-transform: uppercase; letter-spacing: 0.25px; color: #334155; }
+  .kpi-focus .kpi-lbl { color: #cbd5e1; }
   .kpi-val { font-size: ${isPortrait ? '13.5px' : '16px'}; font-weight: 900; color: #0f172a; margin-top: 2px; }
+  .kpi-focus .kpi-val { color: #ffffff; }
   .doc-foot { margin-top: 12px; padding-top: 6px; border-top: 1px solid #cbd5e1; text-align: center; font-size: 9px; font-weight: 700; color: #475569; letter-spacing: 0.2px; }
   .audit-strip { margin-top: 10px; padding: 5px 9px; border: 1px solid #94a3b8; border-radius: 4px; background: #f8fafc; text-align: center; font-size: 8.5px; font-weight: 700; color: #0f172a; letter-spacing: 0.15px; }
   table { width: 100%; border-collapse: collapse; margin-bottom: 10px; font-size: ${isPortrait ? '11.5px' : '13.5px'}; }
@@ -1605,10 +1607,22 @@ ${autoPrint ? '<script>window.onload = () => { setTimeout(() => window.print(), 
 
   const handleExportPdf = async () => {
     const { periodHeading, accHead, accBody, adminHead, adminBody, sigs } = buildStructuredTables();
+    const origin = typeof window !== 'undefined' ? window.location.origin : '';
+    const isWofDoc = /word\s+of\s+faith/i.test(`${schoolName} ${cfg.documentTitle}`);
+    const schoolLogoUrl = isWofDoc ? `${origin}/images/schools/word-of-faith-logo.jpg` : undefined;
+    const rillcodLogoUrl = `${origin}/logo.png`;
     const pages: PdfTableSection[] = [
       {
         title: cfg.documentTitle,
         subtitle: `${periodHeading} · Account Settlement (${calc.rPct}% / ${calc.sPct}%)`,
+        leftLogoUrl: schoolLogoUrl,
+        rightLogoUrl: rillcodLogoUrl,
+        summaryItems: [
+          { label: calc.isSec ? 'Total Students' : 'Total Pupils', value: String(calc.grand.count) },
+          { label: 'Gross Paid', value: fmtNaira(calc.grand.amountPaid, currency) },
+          { label: 'School Retained', value: fmtNaira(calc.grand.totalSchoolRetained, currency) },
+          { label: `Rillcod (${calc.rPct}%)`, value: fmtNaira(calc.grand.rillcod, currency) },
+        ],
         head: accHead,
         body: accBody,
         signatories: sigs,
@@ -1617,6 +1631,13 @@ ${autoPrint ? '<script>window.onload = () => { setTimeout(() => window.print(), 
         ? [{
           title: cfg.documentTitle,
           subtitle: `${periodHeading} · ${calc.sPct}% School / Others Disbursement Schedule`,
+          leftLogoUrl: schoolLogoUrl,
+          summaryItems: [
+            { label: 'Terms Covered', value: buildTermsSummary(calc.activeTerms) },
+            { label: calc.isSec ? 'Total Students' : 'Total Pupils', value: String(calc.grand.count) },
+            { label: 'Offices', value: String(calc.recipients.length) },
+            { label: `${calc.sPct}% Pool`, value: fmtNaira(calc.grand.schoolOthers, currency) },
+          ],
           head: adminHead,
           body: adminBody,
           signatories: sigs,
