@@ -518,6 +518,7 @@ export function SchoolBillingDocsPanel() {
   const [aiBatchOpen, setAiBatchOpen] = useState(false);
   const [aiSyncVersion, setAiSyncVersion] = useState(0);
   const [preferAllTerms, setPreferAllTerms] = useState(false);
+  const [autoPreviewSbs, setAutoPreviewSbs] = useState(false);
   const viewerPrintFrameRef = useRef<HTMLIFrameElement | null>(null);
   const workspaceRef = useRef<HTMLDivElement | null>(null);
   const [recallingRef, setRecallingRef] = useState<string | null>(null);
@@ -3811,7 +3812,8 @@ body{background:#fff;color:#111;-webkit-print-color-adjust:exact;print-color-adj
             editingRef={editingDoc?.ref ?? null}
             onOpenAiImport={() => setAiBatchOpen(true)}
             initialAllTermsMode={preferAllTerms}
-            onChangeTerm={(t) => { setPreferAllTerms(false); setTermNumber(t); }}
+            autoPreviewOnMount={autoPreviewSbs}
+            onChangeTerm={(t) => { setPreferAllTerms(false); setAutoPreviewSbs(false); setTermNumber(t); }}
             onChangeYear={(y) => setAcademicYear(y)}
             onOpenSettlement={(yr) => {
               if (yr) setAcademicYear(yr);
@@ -4162,11 +4164,18 @@ body{background:#fff;color:#111;-webkit-print-color-adjust:exact;print-color-adj
         termNumber={termNumber}
         defaultRate={flatRate}
         currency={currency}
-        onImportApplied={({ targetTerm, targetYear, savedTermCount, openDestination, affectedTerms, importedRows }) => {
+        onImportApplied={({ targetTerm, targetYear, savedTermCount, inferredRate, openDestination, affectedTerms, importedRows }) => {
+          // Clear any stale recalled Vault draft so newly imported AI data is NEVER overwritten
+          setRecalledManualEntries(null);
+          setEditingDoc(null);
           setAcademicYear(targetYear);
           setTermNumber(targetTerm);
+          if (!flatRate && inferredRate && inferredRate > 0) {
+            setFlatRate(String(inferredRate));
+          }
           const multiTerm = (savedTermCount ?? affectedTerms.length) > 1;
           setPreferAllTerms(multiTerm);
+          setAutoPreviewSbs(openDestination !== 'settlement');
           setAiSyncVersion((v) => v + 1);
           setManualSheetCount((c) => c + 1);
           // Also mirror matching student receipts straight into Receipts & Ref so every view stays in sync

@@ -109,6 +109,8 @@ interface ManualCollectionSheetPanelProps {
   onOpenAiImport?: () => void;
   /** When true (e.g. after saving a multi-term AI import), opens directly into the All Terms Master View. */
   initialAllTermsMode?: boolean;
+  /** When true (e.g. immediately after AI Import Save & Open), auto-opens the live SBS Preview. */
+  autoPreviewOnMount?: boolean;
   /** Switches the active academic term (1st / 2nd / 3rd Term) in-sync with the parent panel. */
   onChangeTerm?: (nextTerm: '1' | '2' | '3') => void;
   /** Switches the active academic year (e.g. '2025', '2026') in-sync with the parent panel. */
@@ -165,6 +167,7 @@ export function ManualCollectionSheetPanel({
   onSyncToSharedReceipts,
   onOpenAiImport,
   initialAllTermsMode = false,
+  autoPreviewOnMount = false,
   onChangeTerm,
   onChangeYear,
   onOpenSettlement,
@@ -257,6 +260,7 @@ export function ManualCollectionSheetPanel({
 
   // Inline PDF Preview (works even when mobile browsers block pop-ups!)
   const [previewDoc, setPreviewDoc] = useState<{ title: string; html: string; mode: 'filled' | 'blank' } | null>(null);
+  const autoPreviewFiredRef = useRef(false);
   const previewIframeRef = useRef<HTMLIFrameElement | null>(null);
   const previewSectionRef = useRef<HTMLDivElement | null>(null);
   useEffect(() => {
@@ -2043,6 +2047,22 @@ ${autoPrint ? '<script>window.onload = () => { setTimeout(() => window.print(), 
     termNumber,
     currency,
   ]);
+
+  // Auto-open the live SBS Preview right after AI Import Save & Open so the finished document is immediately visible
+  useEffect(() => {
+    if (!autoPreviewOnMount || autoPreviewFiredRef.current) return;
+    const count = allTermsMode ? allTermsTotalCount : visibleEntries.length;
+    if (count > 0) {
+      autoPreviewFiredRef.current = true;
+      setPreviewDoc({
+        title: allTermsMode
+          ? `Master All-Terms ${docRole === 'billing_statement' ? 'Statement' : 'Register'} Preview`
+          : (docRole === 'billing_statement' ? 'School Billing Statement Preview' : 'Fee Collection Schedule Preview'),
+        html: '',
+        mode: 'filled',
+      });
+    }
+  }, [autoPreviewOnMount, allTermsMode, allTermsTotalCount, visibleEntries.length, docRole]);
 
   const handleCopySummary = () => {
     if (visibleEntries.length === 0) {

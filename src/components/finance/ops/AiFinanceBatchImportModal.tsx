@@ -46,6 +46,7 @@ interface AiFinanceBatchImportModalProps {
     targetYear: string;
     totalAdded: number;
     savedTermCount?: number;
+    inferredRate?: number;
     openDestination?: 'register' | 'settlement';
     affectedTerms: SettlementTermKey[];
     affectedSections: ExtractedSection[];
@@ -580,28 +581,52 @@ export function AiFinanceBatchImportModal({
           if (raw) existing = JSON.parse(raw) as ManualSheetEntry[];
         } catch { /* ignore */ }
       }
-      const seen = new Set(
-        existing.map((e) => `${nameTokenKey(e.full_name)}|${(e.receipt_no || '').trim().toLowerCase()}`),
-      );
-      const toAdd: ManualSheetEntry[] = [];
+      // Smart Upsert: enrich existing student rows in-place (fixing blank receipts/dates/classes) instead of creating duplicates
+      const existingByName = new Map<string, number>();
+      const working: ManualSheetEntry[] = existing.map((e, idx) => {
+        existingByName.set(nameTokenKey(e.full_name), idx);
+        return { ...e };
+      });
+      const incomingSeen = new Set<string>();
       for (const r of incoming) {
         if (!r.student_name.trim()) continue;
         affectedSections.add(r.section);
-        const dedupKey = `${nameTokenKey(r.student_name)}|${(r.receipt_no || '').trim().toLowerCase()}`;
-        if (seen.has(dedupKey)) continue;
-        seen.add(dedupKey);
-        toAdd.push({
-          uid: `ai-routed-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
-          student_id: null,
-          full_name: r.student_name.trim(),
-          class_label: r.class_label.trim() || (r.section === 'junior_secondary' ? 'JSS 1' : r.section === 'senior_secondary' ? 'SSS 1' : 'Basic 1'),
-          amount: r.amount,
-          receipt_no: r.receipt_no.trim(),
-          payment_date: r.payment_date.trim(),
-          on_system: false,
-        });
+        const tk = nameTokenKey(r.student_name);
+        const normCls = normalizeCollectionClass(r.class_label) || r.class_label.trim() || (r.section === 'junior_secondary' ? 'JSS 1' : r.section === 'senior_secondary' ? 'SS 1' : 'Basic 1');
+        const cleanRcpt = r.receipt_no.trim();
+        const cleanDate = r.payment_date.trim();
+        const dedupKey = `${tk}|${cleanRcpt.toLowerCase()}`;
+        if (incomingSeen.has(dedupKey)) continue;
+        incomingSeen.add(dedupKey);
+
+        const existingIdx = existingByName.get(tk);
+        if (existingIdx !== undefined) {
+          const prevRow = working[existingIdx];
+          working[existingIdx] = {
+            ...prevRow,
+            full_name: smartTitleCaseName(r.student_name) || prevRow.full_name,
+            class_label: normCls || prevRow.class_label,
+            amount: r.amount > 0 ? r.amount : prevRow.amount,
+            receipt_no: cleanRcpt || prevRow.receipt_no,
+            payment_date: cleanDate || prevRow.payment_date,
+          };
+          totalAdded++;
+        } else {
+          existingByName.set(tk, working.length);
+          working.push({
+            uid: `ai-routed-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+            student_id: null,
+            full_name: smartTitleCaseName(r.student_name) || r.student_name.trim(),
+            class_label: normCls,
+            amount: r.amount,
+            receipt_no: cleanRcpt,
+            payment_date: cleanDate,
+            on_system: false,
+          });
+          totalAdded++;
+        }
       }
-      const merged = [...existing, ...toAdd].sort((a, b) => {
+      const merged = working.sort((a, b) => {
         const ra = collectionGradeRank(a.class_label);
         const rb = collectionGradeRank(b.class_label);
         if (ra !== rb) return ra - rb;
@@ -613,7 +638,6 @@ export function AiFinanceBatchImportModal({
         if (clsCmp !== 0) return clsCmp;
         return a.full_name.localeCompare(b.full_name, undefined, { sensitivity: 'base' });
       });
-      totalAdded += toAdd.length;
       try {
         localStorage.setItem(storageKey, JSON.stringify(merged));
       } catch { /* ignore */ }
@@ -622,12 +646,8 @@ export function AiFinanceBatchImportModal({
 
     // 2. Automatically sync Split & Settlement counts + activeTerms + Verified Source Audits per section
     if (shouldSyncSettlement) {
-      const years = Array.from(new Set(rows.map((r) => r.academic_year)));
-      const classifyRowSection = (cls: string): ExtractedSection => {
-        if (/\b(sss|ss\s*[1-3]|senior|grade\s*1[0-2]|year\s*1[0-2])\b/i.test(cls)) return 'senior_secondary';
-        if (/\b(jss|js\s*[1-3]|junior|grade\s*[7-9]|year\s*[7-9])\b/i.test(cls)) return 'junior_secondary';
-        return 'primary';
-      };
+      const years = Array.from(new Set(selectedRowsToSave.map((r) => r.academic_year)));
+      const classifyRowSection = (cls: string): ExtractedSection => classifyBillingSection(cls);
 
       for (const yr of years) {
         const startYr = parseInt(yr, 10) || parseInt(academicYear, 10) || new Date().getFullYear();
@@ -742,11 +762,14 @@ export function AiFinanceBatchImportModal({
     setRows([]);
     setExcludedTermYearKeys([]);
     setWizardStep(1);
+    const positiveAmounts = selectedRowsToSave.map((r) => r.amount).filter((a) => a > 0);
+    const inferredRate = positiveAmounts.length > 0 ? positiveAmounts[0] : undefined;
     onImportApplied({
       targetTerm,
       targetYear,
       totalAdded,
       savedTermCount: byYearTerm.size,
+      inferredRate,
       openDestination: destination,
       affectedTerms: sortedTerms,
       affectedSections: Array.from(affectedSections),
