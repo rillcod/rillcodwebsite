@@ -169,8 +169,8 @@ export function AiFinanceBatchImportModal({
   const [extracting, setExtracting] = useState(false);
   const [statusText, setStatusText] = useState('');
   const [rows, setRows] = useState<ReviewRow[]>([]);
-  const [mergeMode, setMergeMode] = useState<'append' | 'replace'>('append');
-  const [syncSettlement, setSyncSettlement] = useState(false);
+  const [mergeMode, setMergeMode] = useState<'append' | 'replace'>('replace');
+  const [syncSettlement, setSyncSettlement] = useState(true);
   const [aiUsed, setAiUsed] = useState(false);
   const [showPasteBox, setShowPasteBox] = useState(false);
   const [pasteText, setPasteText] = useState('');
@@ -1640,7 +1640,7 @@ export function AiFinanceBatchImportModal({
                   onChange={(e) => setMergeMode(e.target.checked ? 'append' : 'replace')}
                   className="h-3.5 w-3.5 accent-emerald-700"
                 />
-                <span>Keep existing rows</span>
+                <span>Merge with existing saved rows (off = exact Review output)</span>
               </label>
               <label className="inline-flex items-center gap-1.5 font-bold text-foreground cursor-pointer">
                 <input
