@@ -29,6 +29,7 @@ import { normalizePaymentDate } from '@/lib/finance/parse-payment-upload';
 import { downloadXlsxWorkbook, type XlsxSheetSpec } from '@/lib/finance/export-xlsx';
 import { downloadStructuredDocx, downloadStructuredPdf } from '@/lib/billing/office-export';
 import { ScaledIframePreview } from './ScaledIframePreview';
+import type { AiPreloadRow } from './AiFinanceBatchImportModal';
 
 const QUICK_CLASSES = [
   'Nursery 1', 'Nursery 2', 'Nursery 3',
@@ -106,7 +107,7 @@ interface ManualCollectionSheetPanelProps {
   /** Mirrors student-linked payment rows into the parent billing panel's shared receipt ledger. */
   onSyncToSharedReceipts?: (entries: ManualSheetEntry[]) => void;
   /** Opens the unified AI Smart Import & Sort modal so there is only one AI upload system. */
-  onOpenAiImport?: () => void;
+  onOpenAiImport?: (preload?: AiPreloadRow[]) => void;
   /** When true (e.g. after saving a multi-term AI import), opens directly into the All Terms Master View. */
   initialAllTermsMode?: boolean;
   /** When true (e.g. immediately after AI Import Save & Open), auto-opens the live SBS Preview. */
@@ -2874,6 +2875,53 @@ ${autoPrint ? '<script>window.onload = () => { setTimeout(() => window.print(), 
           <span className="rounded-lg border border-border bg-card px-2.5 py-1 tabular-nums">
             {fmtMoney(showAllTermsView ? allTermsGrandAmount : totals.totalAmount)}
           </span>
+          {onOpenAiImport && (
+            <button
+              type="button"
+              onClick={() => {
+                // Hand the saved rows (UNFILTERED, so nothing is lost) to AI Review for bulk edit, then save back here
+                const buckets = showAllTermsView
+                  ? selectedTermBuckets.map((b) => ({ year: b.year, term: b.term }))
+                  : [{ year: academicYear, term: termNumber as '1' | '2' | '3' }];
+                const preload: AiPreloadRow[] = [];
+                for (const bk of buckets) {
+                  let list: ManualSheetEntry[] = [];
+                  if (!showAllTermsView) {
+                    list = entries;
+                  } else {
+                    try {
+                      const raw = localStorage.getItem(`rillcod_manual_collection_sheet_${schoolId}_${bk.year}_T${bk.term}`);
+                      list = raw ? (JSON.parse(raw) as ManualSheetEntry[]) : [];
+                    } catch { list = []; }
+                  }
+                  for (const r of list) {
+                    preload.push({
+                      uid: r.uid,
+                      student_id: r.student_id,
+                      on_system: r.on_system,
+                      student_name: r.full_name,
+                      class_label: r.class_label,
+                      term_number: bk.term,
+                      academic_year: bk.year,
+                      amount: Number(r.amount) || 0,
+                      receipt_no: r.receipt_no || '',
+                      payment_date: r.payment_date || '',
+                    });
+                  }
+                }
+                if (preload.length === 0) {
+                  toast.info('Nothing saved here yet — opening AI Import for new files.');
+                  onOpenAiImport();
+                  return;
+                }
+                onOpenAiImport(preload);
+              }}
+              className="min-h-10 rounded-lg border border-primary/40 bg-primary/10 px-3 py-1.5 text-sm font-black text-primary hover:bg-primary/15"
+              title="Open these saved rows in AI Review to regroup by term/year/section, bulk-fix, add rows, then save back"
+            >
+              Review in AI Import
+            </button>
+          )}
           {!showAllTermsView && allSavedTermBuckets.length > 1 && (
             <button
               type="button"

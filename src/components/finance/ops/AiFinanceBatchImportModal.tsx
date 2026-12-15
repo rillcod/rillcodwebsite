@@ -28,6 +28,24 @@ interface ReviewRow {
   receipt_no: string;
   payment_date: string;
   source_file: string;
+  /** Preserved when a saved register is re-opened for review so the system-student link is never lost on save */
+  orig_uid?: string;
+  student_id?: string | null;
+  on_system?: boolean;
+}
+
+/** One saved register row handed from SBS into Review (round trip) */
+export interface AiPreloadRow {
+  uid?: string;
+  student_id?: string | null;
+  on_system?: boolean;
+  student_name: string;
+  class_label: string;
+  term_number: SettlementTermKey;
+  academic_year: string;
+  amount: number;
+  receipt_no: string;
+  payment_date: string;
 }
 
 interface AiFinanceBatchImportModalProps {
@@ -41,6 +59,9 @@ interface AiFinanceBatchImportModalProps {
   termNumber: string;
   defaultRate: string;
   currency: string;
+  /** Saved SBS rows to re-open in Review (round trip). Loaded once per preloadNonce. */
+  preloadRows?: AiPreloadRow[] | null;
+  preloadNonce?: number;
   onImportApplied: (info: {
     targetTerm: SettlementTermKey;
     targetYear: string;
@@ -163,6 +184,8 @@ export function AiFinanceBatchImportModal({
   termNumber,
   defaultRate,
   currency,
+  preloadRows,
+  preloadNonce = 0,
   onImportApplied,
 }: AiFinanceBatchImportModalProps) {
   const fileInputRef = useRef<HTMLInputElement | null>(null);
@@ -184,6 +207,83 @@ export function AiFinanceBatchImportModal({
   const [reviewSearch, setReviewSearch] = useState('');
   const [onlyIssues, setOnlyIssues] = useState(false);
   const [isDragging, setIsDragging] = useState(false);
+  const [loadedScopeKeys, setLoadedScopeKeys] = useState<string[]>([]);
+  const [draftInfo, setDraftInfo] = useState<{ count: number; savedAt: string } | null>(null);
+  const handledPreloadRef = useRef(0);
+  const draftKey = schoolId ? `rillcod_ai_import_draft_${schoolId}` : '';
+
+  // Round trip: SBS → Review. Re-open saved registers here with every grouping / sort / bulk tool available.
+  useEffect(() => {
+    if (!open || !preloadRows || preloadRows.length === 0) return;
+    if (preloadNonce === 0 || handledPreloadRef.current === preloadNonce) return;
+    handledPreloadRef.current = preloadNonce;
+    setRows(
+      preloadRows.map((r, idx) => {
+        const cls = normalizeCollectionClass(r.class_label || '') || r.class_label || '';
+        return {
+          uid: `rv-${preloadNonce}-${idx}-${Math.random().toString(36).slice(2, 6)}`,
+          orig_uid: r.uid,
+          student_id: r.student_id ?? null,
+          on_system: Boolean(r.on_system),
+          student_name: r.student_name,
+          class_label: cls,
+          section: cls ? classifyBillingSection(cls) : 'primary',
+          term_number: r.term_number,
+          academic_year: r.academic_year,
+          amount: Number(r.amount) || 0,
+          receipt_no: r.receipt_no || '',
+          payment_date: r.payment_date || '',
+          source_file: 'Saved Register',
+        } as ReviewRow;
+      }),
+    );
+    setLoadedScopeKeys(Array.from(new Set(preloadRows.map((r) => `${r.academic_year}|${r.term_number}`))));
+    setMergeMode('replace');
+    setSyncSettlement(true);
+    setActiveTermYearFilter('all');
+    setExcludedTermYearKeys([]);
+    setWizardStep(2);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open, preloadRows, preloadNonce]);
+
+  // Draft safety net: unsaved Review work is kept per school so closing the window never loses it
+  useEffect(() => {
+    if (!open || !draftKey || typeof window === 'undefined' || rows.length > 0) return;
+    try {
+      const raw = localStorage.getItem(draftKey);
+      if (!raw) { setDraftInfo(null); return; }
+      const d = JSON.parse(raw) as { rows?: unknown[]; savedAt?: string };
+      setDraftInfo(Array.isArray(d.rows) && d.rows.length > 0
+        ? { count: d.rows.length, savedAt: d.savedAt || '' }
+        : null);
+    } catch { setDraftInfo(null); }
+  }, [open, draftKey, rows.length]);
+  useEffect(() => {
+    if (!draftKey || typeof window === 'undefined' || rows.length === 0) return;
+    const t = setTimeout(() => {
+      try {
+        localStorage.setItem(draftKey, JSON.stringify({ rows, scope: loadedScopeKeys, savedAt: new Date().toISOString() }));
+      } catch { /* ignore */ }
+    }, 500);
+    return () => clearTimeout(t);
+  }, [rows, loadedScopeKeys, draftKey]);
+  const resumeDraft = () => {
+    if (!draftKey) return;
+    try {
+      const d = JSON.parse(localStorage.getItem(draftKey) || '{}') as { rows?: ReviewRow[]; scope?: string[] };
+      if (Array.isArray(d.rows) && d.rows.length > 0) {
+        setRows(d.rows);
+        setLoadedScopeKeys(Array.isArray(d.scope) ? d.scope : []);
+        setDraftInfo(null);
+        setWizardStep(2);
+        toast.success(`Resumed your unsaved Review (${d.rows.length} rows).`);
+      }
+    } catch { /* ignore */ }
+  };
+  const discardDraft = () => {
+    if (draftKey) { try { localStorage.removeItem(draftKey); } catch { /* ignore */ } }
+    setDraftInfo(null);
+  };
 
   useEffect(() => {
     if (!open) return;
@@ -571,17 +671,17 @@ export function AiFinanceBatchImportModal({
     const affectedSections = new Set<ExtractedSection>();
     const mergedByYearTerm = new Map<string, ManualSheetEntry[]>();
 
-    // In Replace mode, wipe ALL old saved terms/years & legacy keys for this school so ghost terms never linger
+    // Replace mode only rewrites the Year · Term buckets this Review covers (loaded from SBS or being saved).
+    // Other saved terms/years are NEVER touched, so importing one term can't erase another.
     if (mergeMode === 'replace' && typeof window !== 'undefined') {
       try {
-        const toRemove: string[] = [];
-        const p1 = `rillcod_manual_collection_sheet_${schoolId}_`;
-        const p2 = `rillcod_manual_sheet_v1_${schoolId}_`;
-        for (let i = 0; i < localStorage.length; i++) {
-          const k = localStorage.key(i);
-          if (k && (k.startsWith(p1) || k.startsWith(p2))) toRemove.push(k);
-        }
-        toRemove.forEach((k) => localStorage.removeItem(k));
+        const scope = new Set<string>([...loadedScopeKeys, ...Array.from(byYearTerm.keys())]);
+        scope.forEach((k) => {
+          const [yr, tm] = k.split('|');
+          if (!yr || !tm) return;
+          localStorage.removeItem(`rillcod_manual_collection_sheet_${schoolId}_${yr}_T${tm}`);
+          localStorage.removeItem(`rillcod_manual_sheet_v1_${schoolId}_${yr}_${tm}`);
+        });
       } catch { /* ignore */ }
     }
 
@@ -628,14 +728,14 @@ export function AiFinanceBatchImportModal({
         } else {
           existingByName.set(tk, working.length);
           working.push({
-            uid: `ai-routed-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
-            student_id: null,
+            uid: r.orig_uid || `ai-routed-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+            student_id: r.student_id ?? null,
             full_name: smartTitleCaseName(r.student_name) || r.student_name.trim(),
             class_label: normCls,
             amount: r.amount,
             receipt_no: cleanRcpt,
             payment_date: cleanDate,
-            on_system: false,
+            on_system: Boolean(r.on_system),
           });
           totalAdded++;
         }
@@ -660,7 +760,10 @@ export function AiFinanceBatchImportModal({
 
     // 2. Automatically sync Split & Settlement counts + activeTerms + Verified Source Audits per section
     if (shouldSyncSettlement) {
-      const years = Array.from(new Set(selectedRowsToSave.map((r) => r.academic_year)));
+      const years = Array.from(new Set([
+        ...selectedRowsToSave.map((r) => r.academic_year),
+        ...loadedScopeKeys.map((k) => k.split('|')[0]).filter(Boolean),
+      ]));
       const classifyRowSection = (cls: string): ExtractedSection => classifyBillingSection(cls);
 
       for (const yr of years) {
@@ -681,9 +784,10 @@ export function AiFinanceBatchImportModal({
         const updateSettlementSection = (sec: SettlementSection) => {
           const key = `rillcod_special_settlement_${schoolId}_${startYr}_${sec}`;
           let prev: Partial<SettlementConfig> = {};
+          let hadPrev = false;
           try {
             const raw = localStorage.getItem(key);
-            if (raw) prev = JSON.parse(raw) as Partial<SettlementConfig>;
+            if (raw) { prev = JSON.parse(raw) as Partial<SettlementConfig>; hadPrev = true; }
           } catch { /* ignore */ }
 
           // Start fresh for pupils/sssPupils/sourceAudits so stale/deleted old terms are dropped cleanly
@@ -718,7 +822,15 @@ export function AiFinanceBatchImportModal({
             }
           });
 
-          if (filledTerms.length === 0) return;
+          if (filledTerms.length === 0) {
+            // Nothing left for this section: clear stale counts instead of leaving old numbers behind
+            if (hadPrev) {
+              try {
+                localStorage.setItem(key, JSON.stringify({ ...prev, pupils, sssPupils, sourceAudits: {} }));
+              } catch { /* ignore */ }
+            }
+            return;
+          }
 
           const nextCfg: Partial<SettlementConfig> = {
             ...prev,
@@ -735,12 +847,10 @@ export function AiFinanceBatchImportModal({
           } catch { /* ignore */ }
         };
 
-        if (affectedSections.has('primary')) updateSettlementSection('primary');
-        if (affectedSections.has('junior_secondary')) updateSettlementSection('junior_secondary');
-        if (affectedSections.has('senior_secondary')) updateSettlementSection('senior_secondary');
-        if (affectedSections.has('junior_secondary') || affectedSections.has('senior_secondary')) {
-          updateSettlementSection('secondary');
-        }
+        updateSettlementSection('primary');
+        updateSettlementSection('junior_secondary');
+        updateSettlementSection('senior_secondary');
+        updateSettlementSection('secondary');
       }
     }
 
@@ -776,6 +886,8 @@ export function AiFinanceBatchImportModal({
     }));
     setRows([]);
     setExcludedTermYearKeys([]);
+    setLoadedScopeKeys([]);
+    discardDraft();
     setWizardStep(1);
     const positiveAmounts = selectedRowsToSave.map((r) => r.amount).filter((a) => a > 0);
     const inferredRate = positiveAmounts.length > 0 ? positiveAmounts[0] : undefined;
@@ -869,6 +981,21 @@ export function AiFinanceBatchImportModal({
           {/* STEP 1: Upload Files (Multi-Document Safe!) */}
           {wizardStep === 1 && (
             <div className="space-y-3">
+              {draftInfo && (
+                <div className="rounded-xl border border-amber-500/40 bg-amber-500/10 px-3.5 py-3 flex flex-wrap items-center justify-between gap-2">
+                  <div className="text-sm font-bold text-foreground">
+                    You have an unsaved Review with {draftInfo.count} rows{draftInfo.savedAt ? ` (${new Date(draftInfo.savedAt).toLocaleString()})` : ''}.
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <button type="button" onClick={resumeDraft} className="min-h-10 rounded-lg bg-primary px-3.5 py-1.5 text-sm font-black text-primary-foreground hover:bg-primary/90">
+                      Resume
+                    </button>
+                    <button type="button" onClick={discardDraft} className="min-h-10 rounded-lg border border-border bg-card px-3.5 py-1.5 text-sm font-black text-foreground hover:bg-muted">
+                      Discard
+                    </button>
+                  </div>
+                </div>
+              )}
               <div
                 onDragOver={(e) => {
                   e.preventDefault();
@@ -1640,7 +1767,7 @@ export function AiFinanceBatchImportModal({
                   onChange={(e) => setMergeMode(e.target.checked ? 'append' : 'replace')}
                   className="h-3.5 w-3.5 accent-emerald-700"
                 />
-                <span>Merge with existing saved rows (off = exact Review output)</span>
+                <span>Merge with existing saved rows (off = replace only the terms shown here)</span>
               </label>
               <label className="inline-flex items-center gap-1.5 font-bold text-foreground cursor-pointer">
                 <input

@@ -41,7 +41,7 @@ import {
 import { ManualCollectionSheetPanel, type ManualSheetEntry } from './ManualCollectionSheetPanel';
 import { SpecialSettlementSheetPanel, type SettlementConfig, type SettlementSourceAudit } from './SpecialSettlementSheetPanel';
 import { ScaledIframePreview } from './ScaledIframePreview';
-import { AiFinanceBatchImportModal } from './AiFinanceBatchImportModal';
+import { AiFinanceBatchImportModal, type AiPreloadRow } from './AiFinanceBatchImportModal';
 import { BillingArchiveList } from './BillingArchiveList';
 import { downloadStructuredDocx, downloadStructuredPdf, downloadXlsxWorkbook } from '@/lib/billing/office-export';
 import { normalizePaymentDate, parseMoneyCell } from '@/lib/finance/parse-payment-upload';
@@ -516,6 +516,7 @@ export function SchoolBillingDocsPanel() {
   const [editingDoc, setEditingDoc] = useState<RecentDoc | null>(null);
   const [viewerDoc, setViewerDoc] = useState<{ doc: RecentDoc; title: string; html: string } | null>(null);
   const [aiBatchOpen, setAiBatchOpen] = useState(false);
+  const [aiPreload, setAiPreload] = useState<{ rows: AiPreloadRow[]; nonce: number } | null>(null);
   const [aiSyncVersion, setAiSyncVersion] = useState(0);
   const [preferAllTerms, setPreferAllTerms] = useState(false);
   const [autoPreviewSbs, setAutoPreviewSbs] = useState(false);
@@ -3818,7 +3819,12 @@ body{background:#fff;color:#111;-webkit-print-color-adjust:exact;print-color-adj
             onToggleBottomSummary={setShowBottomSummary}
             recalledEntries={recalledManualEntries}
             editingRef={editingDoc?.ref ?? null}
-            onOpenAiImport={() => setAiBatchOpen(true)}
+            onOpenAiImport={(preload) => {
+              if (preload && preload.length > 0) {
+                setAiPreload({ rows: preload, nonce: Date.now() });
+              }
+              setAiBatchOpen(true);
+            }}
             initialAllTermsMode={preferAllTerms}
             autoPreviewOnMount={autoPreviewSbs}
             onChangeTerm={(t) => { setPreferAllTerms(false); setAutoPreviewSbs(false); setTermNumber(t); }}
@@ -4172,6 +4178,8 @@ body{background:#fff;color:#111;-webkit-print-color-adjust:exact;print-color-adj
         termNumber={termNumber}
         defaultRate={flatRate}
         currency={currency}
+        preloadRows={aiPreload?.rows ?? null}
+        preloadNonce={aiPreload?.nonce ?? 0}
         onImportApplied={({ targetTerm, targetYear, savedTermCount, inferredRate, openDestination, affectedTerms, importedRows }) => {
           // Clear any stale recalled Vault drafts so newly imported AI data is NEVER overwritten
           setRecalledManualEntries(null);
