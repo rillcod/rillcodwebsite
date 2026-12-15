@@ -55,6 +55,8 @@ export interface SettlementConfig {
   /** When true and multiple terms are active, renders 1 separate Doc 2 payout sheet per term (1 Doc 1 + N Doc 2 pages) */
   doc2PerTerm?: boolean;
   grossPerPupil: string;
+  /** Optional per-term fee overrides (e.g. if 1st Term was ₦15,000 and 2nd/3rd Term ₦20,000) */
+  termGross?: Partial<Record<'t1' | 't2' | 't3', string>>;
   facilitiesPerPupil: string;
   sssGrossPerPupil: string;
   sssFacilitiesPerPupil: string;
@@ -97,6 +99,7 @@ interface SpecialSettlementSheetPanelProps {
     config: SettlementConfig;
   }) => void;
   onBackToSbs?: () => void;
+  onChangeYear?: (year: string) => void;
 }
 
 const STANDARD_DEFAULT_RECIPIENTS: SchoolShareRecipient[] = [
@@ -229,6 +232,7 @@ export function SpecialSettlementSheetPanel({
   recalledConfig,
   onDocumentPrinted,
   onBackToSbs,
+  onChangeYear,
 }: SpecialSettlementSheetPanelProps) {
   const startYr = parseInt(academicYear, 10) || new Date().getFullYear();
   const defaultSessionLabel = `${startYr}/${startYr + 1} ACADEMIC SESSION`;
@@ -308,11 +312,75 @@ export function SpecialSettlementSheetPanel({
   }, [canvasOpen, previewFullscreen]);
 
   const storageKey = makeStorageKey(cfg.section);
+  const templateStorageKey = schoolId ? `rillcod_special_settlement_template_${schoolId}` : '';
+
+  const readSchoolTemplate = (): Partial<SettlementConfig> | null => {
+    if (!templateStorageKey || typeof window === 'undefined') return null;
+    try {
+      const raw = localStorage.getItem(templateStorageKey);
+      return raw ? (JSON.parse(raw) as Partial<SettlementConfig>) : null;
+    } catch {
+      return null;
+    }
+  };
+
+  const saveAsSchoolTemplate = () => {
+    if (!templateStorageKey || typeof window === 'undefined') {
+      toast.error('Select a partner school first.');
+      return;
+    }
+    const tpl: Partial<SettlementConfig> = {
+      enableDeduction: cfg.enableDeduction,
+      deductionLabel: cfg.deductionLabel,
+      facilitiesPerPupil: cfg.facilitiesPerPupil,
+      sssFacilitiesPerPupil: cfg.sssFacilitiesPerPupil,
+      rillcodPct: cfg.rillcodPct,
+      includeSchoolShareDoc: cfg.includeSchoolShareDoc,
+      doc2PerTerm: cfg.doc2PerTerm,
+      schoolShareRecipients: cfg.schoolShareRecipients,
+      preparedBy: cfg.preparedBy,
+      auditedBy: cfg.auditedBy,
+      approvedBy: cfg.approvedBy,
+    };
+    try {
+      localStorage.setItem(templateStorageKey, JSON.stringify(tpl));
+      toast.success(`Saved settlement structure as default template for ${schoolName || 'this school'} (reused across all future sessions).`);
+    } catch {
+      toast.error('Could not save school template.');
+    }
+  };
+
+  // Discover all academic sessions that have saved SBS registers for this school (1-tap session switcher)
+  const savedRegisterYears = useMemo(() => {
+    if (!schoolId || typeof window === 'undefined') return [] as Array<{ year: string; termCount: number }>;
+    const prefix = `rillcod_manual_collection_sheet_${schoolId}_`;
+    const byYr = new Map<string, Set<string>>();
+    try {
+      for (let i = 0; i < localStorage.length; i++) {
+        const k = localStorage.key(i);
+        if (!k || !k.startsWith(prefix)) continue;
+        const m = k.slice(prefix.length).match(/^(\d{4})_T([123])$/);
+        if (!m) continue;
+        const raw = localStorage.getItem(k);
+        if (!raw || raw === '[]') continue;
+        const parsed = JSON.parse(raw);
+        if (!Array.isArray(parsed) || parsed.length === 0) continue;
+        const set = byYr.get(m[1]) ?? new Set<string>();
+        set.add(m[2]);
+        byYr.set(m[1], set);
+      }
+    } catch { /* ignore */ }
+    return Array.from(byYr.entries())
+      .sort(([a], [b]) => a.localeCompare(b))
+      .map(([year, terms]) => ({ year, termCount: terms.size }));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [schoolId, startYr, cfg.sourceAudits]);
 
   const readRegistersForSection = (sec: SettlementSection) => {
     const empty = {
       pupils: { t1: '', t2: '', t3: '' },
       sssPupils: { t1: '', t2: '', t3: '' },
+      termGross: {} as Partial<Record<'t1' | 't2' | 't3', string>>,
       audits: {} as Partial<Record<SettlementTermKey, SettlementSourceAudit>>,
       foundTerms: [] as SettlementTermKey[],
       inferredGross: 0,
@@ -359,6 +427,7 @@ export function SpecialSettlementSheetPanel({
 
     const mainFees: number[] = [];
     const sssFees: number[] = [];
+    const termFees: Record<'t1' | 't2' | 't3', number[]> = { t1: [], t2: [], t3: [] };
 
     (['1', '2', '3'] as const).forEach((t) => {
       const pKey = t === '1' ? 't1' : t === '2' ? 't2' : 't3';
@@ -391,11 +460,17 @@ export function SpecialSettlementSheetPanel({
         sssCount = sssRows.length;
         empty.pupils[pKey] = String(jssCount);
         empty.sssPupils[pKey] = String(sssCount);
-        jssRows.forEach((r) => { if (Number(r.amount) > 0) mainFees.push(Number(r.amount)); });
+        jssRows.forEach((r) => {
+          const a = Number(r.amount) || 0;
+          if (a > 0) { mainFees.push(a); termFees[pKey].push(a); }
+        });
         sssRows.forEach((r) => { if (Number(r.amount) > 0) sssFees.push(Number(r.amount)); });
       } else {
         empty.pupils[pKey] = String(filtered.length);
-        filtered.forEach((r) => { if (Number(r.amount) > 0) mainFees.push(Number(r.amount)); });
+        filtered.forEach((r) => {
+          const a = Number(r.amount) || 0;
+          if (a > 0) { mainFees.push(a); termFees[pKey].push(a); }
+        });
       }
 
       const receipts = filtered.map((r) => String(r.receipt_no || '').trim()).filter(Boolean).sort();
@@ -435,6 +510,12 @@ export function SpecialSettlementSheetPanel({
     };
     empty.inferredGross = pickModal(mainFees);
     empty.inferredSssGross = pickModal(sssFees);
+    (['t1', 't2', 't3'] as const).forEach((pk) => {
+      const tf = pickModal(termFees[pk]);
+      if (tf > 0 && empty.inferredGross > 0 && tf !== empty.inferredGross) {
+        empty.termGross[pk] = String(tf);
+      }
+    });
     return empty;
   };
 
@@ -561,6 +642,7 @@ export function SpecialSettlementSheetPanel({
             grossPerPupil: hasLiveReg && liveReg.inferredGross > 0
               ? String(liveReg.inferredGross)
               : (parsed.grossPerPupil ?? (defaultFlatRate && parseFloat(defaultFlatRate) > 0 ? defaultFlatRate : WOF_DEFAULTS.grossPerPupil)),
+            termGross: hasLiveReg ? liveReg.termGross : (parsed.termGross ?? {}),
             sssGrossPerPupil: hasLiveReg && liveReg.inferredSssGross > 0
               ? String(liveReg.inferredSssGross)
               : (parsed.sssGrossPerPupil ?? parsed.grossPerPupil ?? WOF_DEFAULTS.grossPerPupil),
@@ -577,6 +659,7 @@ export function SpecialSettlementSheetPanel({
         }
       } catch { /* ignore */ }
     }
+    const tpl = readSchoolTemplate();
     setCfg({
       section: resolvedSection,
       documentTitle: buildOfficialHeading(schoolName, resolvedSection),
@@ -584,26 +667,30 @@ export function SpecialSettlementSheetPanel({
       scopeMode: hasLiveReg ? (liveReg.foundTerms.length === 1 ? 'single_term' : 'full_session') : 'single_term',
       activeTerm: hasLiveReg ? liveReg.foundTerms[0] : nextTerm,
       includedTerms: hasLiveReg ? liveReg.foundTerms : [nextTerm],
-      enableDeduction: nextWof,
-      deductionLabel: 'LESS FOR SCHOOL FACILITIES',
-      includeSchoolShareDoc: nextWof,
-      doc2PerTerm: true,
+      enableDeduction: tpl?.enableDeduction ?? nextWof,
+      deductionLabel: tpl?.deductionLabel || 'LESS FOR SCHOOL FACILITIES',
+      includeSchoolShareDoc: tpl?.includeSchoolShareDoc ?? nextWof,
+      doc2PerTerm: tpl?.doc2PerTerm ?? true,
       grossPerPupil: hasLiveReg && liveReg.inferredGross > 0
         ? String(liveReg.inferredGross)
         : (defaultFlatRate && parseFloat(defaultFlatRate) > 0 ? defaultFlatRate : WOF_DEFAULTS.grossPerPupil),
-      facilitiesPerPupil: nextWof ? WOF_DEFAULTS.facilitiesPerPupil : '0',
+      termGross: hasLiveReg ? liveReg.termGross : {},
+      facilitiesPerPupil: tpl?.facilitiesPerPupil ?? (nextWof ? WOF_DEFAULTS.facilitiesPerPupil : '0'),
       sssGrossPerPupil: hasLiveReg && liveReg.inferredSssGross > 0
         ? String(liveReg.inferredSssGross)
         : (defaultFlatRate && parseFloat(defaultFlatRate) > 0 ? defaultFlatRate : WOF_DEFAULTS.grossPerPupil),
-      sssFacilitiesPerPupil: nextWof ? WOF_DEFAULTS.facilitiesPerPupil : '0',
-      rillcodPct: nextWof ? WOF_DEFAULTS.rillcodPct : (defaultRillcodPct || '70'),
+      sssFacilitiesPerPupil: tpl?.sssFacilitiesPerPupil ?? (nextWof ? WOF_DEFAULTS.facilitiesPerPupil : '0'),
+      rillcodPct: tpl?.rillcodPct ?? (nextWof ? WOF_DEFAULTS.rillcodPct : (defaultRillcodPct || '70')),
       pupils: hasLiveReg ? liveReg.pupils : { t1: '', t2: '', t3: '' },
       sssPupils: hasLiveReg ? liveReg.sssPupils : { t1: '', t2: '', t3: '' },
       sourceAudits: hasLiveReg ? liveReg.audits : {},
-      schoolShareRecipients: (nextWof ? WOF_DEFAULT_RECIPIENTS : STANDARD_DEFAULT_RECIPIENTS).map((r) => ({ ...r })),
-      preparedBy: nextWof ? WOF_DEFAULTS.preparedBy : '',
-      auditedBy: nextWof ? WOF_DEFAULTS.auditedBy : '',
-      approvedBy: nextWof ? WOF_DEFAULTS.approvedBy : '',
+      schoolShareRecipients:
+        Array.isArray(tpl?.schoolShareRecipients) && tpl.schoolShareRecipients.length > 0
+          ? tpl.schoolShareRecipients.map((r) => ({ ...r }))
+          : (nextWof ? WOF_DEFAULT_RECIPIENTS : STANDARD_DEFAULT_RECIPIENTS).map((r) => ({ ...r })),
+      preparedBy: tpl?.preparedBy ?? (nextWof ? WOF_DEFAULTS.preparedBy : ''),
+      auditedBy: tpl?.auditedBy ?? (nextWof ? WOF_DEFAULTS.auditedBy : ''),
+      approvedBy: tpl?.approvedBy ?? (nextWof ? WOF_DEFAULTS.approvedBy : ''),
     });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [schoolId, schoolName, startYr]);
@@ -638,6 +725,7 @@ export function SpecialSettlementSheetPanel({
           sssPupils: reg.sssPupils,
           ...(reg.inferredGross > 0 ? { grossPerPupil: String(reg.inferredGross) } : {}),
           ...(reg.inferredSssGross > 0 ? { sssGrossPerPupil: String(reg.inferredSssGross) } : {}),
+          termGross: reg.termGross,
           includedTerms: reg.foundTerms,
           scopeMode: reg.foundTerms.length === 1 ? 'single_term' : 'full_session',
           activeTerm: reg.foundTerms[0],
@@ -692,9 +780,13 @@ export function SpecialSettlementSheetPanel({
     const p2 = Math.max(0, parseInt(cfg.pupils.t2, 10) || 0);
     const p3 = Math.max(0, parseInt(cfg.pupils.t3, 10) || 0);
 
-    const jssT1 = buildCol(p1, gross, fac);
-    const jssT2 = buildCol(p2, gross, fac);
-    const jssT3 = buildCol(p3, gross, fac);
+    const g1 = Math.max(0, parseFloat(cfg.termGross?.t1 || '') || gross);
+    const g2 = Math.max(0, parseFloat(cfg.termGross?.t2 || '') || gross);
+    const g3 = Math.max(0, parseFloat(cfg.termGross?.t3 || '') || gross);
+
+    const jssT1 = buildCol(p1, g1, fac);
+    const jssT2 = buildCol(p2, g2, fac);
+    const jssT3 = buildCol(p3, g3, fac);
     // Exact accounting: Grand Total is the exact sum of active term columns (zero ₦1 rounding drift)
     const jssGrand = activeTerms.reduce(
       (acc, t) => sumCols(acc, t === '1' ? jssT1 : t === '2' ? jssT2 : jssT3),
@@ -718,25 +810,48 @@ export function SpecialSettlementSheetPanel({
     const t3 = isSec ? sumCols(jssT3, sssT3) : jssT3;
     const grand = isSec ? sumCols(jssGrand, sssGrand) : jssGrand;
 
-    const recipients = (cfg.schoolShareRecipients ?? []).map((r) => {
-      const pct = Math.max(0, parseFloat(r.pct) || 0);
-      const t1Amt = Math.round((t1.schoolOthers * pct) / 100);
-      const t2Amt = Math.round((t2.schoolOthers * pct) / 100);
-      const t3Amt = Math.round((t3.schoolOthers * pct) / 100);
+    const rawRecipients = (cfg.schoolShareRecipients ?? []).map((r) => ({
+      ...r,
+      pctNum: Math.max(0, parseFloat(r.pct) || 0),
+    }));
+    const recipientPctTotal = Math.round(rawRecipients.reduce((s, r) => s + r.pctNum, 0) * 100) / 100;
+
+    // Exact ₦1 reconciliation: when shares total 100%, distribute any ±₦1 rounding remainder cleanly
+    // to the largest-share recipient so SUM(recipients) === pool on every term & Grand Total.
+    const allocatePoolExact = (pool: number): number[] => {
+      const base = rawRecipients.map((r) => Math.round((pool * r.pctNum) / 100));
+      if (pool <= 0 || Math.abs(recipientPctTotal - 100) > 0.01 || base.length === 0) return base;
+      const diff = pool - base.reduce((s, n) => s + n, 0);
+      if (diff !== 0) {
+        let maxIdx = 0;
+        for (let i = 1; i < rawRecipients.length; i++) {
+          if (rawRecipients[i].pctNum > rawRecipients[maxIdx].pctNum) maxIdx = i;
+        }
+        base[maxIdx] = Math.max(0, base[maxIdx] + diff);
+      }
+      return base;
+    };
+
+    const t1Shares = allocatePoolExact(t1.schoolOthers);
+    const t2Shares = allocatePoolExact(t2.schoolOthers);
+    const t3Shares = allocatePoolExact(t3.schoolOthers);
+
+    const recipients = rawRecipients.map((r, idx) => {
+      const t1Amt = t1Shares[idx] ?? 0;
+      const t2Amt = t2Shares[idx] ?? 0;
+      const t3Amt = t3Shares[idx] ?? 0;
       const grandAmt = activeTerms.reduce(
         (sum, term) => sum + (term === '1' ? t1Amt : term === '2' ? t2Amt : t3Amt),
         0,
       );
       return {
         ...r,
-        pctNum: pct,
         t1Amt,
         t2Amt,
         t3Amt,
         grandAmt,
       };
     });
-    const recipientPctTotal = Math.round(recipients.reduce((s, r) => s + r.pctNum, 0) * 100) / 100;
 
     return {
       activeTerms,
@@ -1538,11 +1653,13 @@ export function SpecialSettlementSheetPanel({
         : `${cfg.documentTitle} — Consolidated 2-Doc Pack`;
 
     const isPortrait = pageOrientation === 'portrait';
+    const denseDoc2 = calc.recipients.length > 8;
     const html = `<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${escapeHtml(titleLabel)}</title>
 <style>
   @page { size: A4 ${isPortrait ? 'portrait' : 'landscape'}; margin: ${isPortrait ? '11mm 10mm' : '9mm'}; }
   * { box-sizing: border-box; margin: 0; padding: 0; }
   body { font-family: 'Segoe UI', system-ui, Arial, sans-serif; color: #0f172a; background: ${embeddedPreview ? 'transparent' : '#e2e8f0'}; padding: ${embeddedPreview ? '10px' : '14px'}; -webkit-print-color-adjust: exact; print-color-adjust: exact; font-variant-numeric: tabular-nums; }
+  ${denseDoc2 ? '.admin-page td, .admin-page th { padding: 5px 7px !important; font-size: 11px !important; } .admin-page .doc-bottom { margin-top: 10px !important; }' : ''}
   .toolbar { max-width: ${isPortrait ? '194mm' : '279mm'}; margin: 0 auto 12px; display: ${embeddedPreview ? 'none' : 'flex'}; align-items: center; justify-content: space-between; gap: 10px; padding: 9px 14px; background: #fff; border: 1px solid #cbd5e1; border-radius: 10px; }
   .tb-btn { border: 1px solid #cbd5e1; background: #fff; color: #0f172a; font-size: 13px; font-weight: 800; padding: 7px 14px; border-radius: 8px; cursor: pointer; }
   .tb-btn-primary { background: #0f172a; border-color: #0f172a; color: #fff; }
@@ -1982,6 +2099,14 @@ ${autoPrint ? '<script>window.onload = () => { setTimeout(() => window.print(), 
           )}
           <button
             type="button"
+            onClick={saveAsSchoolTemplate}
+            className="rounded-lg border border-emerald-600/40 bg-emerald-500/10 hover:bg-emerald-500/15 px-2.5 py-1.5 text-[11px] font-black text-emerald-800 dark:text-emerald-300 transition-colors"
+            title="Save this school's split %, deductions, Doc 2 offices, and signatories as its default template for all future sessions"
+          >
+            Save School Default
+          </button>
+          <button
+            type="button"
             onClick={handleClearAndResync}
             className="rounded-lg border border-rose-500/40 bg-rose-500/10 hover:bg-rose-500/15 px-2.5 py-1.5 text-[11px] font-black text-rose-700 dark:text-rose-300 transition-colors"
             title="Wipe all stale cached settlement data for this school and rebuild automatically from live SBS registers"
@@ -2139,6 +2264,29 @@ ${autoPrint ? '<script>window.onload = () => { setTimeout(() => window.print(), 
           </div>
         );
       })()}
+
+      {/* Scalable Saved Academic Sessions Switcher (1-tap jump between saved years) */}
+      {savedRegisterYears.length > 1 && onChangeYear && (
+        <div className="flex flex-wrap items-center gap-1.5 rounded-xl border border-border bg-muted/25 px-3 py-2">
+          <span className="text-[10px] font-black uppercase tracking-wider text-muted-foreground mr-0.5">Saved Sessions:</span>
+          {savedRegisterYears.map((item) => {
+            const active = item.year === String(startYr);
+            return (
+              <button
+                key={`sett-yr-${item.year}`}
+                type="button"
+                onClick={() => onChangeYear(item.year)}
+                className={`rounded-lg border px-2.5 py-1 text-[11px] font-black transition-colors ${active
+                  ? 'border-primary bg-primary text-primary-foreground shadow-sm'
+                  : 'border-border bg-card text-foreground hover:bg-muted'
+                  }`}
+              >
+                {item.year}/{parseInt(item.year, 10) + 1} ({item.termCount}T)
+              </button>
+            );
+          })}
+        </div>
+      )}
 
       {/* Collapsible Document Title, Options & Signatories */}
       <details className="rounded-xl border border-border bg-muted/20 px-3.5 py-2.5">

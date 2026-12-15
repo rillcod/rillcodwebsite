@@ -3778,6 +3778,7 @@ body{background:#fff;color:#111;-webkit-print-color-adjust:exact;print-color-adj
               setDocType('manual_sheet');
               setPreviewHtml(null);
             }}
+            onChangeYear={(y) => setAcademicYear(y)}
             onDocumentPrinted={(info) => {
               if (!isAdmin) return;
               saveRecentDoc({
