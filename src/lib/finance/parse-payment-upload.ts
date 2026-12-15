@@ -261,9 +261,10 @@ function parseSingleSpacePdfRow(line: string, defaultAmount: number, defaultDate
   // 3. Parse tail tokens for Amount, Teller/POS, and Receipt No.
   const tailTokens = tail
     .replace(/[✓✔]/g, ' ')
+    .replace(/([₦$])\s+(\d)/g, '$1$2')
     .split(/\s+/)
     .map((t) => t.trim())
-    .filter((t) => t && t !== '—' && t !== '-' && !/^pos$/i.test(t));
+    .filter((t) => t && t !== '—' && t !== '-' && t !== '₦' && t !== '$' && !/^(?:pos|ngn|usd|naira)$/i.test(t));
 
   let amount: number | null = null;
   const nonAmountTokens: string[] = [];

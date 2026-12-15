@@ -176,12 +176,11 @@ export function AiFinanceBatchImportModal({
   const [showPasteBox, setShowPasteBox] = useState(false);
   const [pasteText, setPasteText] = useState('');
   const [forcedTermMode, setForcedTermMode] = useState<'auto' | SettlementTermKey>('auto');
-  const [wizardStep, setWizardStep] = useState<1 | 2 | 3>(1);
+  const [wizardStep, setWizardStep] = useState<1 | 2>(1);
   const [groupMode, setGroupMode] = useState<'term_year' | 'term_section'>('term_year');
   const [sortMode, setSortMode] = useState<'class_name' | 'name_asc' | 'date_desc' | 'receipt_asc'>('class_name');
   const [activeTermYearFilter, setActiveTermYearFilter] = useState<string>('all');
   const [activeFileFilter, setActiveFileFilter] = useState<string>('all');
-  const [adoptTargetKey, setAdoptTargetKey] = useState<string>('');
   const [reviewSearch, setReviewSearch] = useState('');
   const [onlyIssues, setOnlyIssues] = useState(false);
   const [isDragging, setIsDragging] = useState(false);
@@ -628,12 +627,10 @@ export function AiFinanceBatchImportModal({
     }
 
     const sortedTerms = (['1', '2', '3'] as const).filter((t) => affectedTerms.has(t));
-    // Respect the user's explicit Step 3 "Open After Saving" choice first!
     let targetYear = academicYear;
     let targetTerm: SettlementTermKey = termNumber === '2' || termNumber === '3' ? termNumber : '1';
-    const chosenKey = adoptTargetKey || (activeTermYearFilter !== 'all' ? activeTermYearFilter : '');
-    if (chosenKey && chosenKey.includes('|')) {
-      const [fYr, fTm] = chosenKey.split('|');
+    if (activeTermYearFilter !== 'all' && activeTermYearFilter.includes('|')) {
+      const [fYr, fTm] = activeTermYearFilter.split('|');
       if (fYr && (fTm === '1' || fTm === '2' || fTm === '3')) {
         targetYear = fYr;
         targetTerm = fTm;
@@ -647,10 +644,12 @@ export function AiFinanceBatchImportModal({
     }
 
     // Notify every mounted Finance panel (Manual Entry, Statement, Split & Settlement) immediately
-    window.dispatchEvent(new Event('rillcod-manual-sheet-updated'));
+    window.dispatchEvent(new CustomEvent('rillcod-manual-sheet-updated', {
+      detail: { openAllTerms: termYearTabs.length > 1 },
+    }));
 
     toast.success(
-      `Adopted ${totalAdded} student${totalAdded === 1 ? '' : 's'} into ${termYearTabs.length} term group${termYearTabs.length === 1 ? '' : 's'}${syncSettlement ? ' (Settlement synced)' : ''}.`,
+      `Saved ${totalAdded} student${totalAdded === 1 ? '' : 's'} across ${termYearTabs.length} term${termYearTabs.length === 1 ? '' : 's'}${syncSettlement ? ' (Settlement synced)' : ''}.`,
     );
     const snapshotRows = rows.map((r) => ({
       student_name: r.student_name.trim(),
@@ -662,7 +661,6 @@ export function AiFinanceBatchImportModal({
     }));
     setRows([]);
     setWizardStep(1);
-    setAdoptTargetKey('');
     onImportApplied({
       targetTerm,
       targetYear,
@@ -681,9 +679,10 @@ export function AiFinanceBatchImportModal({
         if (e.target === e.currentTarget) onClose();
       }}
     >
-      <div className="w-full sm:max-w-4xl max-h-[92vh] flex flex-col rounded-t-2xl sm:rounded-2xl border border-border bg-card shadow-2xl overflow-hidden">
-        {/* Header + 3-Step Sequential Progress Bar */}
-        <div className="border-b border-border bg-emerald-500/10 px-4 py-3 space-y-2.5">
+      <div className="w-full sm:max-w-6xl h-[94dvh] sm:h-[92dvh] flex flex-col rounded-t-3xl sm:rounded-2xl border border-border bg-card shadow-2xl overflow-hidden">
+        {/* Mobile Native Sheet Grabber + 2-Step Header */}
+        <div className="border-b border-border bg-emerald-500/10 px-4 pt-2 pb-3 space-y-2.5 shrink-0">
+          <div className="sm:hidden mx-auto h-1 w-10 rounded-full bg-foreground/20" />
           <div className="flex items-center justify-between gap-3">
             <div className="min-w-0 flex items-center gap-1.5">
               <SparklesIcon className="h-4 w-4 text-emerald-700 dark:text-emerald-300 shrink-0" />
@@ -695,16 +694,15 @@ export function AiFinanceBatchImportModal({
               type="button"
               onClick={onClose}
               aria-label="Close AI Smart Import"
-              className="rounded-lg border border-border bg-card p-1.5 text-foreground hover:bg-muted shrink-0"
+              className="min-h-9 min-w-9 flex items-center justify-center rounded-xl border border-border bg-card text-foreground hover:bg-muted shrink-0"
             >
               <XMarkIcon className="h-4 w-4" />
             </button>
           </div>
-          <div className="grid grid-cols-3 gap-1.5">
+          <div className="grid grid-cols-2 gap-1.5">
             {([
               { id: 1 as const, label: '1. Upload Files' },
-              { id: 2 as const, label: `2. Review${rows.length > 0 ? ` (${rows.length})` : ''}` },
-              { id: 3 as const, label: '3. Adopt & Open' },
+              { id: 2 as const, label: `2. Review & Save${rows.length > 0 ? ` (${rows.length})` : ''}` },
             ]).map((s) => {
               const active = wizardStep === s.id;
               const disabled = s.id > 1 && rows.length === 0;
@@ -713,14 +711,8 @@ export function AiFinanceBatchImportModal({
                   key={s.id}
                   type="button"
                   disabled={disabled || extracting}
-                  onClick={() => {
-                    if (s.id === 3 && !adoptTargetKey && termYearTabs.length > 0) {
-                      const cur = termYearTabs.find((t) => t.year === academicYear && t.term === termNumber);
-                      setAdoptTargetKey((cur ?? termYearTabs[0]).key);
-                    }
-                    setWizardStep(s.id);
-                  }}
-                  className={`min-h-9 rounded-lg px-2 py-1.5 text-[11px] font-black text-center transition-colors disabled:opacity-40 ${active
+                  onClick={() => setWizardStep(s.id)}
+                  className={`min-h-10 rounded-xl px-3 py-2 text-xs font-black text-center transition-colors disabled:opacity-40 ${active
                     ? 'bg-slate-900 text-white dark:bg-primary dark:text-primary-foreground shadow-sm'
                     : 'bg-card border border-border text-muted-foreground hover:text-foreground'
                     }`}
@@ -736,144 +728,144 @@ export function AiFinanceBatchImportModal({
         <div className="flex-1 overflow-y-auto p-4 space-y-4">
           {/* STEP 1: Upload Files (Multi-Document Safe!) */}
           {wizardStep === 1 && (
-          <div className="space-y-3">
-          <div
-            onDragOver={(e) => {
-              e.preventDefault();
-              setIsDragging(true);
-            }}
-            onDragLeave={() => setIsDragging(false)}
-            onDrop={(e) => {
-              e.preventDefault();
-              setIsDragging(false);
-              if (!extracting && e.dataTransfer?.files?.length) {
-                void handleFilesSelected(e.dataTransfer.files);
-              }
-            }}
-            className={`rounded-xl border-2 border-dashed p-4 text-center space-y-2.5 transition-colors ${isDragging
-              ? 'border-emerald-600 bg-emerald-500/15'
-              : 'border-emerald-600/40 bg-emerald-500/5'
-              }`}
-          >
-            <input
-              ref={fileInputRef}
-              type="file"
-              multiple
-              accept=".pdf,.doc,.docx,.xls,.xlsx,.csv,.tsv,.txt,image/*"
-              onChange={(e) => void handleFilesSelected(e.target.files)}
-              className="hidden"
-            />
-            <div className="flex flex-wrap items-center justify-center gap-1.5 text-[11px]">
-              <span className="font-black uppercase tracking-wider text-muted-foreground mr-0.5">Target Term:</span>
-              {([
-                { id: 'auto' as const, label: 'Auto-Detect' },
-                { id: '1' as const, label: '1st Term' },
-                { id: '2' as const, label: '2nd Term' },
-                { id: '3' as const, label: '3rd Term' },
-              ]).map((t) => (
-                <button
-                  key={t.id}
-                  type="button"
-                  onClick={() => setForcedTermMode(t.id)}
-                  className={`px-2.5 py-1 rounded-lg border font-bold transition-colors ${forcedTermMode === t.id
-                    ? 'bg-slate-900 text-white border-slate-900 dark:bg-primary dark:text-primary-foreground dark:border-primary'
-                    : 'bg-card text-foreground border-border hover:bg-muted'
-                    }`}
-                >
-                  {t.label}
-                </button>
-              ))}
-            </div>
-            <div className="flex flex-wrap items-center justify-center gap-2">
-              <button
-                type="button"
-                disabled={extracting}
-                onClick={() => fileInputRef.current?.click()}
-                className="inline-flex min-h-11 items-center gap-2 rounded-xl bg-emerald-800 hover:bg-emerald-900 px-4 py-2 text-xs font-black text-white shadow-sm transition-colors disabled:opacity-50"
+            <div className="space-y-3">
+              <div
+                onDragOver={(e) => {
+                  e.preventDefault();
+                  setIsDragging(true);
+                }}
+                onDragLeave={() => setIsDragging(false)}
+                onDrop={(e) => {
+                  e.preventDefault();
+                  setIsDragging(false);
+                  if (!extracting && e.dataTransfer?.files?.length) {
+                    void handleFilesSelected(e.dataTransfer.files);
+                  }
+                }}
+                className={`rounded-xl border-2 border-dashed p-4 text-center space-y-2.5 transition-colors ${isDragging
+                  ? 'border-emerald-600 bg-emerald-500/15'
+                  : 'border-emerald-600/40 bg-emerald-500/5'
+                  }`}
               >
-                {extracting ? (
-                  <ArrowPathIcon className="h-4 w-4 animate-spin" />
-                ) : (
-                  <SparklesIcon className="h-4 w-4" />
-                )}
-                <span>{rows.length > 0 ? 'Add More Files' : 'Select Files / Photos'}</span>
-              </button>
-              <button
-                type="button"
-                disabled={extracting}
-                onClick={() => setShowPasteBox((v) => !v)}
-                className="inline-flex min-h-11 items-center rounded-xl border border-emerald-600/40 bg-card hover:bg-muted px-3.5 py-2 text-xs font-black text-emerald-800 dark:text-emerald-300 transition-colors disabled:opacity-50"
-              >
-                {showPasteBox ? 'Hide Paste Box' : 'Or Paste Text'}
-              </button>
-            </div>
-            {showPasteBox && (
-              <div className="pt-2 text-left space-y-2">
-                <textarea
-                  rows={4}
-                  value={pasteText}
-                  onChange={(e) => setPasteText(e.target.value)}
-                  placeholder="Paste any WhatsApp message, Excel rows, or typed list (e.g. John Doe | Basic 4 | 20000 | 00142 | 8/12/2025)…"
-                  className="w-full rounded-xl border border-border bg-card p-2.5 text-xs font-medium text-foreground focus:border-emerald-600 focus:outline-none"
+                <input
+                  ref={fileInputRef}
+                  type="file"
+                  multiple
+                  accept=".pdf,.doc,.docx,.xls,.xlsx,.csv,.tsv,.txt,image/*"
+                  onChange={(e) => void handleFilesSelected(e.target.files)}
+                  className="hidden"
                 />
-                <div className="flex justify-end">
+                <div className="flex flex-wrap items-center justify-center gap-1.5 text-[11px]">
+                  <span className="font-black uppercase tracking-wider text-muted-foreground mr-0.5">Target Term:</span>
+                  {([
+                    { id: 'auto' as const, label: 'Auto-Detect' },
+                    { id: '1' as const, label: '1st Term' },
+                    { id: '2' as const, label: '2nd Term' },
+                    { id: '3' as const, label: '3rd Term' },
+                  ]).map((t) => (
+                    <button
+                      key={t.id}
+                      type="button"
+                      onClick={() => setForcedTermMode(t.id)}
+                      className={`px-2.5 py-1 rounded-lg border font-bold transition-colors ${forcedTermMode === t.id
+                        ? 'bg-slate-900 text-white border-slate-900 dark:bg-primary dark:text-primary-foreground dark:border-primary'
+                        : 'bg-card text-foreground border-border hover:bg-muted'
+                        }`}
+                    >
+                      {t.label}
+                    </button>
+                  ))}
+                </div>
+                <div className="flex flex-wrap items-center justify-center gap-2">
                   <button
                     type="button"
-                    disabled={extracting || !pasteText.trim()}
-                    onClick={() => void handleExtractPastedText()}
-                    className="inline-flex min-h-9 items-center gap-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 px-3.5 py-1.5 text-xs font-black text-white disabled:opacity-40"
+                    disabled={extracting}
+                    onClick={() => fileInputRef.current?.click()}
+                    className="inline-flex min-h-11 items-center gap-2 rounded-xl bg-emerald-800 hover:bg-emerald-900 px-4 py-2 text-xs font-black text-white shadow-sm transition-colors disabled:opacity-50"
                   >
-                    <SparklesIcon className="h-3.5 w-3.5" />
-                    <span>Extract Pasted Rows</span>
+                    {extracting ? (
+                      <ArrowPathIcon className="h-4 w-4 animate-spin" />
+                    ) : (
+                      <SparklesIcon className="h-4 w-4" />
+                    )}
+                    <span>{rows.length > 0 ? 'Add More Files' : 'Select Files / Photos'}</span>
+                  </button>
+                  <button
+                    type="button"
+                    disabled={extracting}
+                    onClick={() => setShowPasteBox((v) => !v)}
+                    className="inline-flex min-h-11 items-center rounded-xl border border-emerald-600/40 bg-card hover:bg-muted px-3.5 py-2 text-xs font-black text-emerald-800 dark:text-emerald-300 transition-colors disabled:opacity-50"
+                  >
+                    {showPasteBox ? 'Hide Paste Box' : 'Or Paste Text'}
                   </button>
                 </div>
+                {showPasteBox && (
+                  <div className="pt-2 text-left space-y-2">
+                    <textarea
+                      rows={4}
+                      value={pasteText}
+                      onChange={(e) => setPasteText(e.target.value)}
+                      placeholder="Paste any WhatsApp message, Excel rows, or typed list (e.g. John Doe | Basic 4 | 20000 | 00142 | 8/12/2025)…"
+                      className="w-full rounded-xl border border-border bg-card p-2.5 text-xs font-medium text-foreground focus:border-emerald-600 focus:outline-none"
+                    />
+                    <div className="flex justify-end">
+                      <button
+                        type="button"
+                        disabled={extracting || !pasteText.trim()}
+                        onClick={() => void handleExtractPastedText()}
+                        className="inline-flex min-h-9 items-center gap-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 px-3.5 py-1.5 text-xs font-black text-white disabled:opacity-40"
+                      >
+                        <SparklesIcon className="h-3.5 w-3.5" />
+                        <span>Extract Pasted Rows</span>
+                      </button>
+                    </div>
+                  </div>
+                )}
+                <p className="text-[11px] text-muted-foreground">
+                  {extracting
+                    ? statusText
+                    : 'Select 1 or multiple PDFs, Excel, Word, CSV, or photos — each file is processed individually so nothing gets cut off.'}
+                </p>
               </div>
-            )}
-            <p className="text-[11px] text-muted-foreground">
-              {extracting
-                ? statusText
-                : 'Select 1 or multiple PDFs, Excel, Word, CSV, or photos — each file is processed individually so nothing gets cut off.'}
-            </p>
-          </div>
 
-          {sourceFileStats.length > 0 && (
-            <div className="rounded-xl border border-border bg-muted/20 p-3 space-y-2">
-              <div className="flex items-center justify-between gap-2">
-                <span className="text-xs font-black text-foreground">
-                  Loaded Files ({sourceFileStats.length}) · {rows.length} total students
-                </span>
-                <button
-                  type="button"
-                  onClick={() => setRows([])}
-                  className="text-[11px] font-black text-rose-600 dark:text-rose-400 hover:underline"
-                >
-                  Clear All
-                </button>
-              </div>
-              <div className="flex flex-wrap gap-1.5">
-                {sourceFileStats.map((sf) => (
-                  <span
-                    key={sf.name}
-                    className="inline-flex items-center gap-1.5 rounded-lg border border-border bg-card px-2.5 py-1 text-xs font-bold text-foreground"
-                  >
-                    <span className="truncate max-w-[180px]">{sf.name}</span>
-                    <span className="rounded bg-emerald-500/15 px-1.5 py-0.5 text-[10px] font-black text-emerald-800 dark:text-emerald-300">
-                      {sf.count}
+              {sourceFileStats.length > 0 && (
+                <div className="rounded-xl border border-border bg-muted/20 p-3 space-y-2">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-xs font-black text-foreground">
+                      Loaded Files ({sourceFileStats.length}) · {rows.length} total students
                     </span>
                     <button
                       type="button"
-                      aria-label={`Remove rows from ${sf.name}`}
-                      onClick={() => setRows((prev) => prev.filter((r) => (r.source_file || 'Upload') !== sf.name))}
-                      className="text-rose-600 hover:text-rose-700"
+                      onClick={() => setRows([])}
+                      className="text-[11px] font-black text-rose-600 dark:text-rose-400 hover:underline"
                     >
-                      ×
+                      Clear All
                     </button>
-                  </span>
-                ))}
-              </div>
+                  </div>
+                  <div className="flex flex-wrap gap-1.5">
+                    {sourceFileStats.map((sf) => (
+                      <span
+                        key={sf.name}
+                        className="inline-flex items-center gap-1.5 rounded-lg border border-border bg-card px-2.5 py-1 text-xs font-bold text-foreground"
+                      >
+                        <span className="truncate max-w-[180px]">{sf.name}</span>
+                        <span className="rounded bg-emerald-500/15 px-1.5 py-0.5 text-[10px] font-black text-emerald-800 dark:text-emerald-300">
+                          {sf.count}
+                        </span>
+                        <button
+                          type="button"
+                          aria-label={`Remove rows from ${sf.name}`}
+                          onClick={() => setRows((prev) => prev.filter((r) => (r.source_file || 'Upload') !== sf.name))}
+                          className="text-rose-600 hover:text-rose-700"
+                        >
+                          ×
+                        </button>
+                      </span>
+                    ))}
+                  </div>
+                </div>
+              )}
             </div>
-          )}
-          </div>
           )}
 
           {/* STEP 2: Review & Align */}
@@ -1322,149 +1314,75 @@ export function AiFinanceBatchImportModal({
               })}
             </div>
           )}
-
-          {/* STEP 3: Adopt & Choose Which Term to Open */}
-          {wizardStep === 3 && rows.length > 0 && (
-            <div className="space-y-4">
-              <div className="rounded-xl border border-emerald-500/35 bg-emerald-500/[0.06] p-3.5 space-y-2.5">
-                <p className="text-xs font-black uppercase tracking-wider text-emerald-900 dark:text-emerald-200">
-                  Ready to Save {rows.length} Student{rows.length === 1 ? '' : 's'} into Your Registers
-                </p>
-                <div className="space-y-1.5">
-                  {termYearTabs.map((tab) => {
-                    const tabRows = rows.filter((r) => r.academic_year === tab.year && r.term_number === tab.term);
-                    const pri = tabRows.filter((r) => r.section === 'primary').length;
-                    const jss = tabRows.filter((r) => r.section === 'junior_secondary').length;
-                    const sss = tabRows.filter((r) => r.section === 'senior_secondary').length;
-                    const isPicked = (adoptTargetKey || termYearTabs[0]?.key) === tab.key;
-                    return (
-                      <label
-                        key={tab.key}
-                        className={`flex flex-wrap items-center justify-between gap-2 rounded-xl border p-2.5 cursor-pointer transition-colors ${isPicked
-                          ? 'border-emerald-700 bg-card ring-1 ring-emerald-600/30'
-                          : 'border-border bg-card/70 hover:bg-card'
-                          }`}
-                      >
-                        <div className="flex items-center gap-2.5">
-                          <input
-                            type="radio"
-                            name="adopt-open-term"
-                            checked={isPicked}
-                            onChange={() => setAdoptTargetKey(tab.key)}
-                            className="h-4 w-4 accent-emerald-700"
-                          />
-                          <div>
-                            <p className="text-xs font-black text-foreground">
-                              {tab.year}/{parseInt(tab.year, 10) + 1} · {termLabel(tab.term)}
-                            </p>
-                            <p className="text-[11px] text-muted-foreground">
-                              {[pri > 0 ? `Primary: ${pri}` : '', jss > 0 ? `JSS: ${jss}` : '', sss > 0 ? `SSS: ${sss}` : ''].filter(Boolean).join(' · ')}
-                            </p>
-                          </div>
-                        </div>
-                        <div className="text-right">
-                          <p className="text-xs font-black text-foreground">{tab.count} students</p>
-                          <p className="text-[11px] font-bold text-emerald-800 dark:text-emerald-300">
-                            {curSym}{Math.round(tab.total).toLocaleString()}
-                          </p>
-                        </div>
-                      </label>
-                    );
-                  })}
-                </div>
-                <p className="text-[11px] text-muted-foreground">
-                  All {termYearTabs.length} term group{termYearTabs.length === 1 ? '' : 's'} will be saved. Select the radio button above to choose which term opens on screen right after saving.
-                </p>
-              </div>
-
-              <div className="rounded-xl border border-border bg-muted/20 p-3.5 space-y-2.5 text-xs">
-                <label className="flex items-center gap-2 font-bold text-foreground cursor-pointer">
-                  <input
-                    type="checkbox"
-                    checked={mergeMode === 'append'}
-                    onChange={(e) => setMergeMode(e.target.checked ? 'append' : 'replace')}
-                    className="h-4 w-4 accent-emerald-700"
-                  />
-                  <span>Append &amp; keep any existing students already saved in those terms</span>
-                </label>
-                <label className="flex items-center gap-2 font-bold text-foreground cursor-pointer">
-                  <input
-                    type="checkbox"
-                    checked={syncSettlement}
-                    onChange={(e) => setSyncSettlement(e.target.checked)}
-                    className="h-4 w-4 accent-emerald-700"
-                  />
-                  <span>Also update Split &amp; Settlement pupil counts now (optional — you can always sync later)</span>
-                </label>
-              </div>
-            </div>
-          )}
         </div>
 
-        {/* Sequential Wizard Footer */}
-        <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border bg-card px-4 py-3">
-          {wizardStep === 1 ? (
-            <>
-              <button
-                type="button"
-                onClick={onClose}
-                className="min-h-10 rounded-xl border border-border bg-background hover:bg-muted px-3.5 py-2 text-xs font-bold text-foreground"
-              >
-                Cancel
-              </button>
-              <button
-                type="button"
-                disabled={rows.length === 0 || extracting}
-                onClick={() => setWizardStep(2)}
-                className="inline-flex min-h-10 items-center justify-center gap-1.5 rounded-xl bg-slate-900 hover:bg-slate-800 dark:bg-primary dark:text-primary-foreground px-4 py-2 text-xs font-black text-white shadow-sm transition-colors disabled:opacity-40"
-              >
-                <span>Next: Review ({rows.length}) →</span>
-              </button>
-            </>
-          ) : wizardStep === 2 ? (
-            <>
-              <button
-                type="button"
-                onClick={() => setWizardStep(1)}
-                className="min-h-10 rounded-xl border border-border bg-background hover:bg-muted px-3.5 py-2 text-xs font-bold text-foreground"
-              >
-                ← Add More Files
-              </button>
-              <button
-                type="button"
-                disabled={rows.length === 0 || extracting}
-                onClick={() => {
-                  if (!adoptTargetKey && termYearTabs.length > 0) {
-                    const cur = termYearTabs.find((t) => t.year === academicYear && t.term === termNumber);
-                    setAdoptTargetKey((cur ?? termYearTabs[0]).key);
-                  }
-                  setWizardStep(3);
-                }}
-                className="inline-flex min-h-10 items-center justify-center gap-1.5 rounded-xl bg-slate-900 hover:bg-slate-800 dark:bg-primary dark:text-primary-foreground px-4 py-2 text-xs font-black text-white shadow-sm transition-colors disabled:opacity-40"
-              >
-                <span>Next: Adopt &amp; Save ({rows.length}) →</span>
-              </button>
-            </>
-          ) : (
-            <>
-              <button
-                type="button"
-                onClick={() => setWizardStep(2)}
-                className="min-h-10 rounded-xl border border-border bg-background hover:bg-muted px-3.5 py-2 text-xs font-bold text-foreground"
-              >
-                ← Back to Review
-              </button>
-              <button
-                type="button"
-                disabled={rows.length === 0 || extracting}
-                onClick={handleRouteAndApply}
-                className="inline-flex min-h-10 items-center justify-center gap-1.5 rounded-xl bg-emerald-800 hover:bg-emerald-900 px-5 py-2 text-xs font-black text-white shadow-sm transition-colors disabled:opacity-40"
-              >
-                <CheckCircleIcon className="h-4 w-4" />
-                <span>Adopt &amp; Save {rows.length} Student{rows.length === 1 ? '' : 's'}</span>
-              </button>
-            </>
+        {/* Mobile-Native Safe-Area Sticky Footer (2 Steps) */}
+        <div className="shrink-0 border-t border-border bg-card px-4 pt-2.5 pb-[max(0.75rem,env(safe-area-inset-bottom))] space-y-2">
+          {wizardStep === 2 && rows.length > 0 && (
+            <div className="flex flex-wrap items-center justify-between gap-2 text-[11px]">
+              <label className="inline-flex items-center gap-1.5 font-bold text-foreground cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={mergeMode === 'append'}
+                  onChange={(e) => setMergeMode(e.target.checked ? 'append' : 'replace')}
+                  className="h-3.5 w-3.5 accent-emerald-700"
+                />
+                <span>Keep existing rows</span>
+              </label>
+              <label className="inline-flex items-center gap-1.5 font-bold text-foreground cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={syncSettlement}
+                  onChange={(e) => setSyncSettlement(e.target.checked)}
+                  className="h-3.5 w-3.5 accent-emerald-700"
+                />
+                <span>Also update Settlement</span>
+              </label>
+            </div>
           )}
+          <div className="flex items-center gap-2">
+            {wizardStep === 1 ? (
+              <>
+                <button
+                  type="button"
+                  onClick={onClose}
+                  className="min-h-12 rounded-xl border border-border bg-background hover:bg-muted px-4 py-2 text-xs font-bold text-foreground"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="button"
+                  disabled={rows.length === 0 || extracting}
+                  onClick={() => setWizardStep(2)}
+                  className="flex-1 inline-flex min-h-12 items-center justify-center gap-1.5 rounded-xl bg-slate-900 hover:bg-slate-800 dark:bg-primary dark:text-primary-foreground px-4 py-2 text-xs font-black text-white shadow-sm transition-colors disabled:opacity-40"
+                >
+                  <span>Review {rows.length} Student{rows.length === 1 ? '' : 's'} →</span>
+                </button>
+              </>
+            ) : (
+              <>
+                <button
+                  type="button"
+                  onClick={() => setWizardStep(1)}
+                  className="min-h-12 rounded-xl border border-border bg-background hover:bg-muted px-3.5 py-2 text-xs font-bold text-foreground shrink-0"
+                >
+                  ← Add Files
+                </button>
+                <button
+                  type="button"
+                  disabled={rows.length === 0 || extracting}
+                  onClick={handleRouteAndApply}
+                  className="flex-1 inline-flex min-h-12 items-center justify-center gap-1.5 rounded-xl bg-emerald-800 hover:bg-emerald-900 px-4 py-2 text-xs font-black text-white shadow-sm transition-colors disabled:opacity-40"
+                >
+                  <CheckCircleIcon className="h-4 w-4" />
+                  <span>
+                    Save All {rows.length} Student{rows.length === 1 ? '' : 's'}
+                    {termYearTabs.length > 1 ? ` (${termYearTabs.length} Terms)` : ''}
+                  </span>
+                </button>
+              </>
+            )}
+          </div>
         </div>
       </div>
     </div>,
