@@ -1448,6 +1448,7 @@ export function ManualCollectionSheetPanel({
 
     const isCompact = activeDisplay === 'compact';
     const isExecutive = activeDisplay === 'executive';
+    const isShortSinglePage = mode === 'filled' && printScope.length > 0 && printScope.length <= 20 && !isCompact;
     const useClassGrouping = groupByClass && activeSort === 'class_name' && printGroups.length > 1;
 
     const datedRows = printScope
@@ -1695,10 +1696,10 @@ export function ManualCollectionSheetPanel({
 <style>
 *{box-sizing:border-box;margin:0;padding:0}
 html,body{height:auto;width:100%}
-body{font-family:'Segoe UI',system-ui,-apple-system,Arial,sans-serif;background:#fff;color:#0f172a;padding:${isCompact ? '6px 8px' : '8px 10px'};font-size:${isCompact ? '10px' : '10.5px'};line-height:1.25;display:block;-webkit-print-color-adjust:exact;print-color-adjust:exact;font-variant-numeric:tabular-nums}
+body{font-family:'Segoe UI',system-ui,-apple-system,Arial,sans-serif;background:#fff;color:#0f172a;padding:${isShortSinglePage ? '12px 14px' : isCompact ? '6px 8px' : '8px 10px'};font-size:${isShortSinglePage ? '12px' : isCompact ? '10px' : '10.5px'};line-height:${isShortSinglePage ? '1.35' : '1.25'};display:block;-webkit-print-color-adjust:exact;print-color-adjust:exact;font-variant-numeric:tabular-nums}
 @page{
   size:A4 portrait;
-  margin:6mm 7mm 9mm 7mm;
+  margin:${isShortSinglePage ? '9mm 9mm 11mm 9mm' : '6mm 7mm 9mm 7mm'};
   @bottom-left{content:"${brandContact.legalName} · Ref ${escapeHtml(docRef).replace(/["'\\]/g, '')}";font-family:'Segoe UI',Arial,sans-serif;font-size:7.5pt;color:#475569;font-weight:700}
   @bottom-right{content:"Page " counter(page) " of " counter(pages);font-family:'Segoe UI',Arial,sans-serif;font-size:7.5pt;color:#0f172a;font-weight:800}
 }
@@ -1715,36 +1716,36 @@ body{font-family:'Segoe UI',system-ui,-apple-system,Arial,sans-serif;background:
   table{width:100% !important;break-inside:auto !important;page-break-inside:auto !important;border-collapse:collapse}
   .totals-bar{overflow:visible !important}
 }
-.sheet-bottom{margin-top:8px;padding-top:2px;break-inside:avoid;page-break-inside:avoid}
-.header{display:flex;align-items:center;justify-content:space-between;gap:10px;border-top:3px solid ${accentColor};border-bottom:1.5px solid #64748b;padding:5px 0;margin-bottom:6px}
-.logo-block{display:flex;align-items:center;gap:8px}
-.logo{width:32px;height:32px;object-fit:contain}
-.org-name{font-size:14.5px;font-weight:900;color:${accentColor}}
-.org-sub{font-size:9px;color:#475569;font-weight:600;margin-top:1px}
+.sheet-bottom{margin-top:${isShortSinglePage ? '16px' : '8px'};padding-top:2px;break-inside:avoid;page-break-inside:avoid}
+.header{display:flex;align-items:center;justify-content:space-between;gap:10px;border-top:${isShortSinglePage ? '4px' : '3px'} solid ${accentColor};border-bottom:1.5px solid #64748b;padding:${isShortSinglePage ? '8px 0' : '5px 0'};margin-bottom:${isShortSinglePage ? '10px' : '6px'}}
+.logo-block{display:flex;align-items:center;gap:10px}
+.logo{width:${isShortSinglePage ? '44px' : '32px'};height:${isShortSinglePage ? '44px' : '32px'};object-fit:contain}
+.org-name{font-size:${isShortSinglePage ? '17.5px' : '14.5px'};font-weight:900;color:${accentColor}}
+.org-sub{font-size:${isShortSinglePage ? '10px' : '9px'};color:#475569;font-weight:600;margin-top:1px}
 .doc-right{text-align:right}
-.doc-title{font-size:13.5px;font-weight:900;text-transform:uppercase;color:#0f172a}
-.doc-ref{font-size:9.5px;color:#334155;font-weight:700;margin-top:1px}
-.meta-line{display:flex;flex-wrap:wrap;justify-content:space-between;gap:3px 10px;padding:5px 8px;background:#f1f5f9;border:1.25px solid #475569;border-radius:4px;margin-bottom:6px;font-size:10px;color:#0f172a}
-table{width:100%;border-collapse:collapse;table-layout:auto;margin-bottom:6px;font-size:${isCompact ? '9.5px' : '10.5px'}}
+.doc-title{font-size:${isShortSinglePage ? '16px' : '13.5px'};font-weight:900;text-transform:uppercase;color:#0f172a}
+.doc-ref{font-size:${isShortSinglePage ? '10.5px' : '9.5px'};color:#334155;font-weight:700;margin-top:2px}
+.meta-line{display:flex;flex-wrap:wrap;justify-content:space-between;gap:4px 12px;padding:${isShortSinglePage ? '8px 10px' : '5px 8px'};background:#f1f5f9;border:1.5px solid #475569;border-radius:4px;margin-bottom:${isShortSinglePage ? '10px' : '6px'};font-size:${isShortSinglePage ? '11.5px' : '10px'};color:#0f172a}
+table{width:100%;border-collapse:collapse;table-layout:auto;margin-bottom:${isShortSinglePage ? '10px' : '6px'};font-size:${isShortSinglePage ? '12px' : isCompact ? '9.5px' : '10.5px'}}
 thead tr{background:${isCompact ? '#f1f5f9' : accentColor};color:${isCompact ? '#0f172a' : '#fff'}}
-thead th{padding:4.5px 6px;text-align:left;font-size:9px;font-weight:800;text-transform:uppercase;letter-spacing:.25px;border:1px solid ${isCompact ? '#475569' : accentColor};white-space:nowrap}
-tbody td{padding:${isCompact ? '3px 5px' : '3.5px 6px'};border:1px solid #cbd5e1;font-weight:600;color:#0f172a;vertical-align:middle;word-wrap:break-word;overflow-wrap:break-word}
+thead th{padding:${isShortSinglePage ? '7px 8px' : '4.5px 6px'};text-align:left;font-size:${isShortSinglePage ? '10px' : '9px'};font-weight:800;text-transform:uppercase;letter-spacing:.25px;border:1px solid ${isCompact ? '#475569' : accentColor};white-space:nowrap}
+tbody td{padding:${isShortSinglePage ? '6.5px 8px' : isCompact ? '3px 5px' : '3.5px 6px'};border:1px solid #cbd5e1;font-weight:600;color:#0f172a;vertical-align:middle;word-wrap:break-word;overflow-wrap:break-word}
 tbody tr:nth-child(even){background:${isCompact ? '#fff' : '#f8fafc'}}
-tbody tr.class-band td{background:#e2e8f0 !important;font-weight:900;color:#0f172a;padding:4px 6px !important}
-.totals-bar{display:flex;flex-wrap:wrap;border:1.5px solid #0f172a;border-radius:4px;margin:6px 0;background:#f1f5f9;overflow:hidden}
-.t-cell{flex:1;min-width:95px;padding:5.5px 8px;text-align:center;border-right:1px solid #64748b}
+tbody tr.class-band td{background:#e2e8f0 !important;font-weight:900;color:#0f172a;padding:${isShortSinglePage ? '6px 8px' : '4px 6px'} !important}
+.totals-bar{display:flex;flex-wrap:wrap;border:1.5px solid #0f172a;border-radius:5px;margin:${isShortSinglePage ? '10px 0' : '6px 0'};background:#f1f5f9;overflow:hidden}
+.t-cell{flex:1;min-width:95px;padding:${isShortSinglePage ? '8px 10px' : '5.5px 8px'};text-align:center;border-right:1px solid #64748b}
 .t-cell:last-child{border-right:none}
 .t-cell.hi{background:#0f172a;color:#fff}
-.t-lbl{font-size:8.5px;font-weight:800;text-transform:uppercase;color:#334155}
+.t-lbl{font-size:${isShortSinglePage ? '9.5px' : '8.5px'};font-weight:800;text-transform:uppercase;color:#334155}
 .t-cell.hi .t-lbl{color:#cbd5e1}
-.t-val{font-size:13.5px;font-weight:900;margin-top:1px;color:#0f172a}
+.t-val{font-size:${isShortSinglePage ? '15.5px' : '13.5px'};font-weight:900;margin-top:2px;color:#0f172a}
 .t-cell.hi .t-val{color:#ffffff}
-.bank-line{padding:5px 8px;border:1px solid #94a3b8;border-radius:4px;background:#f8fafc;font-size:10px;color:#0f172a;font-weight:600;margin-bottom:5px}
-.note-line{padding:5px 8px;border:1px solid #d97706;border-radius:4px;background:#fffbeb;font-size:10px;color:#78350f;font-weight:600;margin-bottom:5px}
-.sigs{display:grid;grid-template-columns:1fr 1fr 1fr;gap:20px;margin-top:12px}
+.bank-line{padding:${isShortSinglePage ? '7px 10px' : '5px 8px'};border:1px solid #94a3b8;border-radius:4px;background:#f8fafc;font-size:${isShortSinglePage ? '11px' : '10px'};color:#0f172a;font-weight:600;margin-bottom:6px}
+.note-line{padding:${isShortSinglePage ? '7px 10px' : '5px 8px'};border:1px solid #d97706;border-radius:4px;background:#fffbeb;font-size:${isShortSinglePage ? '11px' : '10px'};color:#78350f;font-weight:600;margin-bottom:6px}
+.sigs{display:grid;grid-template-columns:1fr 1fr 1fr;gap:22px;margin-top:${isShortSinglePage ? '24px' : '12px'}}
 .sig{text-align:center}
-.sig-line{border-bottom:1.25px solid #0f172a;height:26px;margin-bottom:4px}
-.sig-lbl{font-size:9.5px;font-weight:800;text-transform:uppercase;color:#1e293b}
+.sig-line{border-bottom:1.5px solid #0f172a;height:${isShortSinglePage ? '36px' : '26px'};margin-bottom:5px}
+.sig-lbl{font-size:${isShortSinglePage ? '10.5px' : '9.5px'};font-weight:800;text-transform:uppercase;color:#1e293b}
 </style></head><body>
 <div class="header keep">
   <div class="logo-block">
@@ -2008,6 +2009,40 @@ ${autoPrint ? '<script>window.onload = () => { setTimeout(() => window.print(), 
       mode,
     });
   };
+
+  // Live reactive Preview HTML: every edit, sort, term checkbox, split, or section change updates the open Preview immediately!
+  const livePreviewHtml = useMemo(() => {
+    if (!previewDoc) return '';
+    return buildSheetHtml(previewDoc.mode, false, false).html;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [
+    previewDoc?.mode,
+    entries,
+    allTermsMode,
+    allTermsVersion,
+    excludedTermKeys,
+    splitTermsByPage,
+    summaryPlacement,
+    sectionScope,
+    activeClassFilter,
+    sheetSearch,
+    onlyMissingReceipt,
+    docRole,
+    sortBy,
+    groupByClass,
+    effectiveShowBottomSummary,
+    showSplit,
+    rillcodPct,
+    unitPrice,
+    docRefInput,
+    sheetNote,
+    blankRowCount,
+    schoolName,
+    termLabel,
+    academicYear,
+    termNumber,
+    currency,
+  ]);
 
   const handleCopySummary = () => {
     if (visibleEntries.length === 0) {
@@ -3585,7 +3620,7 @@ ${autoPrint ? '<script>window.onload = () => { setTimeout(() => window.print(), 
                   const w = window.open('', '_blank', 'width=940,height=820');
                   if (w) {
                     w.document.open();
-                    w.document.write(previewDoc.html);
+                    w.document.write(livePreviewHtml || previewDoc.html);
                     w.document.close();
                     setTimeout(() => w.print(), 350);
                   } else {
@@ -3607,11 +3642,11 @@ ${autoPrint ? '<script>window.onload = () => { setTimeout(() => window.print(), 
             </div>
           </div>
           <div className="p-2 sm:p-4 bg-slate-100 dark:bg-slate-950/70">
-            <ScaledIframePreview html={previewDoc.html} label={previewDoc.title} baseWidth={820} minHeight={980} />
+            <ScaledIframePreview html={livePreviewHtml || previewDoc.html} label={previewDoc.title} baseWidth={820} minHeight={980} />
           </div>
           <iframe
             ref={previewIframeRef}
-            srcDoc={previewDoc.html}
+            srcDoc={livePreviewHtml || previewDoc.html}
             title={`${previewDoc.title} print frame`}
             style={{ position: 'fixed', width: 1, height: 1, opacity: 0, pointerEvents: 'none', border: 'none' }}
           />

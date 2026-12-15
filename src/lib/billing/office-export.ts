@@ -298,6 +298,8 @@ export interface PdfTableSection {
   summaryItems?: Array<{ label: string; value: string }>;
   leftLogoUrl?: string;
   rightLogoUrl?: string;
+  /** True for single-page executive documents (Doc 1, Doc 2, or short <=18-row statements) to use larger, fuller-page typography. */
+  singlePageExecutive?: boolean;
 }
 
 function computeSmartColumns(
@@ -607,57 +609,62 @@ export async function downloadStructuredPdf(
     const marginLR = 8;
     const usableW = pageW - marginLR * 2;
 
+    const isExecPage = Boolean(page.singlePageExecutive) || page.body.length <= 16;
+    const isVeryCompact = page.body.length > 26;
+
     // Executive top accent bar + crisp header with optional School & Rillcod logos
     doc.setFillColor(15, 23, 42);
-    doc.rect(marginLR, 8, usableW, 2, 'F');
+    doc.rect(marginLR, 8, usableW, isExecPage ? 2.5 : 2, 'F');
 
     const leftImg = page.leftLogoUrl ? logoCache.get(page.leftLogoUrl) : null;
     const rightImg = page.rightLogoUrl ? logoCache.get(page.rightLogoUrl) : null;
     const hasLogo = Boolean(leftImg || rightImg);
+    const logoSizeL = isExecPage ? 16 : 13;
+    const logoSizeR = isExecPage ? 14.5 : 12;
 
     if (leftImg) {
       try {
-        doc.addImage(leftImg.dataUrl, leftImg.format, marginLR, 11.5, 13, 13);
+        doc.addImage(leftImg.dataUrl, leftImg.format, marginLR, 12, logoSizeL, logoSizeL);
       } catch { /* ignore */ }
     }
     if (rightImg) {
       try {
-        doc.addImage(rightImg.dataUrl, rightImg.format, pageW - marginLR - 12, 12, 12, 12);
+        doc.addImage(rightImg.dataUrl, rightImg.format, pageW - marginLR - logoSizeR, 12.5, logoSizeR, logoSizeR);
       } catch { /* ignore */ }
     }
 
     const textCenterX = pageW / 2;
-    const textMaxW = hasLogo ? usableW - 32 : usableW;
+    const textMaxW = hasLogo ? usableW - (logoSizeL + logoSizeR + 8) : usableW;
 
     doc.setFont('helvetica', 'bold');
-    doc.setFontSize(13);
+    doc.setFontSize(isExecPage ? 15 : 13);
     doc.setTextColor(15, 23, 42);
-    doc.text(pdfSafeText(page.title), hasLogo ? textCenterX : marginLR, 16.5, {
+    doc.text(pdfSafeText(page.title), hasLogo ? textCenterX : marginLR, isExecPage ? 18 : 16.5, {
       align: hasLogo ? 'center' : 'left',
       maxWidth: textMaxW,
     });
 
     doc.setFont('helvetica', 'normal');
-    doc.setFontSize(8.5);
+    doc.setFontSize(isExecPage ? 9.5 : 8.5);
     doc.setTextColor(51, 65, 85);
-    doc.text(pdfSafeText(page.subtitle), hasLogo ? textCenterX : marginLR, 22, {
+    doc.text(pdfSafeText(page.subtitle), hasLogo ? textCenterX : marginLR, isExecPage ? 24.5 : 22, {
       align: hasLogo ? 'center' : 'left',
       maxWidth: textMaxW,
     });
 
-    const headerBottomY = hasLogo ? 26.5 : 24.5;
+    const headerBottomY = hasLogo ? (isExecPage ? 30 : 26.5) : 24.5;
     doc.setDrawColor(100, 116, 139);
-    doc.setLineWidth(0.4);
+    doc.setLineWidth(0.45);
     doc.line(marginLR, headerBottomY, pageW - marginLR, headerBottomY);
 
-    let tableStartY = headerBottomY + 3.5;
+    let tableStartY = headerBottomY + 4;
 
     // Full-width bordered At-a-Glance KPI Strip (matching Preview visually on white paper)
     if (page.summaryItems && page.summaryItems.length > 0) {
       const kpiCount = page.summaryItems.length;
       const boxW = usableW / kpiCount;
-      const boxH = 13.5;
-      const boxY = headerBottomY + 2.5;
+      const boxH = isExecPage ? 16 : 13.5;
+      const boxY = headerBottomY + 3;
 
       page.summaryItems.forEach((it, kIdx) => {
         const bx = marginLR + kIdx * boxW;
@@ -667,23 +674,23 @@ export async function downloadStructuredPdf(
           doc.setDrawColor(15, 23, 42);
         } else {
           doc.setFillColor(241, 245, 249);
-          doc.setDrawColor(100, 116, 139);
+          doc.setDrawColor(71, 85, 105);
         }
-        doc.setLineWidth(0.35);
+        doc.setLineWidth(0.4);
         doc.rect(bx, boxY, boxW, boxH, 'FD');
 
         doc.setFont('helvetica', 'bold');
-        doc.setFontSize(7);
+        doc.setFontSize(isExecPage ? 7.8 : 7);
         doc.setTextColor(isFocus ? 226 : 51, isFocus ? 232 : 65, isFocus ? 240 : 85);
-        doc.text(pdfSafeText(it.label).toUpperCase(), bx + boxW / 2, boxY + 4.5, { align: 'center', maxWidth: boxW - 3 });
+        doc.text(pdfSafeText(it.label).toUpperCase(), bx + boxW / 2, boxY + (isExecPage ? 5.2 : 4.5), { align: 'center', maxWidth: boxW - 3 });
 
         doc.setFont('helvetica', 'bold');
-        doc.setFontSize(10.5);
+        doc.setFontSize(isExecPage ? 12 : 10.5);
         doc.setTextColor(isFocus ? 255 : 15, isFocus ? 255 : 23, isFocus ? 255 : 42);
-        doc.text(pdfSafeText(it.value), bx + boxW / 2, boxY + 10.5, { align: 'center', maxWidth: boxW - 3 });
+        doc.text(pdfSafeText(it.value), bx + boxW / 2, boxY + (isExecPage ? 12.2 : 10.5), { align: 'center', maxWidth: boxW - 3 });
       });
 
-      tableStartY = boxY + boxH + 4;
+      tableStartY = boxY + boxH + (isExecPage ? 5.5 : 4);
     }
 
     const headRow = page.head.map((h) => pdfSafeText(h));
@@ -733,16 +740,16 @@ export async function downloadStructuredPdf(
         fillColor: [15, 23, 42],
         textColor: [255, 255, 255],
         fontStyle: 'bold',
-        fontSize: 8,
-        cellPadding: 2,
+        fontSize: isExecPage ? 9.5 : isVeryCompact ? 8 : 8.5,
+        cellPadding: isExecPage ? 3.4 : isVeryCompact ? 2 : 2.4,
       },
       styles: {
-        fontSize: 8,
-        fontStyle: 'normal',
-        cellPadding: 1.7,
+        fontSize: isExecPage ? 9.5 : isVeryCompact ? 8 : 8.5,
+        fontStyle: isExecPage ? 'bold' : 'normal',
+        cellPadding: isExecPage ? 3.5 : isVeryCompact ? 1.7 : 2.2,
         textColor: [15, 23, 42],
-        lineColor: [148, 163, 184],
-        lineWidth: 0.2,
+        lineColor: [100, 116, 139],
+        lineWidth: isExecPage ? 0.3 : 0.2,
         overflow: 'linebreak',
       },
       alternateRowStyles: {
