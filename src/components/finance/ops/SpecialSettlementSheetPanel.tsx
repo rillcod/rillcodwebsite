@@ -2438,7 +2438,7 @@ ${autoPrint ? '<script>window.onload = () => { setTimeout(() => window.print(), 
                 <button
                   type="button"
                   onClick={() => setPreviewZoomMode('fit')}
-                  className={`px-2 py-1 text-[10px] font-black uppercase tracking-wider border-x border-border ${previewZoomMode === 'fit' ? 'bg-slate-900 text-white dark:bg-primary dark:text-primary-foreground' : 'text-foreground hover:bg-muted'}`}
+                  className={`px-2 py-1 text-[10px] font-black uppercase tracking-wider border-x border-border ${previewZoomMode === 'fit' ? 'bg-primary text-primary-foreground' : 'text-foreground hover:bg-muted'}`}
                   title="Fit A4 page cleanly to screen width"
                 >
                   Fit ({Math.round(activePreviewScale * 100)}%)
@@ -2465,7 +2465,7 @@ ${autoPrint ? '<script>window.onload = () => { setTimeout(() => window.print(), 
               <button
                 type="button"
                 onClick={() => openPrint(canvasTab)}
-                className="inline-flex min-h-9 items-center gap-1 rounded-lg bg-slate-900 hover:bg-slate-800 px-3 py-1.5 text-[11px] font-black text-white transition-colors"
+                className="inline-flex min-h-9 items-center gap-1 rounded-lg bg-primary hover:bg-primary/90 px-3 py-1.5 text-[11px] font-black text-primary-foreground transition-colors"
               >
                 <PrinterIcon className="h-3.5 w-3.5" /> Print {canvasTab === 'both' ? 'Both' : canvasTab === 'account' ? 'Doc 1' : 'Doc 2'}
               </button>

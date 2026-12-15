@@ -5,6 +5,13 @@ import { createPortal } from 'react-dom';
 import { toast } from 'sonner';
 import { SparklesIcon, TrashIcon, XMarkIcon, CheckCircleIcon, ArrowPathIcon } from '@/lib/icons';
 import { extractDocumentText, prepareFinanceFilePayload } from '@/lib/files/extract-document-text';
+import {
+  classifyBillingSection,
+  collectionGradeRank,
+  compareReceiptNumbers,
+  normalizeCollectionClass,
+  smartTitleCaseName,
+} from '@/lib/billing/class-grouping';
 import type { ManualSheetEntry } from './ManualCollectionSheetPanel';
 import type { SettlementConfig, SettlementSection, SettlementSourceAudit, SettlementTermKey } from './SpecialSettlementSheetPanel';
 
@@ -57,9 +64,7 @@ const AI_GRADE_GROUPS = [
 ];
 
 function inferSectionFromClass(cls: string): ExtractedSection {
-  if (/\b(sss|ss\s*[1-3]|senior|grade\s*1[0-2]|year\s*1[0-2])\b/i.test(cls)) return 'senior_secondary';
-  if (/\b(jss|js\s*[1-3]|junior|grade\s*[7-9]|year\s*[7-9])\b/i.test(cls)) return 'junior_secondary';
-  return 'primary';
+  return classifyBillingSection(cls);
 }
 
 function decipherTermAndYearFromDate(iso: string): { term: SettlementTermKey; year: string } | null {
@@ -84,20 +89,7 @@ function sectionLabel(sec: ExtractedSection): string {
 }
 
 function classRankScore(cls: string): number {
-  const s = (cls || '').toLowerCase().trim();
-  if (!s) return 999;
-  if (/creche/.test(s)) return 10;
-  if (/nursery\s*1|nur\s*1/.test(s)) return 21;
-  if (/nursery\s*2|nur\s*2/.test(s)) return 22;
-  if (/nursery\s*3|nur\s*3/.test(s)) return 23;
-  if (/reception|kg/.test(s)) return 25;
-  const basic = s.match(/(?:basic|primary|pry|grade|year)\s*([1-6])/);
-  if (basic) return 30 + parseInt(basic[1], 10);
-  const jss = s.match(/(?:jss|js|junior)\s*([1-3])/);
-  if (jss) return 50 + parseInt(jss[1], 10);
-  const sss = s.match(/(?:sss|ss|senior)\s*([1-3])/);
-  if (sss) return 70 + parseInt(sss[1], 10);
-  return 900;
+  return collectionGradeRank(cls);
 }
 
 const SESSION_YEAR_OPTIONS = ['2023', '2024', '2025', '2026', '2027', '2028'];
@@ -178,7 +170,7 @@ export function AiFinanceBatchImportModal({
   const [forcedTermMode, setForcedTermMode] = useState<'auto' | SettlementTermKey>('auto');
   const [wizardStep, setWizardStep] = useState<1 | 2>(1);
   const [groupMode, setGroupMode] = useState<'term_year' | 'term_section'>('term_year');
-  const [sortMode, setSortMode] = useState<'class_name' | 'name_asc' | 'date_desc' | 'receipt_asc'>('class_name');
+  const [sortMode, setSortMode] = useState<'class_name' | 'section_class' | 'name_asc' | 'date_desc' | 'date_asc' | 'amount_desc' | 'receipt_asc'>('class_name');
   const [activeTermYearFilter, setActiveTermYearFilter] = useState<string>('all');
   const [activeFileFilter, setActiveFileFilter] = useState<string>('all');
   const [reviewSearch, setReviewSearch] = useState('');
@@ -246,17 +238,45 @@ export function AiFinanceBatchImportModal({
 
   const buckets = useMemo(() => {
     const sortRows = (list: ReviewRow[]) => {
+      const secOrder: Record<ExtractedSection, number> = {
+        primary: 0,
+        junior_secondary: 1,
+        senior_secondary: 2,
+      };
       const copy = [...list];
       copy.sort((a, b) => {
-        if (sortMode === 'name_asc') return a.student_name.localeCompare(b.student_name);
-        if (sortMode === 'date_desc') return (b.payment_date || '').localeCompare(a.payment_date || '') || a.student_name.localeCompare(b.student_name);
-        if (sortMode === 'receipt_asc') return (a.receipt_no || '').localeCompare(b.receipt_no || '', undefined, { numeric: true });
-        // Default: Class rank → exact class label → Student Name
+        if (sortMode === 'name_asc') return a.student_name.localeCompare(b.student_name, undefined, { sensitivity: 'base' });
+        if (sortMode === 'date_desc' || sortMode === 'date_asc') {
+          const da = (a.payment_date || '').trim();
+          const db = (b.payment_date || '').trim();
+          if (da && !db) return -1;
+          if (!da && db) return 1;
+          if (da !== db) return sortMode === 'date_desc' ? db.localeCompare(da) : da.localeCompare(db);
+          return a.student_name.localeCompare(b.student_name, undefined, { sensitivity: 'base' });
+        }
+        if (sortMode === 'amount_desc') {
+          const diff = (Number(b.amount) || 0) - (Number(a.amount) || 0);
+          return diff !== 0 ? diff : a.student_name.localeCompare(b.student_name, undefined, { sensitivity: 'base' });
+        }
+        if (sortMode === 'receipt_asc') {
+          const rc = compareReceiptNumbers(a.receipt_no, b.receipt_no);
+          return rc !== 0 ? rc : a.student_name.localeCompare(b.student_name, undefined, { sensitivity: 'base' });
+        }
+        if (sortMode === 'section_class') {
+          const sa = secOrder[classifyBillingSection(a.class_label)];
+          const sb = secOrder[classifyBillingSection(b.class_label)];
+          if (sa !== sb) return sa - sb;
+        }
+        // Default: Class rank → normalized class arm → Student Name
         const rankDiff = classRankScore(a.class_label) - classRankScore(b.class_label);
         if (rankDiff !== 0) return rankDiff;
-        const clsDiff = (a.class_label || '').localeCompare(b.class_label || '', undefined, { numeric: true });
+        const clsDiff = normalizeCollectionClass(a.class_label).localeCompare(
+          normalizeCollectionClass(b.class_label),
+          undefined,
+          { numeric: true, sensitivity: 'base' },
+        );
         if (clsDiff !== 0) return clsDiff;
-        return a.student_name.localeCompare(b.student_name);
+        return a.student_name.localeCompare(b.student_name, undefined, { sensitivity: 'base' });
       });
       return copy;
     };
@@ -362,18 +382,23 @@ export function AiFinanceBatchImportModal({
             }
           }
 
-          const incoming: ReviewRow[] = (Array.isArray(json.rows) ? json.rows : []).map((r: any, idx: number) => ({
-            uid: `ai-${Date.now()}-${i}-${idx}-${Math.random().toString(36).slice(2, 6)}`,
-            student_name: String(r.student_name || ''),
-            class_label: String(r.class_label || ''),
-            section: r.section === 'junior_secondary' || r.section === 'senior_secondary' ? r.section : 'primary',
-            term_number: r.term_number === '2' || r.term_number === '3' ? r.term_number : '1',
-            academic_year: String(r.academic_year || academicYear),
-            amount: Number(r.amount) || 0,
-            receipt_no: String(r.receipt_no || ''),
-            payment_date: String(r.payment_date || ''),
-            source_file: f.name,
-          }));
+          const incoming: ReviewRow[] = (Array.isArray(json.rows) ? json.rows : []).map((r: any, idx: number) => {
+            const normClass = normalizeCollectionClass(String(r.class_label || ''));
+            return {
+              uid: `ai-${Date.now()}-${i}-${idx}-${Math.random().toString(36).slice(2, 6)}`,
+              student_name: smartTitleCaseName(String(r.student_name || '')),
+              class_label: normClass,
+              section: normClass
+                ? classifyBillingSection(normClass)
+                : (r.section === 'junior_secondary' || r.section === 'senior_secondary' ? r.section : 'primary'),
+              term_number: r.term_number === '2' || r.term_number === '3' ? r.term_number : '1',
+              academic_year: String(r.academic_year || academicYear),
+              amount: Number(r.amount) || 0,
+              receipt_no: String(r.receipt_no || '').trim(),
+              payment_date: String(r.payment_date || '').trim(),
+              source_file: f.name,
+            };
+          });
 
           if (incoming.length > 0) {
             if (json.aiUsed) setAiUsed(true);
@@ -781,7 +806,7 @@ export function AiFinanceBatchImportModal({
                     type="button"
                     disabled={extracting}
                     onClick={() => fileInputRef.current?.click()}
-                    className="inline-flex min-h-11 items-center gap-2 rounded-xl bg-emerald-800 hover:bg-emerald-900 px-4 py-2 text-xs font-black text-white shadow-sm transition-colors disabled:opacity-50"
+                    className="inline-flex min-h-11 items-center gap-2 rounded-xl bg-primary hover:bg-primary/90 px-4 py-2 text-xs font-black text-primary-foreground shadow-sm transition-colors disabled:opacity-50"
                   >
                     {extracting ? (
                       <ArrowPathIcon className="h-4 w-4 animate-spin" />
@@ -961,9 +986,12 @@ export function AiFinanceBatchImportModal({
                     className="rounded-lg border border-border bg-card px-2.5 py-1.5 text-[11px] font-black text-foreground"
                   >
                     <option value="class_name">Sort: Class → Name</option>
+                    <option value="section_class">Sort: Section → Class</option>
                     <option value="name_asc">Sort: Name (A–Z)</option>
-                    <option value="date_desc">Sort: Payment Date</option>
-                    <option value="receipt_asc">Sort: Receipt No.</option>
+                    <option value="date_desc">Sort: Date (Newest)</option>
+                    <option value="date_asc">Sort: Date (Oldest)</option>
+                    <option value="amount_desc">Sort: Amount (High–Low)</option>
+                    <option value="receipt_asc">Sort: Receipt #</option>
                   </select>
                   <input
                     type="text"
@@ -1354,7 +1382,7 @@ export function AiFinanceBatchImportModal({
                   type="button"
                   disabled={rows.length === 0 || extracting}
                   onClick={() => setWizardStep(2)}
-                  className="flex-1 inline-flex min-h-12 items-center justify-center gap-1.5 rounded-xl bg-slate-900 hover:bg-slate-800 dark:bg-primary dark:text-primary-foreground px-4 py-2 text-xs font-black text-white shadow-sm transition-colors disabled:opacity-40"
+                  className="flex-1 inline-flex min-h-12 items-center justify-center gap-1.5 rounded-xl bg-primary hover:bg-primary/90 px-4 py-2 text-xs font-black text-primary-foreground shadow-sm transition-colors disabled:opacity-40"
                 >
                   <span>Review {rows.length} Student{rows.length === 1 ? '' : 's'} →</span>
                 </button>
@@ -1372,7 +1400,7 @@ export function AiFinanceBatchImportModal({
                   type="button"
                   disabled={rows.length === 0 || extracting}
                   onClick={handleRouteAndApply}
-                  className="flex-1 inline-flex min-h-12 items-center justify-center gap-1.5 rounded-xl bg-emerald-800 hover:bg-emerald-900 px-4 py-2 text-xs font-black text-white shadow-sm transition-colors disabled:opacity-40"
+                  className="flex-1 inline-flex min-h-12 items-center justify-center gap-1.5 rounded-xl bg-primary hover:bg-primary/90 px-4 py-2 text-xs font-black text-primary-foreground shadow-sm transition-colors disabled:opacity-40"
                 >
                   <CheckCircleIcon className="h-4 w-4" />
                   <span>

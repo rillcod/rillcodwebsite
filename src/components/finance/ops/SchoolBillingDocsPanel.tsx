@@ -3125,7 +3125,7 @@ body{background:#fff;color:#111;-webkit-print-color-adjust:exact;print-color-adj
 
           {docType !== 'attendance_roster' && (
             <>
-              <div className="lg:col-span-3">
+              <div className={docType === 'manual_sheet' || docType === 'settlement_pack' ? 'lg:col-span-4' : 'lg:col-span-3'}>
                 <DocsLbl>Academic Year</DocsLbl>
                 <DocsSelect value={academicYear} onChange={e => setAcademicYear(e.target.value)}>
                   {YEAR_OPTIONS.map(y => (
@@ -3133,18 +3133,20 @@ body{background:#fff;color:#111;-webkit-print-color-adjust:exact;print-color-adj
                   ))}
                 </DocsSelect>
               </div>
-              <div className="lg:col-span-2">
-                <DocsLbl>Term</DocsLbl>
-                <DocsSelect value={termNumber} onChange={e => setTermNumber(e.target.value)}>
-                  <option value="1">1st Term</option>
-                  <option value="2">2nd Term</option>
-                  <option value="3">3rd Term</option>
-                </DocsSelect>
-              </div>
+              {docType !== 'manual_sheet' && docType !== 'settlement_pack' && (
+                <div className="lg:col-span-2">
+                  <DocsLbl>Term</DocsLbl>
+                  <DocsSelect value={termNumber} onChange={e => setTermNumber(e.target.value)}>
+                    <option value="1">1st Term</option>
+                    <option value="2">2nd Term</option>
+                    <option value="3">3rd Term</option>
+                  </DocsSelect>
+                </div>
+              )}
             </>
           )}
 
-          <div className={docType === 'attendance_roster' ? 'lg:col-span-3' : 'lg:col-span-2'}>
+          <div className={docType === 'attendance_roster' || docType === 'manual_sheet' || docType === 'settlement_pack' ? 'lg:col-span-3' : 'lg:col-span-2'}>
             <DocsLbl>Currency</DocsLbl>
             <DocsSelect value={currency} onChange={e => setCurrency(e.target.value)}>
               <option value="NGN">NGN (₦)</option>
@@ -3174,9 +3176,9 @@ body{background:#fff;color:#111;-webkit-print-color-adjust:exact;print-color-adj
                       key={amt}
                       type="button"
                       onClick={() => setFlatRate(val)}
-                      className={`px-2 py-0.5 rounded-md border text-[10px] font-bold transition-colors ${flatRate === val
-                        ? 'bg-emerald-800 text-white border-emerald-800'
-                        : 'bg-background text-foreground border-border hover:border-emerald-500/50'
+                      className={`px-2.5 py-1 rounded-md border text-xs font-bold transition-colors ${flatRate === val
+                        ? 'bg-primary text-primary-foreground border-primary'
+                        : 'bg-background text-foreground border-border hover:border-primary/50'
                         }`}
                     >
                       {currency === 'USD' ? `$${amt / 1000}k` : `₦${amt / 1000}k`}
@@ -3456,7 +3458,7 @@ body{background:#fff;color:#111;-webkit-print-color-adjust:exact;print-color-adj
                   disabled={savingReceiptsCloud}
                   onClick={() => void saveReceiptsToCloud()}
                   title="Permanently save these student receipts to the database so they sync across devices and stay editable"
-                  className="min-h-10 inline-flex items-center justify-center gap-1.5 rounded-xl bg-emerald-800 hover:bg-emerald-900 disabled:opacity-50 px-3 py-2 text-xs font-black text-white shadow-sm transition-colors"
+                  className="min-h-10 inline-flex items-center justify-center gap-1.5 rounded-xl bg-primary hover:bg-primary/90 disabled:opacity-50 px-3.5 py-2 text-xs font-black text-primary-foreground shadow-sm transition-colors"
                 >
                   <span>{savingReceiptsCloud ? 'Saving…' : 'Save to Cloud'}</span>
                 </button>
@@ -3464,9 +3466,9 @@ body{background:#fff;color:#111;-webkit-print-color-adjust:exact;print-color-adj
               <button
                 type="button"
                 onClick={() => setShowReceiptEditor((v) => !v)}
-                className={`min-h-10 inline-flex items-center justify-center gap-1.5 rounded-xl border px-3 py-2 text-xs font-black transition-colors ${showReceiptEditor
-                  ? 'border-emerald-700 bg-emerald-800 text-white'
-                  : 'border-emerald-600/35 bg-card text-emerald-800 dark:text-emerald-300 hover:bg-emerald-500/10'
+                className={`min-h-10 inline-flex items-center justify-center gap-1.5 rounded-xl border px-3.5 py-2 text-xs font-black transition-colors ${showReceiptEditor
+                  ? 'border-primary bg-primary text-primary-foreground'
+                  : 'border-primary/40 bg-primary/10 text-primary hover:bg-primary/15'
                   }`}
               >
                 <DocumentTextIcon className="w-3.5 h-3.5" />

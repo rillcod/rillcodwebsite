@@ -17,12 +17,15 @@ import {
 import { resolveReportClassIdentity } from '@/lib/reports/class-identity';
 import {
   buildClassSummaryTableHtml,
+  classifyBillingSection,
   collectionGradeRank,
+  compareReceiptNumbers,
   extractParentGrade,
   groupBillingRowsByClass,
   matchesClassFilter,
   nextSequentialReceiptNo,
   normalizeCollectionClass,
+  smartTitleCaseName,
 } from '@/lib/billing/class-grouping';
 import { prepareFinanceFilePayload } from '@/lib/files/extract-document-text';
 import { normalizePaymentDate, parseMoneyCell, parsePaymentUploadText } from '@/lib/finance/parse-payment-upload';
@@ -242,7 +245,7 @@ export function ManualCollectionSheetPanel({
     setTimeout(() => previewSectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 60);
   }, [previewDoc]);
   const [pdfDisplayMode, setPdfDisplayMode] = useState<'detailed' | 'executive' | 'compact'>('detailed');
-  const [sortBy, setSortBy] = useState<'class_name' | 'name_asc' | 'date_desc' | 'amount_desc' | 'receipt_asc'>('class_name');
+  const [sortBy, setSortBy] = useState<'class_name' | 'section_class' | 'name_asc' | 'date_desc' | 'date_asc' | 'amount_desc' | 'receipt_asc'>('class_name');
 
   // Quick-add inputs + keyboard autocomplete
   const [nameInput, setNameInput] = useState('');
@@ -891,12 +894,10 @@ export function ManualCollectionSheetPanel({
     [entries],
   );
 
-  const classifyEntrySection = useCallback((cls: string): 'primary' | 'junior_secondary' | 'senior_secondary' => {
-    const raw = (cls || '').trim();
-    if (/\b(sss|ss\s*[1-3]|senior|grade\s*1[0-2]|year\s*1[0-2])\b/i.test(raw)) return 'senior_secondary';
-    if (/\b(jss|js\s*[1-3]|junior|grade\s*[7-9]|year\s*[7-9])\b/i.test(raw)) return 'junior_secondary';
-    return 'primary';
-  }, []);
+  const classifyEntrySection = useCallback(
+    (cls: string): 'primary' | 'junior_secondary' | 'senior_secondary' => classifyBillingSection(cls),
+    [],
+  );
 
   const sectionScopeLabel = useMemo(() => {
     switch (sectionScope) {
@@ -942,9 +943,139 @@ export function ManualCollectionSheetPanel({
     return out;
   }, [schoolId, academicYear, termNumber, entries]);
 
+  const sortPaymentRows = useCallback(
+    (
+      rows: ManualSheetEntry[],
+      mode: 'class_name' | 'section_class' | 'name_asc' | 'date_desc' | 'date_asc' | 'amount_desc' | 'receipt_asc' = sortBy,
+    ): ManualSheetEntry[] => {
+      const sectionOrder: Record<'primary' | 'junior_secondary' | 'senior_secondary', number> = {
+        primary: 0,
+        junior_secondary: 1,
+        senior_secondary: 2,
+      };
+      const copy = [...rows];
+      copy.sort((a, b) => {
+        if (mode === 'name_asc') return a.full_name.localeCompare(b.full_name, undefined, { sensitivity: 'base' });
+        if (mode === 'date_desc' || mode === 'date_asc') {
+          const da = (a.payment_date || '').trim();
+          const db = (b.payment_date || '').trim();
+          if (da && !db) return -1;
+          if (!da && db) return 1;
+          if (da !== db) return mode === 'date_desc' ? db.localeCompare(da) : da.localeCompare(db);
+          return a.full_name.localeCompare(b.full_name, undefined, { sensitivity: 'base' });
+        }
+        if (mode === 'amount_desc') {
+          const diff = (Number(b.amount) || 0) - (Number(a.amount) || 0);
+          return diff !== 0 ? diff : a.full_name.localeCompare(b.full_name, undefined, { sensitivity: 'base' });
+        }
+        if (mode === 'receipt_asc') {
+          const rc = compareReceiptNumbers(a.receipt_no, b.receipt_no);
+          return rc !== 0 ? rc : a.full_name.localeCompare(b.full_name, undefined, { sensitivity: 'base' });
+        }
+        if (mode === 'section_class') {
+          const sa = sectionOrder[classifyBillingSection(a.class_label)];
+          const sb = sectionOrder[classifyBillingSection(b.class_label)];
+          if (sa !== sb) return sa - sb;
+        }
+        // Default: class_name (Nursery -> Basic -> JSS -> SS, then exact class arm, then A-Z)
+        const rankDiff = collectionGradeRank(a.class_label) - collectionGradeRank(b.class_label);
+        if (rankDiff !== 0) return rankDiff;
+        const clsDiff = normalizeCollectionClass(a.class_label).localeCompare(
+          normalizeCollectionClass(b.class_label),
+          undefined,
+          { numeric: true, sensitivity: 'base' },
+        );
+        if (clsDiff !== 0) return clsDiff;
+        return a.full_name.localeCompare(b.full_name, undefined, { sensitivity: 'base' });
+      });
+      return copy;
+    },
+    [sortBy],
+  );
+
+  const handleSmartCleanSheet = () => {
+    if (entries.length === 0) return;
+    const snapshot = [...entries];
+    const byToken = new Map<string, SystemStudent>();
+    for (const s of systemStudents) {
+      const tk = nameTokenKey(s.full_name);
+      if (tk && !byToken.has(tk)) byToken.set(tk, s);
+    }
+
+    const seenKeys = new Set<string>();
+    const cleaned: ManualSheetEntry[] = [];
+    let fixedCount = 0;
+    let removedDups = 0;
+    let linkedCount = 0;
+
+    for (const e of entries) {
+      const cleanName = smartTitleCaseName(e.full_name) || e.full_name.trim();
+      const rawClass = normalizeCollectionClass(e.class_label);
+      const cleanRcpt = (e.receipt_no || '').trim();
+      const cleanDate = normalizePaymentDate(e.payment_date || '') || e.payment_date || '';
+
+      let studentId = e.student_id;
+      let onSystem = e.on_system;
+      let finalName = cleanName;
+      let finalClass = rawClass || e.class_label || '—';
+      let finalRcpt = cleanRcpt;
+
+      if (!onSystem && systemStudents.length > 0) {
+        const hit = byToken.get(nameTokenKey(cleanName));
+        if (hit) {
+          studentId = hit.portal_user_id ?? hit.id;
+          finalName = hit.full_name;
+          if (!rawClass) finalClass = studentClassLabel(hit) || '—';
+          if (!finalRcpt && hit.existing_receipt_no) finalRcpt = hit.existing_receipt_no;
+          onSystem = true;
+          linkedCount++;
+        }
+      }
+
+      const dupKey = finalRcpt
+        ? `${nameTokenKey(finalName)}|${finalRcpt.toLowerCase()}`
+        : `${nameTokenKey(finalName)}|${finalClass.toLowerCase()}|${Number(e.amount) || 0}`;
+      if (seenKeys.has(dupKey)) {
+        removedDups++;
+        continue;
+      }
+      seenKeys.add(dupKey);
+
+      if (
+        finalName !== e.full_name ||
+        finalClass !== e.class_label ||
+        finalRcpt !== e.receipt_no ||
+        cleanDate !== (e.payment_date || '')
+      ) {
+        fixedCount++;
+      }
+
+      cleaned.push({
+        ...e,
+        student_id: studentId,
+        full_name: finalName,
+        class_label: finalClass,
+        receipt_no: finalRcpt,
+        payment_date: cleanDate,
+        on_system: onSystem,
+      });
+    }
+
+    const sorted = sortPaymentRows(cleaned, sortBy);
+    persistEntries(sorted);
+    const parts: string[] = [];
+    if (fixedCount > 0) parts.push(`${fixedCount} cleaned`);
+    if (linkedCount > 0) parts.push(`${linkedCount} matched`);
+    if (removedDups > 0) parts.push(`${removedDups} duplicate${removedDups === 1 ? '' : 's'} removed`);
+    toast.success(
+      parts.length > 0 ? `Smart Clean done: ${parts.join(', ')} & sorted.` : 'Register is already clean & sorted.',
+      { action: { label: 'Undo', onClick: () => persistEntries(snapshot) } },
+    );
+  };
+
   const visibleEntries = useMemo(() => {
     const q = sheetSearch.trim().toLowerCase();
-    return entries.filter((e) => {
+    const filtered = entries.filter((e) => {
       if (sectionScope !== 'all') {
         const sec = classifyEntrySection(e.class_label);
         if (sectionScope === 'secondary') {
@@ -959,10 +1090,12 @@ export function ManualCollectionSheetPanel({
       return (
         e.full_name.toLowerCase().includes(q) ||
         e.class_label.toLowerCase().includes(q) ||
-        e.receipt_no.toLowerCase().includes(q)
+        e.receipt_no.toLowerCase().includes(q) ||
+        (e.payment_date || '').toLowerCase().includes(q)
       );
     });
-  }, [entries, activeClassFilter, onlyMissingReceipt, sheetSearch, sectionScope, classifyEntrySection]);
+    return sortPaymentRows(filtered, sortBy);
+  }, [entries, activeClassFilter, onlyMissingReceipt, sheetSearch, sectionScope, classifyEntrySection, sortPaymentRows, sortBy]);
 
   const visibleClassGroups = useMemo(
     () =>
@@ -985,41 +1118,6 @@ export function ManualCollectionSheetPanel({
     return { totalAmount, rPct, sPct, rillcodAmount, schoolAmount };
   }, [visibleEntries, rillcodPct]);
 
-  const sortPaymentRows = (
-    rows: ManualSheetEntry[],
-    mode: 'class_name' | 'name_asc' | 'date_desc' | 'amount_desc' | 'receipt_asc' = sortBy,
-  ): ManualSheetEntry[] => {
-    const copy = [...rows];
-    copy.sort((a, b) => {
-      if (mode === 'name_asc') return a.full_name.localeCompare(b.full_name, undefined, { sensitivity: 'base' });
-      if (mode === 'date_desc') {
-        const da = a.payment_date || '';
-        const db = b.payment_date || '';
-        if (da !== db) return db.localeCompare(da);
-        return a.full_name.localeCompare(b.full_name, undefined, { sensitivity: 'base' });
-      }
-      if (mode === 'amount_desc') {
-        const diff = (Number(b.amount) || 0) - (Number(a.amount) || 0);
-        return diff !== 0 ? diff : a.full_name.localeCompare(b.full_name, undefined, { sensitivity: 'base' });
-      }
-      if (mode === 'receipt_asc') {
-        const ra = (a.receipt_no || '').trim();
-        const rb = (b.receipt_no || '').trim();
-        if (ra && rb) return ra.localeCompare(rb, undefined, { numeric: true, sensitivity: 'base' });
-        if (ra) return -1;
-        if (rb) return 1;
-        return a.full_name.localeCompare(b.full_name, undefined, { sensitivity: 'base' });
-      }
-      // Default: class_name (Nursery -> Basic -> JSS -> SS, then A-Z)
-      const rankDiff = collectionGradeRank(a.class_label) - collectionGradeRank(b.class_label);
-      if (rankDiff !== 0) return rankDiff;
-      const clsDiff = (a.class_label || '').localeCompare(b.class_label || '', undefined, { numeric: true });
-      if (clsDiff !== 0) return clsDiff;
-      return a.full_name.localeCompare(b.full_name, undefined, { sensitivity: 'base' });
-    });
-    return copy;
-  };
-
   // Scalable All-Terms auto-discovery across ANY academic year & term saved for this school
   const allSavedTermBuckets = useMemo(() => {
     void allTermsVersion;
@@ -1036,12 +1134,9 @@ export function ManualCollectionSheetPanel({
     const q = sheetSearch.trim().toLowerCase();
     const matchSec = (cls: string) => {
       if (sectionScope === 'all') return true;
-      const isSss = /\b(sss|ss\s*[1-3]|senior|grade\s*1[0-2]|year\s*1[0-2])\b/i.test(cls);
-      const isJss = /\b(jss|js\s*[1-3]|junior|grade\s*[7-9]|year\s*[7-9])\b/i.test(cls);
-      if (sectionScope === 'senior_secondary') return isSss;
-      if (sectionScope === 'junior_secondary') return isJss;
-      if (sectionScope === 'secondary') return isJss || isSss;
-      return !isJss && !isSss;
+      const sec = classifyBillingSection(cls);
+      if (sectionScope === 'secondary') return sec === 'junior_secondary' || sec === 'senior_secondary';
+      return sec === sectionScope;
     };
 
     try {
@@ -1160,11 +1255,7 @@ export function ManualCollectionSheetPanel({
     }
 
     // Write exact checked counts & verified audit hashes into Split & Settlement storage per year + section
-    const classifySec = (cls: string): 'primary' | 'junior_secondary' | 'senior_secondary' => {
-      if (/\b(sss|ss\s*[1-3]|senior|grade\s*1[0-2]|year\s*1[0-2])\b/i.test(cls)) return 'senior_secondary';
-      if (/\b(jss|js\s*[1-3]|junior|grade\s*[7-9]|year\s*[7-9])\b/i.test(cls)) return 'junior_secondary';
-      return 'primary';
-    };
+    const classifySec = classifyBillingSection;
     const byYear = new Map<string, typeof targetBuckets>();
     for (const b of targetBuckets) {
       const list = byYear.get(b.year) ?? [];
@@ -1259,7 +1350,7 @@ export function ManualCollectionSheetPanel({
     forceAllClasses: boolean,
     autoPrint: boolean,
     overrideDisplay?: 'detailed' | 'executive' | 'compact',
-    overrideSort?: 'class_name' | 'name_asc' | 'date_desc' | 'amount_desc' | 'receipt_asc',
+    overrideSort?: 'class_name' | 'section_class' | 'name_asc' | 'date_desc' | 'date_asc' | 'amount_desc' | 'receipt_asc',
   ) => {
     const activeDisplay = mode === 'blank' ? 'detailed' : (overrideDisplay ?? pdfDisplayMode);
     const activeSort = overrideSort ?? sortBy;
@@ -1407,9 +1498,8 @@ export function ManualCollectionSheetPanel({
 
     // Executive Term × Section (Primary / JNR / SNR) Summary Matrix
     const classifyRowSec = (cls: string): 'primary' | 'jss' | 'sss' => {
-      if (/\b(sss|ss\s*[1-3]|senior|grade\s*1[0-2]|year\s*1[0-2])\b/i.test(cls)) return 'sss';
-      if (/\b(jss|js\s*[1-3]|junior|grade\s*[7-9]|year\s*[7-9])\b/i.test(cls)) return 'jss';
-      return 'primary';
+      const sec = classifyBillingSection(cls);
+      return sec === 'senior_secondary' ? 'sss' : sec === 'junior_secondary' ? 'jss' : 'primary';
     };
     const summaryBuckets = isCombinedMaster
       ? combinedBuckets
@@ -1547,14 +1637,6 @@ export function ManualCollectionSheetPanel({
         ? `<div class="bank-line keep"><strong>Remittance Account:</strong> ${escapeHtml(firstBank.bank_name)} · <span style="font-family:monospace;font-weight:900">${escapeHtml(firstBank.account_number)}</span> · ${escapeHtml(firstBank.account_name)}</div>`
         : '';
 
-    const sortLabels: Record<typeof activeSort, string> = {
-      class_name: 'Class → Name',
-      name_asc: 'Name (A–Z)',
-      date_desc: 'Payment Date (Newest)',
-      amount_desc: 'Amount (High → Low)',
-      receipt_asc: 'Receipt No.',
-    };
-
     const docHeading =
       mode === 'blank'
         ? 'Blank Fee Collection Register'
@@ -1572,12 +1654,12 @@ export function ManualCollectionSheetPanel({
 <style>
 *{box-sizing:border-box;margin:0;padding:0}
 html,body{height:auto;width:100%}
-body{font-family:'Segoe UI',system-ui,-apple-system,Arial,sans-serif;background:#fff;color:#0f172a;padding:${isCompact ? '10px 12px' : '14px 16px'};font-size:${isCompact ? '11px' : '12px'};line-height:${isCompact ? '1.3' : '1.38'};min-height:268mm;display:flex;flex-direction:column;-webkit-print-color-adjust:exact;print-color-adjust:exact;font-variant-numeric:tabular-nums}
+body{font-family:'Segoe UI',system-ui,-apple-system,Arial,sans-serif;background:#fff;color:#0f172a;padding:${isCompact ? '10px 12px' : '14px 16px'};font-size:${isCompact ? '11.5px' : '12.5px'};line-height:${isCompact ? '1.32' : '1.42'};min-height:268mm;display:flex;flex-direction:column;-webkit-print-color-adjust:exact;print-color-adjust:exact;font-variant-numeric:tabular-nums}
 @page{
   size:A4 portrait;
   margin:${isCompact ? '7mm 8mm 11mm 8mm' : '9mm 9mm 12mm 9mm'};
-  @bottom-left{content:"${brandContact.legalName} · Ref ${escapeHtml(docRef).replace(/["'\\]/g, '')}";font-family:'Segoe UI',Arial,sans-serif;font-size:8.5pt;color:#475569;font-weight:700}
-  @bottom-right{content:"Page " counter(page) " of " counter(pages);font-family:'Segoe UI',Arial,sans-serif;font-size:8.5pt;color:#334155;font-weight:800}
+  @bottom-left{content:"${brandContact.legalName} · Ref ${escapeHtml(docRef).replace(/["'\\]/g, '')}";font-family:'Segoe UI',Arial,sans-serif;font-size:8.5pt;color:#334155;font-weight:700}
+  @bottom-right{content:"Page " counter(page) " of " counter(pages);font-family:'Segoe UI',Arial,sans-serif;font-size:8.5pt;color:#0f172a;font-weight:800}
 }
 @media print{
   html,body{width:100% !important;min-height:268mm !important;height:auto !important;margin:0 !important;padding:0 !important;overflow:visible !important}
@@ -1593,30 +1675,30 @@ body{font-family:'Segoe UI',system-ui,-apple-system,Arial,sans-serif;background:
   .totals-bar{overflow:visible !important}
 }
 .sheet-bottom{margin-top:auto;padding-top:16px}
-.header{display:flex;align-items:center;justify-content:space-between;gap:14px;border-top:${isCompact ? '3px' : '4px'} solid ${accentColor};border-bottom:2px solid #94a3b8;padding:${isCompact ? '7px 0' : '10px 0'};margin-bottom:${isCompact ? '8px' : '10px'}}
+.header{display:flex;align-items:center;justify-content:space-between;gap:14px;border-top:${isCompact ? '3px' : '4px'} solid ${accentColor};border-bottom:2px solid #64748b;padding:${isCompact ? '8px 0' : '11px 0'};margin-bottom:${isCompact ? '8px' : '11px'}}
 .logo-block{display:flex;align-items:center;gap:11px}
 .logo{width:${isCompact ? '36px' : '46px'};height:${isCompact ? '36px' : '46px'};object-fit:contain}
-.org-name{font-size:${isCompact ? '15px' : '17.5px'};font-weight:900;color:${accentColor}}
-.org-sub{font-size:10px;color:#475569;font-weight:600;margin-top:2px}
+.org-name{font-size:${isCompact ? '15.5px' : '18px'};font-weight:900;color:${accentColor}}
+.org-sub{font-size:10.5px;color:#334155;font-weight:600;margin-top:2px}
 .doc-right{text-align:right}
-.doc-title{font-size:${isCompact ? '14px' : '16px'};font-weight:900;text-transform:uppercase;color:#0f172a}
-.doc-ref{font-size:10.5px;color:#334155;font-weight:600;margin-top:3px}
-.meta-line{display:flex;flex-wrap:wrap;justify-content:space-between;gap:6px 14px;padding:${isCompact ? '6px 10px' : '8px 12px'};background:${tintBg};border:1.5px solid ${isCompact ? '#94a3b8' : '#0f766e35'};border-radius:5px;margin-bottom:${isCompact ? '8px' : '10px'};font-size:${isCompact ? '10.5px' : '11.5px'}}
-table{width:100%;border-collapse:collapse;table-layout:auto;margin-bottom:${isCompact ? '8px' : '10px'};font-size:${isCompact ? '11px' : '12px'}}
+.doc-title{font-size:${isCompact ? '14.5px' : '16.5px'};font-weight:900;text-transform:uppercase;color:#0f172a}
+.doc-ref{font-size:11px;color:#1e293b;font-weight:700;margin-top:3px}
+.meta-line{display:flex;flex-wrap:wrap;justify-content:space-between;gap:6px 14px;padding:${isCompact ? '6px 10px' : '9px 12px'};background:${tintBg};border:1.5px solid #64748b;border-radius:5px;margin-bottom:${isCompact ? '8px' : '11px'};font-size:${isCompact ? '11px' : '12px'};color:#0f172a}
+table{width:100%;border-collapse:collapse;table-layout:auto;margin-bottom:${isCompact ? '8px' : '11px'};font-size:${isCompact ? '11.5px' : '12.5px'}}
 thead tr{background:${isCompact ? '#f1f5f9' : accentColor};color:${isCompact ? '#0f172a' : '#fff'}}
-thead th{padding:${isCompact ? '6px 7px' : '8px 8px'};text-align:left;font-size:${isCompact ? '9.5px' : '10.5px'};font-weight:800;text-transform:uppercase;border:1.25px solid ${isCompact ? '#64748b' : accentColor};white-space:nowrap}
-tbody td{padding:${isCompact ? '5.5px 7px' : '7px 8px'};border:1px solid #94a3b8;font-weight:600;vertical-align:middle;word-wrap:break-word;overflow-wrap:break-word}
+thead th{padding:${isCompact ? '6.5px 8px' : '8.5px 9px'};text-align:left;font-size:${isCompact ? '10px' : '10.5px'};font-weight:800;text-transform:uppercase;letter-spacing:.3px;border:1.25px solid ${isCompact ? '#475569' : accentColor};white-space:nowrap}
+tbody td{padding:${isCompact ? '6px 8px' : '7.5px 9px'};border:1px solid #94a3b8;font-weight:600;color:#0f172a;vertical-align:middle;word-wrap:break-word;overflow-wrap:break-word}
 tbody tr:nth-child(even){background:${isCompact ? '#fff' : '#f8fafc'}}
-tbody tr.class-band td{background:${isCompact ? '#f1f5f9' : '#ccfbf1'}!important;font-weight:900}
-.totals-bar{display:flex;flex-wrap:wrap;border:1.5px solid ${accentColor};border-radius:6px;margin:10px 0;background:${tintBg}}
+tbody tr.class-band td{background:${isCompact ? '#f1f5f9' : '#e2e8f0'}!important;font-weight:900;color:#0f172a}
+.totals-bar{display:flex;flex-wrap:wrap;border:1.5px solid ${accentColor};border-radius:6px;margin:11px 0;background:${tintBg}}
 .t-cell{flex:1;min-width:115px;padding:9px 12px;text-align:center;border-right:1px solid #94a3b8}
 .t-cell:last-child{border-right:none}
 .t-cell.hi{background:${isCompact ? '#f1f5f9' : accentColor};color:${isCompact ? '#0f172a' : '#fff'}}
-.t-lbl{font-size:9.5px;font-weight:800;text-transform:uppercase;color:#475569}
-.t-cell.hi .t-lbl{color:${isCompact ? '#334155' : 'rgba(255,255,255,0.9)'}}
-.t-val{font-size:16px;font-weight:900;margin-top:2px}
-.bank-line{padding:8px 12px;border:1.5px solid #94a3b8;border-radius:5px;background:#f8fafc;font-size:11px;color:#1e293b;font-weight:600;margin-bottom:9px}
-.note-line{padding:8px 12px;border:1.5px solid #fcd34d;border-radius:5px;background:#fffbeb;font-size:11px;color:#78350f;font-weight:600;margin-bottom:9px}
+.t-lbl{font-size:9.5px;font-weight:800;text-transform:uppercase;color:#334155}
+.t-cell.hi .t-lbl{color:${isCompact ? '#1e293b' : 'rgba(255,255,255,0.92)'}}
+.t-val{font-size:16.5px;font-weight:900;margin-top:2px}
+.bank-line{padding:8px 12px;border:1.5px solid #64748b;border-radius:5px;background:#f8fafc;font-size:11.5px;color:#0f172a;font-weight:600;margin-bottom:9px}
+.note-line{padding:8px 12px;border:1.5px solid #d97706;border-radius:5px;background:#fffbeb;font-size:11.5px;color:#78350f;font-weight:600;margin-bottom:9px}
 .sigs{display:grid;grid-template-columns:1fr 1fr 1fr;gap:24px;margin-top:22px}
 .sig{text-align:center}
 .sig-line{border-bottom:1.5px solid #0f172a;height:40px;margin-bottom:5px}
@@ -1868,7 +1950,7 @@ ${autoPrint ? '<script>window.onload = () => { setTimeout(() => window.print(), 
   const openInlinePreview = (
     mode: 'filled' | 'blank',
     overrideDisplay?: 'detailed' | 'executive' | 'compact',
-    overrideSort?: 'class_name' | 'name_asc' | 'date_desc' | 'amount_desc' | 'receipt_asc',
+    overrideSort?: 'class_name' | 'section_class' | 'name_asc' | 'date_desc' | 'date_asc' | 'amount_desc' | 'receipt_asc',
   ) => {
     const activeCount = allTermsMode ? allTermsTotalCount : visibleEntries.length;
     if (mode === 'filled' && activeCount === 0) {
@@ -2231,9 +2313,9 @@ ${autoPrint ? '<script>window.onload = () => { setTimeout(() => window.print(), 
               <button
                 type="button"
                 onClick={() => setAllTermsMode(true)}
-                className={`shrink-0 min-h-10 px-3 py-1.5 rounded-xl border text-xs font-black whitespace-nowrap transition-colors ${allTermsMode
-                  ? 'bg-emerald-800 text-white border-emerald-800 shadow-sm'
-                  : 'bg-emerald-500/10 text-emerald-900 dark:text-emerald-200 border-emerald-600/35 hover:bg-emerald-500/20'
+                className={`shrink-0 min-h-10 px-3.5 py-1.5 rounded-xl border text-xs font-black whitespace-nowrap transition-colors ${allTermsMode
+                  ? 'bg-primary text-primary-foreground border-primary shadow-sm'
+                  : 'bg-primary/10 text-primary border-primary/35 hover:bg-primary/15'
                   }`}
                 title="View and print ALL saved terms and sessions together as ONE master document separated by terms"
               >
@@ -2251,14 +2333,14 @@ ${autoPrint ? '<script>window.onload = () => { setTimeout(() => window.print(), 
                     setAllTermsMode(false);
                     onChangeTerm?.(t);
                   }}
-                  className={`shrink-0 min-h-10 px-3 py-1.5 rounded-xl border text-xs font-black whitespace-nowrap transition-colors ${active
-                    ? 'bg-slate-900 text-white border-slate-900 dark:bg-primary dark:text-primary-foreground dark:border-primary shadow-sm'
+                  className={`shrink-0 min-h-10 px-3.5 py-1.5 rounded-xl border text-xs font-black whitespace-nowrap transition-colors ${active
+                    ? 'bg-primary text-primary-foreground border-primary shadow-sm'
                     : 'bg-background text-foreground border-border hover:bg-muted'
                     }`}
                 >
                   {t === '1' ? '1st Term' : t === '2' ? '2nd Term' : '3rd Term'}
                   {info.count > 0 && (
-                    <span className={`ml-1 text-[10px] font-bold ${active ? 'opacity-90' : 'text-muted-foreground'}`}>
+                    <span className={`ml-1 text-[11px] font-bold ${active ? 'opacity-90' : 'text-muted-foreground'}`}>
                       ({info.count})
                     </span>
                   )}
@@ -2279,8 +2361,8 @@ ${autoPrint ? '<script>window.onload = () => { setTimeout(() => window.print(), 
                   setDocRole(r.id);
                   if (previewDoc?.mode === 'filled') openInlinePreview('filled', pdfDisplayMode, sortBy);
                 }}
-                className={`min-h-9 px-2.5 py-1.5 rounded-lg text-[11px] font-black text-center transition-colors ${docRole === r.id
-                  ? 'bg-slate-900 text-white dark:bg-primary dark:text-primary-foreground shadow-sm'
+                className={`min-h-9 px-3 py-1.5 rounded-lg text-xs font-black text-center transition-colors ${docRole === r.id
+                  ? 'bg-primary text-primary-foreground shadow-sm'
                   : 'text-muted-foreground hover:text-foreground'
                   }`}
               >
@@ -2306,8 +2388,8 @@ ${autoPrint ? '<script>window.onload = () => { setTimeout(() => window.print(), 
                   setSectionScope(s.id);
                   setActiveClassFilter('');
                 }}
-                className={`shrink-0 min-h-9 px-3 py-1 rounded-xl border text-[11px] font-bold whitespace-nowrap transition-colors ${sectionScope === s.id
-                  ? 'bg-emerald-800 text-white border-emerald-800 shadow-sm'
+                className={`shrink-0 min-h-9 px-3 py-1 rounded-xl border text-xs font-bold whitespace-nowrap transition-colors ${sectionScope === s.id
+                  ? 'bg-primary text-primary-foreground border-primary shadow-sm'
                   : 'bg-background text-foreground border-border hover:bg-muted'
                   }`}
               >
@@ -2770,11 +2852,22 @@ ${autoPrint ? '<script>window.onload = () => { setTimeout(() => window.print(), 
                 className="min-h-8 px-2 py-1 rounded-lg border border-border bg-background text-xs font-bold text-foreground"
               >
                 <option value="class_name">Class → Name</option>
+                <option value="section_class">Section → Class</option>
                 <option value="name_asc">Name (A–Z)</option>
-                <option value="date_desc">Date</option>
-                <option value="amount_desc">Amount</option>
+                <option value="date_desc">Date (Newest)</option>
+                <option value="date_asc">Date (Oldest)</option>
+                <option value="amount_desc">Amount (High–Low)</option>
                 <option value="receipt_asc">Receipt #</option>
               </select>
+              <button
+                type="button"
+                onClick={handleSmartCleanSheet}
+                title="Normalize class labels, clean names, match system records, remove duplicates & sort"
+                className="inline-flex items-center gap-1 min-h-8 px-2.5 py-1 rounded-lg border border-violet-500/35 bg-violet-500/10 text-[11px] font-black text-violet-800 dark:text-violet-300 hover:bg-violet-500/20"
+              >
+                <SparklesIcon className="w-3.5 h-3.5" />
+                Smart Clean
+              </button>
               {missingReceiptCount > 0 && (
                 <button
                   type="button"
@@ -2956,12 +3049,19 @@ ${autoPrint ? '<script>window.onload = () => { setTimeout(() => window.print(), 
                 <select
                   aria-label="Sort master register"
                   value={sortBy}
-                  onChange={(e) => setSortBy(e.target.value as typeof sortBy)}
+                  onChange={(e) => {
+                    const nextSort = e.target.value as typeof sortBy;
+                    setSortBy(nextSort);
+                    if (previewDoc?.mode === 'filled') openInlinePreview('filled', pdfDisplayMode, nextSort);
+                  }}
                   className="min-h-8 px-2 py-1 rounded-lg border border-border bg-background text-xs font-bold text-foreground"
                 >
                   <option value="class_name">Class → Name</option>
+                  <option value="section_class">Section → Class</option>
                   <option value="name_asc">Name (A–Z)</option>
-                  <option value="date_desc">Date</option>
+                  <option value="date_desc">Date (Newest)</option>
+                  <option value="date_asc">Date (Oldest)</option>
+                  <option value="amount_desc">Amount (High–Low)</option>
                   <option value="receipt_asc">Receipt #</option>
                 </select>
               </div>
@@ -2972,9 +3072,9 @@ ${autoPrint ? '<script>window.onload = () => { setTimeout(() => window.print(), 
               const allRows = selectedTermBuckets.flatMap((b) => b.rows);
               let pC = 0, jC = 0, sC = 0;
               for (const r of allRows) {
-                const c = r.class_label || '';
-                if (/\b(sss|ss\s*[1-3]|senior|grade\s*1[0-2]|year\s*1[0-2])\b/i.test(c)) sC++;
-                else if (/\b(jss|js\s*[1-3]|junior|grade\s*[7-9]|year\s*[7-9])\b/i.test(c)) jC++;
+                const sec = classifyBillingSection(r.class_label);
+                if (sec === 'senior_secondary') sC++;
+                else if (sec === 'junior_secondary') jC++;
                 else pC++;
               }
               return (
@@ -3066,14 +3166,14 @@ ${autoPrint ? '<script>window.onload = () => { setTimeout(() => window.print(), 
         </div>
       )}
 
-      {/* Clean Mobile-First Print, Preview & Export Bar */}
-      <div className="rounded-2xl border border-border bg-card p-3.5 space-y-2.5">
+      {/* Clean Mobile-First Print, Preview & Export Bar (Theme-Aware CTAs) */}
+      <div className="rounded-2xl border border-border bg-card p-3.5 shadow-sm space-y-2.5">
         <div className="grid grid-cols-1 sm:flex sm:flex-wrap items-center gap-2">
           <button
             type="button"
             onClick={() => printSheet('filled', false)}
             disabled={(allTermsMode ? allTermsTotalCount : visibleEntries.length) === 0}
-            className="w-full sm:w-auto inline-flex min-h-11 items-center justify-center gap-2 px-4 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 dark:bg-primary dark:text-primary-foreground disabled:opacity-40 text-white text-xs font-black uppercase tracking-wider shadow-sm"
+            className="w-full sm:w-auto inline-flex min-h-11 items-center justify-center gap-2 px-4 py-2 rounded-xl bg-primary hover:bg-primary/90 disabled:opacity-40 text-primary-foreground text-xs font-black uppercase tracking-wider shadow-sm transition-colors"
           >
             <PrinterIcon className="w-4 h-4" />
             {allTermsMode
@@ -3084,7 +3184,7 @@ ${autoPrint ? '<script>window.onload = () => { setTimeout(() => window.print(), 
             <button
               type="button"
               onClick={() => openInlinePreview((allTermsMode ? allTermsTotalCount : visibleEntries.length) > 0 ? 'filled' : 'blank')}
-              className="inline-flex min-h-11 items-center justify-center gap-1.5 px-3.5 py-2 rounded-xl border border-border bg-background hover:bg-muted text-xs font-bold text-foreground"
+              className="inline-flex min-h-11 items-center justify-center gap-1.5 px-3.5 py-2 rounded-xl border border-border bg-background hover:bg-muted text-xs font-bold text-foreground transition-colors"
             >
               <EyeIcon className="w-4 h-4" /> Preview
             </button>
@@ -3109,7 +3209,7 @@ ${autoPrint ? '<script>window.onload = () => { setTimeout(() => window.print(), 
                   toast.success(editingRef ? `Updated ${editingRef} in the Document Vault.` : `Saved ${docRef} to the Document Vault.`);
                 }}
                 disabled={(allTermsMode ? allTermsTotalCount : visibleEntries.length) === 0}
-                className="inline-flex min-h-11 items-center justify-center gap-1.5 px-3.5 py-2 rounded-xl border border-emerald-600/40 bg-emerald-500/10 hover:bg-emerald-500/20 disabled:opacity-40 text-emerald-900 dark:text-emerald-200 text-xs font-black"
+                className="inline-flex min-h-11 items-center justify-center gap-1.5 px-3.5 py-2 rounded-xl border border-primary/40 bg-primary/10 hover:bg-primary/15 disabled:opacity-40 text-primary text-xs font-black transition-colors"
               >
                 {editingRef ? 'Update Vault' : 'Save Vault'}
               </button>
@@ -3120,7 +3220,7 @@ ${autoPrint ? '<script>window.onload = () => { setTimeout(() => window.print(), 
               type="button"
               onClick={handleBridgeToSettlement}
               disabled={(allTermsMode ? allTermsTotalCount : visibleEntries.length) === 0}
-              className="w-full sm:w-auto inline-flex min-h-11 items-center justify-center gap-1.5 px-3.5 py-2 rounded-xl bg-indigo-700 hover:bg-indigo-800 disabled:opacity-40 text-white text-xs font-black shadow-sm transition-colors"
+              className="w-full sm:w-auto inline-flex min-h-11 items-center justify-center gap-1.5 px-3.5 py-2 rounded-xl border border-primary/40 bg-primary/10 hover:bg-primary/15 disabled:opacity-40 text-primary text-xs font-black transition-colors"
               title="Link these exact counts directly into the Split & Settlement sheet"
             >
               <span>Split &amp; Settlement →</span>
@@ -3147,7 +3247,7 @@ ${autoPrint ? '<script>window.onload = () => { setTimeout(() => window.print(), 
                 else if (exportFormat === 'xlsx') handleExportXlsx();
                 else handleCopySummary();
               }}
-              className="inline-flex min-h-11 items-center justify-center gap-1.5 px-4 py-2 rounded-xl border border-emerald-600/40 bg-emerald-800 hover:bg-emerald-900 disabled:opacity-40 text-white text-xs font-black shadow-sm transition-colors shrink-0"
+              className="inline-flex min-h-11 items-center justify-center gap-1.5 px-4 py-2 rounded-xl bg-primary hover:bg-primary/90 disabled:opacity-40 text-primary-foreground text-xs font-black shadow-sm transition-colors shrink-0"
             >
               <span>Export</span>
             </button>
@@ -3157,9 +3257,9 @@ ${autoPrint ? '<script>window.onload = () => { setTimeout(() => window.print(), 
 
       {/* Inline PDF Preview Pane (Responsive Fit-to-Width with Zoom & Pan on Phones & Tablets) */}
       {previewDoc && (
-        <div ref={previewSectionRef} className="rounded-2xl border-2 border-teal-600/30 bg-card overflow-hidden shadow-lg">
-          <div className="flex flex-wrap items-center justify-between gap-2 px-3 sm:px-4 py-2.5 bg-teal-500/10 border-b border-border">
-            <span className="text-xs font-black text-teal-900 dark:text-teal-200 truncate">{previewDoc.title}</span>
+        <div ref={previewSectionRef} className="rounded-2xl border-2 border-primary/35 bg-card overflow-hidden shadow-lg">
+          <div className="flex flex-wrap items-center justify-between gap-2 px-3 sm:px-4 py-2.5 bg-primary/10 border-b border-border">
+            <span className="text-xs font-black text-foreground truncate">{previewDoc.title}</span>
             <div className="flex items-center gap-1.5 shrink-0">
               <button
                 type="button"
@@ -3182,7 +3282,7 @@ ${autoPrint ? '<script>window.onload = () => { setTimeout(() => window.print(), 
                     toast.info('Use browser Share → Print / Save as PDF.');
                   }
                 }}
-                className="inline-flex min-h-10 sm:min-h-8 items-center gap-1.5 px-3 py-1.5 rounded-lg bg-teal-700 hover:bg-teal-800 text-white text-xs font-black transition-colors"
+                className="inline-flex min-h-10 sm:min-h-8 items-center gap-1.5 px-3 py-1.5 rounded-lg bg-primary hover:bg-primary/90 text-primary-foreground text-xs font-black transition-colors"
               >
                 <PrinterIcon className="w-3.5 h-3.5" /> Print / PDF
               </button>

@@ -16,7 +16,8 @@ export const CANONICAL_BILLING_GRADES = [
 
 const GRADE_RANK_MAP: Record<string, number> = {
   creche: 1,
-  reception: 2,
+  prenursery: 5,
+  reception: 8,
   kg1: 10, kg2: 11, kg3: 12,
   nursery1: 20, nursery2: 21, nursery3: 22,
   basic1: 30, primary1: 30, grade1: 30, year1: 30,
@@ -33,9 +34,19 @@ const GRADE_RANK_MAP: Record<string, number> = {
   ss3: 52, grade12: 52, year12: 52,
 };
 
+const ROMAN_TO_DIGIT: Record<string, string> = {
+  i: '1',
+  ii: '2',
+  iii: '3',
+  iv: '4',
+  v: '5',
+  vi: '6',
+};
+
 function compactGradeKey(value: string): string {
   return value
     .toLowerCase()
+    .replace(/\./g, '')
     .replace(/[^a-z0-9]/g, '')
     .replace(/^pry(\d+)/, 'primary$1')
     .replace(/^js(\d+)/, 'jss$1')
@@ -46,27 +57,40 @@ function compactGradeKey(value: string): string {
 }
 
 /**
- * Normalizes messy teacher/phone class input into a clean canonical class label.
- * Examples:
- * - "js2" -> "JSS 2"
- * - "jss 1a" -> "JSS 1A"
- * - "pry 4" -> "Primary 4"
- * - "basic5" -> "Basic 5"
- * - "sss 1" -> "SS 1"
- * - "nur 2" -> "Nursery 2"
+ * Normalizes messy teacher/phone/PDF class input into a clean canonical class label.
+ * Handles dots ("J.S.S. 2" -> "JSS 2"), Roman numerals ("Basic IV" -> "Basic 4"),
+ * and class arms ("Basic 4 - Gold" -> "Basic 4 Gold", "jss 1a" -> "JSS 1A").
  */
 export function normalizeCollectionClass(raw: string | null | undefined): string {
-  const trimmed = String(raw ?? '').replace(/\s+/g, ' ').trim();
+  const trimmed = String(raw ?? '')
+    .replace(/\s+/g, ' ')
+    .trim();
   if (!trimmed || trimmed === '—' || trimmed === '-') return '';
 
-  // Match canonical prefix + digit + optional arm letter (e.g. "jss2a", "basic 4b", "pry 3")
-  const m = trimmed.match(
-    /^(creche|reception|kg|kindergarten|nursery|nur|basic|bas|primary|pry|grade|year|jss|js|sss|ss)\s*(\d+)?\s*([a-z])?$/i,
+  // Remove dots in abbreviations like "J.S.S. 2", "S.S. 1", "Pry. 4", "Nur. 2"
+  const deDotted = trimmed
+    .replace(/\b([a-zA-Z])\.(?=[a-zA-Z]\.?|\s*\d)/g, '$1')
+    .replace(/\b(pry|nur|bas|kg|js|jss|ss|sss)\./gi, '$1')
+    .replace(/\s+/g, ' ')
+    .trim();
+
+  if (/^pre[\s-]*nursery$/i.test(deDotted)) return 'Pre-Nursery';
+
+  // Match canonical prefix + digit or Roman numeral + optional arm letter or named arm
+  const m = deDotted.match(
+    /^(creche|reception|kg|kindergarten|nursery|nur|basic|bas|primary|pry|grade|year|jss|js|sss|ss)\s*(\d+|vi|iv|iii|ii|i|v)?(?:\s*[-–/()]*\s*([a-zA-Z][a-zA-Z0-9]*)\)?)?$/i,
   );
   if (m) {
     const rawPrefix = m[1].toLowerCase();
-    const num = m[2] ?? '';
-    const arm = m[3] ? m[3].toUpperCase() : '';
+    const rawNum = (m[2] ?? '').toLowerCase();
+    const num = rawNum ? (ROMAN_TO_DIGIT[rawNum] ?? rawNum) : '';
+    const rawArm = (m[3] ?? '').trim();
+    const arm = rawArm
+      ? rawArm.length === 1
+        ? rawArm.toUpperCase()
+        : ` ${rawArm.charAt(0).toUpperCase()}${rawArm.slice(1).toLowerCase()}`
+      : '';
+
     let prefix: string;
     if (rawPrefix === 'creche') prefix = 'Creche';
     else if (rawPrefix === 'reception') prefix = 'Reception';
@@ -78,20 +102,69 @@ export function normalizeCollectionClass(raw: string | null | undefined): string
     else if (rawPrefix === 'year') prefix = 'Year';
     else if (rawPrefix === 'jss' || rawPrefix === 'js') prefix = 'JSS';
     else prefix = 'SS';
-    return num ? `${prefix} ${num}${arm}` : prefix;
+
+    if (!num) return rawArm ? `${prefix}${arm}` : prefix;
+    return `${prefix} ${num}${arm}`;
   }
 
-  return trimmed;
+  return deDotted;
+}
+
+/**
+ * Single source of truth for classifying any class/grade label into Primary, JNR (JSS), or SNR (SSS).
+ */
+export function classifyBillingSection(
+  classLabel: string | null | undefined,
+): 'primary' | 'junior_secondary' | 'senior_secondary' {
+  const norm = normalizeCollectionClass(classLabel);
+  if (!norm) return 'primary';
+  if (/^(SS\s*[1-3]|Senior|Grade\s*1[0-2]|Year\s*1[0-2])\b/i.test(norm)) {
+    return 'senior_secondary';
+  }
+  if (/^(JSS\s*[1-3]|Junior|Grade\s*[7-9]|Year\s*[7-9])\b/i.test(norm)) {
+    return 'junior_secondary';
+  }
+  return 'primary';
+}
+
+/**
+ * Cleans ALL-CAPS or all-lowercase student names into clean Title Case
+ * while leaving already-mixed-case names (e.g. McDonald, O'Brien) intact.
+ */
+export function smartTitleCaseName(raw: string | null | undefined): string {
+  const collapsed = String(raw ?? '').replace(/\s+/g, ' ').trim();
+  if (!collapsed) return '';
+  const hasLower = /[a-z]/.test(collapsed);
+  const hasUpper = /[A-Z]/.test(collapsed);
+  if (hasLower && hasUpper) return collapsed;
+  return collapsed
+    .toLowerCase()
+    .replace(/(^|[\s\-'])([a-z])/g, (_, sep: string, ch: string) => `${sep}${ch.toUpperCase()}`);
+}
+
+/**
+ * Numeric-aware receipt comparator where missing/blank receipts always sort last.
+ */
+export function compareReceiptNumbers(a: string | null | undefined, b: string | null | undefined): number {
+  const ra = String(a ?? '').trim();
+  const rb = String(b ?? '').trim();
+  if (ra && rb) return ra.localeCompare(rb, undefined, { numeric: true, sensitivity: 'base' });
+  if (ra) return -1;
+  if (rb) return 1;
+  return 0;
 }
 
 /**
  * Extracts the parent grade level from a class or arm label for grouping & filtering.
- * Examples: "JSS 2A" -> "JSS 2", "Basic 4 - Gold" -> "Basic 4", "Unassigned" -> "Unassigned".
+ * Examples: "JSS 2A" -> "JSS 2", "Basic 4 Gold" -> "Basic 4", "Unassigned" -> "Unassigned".
  */
 export function extractParentGrade(classLabel: string | null | undefined): string {
   const normalized = normalizeCollectionClass(classLabel);
   if (!normalized) return 'Unassigned';
-  const strippedArm = normalized.replace(/^((?:KG|Nursery|Basic|Primary|Grade|Year|JSS|SS)\s+\d+)[A-Za-z]$/, '$1');
+  const strippedArm = normalized.replace(
+    /^((?:KG|Nursery|Basic|Primary|Grade|Year|JSS|SS)\s+\d+)(?:[A-Za-z]|\s+[A-Za-z0-9]+)$/,
+    '$1',
+  );
   if (strippedArm !== normalized) return strippedArm;
   const inferred = inferGradeFromSection(normalized);
   return inferred ? normalizeCollectionClass(inferred) : normalized;
