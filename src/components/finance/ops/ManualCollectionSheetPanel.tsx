@@ -210,6 +210,8 @@ export function ManualCollectionSheetPanel({
   const [segregateByTerm, setSegregateByTerm] = useState<boolean>(true);
   const [segregateByYear, setSegregateByYear] = useState<boolean>(true);
   const [segregateBySection, setSegregateBySection] = useState<boolean>(true);
+  const [groupOrder, setGroupOrder] = useState<'term_section' | 'section_term'>('term_section');
+  const [prefsReadyKey, setPrefsReadyKey] = useState('');
   const [splitTermsByPage, setSplitTermsByPage] = useState(false);
   const autoAllTermsInitRef = useRef(false);
   const [summaryPlacement, setSummaryPlacement] = useState<'embedded' | 'separate_page' | 'summary_only' | 'none'>('embedded');
@@ -1345,6 +1347,83 @@ export function ManualCollectionSheetPanel({
   }, [selectedTermBuckets]);
 
   const showAllTermsView = allTermsMode && allSavedTermBuckets.length > 0;
+
+  // Remember view choices (filters, grouping, summary placement) per school so edit ↔ master round trips and
+  // post-import remounts never reset the workspace.
+  const viewPrefsKey = schoolId ? `rillcod_sbs_view_prefs_${schoolId}` : '';
+  useEffect(() => {
+    if (!viewPrefsKey || typeof window === 'undefined') return;
+    try {
+      const raw = localStorage.getItem(viewPrefsKey);
+      if (raw) {
+        const p = JSON.parse(raw) as Record<string, unknown>;
+        if (typeof p.yearFilter === 'string') setYearFilter(p.yearFilter);
+        if (typeof p.sectionScope === 'string') setSectionScope(p.sectionScope as typeof sectionScope);
+        if (typeof p.segregateByTerm === 'boolean') setSegregateByTerm(p.segregateByTerm);
+        if (typeof p.segregateByYear === 'boolean') setSegregateByYear(p.segregateByYear);
+        if (typeof p.segregateBySection === 'boolean') setSegregateBySection(p.segregateBySection);
+        if (p.groupOrder === 'term_section' || p.groupOrder === 'section_term') setGroupOrder(p.groupOrder);
+        if (typeof p.splitTermsByPage === 'boolean') setSplitTermsByPage(p.splitTermsByPage);
+        if (typeof p.summaryPlacement === 'string') setSummaryPlacement(p.summaryPlacement as typeof summaryPlacement);
+        if (Array.isArray(p.excludedTermKeys)) setExcludedTermKeys(p.excludedTermKeys.filter((k): k is string => typeof k === 'string'));
+      }
+    } catch { /* ignore */ }
+    setPrefsReadyKey(viewPrefsKey);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [viewPrefsKey]);
+  useEffect(() => {
+    if (!viewPrefsKey || prefsReadyKey !== viewPrefsKey || typeof window === 'undefined') return;
+    try {
+      localStorage.setItem(viewPrefsKey, JSON.stringify({
+        yearFilter,
+        sectionScope,
+        segregateByTerm,
+        segregateByYear,
+        segregateBySection,
+        groupOrder,
+        splitTermsByPage,
+        summaryPlacement,
+        excludedTermKeys,
+      }));
+    } catch { /* ignore */ }
+  }, [viewPrefsKey, prefsReadyKey, yearFilter, sectionScope, segregateByTerm, segregateByYear, segregateBySection, groupOrder, splitTermsByPage, summaryPlacement, excludedTermKeys]);
+
+  // Unfiltered saved Year · Term navigation (so pills always show the real year and never vanish when a filter is on)
+  const navPills = useMemo(() => {
+    void allTermsVersion;
+    const out: Array<{ key: string; year: string; term: '1' | '2' | '3'; count: number }> = [];
+    if (!schoolId || typeof window === 'undefined') return out;
+    const prefix = `rillcod_manual_collection_sheet_${schoolId}_`;
+    const seen = new Set<string>();
+    try {
+      for (let i = 0; i < localStorage.length; i++) {
+        const k = localStorage.key(i);
+        if (!k || !k.startsWith(prefix)) continue;
+        const m = k.slice(prefix.length).match(/^(\d{4})_T([123])$/);
+        if (!m) continue;
+        const key = `${m[1]}|${m[2]}`;
+        let count = 0;
+        if (m[1] === academicYear && m[2] === termNumber) {
+          count = entries.length;
+        } else {
+          try {
+            const parsed = JSON.parse(localStorage.getItem(k) || '[]');
+            count = Array.isArray(parsed) ? parsed.length : 0;
+          } catch { count = 0; }
+        }
+        if (count === 0 && !(m[1] === academicYear)) continue;
+        seen.add(key);
+        out.push({ key, year: m[1], term: m[2] as '1' | '2' | '3', count });
+      }
+    } catch { /* ignore */ }
+    (['1', '2', '3'] as const).forEach((t) => {
+      const key = `${academicYear}|${t}`;
+      if (seen.has(key)) return;
+      out.push({ key, year: academicYear, term: t, count: t === termNumber ? entries.length : 0 });
+    });
+    return out.sort((a, b) => `${a.year}-${a.term}`.localeCompare(`${b.year}-${b.term}`));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [schoolId, academicYear, termNumber, entries, allTermsVersion]);
   const allTermsTotalCount = useMemo(
     () => selectedTermBuckets.reduce((s, b) => s + b.rows.length, 0),
     [selectedTermBuckets],
@@ -1625,6 +1704,33 @@ export function ManualCollectionSheetPanel({
       <td style="text-align:center;font-size:${isCompact ? '10.5px' : '11.5px'};font-weight:700;color:#0f172a;white-space:nowrap">${e.payment_date ? escapeHtml(formatPaymentDateShort(e.payment_date)) : '<span style="color:#94a3b8">—</span>'}</td>
     </tr>`;
 
+    const SEC_KEYS = ['primary', 'junior_secondary', 'senior_secondary'] as const;
+    const secTitleOf = (k: (typeof SEC_KEYS)[number]) =>
+      k === 'primary' ? 'Primary Section' : k === 'junior_secondary' ? 'Junior Secondary (JNR)' : 'Senior Secondary (SNR)';
+    const termNameOf = (t: string) => (t === '1' ? '1st Term' : t === '2' ? '2nd Term' : '3rd Term');
+    const sessionTagOf = (yr: string) => `${yr}/${(parseInt(yr, 10) || 0) + 1}`;
+    const sumAmt = (rows: ManualSheetEntry[]) => rows.reduce((s, r) => s + (Number(r.amount) || 0), 0);
+    const countRcpt = (rows: ManualSheetEntry[]) => rows.filter((r) => Boolean(r.receipt_no?.trim())).length;
+    // Section band that always carries the Term · Year it belongs to
+    const sectionBandHtml = (title: string, ctx: string, rows: ManualSheetEntry[]) => `
+      <tr class="class-band">
+        <td colspan="6" style="background:#f1f5f9 !important;color:#0f172a !important;font-weight:800;font-size:9.5px;text-transform:uppercase;letter-spacing:.35px;padding:4.5px 9px;border:1px solid #94a3b8">
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap">
+            <span>${escapeHtml(title)} · ${escapeHtml(ctx)}</span>
+            <span style="font-weight:700;color:#475569">${rows.length} Student${rows.length === 1 ? '' : 's'} · ${countRcpt(rows)} Receipted · ${fmtMoney(sumAmt(rows))}</span>
+          </div>
+        </td>
+      </tr>`;
+    const renderRowsBySection = (rows: ManualSheetEntry[], ctx: string) => {
+      const groups = SEC_KEYS
+        .map((k) => ({ k, rows: rows.filter((r) => classifyBillingSection(r.class_label || '') === k) }))
+        .filter((g) => g.rows.length > 0);
+      if (!segregateBySection || groups.length <= 1) return rows.map((e, idx) => renderRow(e, idx + 1)).join('');
+      return groups
+        .map((g) => sectionBandHtml(secTitleOf(g.k), ctx, g.rows) + g.rows.map((e, idx) => renderRow(e, idx + 1)).join(''))
+        .join('');
+    };
+
     const rowsHtml =
       mode === 'blank'
         ? Array.from({ length: blankRowCount })
@@ -1642,7 +1748,61 @@ export function ManualCollectionSheetPanel({
         : isCombinedMaster && !splitTermsByPage
           ? !segregateByTerm
             ? printScope.map((e, i) => renderRow(e, i + 1)).join('')
-            : (() => {
+            : groupOrder === 'section_term'
+              ? (() => {
+                // Section first (Primary → JNR → SNR); inside each section every Term · Year with its own subtotal
+                const parts: string[] = [];
+                for (const secKey of SEC_KEYS) {
+                  const perBucket = combinedBuckets
+                    .map((b) => ({ b, rows: b.rows.filter((r) => classifyBillingSection(r.class_label || '') === secKey) }))
+                    .filter((x) => x.rows.length > 0);
+                  if (perBucket.length === 0) continue;
+                  const secRows = perBucket.flatMap((x) => x.rows);
+                  parts.push(`
+                    <tr class="class-band">
+                      <td colspan="6" style="background:#0f172a !important;color:#ffffff !important;font-weight:900;font-size:11px;text-transform:uppercase;letter-spacing:.5px;padding:7px 10px;border:1.5px solid #0f172a">
+                        <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap">
+                          <span>${escapeHtml(secTitleOf(secKey))} (${perBucket.length} Term${perBucket.length === 1 ? '' : 's'})</span>
+                          <span style="font-weight:800;color:#e2e8f0">${secRows.length} Student${secRows.length === 1 ? '' : 's'} · ${countRcpt(secRows)} Receipted · Section Total: ${fmtMoney(sumAmt(secRows))}</span>
+                        </div>
+                      </td>
+                    </tr>`);
+                  for (const { b, rows } of perBucket) {
+                    const ctx = `${termNameOf(b.term)} · ${sessionTagOf(b.year)}`;
+                    parts.push(`
+                      <tr class="class-band">
+                        <td colspan="6" style="background:#e2e8f0 !important;color:#0f172a !important;font-weight:900;font-size:10.5px;text-transform:uppercase;letter-spacing:.4px;padding:6px 9px;border:1.25px solid #64748b">
+                          <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap">
+                            <span>${escapeHtml(secTitleOf(secKey))} · ${escapeHtml(ctx)}</span>
+                            <span style="font-weight:800;color:#334155">${rows.length} Student${rows.length === 1 ? '' : 's'} · ${countRcpt(rows)} Receipted · ${fmtMoney(sumAmt(rows))}</span>
+                          </div>
+                        </td>
+                      </tr>
+                      ${rows.map((e, idx) => renderRow(e, idx + 1)).join('')}
+                      <tr style="background:#f8fafc;font-weight:900;border-top:1.5px solid #334155;border-bottom:1.5px solid #334155">
+                        <td style="text-align:center;color:#475569">—</td>
+                        <td style="font-weight:900;text-transform:uppercase;color:#0f172a">${escapeHtml(secTitleOf(secKey))} · ${escapeHtml(ctx)} SUBTOTAL (${rows.length})</td>
+                        <td style="text-align:center;color:#475569">—</td>
+                        <td style="text-align:right;font-weight:900;color:#0f172a">${fmtMoney(sumAmt(rows))}</td>
+                        <td style="text-align:center;font-weight:800;color:#334155">${countRcpt(rows)} Receipted</td>
+                        <td style="text-align:center;color:#475569">—</td>
+                      </tr>`);
+                  }
+                  if (perBucket.length > 1) {
+                    parts.push(`
+                      <tr style="background:#e2e8f0;font-weight:900;border-top:2px solid #0f172a;border-bottom:2px solid #0f172a">
+                        <td style="text-align:center;color:#0f172a">∑</td>
+                        <td style="font-weight:900;text-transform:uppercase;color:#0f172a">${escapeHtml(secTitleOf(secKey))} · ALL TERMS SUBTOTAL (${secRows.length})</td>
+                        <td style="text-align:center;color:#0f172a">${perBucket.length} Terms</td>
+                        <td style="text-align:right;font-weight:900;color:#0f172a">${fmtMoney(sumAmt(secRows))}</td>
+                        <td style="text-align:center;font-weight:800;color:#0f172a">${countRcpt(secRows)} Receipted</td>
+                        <td style="text-align:center;color:#0f172a">—</td>
+                      </tr>`);
+                  }
+                }
+                return parts.join('');
+              })()
+              : (() => {
             const yearGroups = new Map<string, typeof combinedBuckets>();
             for (const b of combinedBuckets) {
               const list = yearGroups.get(b.year);
@@ -1686,7 +1846,7 @@ export function ManualCollectionSheetPanel({
                       <tr class="class-band">
                         <td colspan="6" style="background:#f1f5f9 !important;color:#0f172a !important;font-weight:800;font-size:9.5px;text-transform:uppercase;letter-spacing:.35px;padding:4.5px 9px;border:1px solid #94a3b8">
                           <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap">
-                            <span>${escapeHtml(sb.secTitle)}</span>
+                            <span>${escapeHtml(sb.secTitle)} · ${escapeHtml(shortTerm)} · ${yr}/${yrNum + 1}</span>
                             <span style="font-weight:700;color:#475569">${sb.rows.length} Student${sb.rows.length === 1 ? '' : 's'} · ${sbRec} Receipted · ${fmtMoney(sbTotal)}</span>
                           </div>
                         </td>
@@ -1746,9 +1906,7 @@ export function ManualCollectionSheetPanel({
                 `,
             )
             .join('')
-          : printScope
-            .map((e, i) => renderRow(e, i + 1))
-            .join('');
+          : renderRowsBySection(printScope, `${termNameOf(termNumber)} · ${sessionTagOf(academicYear)}`);
 
     // Executive Term × Section (Primary / JNR / SNR) Summary Matrix
     const classifyRowSec = (cls: string): 'primary' | 'jss' | 'sss' => {
@@ -2051,7 +2209,7 @@ ${!isExecutive && !isSummaryOnly ? (isCombinedMaster && splitTermsByPage ? combi
           <th style="width:16%;text-align:center">Date of Payment</th>
         </tr>
       </thead>
-      <tbody>${b.rows.map((e, idx) => renderRow(e, idx + 1)).join('')}</tbody>
+      <tbody>${renderRowsBySection(b.rows, `${termNameOf(b.term)} · ${sessionTagOf(b.year)}`)}</tbody>
       <tfoot>
         <tr style="background:#f1f5f9;font-weight:900;border-top:2px solid #0f172a">
           <td style="text-align:center;border:1px solid #64748b">—</td>
@@ -2290,6 +2448,7 @@ ${autoPrint ? '<script>window.onload = () => { setTimeout(() => window.print(), 
     segregateByTerm,
     segregateByYear,
     segregateBySection,
+    groupOrder,
     splitTermsByPage,
     summaryPlacement,
     sectionScope,
@@ -2684,6 +2843,62 @@ ${autoPrint ? '<script>window.onload = () => { setTimeout(() => window.print(), 
 
   return (
     <div className="space-y-4">
+      {/* Always-visible workspace identity: exactly which school / session / term / section you are working in */}
+      <div className="rounded-2xl border-2 border-primary/30 bg-primary/5 px-4 py-3 flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
+        <div className="min-w-0">
+          <div className="text-[11px] font-black uppercase tracking-widest text-muted-foreground">
+            {showAllTermsView ? 'Master Register · All Terms' : 'Editing Register'}
+          </div>
+          <div className="text-base sm:text-lg font-black text-foreground leading-snug break-words">
+            {schoolName || 'Partner School'}
+          </div>
+          <div className="text-sm sm:text-base font-bold text-foreground/90">
+            {showAllTermsView
+              ? (() => {
+                const yrs = Array.from(new Set(selectedTermBuckets.map((b) => b.year))).sort();
+                return yrs.length === 0
+                  ? 'No terms selected'
+                  : yrs.map((yr) => {
+                    const terms = selectedTermBuckets.filter((b) => b.year === yr).map((b) => (b.term === '1' ? '1st' : b.term === '2' ? '2nd' : '3rd'));
+                    return `${yr}/${(parseInt(yr, 10) || 0) + 1} (${terms.join(' · ')} Term)`;
+                  }).join('  |  ');
+              })()
+              : `${academicYear}/${(parseInt(academicYear, 10) || 0) + 1} · ${termNumber === '1' ? '1st' : termNumber === '2' ? '2nd' : '3rd'} Term`}
+            {sectionScope !== 'all' && sectionScopeLabel ? ` · ${sectionScopeLabel}` : ' · All Sections'}
+          </div>
+        </div>
+        <div className="flex flex-wrap items-center gap-2 text-sm font-black text-foreground">
+          <span className="rounded-lg border border-border bg-card px-2.5 py-1">
+            {showAllTermsView ? allTermsTotalCount : visibleEntries.length} Student{(showAllTermsView ? allTermsTotalCount : visibleEntries.length) === 1 ? '' : 's'}
+          </span>
+          <span className="rounded-lg border border-border bg-card px-2.5 py-1 tabular-nums">
+            {fmtMoney(showAllTermsView ? allTermsGrandAmount : totals.totalAmount)}
+          </span>
+          {!showAllTermsView && allSavedTermBuckets.length > 1 && (
+            <button
+              type="button"
+              onClick={() => setAllTermsMode(true)}
+              className="min-h-10 rounded-lg bg-primary px-3 py-1.5 text-sm font-black text-primary-foreground hover:bg-primary/90"
+            >
+              ← Back to All Terms ({allSavedTermBuckets.length})
+            </button>
+          )}
+          {!showAllTermsView && (
+            <button
+              type="button"
+              onClick={() => setSegregateBySection((v) => !v)}
+              className={`min-h-10 rounded-lg border px-3 py-1.5 text-sm font-black transition-colors ${segregateBySection
+                ? 'border-primary bg-primary/10 text-primary'
+                : 'border-border bg-card text-muted-foreground hover:text-foreground'
+                }`}
+              title="Show Primary / JNR / SNR bands (with Term · Year) on the document"
+            >
+              {segregateBySection ? '✓ By Section' : 'By Section'}
+            </button>
+          )}
+        </div>
+      </div>
+
       {/* 1. Clean Scope Bar: Term, Document Mode, Section & Default Fee */}
       <div className="rounded-2xl border border-border bg-card p-3.5 space-y-2.5 shadow-sm">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
@@ -2701,29 +2916,34 @@ ${autoPrint ? '<script>window.onload = () => { setTimeout(() => window.print(), 
                 {allTermsMode ? '✓ ' : ''}All Terms ({allTermsTotalCount})
               </button>
             )}
-            {(['1', '2', '3'] as const).map((t) => {
-              const info = termCountsSummary[t];
-              const active = !allTermsMode && termNumber === t;
+            {navPills.map((p) => {
+              const active = !allTermsMode && academicYear === p.year && termNumber === p.term;
+              const yrTag = `${p.year.slice(-2)}/${String(((parseInt(p.year, 10) || 0) + 1) % 100).padStart(2, '0')}`;
+              const multiYear = new Set(navPills.map((x) => x.year)).size > 1;
               return (
                 <button
-                  key={t}
+                  key={p.key}
                   type="button"
                   onClick={() => {
                     setAllTermsMode(false);
-                    if (info.resolvedYear && info.resolvedYear !== academicYear) {
-                      onChangeYear?.(info.resolvedYear);
-                    }
-                    onChangeTerm?.(t);
+                    if (p.year !== academicYear) onChangeYear?.(p.year);
+                    onChangeTerm?.(p.term);
                   }}
-                  className={`shrink-0 min-h-10 px-3.5 py-1.5 rounded-xl border text-xs font-black whitespace-nowrap transition-all ${active
+                  title={`${p.year}/${(parseInt(p.year, 10) || 0) + 1} · ${p.term === '1' ? '1st' : p.term === '2' ? '2nd' : '3rd'} Term`}
+                  className={`shrink-0 min-h-11 px-3.5 py-1.5 rounded-xl border text-sm font-black whitespace-nowrap transition-all ${active
                     ? 'bg-primary text-primary-foreground border-primary ring-2 ring-primary/35 shadow-sm'
-                    : 'bg-background text-foreground border-border hover:bg-muted'
+                    : p.count > 0
+                      ? 'bg-background text-foreground border-border hover:bg-muted'
+                      : 'bg-background text-muted-foreground border-dashed border-border hover:bg-muted'
                     }`}
                 >
-                  {active ? '✓ ' : ''}{t === '1' ? '1st Term' : t === '2' ? '2nd Term' : '3rd Term'}
-                  {info.count > 0 && (
-                    <span className={`ml-1 text-[11px] font-bold ${active ? 'opacity-90' : 'text-muted-foreground'}`}>
-                      ({info.count})
+                  {active ? '✓ ' : ''}{p.term === '1' ? '1st Term' : p.term === '2' ? '2nd Term' : '3rd Term'}
+                  {(multiYear || active) && (
+                    <span className={`ml-1.5 text-xs font-bold ${active ? 'opacity-90' : 'text-muted-foreground'}`}>· {yrTag}</span>
+                  )}
+                  {p.count > 0 && (
+                    <span className={`ml-1.5 text-xs font-bold ${active ? 'opacity-90' : 'text-muted-foreground'}`}>
+                      ({p.count})
                     </span>
                   )}
                 </button>
@@ -3527,6 +3747,14 @@ ${autoPrint ? '<script>window.onload = () => { setTimeout(() => window.print(), 
                 >
                   {segregateBySection ? '✓ By Section' : 'By Section'}
                 </button>
+                <button
+                  type="button"
+                  onClick={() => setGroupOrder((v) => (v === 'term_section' ? 'section_term' : 'term_section'))}
+                  className="min-h-8 px-2.5 py-1 rounded-lg border border-border bg-card text-[11px] font-black text-foreground hover:bg-muted transition-colors"
+                  title="Choose which comes first in the document: Term then Section, or Section then Term"
+                >
+                  {groupOrder === 'term_section' ? 'Order: Term → Section' : 'Order: Section → Term'}
+                </button>
                 <select
                   aria-label="Summary sheet placement"
                   value={summaryPlacement}
@@ -3591,6 +3819,84 @@ ${autoPrint ? '<script>window.onload = () => { setTimeout(() => window.print(), 
                 </button>
               ))}
             </div>
+
+            {/* Workable Term × Section Summary: tap a count to filter that section, tap a term to open it for editing */}
+            {selectedTermBuckets.length > 0 && (() => {
+              const rowsFor = (b: (typeof selectedTermBuckets)[number]) => {
+                let pC = 0, jC = 0, sC = 0, pA = 0, jA = 0, sA = 0;
+                for (const r of b.rows) {
+                  const a = Number(r.amount) || 0;
+                  const sec = classifyBillingSection(r.class_label);
+                  if (sec === 'senior_secondary') { sC++; sA += a; }
+                  else if (sec === 'junior_secondary') { jC++; jA += a; }
+                  else { pC++; pA += a; }
+                }
+                return { pC, jC, sC, pA, jA, sA };
+              };
+              const data = selectedTermBuckets.map((b) => ({ b, ...rowsFor(b) }));
+              const tot = data.reduce((acc, d) => ({
+                pC: acc.pC + d.pC, jC: acc.jC + d.jC, sC: acc.sC + d.sC,
+                pA: acc.pA + d.pA, jA: acc.jA + d.jA, sA: acc.sA + d.sA,
+              }), { pC: 0, jC: 0, sC: 0, pA: 0, jA: 0, sA: 0 });
+              const cell = (c: number, a: number, sec: typeof sectionScope) => c > 0 ? (
+                <button
+                  type="button"
+                  onClick={() => setSectionScope(sectionScope === sec ? 'all' : sec)}
+                  className={`w-full rounded-md px-1.5 py-1 text-xs sm:text-sm font-bold tabular-nums transition-colors ${sectionScope === sec ? 'bg-primary text-primary-foreground' : 'text-foreground hover:bg-muted'}`}
+                  title="Tap to filter the register and document to this section"
+                >
+                  <strong>{c}</strong> · {fmtMoney(a)}
+                </button>
+              ) : <span className="text-muted-foreground">—</span>;
+              return (
+                <div className="overflow-x-auto rounded-xl border border-border bg-card">
+                  <table className="w-full text-xs sm:text-sm">
+                    <thead>
+                      <tr className="bg-muted/50 text-foreground">
+                        <th className="px-2.5 py-2 text-left font-black">Session · Term</th>
+                        <th className="px-2 py-2 text-center font-black">Primary</th>
+                        <th className="px-2 py-2 text-center font-black">JNR</th>
+                        <th className="px-2 py-2 text-center font-black">SNR</th>
+                        <th className="px-2.5 py-2 text-right font-black">Total</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-border">
+                      {data.map((d) => (
+                        <tr key={`sum-${d.b.key}`}>
+                          <td className="px-2.5 py-1.5">
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setAllTermsMode(false);
+                                onChangeYear?.(d.b.year);
+                                onChangeTerm?.(d.b.term);
+                              }}
+                              className="font-black text-primary hover:underline text-left"
+                              title="Open this term for editing"
+                            >
+                              {d.b.label}
+                            </button>
+                          </td>
+                          <td className="px-1 py-1 text-center">{cell(d.pC, d.pA, 'primary')}</td>
+                          <td className="px-1 py-1 text-center">{cell(d.jC, d.jA, 'junior_secondary')}</td>
+                          <td className="px-1 py-1 text-center">{cell(d.sC, d.sA, 'senior_secondary')}</td>
+                          <td className="px-2.5 py-1.5 text-right font-black tabular-nums text-foreground">{d.b.rows.length} · {fmtMoney(d.b.totalAmount)}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                    <tfoot>
+                      <tr className="bg-muted/50 font-black text-foreground border-t-2 border-border">
+                        <td className="px-2.5 py-2">All selected</td>
+                        <td className="px-1 py-2 text-center tabular-nums">{tot.pC > 0 ? `${tot.pC} · ${fmtMoney(tot.pA)}` : '—'}</td>
+                        <td className="px-1 py-2 text-center tabular-nums">{tot.jC > 0 ? `${tot.jC} · ${fmtMoney(tot.jA)}` : '—'}</td>
+                        <td className="px-1 py-2 text-center tabular-nums">{tot.sC > 0 ? `${tot.sC} · ${fmtMoney(tot.sA)}` : '—'}</td>
+                        <td className="px-2.5 py-2 text-right tabular-nums">{allTermsTotalCount} · {fmtMoney(allTermsGrandAmount)}</td>
+                      </tr>
+                    </tfoot>
+                  </table>
+                </div>
+              );
+            })()}
 
             {/* Year-by-Year Academic Session Filter Pills */}
             {availableYears.length > 0 && (
