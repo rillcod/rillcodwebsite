@@ -3823,7 +3823,7 @@ body{background:#fff;color:#111;-webkit-print-color-adjust:exact;print-color-adj
                 ref: (!saveAsNewCopyRef.current && editingDoc?.ref) || info.ref,
                 type: 'manual_sheet',
                 school: school?.name ?? (schoolId || 'Partner School'),
-                term: termLabel,
+                term: info.termSummary || termLabel,
                 amount: info.amount,
                 currency,
                 date: new Date().toISOString(),

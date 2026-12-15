@@ -102,7 +102,7 @@ interface ManualCollectionSheetPanelProps {
   /** Recalled entries when editing/reversing a saved manual sheet from the Preserved Document Vault. */
   recalledEntries?: ManualSheetEntry[] | null;
   editingRef?: string | null;
-  onSheetPrinted?: (info: { ref: string; amount: number; studentCount: number; html: string; entries: ManualSheetEntry[] }) => void;
+  onSheetPrinted?: (info: { ref: string; amount: number; studentCount: number; html: string; entries: ManualSheetEntry[]; termSummary?: string }) => void;
   /** Mirrors student-linked payment rows into the parent billing panel's shared receipt ledger. */
   onSyncToSharedReceipts?: (entries: ManualSheetEntry[]) => void;
   /** Opens the unified AI Smart Import & Sort modal so there is only one AI upload system. */
@@ -202,6 +202,7 @@ export function ManualCollectionSheetPanel({
   const [excludedTermKeys, setExcludedTermKeys] = useState<string[]>([]);
   const [splitTermsByPage, setSplitTermsByPage] = useState(false);
   const [summaryPlacement, setSummaryPlacement] = useState<'embedded' | 'separate_page' | 'summary_only' | 'none'>('embedded');
+  const [exportFormat, setExportFormat] = useState<'pdf' | 'docx' | 'xlsx' | 'whatsapp'>('pdf');
   const [onlyMissingReceipt, setOnlyMissingReceipt] = useState(false);
 
   useEffect(() => {
@@ -1157,10 +1158,99 @@ export function ManualCollectionSheetPanel({
       toast.error('Add or import students first before linking to Split & Settlement.');
       return;
     }
+
+    // Write exact checked counts & verified audit hashes into Split & Settlement storage per year + section
+    const classifySec = (cls: string): 'primary' | 'junior_secondary' | 'senior_secondary' => {
+      if (/\b(sss|ss\s*[1-3]|senior|grade\s*1[0-2]|year\s*1[0-2])\b/i.test(cls)) return 'senior_secondary';
+      if (/\b(jss|js\s*[1-3]|junior|grade\s*[7-9]|year\s*[7-9])\b/i.test(cls)) return 'junior_secondary';
+      return 'primary';
+    };
+    const byYear = new Map<string, typeof targetBuckets>();
+    for (const b of targetBuckets) {
+      const list = byYear.get(b.year) ?? [];
+      list.push(b);
+      byYear.set(b.year, list);
+    }
+    for (const [yr, yrBuckets] of byYear.entries()) {
+      const sections: Array<'primary' | 'junior_secondary' | 'senior_secondary' | 'secondary'> = [
+        'primary',
+        'junior_secondary',
+        'senior_secondary',
+        'secondary',
+      ];
+      for (const sec of sections) {
+        const key = `rillcod_special_settlement_${schoolId}_${yr}_${sec}`;
+        let prev: Record<string, any> = {};
+        try {
+          const raw = localStorage.getItem(key);
+          if (raw) prev = JSON.parse(raw);
+        } catch { /* ignore */ }
+        const pupils = { t1: '', t2: '', t3: '', ...(prev.pupils ?? {}) };
+        const sssPupils = { t1: '', t2: '', t3: '', ...(prev.sssPupils ?? {}) };
+        const sourceAudits: Record<string, any> = { ...(prev.sourceAudits ?? {}) };
+        const filledTerms: Array<'1' | '2' | '3'> = [];
+
+        for (const b of yrBuckets) {
+          const pKey = b.term === '1' ? 't1' : b.term === '2' ? 't2' : 't3';
+          const secRows = sec === 'secondary'
+            ? b.rows.filter((r) => {
+              const c = classifySec(r.class_label || '');
+              return c === 'junior_secondary' || c === 'senior_secondary';
+            })
+            : b.rows.filter((r) => classifySec(r.class_label || '') === sec);
+          if (secRows.length === 0) continue;
+          filledTerms.push(b.term);
+          let jssC: number | undefined;
+          let sssC: number | undefined;
+          if (sec === 'secondary') {
+            jssC = secRows.filter((r) => classifySec(r.class_label || '') === 'junior_secondary').length;
+            sssC = secRows.filter((r) => classifySec(r.class_label || '') === 'senior_secondary').length;
+            pupils[pKey] = String(jssC);
+            sssPupils[pKey] = String(sssC);
+          } else {
+            pupils[pKey] = String(secRows.length);
+          }
+          const receipts = secRows.map((r) => (r.receipt_no || '').trim()).filter(Boolean).sort();
+          const dates = secRows.map((r) => (r.payment_date || '').trim()).filter(Boolean).sort();
+          const amtSum = secRows.reduce((s, r) => s + (Number(r.amount) || 0), 0);
+          const fp = `${schoolId}|${yr}|${b.term}|${secRows.length}|${amtSum}|${receipts.join(',')}`;
+          let h = 2166136261;
+          for (let i = 0; i < fp.length; i++) {
+            h ^= fp.charCodeAt(i);
+            h = Math.imul(h, 16777619);
+          }
+          sourceAudits[b.term] = {
+            termNumber: b.term,
+            receiptedCount: secRows.length,
+            totalAmount: amtSum,
+            receiptRange: receipts.length === 0 ? undefined : receipts.length === 1 ? receipts[0] : `${receipts[0]} – ${receipts[receipts.length - 1]}`,
+            paymentPeriod: dates.length === 0 ? undefined : dates[0] === dates[dates.length - 1] ? formatPaymentDateShort(dates[0]) : `${formatPaymentDateShort(dates[0])} – ${formatPaymentDateShort(dates[dates.length - 1])}`,
+            ...(sec === 'secondary' ? { jssCount: jssC, sssCount: sssC } : {}),
+            checksum: `AUD-${(h >>> 0).toString(16).toUpperCase().padStart(8, '0')}`,
+            linkedAt: new Date().toISOString(),
+          };
+        }
+        if (filledTerms.length === 0) continue;
+        const orderedTerms = (['1', '2', '3'] as const).filter((t) => filledTerms.includes(t));
+        try {
+          localStorage.setItem(key, JSON.stringify({
+            ...prev,
+            section: sec,
+            pupils,
+            sssPupils,
+            includedTerms: orderedTerms,
+            scopeMode: orderedTerms.length === 1 ? 'single_term' : 'full_session',
+            activeTerm: orderedTerms[0],
+            sourceAudits,
+          }));
+        } catch { /* ignore */ }
+      }
+    }
+
     const primaryYear = targetBuckets[0].year;
     window.dispatchEvent(new Event('rillcod-manual-sheet-updated'));
     onOpenSettlement?.(primaryYear);
-    toast.success(`Linked ${totalRows} student${totalRows === 1 ? '' : 's'} across ${targetBuckets.length} term${targetBuckets.length === 1 ? '' : 's'} into Split & Settlement.`);
+    toast.success(`Synced & linked ${totalRows} student${totalRows === 1 ? '' : 's'} across ${targetBuckets.length} term${targetBuckets.length === 1 ? '' : 's'} into Split & Settlement.`);
   };
 
   // ── Build Clean, Professional Print-Friendly PDF HTML (Detailed | Executive | Compact) ──
@@ -1622,6 +1712,8 @@ ${effectiveShowBottomSummary ? (mode === 'filled' ? `
 </div>
 `) : ''}
 
+${classSummaryHtml}
+
 <div class="sheet-bottom">
 ${sheetNote.trim() ? `<div class="note-line keep"><strong>Note:</strong> ${escapeHtml(sheetNote.trim())}</div>` : ''}
 ${compactBankHtml}
@@ -1639,16 +1731,42 @@ ${autoPrint ? '<script>window.onload = () => { setTimeout(() => window.print(), 
   };
 
   const handleExportXlsx = () => {
-    if (visibleEntries.length === 0) {
+    const activeList = allTermsMode ? selectedTermBuckets.flatMap((b) => sortPaymentRows(b.rows, sortBy)) : sortPaymentRows(visibleEntries, sortBy);
+    if (activeList.length === 0) {
       toast.error('Add at least one student first.');
       return;
     }
-    const sorted = sortPaymentRows(visibleEntries, sortBy);
+    const curSym = currency === 'USD' ? '$' : '₦';
+    const slug = (schoolName || 'school').toLowerCase().replace(/[^a-z0-9]+/g, '-');
+    if (allTermsMode && selectedTermBuckets.length > 0) {
+      const multiSheets: XlsxSheetSpec[] = selectedTermBuckets.map((b) => {
+        const bRows = sortPaymentRows(b.rows, sortBy);
+        const bRec = bRows.filter((e) => Boolean(e.receipt_no.trim())).length;
+        return {
+          name: b.label.slice(0, 31),
+          title: `${schoolName || 'Partner School'} — ${b.label}`,
+          subtitle: `${bRows.length} Students · ${bRec} Receipted`,
+          headers: ['#', 'Student Full Name', 'Class', `Amount (${curSym})`, 'Receipt No.', 'Date Paid'],
+          rows: bRows.map((e, i) => [
+            i + 1,
+            e.full_name,
+            normalizeCollectionClass(e.class_label) || e.class_label || '',
+            Number(e.amount) || 0,
+            e.receipt_no || '',
+            e.payment_date ? formatPaymentDateShort(e.payment_date) : '',
+          ]),
+          totalsRow: ['', `TOTAL (${bRows.length})`, '', b.totalAmount, `${bRec} Receipted`, ''],
+          columnWidths: [6, 30, 14, 15, 16, 14],
+        };
+      });
+      downloadXlsxWorkbook(`master-register-${slug}.xlsx`, multiSheets);
+      toast.success(`Downloaded Master Excel workbook (${activeList.length} rows across ${multiSheets.length} term sheet${multiSheets.length === 1 ? '' : 's'}).`);
+      return;
+    }
+    const sorted = activeList;
     const totalAmt = sorted.reduce((s, e) => s + (Number(e.amount) || 0), 0);
     const rPct = Math.min(100, Math.max(0, parseFloat(rillcodPct) || 0));
     const sPct = Math.max(0, Math.round((100 - rPct) * 100) / 100);
-    const curSym = currency === 'USD' ? '$' : '₦';
-    const slug = (schoolName || 'school').toLowerCase().replace(/[^a-z0-9]+/g, '-');
 
     const sheets: XlsxSheetSpec[] = [
       {
@@ -1718,8 +1836,19 @@ ${autoPrint ? '<script>window.onload = () => { setTimeout(() => window.print(), 
         amount: built.amount,
         studentCount: built.studentCount,
         html: built.html,
-        entries: allTermsMode ? allSavedTermBuckets.flatMap((b) => b.rows) : entries,
+        entries: allTermsMode ? selectedTermBuckets.flatMap((b) => b.rows) : entries,
+        termSummary: allTermsMode ? `Master Register (${selectedTermBuckets.length} Terms)` : undefined,
       });
+    }
+    const isMobileScreen = typeof window !== 'undefined' && window.innerWidth < 768;
+    if (isMobileScreen) {
+      // Never kick mobile users out of the app into a blank browser tab — open crisp in-app preview with Print / PDF
+      setPreviewDoc({
+        title: mode === 'blank' ? 'Blank Collection Sheet Preview' : (allTermsMode ? `Master All-Terms ${docRole === 'billing_statement' ? 'Statement' : 'Register'} Preview` : (docRole === 'billing_statement' ? 'School Billing Statement Preview' : 'Fee Collection Schedule Preview')),
+        html: buildSheetHtml(mode, forceAllClasses, false).html,
+        mode,
+      });
+      return;
     }
     const w = window.open('', '_blank', 'width=940,height=820');
     if (!w) {
@@ -1826,34 +1955,41 @@ ${autoPrint ? '<script>window.onload = () => { setTimeout(() => window.print(), 
   };
 
   const handleExportDoc = () => {
-    if (visibleEntries.length === 0) {
+    const activeCount = allTermsMode ? allTermsTotalCount : visibleEntries.length;
+    if (activeCount === 0) {
       toast.error('No rows to export.');
       return;
     }
     const slug = (schoolName || 'school').toLowerCase().replace(/[^a-z0-9]+/g, '-');
-    const orderedRows = sortPaymentRows(visibleEntries, sortBy);
-    const receiptedCount = orderedRows.filter((r) => Boolean(r.receipt_no?.trim())).length;
     const formalTitle = docRole === 'billing_statement' ? 'SCHOOL BILLING STATEMENT' : 'FEE COLLECTION SCHEDULE';
+    const exportBuckets = allTermsMode
+      ? selectedTermBuckets.map((b) => ({ label: b.label, rows: sortPaymentRows(b.rows, sortBy), total: b.totalAmount }))
+      : [{ label: termLabel, rows: sortPaymentRows(visibleEntries, sortBy), total: totals.totalAmount }];
+    const grandTotalAmt = exportBuckets.reduce((s, b) => s + b.total, 0);
+    const rPct = Math.min(100, Math.max(0, parseFloat(rillcodPct) || 0));
+    const sPct = Math.max(0, Math.round((100 - rPct) * 100) / 100);
+
     downloadStructuredDocx(
-      `${docRole === 'billing_statement' ? 'billing-statement' : 'collection-schedule'}-${slug}-t${termNumber || '1'}.docx`,
-      [
-        {
+      `${allTermsMode ? 'master-register' : (docRole === 'billing_statement' ? 'billing-statement' : 'collection-schedule')}-${slug}.docx`,
+      exportBuckets.map((b) => {
+        const recCount = b.rows.filter((r) => Boolean(r.receipt_no?.trim())).length;
+        return {
           title: `${(schoolName || 'PARTNER SCHOOL').toUpperCase()} — ${formalTitle}`,
-          subtitle: `${termLabel}${sectionScopeLabel ? ` · ${sectionScopeLabel}` : ''}${activeClassFilter ? ` · ${activeClassFilter}` : ''} · ${orderedRows.length} Students`,
+          subtitle: `${b.label}${sectionScopeLabel ? ` · ${sectionScopeLabel}` : ''} · ${b.rows.length} Students`,
           summaryItems: [
-            { label: 'Total Students', value: String(orderedRows.length) },
-            { label: 'Receipted', value: String(receiptedCount) },
-            { label: 'Gross Total', value: fmtMoney(totals.totalAmount) },
-            ...(showSplit && totals.totalAmount > 0
+            { label: 'Total Students', value: String(b.rows.length) },
+            { label: 'Receipted', value: String(recCount) },
+            { label: 'Gross Total', value: fmtMoney(b.total) },
+            ...(showSplit && b.total > 0
               ? [
-                { label: `School Share (${totals.sPct}%)`, value: fmtMoney(totals.schoolAmount) },
-                { label: `Net to Rillcod (${totals.rPct}%)`, value: fmtMoney(totals.rillcodAmount) },
+                { label: `School (${sPct}%)`, value: fmtMoney(Math.max(0, b.total - Math.round((b.total * rPct) / 100))) },
+                { label: `Rillcod (${rPct}%)`, value: fmtMoney(Math.round((b.total * rPct) / 100)) },
               ]
-              : [{ label: 'Term', value: termLabel }]),
+              : [{ label: 'Grand Total', value: fmtMoney(grandTotalAmt) }]),
           ],
           head: ['#', 'Student Name', 'Class', 'Amount', 'Receipt No.', 'Date Paid'],
           body: [
-            ...orderedRows.map((r, i) => [
+            ...b.rows.map((r, i) => [
               i + 1,
               r.full_name,
               normalizeCollectionClass(r.class_label) || r.class_label || '—',
@@ -1861,32 +1997,41 @@ ${autoPrint ? '<script>window.onload = () => { setTimeout(() => window.print(), 
               r.receipt_no || '—',
               formatPaymentDateShort(r.payment_date),
             ]),
-            ['', 'GRAND TOTAL', `${orderedRows.length} students`, fmtMoney(totals.totalAmount), `${receiptedCount} receipted`, ''],
+            ['', 'GRAND TOTAL', `${b.rows.length} students`, fmtMoney(b.total), `${recCount} receipted`, ''],
           ],
-        },
-      ],
+        };
+      }),
       'portrait',
     );
-    toast.success('Downloaded genuine Word document (.docx).');
+    toast.success(`Downloaded genuine Word document (.docx · ${activeCount} rows).`);
   };
 
   const handleExportPdf = async () => {
-    if (visibleEntries.length === 0) {
+    const activeCount = allTermsMode ? allTermsTotalCount : visibleEntries.length;
+    if (activeCount === 0) {
       toast.error('No rows to export.');
       return;
     }
     const slug = (schoolName || 'school').toLowerCase().replace(/[^a-z0-9]+/g, '-');
-    const orderedRows = sortPaymentRows(visibleEntries, sortBy);
     const formalTitle = docRole === 'billing_statement' ? 'SCHOOL BILLING STATEMENT' : 'FEE COLLECTION SCHEDULE';
+    const exportBuckets = allTermsMode
+      ? selectedTermBuckets.map((b) => ({ label: b.label, rows: sortPaymentRows(b.rows, sortBy), total: b.totalAmount }))
+      : [{ label: termLabel, rows: sortPaymentRows(visibleEntries, sortBy), total: totals.totalAmount }];
+    const rPct = Math.min(100, Math.max(0, parseFloat(rillcodPct) || 0));
+    const sPct = Math.max(0, Math.round((100 - rPct) * 100) / 100);
+
     await downloadStructuredPdf(
-      `${docRole === 'billing_statement' ? 'billing-statement' : 'collection-schedule'}-${slug}-t${termNumber || '1'}.pdf`,
-      [
-        {
+      `${allTermsMode ? 'master-register' : (docRole === 'billing_statement' ? 'billing-statement' : 'collection-schedule')}-${slug}.pdf`,
+      exportBuckets.map((b) => {
+        const recCount = b.rows.filter((r) => Boolean(r.receipt_no?.trim())).length;
+        const bRil = Math.round((b.total * rPct) / 100);
+        const bSch = Math.max(0, b.total - bRil);
+        return {
           title: `${(schoolName || 'PARTNER SCHOOL').toUpperCase()} — ${formalTitle}`,
-          subtitle: `${termLabel}${sectionScopeLabel ? ` · ${sectionScopeLabel}` : ''}${activeClassFilter ? ` · ${activeClassFilter}` : ''} · ${orderedRows.length} Students`,
+          subtitle: `${b.label}${sectionScopeLabel ? ` · ${sectionScopeLabel}` : ''} · ${b.rows.length} Students`,
           head: ['#', 'Student Name', 'Class', 'Amount', 'Receipt No.', 'Date Paid'],
           body: [
-            ...orderedRows.map((r, i) => [
+            ...b.rows.map((r, i) => [
               i + 1,
               r.full_name,
               normalizeCollectionClass(r.class_label) || r.class_label || '—',
@@ -1894,19 +2039,19 @@ ${autoPrint ? '<script>window.onload = () => { setTimeout(() => window.print(), 
               r.receipt_no || '—',
               formatPaymentDateShort(r.payment_date),
             ]),
-            ['', 'GRAND TOTAL', `${orderedRows.length} students`, fmtMoney(totals.totalAmount), `${orderedRows.filter((r) => Boolean(r.receipt_no?.trim())).length} receipted`, ''],
-            ...(showSplit && totals.totalAmount > 0
+            ['', 'GRAND TOTAL', `${b.rows.length} students`, fmtMoney(b.total), `${recCount} receipted`, ''],
+            ...(showSplit && b.total > 0
               ? [
-                ['', `School Share (${totals.sPct}%)`, '', fmtMoney(totals.schoolAmount), '', ''],
-                ['', `Net Due to Rillcod (${totals.rPct}%)`, '', fmtMoney(totals.rillcodAmount), '', ''],
+                ['', `School Share (${sPct}%)`, '', fmtMoney(bSch), '', ''],
+                ['', `Net Due to Rillcod (${rPct}%)`, '', fmtMoney(bRil), '', ''],
               ]
               : []),
           ],
-        },
-      ],
+        };
+      }),
       'portrait',
     );
-    toast.success('Downloaded PDF (.pdf).');
+    toast.success(`Downloaded PDF (.pdf · ${activeCount} rows).`);
   };
 
   const handleExportCsv = () => {
@@ -2080,13 +2225,13 @@ ${autoPrint ? '<script>window.onload = () => { setTimeout(() => window.print(), 
     <div className="space-y-4">
       {/* 1. Clean Scope Bar: Term, Document Mode, Section & Default Fee */}
       <div className="rounded-2xl border border-border bg-card p-3.5 space-y-2.5 shadow-sm">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="flex flex-wrap items-center gap-1.5">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+          <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5 -mx-1 px-1">
             {allSavedTermBuckets.length > 0 && (
               <button
                 type="button"
                 onClick={() => setAllTermsMode(true)}
-                className={`min-h-9 px-3 py-1 rounded-lg border text-xs font-black transition-colors ${allTermsMode
+                className={`shrink-0 min-h-10 px-3 py-1.5 rounded-xl border text-xs font-black whitespace-nowrap transition-colors ${allTermsMode
                   ? 'bg-emerald-800 text-white border-emerald-800 shadow-sm'
                   : 'bg-emerald-500/10 text-emerald-900 dark:text-emerald-200 border-emerald-600/35 hover:bg-emerald-500/20'
                   }`}
@@ -2106,7 +2251,7 @@ ${autoPrint ? '<script>window.onload = () => { setTimeout(() => window.print(), 
                     setAllTermsMode(false);
                     onChangeTerm?.(t);
                   }}
-                  className={`min-h-9 px-3 py-1 rounded-lg border text-xs font-black transition-colors ${active
+                  className={`shrink-0 min-h-10 px-3 py-1.5 rounded-xl border text-xs font-black whitespace-nowrap transition-colors ${active
                     ? 'bg-slate-900 text-white border-slate-900 dark:bg-primary dark:text-primary-foreground dark:border-primary shadow-sm'
                     : 'bg-background text-foreground border-border hover:bg-muted'
                     }`}
@@ -2122,7 +2267,7 @@ ${autoPrint ? '<script>window.onload = () => { setTimeout(() => window.print(), 
             })}
           </div>
 
-          <div className="inline-flex rounded-lg border border-border bg-muted/40 p-0.5 gap-0.5">
+          <div className="grid grid-cols-2 sm:inline-flex rounded-xl border border-border bg-muted/40 p-0.5 gap-0.5 w-full sm:w-auto shrink-0">
             {([
               { id: 'billing_statement' as const, label: 'Billing Statement' },
               { id: 'collection_schedule' as const, label: 'Collection Schedule' },
@@ -2134,7 +2279,7 @@ ${autoPrint ? '<script>window.onload = () => { setTimeout(() => window.print(), 
                   setDocRole(r.id);
                   if (previewDoc?.mode === 'filled') openInlinePreview('filled', pdfDisplayMode, sortBy);
                 }}
-                className={`px-2.5 py-1.5 rounded-md text-[11px] font-black transition-colors ${docRole === r.id
+                className={`min-h-9 px-2.5 py-1.5 rounded-lg text-[11px] font-black text-center transition-colors ${docRole === r.id
                   ? 'bg-slate-900 text-white dark:bg-primary dark:text-primary-foreground shadow-sm'
                   : 'text-muted-foreground hover:text-foreground'
                   }`}
@@ -2145,8 +2290,8 @@ ${autoPrint ? '<script>window.onload = () => { setTimeout(() => window.print(), 
           </div>
         </div>
 
-        <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-border/60">
-          <div className="flex flex-wrap items-center gap-1.5">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pt-2 border-t border-border/60">
+          <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5 -mx-1 px-1">
             {([
               { id: 'all' as const, label: 'All' },
               { id: 'primary' as const, label: 'Primary' },
@@ -2161,7 +2306,7 @@ ${autoPrint ? '<script>window.onload = () => { setTimeout(() => window.print(), 
                   setSectionScope(s.id);
                   setActiveClassFilter('');
                 }}
-                className={`px-2.5 py-1 rounded-lg border text-[11px] font-bold transition-colors ${sectionScope === s.id
+                className={`shrink-0 min-h-9 px-3 py-1 rounded-xl border text-[11px] font-bold whitespace-nowrap transition-colors ${sectionScope === s.id
                   ? 'bg-emerald-800 text-white border-emerald-800 shadow-sm'
                   : 'bg-background text-foreground border-border hover:bg-muted'
                   }`}
@@ -2958,7 +3103,8 @@ ${autoPrint ? '<script>window.onload = () => { setTimeout(() => window.print(), 
                     amount,
                     studentCount,
                     html,
-                    entries: allTermsMode ? allSavedTermBuckets.flatMap((b) => b.rows) : entries,
+                    entries: allTermsMode ? selectedTermBuckets.flatMap((b) => b.rows) : entries,
+                    termSummary: allTermsMode ? `Master Register (${selectedTermBuckets.length} Terms)` : undefined,
                   });
                   toast.success(editingRef ? `Updated ${editingRef} in the Document Vault.` : `Saved ${docRef} to the Document Vault.`);
                 }}
@@ -2980,40 +3126,30 @@ ${autoPrint ? '<script>window.onload = () => { setTimeout(() => window.print(), 
               <span>Split &amp; Settlement →</span>
             </button>
           )}
-          <div className="grid grid-cols-4 sm:flex items-center gap-1.5 sm:ml-auto">
+          <div className="flex items-center gap-1.5 w-full sm:w-auto sm:ml-auto">
+            <select
+              aria-label="Choose export format"
+              value={exportFormat}
+              onChange={(e) => setExportFormat(e.target.value as typeof exportFormat)}
+              className="flex-1 sm:flex-initial min-h-11 rounded-xl border border-border bg-background px-3 py-2 text-xs font-bold text-foreground focus:outline-none focus:border-primary"
+            >
+              <option value="pdf">PDF (.pdf)</option>
+              <option value="docx">Word (.docx)</option>
+              <option value="xlsx">Excel (.xlsx)</option>
+              <option value="whatsapp">WhatsApp Summary</option>
+            </select>
             <button
               type="button"
-              onClick={() => void handleExportPdf()}
-              disabled={visibleEntries.length === 0}
-              className="inline-flex min-h-10 items-center justify-center px-2.5 py-2 rounded-xl border border-rose-500/35 bg-rose-500/10 hover:bg-rose-500/20 disabled:opacity-40 text-rose-700 dark:text-rose-300 text-xs font-black"
+              disabled={(allTermsMode ? allTermsTotalCount : visibleEntries.length) === 0}
+              onClick={() => {
+                if (exportFormat === 'pdf') void handleExportPdf();
+                else if (exportFormat === 'docx') handleExportDoc();
+                else if (exportFormat === 'xlsx') handleExportXlsx();
+                else handleCopySummary();
+              }}
+              className="inline-flex min-h-11 items-center justify-center gap-1.5 px-4 py-2 rounded-xl border border-emerald-600/40 bg-emerald-800 hover:bg-emerald-900 disabled:opacity-40 text-white text-xs font-black shadow-sm transition-colors shrink-0"
             >
-              PDF
-            </button>
-            <button
-              type="button"
-              onClick={handleExportDoc}
-              disabled={visibleEntries.length === 0}
-              className="inline-flex min-h-10 items-center justify-center px-2.5 py-2 rounded-xl border border-sky-500/35 bg-sky-500/10 hover:bg-sky-500/20 disabled:opacity-40 text-sky-800 dark:text-sky-300 text-xs font-black"
-            >
-              Word
-            </button>
-            <button
-              type="button"
-              onClick={handleExportXlsx}
-              disabled={visibleEntries.length === 0}
-              className="inline-flex min-h-10 items-center justify-center px-2.5 py-2 rounded-xl border border-emerald-600/35 bg-emerald-500/10 hover:bg-emerald-500/20 disabled:opacity-40 text-emerald-800 dark:text-emerald-300 text-xs font-black"
-            >
-              Excel
-            </button>
-            <button
-              type="button"
-              onClick={handleCopySummary}
-              disabled={visibleEntries.length === 0}
-              className="inline-flex min-h-10 items-center justify-center gap-1 px-2.5 py-2 rounded-xl border border-border bg-background hover:bg-muted disabled:opacity-40 text-xs font-bold text-foreground"
-              title="Copy summary for WhatsApp"
-            >
-              <ClipboardIcon className="w-3.5 h-3.5" />
-              <span className="hidden sm:inline">WhatsApp</span>
+              <span>Export</span>
             </button>
           </div>
         </div>
