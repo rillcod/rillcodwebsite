@@ -4,6 +4,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { toast } from 'sonner';
 import { PrinterIcon, EyeIcon, XMarkIcon, ArrowPathIcon, PlusIcon, TrashIcon, ArrowDownTrayIcon } from '@/lib/icons';
+import { classifyBillingSection } from '@/lib/billing/class-grouping';
 import {
   downloadStructuredDocx,
   downloadStructuredPdf,
@@ -308,54 +309,88 @@ export function SpecialSettlementSheetPanel({
       sssPupils: { t1: '', t2: '', t3: '' },
       audits: {} as Partial<Record<SettlementTermKey, SettlementSourceAudit>>,
       foundTerms: [] as SettlementTermKey[],
+      inferredGross: 0,
+      inferredSssGross: 0,
     };
     if (!schoolId || typeof window === 'undefined') return empty;
-    const classifySec = (cls: string): 'primary' | 'junior_secondary' | 'senior_secondary' => {
-      if (/\b(sss|ss\s*[1-3]|senior|grade\s*1[0-2]|year\s*1[0-2])\b/i.test(cls)) return 'senior_secondary';
-      if (/\b(jss|js\s*[1-3]|junior|grade\s*[7-9]|year\s*[7-9])\b/i.test(cls)) return 'junior_secondary';
-      return 'primary';
-    };
+    const prefix = `rillcod_manual_collection_sheet_${schoolId}_`;
     const fmtDmyLocal = (iso: string) => {
       const d = new Date(/^\d{4}-\d{2}-\d{2}$/.test(iso) ? `${iso}T00:00:00` : iso);
       return Number.isNaN(d.getTime()) ? iso : `${d.getDate()}/${d.getMonth() + 1}/${d.getFullYear()}`;
     };
 
+    // Discover latest saved register per term across ALL academic years for this school
+    const latestKeyByTerm: Record<SettlementTermKey, { key: string; yr: string } | null> = { '1': null, '2': null, '3': null };
+    try {
+      for (let i = 0; i < localStorage.length; i++) {
+        const k = localStorage.key(i);
+        if (!k || !k.startsWith(prefix)) continue;
+        const m = k.slice(prefix.length).match(/^(\d{4})_T([123])$/);
+        if (!m) continue;
+        const yr = m[1];
+        const tm = m[2] as SettlementTermKey;
+        const raw = localStorage.getItem(k);
+        if (!raw || raw === '[]') continue;
+        const prev = latestKeyByTerm[tm];
+        if (!prev || yr === String(startYr) || (prev.yr !== String(startYr) && yr > prev.yr)) {
+          latestKeyByTerm[tm] = { key: k, yr };
+        }
+      }
+    } catch { /* ignore */ }
+
+    const mainFees: number[] = [];
+    const sssFees: number[] = [];
+
     (['1', '2', '3'] as const).forEach((t) => {
       const pKey = t === '1' ? 't1' : t === '2' ? 't2' : 't3';
       let rows: Array<{ class_label?: string; receipt_no?: string; payment_date?: string; amount?: number }> = [];
+      let usedYr = String(startYr);
       try {
-        const raw =
-          localStorage.getItem(`rillcod_manual_collection_sheet_${schoolId}_${startYr}_T${t}`)
+        const directRaw =
+          localStorage.getItem(`${prefix}${startYr}_T${t}`)
           || localStorage.getItem(`rillcod_manual_sheet_v1_${schoolId}_${startYr}_${t}`);
-        if (raw) rows = JSON.parse(raw);
+        if (directRaw && directRaw !== '[]') {
+          rows = JSON.parse(directRaw);
+        } else if (latestKeyByTerm[t]) {
+          const fallbackRaw = localStorage.getItem(latestKeyByTerm[t]!.key);
+          if (fallbackRaw) {
+            rows = JSON.parse(fallbackRaw);
+            usedYr = latestKeyByTerm[t]!.yr;
+          }
+        }
       } catch { /* ignore */ }
       if (!Array.isArray(rows) || rows.length === 0) return;
 
       const filtered =
         sec === 'secondary'
           ? rows.filter((r) => {
-            const s = classifySec(r.class_label || '');
+            const s = classifyBillingSection(r.class_label);
             return s === 'junior_secondary' || s === 'senior_secondary';
           })
-          : rows.filter((r) => classifySec(r.class_label || '') === sec);
+          : rows.filter((r) => classifyBillingSection(r.class_label) === sec);
       if (filtered.length === 0) return;
 
       empty.foundTerms.push(t);
       let jssCount: number | undefined;
       let sssCount: number | undefined;
       if (sec === 'secondary') {
-        jssCount = filtered.filter((r) => classifySec(r.class_label || '') === 'junior_secondary').length;
-        sssCount = filtered.filter((r) => classifySec(r.class_label || '') === 'senior_secondary').length;
+        const jssRows = filtered.filter((r) => classifyBillingSection(r.class_label) === 'junior_secondary');
+        const sssRows = filtered.filter((r) => classifyBillingSection(r.class_label) === 'senior_secondary');
+        jssCount = jssRows.length;
+        sssCount = sssRows.length;
         empty.pupils[pKey] = String(jssCount);
         empty.sssPupils[pKey] = String(sssCount);
+        jssRows.forEach((r) => { if (Number(r.amount) > 0) mainFees.push(Number(r.amount)); });
+        sssRows.forEach((r) => { if (Number(r.amount) > 0) sssFees.push(Number(r.amount)); });
       } else {
         empty.pupils[pKey] = String(filtered.length);
+        filtered.forEach((r) => { if (Number(r.amount) > 0) mainFees.push(Number(r.amount)); });
       }
 
       const receipts = filtered.map((r) => String(r.receipt_no || '').trim()).filter(Boolean).sort();
       const dates = filtered.map((r) => String(r.payment_date || '').trim()).filter(Boolean).sort();
       const totalAmount = filtered.reduce((s, r) => s + (Number(r.amount) || 0), 0);
-      const fp = `${schoolId}|${startYr}|${t}|${filtered.length}|${totalAmount}|${receipts.join(',')}`;
+      const fp = `${schoolId}|${usedYr}|${t}|${filtered.length}|${totalAmount}|${receipts.join(',')}`;
       let h = 2166136261;
       for (let i = 0; i < fp.length; i++) {
         h ^= fp.charCodeAt(i);
@@ -374,6 +409,21 @@ export function SpecialSettlementSheetPanel({
         linkedAt: new Date().toISOString(),
       };
     });
+
+    const pickModal = (arr: number[]) => {
+      if (arr.length === 0) return 0;
+      const counts = new Map<number, number>();
+      let best = arr[0];
+      let bestC = 0;
+      for (const n of arr) {
+        const c = (counts.get(n) ?? 0) + 1;
+        counts.set(n, c);
+        if (c > bestC) { bestC = c; best = n; }
+      }
+      return best;
+    };
+    empty.inferredGross = pickModal(mainFees);
+    empty.inferredSssGross = pickModal(sssFees);
     return empty;
   };
 
@@ -387,9 +437,8 @@ export function SpecialSettlementSheetPanel({
           const parsed = JSON.parse(raw) as Partial<SettlementConfig>;
           const savedPupils = { t1: '', t2: '', t3: '', ...(parsed.pupils ?? {}) };
           const savedSss = { t1: '', t2: '', t3: '', ...(parsed.sssPupils ?? {}) };
-          const hasSavedCounts =
-            Boolean(savedPupils.t1 || savedPupils.t2 || savedPupils.t3 || savedSss.t1 || savedSss.t2 || savedSss.t3);
-          const useReg = !hasSavedCounts && reg.foundTerms.length > 0;
+          // Always prefer live linked registers when present so stale old counts are dropped cleanly
+          const useReg = reg.foundTerms.length > 0;
           setCfg((prev) => ({
             ...prev,
             ...parsed,
@@ -399,6 +448,8 @@ export function SpecialSettlementSheetPanel({
             scopeMode: useReg ? (reg.foundTerms.length === 1 ? 'single_term' : 'full_session') : (parsed.scopeMode ?? prev.scopeMode),
             activeTerm: useReg ? reg.foundTerms[0] : (parsed.activeTerm ?? prev.activeTerm),
             documentTitle: parsed.documentTitle || buildOfficialHeading(schoolName, nextSec),
+            ...(useReg && reg.inferredGross > 0 ? { grossPerPupil: String(reg.inferredGross) } : {}),
+            ...(useReg && reg.inferredSssGross > 0 ? { sssGrossPerPupil: String(reg.inferredSssGross) } : {}),
             pupils: useReg ? reg.pupils : savedPupils,
             sssPupils: useReg ? reg.sssPupils : savedSss,
             sourceAudits: useReg ? reg.audits : (parsed.sourceAudits ?? {}),
@@ -522,91 +573,34 @@ export function SpecialSettlementSheetPanel({
   // Live auto-sync whenever Manual Entry Add-On or AI Smart Import updates register data
   useEffect(() => {
     if (!schoolId || typeof window === 'undefined') return;
-    const classifySec = (cls: string): 'primary' | 'junior_secondary' | 'senior_secondary' => {
-      if (/\b(sss|ss\s*[1-3]|senior|grade\s*1[0-2]|year\s*1[0-2])\b/i.test(cls)) return 'senior_secondary';
-      if (/\b(jss|js\s*[1-3]|junior|grade\s*[7-9]|year\s*[7-9])\b/i.test(cls)) return 'junior_secondary';
-      return 'primary';
-    };
     const handleSheetUpdated = () => {
       setCfg((prev) => {
-        const nextPupils = { ...prev.pupils };
-        const nextSss = { ...(prev.sssPupils ?? { t1: '', t2: '', t3: '' }) };
-        const nextAudits: Partial<Record<SettlementTermKey, SettlementSourceAudit>> = { ...(prev.sourceAudits ?? {}) };
-        const foundTerms: SettlementTermKey[] = [];
-
-        (['1', '2', '3'] as const).forEach((t) => {
-          const pKey = t === '1' ? 't1' : t === '2' ? 't2' : 't3';
-          let rows: Array<{ class_label?: string; receipt_no?: string; payment_date?: string; amount?: number }> = [];
-          try {
-            const raw =
-              localStorage.getItem(`rillcod_manual_collection_sheet_${schoolId}_${startYr}_T${t}`)
-              || localStorage.getItem(`rillcod_manual_sheet_v1_${schoolId}_${startYr}_${t}`);
-            if (raw) rows = JSON.parse(raw);
-          } catch { /* ignore */ }
-          if (!Array.isArray(rows) || rows.length === 0) return;
-
-          const filtered =
-            prev.section === 'secondary'
-              ? rows.filter((r) => {
-                const s = classifySec(r.class_label || '');
-                return s === 'junior_secondary' || s === 'senior_secondary';
-              })
-              : rows.filter((r) => classifySec(r.class_label || '') === prev.section);
-          if (filtered.length === 0) return;
-
-          foundTerms.push(t);
-          let jssCount: number | undefined;
-          let sssCount: number | undefined;
-          if (prev.section === 'secondary') {
-            jssCount = filtered.filter((r) => classifySec(r.class_label || '') === 'junior_secondary').length;
-            sssCount = filtered.filter((r) => classifySec(r.class_label || '') === 'senior_secondary').length;
-            nextPupils[pKey] = String(jssCount);
-            nextSss[pKey] = String(sssCount);
-          } else {
-            nextPupils[pKey] = String(filtered.length);
-          }
-
-          const receipts = filtered.map((r) => String(r.receipt_no || '').trim()).filter(Boolean).sort();
-          const dates = filtered.map((r) => String(r.payment_date || '').trim()).filter(Boolean).sort();
-          const fmtDmyLocal = (iso: string) => {
-            const d = new Date(/^\d{4}-\d{2}-\d{2}$/.test(iso) ? `${iso}T00:00:00` : iso);
-            return Number.isNaN(d.getTime()) ? iso : `${d.getDate()}/${d.getMonth() + 1}/${d.getFullYear()}`;
+        const reg = readRegistersForSection(prev.section);
+        if (reg.foundTerms.length === 0) {
+          // Registers were cleared/deleted: drop stale audit hashes cleanly
+          return {
+            ...prev,
+            pupils: { t1: '', t2: '', t3: '' },
+            sssPupils: { t1: '', t2: '', t3: '' },
+            sourceAudits: {},
           };
-          const totalAmount = filtered.reduce((s, r) => s + (Number(r.amount) || 0), 0);
-          const fp = `${schoolId}|${startYr}|${t}|${filtered.length}|${totalAmount}|${receipts.join(',')}`;
-          let h = 2166136261;
-          for (let i = 0; i < fp.length; i++) {
-            h ^= fp.charCodeAt(i);
-            h = Math.imul(h, 16777619);
-          }
-          nextAudits[t] = {
-            termNumber: t,
-            receiptedCount: filtered.length,
-            totalAmount,
-            receiptRange:
-              receipts.length === 0 ? undefined : receipts.length === 1 ? receipts[0] : `${receipts[0]} – ${receipts[receipts.length - 1]}`,
-            paymentPeriod:
-              dates.length === 0 ? undefined : dates[0] === dates[dates.length - 1] ? fmtDmyLocal(dates[0]) : `${fmtDmyLocal(dates[0])} – ${fmtDmyLocal(dates[dates.length - 1])}`,
-            ...(prev.section === 'secondary' ? { jssCount, sssCount } : {}),
-            checksum: `AUD-${(h >>> 0).toString(16).toUpperCase().padStart(8, '0')}`,
-            linkedAt: new Date().toISOString(),
-          };
-        });
-
-        if (foundTerms.length === 0) return prev;
+        }
         return {
           ...prev,
-          pupils: nextPupils,
-          sssPupils: nextSss,
-          includedTerms: foundTerms,
-          scopeMode: foundTerms.length === 1 ? 'single_term' : 'full_session',
-          activeTerm: foundTerms[0],
-          sourceAudits: nextAudits,
+          pupils: reg.pupils,
+          sssPupils: reg.sssPupils,
+          ...(reg.inferredGross > 0 ? { grossPerPupil: String(reg.inferredGross) } : {}),
+          ...(reg.inferredSssGross > 0 ? { sssGrossPerPupil: String(reg.inferredSssGross) } : {}),
+          includedTerms: reg.foundTerms,
+          scopeMode: reg.foundTerms.length === 1 ? 'single_term' : 'full_session',
+          activeTerm: reg.foundTerms[0],
+          sourceAudits: reg.audits,
         };
       });
     };
     window.addEventListener('rillcod-manual-sheet-updated', handleSheetUpdated);
     return () => window.removeEventListener('rillcod-manual-sheet-updated', handleSheetUpdated);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [schoolId, startYr]);
 
   const calc = useMemo(() => {
@@ -644,6 +638,7 @@ export function SpecialSettlementSheetPanel({
       totalSchoolRetained: a.totalSchoolRetained + b.totalSchoolRetained,
     });
 
+    const zeroCol = { count: 0, amountPaid: 0, facilities: 0, balance: 0, rillcod: 0, schoolOthers: 0, totalSchoolRetained: 0 };
     const activeTerms = resolveIncludedTerms(cfg);
 
     const p1 = Math.max(0, parseInt(cfg.pupils.t1, 10) || 0);
@@ -653,8 +648,11 @@ export function SpecialSettlementSheetPanel({
     const jssT1 = buildCol(p1, gross, fac);
     const jssT2 = buildCol(p2, gross, fac);
     const jssT3 = buildCol(p3, gross, fac);
-    const jssActiveCount = activeTerms.reduce((sum, t) => sum + (t === '1' ? p1 : t === '2' ? p2 : p3), 0);
-    const jssGrand = buildCol(jssActiveCount, gross, fac);
+    // Exact accounting: Grand Total is the exact sum of active term columns (zero ₦1 rounding drift)
+    const jssGrand = activeTerms.reduce(
+      (acc, t) => sumCols(acc, t === '1' ? jssT1 : t === '2' ? jssT2 : jssT3),
+      zeroCol,
+    );
 
     const s1 = isSec ? Math.max(0, parseInt(cfg.sssPupils?.t1 || '', 10) || 0) : 0;
     const s2 = isSec ? Math.max(0, parseInt(cfg.sssPupils?.t2 || '', 10) || 0) : 0;
@@ -663,8 +661,10 @@ export function SpecialSettlementSheetPanel({
     const sssT1 = buildCol(s1, sssGross, sssFac);
     const sssT2 = buildCol(s2, sssGross, sssFac);
     const sssT3 = buildCol(s3, sssGross, sssFac);
-    const sssActiveCount = activeTerms.reduce((sum, t) => sum + (t === '1' ? s1 : t === '2' ? s2 : s3), 0);
-    const sssGrand = buildCol(sssActiveCount, sssGross, sssFac);
+    const sssGrand = activeTerms.reduce(
+      (acc, t) => sumCols(acc, t === '1' ? sssT1 : t === '2' ? sssT2 : sssT3),
+      zeroCol,
+    );
 
     const t1 = isSec ? sumCols(jssT1, sssT1) : jssT1;
     const t2 = isSec ? sumCols(jssT2, sssT2) : jssT2;
@@ -673,13 +673,20 @@ export function SpecialSettlementSheetPanel({
 
     const recipients = (cfg.schoolShareRecipients ?? []).map((r) => {
       const pct = Math.max(0, parseFloat(r.pct) || 0);
+      const t1Amt = Math.round((t1.schoolOthers * pct) / 100);
+      const t2Amt = Math.round((t2.schoolOthers * pct) / 100);
+      const t3Amt = Math.round((t3.schoolOthers * pct) / 100);
+      const grandAmt = activeTerms.reduce(
+        (sum, term) => sum + (term === '1' ? t1Amt : term === '2' ? t2Amt : t3Amt),
+        0,
+      );
       return {
         ...r,
         pctNum: pct,
-        t1Amt: Math.round((t1.schoolOthers * pct) / 100),
-        t2Amt: Math.round((t2.schoolOthers * pct) / 100),
-        t3Amt: Math.round((t3.schoolOthers * pct) / 100),
-        grandAmt: Math.round((grand.schoolOthers * pct) / 100),
+        t1Amt,
+        t2Amt,
+        t3Amt,
+        grandAmt,
       };
     });
     const recipientPctTotal = Math.round(recipients.reduce((s, r) => s + r.pctNum, 0) * 100) / 100;

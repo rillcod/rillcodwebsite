@@ -672,9 +672,10 @@ export function AiFinanceBatchImportModal({
             if (raw) prev = JSON.parse(raw) as Partial<SettlementConfig>;
           } catch { /* ignore */ }
 
-          const pupils = { t1: prev.pupils?.t1 || '', t2: prev.pupils?.t2 || '', t3: prev.pupils?.t3 || '' };
-          const sssPupils = { t1: prev.sssPupils?.t1 || '', t2: prev.sssPupils?.t2 || '', t3: prev.sssPupils?.t3 || '' };
-          const sourceAudits: Partial<Record<SettlementTermKey, SettlementSourceAudit>> = { ...(prev.sourceAudits ?? {}) };
+          // Start fresh for pupils/sssPupils/sourceAudits so stale/deleted old terms are dropped cleanly
+          const pupils = { t1: '', t2: '', t3: '' };
+          const sssPupils = { t1: '', t2: '', t3: '' };
+          const sourceAudits: Partial<Record<SettlementTermKey, SettlementSourceAudit>> = {};
           const filledTerms: SettlementTermKey[] = [];
 
           (['1', '2', '3'] as const).forEach((t) => {

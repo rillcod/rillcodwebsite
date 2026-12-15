@@ -959,33 +959,74 @@ export function ManualCollectionSheetPanel({
   }, [sectionScope]);
 
   const termCountsSummary = useMemo(() => {
-    const out: Record<'1' | '2' | '3', { count: number; total: number }> = {
-      '1': { count: 0, total: 0 },
-      '2': { count: 0, total: 0 },
-      '3': { count: 0, total: 0 },
+    void allTermsVersion;
+    const out: Record<'1' | '2' | '3', { count: number; total: number; resolvedYear: string }> = {
+      '1': { count: 0, total: 0, resolvedYear: academicYear },
+      '2': { count: 0, total: 0, resolvedYear: academicYear },
+      '3': { count: 0, total: 0, resolvedYear: academicYear },
     };
     if (!schoolId || typeof window === 'undefined') return out;
+    const prefix = `rillcod_manual_collection_sheet_${schoolId}_`;
+
+    // Discover latest saved batch per term across ALL academic years for this school
+    const latestByTerm: Record<'1' | '2' | '3', { year: string; count: number; total: number } | null> = {
+      '1': null,
+      '2': null,
+      '3': null,
+    };
+    try {
+      for (let i = 0; i < localStorage.length; i++) {
+        const k = localStorage.key(i);
+        if (!k || !k.startsWith(prefix)) continue;
+        const m = k.slice(prefix.length).match(/^(\d{4})_T([123])$/);
+        if (!m) continue;
+        const yr = m[1];
+        const tm = m[2] as '1' | '2' | '3';
+        try {
+          const raw = localStorage.getItem(k);
+          const parsed = raw ? (JSON.parse(raw) as ManualSheetEntry[]) : [];
+          if (!Array.isArray(parsed) || parsed.length === 0) continue;
+          const prev = latestByTerm[tm];
+          if (!prev || yr > prev.year) {
+            latestByTerm[tm] = {
+              year: yr,
+              count: parsed.length,
+              total: parsed.reduce((s, r) => s + (Number(r.amount) || 0), 0),
+            };
+          }
+        } catch { /* ignore */ }
+      }
+    } catch { /* ignore */ }
+
     (['1', '2', '3'] as const).forEach((t) => {
-      if (t === termNumber) {
+      if (t === termNumber && entries.length > 0) {
         out[t] = {
           count: entries.length,
           total: entries.reduce((s, r) => s + (Number(r.amount) || 0), 0),
+          resolvedYear: academicYear,
         };
         return;
       }
       try {
-        const raw = localStorage.getItem(`rillcod_manual_collection_sheet_${schoolId}_${academicYear}_T${t}`);
+        const raw = localStorage.getItem(`${prefix}${academicYear}_T${t}`);
         const parsed = raw ? (JSON.parse(raw) as ManualSheetEntry[]) : [];
-        if (Array.isArray(parsed)) {
+        if (Array.isArray(parsed) && parsed.length > 0) {
           out[t] = {
             count: parsed.length,
             total: parsed.reduce((s, r) => s + (Number(r.amount) || 0), 0),
+            resolvedYear: academicYear,
           };
+          return;
         }
       } catch { /* ignore */ }
+      // Intelligent fallback: if current year has 0 for Term t, surface the saved Term t from its actual session
+      const fallback = latestByTerm[t];
+      if (fallback) {
+        out[t] = { count: fallback.count, total: fallback.total, resolvedYear: fallback.year };
+      }
     });
     return out;
-  }, [schoolId, academicYear, termNumber, entries]);
+  }, [schoolId, academicYear, termNumber, entries, allTermsVersion]);
 
   const sortPaymentRows = useCallback(
     (
@@ -1252,14 +1293,23 @@ export function ManualCollectionSheetPanel({
   const handleDeleteTermBatch = (year: string, term: '1' | '2' | '3', label: string) => {
     if (!schoolId || typeof window === 'undefined') return;
     const key = `rillcod_manual_collection_sheet_${schoolId}_${year}_T${term}`;
+    const bucketKey = `${year}|${term}`;
     const backup = localStorage.getItem(key);
     try {
       localStorage.removeItem(key);
+      const remaining = allSavedTermBuckets.filter((b) => b.key !== bucketKey);
+      setExcludedTermKeys((prev) => {
+        const cleaned = prev.filter((k) => k !== bucketKey);
+        const stillChecked = remaining.filter((b) => !cleaned.includes(b.key));
+        // Never leave 0 checked buckets when remaining terms still exist
+        return stillChecked.length === 0 ? [] : cleaned;
+      });
       if (year === academicYear && term === termNumber) {
         setEntries([]);
       }
-      if (allSavedTermBuckets.length <= 1) {
+      if (remaining.length === 0) {
         setAllTermsMode(false);
+        setPreviewDoc(null);
       }
       setAllTermsVersion((v) => v + 1);
       window.dispatchEvent(new Event('rillcod-manual-sheet-updated'));
@@ -1302,94 +1352,102 @@ export function ManualCollectionSheetPanel({
       return;
     }
 
-    // Write exact checked counts & verified audit hashes into Split & Settlement storage per year + section
+    // Write exact checked counts & verified audit hashes into Split & Settlement storage,
+    // DROPPING any stale/deleted term counts or old audits so Settlement aligns 100% to the current registers.
     const classifySec = classifyBillingSection;
-    const byYear = new Map<string, typeof targetBuckets>();
-    for (const b of targetBuckets) {
-      const list = byYear.get(b.year) ?? [];
-      list.push(b);
-      byYear.set(b.year, list);
-    }
-    for (const [yr, yrBuckets] of byYear.entries()) {
-      const sections: Array<'primary' | 'junior_secondary' | 'senior_secondary' | 'secondary'> = [
-        'primary',
-        'junior_secondary',
-        'senior_secondary',
-        'secondary',
-      ];
-      for (const sec of sections) {
-        const key = `rillcod_special_settlement_${schoolId}_${yr}_${sec}`;
-        let prev: Record<string, any> = {};
-        try {
-          const raw = localStorage.getItem(key);
-          if (raw) prev = JSON.parse(raw);
-        } catch { /* ignore */ }
-        const pupils = { t1: '', t2: '', t3: '', ...(prev.pupils ?? {}) };
-        const sssPupils = { t1: '', t2: '', t3: '', ...(prev.sssPupils ?? {}) };
-        const sourceAudits: Record<string, any> = { ...(prev.sourceAudits ?? {}) };
-        const filledTerms: Array<'1' | '2' | '3'> = [];
-
-        for (const b of yrBuckets) {
-          const pKey = b.term === '1' ? 't1' : b.term === '2' ? 't2' : 't3';
-          const secRows = sec === 'secondary'
-            ? b.rows.filter((r) => {
-              const c = classifySec(r.class_label || '');
-              return c === 'junior_secondary' || c === 'senior_secondary';
-            })
-            : b.rows.filter((r) => classifySec(r.class_label || '') === sec);
-          if (secRows.length === 0) continue;
-          filledTerms.push(b.term);
-          let jssC: number | undefined;
-          let sssC: number | undefined;
-          if (sec === 'secondary') {
-            jssC = secRows.filter((r) => classifySec(r.class_label || '') === 'junior_secondary').length;
-            sssC = secRows.filter((r) => classifySec(r.class_label || '') === 'senior_secondary').length;
-            pupils[pKey] = String(jssC);
-            sssPupils[pKey] = String(sssC);
-          } else {
-            pupils[pKey] = String(secRows.length);
-          }
-          const receipts = secRows.map((r) => (r.receipt_no || '').trim()).filter(Boolean).sort();
-          const dates = secRows.map((r) => (r.payment_date || '').trim()).filter(Boolean).sort();
-          const amtSum = secRows.reduce((s, r) => s + (Number(r.amount) || 0), 0);
-          const fp = `${schoolId}|${yr}|${b.term}|${secRows.length}|${amtSum}|${receipts.join(',')}`;
-          let h = 2166136261;
-          for (let i = 0; i < fp.length; i++) {
-            h ^= fp.charCodeAt(i);
-            h = Math.imul(h, 16777619);
-          }
-          sourceAudits[b.term] = {
-            termNumber: b.term,
-            receiptedCount: secRows.length,
-            totalAmount: amtSum,
-            receiptRange: receipts.length === 0 ? undefined : receipts.length === 1 ? receipts[0] : `${receipts[0]} – ${receipts[receipts.length - 1]}`,
-            paymentPeriod: dates.length === 0 ? undefined : dates[0] === dates[dates.length - 1] ? formatPaymentDateShort(dates[0]) : `${formatPaymentDateShort(dates[0])} – ${formatPaymentDateShort(dates[dates.length - 1])}`,
-            ...(sec === 'secondary' ? { jssCount: jssC, sssCount: sssC } : {}),
-            checksum: `AUD-${(h >>> 0).toString(16).toUpperCase().padStart(8, '0')}`,
-            linkedAt: new Date().toISOString(),
-          };
-        }
-        if (filledTerms.length === 0) continue;
-        const orderedTerms = (['1', '2', '3'] as const).filter((t) => filledTerms.includes(t));
-        try {
-          localStorage.setItem(key, JSON.stringify({
-            ...prev,
-            section: sec,
-            pupils,
-            sssPupils,
-            includedTerms: orderedTerms,
-            scopeMode: orderedTerms.length === 1 ? 'single_term' : 'full_session',
-            activeTerm: orderedTerms[0],
-            sourceAudits,
-          }));
-        } catch { /* ignore */ }
-      }
-    }
-
     const primaryYear = targetBuckets[0].year;
+    const sections: Array<'primary' | 'junior_secondary' | 'senior_secondary' | 'secondary'> = [
+      'primary',
+      'junior_secondary',
+      'senior_secondary',
+      'secondary',
+    ];
+    for (const sec of sections) {
+      const key = `rillcod_special_settlement_${schoolId}_${primaryYear}_${sec}`;
+      let prev: Record<string, any> = {};
+      try {
+        const raw = localStorage.getItem(key);
+        if (raw) prev = JSON.parse(raw);
+      } catch { /* ignore */ }
+
+      // Always start clean for pupils, sssPupils, and sourceAudits so old/deleted terms are dropped
+      const pupils: { t1: string; t2: string; t3: string } = { t1: '', t2: '', t3: '' };
+      const sssPupils: { t1: string; t2: string; t3: string } = { t1: '', t2: '', t3: '' };
+      const sourceAudits: Record<string, any> = {};
+      const filledTerms: Array<'1' | '2' | '3'> = [];
+
+      // Group checked buckets by term number (1, 2, 3) so cross-session checked terms still bridge cleanly
+      (['1', '2', '3'] as const).forEach((t) => {
+        const termRows = targetBuckets.filter((b) => b.term === t).flatMap((b) => b.rows);
+        if (termRows.length === 0) return;
+        const secRows = sec === 'secondary'
+          ? termRows.filter((r) => {
+            const c = classifySec(r.class_label || '');
+            return c === 'junior_secondary' || c === 'senior_secondary';
+          })
+          : termRows.filter((r) => classifySec(r.class_label || '') === sec);
+        if (secRows.length === 0) return;
+        const pKey = t === '1' ? 't1' : t === '2' ? 't2' : 't3';
+        filledTerms.push(t);
+        let jssC: number | undefined;
+        let sssC: number | undefined;
+        if (sec === 'secondary') {
+          jssC = secRows.filter((r) => classifySec(r.class_label || '') === 'junior_secondary').length;
+          sssC = secRows.filter((r) => classifySec(r.class_label || '') === 'senior_secondary').length;
+          pupils[pKey] = String(jssC);
+          sssPupils[pKey] = String(sssC);
+        } else {
+          pupils[pKey] = String(secRows.length);
+        }
+        const receipts = secRows.map((r) => (r.receipt_no || '').trim()).filter(Boolean).sort();
+        const dates = secRows.map((r) => (r.payment_date || '').trim()).filter(Boolean).sort();
+        const amtSum = secRows.reduce((s, r) => s + (Number(r.amount) || 0), 0);
+        const fp = `${schoolId}|${primaryYear}|${t}|${secRows.length}|${amtSum}|${receipts.join(',')}`;
+        let h = 2166136261;
+        for (let i = 0; i < fp.length; i++) {
+          h ^= fp.charCodeAt(i);
+          h = Math.imul(h, 16777619);
+        }
+        sourceAudits[t] = {
+          termNumber: t,
+          receiptedCount: secRows.length,
+          totalAmount: amtSum,
+          receiptRange: receipts.length === 0 ? undefined : receipts.length === 1 ? receipts[0] : `${receipts[0]} – ${receipts[receipts.length - 1]}`,
+          paymentPeriod: dates.length === 0 ? undefined : dates[0] === dates[dates.length - 1] ? formatPaymentDateShort(dates[0]) : `${formatPaymentDateShort(dates[0])} – ${formatPaymentDateShort(dates[dates.length - 1])}`,
+          ...(sec === 'secondary' ? { jssCount: jssC, sssCount: sssC } : {}),
+          checksum: `AUD-${(h >>> 0).toString(16).toUpperCase().padStart(8, '0')}`,
+          linkedAt: new Date().toISOString(),
+        };
+      });
+
+      const orderedTerms = (['1', '2', '3'] as const).filter((t) => filledTerms.includes(t));
+      const secAllRows = targetBuckets
+        .flatMap((b) => b.rows)
+        .filter((r) => {
+          const c = classifySec(r.class_label || '');
+          return sec === 'secondary' ? (c === 'junior_secondary' || c === 'senior_secondary') : c === sec;
+        });
+      const positiveAmts = secAllRows.map((r) => Number(r.amount) || 0).filter((a) => a > 0);
+      const modalAmt = positiveAmts.length > 0 ? positiveAmts[0] : (parseFloat(unitPrice) || 0);
+      try {
+        localStorage.setItem(key, JSON.stringify({
+          ...prev,
+          section: sec,
+          pupils,
+          sssPupils,
+          ...(modalAmt > 0 ? { grossPerPupil: String(modalAmt) } : {}),
+          ...(showSplit && rillcodPct ? { rillcodPct } : {}),
+          includedTerms: orderedTerms.length > 0 ? orderedTerms : ['1'],
+          scopeMode: orderedTerms.length <= 1 ? 'single_term' : 'full_session',
+          activeTerm: orderedTerms[0] ?? '1',
+          sourceAudits,
+        }));
+      } catch { /* ignore */ }
+    }
+
     window.dispatchEvent(new Event('rillcod-manual-sheet-updated'));
     onOpenSettlement?.(primaryYear);
-    toast.success(`Synced & linked ${totalRows} student${totalRows === 1 ? '' : 's'} across ${targetBuckets.length} term${targetBuckets.length === 1 ? '' : 's'} into Split & Settlement.`);
+    toast.success(`Synced & linked ${totalRows} student${totalRows === 1 ? '' : 's'} across ${targetBuckets.length} term${targetBuckets.length === 1 ? '' : 's'} into Split & Settlement (old stale counts cleared).`);
   };
 
   // ── Build Clean, Professional Print-Friendly PDF HTML (Detailed | Executive | Compact) ──
@@ -2017,7 +2075,7 @@ ${autoPrint ? '<script>window.onload = () => { setTimeout(() => window.print(), 
     });
   };
 
-  // Live reactive Preview HTML: every edit, sort, term checkbox, split, or section change updates the open Preview immediately!
+  // Live reactive Preview HTML: every edit, delete, sort, term checkbox, split, or section change updates the open Preview immediately!
   const livePreviewHtml = useMemo(() => {
     if (!previewDoc) return '';
     return buildSheetHtml(previewDoc.mode, false, false).html;
@@ -2025,6 +2083,8 @@ ${autoPrint ? '<script>window.onload = () => { setTimeout(() => window.print(), 
   }, [
     previewDoc?.mode,
     entries,
+    visibleEntries,
+    selectedTermBuckets,
     allTermsMode,
     allTermsVersion,
     excludedTermKeys,
@@ -2448,6 +2508,9 @@ ${autoPrint ? '<script>window.onload = () => { setTimeout(() => window.print(), 
                   type="button"
                   onClick={() => {
                     setAllTermsMode(false);
+                    if (info.resolvedYear && info.resolvedYear !== academicYear) {
+                      onChangeYear?.(info.resolvedYear);
+                    }
                     onChangeTerm?.(t);
                   }}
                   className={`shrink-0 min-h-10 px-3.5 py-1.5 rounded-xl border text-xs font-black whitespace-nowrap transition-all ${active
