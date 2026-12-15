@@ -412,6 +412,21 @@ export function ManualCollectionSheetPanel({
     }
   }, [storageKey, recalledEntries]);
 
+  // Re-edit safety: when anything else (AI Review save, All Terms edit, Settlement bridge) changes this term's saved
+  // register, reload it here so a later edit can never write an old copy back over the new data.
+  useEffect(() => {
+    if (!storageKey || typeof window === 'undefined') return;
+    const resync = () => {
+      if (Array.isArray(recalledEntries) && recalledEntries.length > 0) return;
+      try {
+        const raw = localStorage.getItem(storageKey) || '[]';
+        setEntries((prev) => (JSON.stringify(prev) === raw ? prev : (JSON.parse(raw) as ManualSheetEntry[])));
+      } catch { /* ignore */ }
+    };
+    window.addEventListener('rillcod-manual-sheet-updated', resync);
+    return () => window.removeEventListener('rillcod-manual-sheet-updated', resync);
+  }, [storageKey, recalledEntries]);
+
   const persistEntries = useCallback(
     (next: ManualSheetEntry[]) => {
       setEntries(next);

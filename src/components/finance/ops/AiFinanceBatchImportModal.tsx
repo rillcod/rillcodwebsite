@@ -210,6 +210,23 @@ export function AiFinanceBatchImportModal({
   const [loadedScopeKeys, setLoadedScopeKeys] = useState<string[]>([]);
   const [draftInfo, setDraftInfo] = useState<{ count: number; savedAt: string } | null>(null);
   const handledPreloadRef = useRef(0);
+  const [aiPrefsReady, setAiPrefsReady] = useState(false);
+  useEffect(() => {
+    try {
+      const raw = typeof window !== 'undefined' ? localStorage.getItem('rillcod_ai_import_prefs') : null;
+      if (raw) {
+        const p = JSON.parse(raw) as { groupMode?: string; sortMode?: string };
+        if (p.groupMode === 'term_year' || p.groupMode === 'term_section') setGroupMode(p.groupMode);
+        if (typeof p.sortMode === 'string') setSortMode(p.sortMode as typeof sortMode);
+      }
+    } catch { /* ignore */ }
+    setAiPrefsReady(true);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  useEffect(() => {
+    if (!aiPrefsReady || typeof window === 'undefined') return;
+    try { localStorage.setItem('rillcod_ai_import_prefs', JSON.stringify({ groupMode, sortMode })); } catch { /* ignore */ }
+  }, [aiPrefsReady, groupMode, sortMode]);
   const draftKey = schoolId ? `rillcod_ai_import_draft_${schoolId}` : '';
 
   // Round trip: SBS → Review. Re-open saved registers here with every grouping / sort / bulk tool available.
@@ -886,6 +903,8 @@ export function AiFinanceBatchImportModal({
     }));
     setRows([]);
     setExcludedTermYearKeys([]);
+    setActiveTermYearFilter('all');
+    setActiveFileFilter('all');
     setLoadedScopeKeys([]);
     discardDraft();
     setWizardStep(1);
