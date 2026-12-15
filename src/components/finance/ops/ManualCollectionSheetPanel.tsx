@@ -207,6 +207,12 @@ export function ManualCollectionSheetPanel({
   const [summaryPlacement, setSummaryPlacement] = useState<'embedded' | 'separate_page' | 'summary_only' | 'none'>('embedded');
   const [exportFormat, setExportFormat] = useState<'pdf' | 'docx' | 'xlsx' | 'whatsapp'>('pdf');
   const [onlyMissingReceipt, setOnlyMissingReceipt] = useState(false);
+  const [masterAddBucketKey, setMasterAddBucketKey] = useState<string | null>(null);
+  const [masterAddName, setMasterAddName] = useState('');
+  const [masterAddClass, setMasterAddClass] = useState('Basic 1');
+  const [masterAddAmount, setMasterAddAmount] = useState(defaultRate || '');
+  const [masterAddReceipt, setMasterAddReceipt] = useState('');
+  const [masterAddDate, setMasterAddDate] = useState(() => todayIsoDate());
 
   useEffect(() => {
     if (typeof window === 'undefined') return;
@@ -705,6 +711,90 @@ export function ManualCollectionSheetPanel({
     next.splice(idx + 1, 0, copy);
     persistEntries(next);
     toast.success(`Duplicated row for ${entry.full_name}.`);
+  };
+
+  const addBlankRowsToCurrentSheet = (count: number) => {
+    const defaultCls = normalizeCollectionClass(classInput || activeClassFilter) || 'Basic 1';
+    const defaultAmt = resolveFeeForClass(defaultCls) || Number(unitPrice) || 0;
+    const defaultDt = paymentDateInput || todayIsoDate();
+    const created: ManualSheetEntry[] = Array.from({ length: count }).map((_, k) => ({
+      uid: `blank-${Date.now()}-${k}-${Math.random().toString(36).slice(2, 6)}`,
+      student_id: null,
+      full_name: '',
+      class_label: defaultCls,
+      amount: defaultAmt,
+      receipt_no: '',
+      payment_date: defaultDt,
+      on_system: false,
+    }));
+    persistEntries([...entries, ...created]);
+    toast.success(`Added ${count} editable row${count === 1 ? '' : 's'} to this sheet.`);
+  };
+
+  const handleAddRowToTermBucket = (year: string, term: '1' | '2' | '3', label: string) => {
+    const cleanName = masterAddName.trim();
+    if (!cleanName) {
+      toast.error('Enter the student name first.');
+      return;
+    }
+    if (!schoolId || typeof window === 'undefined') return;
+    const key = `rillcod_manual_collection_sheet_${schoolId}_${year}_T${term}`;
+    let existing: ManualSheetEntry[] = [];
+    try {
+      const raw = localStorage.getItem(key);
+      if (raw) existing = JSON.parse(raw) as ManualSheetEntry[];
+    } catch { /* ignore */ }
+    const normCls = normalizeCollectionClass(masterAddClass) || masterAddClass || '—';
+    const amt = Math.max(0, parseFloat((masterAddAmount || '').replace(/,/g, '')) || resolveFeeForClass(normCls));
+    const nextRow: ManualSheetEntry = {
+      uid: `row-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+      student_id: null,
+      full_name: smartTitleCaseName(cleanName),
+      class_label: normCls,
+      amount: amt,
+      receipt_no: masterAddReceipt.trim(),
+      payment_date: masterAddDate || todayIsoDate(),
+      on_system: false,
+    };
+    const nextList = [...existing, nextRow];
+    try {
+      localStorage.setItem(key, JSON.stringify(nextList));
+      if (year === academicYear && term === termNumber) {
+        setEntries(nextList);
+      }
+      setAllTermsVersion((v) => v + 1);
+      window.dispatchEvent(new Event('rillcod-manual-sheet-updated'));
+    } catch { /* ignore */ }
+    setMasterAddName('');
+    setMasterAddReceipt((prev) => (autoIncrementReceipt && prev ? nextSequentialReceiptNo(prev) : ''));
+    toast.success(`Added ${nextRow.full_name} to ${label}.`);
+  };
+
+  const handleRemoveRowFromTermBucket = (year: string, term: '1' | '2' | '3', rowUid: string, studentName: string) => {
+    if (!schoolId || typeof window === 'undefined') return;
+    const key = `rillcod_manual_collection_sheet_${schoolId}_${year}_T${term}`;
+    try {
+      const raw = localStorage.getItem(key);
+      const existing: ManualSheetEntry[] = raw ? JSON.parse(raw) : [];
+      const nextList = existing.filter((r) => r.uid !== rowUid);
+      localStorage.setItem(key, JSON.stringify(nextList));
+      if (year === academicYear && term === termNumber) setEntries(nextList);
+      setAllTermsVersion((v) => v + 1);
+      window.dispatchEvent(new Event('rillcod-manual-sheet-updated'));
+      toast(`Removed ${studentName}`, {
+        action: {
+          label: 'Undo',
+          onClick: () => {
+            try {
+              localStorage.setItem(key, JSON.stringify(existing));
+              if (year === academicYear && term === termNumber) setEntries(existing);
+              setAllTermsVersion((v) => v + 1);
+              window.dispatchEvent(new Event('rillcod-manual-sheet-updated'));
+            } catch { /* ignore */ }
+          },
+        },
+      });
+    } catch { /* ignore */ }
   };
 
   const removeEntry = (entry: ManualSheetEntry) => {
@@ -3034,6 +3124,27 @@ ${autoPrint ? '<script>window.onload = () => { setTimeout(() => window.print(), 
               ))
               : visibleEntries.map((entry, idx) => renderEditableRow(entry, idx))}
           </div>
+          <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border bg-muted/20 px-3.5 py-2">
+            <span className="text-[11px] font-bold text-muted-foreground">
+              Add more rows right here while editing:
+            </span>
+            <div className="flex items-center gap-1.5">
+              <button
+                type="button"
+                onClick={() => addBlankRowsToCurrentSheet(1)}
+                className="min-h-8 rounded-lg border border-primary/35 bg-primary/10 hover:bg-primary/15 px-3 py-1 text-xs font-black text-primary transition-colors"
+              >
+                + Add Row
+              </button>
+              <button
+                type="button"
+                onClick={() => addBlankRowsToCurrentSheet(5)}
+                className="min-h-8 rounded-lg border border-border bg-card hover:bg-muted px-3 py-1 text-xs font-black text-foreground transition-colors"
+              >
+                + Add 5 Rows
+              </button>
+            </div>
+          </div>
         </div>
       )}
 
@@ -3166,6 +3277,16 @@ ${autoPrint ? '<script>window.onload = () => { setTimeout(() => window.print(), 
                       <button
                         type="button"
                         onClick={() => {
+                          setMasterAddBucketKey((prev) => (prev === bucket.key ? null : bucket.key));
+                          if (!masterAddAmount && unitPrice) setMasterAddAmount(unitPrice);
+                        }}
+                        className="rounded-md bg-emerald-800 hover:bg-emerald-900 px-2 py-0.5 text-[10px] font-black text-white transition-colors"
+                      >
+                        {masterAddBucketKey === bucket.key ? 'Close Add' : '+ Add Student'}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
                           setAllTermsMode(false);
                           onChangeYear?.(bucket.year);
                           onChangeTerm?.(bucket.term);
@@ -3184,6 +3305,71 @@ ${autoPrint ? '<script>window.onload = () => { setTimeout(() => window.print(), 
                       </button>
                     </div>
                   </div>
+                  {masterAddBucketKey === bucket.key && (
+                    <div className="bg-primary/5 border-b border-primary/25 p-3 grid grid-cols-1 sm:grid-cols-12 gap-2 items-center">
+                      <input
+                        type="text"
+                        aria-label={`New student name for ${bucket.label}`}
+                        value={masterAddName}
+                        onChange={(e) => setMasterAddName(e.target.value)}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter') {
+                            e.preventDefault();
+                            handleAddRowToTermBucket(bucket.year, bucket.term, bucket.label);
+                          }
+                        }}
+                        placeholder="Student full name…"
+                        className="sm:col-span-4 min-h-10 rounded-lg border border-border bg-card px-2.5 py-1.5 text-sm sm:text-xs font-bold text-foreground focus:border-primary focus:outline-none"
+                      />
+                      <select
+                        aria-label={`Class for new student in ${bucket.label}`}
+                        value={masterAddClass}
+                        onChange={(e) => setMasterAddClass(e.target.value)}
+                        className="sm:col-span-2 min-h-10 rounded-lg border border-border bg-card px-2 py-1.5 text-xs font-bold text-foreground"
+                      >
+                        {GRADE_SECTIONS.map((sec) => (
+                          <optgroup key={sec.id} label={sec.label}>
+                            {sec.classes.map((cls) => (
+                              <option key={cls} value={cls}>{cls}</option>
+                            ))}
+                          </optgroup>
+                        ))}
+                      </select>
+                      <input
+                        type="number"
+                        min={0}
+                        aria-label={`Amount for new student in ${bucket.label}`}
+                        value={masterAddAmount}
+                        onChange={(e) => setMasterAddAmount(e.target.value)}
+                        placeholder="Amount"
+                        className="sm:col-span-2 min-h-10 rounded-lg border border-border bg-card px-2.5 py-1.5 text-xs font-bold text-foreground"
+                      />
+                      <input
+                        type="text"
+                        aria-label={`Receipt number for new student in ${bucket.label}`}
+                        value={masterAddReceipt}
+                        onChange={(e) => setMasterAddReceipt(e.target.value)}
+                        placeholder="Receipt #"
+                        className="sm:col-span-2 min-h-10 rounded-lg border border-border bg-card px-2.5 py-1.5 text-xs font-mono font-bold text-foreground"
+                      />
+                      <div className="sm:col-span-2 flex items-center gap-1.5">
+                        <input
+                          type="date"
+                          aria-label={`Payment date for new student in ${bucket.label}`}
+                          value={masterAddDate}
+                          onChange={(e) => setMasterAddDate(e.target.value)}
+                          className="flex-1 min-w-0 min-h-10 rounded-lg border border-border bg-card px-1.5 py-1.5 text-xs font-semibold text-foreground"
+                        />
+                        <button
+                          type="button"
+                          onClick={() => handleAddRowToTermBucket(bucket.year, bucket.term, bucket.label)}
+                          className="min-h-10 rounded-lg bg-primary hover:bg-primary/90 px-3 py-1.5 text-xs font-black text-primary-foreground shrink-0"
+                        >
+                          Add
+                        </button>
+                      </div>
+                    </div>
+                  )}
                   {sortedBucketRows.map((row, idx) => (
                     <div key={`${bucket.key}-${row.uid}-${idx}`} className="px-3.5 py-2 flex flex-wrap items-center justify-between gap-2 text-xs hover:bg-muted/20">
                       <div className="flex items-center gap-2 min-w-0 flex-1">
@@ -3193,10 +3379,18 @@ ${autoPrint ? '<script>window.onload = () => { setTimeout(() => window.print(), 
                           {normalizeCollectionClass(row.class_label) || row.class_label || '—'}
                         </span>
                       </div>
-                      <div className="flex items-center gap-3 text-xs shrink-0">
+                      <div className="flex items-center gap-2.5 text-xs shrink-0">
                         <span className="font-black text-foreground tabular-nums">{fmtMoney(row.amount)}</span>
                         <span className="font-mono font-bold text-muted-foreground">{row.receipt_no || '—'}</span>
                         <span className="text-[11px] text-muted-foreground">{row.payment_date ? formatPaymentDateShort(row.payment_date) : '—'}</span>
+                        <button
+                          type="button"
+                          onClick={() => handleRemoveRowFromTermBucket(bucket.year, bucket.term, row.uid, row.full_name)}
+                          aria-label={`Remove ${row.full_name} from ${bucket.label}`}
+                          className="p-1 rounded-md text-rose-600 dark:text-rose-400 hover:bg-rose-500/10"
+                        >
+                          <TrashIcon className="w-3.5 h-3.5" />
+                        </button>
                       </div>
                     </div>
                   ))}

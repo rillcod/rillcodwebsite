@@ -582,6 +582,7 @@ export function AiFinanceBatchImportModal({
       );
       const toAdd: ManualSheetEntry[] = [];
       for (const r of incoming) {
+        if (!r.student_name.trim()) continue;
         affectedSections.add(r.section);
         const dedupKey = `${nameTokenKey(r.student_name)}|${(r.receipt_no || '').trim().toLowerCase()}`;
         if (seen.has(dedupKey)) continue;
@@ -1077,6 +1078,34 @@ export function AiFinanceBatchImportModal({
                       {onlyIssues ? 'Showing Needs Review' : `Needs Review (${issueStats.missingClass + issueStats.missingReceipt + issueStats.missingFee})`}
                     </button>
                   )}
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const usedTerms = new Set(rows.filter((r) => r.academic_year === academicYear).map((r) => r.term_number));
+                      const nextTerm: SettlementTermKey = !usedTerms.has('1') ? '1' : !usedTerms.has('2') ? '2' : !usedTerms.has('3') ? '3' : '1';
+                      setRows((prev) => [
+                        ...prev,
+                        {
+                          uid: `ai-newterm-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+                          student_name: '',
+                          class_label: 'Basic 1',
+                          section: 'primary',
+                          term_number: nextTerm,
+                          academic_year: academicYear,
+                          amount: parseFloat(defaultRate) || 0,
+                          receipt_no: '',
+                          payment_date: '',
+                          source_file: 'Manual Add',
+                        },
+                      ]);
+                      setActiveTermYearFilter('all');
+                      toast.success(`Added a new ${academicYear}/${parseInt(academicYear, 10) + 1} · ${termLabel(nextTerm)} row.`);
+                    }}
+                    className="px-2.5 py-1.5 rounded-lg border border-border bg-card hover:bg-muted text-foreground text-[11px] font-black transition-colors"
+                    title="Start a new term bucket or add a blank student row"
+                  >
+                    + New Term / Row
+                  </button>
                   {rows.some((r) => /^\d{4}-\d{2}-\d{2}$/.test(r.payment_date)) && (
                     <button
                       type="button"
@@ -1271,6 +1300,19 @@ export function AiFinanceBatchImportModal({
                               placeholder="Student Name"
                               className="flex-1 min-h-9 rounded-lg border border-border bg-card px-2.5 py-1 text-sm font-bold text-foreground focus:border-emerald-600 focus:outline-none"
                             />
+                            <select
+                              aria-label={`Move ${r.student_name} to another term`}
+                              value={r.term_number}
+                              onChange={(e) => {
+                                const nextT = e.target.value as SettlementTermKey;
+                                setRows((prev) => prev.map((x) => (x.uid === r.uid ? { ...x, term_number: nextT } : x)));
+                              }}
+                              className="min-h-9 rounded-lg border border-border bg-card px-1.5 py-1 text-[11px] font-black text-foreground shrink-0"
+                            >
+                              <option value="1">T1</option>
+                              <option value="2">T2</option>
+                              <option value="3">T3</option>
+                            </select>
                             <button
                               type="button"
                               aria-label={`Remove ${r.student_name}`}
@@ -1448,7 +1490,20 @@ export function AiFinanceBatchImportModal({
                                   className="w-24 rounded border border-transparent hover:border-border focus:border-emerald-600 bg-transparent px-1.5 py-0.5 text-xs font-mono font-bold text-foreground focus:outline-none"
                                 />
                               </td>
-                              <td className="px-2 py-1 text-muted-foreground whitespace-nowrap">{fmtDmy(r.payment_date)}</td>
+                              <td className="px-2 py-1 whitespace-nowrap">
+                                <input
+                                  type="date"
+                                  aria-label={`Edit date for ${r.student_name}`}
+                                  value={r.payment_date}
+                                  onChange={(e) => {
+                                    const nextDate = e.target.value;
+                                    setRows((prev) =>
+                                      prev.map((x) => (x.uid === r.uid ? { ...x, payment_date: nextDate } : x)),
+                                    );
+                                  }}
+                                  className="rounded border border-transparent hover:border-border focus:border-primary bg-transparent px-1 py-0.5 text-xs font-semibold text-foreground focus:outline-none"
+                                />
+                              </td>
                               <td className="px-2 py-1 text-right">
                                 <div className="inline-flex items-center gap-1">
                                   <select
@@ -1479,6 +1534,42 @@ export function AiFinanceBatchImportModal({
                           ))}
                         </tbody>
                       </table>
+                    </div>
+                    {/* Fast Bottom Add Rows Footer (Mobile & Desktop) */}
+                    <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border/70 bg-muted/20 px-3 py-2">
+                      <span className="text-[11px] font-bold text-muted-foreground">
+                        Need more students in {bucket.year}/{parseInt(bucket.year, 10) + 1} · {termLabel(bucket.term)}?
+                      </span>
+                      <div className="flex items-center gap-1.5">
+                        {([1, 5] as const).map((cnt) => (
+                          <button
+                            key={cnt}
+                            type="button"
+                            onClick={() => {
+                              const baseCls = bucket.section === 'junior_secondary' ? 'JSS 1' : bucket.section === 'senior_secondary' ? 'SS 1' : 'Basic 1';
+                              const baseSec: ExtractedSection = bucket.section === 'all' ? 'primary' : bucket.section;
+                              const baseAmt = parseFloat(defaultRate) || 0;
+                              const created: ReviewRow[] = Array.from({ length: cnt }).map((_, k) => ({
+                                uid: `ai-add-${Date.now()}-${k}-${Math.random().toString(36).slice(2, 6)}`,
+                                student_name: '',
+                                class_label: baseCls,
+                                section: baseSec,
+                                term_number: bucket.term,
+                                academic_year: bucket.year,
+                                amount: baseAmt,
+                                receipt_no: '',
+                                payment_date: '',
+                                source_file: 'Manual Add',
+                              }));
+                              setRows((prev) => [...prev, ...created]);
+                              toast.success(`Added ${cnt} blank row${cnt === 1 ? '' : 's'} to ${termLabel(bucket.term)}.`);
+                            }}
+                            className="min-h-8 rounded-lg border border-primary/35 bg-primary/10 hover:bg-primary/15 px-2.5 py-1 text-[11px] font-black text-primary transition-colors"
+                          >
+                            + Add {cnt} Row{cnt === 1 ? '' : 's'}
+                          </button>
+                        ))}
+                      </div>
                     </div>
                   </div>
                 );
