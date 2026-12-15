@@ -52,6 +52,8 @@ export interface SettlementConfig {
   enableDeduction: boolean;
   deductionLabel: string;
   includeSchoolShareDoc: boolean;
+  /** When true and multiple terms are active, renders 1 separate Doc 2 payout sheet per term (1 Doc 1 + N Doc 2 pages) */
+  doc2PerTerm?: boolean;
   grossPerPupil: string;
   facilitiesPerPupil: string;
   sssGrossPerPupil: string;
@@ -1401,7 +1403,95 @@ export function SpecialSettlementSheetPanel({
         </div>
       </div>`;
 
-    const adminPage = `
+    const buildSingleTermAdminPage = (t: SettlementTermKey, pageIndex: number) => {
+      const tCol = t === '1' ? calc.t1 : t === '2' ? calc.t2 : calc.t3;
+      const tJss = t === '1' ? calc.jss.t1 : t === '2' ? calc.jss.t2 : calc.jss.t3;
+      const tSss = t === '1' ? calc.sss.t1 : t === '2' ? calc.sss.t2 : calc.sss.t3;
+      const tName = t === '1' ? '1st Term' : t === '2' ? '2nd Term' : '3rd Term';
+      const needsBreak = kind === 'both' || pageIndex > 0;
+      const termKpi = `
+        <div class="kpi-strip">
+          <div class="kpi-card">
+            <div class="kpi-lbl">${tName} ${calc.isSec ? 'Students' : 'Pupils'}</div>
+            <div class="kpi-val">${tCol.count}</div>
+          </div>
+          <div class="kpi-card kpi-focus">
+            <div class="kpi-lbl">${tName} · ${calc.sPct}% Pool</div>
+            <div class="kpi-val">${fmtNaira(tCol.schoolOthers, currency)}</div>
+          </div>
+          <div class="kpi-card">
+            <div class="kpi-lbl">${showDedRow ? 'Total School Retained' : 'Offices / Recipients'}</div>
+            <div class="kpi-val">${showDedRow ? fmtNaira(tCol.totalSchoolRetained, currency) : `${calc.recipients.length}`}</div>
+          </div>
+        </div>`;
+      const termJssSss = calc.isSec
+        ? `<tr style="background:#f8fafc">
+             <td class="item-col" style="font-weight:700">JSS ${calc.sPct}% Pool (${tJss.count} students)</td>
+             <td style="text-align:center">—</td>
+             <td class="num-col">${tJss.schoolOthers ? fmtNaira(tJss.schoolOthers, currency) : '—'}</td>
+             <td style="text-align:center;font-size:10px">JSS Pool</td>
+           </tr>
+           <tr style="background:#f8fafc">
+             <td class="item-col" style="font-weight:700">SSS ${calc.sPct}% Pool (${tSss.count} students)</td>
+             <td style="text-align:center">—</td>
+             <td class="num-col">${tSss.schoolOthers ? fmtNaira(tSss.schoolOthers, currency) : '—'}</td>
+             <td style="text-align:center;font-size:10px">SSS Pool</td>
+           </tr>`
+        : '';
+      const termPoolRow = `
+        <tr style="background:#eef2ff;font-weight:800">
+          <td class="item-col">${tName.toUpperCase()} ${calc.sPct}% SCHOOL / OTHERS POOL</td>
+          <td style="text-align:center">100%</td>
+          <td class="num-col">${fmtNaira(tCol.schoolOthers, currency)}</td>
+          <td style="text-align:center;font-size:10px">${tCol.count} ${calc.isSec ? 'students' : 'pupils'}</td>
+        </tr>`;
+      const termRecipientRows = calc.recipients
+        .map((r) => {
+          const amt = t === '1' ? r.t1Amt : t === '2' ? r.t2Amt : r.t3Amt;
+          return `<tr>
+            <td class="item-col">${escapeHtml(r.role)}</td>
+            <td style="text-align:center;font-weight:700">${r.pctNum}%</td>
+            <td class="num-col">${amt ? fmtNaira(amt, currency) : '—'}</td>
+            <td style="text-align:center;font-family:monospace;font-weight:700">${escapeHtml(r.accountNumber || '—')}</td>
+          </tr>`;
+        })
+        .join('');
+      return `
+        <div class="doc-page admin-page${needsBreak ? ' page-break' : ''}">
+          ${buildDocHeader(`ADMINISTRATIVE ${calc.sPct}% SCHOOL / OTHERS DISBURSEMENT SCHEDULE · ${tName.toUpperCase()} · Ref: ${docRef}-T${t} · ${dateStr}`, false)}
+          ${termKpi}
+          <table>
+            <thead>
+              <tr>
+                <th style="text-align:left;width:36%">OFFICE / RECIPIENT</th>
+                <th style="text-align:center;width:12%">% SHARE</th>
+                <th style="text-align:right;width:24%">${tName.toUpperCase()}</th>
+                <th style="text-align:center;width:28%">ACCOUNT NUMBER / NOTE</th>
+              </tr>
+            </thead>
+            <tbody>
+              ${termJssSss}
+              ${termPoolRow}
+              ${termRecipientRows}
+              <tr class="highlight-row">
+                <td class="item-col">TOTAL DISBURSED (${tName.toUpperCase()})</td>
+                <td style="text-align:center">${calc.recipientPctTotal}%</td>
+                <td class="num-col">${fmtNaira(tCol.schoolOthers, currency)}</td>
+                <td style="text-align:center;font-size:10px">${showDedRow ? `+ Facilities ${fmtNaira(tCol.facilities, currency)}` : `${calc.recipients.length} office${calc.recipients.length === 1 ? '' : 's'}`}</td>
+              </tr>
+            </tbody>
+          </table>
+          <div class="doc-bottom">
+            ${sigBlock}
+            ${docFooterLine}
+          </div>
+        </div>`;
+    };
+
+    const splitDoc2Pages = Boolean(cfg.doc2PerTerm) && activeTerms.length > 1;
+    const adminPage = splitDoc2Pages
+      ? activeTerms.map((t, idx) => buildSingleTermAdminPage(t, idx)).join('')
+      : `
       <div class="doc-page admin-page${kind === 'both' ? ' page-break' : ''}">
         ${buildDocHeader(`ADMINISTRATIVE ${calc.sPct}% SCHOOL / OTHERS DISBURSEMENT SCHEDULE · ${escapeHtml(buildTermsSummary(activeTerms).toUpperCase())} · Ref: ${docRef} · ${dateStr}`, false)}
         ${adminKpiStrip}
@@ -1779,10 +1869,13 @@ ${autoPrint ? '<script>window.onload = () => { setTimeout(() => window.print(), 
 
   // Responsive A4 preview scaling (Portrait 800px / Landscape 1080px → fits any phone or desktop cleanly)
   const SHEET_PX_W = pageOrientation === 'portrait' ? 800 : 1080;
-  const pageCount = canvasTab === 'both' && cfg.includeSchoolShareDoc !== false ? 2 : 1;
+  const doc2PageCount = cfg.includeSchoolShareDoc === false
+    ? 0
+    : (cfg.doc2PerTerm && calc.activeTerms.length > 1 ? calc.activeTerms.length : 1);
+  const pageCount = canvasTab === 'account' ? 1 : canvasTab === 'admin' ? Math.max(1, doc2PageCount) : 1 + doc2PageCount;
   const defaultSheetH = pageOrientation === 'portrait'
-    ? (pageCount === 2 ? 2100 : 1080)
-    : (pageCount === 2 ? 1520 : 760);
+    ? pageCount * 1060
+    : pageCount * 760;
   const SHEET_PX_H = measuredSheetHeight && measuredSheetHeight > 200 ? measuredSheetHeight : defaultSheetH;
   const fitScale = Math.min(1, Math.max(0.26, (previewContainerWidth - 20) / SHEET_PX_W));
   const activePreviewScale = previewZoomMode === 'fit' ? fitScale : previewCustomZoom;
@@ -2031,15 +2124,37 @@ ${autoPrint ? '<script>window.onload = () => { setTimeout(() => window.print(), 
                 className="rounded-lg border border-border bg-background px-2.5 py-1 text-[11px] font-bold text-foreground uppercase focus:border-primary focus:outline-none w-56"
               />
             )}
-            <label className="inline-flex cursor-pointer items-center gap-1.5 text-xs font-bold text-foreground sm:ml-auto">
-              <input
-                type="checkbox"
-                checked={cfg.includeSchoolShareDoc !== false}
-                onChange={(e) => setCfg((p) => ({ ...p, includeSchoolShareDoc: e.target.checked }))}
-                className="h-3.5 w-3.5 accent-emerald-700"
-              />
-              <span>Include Doc 2 ({calc.sPct}% School Breakdown)</span>
-            </label>
+            <div className="flex flex-wrap items-center gap-2 sm:ml-auto">
+              <label className="inline-flex cursor-pointer items-center gap-1.5 text-xs font-bold text-foreground">
+                <input
+                  type="checkbox"
+                  checked={cfg.includeSchoolShareDoc !== false}
+                  onChange={(e) => setCfg((p) => ({ ...p, includeSchoolShareDoc: e.target.checked }))}
+                  className="h-3.5 w-3.5 accent-emerald-700"
+                />
+                <span>Include Doc 2 ({calc.sPct}% School Breakdown)</span>
+              </label>
+              {cfg.includeSchoolShareDoc !== false && calc.activeTerms.length > 1 && (
+                <div className="inline-flex rounded-lg border border-border bg-muted/40 p-0.5 text-[11px] font-black">
+                  <button
+                    type="button"
+                    onClick={() => setCfg((p) => ({ ...p, doc2PerTerm: false }))}
+                    className={`px-2 py-0.5 rounded-md transition-colors ${!cfg.doc2PerTerm ? 'bg-primary text-primary-foreground' : 'text-muted-foreground hover:text-foreground'}`}
+                    title="One combined Doc 2 page showing all active terms together"
+                  >
+                    1 Combined Doc 2
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setCfg((p) => ({ ...p, doc2PerTerm: true }))}
+                    className={`px-2 py-0.5 rounded-md transition-colors ${cfg.doc2PerTerm ? 'bg-primary text-primary-foreground' : 'text-muted-foreground hover:text-foreground'}`}
+                    title="1 Doc 1 sheet + 1 separate Doc 2 payout sheet for each active term"
+                  >
+                    1 Doc 2 Per Term ({calc.activeTerms.length})
+                  </button>
+                </div>
+              )}
+            </div>
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">

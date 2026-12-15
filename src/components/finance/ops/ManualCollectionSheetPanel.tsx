@@ -208,6 +208,7 @@ export function ManualCollectionSheetPanel({
   const [excludedTermKeys, setExcludedTermKeys] = useState<string[]>([]);
   const [yearFilter, setYearFilter] = useState<string>('all');
   const [segregateByYear, setSegregateByYear] = useState<boolean>(true);
+  const [segregateBySection, setSegregateBySection] = useState<boolean>(true);
   const [splitTermsByPage, setSplitTermsByPage] = useState(false);
   const autoAllTermsInitRef = useRef(false);
   const [summaryPlacement, setSummaryPlacement] = useState<'embedded' | 'separate_page' | 'summary_only' | 'none'>('embedded');
@@ -1666,6 +1667,31 @@ export function ManualCollectionSheetPanel({
                 const bReceipted = b.rows.filter((x) => Boolean(x.receipt_no?.trim())).length;
                 const shortTerm = b.term === '1' ? '1st Term' : b.term === '2' ? '2nd Term' : '3rd Term';
                 const headingText = segregateByYear ? `${shortTerm} · ${yr}/${yrNum + 1}` : b.label;
+                const secBuckets = (['primary', 'junior_secondary', 'senior_secondary'] as const)
+                  .map((secKey) => ({
+                    secKey,
+                    secTitle: secKey === 'primary' ? 'Primary Section' : secKey === 'junior_secondary' ? 'Junior Secondary (JNR)' : 'Senior Secondary (SNR)',
+                    rows: b.rows.filter((r) => classifyBillingSection(r.class_label || '') === secKey),
+                  }))
+                  .filter((sb) => sb.rows.length > 0);
+                const splitSections = segregateBySection && secBuckets.length > 1;
+                const termBodyHtml = splitSections
+                  ? secBuckets.map((sb) => {
+                    const sbTotal = sb.rows.reduce((s, r) => s + (Number(r.amount) || 0), 0);
+                    const sbRec = sb.rows.filter((x) => Boolean(x.receipt_no?.trim())).length;
+                    return `
+                      <tr class="class-band">
+                        <td colspan="6" style="background:#f1f5f9 !important;color:#0f172a !important;font-weight:800;font-size:9.5px;text-transform:uppercase;letter-spacing:.35px;padding:4.5px 9px;border:1px solid #94a3b8">
+                          <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap">
+                            <span>${escapeHtml(sb.secTitle)}</span>
+                            <span style="font-weight:700;color:#475569">${sb.rows.length} Student${sb.rows.length === 1 ? '' : 's'} · ${sbRec} Receipted · ${fmtMoney(sbTotal)}</span>
+                          </div>
+                        </td>
+                      </tr>
+                      ${sb.rows.map((e, idx) => renderRow(e, idx + 1)).join('')}
+                    `;
+                  }).join('')
+                  : b.rows.map((e, idx) => renderRow(e, idx + 1)).join('');
                 return `
                   <tr class="class-band">
                     <td colspan="6" style="background:#e2e8f0 !important;color:#0f172a !important;font-weight:900;font-size:10.5px;text-transform:uppercase;letter-spacing:.4px;padding:6px 9px;border:1.25px solid #64748b">
@@ -1675,7 +1701,7 @@ export function ManualCollectionSheetPanel({
                       </div>
                     </td>
                   </tr>
-                  ${b.rows.map((e, idx) => renderRow(e, idx + 1)).join('')}
+                  ${termBodyHtml}
                   <tr style="background:#f8fafc;font-weight:900;border-top:1.5px solid #334155;border-bottom:1.5px solid #334155">
                     <td style="text-align:center;color:#475569">—</td>
                     <td style="font-weight:900;text-transform:uppercase;color:#0f172a">${escapeHtml(headingText)} SUBTOTAL (${b.rows.length} Student${b.rows.length === 1 ? '' : 's'})</td>
@@ -2259,6 +2285,7 @@ ${autoPrint ? '<script>window.onload = () => { setTimeout(() => window.print(), 
     excludedTermKeys,
     yearFilter,
     segregateByYear,
+    segregateBySection,
     splitTermsByPage,
     summaryPlacement,
     sectionScope,
@@ -3474,6 +3501,17 @@ ${autoPrint ? '<script>window.onload = () => { setTimeout(() => window.print(), 
                 >
                   {segregateByYear ? '✓ By Year' : 'By Year'}
                 </button>
+                <button
+                  type="button"
+                  onClick={() => setSegregateBySection((v) => !v)}
+                  className={`min-h-8 px-2.5 py-1 rounded-lg border text-[11px] font-black transition-colors ${segregateBySection
+                    ? 'border-primary bg-primary text-primary-foreground shadow-sm'
+                    : 'border-border bg-card text-muted-foreground hover:text-foreground'
+                    }`}
+                  title="Divide each term into Primary, Junior Secondary (JNR), and Senior Secondary (SNR) bands in the document"
+                >
+                  {segregateBySection ? '✓ By Section' : 'By Section'}
+                </button>
                 <select
                   aria-label="Summary sheet placement"
                   value={summaryPlacement}
@@ -3515,24 +3553,29 @@ ${autoPrint ? '<script>window.onload = () => { setTimeout(() => window.print(), 
               </div>
             </div>
 
-            {/* Live Primary / JNR / SNR Section Breakdown Strip */}
-            {(() => {
-              const allRows = selectedTermBuckets.flatMap((b) => b.rows);
-              let pC = 0, jC = 0, sC = 0;
-              for (const r of allRows) {
-                const sec = classifyBillingSection(r.class_label);
-                if (sec === 'senior_secondary') sC++;
-                else if (sec === 'junior_secondary') jC++;
-                else pC++;
-              }
-              return (
-                <div className="flex flex-wrap items-center gap-2 text-[11px] font-bold text-emerald-950 dark:text-emerald-200">
-                  {pC > 0 && <span className="rounded-md bg-card border border-border px-2 py-0.5">Primary: <strong>{pC}</strong></span>}
-                  {jC > 0 && <span className="rounded-md bg-card border border-border px-2 py-0.5">JNR (JSS): <strong>{jC}</strong></span>}
-                  {sC > 0 && <span className="rounded-md bg-card border border-border px-2 py-0.5">SNR (SSS): <strong>{sC}</strong></span>}
-                </div>
-              );
-            })()}
+            {/* Interactive Section Filter Pills (Primary / Secondary / JNR / SNR) — mirrors AI Import segmentation */}
+            <div className="flex flex-wrap items-center gap-1.5">
+              <span className="text-[10px] font-black uppercase tracking-wider text-muted-foreground mr-0.5">Section:</span>
+              {([
+                { id: 'all' as const, label: 'All Sections' },
+                { id: 'primary' as const, label: 'Primary' },
+                { id: 'secondary' as const, label: 'Secondary (JNR+SNR)' },
+                { id: 'junior_secondary' as const, label: 'JNR (JSS)' },
+                { id: 'senior_secondary' as const, label: 'SNR (SSS)' },
+              ]).map((opt) => (
+                <button
+                  key={`sec-flt-${opt.id}`}
+                  type="button"
+                  onClick={() => setSectionScope(opt.id)}
+                  className={`rounded-lg border px-2.5 py-1 text-[11px] font-black transition-colors ${sectionScope === opt.id
+                    ? 'border-primary bg-primary text-primary-foreground shadow-sm'
+                    : 'border-border bg-card text-foreground hover:bg-muted'
+                    }`}
+                >
+                  {opt.label}
+                </button>
+              ))}
+            </div>
 
             {/* Year-by-Year Academic Session Filter Pills */}
             {availableYears.length > 0 && (
@@ -4045,16 +4088,40 @@ ${autoPrint ? '<script>window.onload = () => { setTimeout(() => window.print(), 
                 </select>
               )}
               {allTermsMode && previewDoc.mode === 'filled' && (
-                <button
-                  type="button"
-                  onClick={() => setSegregateByYear((v) => !v)}
-                  className={`rounded-lg border px-2 py-0.5 text-[11px] font-black transition-colors ${segregateByYear
-                    ? 'border-primary bg-primary text-primary-foreground'
-                    : 'border-border bg-card text-muted-foreground hover:text-foreground'
-                    }`}
-                >
-                  {segregateByYear ? '✓ By Year' : 'By Year'}
-                </button>
+                <>
+                  <select
+                    aria-label="Filter preview by section"
+                    value={sectionScope}
+                    onChange={(e) => setSectionScope(e.target.value as typeof sectionScope)}
+                    className="min-h-7 rounded-lg border border-border bg-card px-2 py-0.5 text-[11px] font-black text-foreground"
+                  >
+                    <option value="all">All Sections</option>
+                    <option value="primary">Primary</option>
+                    <option value="secondary">Secondary (JNR+SNR)</option>
+                    <option value="junior_secondary">JNR (JSS)</option>
+                    <option value="senior_secondary">SNR (SSS)</option>
+                  </select>
+                  <button
+                    type="button"
+                    onClick={() => setSegregateByYear((v) => !v)}
+                    className={`rounded-lg border px-2 py-0.5 text-[11px] font-black transition-colors ${segregateByYear
+                      ? 'border-primary bg-primary text-primary-foreground'
+                      : 'border-border bg-card text-muted-foreground hover:text-foreground'
+                      }`}
+                  >
+                    {segregateByYear ? '✓ By Year' : 'By Year'}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setSegregateBySection((v) => !v)}
+                    className={`rounded-lg border px-2 py-0.5 text-[11px] font-black transition-colors ${segregateBySection
+                      ? 'border-primary bg-primary text-primary-foreground'
+                      : 'border-border bg-card text-muted-foreground hover:text-foreground'
+                      }`}
+                  >
+                    {segregateBySection ? '✓ By Section' : 'By Section'}
+                  </button>
+                </>
               )}
             </div>
             <div className="flex items-center gap-1.5 shrink-0">
