@@ -35,6 +35,8 @@ interface AiFinanceBatchImportModalProps {
   onClose: () => void;
   schoolId: string;
   schoolName: string;
+  schools?: Array<{ id: string; name: string }>;
+  onSelectSchool?: (schoolId: string) => void;
   academicYear: string;
   termNumber: string;
   defaultRate: string;
@@ -152,6 +154,8 @@ export function AiFinanceBatchImportModal({
   onClose,
   schoolId,
   schoolName,
+  schools = [],
+  onSelectSchool,
   academicYear,
   termNumber,
   defaultRate,
@@ -172,6 +176,7 @@ export function AiFinanceBatchImportModal({
   const [groupMode, setGroupMode] = useState<'term_year' | 'term_section'>('term_year');
   const [sortMode, setSortMode] = useState<'class_name' | 'section_class' | 'name_asc' | 'date_desc' | 'date_asc' | 'amount_desc' | 'receipt_asc'>('class_name');
   const [activeTermYearFilter, setActiveTermYearFilter] = useState<string>('all');
+  const [excludedTermYearKeys, setExcludedTermYearKeys] = useState<string[]>([]);
   const [activeFileFilter, setActiveFileFilter] = useState<string>('all');
   const [reviewSearch, setReviewSearch] = useState('');
   const [onlyIssues, setOnlyIssues] = useState(false);
@@ -211,6 +216,41 @@ export function AiFinanceBatchImportModal({
     }
     return Array.from(map.values()).sort((a, b) => `${a.year}-${a.term}`.localeCompare(`${b.year}-${b.term}`));
   }, [rows]);
+
+  const selectedRowsToSave = useMemo(
+    () => rows.filter((r) => !excludedTermYearKeys.includes(`${r.academic_year}|${r.term_number}`)),
+    [rows, excludedTermYearKeys],
+  );
+  const selectedTermCount = useMemo(
+    () => termYearTabs.filter((t) => !excludedTermYearKeys.includes(t.key)).length,
+    [termYearTabs, excludedTermYearKeys],
+  );
+
+  const toggleSaveTermKey = (key: string) => {
+    setExcludedTermYearKeys((prev) =>
+      prev.includes(key) ? prev.filter((k) => k !== key) : [...prev, key],
+    );
+  };
+
+  const handleAutoClassifyByDates = () => {
+    let moved = 0;
+    setRows((prev) =>
+      prev.map((r) => {
+        const hit = decipherTermAndYearFromDate(r.payment_date);
+        if (!hit) return r;
+        if (hit.term !== r.term_number || hit.year !== r.academic_year) {
+          moved++;
+          return { ...r, term_number: hit.term, academic_year: hit.year };
+        }
+        return r;
+      }),
+    );
+    if (moved > 0) {
+      toast.success(`Auto-sorted ${moved} student${moved === 1 ? '' : 's'} into the right Term & Year using payment dates.`);
+    } else {
+      toast.info('All dated rows are already in their matching Term & Year.');
+    }
+  };
 
   const duplicateUids = useMemo(() => {
     const seen = new Map<string, string>();
@@ -508,11 +548,14 @@ export function AiFinanceBatchImportModal({
   };
 
   const handleRouteAndApply = () => {
-    if (rows.length === 0 || !schoolId || typeof window === 'undefined') return;
+    if (selectedRowsToSave.length === 0 || !schoolId || typeof window === 'undefined') {
+      toast.error('Select at least one term to save.');
+      return;
+    }
 
-    // 1. Group rows by Year + Term for Fee Collection Register storage
+    // 1. Group selected rows by Year + Term for Fee Collection Register storage
     const byYearTerm = new Map<string, { year: string; term: SettlementTermKey; incoming: ReviewRow[] }>();
-    for (const r of rows) {
+    for (const r of selectedRowsToSave) {
       const k = `${r.academic_year}|${r.term_number}`;
       const slot = byYearTerm.get(k);
       if (slot) slot.incoming.push(r);
@@ -670,13 +713,13 @@ export function AiFinanceBatchImportModal({
 
     // Notify every mounted Finance panel (Manual Entry, Statement, Split & Settlement) immediately
     window.dispatchEvent(new CustomEvent('rillcod-manual-sheet-updated', {
-      detail: { openAllTerms: termYearTabs.length > 1 },
+      detail: { openAllTerms: byYearTerm.size > 1 },
     }));
 
     toast.success(
-      `Saved ${totalAdded} student${totalAdded === 1 ? '' : 's'} across ${termYearTabs.length} term${termYearTabs.length === 1 ? '' : 's'}${syncSettlement ? ' (Settlement synced)' : ''}.`,
+      `Saved ${totalAdded} student${totalAdded === 1 ? '' : 's'} across ${byYearTerm.size} term${byYearTerm.size === 1 ? '' : 's'}${syncSettlement ? ' (Settlement synced)' : ''}.`,
     );
-    const snapshotRows = rows.map((r) => ({
+    const snapshotRows = selectedRowsToSave.map((r) => ({
       student_name: r.student_name.trim(),
       class_label: r.class_label.trim(),
       term_number: r.term_number,
@@ -685,6 +728,7 @@ export function AiFinanceBatchImportModal({
       payment_date: r.payment_date.trim(),
     }));
     setRows([]);
+    setExcludedTermYearKeys([]);
     setWizardStep(1);
     onImportApplied({
       targetTerm,
@@ -706,15 +750,34 @@ export function AiFinanceBatchImportModal({
     >
       <div className="w-full sm:max-w-6xl h-[94dvh] sm:h-[92dvh] flex flex-col rounded-t-3xl sm:rounded-2xl border border-border bg-card shadow-2xl overflow-hidden">
         {/* Mobile Native Sheet Grabber + 2-Step Header */}
-        <div className="border-b border-border bg-emerald-500/10 px-4 pt-2 pb-3 space-y-2.5 shrink-0">
+        <div className="border-b border-border bg-primary/10 px-4 pt-2 pb-3 space-y-2.5 shrink-0">
           <div className="sm:hidden mx-auto h-1 w-10 rounded-full bg-foreground/20" />
-          <div className="flex items-center justify-between gap-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="min-w-0 flex items-center gap-1.5">
-              <SparklesIcon className="h-4 w-4 text-emerald-700 dark:text-emerald-300 shrink-0" />
+              <SparklesIcon className="h-4 w-4 text-primary shrink-0" />
               <h3 className="text-sm font-black text-foreground truncate">
                 AI Smart Import
               </h3>
             </div>
+            {schools.length > 0 && onSelectSchool ? (
+              <div className="flex items-center gap-1.5 flex-1 sm:flex-initial sm:min-w-[240px] max-w-xs">
+                <select
+                  aria-label="Target partner school for AI import"
+                  value={schoolId}
+                  onChange={(e) => onSelectSchool(e.target.value)}
+                  className={`w-full min-h-9 rounded-lg border px-2.5 py-1 text-xs font-black bg-card text-foreground focus:outline-none focus:border-primary ${!schoolId || /\bonline\s*school\b/i.test(schoolName) ? 'border-amber-500 ring-1 ring-amber-500/40' : 'border-border'}`}
+                >
+                  <option value="">— Select Partner School —</option>
+                  {schools.map((s) => (
+                    <option key={s.id} value={s.id}>{s.name}</option>
+                  ))}
+                </select>
+              </div>
+            ) : schoolName ? (
+              <span className="rounded-lg border border-border bg-card px-2.5 py-1 text-xs font-black text-foreground truncate max-w-[220px]">
+                {schoolName}
+              </span>
+            ) : null}
             <button
               type="button"
               onClick={onClose}
@@ -1014,6 +1077,16 @@ export function AiFinanceBatchImportModal({
                       {onlyIssues ? 'Showing Needs Review' : `Needs Review (${issueStats.missingClass + issueStats.missingReceipt + issueStats.missingFee})`}
                     </button>
                   )}
+                  {rows.some((r) => /^\d{4}-\d{2}-\d{2}$/.test(r.payment_date)) && (
+                    <button
+                      type="button"
+                      onClick={handleAutoClassifyByDates}
+                      className="px-2.5 py-1.5 rounded-lg border border-primary/40 bg-primary/10 hover:bg-primary/15 text-primary text-[11px] font-black transition-colors"
+                      title="Automatically move dated rows into their exact Academic Year & Term (Sep–Dec = 1st, Jan–Apr = 2nd, May–Aug = 3rd)"
+                    >
+                      Auto-Sort by Date
+                    </button>
+                  )}
                   {aiUsed && (
                     <span className="inline-flex items-center rounded-full bg-emerald-500/15 px-2 py-0.5 text-[10px] font-black text-emerald-800 dark:text-emerald-300">
                       AI Verified
@@ -1026,13 +1099,23 @@ export function AiFinanceBatchImportModal({
                 const priCount = bucket.rows.filter((x) => x.section === 'primary').length;
                 const jssCount = bucket.rows.filter((x) => x.section === 'junior_secondary').length;
                 const sssCount = bucket.rows.filter((x) => x.section === 'senior_secondary').length;
+                const bucketTermKey = `${bucket.year}|${bucket.term}`;
+                const isIncluded = !excludedTermYearKeys.includes(bucketTermKey);
                 return (
-                  <div key={`${bucket.year}-${bucket.term}-${bucket.section}`} className="rounded-xl border border-border bg-background overflow-hidden">
+                  <div key={`${bucket.year}-${bucket.term}-${bucket.section}`} className={`rounded-xl border bg-background overflow-hidden transition-opacity ${isIncluded ? 'border-border' : 'border-dashed border-border opacity-60'}`}>
                     <div className="flex flex-wrap items-center justify-between gap-2 bg-muted/40 border-b border-border px-3 py-2">
                       <div className="flex flex-wrap items-center gap-2">
-                        <span className="rounded-lg bg-slate-900 text-white dark:bg-primary dark:text-primary-foreground px-2.5 py-0.5 text-[11px] font-black">
-                          {bucket.year}/{parseInt(bucket.year, 10) + 1} · {termLabel(bucket.term)}
-                        </span>
+                        <label className="inline-flex cursor-pointer items-center gap-1.5" title="Include or exclude this term when saving">
+                          <input
+                            type="checkbox"
+                            checked={isIncluded}
+                            onChange={() => toggleSaveTermKey(bucketTermKey)}
+                            className="h-4 w-4 accent-primary"
+                          />
+                          <span className="rounded-lg bg-primary text-primary-foreground px-2.5 py-0.5 text-[11px] font-black">
+                            {bucket.year}/{parseInt(bucket.year, 10) + 1} · {termLabel(bucket.term)}
+                          </span>
+                        </label>
                         {bucket.section !== 'all' ? (
                           <span className="rounded-lg border border-border bg-card px-2 py-0.5 text-[11px] font-black text-foreground">
                             {sectionLabel(bucket.section)}
@@ -1124,6 +1207,50 @@ export function AiFinanceBatchImportModal({
                             <option value="senior_secondary">Senior Sec (SNR)</option>
                           </select>
                         )}
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setRows((prev) => [
+                              ...prev,
+                              {
+                                uid: `ai-add-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+                                student_name: '',
+                                class_label: bucket.section === 'junior_secondary' ? 'JSS 1' : bucket.section === 'senior_secondary' ? 'SS 1' : 'Basic 1',
+                                section: bucket.section === 'all' ? 'primary' : bucket.section,
+                                term_number: bucket.term,
+                                academic_year: bucket.year,
+                                amount: parseFloat(defaultRate) || 0,
+                                receipt_no: '',
+                                payment_date: '',
+                                source_file: 'Manual Add',
+                              },
+                            ]);
+                          }}
+                          className="rounded-lg border border-border bg-card hover:bg-muted px-2 py-1 text-[10px] font-black text-foreground"
+                          title="Add a missing student directly into this term"
+                        >
+                          + Row
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setRows((prev) =>
+                              prev.filter(
+                                (r) =>
+                                  !(
+                                    r.academic_year === bucket.year &&
+                                    r.term_number === bucket.term &&
+                                    (bucket.section === 'all' || r.section === bucket.section)
+                                  ),
+                              ),
+                            );
+                            toast.info(`Removed ${bucket.year}/${parseInt(bucket.year, 10) + 1} · ${termLabel(bucket.term)} from import.`);
+                          }}
+                          className="rounded-lg border border-rose-500/35 bg-rose-500/10 hover:bg-rose-500/20 px-2 py-1 text-[10px] font-black text-rose-700 dark:text-rose-300"
+                          title="Remove this term bucket from the import"
+                        >
+                          Remove
+                        </button>
                       </div>
                     </div>
                     {/* Mobile-First Thumb-Friendly Editable Cards */}
@@ -1323,14 +1450,30 @@ export function AiFinanceBatchImportModal({
                               </td>
                               <td className="px-2 py-1 text-muted-foreground whitespace-nowrap">{fmtDmy(r.payment_date)}</td>
                               <td className="px-2 py-1 text-right">
-                                <button
-                                  type="button"
-                                  aria-label={`Remove ${r.student_name}`}
-                                  onClick={() => setRows((prev) => prev.filter((x) => x.uid !== r.uid))}
-                                  className="p-1 rounded text-rose-600 dark:text-rose-400 hover:bg-rose-500/10"
-                                >
-                                  <TrashIcon className="h-3.5 w-3.5" />
-                                </button>
+                                <div className="inline-flex items-center gap-1">
+                                  <select
+                                    aria-label={`Move ${r.student_name} to another term`}
+                                    value={r.term_number}
+                                    onChange={(e) => {
+                                      const nextT = e.target.value as SettlementTermKey;
+                                      setRows((prev) => prev.map((x) => (x.uid === r.uid ? { ...x, term_number: nextT } : x)));
+                                    }}
+                                    title="Move this student to another term"
+                                    className="rounded border border-border bg-card px-1 py-0.5 text-[10px] font-black text-foreground"
+                                  >
+                                    <option value="1">T1</option>
+                                    <option value="2">T2</option>
+                                    <option value="3">T3</option>
+                                  </select>
+                                  <button
+                                    type="button"
+                                    aria-label={`Remove ${r.student_name}`}
+                                    onClick={() => setRows((prev) => prev.filter((x) => x.uid !== r.uid))}
+                                    className="p-1 rounded text-rose-600 dark:text-rose-400 hover:bg-rose-500/10"
+                                  >
+                                    <TrashIcon className="h-3.5 w-3.5" />
+                                  </button>
+                                </div>
                               </td>
                             </tr>
                           ))}
@@ -1398,14 +1541,14 @@ export function AiFinanceBatchImportModal({
                 </button>
                 <button
                   type="button"
-                  disabled={rows.length === 0 || extracting}
+                  disabled={selectedRowsToSave.length === 0 || extracting}
                   onClick={handleRouteAndApply}
                   className="flex-1 inline-flex min-h-12 items-center justify-center gap-1.5 rounded-xl bg-primary hover:bg-primary/90 px-4 py-2 text-xs font-black text-primary-foreground shadow-sm transition-colors disabled:opacity-40"
                 >
                   <CheckCircleIcon className="h-4 w-4" />
                   <span>
-                    Save All {rows.length} Student{rows.length === 1 ? '' : 's'}
-                    {termYearTabs.length > 1 ? ` (${termYearTabs.length} Terms)` : ''}
+                    Save {selectedRowsToSave.length} Student{selectedRowsToSave.length === 1 ? '' : 's'}
+                    {selectedTermCount > 1 ? ` (${selectedTermCount} Terms)` : ''}
                   </span>
                 </button>
               </>

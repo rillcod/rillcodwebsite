@@ -808,20 +808,33 @@ export function SchoolBillingDocsPanel() {
       try {
         const r = await fetch('/api/billing/docs/data?bootstrap=1', { cache: 'no-store' });
         const j = r.ok ? await r.json() : { data: {} };
-        const loadedSchools = (j.data?.schools ?? []) as School[];
+        const loadedSchools = ((j.data?.schools ?? []) as School[]).sort((a, b) => {
+          const aOnline = /\bonline\s*school\b/i.test(a.name || '') ? 1 : 0;
+          const bOnline = /\bonline\s*school\b/i.test(b.name || '') ? 1 : 0;
+          if (aOnline !== bOnline) return aOnline - bOnline;
+          return (a.name || '').localeCompare(b.name || '');
+        });
         setSchools(loadedSchools);
         setBankAccounts((j.data?.bankAccounts ?? []).filter((a: any) => a.is_active !== false));
         setOverdueSchools(j.data?.overdueSchools ?? []);
-        // Auto-select school from URL (?schoolId=...), profile, or single-school list
+        // Auto-select school: URL (?schoolId=...) -> last chosen partner school -> non-online profile school -> single school
         const urlSchoolId = typeof window !== 'undefined'
           ? new URLSearchParams(window.location.search).get('schoolId')
           : null;
+        const savedSchoolId = typeof window !== 'undefined'
+          ? localStorage.getItem('rillcod_finance_last_school_id')
+          : null;
+        const isOnlineName = (name?: string | null) => /\bonline\s*school\b/i.test(name || '');
+        const profileSchool = loadedSchools.find((s) => s.id === profile?.school_id);
+        const savedSchool = loadedSchools.find((s) => s.id === savedSchoolId);
         if (urlSchoolId && loadedSchools.some((s) => s.id === urlSchoolId)) {
           setSchoolId(urlSchoolId);
-        } else if (loadedSchools.length === 1) {
+        } else if (savedSchool && !isOnlineName(savedSchool.name)) {
+          setSchoolId(savedSchool.id);
+        } else if (profileSchool && !isOnlineName(profileSchool.name)) {
+          setSchoolId(profileSchool.id);
+        } else if (loadedSchools.length === 1 && !isOnlineName(loadedSchools[0].name)) {
           setSchoolId(loadedSchools[0].id);
-        } else if (profile?.school_id && loadedSchools.some((s) => s.id === profile.school_id)) {
-          setSchoolId(profile.school_id);
         }
       } catch { /* ignore */ }
 
@@ -3117,7 +3130,16 @@ body{background:#fff;color:#111;-webkit-print-color-adjust:exact;print-color-adj
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-12 gap-3">
           <div className="sm:col-span-2 lg:col-span-5">
             <DocsLbl>Partner School</DocsLbl>
-            <DocsSelect value={schoolId} onChange={e => setSchoolId(e.target.value)}>
+            <DocsSelect
+              value={schoolId}
+              onChange={(e) => {
+                const nextId = e.target.value;
+                setSchoolId(nextId);
+                if (typeof window !== 'undefined' && nextId) {
+                  try { localStorage.setItem('rillcod_finance_last_school_id', nextId); } catch { /* ignore */ }
+                }
+              }}
+            >
               <option value="">— Select partner school —</option>
               {schools.map(s => <option key={s.id} value={s.id}>{s.name}</option>)}
             </DocsSelect>
@@ -4127,6 +4149,13 @@ body{background:#fff;color:#111;-webkit-print-color-adjust:exact;print-color-adj
         onClose={() => setAiBatchOpen(false)}
         schoolId={schoolId}
         schoolName={school?.name || ''}
+        schools={schools.map((s) => ({ id: s.id, name: s.name }))}
+        onSelectSchool={(nextId) => {
+          setSchoolId(nextId);
+          if (typeof window !== 'undefined' && nextId) {
+            try { localStorage.setItem('rillcod_finance_last_school_id', nextId); } catch { /* ignore */ }
+          }
+        }}
         academicYear={academicYear}
         termNumber={termNumber}
         defaultRate={flatRate}
