@@ -501,6 +501,7 @@ export function SchoolBillingDocsPanel() {
   const [lookingUp, setLookingUp] = useState(false);
   const [billStyle, setBillStyle] = useState<'payment' | 'attendance'>('payment');
   const [printMode, setPrintMode] = useState<'combined' | 'individual' | 'preview'>('combined');
+  const [exportFormat, setExportFormat] = useState<'pdf' | 'docx' | 'xlsx' | 'csv'>('pdf');
   const [previewHtml, setPreviewHtml] = useState<string | null>(null);
   const [bankAccounts, setBankAccounts] = useState<BankAccount[]>([]);
   const [rosterResult, setRosterResult] = useState<RosterResult | null>(null);
@@ -3889,42 +3890,32 @@ body{background:#fff;color:#111;-webkit-print-color-adjust:exact;print-color-adj
               </button>
             )}
             {lastStudents.length > 0 && (docType === 'billing_statement' || docType === 'payment_register' || docType === 'attendance_roster') && (
-              <>
+              <div className="flex items-center gap-1.5 w-full sm:w-auto sm:ml-auto">
+                <select
+                  aria-label="Choose billing export format"
+                  value={exportFormat}
+                  onChange={(e) => setExportFormat(e.target.value as typeof exportFormat)}
+                  className="flex-1 sm:flex-initial min-h-12 rounded-xl border border-border bg-card px-3 py-2 text-xs font-bold text-foreground focus:outline-none focus:border-primary"
+                >
+                  <option value="pdf">PDF (.pdf)</option>
+                  {lastStatementHtml && <option value="docx">Word (.docx)</option>}
+                  <option value="xlsx">Excel (.xlsx)</option>
+                  <option value="csv">CSV (.csv)</option>
+                </select>
                 <button
                   type="button"
-                  onClick={() => void downloadBillingPdf()}
-                  className="flex items-center gap-1.5 px-3.5 py-3 rounded-xl border border-rose-500/35 bg-rose-500/10 text-rose-700 dark:text-rose-300 text-[10px] font-black uppercase tracking-widest hover:bg-rose-500/20 transition-colors"
-                  title="Download billing statement as PDF"
+                  onClick={() => {
+                    if (exportFormat === 'pdf') void downloadBillingPdf();
+                    else if (exportFormat === 'docx') downloadBillingDoc();
+                    else if (exportFormat === 'xlsx') downloadBillingXlsx();
+                    else downloadCsv();
+                  }}
+                  className="inline-flex min-h-12 items-center justify-center gap-1.5 px-4 py-2 rounded-xl bg-emerald-800 hover:bg-emerald-900 text-white text-xs font-black shadow-sm transition-colors shrink-0"
                 >
-                  <DocumentTextIcon className="w-3.5 h-3.5" /> PDF
+                  <DocumentTextIcon className="w-4 h-4" />
+                  <span>Export</span>
                 </button>
-                {lastStatementHtml && (
-                  <button
-                    type="button"
-                    onClick={downloadBillingDoc}
-                    className="flex items-center gap-1.5 px-3.5 py-3 rounded-xl border border-sky-500/35 bg-sky-500/10 text-sky-800 dark:text-sky-300 text-[10px] font-black uppercase tracking-widest hover:bg-sky-500/20 transition-colors"
-                    title="Download billing statement as Word document (.doc)"
-                  >
-                    <DocumentTextIcon className="w-3.5 h-3.5" /> Word (.docx)
-                  </button>
-                )}
-                <button
-                  type="button"
-                  onClick={downloadBillingXlsx}
-                  className="flex items-center gap-1.5 px-3.5 py-3 rounded-xl border border-emerald-600/35 bg-emerald-500/10 text-emerald-800 dark:text-emerald-300 text-[10px] font-black uppercase tracking-widest hover:bg-emerald-500/20 transition-colors"
-                  title="Download billing statement as Excel workbook (.xlsx)"
-                >
-                  <DocumentTextIcon className="w-3.5 h-3.5" /> Excel (.xlsx)
-                </button>
-                <button
-                  type="button"
-                  onClick={downloadCsv}
-                  className="flex items-center gap-1.5 px-3.5 py-3 rounded-xl border border-border text-muted-foreground text-[10px] font-black uppercase tracking-widest hover:text-foreground hover:border-primary/40 transition-colors"
-                  title="Download student list as CSV"
-                >
-                  <DocumentTextIcon className="w-3.5 h-3.5" /> CSV
-                </button>
-              </>
+              </div>
             )}
             {(rosterResult || invoiceCreated) && (
               <button

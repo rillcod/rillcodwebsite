@@ -501,70 +501,108 @@ export function downloadStructuredDocx(
   triggerBlobDownload(blob, safeFile);
 }
 
+function pdfSafeText(raw: unknown): string {
+  return String(raw ?? '')
+    .replace(/₦/g, 'NGN ')
+    .replace(/[—–]/g, '-')
+    .replace(/·/g, '|')
+    .replace(/[✓✔]/g, 'OK')
+    .replace(/[^\x20-\x7E\n]/g, ' ')
+    .replace(/[ \t]{2,}/g, ' ')
+    .trim();
+}
+
 export async function downloadStructuredPdf(
   filename: string,
   pages: PdfTableSection[],
   orientation: 'landscape' | 'portrait' = 'landscape',
 ): Promise<void> {
-  const { default: jsPDF } = await import('jspdf');
-  const { default: autoTable } = await import('jspdf-autotable');
+  const jspdfMod: any = await import('jspdf');
+  const jsPDFCtor = jspdfMod.jsPDF ?? jspdfMod.default;
+  const autoTableMod: any = await import('jspdf-autotable');
+  const runAutoTable: ((doc: any, opts: any) => void) | null =
+    typeof autoTableMod.autoTable === 'function'
+      ? autoTableMod.autoTable
+      : typeof autoTableMod.default === 'function'
+        ? autoTableMod.default
+        : null;
 
-  const doc = new jsPDF({ orientation, unit: 'mm', format: 'a4' });
-  pages.forEach((page, idx) => {
+  const doc = new jsPDFCtor({ orientation, unit: 'mm', format: 'a4' });
+  const safePages = pages.length > 0 ? pages : [{ title: 'Document', subtitle: '', head: ['Item'], body: [] }];
+
+  safePages.forEach((page, idx) => {
     if (idx > 0) doc.addPage('a4', orientation);
     doc.setFont('helvetica', 'bold');
-    doc.setFontSize(16);
+    doc.setFontSize(14);
     doc.setTextColor(15, 23, 42);
-    doc.text(page.title, 14, 16);
+    doc.text(pdfSafeText(page.title), 14, 15);
 
-    doc.setFont('helvetica', 'bold');
-    doc.setFontSize(10.5);
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(9.5);
     doc.setTextColor(51, 65, 85);
-    doc.text(page.subtitle, 14, 23);
+    doc.text(pdfSafeText(page.subtitle), 14, 21);
 
-    autoTable(doc, {
-      startY: 28,
-      head: [page.head],
-      body: page.body.map((r) => r.map((c) => String(c ?? ''))),
+    let tableStartY = 26;
+    if (page.summaryItems && page.summaryItems.length > 0) {
+      const summaryLine = page.summaryItems.map((it) => `${pdfSafeText(it.label)}: ${pdfSafeText(it.value)}`).join('   |   ');
+      doc.setFont('helvetica', 'bold');
+      doc.setFontSize(9);
+      doc.setTextColor(15, 23, 42);
+      doc.text(summaryLine, 14, 27);
+      tableStartY = 32;
+    }
+
+    const headRow = page.head.map((h) => pdfSafeText(h));
+    const bodyRows = page.body.map((r) => r.map((c) => pdfSafeText(c)));
+    const tableOpts = {
+      startY: tableStartY,
+      head: [headRow],
+      body: bodyRows,
       theme: 'grid',
       headStyles: {
         fillColor: [15, 23, 42],
         textColor: [255, 255, 255],
         fontStyle: 'bold',
-        fontSize: 10,
-        cellPadding: 3.5,
+        fontSize: 9,
+        cellPadding: 3,
       },
       styles: {
-        fontSize: 10.5,
-        fontStyle: 'bold',
-        cellPadding: 3.5,
+        fontSize: 9,
+        fontStyle: 'normal',
+        cellPadding: 2.8,
         textColor: [15, 23, 42],
-        lineColor: [100, 116, 139],
-        lineWidth: 0.35,
+        lineColor: [148, 163, 184],
+        lineWidth: 0.25,
       },
       alternateRowStyles: {
         fillColor: [248, 250, 252],
       },
-    });
+    };
+
+    if (runAutoTable) {
+      runAutoTable(doc, tableOpts);
+    } else if (typeof doc.autoTable === 'function') {
+      doc.autoTable(tableOpts);
+    }
 
     if (page.signatories && page.signatories.length > 0) {
       const finalY = ((doc as unknown as { lastAutoTable?: { finalY?: number } }).lastAutoTable?.finalY ?? 135) + 14;
       let y = Math.min(finalY, orientation === 'landscape' ? 164 : 246);
-      doc.setFontSize(11);
+      doc.setFontSize(10);
       for (const sig of page.signatories) {
         doc.setFont('helvetica', 'bold');
         doc.setTextColor(30, 41, 59);
-        doc.text(`${sig.role}:`, 14, y);
+        doc.text(`${pdfSafeText(sig.role)}:`, 14, y);
         doc.setTextColor(15, 23, 42);
-        doc.text(sig.name || '____________________________', 50, y);
+        doc.text(pdfSafeText(sig.name) || '____________________________', 50, y);
         doc.setDrawColor(15, 23, 42);
         const lineX = orientation === 'landscape' ? 210 : 135;
         doc.line(lineX, y, lineX + 66, y);
         doc.setFont('helvetica', 'normal');
-        doc.setFontSize(9);
+        doc.setFontSize(8.5);
         doc.text('Sign/Date', lineX + 24, y + 4.5);
-        doc.setFontSize(11);
-        y += 13;
+        doc.setFontSize(10);
+        y += 12;
       }
     }
   });

@@ -265,6 +265,7 @@ export function SpecialSettlementSheetPanel({
   const [pullingCount, setPullingCount] = useState(false);
   const [canvasOpen, setCanvasOpen] = useState(true);
   const [canvasTab, setCanvasTab] = useState<'account' | 'admin' | 'both'>('both');
+  const [exportFormat, setExportFormat] = useState<'pdf' | 'docx' | 'xlsx'>('pdf');
   const [previewZoomMode, setPreviewZoomMode] = useState<'fit' | 'custom'>('fit');
   const [previewCustomZoom, setPreviewCustomZoom] = useState(0.85);
   const [previewFullscreen, setPreviewFullscreen] = useState(false);
@@ -1701,9 +1702,9 @@ ${autoPrint ? '<script>window.onload = () => { setTimeout(() => window.print(), 
         </div>
       </div>
 
-      {/* Unified Section, Terms & Single Register Sync Bar */}
-      <div className="flex flex-wrap items-center justify-between gap-2.5 rounded-xl border border-border bg-muted/25 px-3 py-2.5">
-        <div className="flex items-center gap-1.5 flex-wrap">
+      {/* Unified Section, Terms & Single Register Sync Bar (Smooth Mobile Swipe + 3-Col Terms) */}
+      <div className="flex flex-col gap-2.5 rounded-xl border border-border bg-muted/25 p-3">
+        <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5 -mx-1 px-1">
           {([
             { id: 'primary' as const, label: 'Primary' },
             { id: 'junior_secondary' as const, label: 'JSS' },
@@ -1714,7 +1715,7 @@ ${autoPrint ? '<script>window.onload = () => { setTimeout(() => window.print(), 
               key={sec.id}
               type="button"
               onClick={() => switchSection(sec.id)}
-              className={`px-2.5 py-1.5 rounded-lg text-xs font-black transition-colors ${cfg.section === sec.id
+              className={`shrink-0 min-h-10 px-3 py-1.5 rounded-xl text-xs font-black whitespace-nowrap transition-colors ${cfg.section === sec.id
                 ? 'bg-slate-900 text-white dark:bg-primary dark:text-primary-foreground shadow-sm'
                 : 'border border-border bg-card text-muted-foreground hover:text-foreground'
                 }`}
@@ -1724,34 +1725,36 @@ ${autoPrint ? '<script>window.onload = () => { setTimeout(() => window.print(), 
           ))}
         </div>
 
-        <div className="flex items-center gap-1.5 flex-wrap">
-          {([
-            { num: '1' as const, label: '1st Term' },
-            { num: '2' as const, label: '2nd Term' },
-            { num: '3' as const, label: '3rd Term' },
-          ]).map((t) => {
-            const checked = calc.activeTerms.includes(t.num);
-            return (
-              <button
-                key={t.num}
-                type="button"
-                onClick={() => toggleTerm(t.num)}
-                aria-pressed={checked}
-                className={`inline-flex items-center gap-1 rounded-lg border px-2.5 py-1.5 text-xs font-black transition-colors ${checked
-                  ? 'border-slate-900 bg-slate-900 text-white dark:border-primary dark:bg-primary dark:text-primary-foreground shadow-sm'
-                  : 'border-border bg-card text-muted-foreground hover:text-foreground'
-                  }`}
-              >
-                <span>{checked ? '✓' : '+'}</span>
-                <span>{t.label}</span>
-              </button>
-            );
-          })}
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+          <div className="grid grid-cols-3 sm:flex items-center gap-1.5">
+            {([
+              { num: '1' as const, label: '1st Term' },
+              { num: '2' as const, label: '2nd Term' },
+              { num: '3' as const, label: '3rd Term' },
+            ]).map((t) => {
+              const checked = calc.activeTerms.includes(t.num);
+              return (
+                <button
+                  key={t.num}
+                  type="button"
+                  onClick={() => toggleTerm(t.num)}
+                  aria-pressed={checked}
+                  className={`inline-flex min-h-10 items-center justify-center gap-1 rounded-xl border px-2.5 py-1.5 text-xs font-black transition-colors ${checked
+                    ? 'border-slate-900 bg-slate-900 text-white dark:border-primary dark:bg-primary dark:text-primary-foreground shadow-sm'
+                    : 'border-border bg-card text-muted-foreground hover:text-foreground'
+                    }`}
+                >
+                  <span>{checked ? '✓' : '+'}</span>
+                  <span>{t.label}</span>
+                </button>
+              );
+            })}
+          </div>
           {schoolId && (
             <button
               type="button"
               onClick={syncAllTermsFromRegisters}
-              className="inline-flex items-center gap-1 rounded-lg bg-emerald-800 hover:bg-emerald-900 px-3 py-1.5 text-xs font-black text-white shadow-sm transition-colors"
+              className="w-full sm:w-auto inline-flex min-h-10 items-center justify-center gap-1.5 rounded-xl bg-emerald-800 hover:bg-emerald-900 px-3.5 py-2 text-xs font-black text-white shadow-sm transition-colors"
               title="Sync Terms 1–3 counts and verified audit IDs from saved registers"
             >
               <ArrowPathIcon className="h-3.5 w-3.5" />
@@ -2144,27 +2147,30 @@ ${autoPrint ? '<script>window.onload = () => { setTimeout(() => window.print(), 
         </div>
       </div>
 
-      {/* Document 2: Optional School / Others Share Breakdown Table */}
+      {/* Document 2: Collapsible, Spacious Mobile-First School / Others Share Breakdown */}
       {cfg.includeSchoolShareDoc !== false && (
-        <div className="rounded-xl border border-border bg-muted/20 p-3 space-y-2.5">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div>
-              <p className="text-[11px] font-black uppercase tracking-wider text-foreground">
-                Document 2 — {calc.sPct}% School / Others Disbursement ({fmtNaira(calc.grand.schoolOthers, currency)})
+        <details className="rounded-xl border border-border bg-muted/20 p-3.5">
+          <summary className="flex flex-wrap items-center justify-between gap-2 cursor-pointer list-none select-none">
+            <div className="min-w-0">
+              <p className="text-xs font-black text-foreground">
+                Document 2 — {calc.sPct}% School Disbursement ({fmtNaira(calc.grand.schoolOthers, currency)})
               </p>
-              <p className="text-[10px] text-muted-foreground">
-                Splits the {calc.sPct}% school/others pool across school offices with Account Numbers.
+              <p className="text-[11px] text-muted-foreground">
+                {calc.recipients.length} offices · Total {calc.recipientPctTotal}% · Tap to edit ▾
               </p>
             </div>
-            <div className="flex items-center gap-2">
-              <span
-                className={`rounded-full px-2.5 py-0.5 text-[10px] font-black uppercase tracking-wider border ${Math.abs(calc.recipientPctTotal - 100) < 0.01
-                  ? 'bg-emerald-500/15 text-emerald-800 dark:text-emerald-300 border-emerald-500/30'
-                  : 'bg-rose-500/15 text-rose-700 dark:text-rose-300 border-rose-500/30'
-                  }`}
-              >
-                Total: {calc.recipientPctTotal}%
-              </span>
+            <span
+              className={`rounded-full px-2.5 py-0.5 text-[10px] font-black uppercase tracking-wider border ${Math.abs(calc.recipientPctTotal - 100) < 0.01
+                ? 'bg-emerald-500/15 text-emerald-800 dark:text-emerald-300 border-emerald-500/30'
+                : 'bg-rose-500/15 text-rose-700 dark:text-rose-300 border-rose-500/30'
+                }`}
+            >
+              {calc.recipientPctTotal}%
+            </span>
+          </summary>
+
+          <div className="mt-3 pt-3 border-t border-border/70 space-y-2.5">
+            <div className="flex flex-wrap items-center justify-end gap-2">
               {Math.abs(calc.recipientPctTotal - 100) >= 0.01 && calc.recipients.length > 0 && (
                 <button
                   type="button"
@@ -2183,7 +2189,7 @@ ${autoPrint ? '<script>window.onload = () => { setTimeout(() => window.print(), 
                     });
                     toast.success('Balanced recipient percentages cleanly to 100%.');
                   }}
-                  className="rounded-lg border border-rose-500/35 bg-rose-500/10 hover:bg-rose-500/20 px-2.5 py-1 text-[10px] font-black uppercase tracking-wider text-rose-700 dark:text-rose-300 transition-colors"
+                  className="min-h-9 rounded-lg border border-rose-500/35 bg-rose-500/10 hover:bg-rose-500/20 px-3 py-1.5 text-xs font-black text-rose-700 dark:text-rose-300 transition-colors"
                 >
                   Auto-Balance 100%
                 </button>
@@ -2199,160 +2205,182 @@ ${autoPrint ? '<script>window.onload = () => { setTimeout(() => window.print(), 
                     ],
                   }))
                 }
-                className="inline-flex items-center gap-1 rounded-lg border border-border bg-card hover:bg-muted px-2.5 py-1 text-[10px] font-black uppercase tracking-wider text-foreground"
+                className="inline-flex min-h-9 items-center gap-1 rounded-lg border border-border bg-card hover:bg-muted px-3 py-1.5 text-xs font-black text-foreground"
               >
-                <PlusIcon className="h-3 w-3" /> Add Row
+                <PlusIcon className="h-3.5 w-3.5" /> Add Office
               </button>
             </div>
-          </div>
 
-          <div className="space-y-1.5">
-            {calc.recipients.map((rec, idx) => (
-              <div key={rec.id} className="grid grid-cols-12 gap-1.5 items-center rounded-lg border border-border bg-card px-2 py-1.5">
-                <div className="col-span-5 sm:col-span-4">
-                  <input
-                    type="text"
-                    aria-label={`Recipient role ${idx + 1}`}
-                    value={rec.role}
-                    onChange={(e) => {
-                      const val = e.target.value;
-                      setCfg((p) => ({
-                        ...p,
-                        schoolShareRecipients: p.schoolShareRecipients.map((r) =>
-                          r.id === rec.id ? { ...r, role: val } : r,
-                        ),
-                      }));
-                    }}
-                    className="w-full rounded-md border border-border bg-background px-2 py-1 text-xs font-bold text-foreground uppercase focus:border-primary focus:outline-none"
-                  />
-                </div>
-                <div className="col-span-2 sm:col-span-2">
-                  <div className="relative">
+            <div className="space-y-2">
+              {calc.recipients.map((rec, idx) => (
+                <div key={rec.id} className="rounded-xl border border-border bg-card p-2.5 space-y-2 sm:space-y-0 sm:grid sm:grid-cols-12 sm:gap-2 sm:items-center">
+                  <div className="flex items-center gap-2 sm:col-span-4">
                     <input
-                      type="number"
-                      min={0}
-                      max={100}
-                      step="0.5"
-                      aria-label={`Percentage for ${rec.role}`}
-                      value={rec.pct}
+                      type="text"
+                      aria-label={`Recipient role ${idx + 1}`}
+                      value={rec.role}
                       onChange={(e) => {
                         const val = e.target.value;
                         setCfg((p) => ({
                           ...p,
                           schoolShareRecipients: p.schoolShareRecipients.map((r) =>
-                            r.id === rec.id ? { ...r, pct: val } : r,
+                            r.id === rec.id ? { ...r, role: val } : r,
                           ),
                         }));
                       }}
-                      className="w-full rounded-md border border-border bg-background px-2 py-1 pr-5 text-xs font-black text-foreground tabular-nums focus:border-primary focus:outline-none"
+                      className="flex-1 min-h-11 sm:min-h-9 rounded-lg border border-border bg-background px-2.5 py-1.5 text-base sm:text-xs font-bold text-foreground uppercase focus:border-primary focus:outline-none"
                     />
-                    <span className="pointer-events-none absolute right-1.5 top-1/2 -translate-y-1/2 text-[10px] font-bold text-muted-foreground">%</span>
+                    <button
+                      type="button"
+                      aria-label={`Remove ${rec.role}`}
+                      onClick={() =>
+                        setCfg((p) => ({
+                          ...p,
+                          schoolShareRecipients: p.schoolShareRecipients.filter((r) => r.id !== rec.id),
+                        }))
+                      }
+                      className="sm:hidden min-h-11 min-w-11 flex items-center justify-center rounded-lg text-rose-600 dark:text-rose-400 hover:bg-rose-500/10 shrink-0"
+                    >
+                      <TrashIcon className="h-4 w-4" />
+                    </button>
+                  </div>
+                  <div className="grid grid-cols-2 gap-2 sm:contents">
+                    <div className="sm:col-span-2">
+                      <div className="relative">
+                        <input
+                          type="number"
+                          min={0}
+                          max={100}
+                          step="0.5"
+                          aria-label={`Percentage for ${rec.role}`}
+                          value={rec.pct}
+                          onChange={(e) => {
+                            const val = e.target.value;
+                            setCfg((p) => ({
+                              ...p,
+                              schoolShareRecipients: p.schoolShareRecipients.map((r) =>
+                                r.id === rec.id ? { ...r, pct: val } : r,
+                              ),
+                            }));
+                          }}
+                          className="w-full min-h-11 sm:min-h-9 rounded-lg border border-border bg-background px-2.5 py-1.5 pr-6 text-base sm:text-xs font-black text-foreground tabular-nums focus:border-primary focus:outline-none"
+                        />
+                        <span className="pointer-events-none absolute right-2 top-1/2 -translate-y-1/2 text-xs font-bold text-muted-foreground">%</span>
+                      </div>
+                    </div>
+                    <div className="sm:col-span-2 flex items-center justify-end text-sm sm:text-xs font-black text-emerald-800 dark:text-emerald-300 tabular-nums pr-1">
+                      {fmtNaira(rec.grandAmt, currency)}
+                    </div>
+                  </div>
+                  <div className="sm:col-span-3">
+                    <input
+                      type="text"
+                      aria-label={`Account number for ${rec.role}`}
+                      placeholder="Account No."
+                      value={rec.accountNumber}
+                      onChange={(e) => {
+                        const val = e.target.value;
+                        setCfg((p) => ({
+                          ...p,
+                          schoolShareRecipients: p.schoolShareRecipients.map((r) =>
+                            r.id === rec.id ? { ...r, accountNumber: val } : r,
+                          ),
+                        }));
+                      }}
+                      className="w-full min-h-11 sm:min-h-9 rounded-lg border border-border bg-background px-2.5 py-1.5 text-base sm:text-xs font-mono text-foreground focus:border-primary focus:outline-none"
+                    />
+                  </div>
+                  <div className="hidden sm:flex sm:col-span-1 justify-end">
+                    <button
+                      type="button"
+                      aria-label={`Remove ${rec.role}`}
+                      onClick={() =>
+                        setCfg((p) => ({
+                          ...p,
+                          schoolShareRecipients: p.schoolShareRecipients.filter((r) => r.id !== rec.id),
+                        }))
+                      }
+                      className="p-1.5 rounded-lg text-rose-600 dark:text-rose-400 hover:bg-rose-500/10"
+                    >
+                      <TrashIcon className="h-4 w-4" />
+                    </button>
                   </div>
                 </div>
-                <div className="col-span-5 sm:col-span-2 text-right text-xs font-black text-emerald-800 dark:text-emerald-300 tabular-nums pr-1">
-                  {fmtNaira(rec.grandAmt, currency)}
-                </div>
-                <div className="col-span-10 sm:col-span-3">
-                  <input
-                    type="text"
-                    aria-label={`Account number for ${rec.role}`}
-                    placeholder="Account No."
-                    value={rec.accountNumber}
-                    onChange={(e) => {
-                      const val = e.target.value;
-                      setCfg((p) => ({
-                        ...p,
-                        schoolShareRecipients: p.schoolShareRecipients.map((r) =>
-                          r.id === rec.id ? { ...r, accountNumber: val } : r,
-                        ),
-                      }));
-                    }}
-                    className="w-full rounded-md border border-border bg-background px-2 py-1 text-xs font-mono text-foreground focus:border-primary focus:outline-none"
-                  />
-                </div>
-                <div className="col-span-2 sm:col-span-1 flex justify-end">
-                  <button
-                    type="button"
-                    aria-label={`Remove ${rec.role}`}
-                    onClick={() =>
-                      setCfg((p) => ({
-                        ...p,
-                        schoolShareRecipients: p.schoolShareRecipients.filter((r) => r.id !== rec.id),
-                      }))
-                    }
-                    className="p-1 rounded-md text-rose-600 dark:text-rose-400 hover:bg-rose-500/10"
-                  >
-                    <TrashIcon className="h-3.5 w-3.5" />
-                  </button>
-                </div>
-              </div>
-            ))}
+              ))}
+            </div>
           </div>
-        </div>
+        </details>
       )}
 
-      {/* Consolidated Print & Export Bar */}
-      <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-border">
-        <button
-          type="button"
-          onClick={() => openPrint(cfg.includeSchoolShareDoc !== false ? 'both' : 'account')}
-          className="inline-flex min-h-11 items-center justify-center gap-1.5 rounded-xl bg-slate-900 hover:bg-slate-800 dark:bg-primary dark:text-primary-foreground px-4 py-2.5 text-xs font-black text-white shadow-sm transition-colors"
-        >
-          <PrinterIcon className="h-4 w-4" />
-          <span>{cfg.includeSchoolShareDoc !== false ? 'Print Consolidated Pack (2 Pages)' : 'Print Settlement Sheet'}</span>
-        </button>
-        <div className="inline-flex flex-wrap items-center gap-1.5">
-          <button
-            type="button"
-            onClick={() => void handleExportPdf()}
-            className="inline-flex min-h-10 items-center gap-1.5 rounded-xl border border-rose-500/35 bg-rose-500/10 hover:bg-rose-500/20 px-3 py-2 text-xs font-black text-rose-700 dark:text-rose-300 transition-colors"
-          >
-            <ArrowDownTrayIcon className="h-4 w-4" />
-            <span>PDF</span>
-          </button>
-          <button
-            type="button"
-            onClick={handleExportDoc}
-            className="inline-flex min-h-10 items-center gap-1.5 rounded-xl border border-sky-500/35 bg-sky-500/10 hover:bg-sky-500/20 px-3 py-2 text-xs font-black text-sky-800 dark:text-sky-300 transition-colors"
-          >
-            <ArrowDownTrayIcon className="h-4 w-4" />
-            <span>Word (.docx)</span>
-          </button>
-          <button
-            type="button"
-            onClick={handleExportXlsx}
-            className="inline-flex min-h-10 items-center gap-1.5 rounded-xl border border-emerald-600/35 bg-emerald-500/10 hover:bg-emerald-500/20 px-3 py-2 text-xs font-black text-emerald-800 dark:text-emerald-300 transition-colors"
-          >
-            <ArrowDownTrayIcon className="h-4 w-4" />
-            <span>Excel (.xlsx)</span>
-          </button>
-        </div>
-        {onDocumentPrinted && (
-          <button
-            type="button"
-            onClick={saveToVaultOnly}
-            className="inline-flex min-h-10 items-center gap-1.5 rounded-xl border border-emerald-600/35 bg-emerald-500/10 hover:bg-emerald-500/20 px-3.5 py-2 text-xs font-black text-emerald-800 dark:text-emerald-300 transition-colors"
-          >
-            <span>Save to Vault</span>
-          </button>
-        )}
+      {/* Clean Mobile-First Print, Save & Single Export Bar */}
+      <div className="grid grid-cols-1 sm:flex sm:flex-wrap items-center gap-2 pt-2 border-t border-border">
         <button
           type="button"
           onClick={() => {
-            setPreviewFullscreen(false);
-            setCanvasOpen((v) => {
-              const next = !v;
-              if (next) {
-                setTimeout(() => previewCardRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 60);
-              }
-              return next;
-            });
+            if (typeof window !== 'undefined' && window.innerWidth < 768) {
+              setCanvasOpen(true);
+              setTimeout(() => previewCardRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 60);
+              return;
+            }
+            openPrint(cfg.includeSchoolShareDoc !== false ? 'both' : 'account');
           }}
-          className="inline-flex min-h-10 items-center gap-1.5 rounded-xl border border-border bg-background hover:bg-muted px-3 py-2 text-xs font-bold text-foreground transition-colors ml-auto"
+          className="w-full sm:w-auto inline-flex min-h-11 items-center justify-center gap-1.5 rounded-xl bg-slate-900 hover:bg-slate-800 dark:bg-primary dark:text-primary-foreground px-4 py-2.5 text-xs font-black text-white shadow-sm transition-colors"
         >
-          <EyeIcon className="h-4 w-4" />
-          <span>{canvasOpen ? 'Hide Preview' : 'Show Preview'}</span>
+          <PrinterIcon className="h-4 w-4" />
+          <span>{cfg.includeSchoolShareDoc !== false ? 'Print Pack (2 Pages)' : 'Print Settlement'}</span>
         </button>
+        <div className="grid grid-cols-2 sm:flex items-center gap-2">
+          {onDocumentPrinted && (
+            <button
+              type="button"
+              onClick={saveToVaultOnly}
+              className="inline-flex min-h-11 items-center justify-center gap-1.5 rounded-xl border border-emerald-600/35 bg-emerald-500/10 hover:bg-emerald-500/20 px-3.5 py-2 text-xs font-black text-emerald-800 dark:text-emerald-300 transition-colors"
+            >
+              <span>Save Vault</span>
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={() => {
+              setPreviewFullscreen(false);
+              setCanvasOpen((v) => {
+                const next = !v;
+                if (next) {
+                  setTimeout(() => previewCardRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 60);
+                }
+                return next;
+              });
+            }}
+            className="inline-flex min-h-11 items-center justify-center gap-1.5 rounded-xl border border-border bg-background hover:bg-muted px-3 py-2 text-xs font-bold text-foreground transition-colors"
+          >
+            <EyeIcon className="h-4 w-4" />
+            <span>{canvasOpen ? 'Hide Preview' : 'Preview'}</span>
+          </button>
+        </div>
+        <div className="flex items-center gap-1.5 w-full sm:w-auto sm:ml-auto">
+          <select
+            aria-label="Choose settlement export format"
+            value={exportFormat}
+            onChange={(e) => setExportFormat(e.target.value as typeof exportFormat)}
+            className="flex-1 sm:flex-initial min-h-11 rounded-xl border border-border bg-background px-3 py-2 text-xs font-bold text-foreground focus:outline-none focus:border-primary"
+          >
+            <option value="pdf">PDF (.pdf)</option>
+            <option value="docx">Word (.docx)</option>
+            <option value="xlsx">Excel (.xlsx)</option>
+          </select>
+          <button
+            type="button"
+            onClick={() => {
+              if (exportFormat === 'pdf') void handleExportPdf();
+              else if (exportFormat === 'docx') handleExportDoc();
+              else handleExportXlsx();
+            }}
+            className="inline-flex min-h-11 items-center justify-center gap-1.5 rounded-xl bg-emerald-800 hover:bg-emerald-900 px-4 py-2 text-xs font-black text-white shadow-sm transition-colors shrink-0"
+          >
+            <ArrowDownTrayIcon className="h-4 w-4" />
+            <span>Export</span>
+          </button>
+        </div>
       </div>
 
       {/* Live WYSIWYG A4 Document Canvas (Responsive Fit-to-Width on Mobile & Desktop + Portal Fullscreen) */}
