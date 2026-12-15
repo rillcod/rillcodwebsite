@@ -193,4 +193,55 @@ describe('parsePaymentUploadText (real PDF OCR registers)', () => {
     expect(rows[1]).toMatchObject({ student_name: 'Jane Doe', amount: 0, receipt_no: '2500' });
     expect(rows[2]).toMatchObject({ student_name: 'John Doe', amount: 20000, receipt_no: '2500' });
   });
+
+  it('recovers broken-glyph PDF dates ("23 Sept 202"), orphan date lines above rows, and wrapped names above serial rows', () => {
+    const brokenGlyphPdf = `
+FEE COLLECTION SCHEDULE
+School: WORD OF FAITH GROUP OF SCHOOL Term: 202   /2027 · First Term Sorted: Class → Name
+# STUDENT FULL NAME CLASS AMOUNT ( ₦ ) RECEIPT NO. DATE OF PAYMENT
+BASIC 1 2 STUDENTS · ₦ 40,000
+23 Sept 202  
+1 Omondeagbon Adiella Ofure Basic 1 ₦ 20,000 6653
+2 Uwuoruya Osasere Zion Basic 1 ₦ 20,000 6666 27 Nov 202  
+BASIC 3 3 STUDENTS · ₦   0,000
+1 Bezaleel Inegbenose Omodeagbon Basic 3 ₦ 20,000 6654 23 Sept 202  
+2 Jason Efetobore Mabiuyaku Basic 3E ₦ 20,000 6655 2   Sept 202  
+09 Nov 202  
+3 Osarumwese Ekhator Basic 3 ₦ 20,000 6660
+Omondeagbon Bezaleel
+4 09/01/26 BASIC 2R 20,000 0028853
+Inegbenose
+`;
+    const rows = parsePaymentUploadText(brokenGlyphPdf);
+    expect(rows).toHaveLength(6);
+    expect(rows[0]).toMatchObject({
+      student_name: 'Omondeagbon Adiella Ofure',
+      class_name: 'Basic 1',
+      amount: 20000,
+      receipt_no: '6653',
+      payment_date: '2026-09-23',
+    });
+    expect(rows[1]).toMatchObject({
+      student_name: 'Uwuoruya Osasere Zion',
+      receipt_no: '6666',
+      payment_date: '2026-11-27',
+    });
+    expect(rows[3]).toMatchObject({
+      student_name: 'Jason Efetobore Mabiuyaku',
+      receipt_no: '6655',
+      payment_date: '2026-09-02',
+    });
+    expect(rows[4]).toMatchObject({
+      student_name: 'Osarumwese Ekhator',
+      receipt_no: '6660',
+      payment_date: '2026-11-09',
+    });
+    expect(rows[5]).toMatchObject({
+      student_name: 'Omondeagbon Bezaleel Inegbenose',
+      class_name: 'BASIC 2R',
+      amount: 20000,
+      receipt_no: '0028853',
+      payment_date: '2026-01-09',
+    });
+  });
 });

@@ -10,7 +10,8 @@ const CLASS_REGEX = /\b(?:jss|js|sss|ss|basic|pry|primary|grade|nursery|nur|kg|k
 const SUMMARY_ROW_REGEX = /^(?:total|grand\s*total|sub\s*total|subtotal|summary|prepared\s*by|verified\s*by|approved\s*by|bursar|principal|remittance|net\s*to|school\s*share|rillcod\s*share|page\s*\d+|word\s+of\s+faith|rillcod\s+technologies|www\.|organization:|currency|session\s*\/|fee\s+collection|master\s+student|school:|term:|sorted:|ref:)/i;
 const STOP_SECTION_REGEX = /^(?:class-by-class\s+summary|register\s+notes|remittance\s+account|summary\s+breakdown)/i;
 const CLASS_BAND_REGEX = /^(?:(?:jss|js|sss|ss|basic|pry|primary|grade|nursery|nur|kg|kindergarten|creche|year)\s*\d+[a-z]?|unassigned)\s+\d+\s+students?\b/i;
-const DATE_TOKEN_REGEX = /\b(?:\d{4}[-/]\d{1,2}[-/]\d{1,2}|\d{1,2}[-/]\d{1,2}[-/]\d{2,4}|\d{1,2}\s+(?:jan|feb|mar|apr|may|jun|jul|aug|sep|sept|oct|nov|dec)[a-z]*,?\s+\d{4}|(?:jan|feb|mar|apr|may|jun|jul|aug|sep|sept|oct|nov|dec)[a-z]*\s+\d{1,2},?\s+\d{4})\b/i;
+const DATE_TOKEN_REGEX = /\b(?:\d{4}[-/]\d{1,2}[-/]\d{1,2}|\d{1,2}[-/]\d{1,2}[-/]\d{2,4}|\d{1,2}\s+(?:jan|feb|mar|apr|may|jun|jul|aug|sep|sept|oct|nov|dec)[a-z]*,?\s+\d{3,4}|(?:jan|feb|mar|apr|may|jun|jul|aug|sep|sept|oct|nov|dec)[a-z]*\s+\d{1,2},?\s+\d{3,4})\b/i;
+const STANDALONE_DATE_LINE_REGEX = /^(?:\d{4}[-/]\d{1,2}[-/]\d{1,2}|\d{1,2}[-/]\d{1,2}[-/]\d{2,4}|\d{1,2}\s+(?:jan|feb|mar|apr|may|jun|jul|aug|sep|sept|oct|nov|dec)[a-z]*,?\s+\d{3,4}|(?:jan|feb|mar|apr|may|jun|jul|aug|sep|sept|oct|nov|dec)[a-z]*\s+\d{1,2},?\s+\d{3,4})$/i;
 
 const MONTH_MAP: Record<string, string> = {
   jan: '01', january: '01',
@@ -27,9 +28,24 @@ const MONTH_MAP: Record<string, string> = {
   dec: '12', december: '12',
 };
 
-/** Normalize common date formats (YYYY-MM-DD, DD/MM/YYYY, DD-MM-YYYY, 5 Dec 2026) to YYYY-MM-DD. */
-export function normalizePaymentDate(raw: string): string {
-  const s = String(raw || '').trim();
+/** Infer a fallback 4-digit year from document header text (handles PDF font-subset "202 /2027" -> "2026"). */
+function inferContextYear(lines: string[]): string {
+  const headerText = lines.slice(0, 12).join(' ');
+  const brokenSession = headerText.match(/202\s*\/\s*(202\d)/);
+  if (brokenSession) {
+    const endYr = parseInt(brokenSession[1], 10);
+    if (endYr >= 2020 && endYr <= 2035) return String(endYr - 1);
+  }
+  const fullSession = headerText.match(/\b(202\d)\s*\/\s*(202\d)\b/);
+  if (fullSession) return fullSession[1];
+  const anyYear = headerText.match(/\b(202\d)\b/);
+  if (anyYear) return anyYear[1];
+  return String(new Date().getFullYear());
+}
+
+/** Normalize common date formats (YYYY-MM-DD, DD/MM/YYYY, 5 Dec 2026, or PDF-truncated "23 Sept 202") to YYYY-MM-DD. */
+export function normalizePaymentDate(raw: string, fallbackYear?: string): string {
+  const s = String(raw || '').replace(/\s+/g, ' ').trim();
   if (!s) return '';
 
   // ISO YYYY-MM-DD or YYYY/MM/DD
@@ -43,7 +59,7 @@ export function normalizePaymentDate(raw: string): string {
   const dmy = s.match(/^(\d{1,2})[-/](\d{1,2})[-/](\d{2,4})$/);
   if (dmy) {
     const [, d, m, yRaw] = dmy;
-    const y = yRaw.length === 2 ? `20${yRaw}` : yRaw;
+    const y = yRaw.length === 2 ? `20${yRaw}` : yRaw.length === 3 ? (fallbackYear || `${yRaw}6`) : yRaw;
     const monthNum = Number(m);
     const dayNum = Number(d);
     if (monthNum >= 1 && monthNum <= 12 && dayNum >= 1 && dayNum <= 31) {
@@ -51,20 +67,24 @@ export function normalizePaymentDate(raw: string): string {
     }
   }
 
-  // "5 Dec 2026" or "05 December, 2026"
-  const dMonY = s.match(/^(\d{1,2})\s+([A-Za-z]{3,9}),?\s+(\d{4})$/);
+  // "5 Dec 2026", "05 December, 2026", or PDF font-subset "23 Sept 202" / "0 Oct 202"
+  const dMonY = s.match(/^(\d{1,2})\s+([A-Za-z]{3,9}),?\s+(\d{3,4})$/);
   if (dMonY) {
-    const [, d, mon, y] = dMonY;
+    const [, dRaw, mon, yRaw] = dMonY;
     const m = MONTH_MAP[mon.toLowerCase()];
-    if (m) return `${y}-${m}-${d.padStart(2, '0')}`;
+    const dayNum = Math.max(1, Math.min(31, Number(dRaw) || 1));
+    const y = yRaw.length === 4 ? yRaw : (fallbackYear || `${yRaw}6`);
+    if (m) return `${y}-${m}-${String(dayNum).padStart(2, '0')}`;
   }
 
-  // "Dec 5, 2026"
-  const monDY = s.match(/^([A-Za-z]{3,9})\s+(\d{1,2}),?\s+(\d{4})$/);
+  // "Dec 5, 2026" or "Dec 5, 202"
+  const monDY = s.match(/^([A-Za-z]{3,9})\s+(\d{1,2}),?\s+(\d{3,4})$/);
   if (monDY) {
-    const [, mon, d, y] = monDY;
+    const [, mon, dRaw, yRaw] = monDY;
     const m = MONTH_MAP[mon.toLowerCase()];
-    if (m) return `${y}-${m}-${d.padStart(2, '0')}`;
+    const dayNum = Math.max(1, Math.min(31, Number(dRaw) || 1));
+    const y = yRaw.length === 4 ? yRaw : (fallbackYear || `${yRaw}6`);
+    if (m) return `${y}-${m}-${String(dayNum).padStart(2, '0')}`;
   }
 
   return '';
@@ -179,8 +199,54 @@ function stitchWrappedPdfLines(rawLines: string[]): string[] {
       stitched.push(cur);
       continue;
     }
-    // If line starts with a serial number (e.g. "4 09/01/26") without a class or money token yet,
-    // stitch following wrapped name/class lines until we reach the class/amount line or next serial number
+
+    // Case 1: Standalone date line immediately above a student row that is missing a date
+    // (e.g. "23 Sept 202" above "1 Omondeagbon Adiella Ofure Basic 1 ₦ 20,000 6653")
+    if (STANDALONE_DATE_LINE_REGEX.test(cur) && i + 1 < rawLines.length) {
+      const nxt = rawLines[i + 1];
+      const nextIsStudentRow = (/^\d{1,3}\.?\s+/.test(nxt) || CLASS_REGEX.test(nxt)) && !CLASS_BAND_REGEX.test(nxt) && !SUMMARY_ROW_REGEX.test(nxt);
+      if (nextIsStudentRow && !DATE_TOKEN_REGEX.test(nxt)) {
+        stitched.push(`${nxt} ${cur}`);
+        i++;
+        continue;
+      }
+    }
+
+    // Case 2: Wrapped student name line immediately ABOVE a serial+date+class row whose name cell wrapped
+    // (e.g. "Omondeagbon Bezaleel" / "4 09/01/26 BASIC 2R 20,000 0028853" / "Inegbenose")
+    const isPlainNameLine =
+      /^[A-Za-z][A-Za-z'\-\s.]{2,45}$/.test(cur) &&
+      !CLASS_REGEX.test(cur) &&
+      !SUMMARY_ROW_REGEX.test(cur) &&
+      !STOP_SECTION_REGEX.test(cur) &&
+      !CLASS_BAND_REGEX.test(cur) &&
+      !/^(?:s\/?n|date|name|student|class|amount|teller|verified|receipt|second\s+term|third\s+term|first\s+term)/i.test(cur);
+    if (isPlainNameLine && i + 1 < rawLines.length) {
+      const nxt = rawLines[i + 1];
+      const nxtMatch = nxt.match(/^(\d{1,3}\.?\s+(?:\d{1,2}[-/]\d{1,2}[-/]\d{2,4}\s+)?)((?:jss|js|sss|ss|basic|pry|primary|grade|nursery|nur|kg|year)\s*\d+[a-z]?\b.*)$/i);
+      if (nxtMatch) {
+        let fullName = cur;
+        let advance = 1;
+        if (i + 2 < rawLines.length) {
+          const after = rawLines[i + 2];
+          const isTrailingNamePart =
+            /^[A-Za-z][A-Za-z'\-\s.]{1,35}$/.test(after) &&
+            !CLASS_REGEX.test(after) &&
+            !SUMMARY_ROW_REGEX.test(after) &&
+            !STOP_SECTION_REGEX.test(after) &&
+            !CLASS_BAND_REGEX.test(after);
+          if (isTrailingNamePart) {
+            fullName = `${fullName} ${after}`;
+            advance = 2;
+          }
+        }
+        stitched.push(`${nxtMatch[1]}${fullName} ${nxtMatch[2]}`);
+        i += advance;
+        continue;
+      }
+    }
+
+    // Case 3: Serial line (e.g. "4 09/01/26") whose name/class wrapped onto the following lines
     const startsWithSerial = /^\d{1,3}\.?\s+/.test(cur) || /^\d{1,3}$/.test(cur);
     if (startsWithSerial && !CLASS_REGEX.test(cur) && !/[₦$]/.test(cur) && !SUMMARY_ROW_REGEX.test(cur)) {
       let j = i + 1;
@@ -207,7 +273,12 @@ function stitchWrappedPdfLines(rawLines: string[]): string[] {
   return stitched;
 }
 
-function parseSingleSpacePdfRow(line: string, defaultAmount: number, defaultDate: string): ParsedPaymentUploadRow | null {
+function parseSingleSpacePdfRow(
+  line: string,
+  defaultAmount: number,
+  defaultDate: string,
+  contextYear?: string,
+): ParsedPaymentUploadRow | null {
   if (CLASS_BAND_REGEX.test(line) || SUMMARY_ROW_REGEX.test(line)) return null;
   if (/^(?:s\/?n|#|student(?:\s+full)?\s+name|amount|verifi|receipt|date\b)/i.test(line)) return null;
 
@@ -220,11 +291,11 @@ function parseSingleSpacePdfRow(line: string, defaultAmount: number, defaultDate
   let rest = line.replace(/^\d{1,3}\.?\s+/, '').trim();
   if (!rest || rest.length < 3) return null;
 
-  // 1. Extract payment date anywhere in the line
+  // 1. Extract payment date anywhere in the line (supports truncated PDF years like "23 Sept 202")
   let paymentDate = '';
   const dateMatch = rest.match(DATE_TOKEN_REGEX);
   if (dateMatch) {
-    const norm = normalizePaymentDate(dateMatch[0]);
+    const norm = normalizePaymentDate(dateMatch[0], contextYear);
     if (norm) {
       paymentDate = norm;
       rest = `${rest.slice(0, dateMatch.index)} ${rest.slice((dateMatch.index ?? 0) + dateMatch[0].length)}`.replace(/\s+/g, ' ').trim();
@@ -289,8 +360,14 @@ function parseSingleSpacePdfRow(line: string, defaultAmount: number, defaultDate
     }
   }
 
-  // Receipt number is the last remaining token (if both a teller number and receipt number appear, receipt is last)
-  const receiptNo = nonAmountTokens.length > 0 ? nonAmountTokens[nonAmountTokens.length - 1] : '';
+  // Receipt number is the last clean remaining token (never stray month names or broken 3-digit years like "202")
+  const cleanReceiptTokens = nonAmountTokens.filter(
+    (t) =>
+      !/^(?:jan|feb|mar|apr|may|jun|jul|aug|sep|sept|oct|nov|dec)[a-z]*$/i.test(t) &&
+      !/^202$/.test(t) &&
+      t.length >= 3,
+  );
+  const receiptNo = cleanReceiptTokens.length > 0 ? cleanReceiptTokens[cleanReceiptTokens.length - 1] : '';
 
   return {
     student_name: studentName,
@@ -321,6 +398,7 @@ export function parsePaymentUploadText(
 
   if (rawLines.length === 0) return [];
 
+  const contextYear = inferContextYear(rawLines);
   const lines = stitchWrappedPdfLines(rawLines);
   const delimiter = detectDelimiter(lines);
   let headerMap: ColumnMap | null = null;
@@ -354,9 +432,9 @@ export function parsePaymentUploadText(
 
     if (cells.length === 0) continue;
 
-    // Single-space PDF text fallback (very common from pdf-parse / OCR!)
-    if (!headerMap && cells.length <= 2) {
-      const pdfRow = parseSingleSpacePdfRow(line, defaultAmount, defaultDate);
+    // Single-space PDF text fallback (very common from pdf-parse / pdfjs!)
+    if (!headerMap && (cells.length <= 2 || (delimiter === '  ' && (CLASS_REGEX.test(cells[0]) || /[₦$]/.test(cells[0]))))) {
+      const pdfRow = parseSingleSpacePdfRow(line, defaultAmount, defaultDate, contextYear);
       if (pdfRow) rows.push(pdfRow);
       continue;
     }
@@ -380,14 +458,14 @@ export function parsePaymentUploadText(
       const parsedAmt = parseMoneyCell(rawAmt);
       amount = parsedAmt !== null && isLikelyFeeAmount(rawAmt, parsedAmt) ? parsedAmt : null;
       receiptNo = headerMap.receipt !== undefined ? (cells[headerMap.receipt] ?? '').trim() : '';
-      paymentDate = headerMap.date !== undefined ? normalizePaymentDate(cells[headerMap.date] ?? '') : '';
+      paymentDate = headerMap.date !== undefined ? normalizePaymentDate(cells[headerMap.date] ?? '', contextYear) : '';
     } else {
       // Headerless smart inference across cells
       studentName = (workingCells[0] ?? '').replace(/^\d+[\.)]\s*/, '').trim();
       for (let c = 1; c < workingCells.length; c++) {
         const val = workingCells[c];
         if (!val || val === '—' || /^[✓✔]$/.test(val) || /^pos$/i.test(val)) continue;
-        const asDate = normalizePaymentDate(val);
+        const asDate = normalizePaymentDate(val, contextYear);
         if (asDate && !paymentDate) {
           paymentDate = asDate;
           continue;
