@@ -322,24 +322,37 @@ export function SpecialSettlementSheetPanel({
       return Number.isNaN(d.getTime()) ? iso : `${d.getDate()}/${d.getMonth() + 1}/${d.getFullYear()}`;
     };
 
-    // Discover latest saved register per term across ALL academic years for this school
-    const latestKeyByTerm: Record<SettlementTermKey, { key: string; yr: string } | null> = { '1': null, '2': null, '3': null };
-    try {
-      for (let i = 0; i < localStorage.length; i++) {
-        const k = localStorage.key(i);
-        if (!k || !k.startsWith(prefix)) continue;
-        const m = k.slice(prefix.length).match(/^(\d{4})_T([123])$/);
-        if (!m) continue;
-        const yr = m[1];
-        const tm = m[2] as SettlementTermKey;
-        const raw = localStorage.getItem(k);
-        if (!raw || raw === '[]') continue;
-        const prev = latestKeyByTerm[tm];
-        if (!prev || yr === String(startYr) || (prev.yr !== String(startYr) && yr > prev.yr)) {
-          latestKeyByTerm[tm] = { key: k, yr };
-        }
+    // Check ONLY the selected academic year first.
+    // Only if ALL 3 terms of startYr are completely empty, fall back to the SINGLE latest saved year (never mix years!).
+    let targetYear = String(startYr);
+    const hasStartYrData = (['1', '2', '3'] as const).some((t) => {
+      try {
+        const raw = localStorage.getItem(`${prefix}${startYr}_T${t}`);
+        if (!raw || raw === '[]') return false;
+        const parsed = JSON.parse(raw);
+        return Array.isArray(parsed) && parsed.length > 0;
+      } catch {
+        return false;
       }
-    } catch { /* ignore */ }
+    });
+
+    if (!hasStartYrData) {
+      let bestYear = '';
+      try {
+        for (let i = 0; i < localStorage.length; i++) {
+          const k = localStorage.key(i);
+          if (!k || !k.startsWith(prefix)) continue;
+          const m = k.slice(prefix.length).match(/^(\d{4})_T([123])$/);
+          if (!m) continue;
+          const raw = localStorage.getItem(k);
+          if (!raw || raw === '[]') continue;
+          const parsed = JSON.parse(raw);
+          if (!Array.isArray(parsed) || parsed.length === 0) continue;
+          if (!bestYear || m[1] > bestYear) bestYear = m[1];
+        }
+      } catch { /* ignore */ }
+      if (bestYear) targetYear = bestYear;
+    }
 
     const mainFees: number[] = [];
     const sssFees: number[] = [];
@@ -347,19 +360,11 @@ export function SpecialSettlementSheetPanel({
     (['1', '2', '3'] as const).forEach((t) => {
       const pKey = t === '1' ? 't1' : t === '2' ? 't2' : 't3';
       let rows: Array<{ class_label?: string; receipt_no?: string; payment_date?: string; amount?: number }> = [];
-      let usedYr = String(startYr);
+      const usedYr = targetYear;
       try {
-        const directRaw =
-          localStorage.getItem(`${prefix}${startYr}_T${t}`)
-          || localStorage.getItem(`rillcod_manual_sheet_v1_${schoolId}_${startYr}_${t}`);
+        const directRaw = localStorage.getItem(`${prefix}${targetYear}_T${t}`);
         if (directRaw && directRaw !== '[]') {
           rows = JSON.parse(directRaw);
-        } else if (latestKeyByTerm[t]) {
-          const fallbackRaw = localStorage.getItem(latestKeyByTerm[t]!.key);
-          if (fallbackRaw) {
-            rows = JSON.parse(fallbackRaw);
-            usedYr = latestKeyByTerm[t]!.yr;
-          }
         }
       } catch { /* ignore */ }
       if (!Array.isArray(rows) || rows.length === 0) return;
@@ -769,6 +774,69 @@ export function SpecialSettlementSheetPanel({
         activeTerm: next[0],
       };
     });
+  };
+
+  const handleClearAndResync = () => {
+    if (typeof window === 'undefined') return;
+    try {
+      const toRemove: string[] = [];
+      const settPrefix = `rillcod_special_settlement_${schoolId || 'default'}_`;
+      const legacyPrefix = `rillcod_manual_sheet_v1_${schoolId || 'default'}_`;
+      for (let i = 0; i < localStorage.length; i++) {
+        const k = localStorage.key(i);
+        if (!k) continue;
+        if (k.startsWith(settPrefix) || k.startsWith(legacyPrefix)) {
+          toRemove.push(k);
+        }
+      }
+      toRemove.forEach((k) => localStorage.removeItem(k));
+    } catch { /* ignore */ }
+
+    const nextWof = /word\s+of\s+faith/i.test(schoolName || '') || !schoolName;
+    const guessedSec: SettlementSection = /secondary|college|high\s+school|jss|sss/i.test(schoolName || '')
+      ? 'secondary'
+      : 'primary';
+    const guessedReg = readRegistersForSection(guessedSec);
+    const altSec: SettlementSection = guessedSec === 'primary' ? 'secondary' : 'primary';
+    const altReg = guessedReg.foundTerms.length === 0 ? readRegistersForSection(altSec) : null;
+    const resolvedSec: SettlementSection = altReg && altReg.foundTerms.length > 0 ? altSec : guessedSec;
+    const liveReg = resolvedSec === altSec && altReg ? altReg : guessedReg;
+    const hasLive = liveReg.foundTerms.length > 0;
+    const fallbackTerm: SettlementTermKey = termNumber === '2' || termNumber === '3' ? termNumber : '1';
+
+    loadedKeyRef.current = makeStorageKey(resolvedSec);
+    setCfg({
+      section: resolvedSec,
+      documentTitle: buildOfficialHeading(schoolName, resolvedSec),
+      sessionLabel: defaultSessionLabel,
+      scopeMode: hasLive ? (liveReg.foundTerms.length === 1 ? 'single_term' : 'full_session') : 'single_term',
+      activeTerm: hasLive ? liveReg.foundTerms[0] : fallbackTerm,
+      includedTerms: hasLive ? liveReg.foundTerms : [fallbackTerm],
+      enableDeduction: nextWof,
+      deductionLabel: 'LESS FOR SCHOOL FACILITIES',
+      includeSchoolShareDoc: nextWof,
+      grossPerPupil: hasLive && liveReg.inferredGross > 0
+        ? String(liveReg.inferredGross)
+        : (defaultFlatRate && parseFloat(defaultFlatRate) > 0 ? defaultFlatRate : WOF_DEFAULTS.grossPerPupil),
+      facilitiesPerPupil: nextWof ? WOF_DEFAULTS.facilitiesPerPupil : '0',
+      sssGrossPerPupil: hasLive && liveReg.inferredSssGross > 0
+        ? String(liveReg.inferredSssGross)
+        : (defaultFlatRate && parseFloat(defaultFlatRate) > 0 ? defaultFlatRate : WOF_DEFAULTS.grossPerPupil),
+      sssFacilitiesPerPupil: nextWof ? WOF_DEFAULTS.facilitiesPerPupil : '0',
+      rillcodPct: nextWof ? WOF_DEFAULTS.rillcodPct : (defaultRillcodPct || '70'),
+      pupils: hasLive ? liveReg.pupils : { t1: '', t2: '', t3: '' },
+      sssPupils: hasLive ? liveReg.sssPupils : { t1: '', t2: '', t3: '' },
+      sourceAudits: hasLive ? liveReg.audits : {},
+      schoolShareRecipients: (nextWof ? WOF_DEFAULT_RECIPIENTS : STANDARD_DEFAULT_RECIPIENTS).map((r) => ({ ...r })),
+      preparedBy: nextWof ? WOF_DEFAULTS.preparedBy : '',
+      auditedBy: nextWof ? WOF_DEFAULTS.auditedBy : '',
+      approvedBy: nextWof ? WOF_DEFAULTS.approvedBy : '',
+    });
+    toast.success(
+      hasLive
+        ? `Cleared stale cache & rebuilt from live ${liveReg.foundTerms.map((t) => `Term ${t}`).join(', ')} registers.`
+        : 'Cleared stale settlement cache (no saved register rows found for this school).',
+    );
   };
 
   const syncAllTermsFromRegisters = () => {
@@ -1743,6 +1811,14 @@ ${autoPrint ? '<script>window.onload = () => { setTimeout(() => window.print(), 
               ← SBS Register
             </button>
           )}
+          <button
+            type="button"
+            onClick={handleClearAndResync}
+            className="rounded-lg border border-rose-500/40 bg-rose-500/10 hover:bg-rose-500/15 px-2.5 py-1.5 text-[11px] font-black text-rose-700 dark:text-rose-300 transition-colors"
+            title="Wipe all stale cached settlement data for this school and rebuild automatically from live SBS registers"
+          >
+            Clear &amp; Resync
+          </button>
           <button
             type="button"
             onClick={() => {

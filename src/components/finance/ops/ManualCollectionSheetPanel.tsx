@@ -724,6 +724,31 @@ export function ManualCollectionSheetPanel({
     } catch { /* ignore */ }
   };
 
+  const handleClearAllSavedRegisters = () => {
+    if (!schoolId || typeof window === 'undefined') return;
+    if (!window.confirm('Clear all saved SBS registers and stale settlement cache for this school?')) return;
+    try {
+      const toRemove: string[] = [];
+      const p1 = `rillcod_manual_collection_sheet_${schoolId}_`;
+      const p2 = `rillcod_manual_sheet_v1_${schoolId}_`;
+      const p3 = `rillcod_special_settlement_${schoolId}_`;
+      for (let i = 0; i < localStorage.length; i++) {
+        const k = localStorage.key(i);
+        if (!k) continue;
+        if (k.startsWith(p1) || k.startsWith(p2) || k.startsWith(p3)) {
+          toRemove.push(k);
+        }
+      }
+      toRemove.forEach((k) => localStorage.removeItem(k));
+    } catch { /* ignore */ }
+    setEntries([]);
+    setExcludedTermKeys([]);
+    setPreviewDoc(null);
+    setAllTermsVersion((v) => v + 1);
+    window.dispatchEvent(new Event('rillcod-manual-sheet-updated'));
+    toast.success('Cleared all saved registers & stale settlement cache for this school.');
+  };
+
   const handleRemoveRowFromTermBucket = (year: string, term: '1' | '2' | '3', rowUid: string, studentName: string) => {
     if (!schoolId || typeof window === 'undefined') return;
     const key = `rillcod_manual_collection_sheet_${schoolId}_${year}_T${term}`;
@@ -3390,6 +3415,16 @@ ${autoPrint ? '<script>window.onload = () => { setTimeout(() => window.print(), 
               >
                 {showAddTermPicker ? 'Close' : '+ Add Term / Session'}
               </button>
+              {allSavedTermBuckets.length > 0 && (
+                <button
+                  type="button"
+                  onClick={handleClearAllSavedRegisters}
+                  className="rounded-lg border border-rose-500/40 bg-rose-500/10 hover:bg-rose-500/15 px-2.5 py-1 text-[11px] font-black text-rose-700 dark:text-rose-300 transition-colors"
+                  title="Wipe all saved terms and stale settlement cache for this school so you can start completely fresh"
+                >
+                  Clear All Saved
+                </button>
+              )}
             </div>
             {showAddTermPicker && (
               <div className="flex flex-wrap items-center gap-2 rounded-xl border border-primary/30 bg-card p-2.5 text-xs">

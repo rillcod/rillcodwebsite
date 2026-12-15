@@ -571,6 +571,20 @@ export function AiFinanceBatchImportModal({
     const affectedSections = new Set<ExtractedSection>();
     const mergedByYearTerm = new Map<string, ManualSheetEntry[]>();
 
+    // In Replace mode, wipe ALL old saved terms/years & legacy keys for this school so ghost terms never linger
+    if (mergeMode === 'replace' && typeof window !== 'undefined') {
+      try {
+        const toRemove: string[] = [];
+        const p1 = `rillcod_manual_collection_sheet_${schoolId}_`;
+        const p2 = `rillcod_manual_sheet_v1_${schoolId}_`;
+        for (let i = 0; i < localStorage.length; i++) {
+          const k = localStorage.key(i);
+          if (k && (k.startsWith(p1) || k.startsWith(p2))) toRemove.push(k);
+        }
+        toRemove.forEach((k) => localStorage.removeItem(k));
+      } catch { /* ignore */ }
+    }
+
     for (const { year, term, incoming } of byYearTerm.values()) {
       affectedTerms.add(term);
       const storageKey = `rillcod_manual_collection_sheet_${schoolId}_${year}_T${term}`;
