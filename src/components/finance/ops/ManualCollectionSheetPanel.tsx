@@ -195,6 +195,7 @@ export function ManualCollectionSheetPanel({
   const [allTermsVersion, setAllTermsVersion] = useState(0);
   const [excludedTermKeys, setExcludedTermKeys] = useState<string[]>([]);
   const [splitTermsByPage, setSplitTermsByPage] = useState(false);
+  const [summaryPlacement, setSummaryPlacement] = useState<'embedded' | 'separate_page' | 'summary_only' | 'none'>('embedded');
   const [onlyMissingReceipt, setOnlyMissingReceipt] = useState(false);
 
   useEffect(() => {
@@ -1253,50 +1254,133 @@ export function ManualCollectionSheetPanel({
             .map((e, i) => renderRow(e, i + 1))
             .join('');
 
+    // Executive Term × Section (Primary / JNR / SNR) Summary Matrix
+    const classifyRowSec = (cls: string): 'primary' | 'jss' | 'sss' => {
+      if (/\b(sss|ss\s*[1-3]|senior|grade\s*1[0-2]|year\s*1[0-2])\b/i.test(cls)) return 'sss';
+      if (/\b(jss|js\s*[1-3]|junior|grade\s*[7-9]|year\s*[7-9])\b/i.test(cls)) return 'jss';
+      return 'primary';
+    };
+    const summaryBuckets = isCombinedMaster
+      ? combinedBuckets
+      : [{ key: 'cur', label: termLabel, rows: printScope, totalAmount: printTotalAmt }];
+
+    const secMatrixRows = summaryBuckets.map((b) => {
+      let priC = 0, priA = 0, jssC = 0, jssA = 0, sssC = 0, sssA = 0;
+      for (const r of b.rows) {
+        const amt = Number(r.amount) || 0;
+        const sec = classifyRowSec(r.class_label || '');
+        if (sec === 'sss') { sssC++; sssA += amt; }
+        else if (sec === 'jss') { jssC++; jssA += amt; }
+        else { priC++; priA += amt; }
+      }
+      return {
+        label: b.label,
+        priC, priA, jssC, jssA, sssC, sssA,
+        totC: b.rows.length,
+        totA: b.totalAmount,
+      };
+    });
+    const mPriC = secMatrixRows.reduce((s, x) => s + x.priC, 0);
+    const mPriA = secMatrixRows.reduce((s, x) => s + x.priA, 0);
+    const mJssC = secMatrixRows.reduce((s, x) => s + x.jssC, 0);
+    const mJssA = secMatrixRows.reduce((s, x) => s + x.jssA, 0);
+    const mSssC = secMatrixRows.reduce((s, x) => s + x.sssC, 0);
+    const mSssA = secMatrixRows.reduce((s, x) => s + x.sssA, 0);
+    const hasPri = mPriC > 0;
+    const hasJss = mJssC > 0;
+    const hasSss = mSssC > 0;
+    const fmtCell = (c: number, a: number) => c > 0 ? `<strong>${c}</strong> · ${fmtMoney(a)}` : '<span style="color:#94a3b8">—</span>';
+
+    const showSectionMatrix = mode === 'filled' && printScope.length > 0 && summaryPlacement !== 'none' && (isCombinedMaster || hasJss || hasSss);
+    const separateSummaryPage = summaryPlacement === 'separate_page' && showSectionMatrix;
+    const isSummaryOnly = summaryPlacement === 'summary_only' && mode === 'filled' && printScope.length > 0;
+
     const termBreakdownHtml =
-      isCombinedMaster && combinedBuckets.length > 1
-        ? `<div class="keep" style="margin:10px 0">
-            <div style="font-size:10px;font-weight:900;text-transform:uppercase;letter-spacing:.5px;color:#0f172a;margin-bottom:5px">Term-by-Term Summary (${combinedBuckets.length} Terms)</div>
+      showSectionMatrix
+        ? `<div class="${separateSummaryPage ? '' : 'keep'}" style="${separateSummaryPage ? 'break-before:page;page-break-before:always;padding-top:6px;' : 'margin:12px 0'}">
+            ${separateSummaryPage ? `
+              <div style="border-bottom:2px solid #0f172a;padding-bottom:6px;margin-bottom:10px;display:flex;justify-content:space-between;align-items:flex-end">
+                <div>
+                  <div style="font-size:14px;font-weight:900;text-transform:uppercase;color:#0f172a">Executive Term &amp; Section Summary Sheet</div>
+                  <div style="font-size:10.5px;color:#475569;font-weight:700">${escapeHtml(schoolName || 'Partner School')} · Ref ${escapeHtml(docRef)} · ${today}</div>
+                </div>
+                <div style="font-size:10.5px;font-weight:800;color:#0f172a">${printScope.length} Students · ${fmtMoney(printTotalAmt)}</div>
+              </div>
+            ` : `<div style="font-size:10.5px;font-weight:900;text-transform:uppercase;letter-spacing:.5px;color:#0f172a;margin-bottom:5px">Term-by-Term Section Summary (Primary · JNR · SNR)</div>`}
             <table>
               <thead>
                 <tr>
                   <th>Session &amp; Term</th>
-                  <th style="text-align:center">Students</th>
-                  <th style="text-align:center">Receipted</th>
-                  <th style="text-align:right">Gross Total (${currency === 'USD' ? '$' : '₦'})</th>
-                  ${showSplit ? `<th style="text-align:right">School (${sPct}%)</th><th style="text-align:right">Rillcod (${rPct}%)</th>` : ''}
+                  ${hasPri ? '<th style="text-align:center">Primary</th>' : ''}
+                  ${hasJss ? '<th style="text-align:center">Junior Sec (JNR)</th>' : ''}
+                  ${hasSss ? '<th style="text-align:center">Senior Sec (SNR)</th>' : ''}
+                  <th style="text-align:right">Term Total</th>
                 </tr>
               </thead>
               <tbody>
-                ${combinedBuckets.map((b) => {
-                  const bRec = b.rows.filter((x) => Boolean(x.receipt_no?.trim())).length;
-                  const bRil = Math.round((b.totalAmount * rPct) / 100);
-                  const bSch = Math.max(0, b.totalAmount - bRil);
-                  return `<tr>
-                    <td style="font-weight:800">${escapeHtml(b.label)}</td>
-                    <td style="text-align:center;font-weight:700">${b.rows.length}</td>
-                    <td style="text-align:center">${bRec}</td>
-                    <td style="text-align:right;font-weight:800">${fmtMoney(b.totalAmount)}</td>
-                    ${showSplit ? `<td style="text-align:right">${fmtMoney(bSch)}</td><td style="text-align:right;font-weight:800">${fmtMoney(bRil)}</td>` : ''}
-                  </tr>`;
-                }).join('')}
+                ${secMatrixRows.map((row) => `<tr>
+                  <td style="font-weight:800;color:#0f172a">${escapeHtml(row.label)}</td>
+                  ${hasPri ? `<td style="text-align:center">${fmtCell(row.priC, row.priA)}</td>` : ''}
+                  ${hasJss ? `<td style="text-align:center">${fmtCell(row.jssC, row.jssA)}</td>` : ''}
+                  ${hasSss ? `<td style="text-align:center">${fmtCell(row.sssC, row.sssA)}</td>` : ''}
+                  <td style="text-align:right;font-weight:900;color:#0f172a">${row.totC} · ${fmtMoney(row.totA)}</td>
+                </tr>`).join('')}
               </tbody>
               <tfoot>
                 <tr style="background:#f1f5f9;font-weight:900;border-top:2px solid #0f172a">
-                  <td>CONSOLIDATED GRAND TOTAL</td>
-                  <td style="text-align:center">${printScope.length}</td>
-                  <td style="text-align:center">${receiptedCount}</td>
-                  <td style="text-align:right">${fmtMoney(printTotalAmt)}</td>
-                  ${showSplit ? `<td style="text-align:right">${fmtMoney(printSchoolAmt)}</td><td style="text-align:right">${fmtMoney(printRillcodAmt)}</td>` : ''}
+                  <td style="text-transform:uppercase">CONSOLIDATED TOTAL</td>
+                  ${hasPri ? `<td style="text-align:center">${fmtCell(mPriC, mPriA)}</td>` : ''}
+                  ${hasJss ? `<td style="text-align:center">${fmtCell(mJssC, mJssA)}</td>` : ''}
+                  ${hasSss ? `<td style="text-align:center">${fmtCell(mSssC, mSssA)}</td>` : ''}
+                  <td style="text-align:right;font-size:12.5px">${printScope.length} · ${fmtMoney(printTotalAmt)}</td>
                 </tr>
               </tfoot>
             </table>
+            ${showSplit ? `
+              <table style="margin-top:8px">
+                <thead>
+                  <tr>
+                    <th>Section Revenue Split (${rPct}% Rillcod / ${sPct}% School)</th>
+                    <th style="text-align:center">Students</th>
+                    <th style="text-align:right">Gross Total</th>
+                    <th style="text-align:right">School (${sPct}%)</th>
+                    <th style="text-align:right">Net to Rillcod (${rPct}%)</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  ${[
+                    hasPri ? { name: 'Primary Section', c: mPriC, a: mPriA } : null,
+                    hasJss ? { name: 'Junior Secondary (JNR)', c: mJssC, a: mJssA } : null,
+                    hasSss ? { name: 'Senior Secondary (SNR)', c: mSssC, a: mSssA } : null,
+                  ].filter((x): x is { name: string; c: number; a: number } => Boolean(x)).map((sRow) => {
+                    const ril = Math.round((sRow.a * rPct) / 100);
+                    const sch = Math.max(0, sRow.a - ril);
+                    return `<tr>
+                      <td style="font-weight:800">${sRow.name}</td>
+                      <td style="text-align:center;font-weight:700">${sRow.c}</td>
+                      <td style="text-align:right;font-weight:700">${fmtMoney(sRow.a)}</td>
+                      <td style="text-align:right">${fmtMoney(sch)}</td>
+                      <td style="text-align:right;font-weight:800">${fmtMoney(ril)}</td>
+                    </tr>`;
+                  }).join('')}
+                </tbody>
+                <tfoot>
+                  <tr style="background:#f1f5f9;font-weight:900;border-top:2px solid #0f172a">
+                    <td>GRAND TOTAL</td>
+                    <td style="text-align:center">${printScope.length}</td>
+                    <td style="text-align:right">${fmtMoney(printTotalAmt)}</td>
+                    <td style="text-align:right">${fmtMoney(printSchoolAmt)}</td>
+                    <td style="text-align:right">${fmtMoney(printRillcodAmt)}</td>
+                  </tr>
+                </tfoot>
+              </table>
+            ` : ''}
           </div>`
         : '';
 
     const classSummaryHtml =
       termBreakdownHtml ||
-      (mode === 'filled' && (isExecutive || (useClassGrouping && printGroups.length > 1))
+      (mode === 'filled' && summaryPlacement !== 'none' && (isExecutive || (useClassGrouping && printGroups.length > 1))
         ? buildClassSummaryTableHtml(printGroups, {
           accentHex: isCompact ? '1e293b' : '0f766e',
           fmtMoney,
@@ -1410,7 +1494,7 @@ tbody tr.class-band td{background:${isCompact ? '#f1f5f9' : '#ccfbf1'}!important
   ${mode === 'filled' && rateNum > 0 ? `<div><strong>Rate:</strong> ${fmtMoney(rateNum)}</div>` : ''}
 </div>
 
-${!isExecutive ? (isCombinedMaster && splitTermsByPage ? combinedBuckets.map((b, bIdx) => {
+${!isExecutive && !isSummaryOnly ? (isCombinedMaster && splitTermsByPage ? combinedBuckets.map((b, bIdx) => {
   const bRec = b.rows.filter((x) => Boolean(x.receipt_no?.trim())).length;
   return `<div style="${bIdx > 0 ? 'break-before:page;page-break-before:always;padding-top:4px;' : ''}">
     <div style="display:flex;justify-content:space-between;align-items:center;background:#0f172a;color:#fff;padding:7px 10px;border-radius:5px 5px 0 0;font-size:11px;font-weight:900;text-transform:uppercase;letter-spacing:.4px">
@@ -2643,13 +2727,25 @@ ${autoPrint ? '<script>window.onload = () => { setTimeout(() => window.print(), 
                     Split by Page
                   </button>
                 </div>
+                <select
+                  aria-label="Summary sheet placement"
+                  value={summaryPlacement}
+                  onChange={(e) => setSummaryPlacement(e.target.value as typeof summaryPlacement)}
+                  className="min-h-8 px-2 py-1 rounded-lg border border-border bg-background text-[11px] font-black text-foreground"
+                  title="Choose how the Primary / JNR / SNR Term-by-Term Summary appears on print"
+                >
+                  <option value="embedded">Summary: Embedded</option>
+                  <option value="separate_page">Summary: Separate Sheet</option>
+                  <option value="summary_only">Summary Sheet Only</option>
+                  <option value="none">No Summary Table</option>
+                </select>
                 <input
                   type="search"
                   aria-label="Search across all terms"
                   value={sheetSearch}
                   onChange={(e) => setSheetSearch(e.target.value)}
                   placeholder="Search…"
-                  className="w-28 sm:w-40 min-h-8 px-2.5 py-1 rounded-lg border border-border bg-background text-xs text-foreground"
+                  className="w-28 sm:w-36 min-h-8 px-2.5 py-1 rounded-lg border border-border bg-background text-xs text-foreground"
                 />
                 <select
                   aria-label="Sort master register"
@@ -2664,6 +2760,25 @@ ${autoPrint ? '<script>window.onload = () => { setTimeout(() => window.print(), 
                 </select>
               </div>
             </div>
+
+            {/* Live Primary / JNR / SNR Section Breakdown Strip */}
+            {(() => {
+              const allRows = selectedTermBuckets.flatMap((b) => b.rows);
+              let pC = 0, jC = 0, sC = 0;
+              for (const r of allRows) {
+                const c = r.class_label || '';
+                if (/\b(sss|ss\s*[1-3]|senior|grade\s*1[0-2]|year\s*1[0-2])\b/i.test(c)) sC++;
+                else if (/\b(jss|js\s*[1-3]|junior|grade\s*[7-9]|year\s*[7-9])\b/i.test(c)) jC++;
+                else pC++;
+              }
+              return (
+                <div className="flex flex-wrap items-center gap-2 text-[11px] font-bold text-emerald-950 dark:text-emerald-200">
+                  {pC > 0 && <span className="rounded-md bg-card border border-border px-2 py-0.5">Primary: <strong>{pC}</strong></span>}
+                  {jC > 0 && <span className="rounded-md bg-card border border-border px-2 py-0.5">JNR (JSS): <strong>{jC}</strong></span>}
+                  {sC > 0 && <span className="rounded-md bg-card border border-border px-2 py-0.5">SNR (SSS): <strong>{sC}</strong></span>}
+                </div>
+              );
+            })()}
 
             {/* Intelligent Checkboxes: Pick Any Combination of Saved Terms & Years */}
             <div className="flex flex-wrap items-center gap-1.5">
