@@ -4257,7 +4257,7 @@ body{background:#fff;color:#111;-webkit-print-color-adjust:exact;print-color-adj
                     toast.info('Tap browser Share → Print / Save as PDF.');
                   }
                 }}
-                className="inline-flex min-h-10 items-center justify-center gap-1 rounded-lg bg-slate-900 hover:bg-slate-800 px-3 py-1.5 text-xs font-black text-white transition-colors"
+                className="inline-flex min-h-10 items-center justify-center gap-1 rounded-lg bg-primary hover:bg-primary/90 px-3 py-1.5 text-xs font-black text-primary-foreground transition-colors"
               >
                 <PrinterIcon className="w-3.5 h-3.5" /> Print / PDF
               </button>
