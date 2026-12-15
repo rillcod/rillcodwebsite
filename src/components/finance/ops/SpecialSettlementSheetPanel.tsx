@@ -253,6 +253,7 @@ export function SpecialSettlementSheetPanel({
       enableDeduction: isWof,
       deductionLabel: 'LESS FOR SCHOOL FACILITIES',
       includeSchoolShareDoc: isWof,
+      doc2PerTerm: true,
       grossPerPupil: defaultFlatRate && parseFloat(defaultFlatRate) > 0 ? defaultFlatRate : WOF_DEFAULTS.grossPerPupil,
       facilitiesPerPupil: isWof ? WOF_DEFAULTS.facilitiesPerPupil : '0',
       sssGrossPerPupil: defaultFlatRate && parseFloat(defaultFlatRate) > 0 ? defaultFlatRate : WOF_DEFAULTS.grossPerPupil,
@@ -586,6 +587,7 @@ export function SpecialSettlementSheetPanel({
       enableDeduction: nextWof,
       deductionLabel: 'LESS FOR SCHOOL FACILITIES',
       includeSchoolShareDoc: nextWof,
+      doc2PerTerm: true,
       grossPerPupil: hasLiveReg && liveReg.inferredGross > 0
         ? String(liveReg.inferredGross)
         : (defaultFlatRate && parseFloat(defaultFlatRate) > 0 ? defaultFlatRate : WOF_DEFAULTS.grossPerPupil),
@@ -817,6 +819,7 @@ export function SpecialSettlementSheetPanel({
       enableDeduction: nextWof,
       deductionLabel: 'LESS FOR SCHOOL FACILITIES',
       includeSchoolShareDoc: nextWof,
+      doc2PerTerm: true,
       grossPerPupil: hasLive && liveReg.inferredGross > 0
         ? String(liveReg.inferredGross)
         : (defaultFlatRate && parseFloat(defaultFlatRate) > 0 ? defaultFlatRate : WOF_DEFAULTS.grossPerPupil),

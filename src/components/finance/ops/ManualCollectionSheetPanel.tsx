@@ -207,6 +207,7 @@ export function ManualCollectionSheetPanel({
   const [allTermsVersion, setAllTermsVersion] = useState(0);
   const [excludedTermKeys, setExcludedTermKeys] = useState<string[]>([]);
   const [yearFilter, setYearFilter] = useState<string>('all');
+  const [segregateByTerm, setSegregateByTerm] = useState<boolean>(true);
   const [segregateByYear, setSegregateByYear] = useState<boolean>(true);
   const [segregateBySection, setSegregateBySection] = useState<boolean>(true);
   const [splitTermsByPage, setSplitTermsByPage] = useState(false);
@@ -1639,7 +1640,9 @@ export function ManualCollectionSheetPanel({
           )
           .join('')
         : isCombinedMaster && !splitTermsByPage
-          ? (() => {
+          ? !segregateByTerm
+            ? printScope.map((e, i) => renderRow(e, i + 1)).join('')
+            : (() => {
             const yearGroups = new Map<string, typeof combinedBuckets>();
             for (const b of combinedBuckets) {
               const list = yearGroups.get(b.year);
@@ -2284,6 +2287,7 @@ ${autoPrint ? '<script>window.onload = () => { setTimeout(() => window.print(), 
     allTermsVersion,
     excludedTermKeys,
     yearFilter,
+    segregateByTerm,
     segregateByYear,
     segregateBySection,
     splitTermsByPage,
@@ -3492,6 +3496,17 @@ ${autoPrint ? '<script>window.onload = () => { setTimeout(() => window.print(), 
                 </div>
                 <button
                   type="button"
+                  onClick={() => setSegregateByTerm((v) => !v)}
+                  className={`min-h-8 px-2.5 py-1 rounded-lg border text-[11px] font-black transition-colors ${segregateByTerm
+                    ? 'border-primary bg-primary text-primary-foreground shadow-sm'
+                    : 'border-border bg-card text-muted-foreground hover:text-foreground'
+                    }`}
+                  title="Segregate the document Term by Term (1st, 2nd, 3rd Term) with a Term Subtotal before the Grand Total"
+                >
+                  {segregateByTerm ? '✓ By Term' : 'By Term'}
+                </button>
+                <button
+                  type="button"
                   onClick={() => setSegregateByYear((v) => !v)}
                   className={`min-h-8 px-2.5 py-1 rounded-lg border text-[11px] font-black transition-colors ${segregateByYear
                     ? 'border-primary bg-primary text-primary-foreground shadow-sm'
@@ -4101,6 +4116,16 @@ ${autoPrint ? '<script>window.onload = () => { setTimeout(() => window.print(), 
                     <option value="junior_secondary">JNR (JSS)</option>
                     <option value="senior_secondary">SNR (SSS)</option>
                   </select>
+                  <button
+                    type="button"
+                    onClick={() => setSegregateByTerm((v) => !v)}
+                    className={`rounded-lg border px-2 py-0.5 text-[11px] font-black transition-colors ${segregateByTerm
+                      ? 'border-primary bg-primary text-primary-foreground'
+                      : 'border-border bg-card text-muted-foreground hover:text-foreground'
+                      }`}
+                  >
+                    {segregateByTerm ? '✓ By Term' : 'By Term'}
+                  </button>
                   <button
                     type="button"
                     onClick={() => setSegregateByYear((v) => !v)}
