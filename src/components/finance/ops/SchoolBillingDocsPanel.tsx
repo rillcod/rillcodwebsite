@@ -491,8 +491,8 @@ export function SchoolBillingDocsPanel() {
   const [groupPdfByClass, setGroupPdfByClass] = useState(true);
   /** Default true: show the bottom summary bar/table below the student table on printed PDFs. */
   const [showBottomSummary, setShowBottomSummary] = useState(true);
-  /** Show Rillcod % vs School % remittance split on Payment Register & Billing Statement. */
-  const [showDocSplit, setShowDocSplit] = useState(true);
+  /** Optional: Rillcod % vs School % remittance split on Payment Register & Billing Statement (off = clean document without percentages). */
+  const [showDocSplit, setShowDocSplit] = useState(false);
   const [docRillcodPct, setDocRillcodPct] = useState('70');
   /** Default true: exclude unconfirmed 3rd-term carryover students unless they already have a receipt/invoice. */
   const [currentSessionOnly, setCurrentSessionOnly] = useState(true);

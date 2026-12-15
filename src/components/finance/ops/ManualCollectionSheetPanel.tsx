@@ -246,7 +246,8 @@ export function ManualCollectionSheetPanel({
   // Pricing & Revenue Split
   const [unitPrice, setUnitPrice] = useState(defaultRate || '');
   const [classPrices, setClassPrices] = useState<Record<string, string>>({});
-  const [showSplit, setShowSplit] = useState(true);
+  // Revenue split is OPTIONAL: documents are clean (no percentages) unless you switch it on in "Revenue Split".
+  const [showSplit, setShowSplit] = useState(false);
   const [rillcodPct, setRillcodPct] = useState('70');
 
   // Collapsible drawers
