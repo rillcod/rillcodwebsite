@@ -437,7 +437,9 @@ export function ManualCollectionSheetPanel({
         setSystemStudents((json.data.students ?? []) as SystemStudent[]);
         setTermReportCount(Number(json.data.termReportCount ?? 0));
         const agreedRate = json.data.billingRate?.rate;
-        if (typeof agreedRate === 'number' && agreedRate > 0 && typeof window !== 'undefined') {
+        // Only adopt a school's agreed rate as the Rillcod share when it is a genuine percentage (1–100).
+        // The split is always visible & editable in the "Revenue Split" control, so nothing is applied silently.
+        if (typeof agreedRate === 'number' && agreedRate > 0 && agreedRate <= 100 && typeof window !== 'undefined') {
           const savedRaw = pricingStorageKey ? localStorage.getItem(pricingStorageKey) : null;
           if (!savedRaw) setRillcodPct(String(agreedRate));
         }
@@ -2546,6 +2548,71 @@ ${autoPrint ? '<script>window.onload = () => { setTimeout(() => window.print(), 
               Options ▾
             </button>
           </div>
+        </div>
+
+        {/* Always-visible Revenue Split control (Rillcod : School) — edits flow live into Preview, Print, PDF, Word & Excel */}
+        <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-border/60">
+          <label className="inline-flex cursor-pointer items-center gap-1.5 text-xs font-black text-foreground">
+            <input
+              type="checkbox"
+              aria-label="Show revenue split on document"
+              checked={showSplit}
+              onChange={(e) => {
+                setShowSplit(e.target.checked);
+                savePricingPrefs(unitPrice, rillcodPct, e.target.checked);
+              }}
+              className="h-4 w-4 accent-primary"
+            />
+            <span>Revenue Split</span>
+          </label>
+          {showSplit && (
+            <>
+              <div className="inline-flex items-center gap-1 rounded-lg border border-border bg-background px-2 py-0.5">
+                <span className="text-[10px] font-black uppercase text-muted-foreground">Rillcod</span>
+                <input
+                  type="number"
+                  inputMode="decimal"
+                  min={0}
+                  max={100}
+                  step="0.5"
+                  aria-label="Rillcod percentage"
+                  value={rillcodPct}
+                  onChange={(e) => {
+                    const v = e.target.value;
+                    setRillcodPct(v);
+                    savePricingPrefs(unitPrice, v, showSplit);
+                  }}
+                  className="w-14 min-h-8 bg-transparent text-center text-sm font-black text-foreground tabular-nums focus:outline-none"
+                />
+                <span className="text-xs font-black text-muted-foreground">%</span>
+              </div>
+              <span className="text-xs font-black text-muted-foreground">:</span>
+              <div className="inline-flex items-center gap-1 rounded-lg border border-border bg-muted/40 px-2 py-0.5">
+                <span className="text-[10px] font-black uppercase text-muted-foreground">School</span>
+                <span className="w-14 text-center text-sm font-black text-foreground tabular-nums">
+                  {Math.max(0, Math.round((100 - (Math.min(100, Math.max(0, parseFloat(rillcodPct) || 0)))) * 100) / 100)}
+                </span>
+                <span className="text-xs font-black text-muted-foreground">%</span>
+              </div>
+              <div className="flex items-center gap-1">
+                {['15', '20', '30', '50', '70'].map((p) => (
+                  <button
+                    key={p}
+                    type="button"
+                    onClick={() => {
+                      setRillcodPct(p);
+                      savePricingPrefs(unitPrice, p, showSplit);
+                      toast.success(`Split set: Rillcod ${p}% · School ${100 - Number(p)}%`);
+                    }}
+                    className={`min-h-8 px-2 rounded-lg border text-[11px] font-black transition-colors ${rillcodPct === p ? 'bg-primary text-primary-foreground border-primary' : 'bg-card text-foreground border-border hover:bg-muted'}`}
+                    title={`Rillcod ${p}% / School ${100 - Number(p)}%`}
+                  >
+                    {p}:{100 - Number(p)}
+                  </button>
+                ))}
+              </div>
+            </>
+          )}
         </div>
 
         {/* Collapsible Optional Drawers */}

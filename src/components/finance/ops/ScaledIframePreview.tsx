@@ -49,20 +49,29 @@ export function ScaledIframePreview({
     }
   };
 
+  // Keep the last measured height while HTML refreshes (no collapse-to-minHeight flicker on live edits)
   useEffect(() => {
-    setHeight(minHeight);
-  }, [html, srcUrl, minHeight]);
+    const t1 = setTimeout(measureIframeHeight, 120);
+    const t2 = setTimeout(measureIframeHeight, 450);
+    return () => {
+      clearTimeout(t1);
+      clearTimeout(t2);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [html, srcUrl]);
 
   useEffect(() => {
     const el = containerRef.current;
     if (!el) return;
     const update = () => {
-      if (el.clientWidth > 0) {
-        setFitScale(Math.min(1, Math.max(0.28, (el.clientWidth - 4) / baseWidth)));
-      }
+      // offsetWidth is unaffected by the inner scrollbar appearing/disappearing, so the scale can't oscillate (44% glitch)
+      const w = el.offsetWidth;
+      if (w <= 0) return;
+      const next = Math.round(Math.min(1, Math.max(0.28, (w - 8) / baseWidth)) * 100) / 100;
+      setFitScale((prev) => (Math.abs(prev - next) < 0.015 ? prev : next));
     };
     update();
-    const ro = new ResizeObserver(update);
+    const ro = new ResizeObserver(() => requestAnimationFrame(update));
     ro.observe(el);
     return () => ro.disconnect();
   }, [baseWidth]);
