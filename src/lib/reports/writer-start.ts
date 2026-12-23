@@ -11,6 +11,8 @@ export type WriterSessionMeta = {
   _step?: string;
   _sessionDone?: boolean;
   _selectedStudentId?: string | null;
+  /** The saved report that was open, so returning opens the same one. */
+  _reportId?: string | null;
   _currentStudentIdx?: number;
   _courseConfirmationKey?: string;
   _periodUnlocked?: boolean;
@@ -47,6 +49,7 @@ export function parseWriterSession(raw: string | null | undefined): {
       _step,
       _sessionDone,
       _selectedStudentId,
+      _reportId,
       _currentStudentIdx,
       _courseConfirmationKey,
       _periodUnlocked,

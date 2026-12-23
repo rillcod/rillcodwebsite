@@ -1,6 +1,7 @@
 // @refresh reset
 'use client';
 
+import { allRows } from '@/lib/supabase/fetch-all-rows';
 import { useState, useEffect } from 'react';
 import { useParams, useRouter } from 'next/navigation';
 import Link from 'next/link';
@@ -115,7 +116,7 @@ export default function CourseDetailPage() {
             if (role === 'school' && profile?.school_id) {
               q = q.eq('portal_users.school_id', profile.school_id);
             }
-            enrollRes = await q;
+            enrollRes = await allRows(q);
           } else {
             enrollRes = await supabase.from('enrollments')
               .select('id, status, enrollment_date')

@@ -1,3 +1,4 @@
+import { allRows } from '@/lib/supabase/fetch-all-rows';
 import { NextRequest, NextResponse } from 'next/server';
 import { createClient } from '@supabase/supabase-js';
 import { createClient as createServerClient } from '@/lib/supabase/server';
@@ -44,11 +45,11 @@ async function getAllowedRecipientIds(admin: ReturnType<typeof adminClient>, cal
     const schoolIds = await getTeacherSchoolIds(caller.id, me?.school_id ?? null);
     if (schoolIds.length === 0) return [] as string[];
 
-    const { data: peers } = await admin
+    const { data: peers } = await allRows(admin
       .from('portal_users')
       .select('id, role, school_id')
       .eq('is_active', true)
-      .in('role', ['admin', 'teacher', 'school', 'parent', 'student']);
+      .in('role', ['admin', 'teacher', 'school', 'parent', 'student']));
 
     return (peers ?? [])
       .filter((u: any) => {
@@ -66,11 +67,11 @@ async function getAllowedRecipientIds(admin: ReturnType<typeof adminClient>, cal
       .single();
     if (!me?.school_id) return [] as string[];
 
-    const { data: peers } = await admin
+    const { data: peers } = await allRows(admin
       .from('portal_users')
       .select('id, role, school_id')
       .eq('is_active', true)
-      .in('role', ['admin', 'teacher', 'school', 'parent', 'student']);
+      .in('role', ['admin', 'teacher', 'school', 'parent', 'student']));
 
     return (peers ?? [])
       .filter((u: any) => {
@@ -154,7 +155,7 @@ async function getAllowedRecipientIds(admin: ReturnType<typeof adminClient>, cal
       return [] as string[];
     }
 
-    const { data: children } = await childQuery;
+    const { data: children } = await allRows(childQuery);
     for (const c of children ?? []) {
       if ((c as any).school_id) schoolIds.add((c as any).school_id);
       const cls = (c as any).current_class || (c as any).section || (c as any).grade_level;

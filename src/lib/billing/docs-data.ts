@@ -6,7 +6,7 @@ import {
   shouldReplaceRosterRow,
   type StudentSessionStatus,
 } from '@/lib/academic/session-scope';
-import { fetchAllSupabaseRows } from '@/lib/supabase/fetch-all-rows';
+import { allRows, fetchAllSupabaseRows } from '@/lib/supabase/fetch-all-rows';
 
 export type BillingDocsStudent = {
   id: string;
@@ -118,7 +118,7 @@ async function loadClassifiedSchoolStudents(
   }
 
   const [stuRes, termRes, classesRes, reportsRes, targetTermRowRes] = await Promise.all([
-    stuQuery,
+    allRows(stuQuery),
     db
       .from('academic_terms')
       .select('id')
@@ -140,7 +140,7 @@ async function loadClassifiedSchoolStudents(
             .limit(2000);
           if (targetTermLabel) q = q.eq('report_term', targetTermLabel);
           if (targetPeriod) q = q.eq('report_period', targetPeriod);
-          return q;
+          return allRows(q);
         })()
       : Promise.resolve({ data: [] as any[], error: null }),
     isHistoricalPeriodRequested && targetPeriod && options?.termNumber
@@ -340,7 +340,7 @@ export async function loadAttendanceRosterData(schoolId: string, dateFrom: strin
   const db = billingDocsDb();
   // attendance.student_id → students(id); attendance.user_id → portal_users(id).
   // Live data is keyed on user_id (portal). Hint the FK or PostgREST cannot resolve the join.
-  const { data, error } = await db
+  const { data, error } = await allRows(db
     .from('attendance')
     .select(`
       user_id, status,
@@ -351,7 +351,7 @@ export async function loadAttendanceRosterData(schoolId: string, dateFrom: strin
     .not('user_id', 'is', null)
     .eq('class_sessions.classes.school_id', schoolId)
     .gte('class_sessions.session_date', dateFrom)
-    .lte('class_sessions.session_date', dateTo);
+    .lte('class_sessions.session_date', dateTo));
 
   if (error) throw new Error(error.message);
 
@@ -569,19 +569,19 @@ export async function loadCollectionDirectoryData(
 
   const [schoolRes, portalRes, regStudentsRes, receiptsRes, reportsRes, billingRate] = await Promise.all([
     db.from('schools').select('id, name').eq('id', schoolId).maybeSingle(),
-    db
+    allRows(db
       .from('portal_users')
       .select('id, full_name, grade, section_class, is_active')
       .eq('role', 'student')
       .eq('school_id', schoolId)
       .order('full_name')
-      .limit(2000),
-    db
+      .limit(2000)),
+    allRows(db
       .from('students')
       .select('id, user_id, full_name, grade_level, status')
       .eq('school_id', schoolId)
       .order('full_name')
-      .limit(2000),
+      .limit(2000)),
     db
       .from('receipts')
       .select('id, receipt_number, amount, student_id, issued_at')
@@ -598,7 +598,7 @@ export async function loadCollectionDirectoryData(
             .limit(2000);
           if (targetTermLabel) q = q.eq('report_term', targetTermLabel);
           if (targetPeriod) q = q.eq('report_period', targetPeriod);
-          return q;
+          return allRows(q);
         })()
       : Promise.resolve({ data: [] as any[], error: null }),
     loadResolvedBillingRate(schoolId),

@@ -35,3 +35,28 @@ export async function fetchRowsByIds<T>(
     error: failed?.error ?? null,
   };
 }
+
+/**
+ * Await a list query and get every row, not just the database's first 1,000.
+ * `.limit(5000)` does not help on its own: the server still stops at 1,000 and
+ * gives no error, which is how learners and records went missing from lists.
+ *
+ *   const { data, error } = await allRows(db.from('portal_users').select('id').eq('role', 'student'));
+ *
+ * Rows are also ordered by id last, so no row is skipped or repeated between pages.
+ * Only for tables that have an `id` column. The query's own `count` is kept.
+ */
+export async function allRows<R extends { data: any; error: any }>(query: PromiseLike<R>, pageSize = 1000): Promise<R> {
+  const builder = query as any;
+  if (typeof builder.range !== 'function' || typeof builder.order !== 'function') return query;
+  const ordered = builder.order('id', { ascending: true });
+  const rows: unknown[] = [];
+  for (let from = 0; ; from += pageSize) {
+    const result = (await ordered.range(from, from + pageSize - 1)) as R;
+    // Half a list looks complete, so a failed page fails the whole read.
+    if (result.error) return { ...result, data: null };
+    const batch = Array.isArray(result.data) ? result.data : [];
+    rows.push(...batch);
+    if (batch.length < pageSize) return { ...result, data: rows };
+  }
+}

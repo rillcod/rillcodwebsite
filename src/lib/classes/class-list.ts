@@ -1,0 +1,167 @@
+import { accessCardCodeForStudent, formatAccessCardCodeDisplay } from '@/lib/access-card-code';
+import { phoneKey } from '@/lib/students/learner-match';
+
+/** Custom class lists: choose the columns, who is on it, the order, then print or save. */
+export type ListStudent = {
+  id: string; full_name: string; email?: string | null; grade?: string | null; gender?: string | null;
+  date_of_birth?: string | null; parent_name?: string | null; parent_phone?: string | null; parent_email?: string | null;
+  school_name?: string | null; class_name?: string | null; session_status?: string | null;
+};
+
+export const LIST_COLUMNS = {
+  name: 'Student', grade: 'Grade', class: 'Class', gender: 'Gender', dob: 'Date of birth',
+  parent: 'Parent name', phone: 'Parent phone', parent_email: 'Parent email', rc: 'RC number', login: 'Login email', school: 'School',
+} as const;
+export type ListColumn = keyof typeof LIST_COLUMNS;
+
+export type ListConfig = {
+  title: string;
+  columns: ListColumn[];
+  /** Empty columns to write in by hand. */
+  blanks: string[];
+  who: 'everyone' | 'this_session' | 'with_phone' | 'no_phone';
+  grade: string;
+  sort: 'name' | 'grade' | 'class';
+  group: 'none' | 'class' | 'grade';
+  paper: 'auto' | 'portrait' | 'landscape';
+  /** Empty numbered lines at the end, for names added by hand. */
+  spareRows: number;
+};
+
+const base: ListConfig = {
+  title: 'Class list', columns: ['name', 'grade'], blanks: [], who: 'this_session', grade: '',
+  sort: 'name', group: 'class', paper: 'auto', spareRows: 0,
+};
+
+export const LIST_PRESETS: Array<{ id: string; label: string; config: ListConfig }> = [
+  { id: 'contacts', label: 'Parent phone list', config: { ...base, title: 'Parent phone list', columns: ['name', 'class', 'parent', 'phone'] } },
+  { id: 'attendance', label: 'Attendance', config: { ...base, title: 'Attendance list', blanks: ['Wk 1', 'Wk 2', 'Wk 3', 'Wk 4', 'Wk 5', 'Wk 6', 'Wk 7', 'Wk 8', 'Wk 9', 'Wk 10'], paper: 'landscape' } },
+  { id: 'sign', label: 'Sign-in', config: { ...base, title: 'Sign-in list', blanks: ['Time', 'Signature'] } },
+  { id: 'pass', label: 'Pass-around paper', config: { ...base, title: 'Please check your details', columns: ['name', 'grade'], blanks: ['Correct name (if wrong)', 'Parent name', 'Parent phone'], spareRows: 8, paper: 'landscape' } },
+  { id: 'missing', label: 'No parent phone yet', config: { ...base, title: 'Parent phone needed', who: 'no_phone', blanks: ['Parent name', 'Parent phone'] } },
+  { id: 'rc', label: 'RC numbers', config: { ...base, title: 'RC number list', columns: ['name', 'grade', 'rc'] } },
+];
+
+/** Reads a saved layout safely: an old or half-written one still opens. */
+export function normalizeListConfig(raw: unknown): ListConfig {
+  const c = (raw && typeof raw === 'object' ? raw : {}) as Partial<ListConfig>;
+  const pick = <T extends string>(v: unknown, allowed: readonly T[], fallback: T) => (allowed.includes(v as T) ? (v as T) : fallback);
+  const columns = [...new Set((Array.isArray(c.columns) ? c.columns : []).filter((k): k is ListColumn => k in LIST_COLUMNS))];
+  return {
+    title: String(c.title ?? base.title).slice(0, 120),
+    columns: columns.length ? columns : base.columns,
+    blanks: (Array.isArray(c.blanks) ? c.blanks : []).map((b) => String(b).slice(0, 40)).slice(0, 20),
+    who: pick(c.who, ['everyone', 'this_session', 'with_phone', 'no_phone'], base.who),
+    grade: String(c.grade ?? ''),
+    sort: pick(c.sort, ['name', 'grade', 'class'], base.sort),
+    group: pick(c.group, ['none', 'class', 'grade'], base.group),
+    paper: pick(c.paper, ['auto', 'portrait', 'landscape'], base.paper),
+    spareRows: Math.max(0, Math.min(60, Math.trunc(Number(c.spareRows)) || 0)),
+  };
+}
+
+export function displayPhone(raw: string | null | undefined): string {
+  const ten = phoneKey(raw);
+  if (!ten) return String(raw ?? '').trim();
+  const digits = String(raw).replace(/\D/g, '');
+  // Only Nigerian numbers are rewritten to the 0803 form; others stay as typed.
+  return digits.length <= 11 || digits.startsWith('234') ? `0${ten.slice(0, 3)} ${ten.slice(3, 6)} ${ten.slice(6)}` : String(raw).trim();
+}
+
+export function listCell(s: ListStudent, column: ListColumn): string {
+  switch (column) {
+    case 'name': return s.full_name ?? '';
+    case 'grade': return s.grade ?? '';
+    case 'class': return s.class_name ?? '';
+    case 'gender': return s.gender ? s.gender.charAt(0).toUpperCase() + s.gender.slice(1).toLowerCase() : '';
+    case 'dob': return s.date_of_birth ? s.date_of_birth.slice(0, 10).split('-').reverse().join('/') : '';
+    case 'parent': return s.parent_name ?? '';
+    case 'phone': return displayPhone(s.parent_phone);
+    case 'parent_email': return s.parent_email ?? '';
+    case 'rc': return formatAccessCardCodeDisplay(accessCardCodeForStudent(s.id));
+    case 'login': return s.email ?? '';
+    case 'school': return s.school_name ?? '';
+  }
+}
+
+export type ListGroup = { label: string; rows: ListStudent[] };
+const cmp = (a?: string | null, b?: string | null) => String(a ?? '').localeCompare(String(b ?? ''), undefined, { numeric: true, sensitivity: 'base' });
+
+export function buildListGroups(students: readonly ListStudent[], config: ListConfig): ListGroup[] {
+  const seen = new Set<string>();
+  const rows = students.filter((s) => {
+    const key = `${s.id}|${s.class_name ?? ''}`;
+    if (seen.has(key)) return false;
+    seen.add(key);
+    if (config.grade && (s.grade ?? '') !== config.grade) return false;
+    if (config.who === 'this_session') return s.session_status !== 'carryover_unconfirmed';
+    if (config.who === 'with_phone') return Boolean(phoneKey(s.parent_phone));
+    if (config.who === 'no_phone') return !phoneKey(s.parent_phone);
+    return true;
+  }).sort((a, b) =>
+    (config.sort === 'grade' ? cmp(a.grade, b.grade) : config.sort === 'class' ? cmp(a.class_name, b.class_name) : 0) || cmp(a.full_name, b.full_name));
+  if (config.group === 'none') return rows.length ? [{ label: '', rows }] : [];
+  const groups = new Map<string, ListStudent[]>();
+  for (const s of rows) {
+    const label = (config.group === 'class' ? s.class_name : s.grade) || (config.group === 'class' ? 'No class' : 'No grade');
+    groups.set(label, [...(groups.get(label) ?? []), s]);
+  }
+  return [...groups].map(([label, r]) => ({ label, rows: r })).sort((a, b) => cmp(a.label, b.label));
+}
+
+/** Room each column needs, in characters. Decides the paper when it is left on automatic. */
+const WIDTH: Record<ListColumn, number> = { name: 24, grade: 8, class: 20, gender: 7, dob: 11, parent: 20, phone: 14, parent_email: 24, rc: 12, login: 24, school: 20 };
+export function listIsLandscape(config: ListConfig): boolean {
+  if (config.paper !== 'auto') return config.paper === 'landscape';
+  return config.columns.reduce((n, c) => n + WIDTH[c], 0) + config.blanks.reduce((n, b) => n + Math.max(10, b.length), 0) > 92;
+}
+
+const esc = (v: unknown) => String(v ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+
+export function classListHtml(groups: readonly ListGroup[], config: ListConfig, info: {
+  subtitle: string; origin: string; printedOn: string;
+}): string {
+  const total = groups.reduce((n, g) => n + g.rows.length, 0);
+  const span = 1 + config.columns.length + config.blanks.length;
+  const head = `<tr><th class="n">No</th>${config.columns.map((c) => `<th class="c-${c}">${LIST_COLUMNS[c]}</th>`).join('')}${config.blanks.map((b) => `<th class="b">${esc(b) || '&nbsp;'}</th>`).join('')}</tr>`;
+  const spare = (from: number) => Array.from({ length: config.spareRows }, (_, i) =>
+    `<tr class="spare"><td class="n">${from + i + 1}</td>${'<td></td>'.repeat(span - 1)}</tr>`).join('');
+  const body = groups.map((g, gi) => {
+    const label = g.label && groups.length > 1 ? `<tr class="g"><td colspan="${span}">${esc(g.label)} <span>${g.rows.length}</span></td></tr>` : '';
+    return label + g.rows.map((s, i) => `<tr><td class="n">${i + 1}</td>${config.columns.map((c) =>
+      `<td class="c-${c}">${esc(listCell(s, c))}</td>`).join('')}${'<td class="b"></td>'.repeat(config.blanks.length)}</tr>`).join('')
+      + (gi === groups.length - 1 ? spare(g.rows.length) : '');
+  }).join('') || spare(0);
+  return `<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>${esc(config.title)} - ${esc(info.subtitle)}</title><style>
+@page{size:A4 ${listIsLandscape(config) ? 'landscape' : 'portrait'};margin:10mm}
+*{box-sizing:border-box;-webkit-print-color-adjust:exact;print-color-adjust:exact}
+body{margin:0;background:#fff;color:#111827;font:10.5pt/1.3 Arial,Helvetica,sans-serif}
+header{display:flex;align-items:center;gap:10px;border-bottom:2px solid #111827;padding-bottom:7px;margin-bottom:8px}
+header img{width:40px;height:40px;object-fit:contain}h1{font-size:15pt;margin:0}header p{margin:2px 0 0;font-size:10pt;color:#374151}
+header aside{margin-left:auto;text-align:right;font-size:9.5pt;color:#374151;white-space:nowrap}
+table{width:100%;border-collapse:collapse}thead{display:table-header-group}tr{break-inside:avoid}
+th,td{border:1px solid #9ca3af;padding:5px 6px;text-align:left;vertical-align:middle;overflow-wrap:anywhere}
+th{background:#f3f4f6;font-size:9.5pt}.n{width:30px;text-align:center;color:#4b5563}
+.c-name{font-weight:700;min-width:36mm}.c-phone,.c-rc,.c-dob,.c-grade,.c-gender{white-space:nowrap;overflow-wrap:normal}
+.b{min-width:9mm}.spare td{height:27px}.g{break-after:avoid}.g td{background:#e5e7eb;font-weight:700}.g span{font-weight:400;color:#374151}
+@media screen{body{padding:14px}}
+</style></head><body><header><img src="${esc(info.origin)}/images/logo.png" alt="" onerror="this.style.display='none'"><div><h1>${esc(config.title)}</h1><p>${esc(info.subtitle)}</p></div><aside>${total} learner${total === 1 ? '' : 's'}<br>${esc(info.printedOn)}</aside></header><table><thead>${head}</thead><tbody>${body}</tbody></table></body></html>`;
+}
+
+/** Opens in Excel with phone numbers and RC codes kept as text. */
+export function classListCsv(groups: readonly ListGroup[], config: ListConfig): string {
+  const cell = (v: string) => {
+    // A name starting with = + - @ would run as a formula when opened.
+    const safe = /^[=+\-@\t\r]/.test(v) ? `'${v}` : v;
+    return `"${safe.replace(/"/g, '""')}"`;
+  };
+  const rows = [['No', ...config.columns.map((c) => LIST_COLUMNS[c]), ...config.blanks]];
+  let n = 0;
+  for (const g of groups) for (const s of g.rows) rows.push([String(n += 1), ...config.columns.map((c) => listCell(s, c)), ...config.blanks.map(() => '')]);
+  return `\ufeff${rows.map((r) => r.map(cell).join(',')).join('\r\n')}`;
+}
+
+/** Same list, same term = same place in the bank, so saving twice keeps one copy. */
+export function listKey(title: string, scope = ''): string {
+  return `${title} ${scope}`.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 160) || 'list';
+}

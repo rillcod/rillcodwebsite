@@ -18,7 +18,7 @@
  * Recent documents are archived server-side (localStorage is offline fallback).
  */
 
-import { printHtml } from '@/lib/print/print-document';
+import { printInFrame } from '@/lib/print/print-document';
 import { useEffect, useState, useCallback, useRef, useMemo } from 'react';
 import { createPortal } from 'react-dom';
 import { toast } from 'sonner';
@@ -566,7 +566,6 @@ export function SchoolBillingDocsPanel() {
   const [preferAllTerms, setPreferAllTerms] = useState(false);
   const [autoPreviewSbs, setAutoPreviewSbs] = useState(false);
   const [openSetOn, setOpenSetOn] = useState<{ section: 'primary' | 'secondary'; terms: Array<'1' | '2' | '3'> } | null>(null);
-  const viewerPrintFrameRef = useRef<HTMLIFrameElement | null>(null);
   const workspaceRef = useRef<HTMLDivElement | null>(null);
   const [recallingRef, setRecallingRef] = useState<string | null>(null);
   const [archiveQuery, setArchiveQuery] = useState('');
@@ -593,7 +592,6 @@ export function SchoolBillingDocsPanel() {
   const receiptInputRefs = useRef<Record<string, HTMLInputElement | null>>({});
   const formTopRef = useRef<HTMLDivElement | null>(null);
   const resultRef = useRef<HTMLDivElement>(null);
-  const iframeRef = useRef<HTMLIFrameElement>(null);
   const skipNextSchoolResetsRef = useRef(false);
   const skipNextReceiptResetRef = useRef(false);
   const skipNextInvoiceAutofillRef = useRef(false);
@@ -4123,15 +4121,7 @@ body{background:#fff;color:#111;-webkit-print-color-adjust:exact;print-color-adj
               <button
                 type="button"
                 onClick={() => {
-                  try {
-                    const frameWin = iframeRef.current?.contentWindow;
-                    if (frameWin) {
-                      frameWin.focus();
-                      frameWin.print();
-                      return;
-                    }
-                  } catch { /* fall through */ }
-                  printHtml(previewHtml, { features: 'width=960,height=820' });
+                  printInFrame(previewHtml);
                 }}
                 className="inline-flex min-h-10 sm:min-h-8 items-center gap-1.5 px-3 py-1.5 bg-primary hover:bg-primary/90 text-primary-foreground rounded-lg text-xs font-black transition-colors shadow-sm"
               >
@@ -4151,16 +4141,9 @@ body{background:#fff;color:#111;-webkit-print-color-adjust:exact;print-color-adj
             <ScaledIframePreview
               html={previewHtml}
               label={`${DOC_META.billing_statement.title} Preview`}
-              baseWidth={840}
               minHeight={960}
             />
           </div>
-          <iframe
-            ref={iframeRef}
-            srcDoc={previewHtml}
-            title={`${DOC_META.billing_statement.title} print frame`}
-            style={{ position: 'fixed', width: 1, height: 1, opacity: 0, pointerEvents: 'none', border: 'none' }}
-          />
         </div>
       )}
 
@@ -4379,15 +4362,7 @@ body{background:#fff;color:#111;-webkit-print-color-adjust:exact;print-color-adj
               <button
                 type="button"
                 onClick={() => {
-                  try {
-                    const frameWin = viewerPrintFrameRef.current?.contentWindow;
-                    if (frameWin) {
-                      frameWin.focus();
-                      frameWin.print();
-                      return;
-                    }
-                  } catch { /* fall through */ }
-                  printHtml(viewerDoc.html, { features: 'width=1024,height=800' });
+                  printInFrame(viewerDoc.html);
                 }}
                 className="inline-flex min-h-10 items-center justify-center gap-1 rounded-lg bg-primary hover:bg-primary/90 px-3 py-1.5 text-xs font-black text-primary-foreground transition-colors"
               >
@@ -4409,17 +4384,10 @@ body{background:#fff;color:#111;-webkit-print-color-adjust:exact;print-color-adj
               <ScaledIframePreview
                 html={viewerDoc.html}
                 label={viewerDoc.title}
-                baseWidth={viewerDoc.doc.type === 'settlement_pack' ? 1080 : 860}
                 minHeight={960}
               />
             </div>
           </div>
-          <iframe
-            ref={viewerPrintFrameRef}
-            srcDoc={viewerDoc.html}
-            title={`${viewerDoc.title} print frame`}
-            style={{ position: 'fixed', width: 1, height: 1, opacity: 0, pointerEvents: 'none', border: 'none' }}
-          />
         </div>,
         document.body,
       )}

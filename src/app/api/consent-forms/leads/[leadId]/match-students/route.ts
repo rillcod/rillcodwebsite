@@ -1,3 +1,4 @@
+import { allRows } from '@/lib/supabase/fetch-all-rows';
 import { NextRequest, NextResponse } from 'next/server';
 import { createClient } from '@/lib/supabase/server';
 import { createClient as createAdmin } from '@supabase/supabase-js';
@@ -47,7 +48,7 @@ export async function GET(req: NextRequest, context: { params: Promise<{ leadId:
     .select('id, full_name, section_class, school_name, school_id, is_active')
     .eq('role', 'student').neq('is_deleted', true).order('full_name').limit(1000);
   if (schoolIds.length > 0) q = q.in('school_id', schoolIds);
-  const { data: studentsRaw } = await q;
+  const { data: studentsRaw } = await allRows(q);
 
   // Rank by name-token overlap with the child's name (best matches first).
   const ct = tokens(childName);

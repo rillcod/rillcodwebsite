@@ -9,7 +9,7 @@
  */
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { wipePortalUserCascade, prepareRoleSpecificWipe, pruneRegistrationArchiveByEmails } from '@/lib/students/permanent-wipe';
-import { fetchAllSupabaseRows } from '@/lib/supabase/fetch-all-rows';
+import { allRows, fetchAllSupabaseRows } from '@/lib/supabase/fetch-all-rows';
 import { assignmentAssetKind, findOrphanedAssets, findOrphanedLessonChildren } from '@/lib/academic/content-inventory';
 import { deleteRebuildableClass } from '@/lib/operations/delete-rebuildable-class';
 
@@ -160,12 +160,12 @@ async function collectEmptyClasses(db: SupabaseClient) {
     }
   };
   const [userClasses, plans, assignments, cbt, exams, reports, grades, evidence] = await Promise.all([
-    db.from('portal_users').select('class_id').eq('role', 'student').eq('is_deleted', false).not('class_id', 'is', null),
+    allRows(db.from('portal_users').select('class_id').eq('role', 'student').eq('is_deleted', false).not('class_id', 'is', null)),
     db.from('lesson_plans').select('class_id').not('class_id', 'is', null),
     db.from('assignments').select('class_id').not('class_id', 'is', null),
     db.from('cbt_exams').select('class_id').not('class_id', 'is', null),
     db.from('exams').select('class_id').not('class_id', 'is', null),
-    db.from('student_progress_reports').select('class_id').not('class_id', 'is', null),
+    allRows(db.from('student_progress_reports').select('class_id').not('class_id', 'is', null)),
     db.from('enrollment_term_grades').select('class_id').not('class_id', 'is', null),
     db.from('academic_assessment_evidence').select('class_id').not('class_id', 'is', null),
   ]);
@@ -381,10 +381,10 @@ export async function inspectDebris(
 ): Promise<DebrisSnapshot> {
   const { orphanedLessons, orphanedAssignments, orphanedProjects, orphanedSlides, orphanedFlashcards } = await collectOrphans(db);
 
-  const { data: deletedUsers } = await db
+  const { data: deletedUsers } = await allRows(db
     .from('portal_users')
     .select('id, full_name, email, role, created_at')
-    .eq('is_deleted', true);
+    .eq('is_deleted', true));
 
   const [emptyClasses, disconnectedLinks, hollowAccounts, staleUnpaid] = await Promise.all([
     collectEmptyClasses(db),
@@ -431,14 +431,14 @@ export async function runSafeRepair(db: SupabaseClient): Promise<RepairResult> {
     }
   });
 
-  const { data: noClassStudents } = await db
+  const { data: noClassStudents } = await allRows(db
     .from('portal_users')
     .select('id, school_id, section_class')
     .eq('role', 'student')
     .is('class_id', null)
     .not('school_id', 'is', null)
     .not('section_class', 'is', null)
-    .eq('is_deleted', false);
+    .eq('is_deleted', false));
 
   let classAssigned = 0;
   for (const s of noClassStudents ?? []) {
@@ -452,13 +452,13 @@ export async function runSafeRepair(db: SupabaseClient): Promise<RepairResult> {
   const { data: schools } = await db.from('schools').select('id, name');
   const realName = new Map((schools ?? []).map((s: any) => [s.id, s.name]));
   let schoolNamesResynced = 0;
-  const { data: students } = await db
+  const { data: students } = await allRows(db
     .from('portal_users')
     .select('id, school_id, school_name')
     .eq('role', 'student')
     .eq('is_deleted', false)
     .not('school_id', 'is', null)
-    .limit(2000);
+    .limit(2000));
   for (const r of students ?? []) {
     const want = realName.get(r.school_id);
     if (want && (r.school_name || '') !== want) {
@@ -505,10 +505,10 @@ export async function runPurge(
   const orphanedSlideIds = orphanedSlides.map((s) => s.id);
   const orphanedFlashcardIds = orphanedFlashcards.map((f) => f.id);
 
-  const { data: deletedUsers } = await db
+  const { data: deletedUsers } = await allRows(db
     .from('portal_users')
     .select('id, email, role, school_id')
-    .eq('is_deleted', true);
+    .eq('is_deleted', true));
   const deletedUserIds = (deletedUsers ?? []).map((u: any) => u.id);
 
   const disconnectedLinks = await collectDisconnectedLinks(db);

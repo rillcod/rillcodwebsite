@@ -6,6 +6,7 @@ import { toast } from 'sonner';
 import { financeStore, flushFinanceWorkspace } from '@/lib/finance/workspace-sync';
 import { PrinterIcon, EyeIcon, XMarkIcon, ArrowPathIcon, PlusIcon, TrashIcon, ArrowDownTrayIcon } from '@/lib/icons';
 import { printHtml } from '@/lib/print/print-document';
+import { ScaledIframePreview } from './ScaledIframePreview';
 import { buildDocumentSet, readTermBuckets, setDocumentsToSave, type SetSaveItem, type SetSource } from '@/lib/billing/document-set';
 import { classifyBillingSection } from '@/lib/billing/class-grouping';
 import {
@@ -298,15 +299,9 @@ export function SpecialSettlementSheetPanel({
   const [registerVersion, setRegisterVersion] = useState(0);
   const [parts, setParts] = useState({ statement: true, schedule: true, account: true, admin: true });
   const [exportFormat, setExportFormat] = useState<'pdf' | 'docx' | 'xlsx'>('pdf');
-  const [previewZoomMode, setPreviewZoomMode] = useState<'fit' | 'custom'>('fit');
-  const [previewCustomZoom, setPreviewCustomZoom] = useState(0.85);
   const [previewFullscreen, setPreviewFullscreen] = useState(false);
   const [pageOrientation, setPageOrientation] = useState<'portrait' | 'landscape'>('portrait');
-  const [previewContainerWidth, setPreviewContainerWidth] = useState(960);
-  const [measuredSheetHeight, setMeasuredSheetHeight] = useState<number | null>(null);
-  const previewWrapRef = useRef<HTMLDivElement | null>(null);
   const previewCardRef = useRef<HTMLDivElement | null>(null);
-  const iframeRef = useRef<HTMLIFrameElement | null>(null);
   const skipNextStorageLoadRef = useRef(false);
   const loadedKeyRef = useRef<string | null>(null);
 
@@ -318,20 +313,6 @@ export function SpecialSettlementSheetPanel({
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
   }, [previewFullscreen]);
-
-  useEffect(() => {
-    if (!canvasOpen) return;
-    const el = previewWrapRef.current;
-    if (!el || typeof ResizeObserver === 'undefined') return;
-    const update = () => {
-      const w = el.clientWidth;
-      if (w > 0) setPreviewContainerWidth(w);
-    };
-    update();
-    const ro = new ResizeObserver(update);
-    ro.observe(el);
-    return () => ro.disconnect();
-  }, [canvasOpen, previewFullscreen]);
 
   const storageKey = makeStorageKey(cfg.section);
   const templateStorageKey = schoolId ? `rillcod_special_settlement_template_${schoolId}` : '';
@@ -2155,21 +2136,6 @@ ${autoPrint ? '<script>window.onload = () => { setTimeout(() => window.print(), 
     [cfg, calc, picked.statement, picked.schedule, picked.account, picked.admin, registerBuckets, bankAccounts, currency, startYr, pageOrientation],
   );
 
-  // Responsive A4 preview scaling (Portrait 800px / Landscape 1080px → fits any phone or desktop cleanly)
-  const SHEET_PX_W = pageOrientation === 'portrait' ? 800 : 1080;
-  const doc2PageCount = cfg.includeSchoolShareDoc === false
-    ? 0
-    : (cfg.doc2PerTerm !== false && calc.activeTerms.length > 1 ? calc.activeTerms.length : 1);
-  const pageCount = Math.max(1, (picked.statement ? 1 : 0) + (picked.schedule ? 1 : 0) + (picked.account ? 1 : 0) + (picked.admin ? doc2PageCount : 0));
-  const defaultSheetH = pageOrientation === 'portrait'
-    ? pageCount * 1060
-    : pageCount * 760;
-  const SHEET_PX_H = measuredSheetHeight && measuredSheetHeight > 200 ? measuredSheetHeight : defaultSheetH;
-  const fitScale = Math.min(1, Math.max(0.26, (previewContainerWidth - 20) / SHEET_PX_W));
-  const activePreviewScale = previewZoomMode === 'fit' ? fitScale : previewCustomZoom;
-  const scaledW = Math.round(SHEET_PX_W * activePreviewScale);
-  const scaledH = Math.round(SHEET_PX_H * activePreviewScale);
-
   return (
     <div className="rounded-2xl border border-border bg-card p-4 sm:p-5 space-y-4 shadow-sm">
       {/* Clean Compact Header + Preset Pills */}
@@ -3019,7 +2985,7 @@ ${autoPrint ? '<script>window.onload = () => { setTimeout(() => window.print(), 
                     disabled={part.off}
                     onChange={(e) => {
                       const on = e.target.checked;
-                      setMeasuredSheetHeight(null);
+
                       setParts((p) => ({ ...p, [part.id]: on }));
                     }}
                     className="h-4 w-4 accent-primary"
@@ -3043,49 +3009,17 @@ ${autoPrint ? '<script>window.onload = () => { setTimeout(() => window.print(), 
               <div className="inline-flex items-center rounded-lg border border-border bg-background p-0.5">
                 <button
                   type="button"
-                  onClick={() => { setPageOrientation('portrait'); setMeasuredSheetHeight(null); }}
+                  onClick={() => { setPageOrientation('portrait'); }}
                   className={`px-2 py-1 rounded-md text-[10px] font-black transition-colors ${pageOrientation === 'portrait' ? 'bg-primary text-primary-foreground' : 'text-muted-foreground hover:text-foreground'}`}
                 >
                   Portrait
                 </button>
                 <button
                   type="button"
-                  onClick={() => { setPageOrientation('landscape'); setMeasuredSheetHeight(null); }}
+                  onClick={() => { setPageOrientation('landscape'); }}
                   className={`px-2 py-1 rounded-md text-[10px] font-black transition-colors ${pageOrientation === 'landscape' ? 'bg-primary text-primary-foreground' : 'text-muted-foreground hover:text-foreground'}`}
                 >
                   Landscape
-                </button>
-              </div>
-              <div className="inline-flex items-center rounded-lg border border-border bg-background overflow-hidden">
-                <button
-                  type="button"
-                  onClick={() => {
-                    setPreviewZoomMode('custom');
-                    setPreviewCustomZoom((z) => Math.max(0.3, Math.round(((previewZoomMode === 'fit' ? fitScale : z) - 0.15) * 100) / 100));
-                  }}
-                  aria-label="Zoom out preview"
-                  className="px-2 py-1 text-xs font-black text-foreground hover:bg-muted"
-                >
-                  −
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setPreviewZoomMode('fit')}
-                  className={`px-2 py-1 text-[10px] font-black uppercase tracking-wider border-x border-border ${previewZoomMode === 'fit' ? 'bg-primary text-primary-foreground' : 'text-foreground hover:bg-muted'}`}
-                  title="Fit A4 page cleanly to screen width"
-                >
-                  Fit ({Math.round(activePreviewScale * 100)}%)
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setPreviewZoomMode('custom');
-                    setPreviewCustomZoom((z) => Math.min(1.4, Math.round(((previewZoomMode === 'fit' ? fitScale : z) + 0.15) * 100) / 100));
-                  }}
-                  aria-label="Zoom in preview"
-                  className="px-2 py-1 text-xs font-black text-foreground hover:bg-muted"
-                >
-                  +
                 </button>
               </div>
               <button
@@ -3148,38 +3082,8 @@ ${autoPrint ? '<script>window.onload = () => { setTimeout(() => window.print(), 
             </div>
           )}
 
-          <div
-            ref={previewWrapRef}
-            className={`w-full overflow-auto bg-slate-200/90 dark:bg-slate-950/80 p-2.5 sm:p-4 ${previewFullscreen ? 'flex-1 rounded-b-xl' : 'max-h-[75vh]'}`}
-          >
-            <div
-              className="mx-auto relative"
-              style={{
-                width: `${scaledW}px`,
-                height: `${scaledH}px`,
-              }}
-            >
-              <iframe
-                ref={iframeRef}
-                srcDoc={liveCanvasHtml}
-                title="Preview of the ticked documents"
-                scrolling="no"
-                onLoad={(e) => {
-                  try {
-                    const h = (e.target as HTMLIFrameElement).contentDocument?.body?.scrollHeight;
-                    if (h && h > 200) setMeasuredSheetHeight(h + 24);
-                  } catch { /* ignore */ }
-                }}
-                style={{
-                  width: `${SHEET_PX_W}px`,
-                  height: `${SHEET_PX_H}px`,
-                  transform: `scale(${activePreviewScale})`,
-                  transformOrigin: 'top left',
-                  border: 'none',
-                  background: 'transparent',
-                }}
-              />
-            </div>
+          <div className={`w-full bg-slate-200/90 dark:bg-slate-950/80 p-2.5 sm:p-4 ${previewFullscreen ? 'min-h-0 flex-1 overflow-auto rounded-b-xl' : ''}`}>
+            <ScaledIframePreview html={liveCanvasHtml} label="Preview of the ticked documents" />
           </div>
         </div>
         );

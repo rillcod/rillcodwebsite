@@ -1,3 +1,4 @@
+import { allRows } from '@/lib/supabase/fetch-all-rows';
 import { NextRequest, NextResponse } from 'next/server';
 import { createClient as createServerClient } from '@/lib/supabase/server';
 import { createEngagementAdminClient } from '@/lib/supabase/admin';
@@ -74,10 +75,10 @@ export async function POST(
           .eq('role', 'student')
           .neq('is_active', false)
           .or('is_deleted.is.null,is_deleted.eq.false'),
-        (admin as any)
+        allRows((admin as any)
           .from('class_term_rosters')
           .select('student_id, status, term_id, started_at, reinstated_at, updated_at')
-          .eq('class_id', classId),
+          .eq('class_id', classId)),
       ]);
 
       const classEnrollmentType = (cls as any)?.academic_offerings?.enrollment_type ?? null;

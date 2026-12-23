@@ -1,3 +1,4 @@
+import { allRows } from '@/lib/supabase/fetch-all-rows';
 import { NextResponse } from 'next/server';
 import { createClient } from '@/lib/supabase/server';
 import { createAdminClient } from '@/lib/supabase/admin';
@@ -75,7 +76,7 @@ export async function GET(req: Request) {
       } else {
         return NextResponse.json({ success: true, children: [] });
       }
-      const { data: children, error: childErr } = await childQuery;
+      const { data: children, error: childErr } = await allRows(childQuery);
 
       if (childErr) throw childErr;
       if (!children || children.length === 0) return NextResponse.json({ success: true, children: [] });
@@ -261,7 +262,7 @@ export async function GET(req: Request) {
       } else {
         return NextResponse.json({ success: true, children: [] });
       }
-      const { data: children, error } = await childQuery;
+      const { data: children, error } = await allRows(childQuery);
 
       if (error) throw error;
       const rosterFields = await loadParentLearnerRosterContext(admin, children ?? []);

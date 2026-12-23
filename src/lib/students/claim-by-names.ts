@@ -1,3 +1,4 @@
+import { allRows } from '@/lib/supabase/fetch-all-rows';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { cleanStudentName, duplicateNameKey } from '@/lib/students/clean-name';
 
@@ -97,11 +98,11 @@ export async function loadSchoolStudentsForClaim(
   // (covers soft-withdraw where class_id still points here, or school_id drifted).
   if (destinationClassId) {
     try {
-      const { data: destRosters } = await (admin as any)
+      const { data: destRosters } = await allRows((admin as any)
         .from('class_term_rosters')
         .select('student_id, status')
         .eq('class_id', destinationClassId)
-        .in('status', ['withdrawn', 'paused', 'completed']);
+        .in('status', ['withdrawn', 'paused', 'completed']));
       const missingIds = (destRosters ?? [])
         .map((r: any) => r.student_id)
         .filter((id: string) => id && !byId.has(id));

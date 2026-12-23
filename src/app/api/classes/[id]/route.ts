@@ -1,3 +1,4 @@
+import { allRows } from '@/lib/supabase/fetch-all-rows';
 import { NextRequest, NextResponse } from 'next/server';
 import { logAudit } from '@/lib/audit/log';
 import { createClient } from '@supabase/supabase-js';
@@ -121,10 +122,10 @@ export async function GET(
       .eq('role', 'student')
       .neq('is_active', false)
       .neq('is_deleted', true),
-    (admin as any)
+    allRows((admin as any)
       .from('class_term_rosters')
       .select('student_id, class_id, status, term_id, started_at, ended_at, reinstated_at')
-      .eq('class_id', id),
+      .eq('class_id', id)),
     admin
       .from('academic_terms')
       .select('id, academic_year, term_label, term_number')
@@ -390,6 +391,10 @@ export async function DELETE(
       { status: removed.status },
     );
   }
+
+  // Its saved lists and waiting names hold parent phone numbers, so they go with the class.
+  await (admin as any).from('finance_workspace_records').delete()
+    .in('kind', ['class_list_layout', 'class_list_document', 'class_intake_entry']).like('record_key', `class:${id}:%`);
 
   await logAudit(admin as any, {
     action: 'delete_class',

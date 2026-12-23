@@ -10,13 +10,12 @@
  * are deliberately NOT workspace records — they stay on the device.
  */
 
-export type WorkspaceKind =
-  | 'sbs_register'
-  | 'sbs_register_legacy'
-  | 'sbs_pricing'
-  | 'settlement_config'
-  | 'settlement_template'
-  | 'manual_receipts';
+/** The kinds finance owns. The same store also holds class lists, which finance must never read. */
+export const FINANCE_KINDS = [
+  'sbs_register', 'sbs_register_legacy', 'sbs_pricing',
+  'settlement_config', 'settlement_template', 'manual_receipts',
+] as const;
+export type WorkspaceKind = (typeof FINANCE_KINDS)[number];
 
 export interface ParsedWorkspaceKey {
   key: string;

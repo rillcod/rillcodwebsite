@@ -1,3 +1,4 @@
+import { allRows } from '@/lib/supabase/fetch-all-rows';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { buildSchoolReportCompleteness } from './completeness';
 import { buildSchoolReportInsights } from './insights';
@@ -35,14 +36,14 @@ export async function applySetupDeliveryDeclaration(
   const keys = input.selectedTopicKeys.filter(Boolean);
   if (!keys.length) return null;
 
-  const { data: students } = await admin
+  const { data: students } = await allRows(admin
     .from('portal_users')
     .select('id, class_id, grade, section_class')
     .eq('role', 'student')
     .eq('school_id', schoolId)
     .eq('is_active', true)
     .or('is_deleted.is.null,is_deleted.eq.false')
-    .limit(5000);
+    .limit(5000));
 
   const curriculumRange = {
     startTerm: range.curriculumStartTerm,

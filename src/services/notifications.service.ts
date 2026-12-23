@@ -1,3 +1,4 @@
+import { allRows } from '@/lib/supabase/fetch-all-rows';
 import { createClient } from '@/lib/supabase/server';
 import { env } from '@/config/env';
 import { AppError } from '@/lib/errors';
@@ -942,11 +943,11 @@ export class NotificationsService {
 
                 if (course?.program_id) {
                     // Portal users use `enrollments` with `user_id` (not student_enrollments)
-                    const { data: enrollments } = await supabase
+                    const { data: enrollments } = await allRows(supabase
                         .from('enrollments')
                         .select('user_id, portal_users!enrollments_user_id_fkey(email, full_name)')
                         .eq('program_id', course.program_id)
-                        .eq('status', 'active');
+                        .eq('status', 'active'));
 
                     if (enrollments) {
                         const template = await templatesService.getTemplate('Assignment Reminder', 'email');

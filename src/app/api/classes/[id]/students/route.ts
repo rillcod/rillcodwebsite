@@ -1,3 +1,4 @@
+import { allRows } from '@/lib/supabase/fetch-all-rows';
 import { NextRequest, NextResponse } from 'next/server';
 import { createClient as createSupabase } from '@supabase/supabase-js';
 import { createClient as createServerClient } from '@/lib/supabase/server';
@@ -90,13 +91,13 @@ export async function GET(
     const [directResult, rosterResult] = await Promise.all([
       admin
         .from('portal_users')
-        .select('id, full_name, email, school_id, school_name, section_class, grade, class_id, enrollment_type, created_at, metadata')
+        .select('id, full_name, email, school_id, school_name, section_class, grade, gender, date_of_birth, class_id, enrollment_type, created_at, metadata')
         .eq('class_id', classId)
         .eq('role', 'student')
         .neq('is_active', false)
         .neq('is_deleted', true)
         .order('full_name'),
-      rosterQuery,
+      allRows(rosterQuery),
     ]);
     const { data: directStudents, error: directErr } = directResult;
     if (directErr) return NextResponse.json({ error: directErr.message }, { status: 500 });
@@ -295,6 +296,7 @@ export async function GET(
           parent_name: parentName,
           parent_verified: parentVerified,
           parent_phone_source: String(meta.parent_phone_source || '').trim() || null,
+          parent_email: String(st?.parent_email || '').trim() || null,
         };
       };
       students = students.map(enrichContact);
@@ -449,7 +451,7 @@ export async function POST(
       .eq('role', 'student')
       .or('is_deleted.eq.false,is_deleted.is.null');
     if (targetIds.length > 0) q = q.in('id', targetIds);
-    const { data: classStudents } = await q;
+    const { data: classStudents } = await allRows(q);
 
     const candidates = (classStudents ?? []) as Array<{
       id: string;

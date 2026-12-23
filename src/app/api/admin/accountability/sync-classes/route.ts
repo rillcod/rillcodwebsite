@@ -1,3 +1,4 @@
+import { allRows } from '@/lib/supabase/fetch-all-rows';
 import { NextResponse } from 'next/server';
 import { createClient } from '@supabase/supabase-js';
 import { createClient as createServerClient } from '@/lib/supabase/server';
@@ -64,11 +65,11 @@ export async function POST() {
     const boundary = getSessionBoundary((term as any)?.academic_year ?? null);
 
     // 2. Fetch active term rosters confirmed in the current session
-    const { data: rawRosters, error: rosterErr } = await (db as any)
+    const { data: rawRosters, error: rosterErr } = await allRows((db as any)
       .from('class_term_rosters')
       .select('student_id, class_id, status, started_at, reinstated_at')
       .eq('term_id', term.id)
-      .limit(5000);
+      .limit(5000));
     if (rosterErr) throw new Error(rosterErr.message);
 
     const rosters = ((rawRosters ?? []) as any[]).filter((r) => {

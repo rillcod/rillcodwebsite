@@ -1,3 +1,4 @@
+import { allRows } from '@/lib/supabase/fetch-all-rows';
 import { createClient } from '@/lib/supabase/server';
 import { AppError, NotFoundError } from '@/lib/errors';
 import { notificationsService } from './notifications.service';
@@ -199,10 +200,10 @@ export class DiscussionService {
         const usernames = mentions.map(m => m.substring(1));
         const supabase = await createClient();
 
-        const { data: users } = await supabase
+        const { data: users } = await allRows(supabase
             .from('portal_users')
             .select('id, email, full_name')
-            .in('username', usernames);
+            .in('username', usernames));
 
         if (users) {
             for (const user of users) {

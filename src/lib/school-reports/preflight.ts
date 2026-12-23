@@ -1,3 +1,4 @@
+import { allRows } from '@/lib/supabase/fetch-all-rows';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { resolveSchoolProgrammePolicy } from '@/lib/academic/school-programme-standing';
 import {
@@ -211,11 +212,11 @@ export async function runReportPreflight(
         .select('portal_user_id,user_id,graded_at,submitted_at,assignments(term_id,academic_offering_id,offering_period_id)')
         .or(`portal_user_id.in.(${idList}),user_id.in.(${idList})`)
         .limit(10000),
-      admin
+      allRows(admin
         .from('attendance')
         .select('user_id,student_id,term_id,created_at')
         .or(`user_id.in.(${attendanceIdList}),student_id.in.(${attendanceIdList})`)
-        .limit(20000),
+        .limit(20000)),
       progressQuery,
     ]);
 

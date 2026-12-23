@@ -1,3 +1,4 @@
+import { allRows } from '@/lib/supabase/fetch-all-rows';
 import { NextResponse } from 'next/server';
 import { createClient } from '@supabase/supabase-js';
 import { createClient as createServerClient } from '@/lib/supabase/server';
@@ -58,7 +59,7 @@ export async function GET() {
       q = q.or(orParts.join(',')) as any;
     }
 
-    const { data: rows, error } = await q;
+    const { data: rows, error } = await allRows(q);
     if (error) {
       console.error('[students/credentials-list] student query failed:', error);
       return NextResponse.json({ error: 'Student credentials could not be loaded. Please retry.' }, { status: 500 });

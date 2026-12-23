@@ -1,3 +1,4 @@
+import { allRows } from '@/lib/supabase/fetch-all-rows';
 import { NextRequest, NextResponse } from 'next/server';
 import { createClient as createServerClient } from '@/lib/supabase/server';
 import { createAdminClient } from '@/lib/supabase/admin';
@@ -22,7 +23,7 @@ async function allowedStudentIdsForStaff(profile: any, targetUserId?: string | n
   q = q.or(scopeParts.join(',')) as typeof q;
 
   if (targetUserId) q = q.eq('id', targetUserId);
-  const { data } = await q;
+  const { data } = await allRows(q);
   return (data ?? []).map((row: any) => row.id);
 }
 

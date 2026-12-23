@@ -3,6 +3,7 @@
  * Prevents cross-school PII leaks when staff call CRM APIs.
  */
 
+import { allRows } from '@/lib/supabase/fetch-all-rows';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { isTeacherIsolationOn } from '@/lib/server/teacher-scope';
 export { normalizeCrmStage, CRM_PIPELINE_STAGES, crmContactTypeFromRole } from '@/lib/crm/stages';
@@ -42,11 +43,11 @@ export async function getIsolatedTeacherContactIds(
   const classIds = (ownClasses ?? []).map((c: any) => c.id);
   if (!classIds.length) return idSet;
 
-  const { data: studs } = await admin
+  const { data: studs } = await allRows(admin
     .from('portal_users')
     .select('id')
     .in('class_id', classIds)
-    .eq('role', 'student');
+    .eq('role', 'student'));
   const studentPortalIds = (studs ?? []).map((s: any) => s.id);
   studentPortalIds.forEach((id: string) => idSet.add(id));
 

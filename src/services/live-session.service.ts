@@ -1,3 +1,4 @@
+import { allRows } from '@/lib/supabase/fetch-all-rows';
 import { createClient } from '@/lib/supabase/server';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { AppError } from '@/lib/errors';
@@ -48,11 +49,11 @@ export class LiveSessionService {
 
         // Send notifications to enrolled students if program_id provided
         if (params.programId) {
-            const { data: enrollments } = await supabase
+            const { data: enrollments } = await allRows(supabase
                 .from('enrollments')
                 .select('user_id')
                 .eq('program_id', params.programId)
-                .eq('status', 'active');
+                .eq('status', 'active'));
 
             for (const { user_id } of enrollments ?? []) {
                 if (!user_id) continue;
@@ -295,19 +296,19 @@ export class LiveSessionService {
             let recipientIds: string[] = [];
 
             if (session.program_id) {
-                const { data: enrollments } = await supabase
+                const { data: enrollments } = await allRows(supabase
                     .from('enrollments')
                     .select('user_id')
                     .eq('program_id', session.program_id)
-                    .eq('status', 'active');
+                    .eq('status', 'active'));
                 recipientIds = (enrollments ?? []).map(e => e.user_id).filter((id): id is string => !!id);
             } else if (session.school_id) {
-                const { data: schoolUsers } = await supabase
+                const { data: schoolUsers } = await allRows(supabase
                     .from('portal_users')
                     .select('id')
                     .eq('school_id', session.school_id)
                     .eq('role', 'student')
-                    .eq('is_active', true);
+                    .eq('is_active', true));
                 recipientIds = (schoolUsers ?? []).map(u => u.id);
             }
 

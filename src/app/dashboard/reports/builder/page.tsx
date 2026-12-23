@@ -71,6 +71,8 @@ import { computeWeightedScore, getWAECGrade } from '@/lib/grading';
 import { resolveEffectiveScoreWeights, scoreWeightPercent, type PublishedGradingScheme } from '@/lib/grading-scheme';
 import { fetchJsonWithTimeout, withTimeout } from '@/lib/async-timeout';
 import { requiredReportRead } from '@/lib/reports/required-report-read';
+import { SavedReportFinder } from '@/components/reports/SavedReportFinder';
+import { fetchRowsByIds } from '@/lib/supabase/fetch-all-rows';
 import { BuilderField as Field, BuilderSection as Section, EvidenceEditorPanel, NarrativeEditorPanel, PublishControls, ScorePanelSkeleton, BuilderContextStrip } from '@/components/reports/builder/workflow-panels';
 import { AutoFillEditConfirmDialog } from '@/components/reports/ResultStatusBadges';
 import { formatClassRowOptionLabel, ReportSessionContextBanner } from '@/components/reports/ReportSessionContextBanner';
@@ -107,6 +109,16 @@ type PortalUser = Database['public']['Tables']['portal_users']['Row'];
 type Course = Database['public']['Tables']['courses']['Row'];
 
 // ── Types ────────────────────────────────────────────────────────────────────
+
+/** Enough to open a report whose learner is no longer in this person's list. */
+function learnerFromReport(r: { student_id?: string | null; student_name?: string | null; class_id?: string | null; section_class?: string | null; school_id?: string | null; school_name?: string | null; student_grade?: string | null }): any {
+    return {
+        id: r.student_id, full_name: r.student_name || 'Student', role: 'student', email: '',
+        class_id: r.class_id ?? null, section_class: r.section_class ?? '',
+        school_id: r.school_id ?? null, school_name: r.school_name ?? '',
+        grade: r.student_grade ?? null, grade_level: r.student_grade ?? null, _source: 'portal',
+    };
+}
 
 interface SessionConfig {
     instructor_name: string;
@@ -832,13 +844,20 @@ function ReportBuilderInner() {
     // ── Student Historical Reports (for seamless UX across terms & sessions) ──
     const [studentHistoryReports, setStudentHistoryReports] = useState<StudentReport[]>([]);
     const [loadingHistory, setLoadingHistory] = useState(false);
+    const [historyFailed, setHistoryFailed] = useState(false);
     const [viewingHistoryReport, setViewingHistoryReport] = useState<StudentReport | null>(null);
     const [showHistoryPanel, setShowHistoryPanel] = useState(false);
     const [recentReports, setRecentReports] = useState<StudentReport[]>([]);
 
     // ── Refs for restoring session after data load ────────────────────────────
     const pendingRestoreStudentId = useRef<string | null>(null);
-    const pendingRestoreStudentIdx = useRef<number>(-1);
+    const pendingRestoreReport = useRef<Partial<StudentReport> | null>(null);
+    // The page's data arrives after the first render. Anything opened then must run
+    // with today's state, not the empty state that existed when loading began.
+    const latest = useRef<{
+        openReport: (report: Partial<StudentReport>) => Promise<void>;
+        select: typeof selectStudent;
+    } | null>(null);
     // Frozen nav list — captured when teacher first picks a student in a session;
     // prevents filteredStudents recomputation from breaking Prev/Next navigation.
     const sessionStudents = useRef<PortalUser[]>([]);
@@ -862,7 +881,7 @@ function ReportBuilderInner() {
         if (!parsed.ok) {
             setStorageWarning(parsed.warning || 'Your previous position in the report writer could not be restored. Server-saved report drafts are unchanged.');
         } else if (parsed.snapshot) {
-            const { _step, _sessionDone, _selectedStudentId, _currentStudentIdx, _courseConfirmationKey, _periodUnlocked, _programId } = parsed.snapshot;
+            const { _step, _sessionDone, _selectedStudentId, _reportId, _courseConfirmationKey, _periodUnlocked, _programId } = parsed.snapshot;
             setCourseConfirmationKey(typeof _courseConfirmationKey === 'string' ? _courseConfirmationKey : '');
             if (typeof _programId === 'string' && _programId) setSessionProgramId(_programId);
             setSessionConfig(s => ({ ...s, ...parsed.config } as SessionConfig));
@@ -877,7 +896,15 @@ function ReportBuilderInner() {
                 }
                 if (_selectedStudentId) {
                     pendingRestoreStudentId.current = String(_selectedStudentId);
-                    pendingRestoreStudentIdx.current = typeof _currentStudentIdx === 'number' ? _currentStudentIdx : -1;
+                    const place = parsed.config as Partial<SessionConfig>;
+                    pendingRestoreReport.current = {
+                        id: _reportId || undefined,
+                        student_id: String(_selectedStudentId),
+                        report_term: place.report_term, report_period: place.report_period, term_id: place.term_id || null,
+                        class_id: place.class_id || null, section_class: place.section_class,
+                        course_id: place.course_id || null, course_name: place.course_name,
+                        school_id: place.school_id || null, school_name: place.school_name,
+                    } as Partial<StudentReport>;
                 }
             }
         }
@@ -1101,6 +1128,7 @@ function ReportBuilderInner() {
                 _step: step,
                 _sessionDone: sessionDone,
                 _selectedStudentId: selectedStudent?.id ?? null,
+                _reportId: existingReport?.id ?? null,
                 _currentStudentIdx: currentStudentIdx,
                 _courseConfirmationKey: courseConfirmationKey,
                 _periodUnlocked: periodUnlocked,
@@ -1109,7 +1137,7 @@ function ReportBuilderInner() {
         } catch {
             setStorageWarning('This browser could not remember your current place. Save the report draft before leaving this page.');
         }
-    }, [sessionConfig, step, sessionDone, selectedStudent?.id, currentStudentIdx, courseConfirmationKey, periodUnlocked, sessionProgramId, profile?.id, hydratedProfileId]);
+    }, [sessionConfig, step, sessionDone, selectedStudent?.id, existingReport?.id, currentStudentIdx, courseConfirmationKey, periodUnlocked, sessionProgramId, profile?.id, hydratedProfileId]);
 
     useEffect(() => {
         if (sessionProgramId || !sessionConfig.course_id || courses.length === 0) return;
@@ -1304,7 +1332,7 @@ function ReportBuilderInner() {
                     .map((u: any) => u.id as string);
                 if (missingGradeIds.length > 0) {
                     void withTimeout(
-                        db.from('students').select('user_id, grade_level').in('user_id', missingGradeIds),
+                        fetchRowsByIds<any>(missingGradeIds, (ids) => db.from('students').select('user_id, grade_level').in('user_id', ids)),
                         { data: [], error: null },
                         'student grade lookup',
                     ).then(({ data: gradeRowsBR }) => {
@@ -1349,10 +1377,10 @@ function ReportBuilderInner() {
                 // learner is no longer on this class roster.
                 if (prefStudentId || prefReportId) {
                     pendingRestoreStudentId.current = null;
-                    let reportRow: { id?: string; student_id?: string | null; report_term?: string | null; report_period?: string | null; class_id?: string | null; course_id?: string | null; course_name?: string | null; section_class?: string | null; school_id?: string | null; school_name?: string | null; term_id?: string | null } | null = null;
+                    let reportRow: { id?: string; student_id?: string | null; student_name?: string | null; report_term?: string | null; report_period?: string | null; class_id?: string | null; course_id?: string | null; course_name?: string | null; section_class?: string | null; school_id?: string | null; school_name?: string | null; term_id?: string | null } | null = null;
                     if (prefReportId) {
                         const { data: byId } = await withTimeout(
-                            db.from('student_progress_reports').select('id, student_id, report_term, report_period, class_id, course_id, course_name, section_class, school_id, school_name, term_id').eq('id', prefReportId).maybeSingle(),
+                            db.from('student_progress_reports').select('id, student_id, student_name, report_term, report_period, class_id, course_id, course_name, section_class, school_id, school_name, term_id').eq('id', prefReportId).maybeSingle(),
                             { data: null, error: null },
                             'open report lookup',
                         );
@@ -1378,6 +1406,9 @@ function ReportBuilderInner() {
                                 _source: 'portal',
                             };
                             setStudents((prev) => prev.some((p) => p.id === s!.id) ? prev : [s as any, ...prev]);
+                        } else if (reportRow?.student_id) {
+                            // The learner has moved out of this person's list; the report itself still opens.
+                            s = learnerFromReport(reportRow);
                         }
                     }
                     if (s) {
@@ -1403,7 +1434,7 @@ function ReportBuilderInner() {
                             }));
                         }
                         setTimeout(() => {
-                            void selectStudent(s as PortalUser, 0, {
+                            void latest.current?.select(s as PortalUser, 0, {
                                 forceHydrate: true,
                                 reportId: prefReportId || reportRow?.id,
                                 session: {
@@ -1424,11 +1455,12 @@ function ReportBuilderInner() {
                     return;
                 }
                 // Load lightweight recent reports in the background so the setup screen opens immediately.
-                void withTimeout(
-                    db.from('student_progress_reports')
+                const recentQuery = db.from('student_progress_reports')
                         .select('id, student_id, student_name, section_class, course_name, school_name, report_term, report_period, class_id, course_id, school_id, is_published, overall_score, updated_at')
                         .order('updated_at', { ascending: false })
-                        .limit(8),
+                        .limit(8);
+                void withTimeout(
+                    isTeacher && profile ? recentQuery.eq('teacher_id', profile.id) : recentQuery,
                     { data: [], error: null },
                     'recent report lookup',
                 ).then(({ data: recentRows }) => {
@@ -1438,11 +1470,14 @@ function ReportBuilderInner() {
                 const restoreId = pendingRestoreStudentId.current;
                 if (restoreId) {
                     pendingRestoreStudentId.current = null;
-                    const s = processed.find((x: any) => x.id === restoreId || x._original_id === restoreId);
-                    if (s) {
-                        setTimeout(() => { void selectStudent(s as PortalUser, pendingRestoreStudentIdx.current); }, 0);
+                    const place = pendingRestoreReport.current;
+                    pendingRestoreReport.current = null;
+                    const known = processed.some((x: any) => x.id === restoreId || x._original_id === restoreId);
+                    if (place && (known || place.id)) {
+                        setTimeout(() => { void latest.current?.openReport(place); }, 0);
                         return;
                     }
+                    setStep('pick');
                 }
             } catch (err: any) {
                 console.error('Failed to load builder data:', err);
@@ -1653,54 +1688,20 @@ function ReportBuilderInner() {
     const [notifyingParents, setNotifyingParents] = useState(false);
     const [parentNotifySummary, setParentNotifySummary] = useState<string | null>(null);
     const [importedClassEntries, setImportedClassEntries] = useState<ParsedMarkSheetEntry[] | null>(null);
-    const [globalRecordQuery, setGlobalRecordQuery] = useState('');
-    const [globalRecordMatches, setGlobalRecordMatches] = useState<StudentReport[]>([]);
-    const [searchingGlobalRecords, setSearchingGlobalRecords] = useState(false);
+    const [finderOpen, setFinderOpen] = useState(false);
+    const closeFinder = useCallback(() => setFinderOpen(false), []);
     const [unlockingPublished, setUnlockingPublished] = useState(false);
     const handledUrlTargetRef = useRef<string>(
         [prefReportId || '', prefStudentId || '', prefReportTerm || '', prefReportPeriod || ''].join('|'),
     );
     const builderQuickSessions = useMemo(() => recentSelectableSessions(new Date(), 4), []);
 
-    // Live search across saved reports in any term/year so teachers can reopen any record immediately.
-    useEffect(() => {
-        const q = globalRecordQuery.trim();
-        if (q.length < 2) {
-            setGlobalRecordMatches([]);
-            setSearchingGlobalRecords(false);
-            return;
-        }
-        let cancelled = false;
-        setSearchingGlobalRecords(true);
-        const timer = setTimeout(async () => {
-            try {
-                const db = createClient();
-                const safe = q.replace(/[%_]/g, '');
-                const { data } = await withTimeout(
-                    db
-                        .from('student_progress_reports')
-                        .select('*')
-                        .or(`student_name.ilike.%${safe}%,section_class.ilike.%${safe}%,course_name.ilike.%${safe}%,report_term.ilike.%${safe}%`)
-                        .order('updated_at', { ascending: false })
-                        .limit(20),
-                    { data: [], error: null },
-                    'search saved reports',
-                );
-                if (!cancelled) setGlobalRecordMatches((data as StudentReport[]) ?? []);
-            } finally {
-                if (!cancelled) setSearchingGlobalRecords(false);
-            }
-        }, 200);
-        return () => {
-            cancelled = true;
-            clearTimeout(timer);
-        };
-    }, [globalRecordQuery]);
-
     // Open any saved report (from Recent, Search, History, or URL) directly in Write without page-reload traps.
     const openSavedReportDirectly = async (reportInput: Partial<StudentReport> & { id?: string | null; student_id?: string | null }) => {
         if (saving || publishing || openingReport.current) return;
         if (autoSaveTimer.current) clearTimeout(autoSaveTimer.current);
+        // Never drop marks typed on the report being left.
+        if (selectedStudent && isDirty && !(await handleSave(false))) return;
         const db = createClient();
         let reportRow = reportInput;
         if (reportInput.id && (!reportInput.student_id || !reportInput.report_term)) {
@@ -1738,7 +1739,9 @@ function ReportBuilderInner() {
                 setStudents((prev) => (prev.some((p) => p.id === targetStudent.id) ? prev : [targetStudent as PortalUser, ...prev]));
             }
         }
+        if (!targetStudent && reportRow.id) targetStudent = learnerFromReport(reportRow);
         if (!targetStudent) {
+            setStep('pick');
             setError('That student record could not be opened or is outside your access.');
             return;
         }
@@ -1764,7 +1767,8 @@ function ReportBuilderInner() {
             sessionConfig.school_name;
 
         skipAutoPickRef.current = true;
-        setPeriodUnlocked(true);
+        // Only a finished term is pinned. This term keeps following the calendar.
+        setPeriodUnlocked(!reportRow.report_period || isStaleAcademicSession(nextTerm, nextPeriod));
         setClassFilter(nextSection);
         setSessionConfig((prev) => ({
             ...prev,
@@ -1792,7 +1796,7 @@ function ReportBuilderInner() {
         setSessionDone(true);
         setSessionExpanded(false);
         setStep('edit');
-        setGlobalRecordQuery('');
+        setFinderOpen(false);
         const rosterIdx = students.findIndex((s) => s.id === targetStudent.id);
         await selectStudent(targetStudent as PortalUser, rosterIdx >= 0 ? rosterIdx : 0, {
             forceHydrate: true,
@@ -1806,6 +1810,8 @@ function ReportBuilderInner() {
             },
         });
     };
+
+    latest.current = { openReport: openSavedReportDirectly, select: selectStudent };
 
     // Open any student directly from search (auto-filling their school, class, and course).
     const openStudentDirectly = async (student: PortalUser) => {
@@ -1848,7 +1854,7 @@ function ReportBuilderInner() {
         setSessionDone(true);
         setSessionExpanded(false);
         setStep('edit');
-        setGlobalRecordQuery('');
+        setFinderOpen(false);
         setEditSearch('');
         const idx = filteredStudents.findIndex((x) => x.id === student.id);
         await selectStudent(student, idx >= 0 ? idx : 0, { forceHydrate: true });
@@ -2620,20 +2626,20 @@ function ReportBuilderInner() {
 
             // ── Load Learner History across terms & sessions for immediate view & reuse ──
             setLoadingHistory(true);
-            void withTimeout(
+            setHistoryFailed(false);
+            void requiredReportRead(
                 baseSelect()
                     .order('report_period', { ascending: false })
                     .order('report_term', { ascending: false })
                     .order('created_at', { ascending: false })
-                    .limit(10),
-                { data: [], error: null },
-                'learner history lookup',
+                    .limit(60),
             ).then(({ data }) => {
                 if (selection !== selectionVersion.current) return;
                 setStudentHistoryReports((data as StudentReport[]) ?? []);
                 setLoadingHistory(false);
             }).catch(() => {
                 if (selection !== selectionVersion.current) return;
+                setHistoryFailed(true);
                 setLoadingHistory(false);
             });
 
@@ -2650,7 +2656,7 @@ function ReportBuilderInner() {
                     if (reportCourse?.program_id) setSessionProgramId(reportCourse.program_id);
                 }
                 const fullSessionHydrate = !sessionDone || opts?.forceHydrate;
-                if (keepRequestedSession) setPeriodUnlocked(true);
+                if (keepRequestedSession && (!hydratedReport.report_period || isStaleAcademicSession(hydratedReport.report_term, hydratedReport.report_period))) setPeriodUnlocked(true);
                 setSessionConfig(prev => {
                     const adopted = resolveWriteHydrateSession({
                         hydratedReport,
@@ -4193,6 +4199,14 @@ function ReportBuilderInner() {
 
     return (
         <div className={`min-h-screen bg-background text-foreground ${MOBILE_PAGE_BOTTOM}`}>
+            {finderOpen && (
+                <SavedReportFinder
+                    onClose={closeFinder}
+                    onOpen={(record) => void openSavedReportDirectly(record as Partial<StudentReport>)}
+                    learners={students as any}
+                    onOpenLearner={(learnerId) => { const s = students.find((x) => x.id === learnerId); if (s) void openStudentDirectly(s); }}
+                />
+            )}
             <div className="max-w-7xl mx-auto px-2 sm:px-4 lg:px-6 py-3 sm:py-5 space-y-3 sm:space-y-4">
 
                 {/* Mobile hero — shown on Step 0/1 (picking class/student) to avoid duplicate headers in editor */}
@@ -4239,6 +4253,10 @@ function ReportBuilderInner() {
                                             <span>Start Fresh</span>
                                         </button>
                                     )}
+                                    <button type="button" onClick={() => setFinderOpen(true)}
+                                className={`${MOBILE_TOUCH_BTN} border border-primary/40 bg-primary/10 text-primary font-bold`}>
+                                <MagnifyingGlassIcon className="h-3.5 w-3.5" /> Find old report
+                            </button>
                                     <button
                                         type="button"
                                         onClick={() => setShowSettings(true)}
@@ -4279,6 +4297,10 @@ function ReportBuilderInner() {
                                     <span>Start Fresh</span>
                                 </button>
                             )}
+                            <button type="button" onClick={() => setFinderOpen(true)}
+                                className={"inline-flex h-8 items-center gap-1 rounded-lg border border-primary/40 bg-primary/10 px-2.5 text-[11px] font-bold text-primary"}>
+                                <MagnifyingGlassIcon className="h-3.5 w-3.5" /> Find old report
+                            </button>
                             <button type="button" onClick={() => setShowSettings(true)}
                                 className="inline-flex h-8 items-center gap-1 rounded-lg border border-border bg-card px-2.5 text-[11px] font-bold text-muted-foreground hover:bg-muted">
                                 <Cog6ToothIcon className="h-3.5 w-3.5" />
@@ -4632,164 +4654,27 @@ function ReportBuilderInner() {
                             </div>
                         </details>
 
-                        {/* Continue recent work & quick search — folded out of the way so selection stays calm */}
-                        <details className="group overflow-hidden rounded-xl border border-border bg-card">
-                            <summary className="flex min-h-11 cursor-pointer list-none items-center justify-between gap-2 bg-muted/15 px-4 py-2.5 marker:content-none">
-                                <span id="recent-report-work-heading" className="text-xs font-bold text-muted-foreground">
-                                    Continue recent work · Find an older report {recentReports.length > 0 ? `(${recentReports.length})` : ''}
-                                </span>
-                                <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-muted-foreground">
-                                    Optional <ChevronDownIcon className="h-4 w-4 transition-transform group-open:rotate-180" />
-                                </span>
-                            </summary>
-                            <div className="border-t border-border p-3.5 sm:p-4 space-y-3">
-                                <div className="relative">
-                                    <MagnifyingGlassIcon className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
-                                    <input
-                                        type="search"
-                                        aria-label="Find any student or saved report"
-                                        value={globalRecordQuery}
-                                        onChange={(e) => setGlobalRecordQuery(e.target.value)}
-                                        placeholder="Search any student or saved report…"
-                                        className="min-h-10 w-full rounded-xl border border-border bg-background pl-9 pr-9 text-sm text-foreground placeholder:text-muted-foreground focus:border-primary focus:outline-none"
-                                    />
-                                    {globalRecordQuery && (
-                                        <button
-                                            type="button"
-                                            onClick={() => setGlobalRecordQuery('')}
-                                            aria-label="Clear quick search"
-                                            className="absolute right-2.5 top-1/2 -translate-y-1/2 rounded p-1 text-muted-foreground hover:text-foreground"
-                                        >
-                                            <XMarkIcon className="h-4 w-4" />
-                                        </button>
-                                    )}
-                                </div>
-
-                                {globalRecordQuery.trim().length >= 2 ? (
-                                    <div className="space-y-2.5 rounded-xl border border-border bg-muted/15 p-2.5">
-                                        {searchingGlobalRecords ? (
-                                            <p className="py-3 text-center text-xs text-muted-foreground">Searching saved reports…</p>
-                                        ) : (() => {
-                                            const qLower = globalRecordQuery.trim().toLowerCase();
-                                            const matchedStudentsQuick = students
-                                                .filter((s: any) =>
-                                                    s.full_name?.toLowerCase().includes(qLower) ||
-                                                    s.email?.toLowerCase().includes(qLower) ||
-                                                    String(s.section_class || '').toLowerCase().includes(qLower) ||
-                                                    String(s.grade_level || s.grade || '').toLowerCase().includes(qLower),
-                                                )
-                                                .slice(0, 8);
-                                            if (globalRecordMatches.length === 0 && matchedStudentsQuick.length === 0) {
-                                                return <p className="py-3 text-center text-xs text-muted-foreground">No matching reports or students found.</p>;
-                                            }
-                                            return (
-                                                <div className="space-y-3">
-                                                    {globalRecordMatches.length > 0 && (
-                                                        <div className="space-y-1.5">
-                                                            <p className="text-[10px] font-black uppercase tracking-wider text-muted-foreground">
-                                                                Saved Reports ({globalRecordMatches.length})
-                                                            </p>
-                                                            <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
-                                                                {globalRecordMatches.slice(0, 9).map((report) => (
-                                                                    <button
-                                                                        key={report.id}
-                                                                        type="button"
-                                                                        onClick={() => void openSavedReportDirectly(report)}
-                                                                        className="flex flex-col justify-between rounded-xl border border-border bg-card p-2.5 text-left transition-colors hover:border-primary/50 hover:bg-primary/5"
-                                                                    >
-                                                                        <div>
-                                                                            <p className="truncate text-xs font-black text-foreground">{report.student_name || 'Student'}</p>
-                                                                            <p className="mt-0.5 truncate text-[11px] text-muted-foreground">
-                                                                                {[report.section_class, report.course_name].filter(Boolean).join(' · ') || 'Report'}
-                                                                            </p>
-                                                                            <p className="mt-0.5 truncate text-[10px] font-semibold text-primary">
-                                                                                {[report.report_term, report.report_period].filter(Boolean).join(' · ')}
-                                                                            </p>
-                                                                        </div>
-                                                                        <div className="mt-2 flex items-center justify-between gap-2">
-                                                                            <span className={`rounded-full border px-2 py-0.5 text-[9px] font-black uppercase ${report.is_published ? 'border-emerald-500/30 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300' : 'border-amber-500/30 bg-amber-500/10 text-amber-800 dark:text-amber-300'}`}>
-                                                                                {report.is_published ? 'Published' : 'Draft'}
-                                                                                {report.overall_score != null ? ` · ${Math.round(Number(report.overall_score))}%` : ''}
-                                                                            </span>
-                                                                            <span className="text-[11px] font-black text-primary">Open →</span>
-                                                                        </div>
-                                                                    </button>
-                                                                ))}
-                                                            </div>
-                                                        </div>
-                                                    )}
-                                                    {matchedStudentsQuick.length > 0 && (
-                                                        <div className="space-y-1.5">
-                                                            <p className="text-[10px] font-black uppercase tracking-wider text-muted-foreground">
-                                                                Students ({matchedStudentsQuick.length})
-                                                            </p>
-                                                            <div className="flex flex-wrap gap-1.5">
-                                                                {matchedStudentsQuick.map((stu: any) => (
-                                                                    <button
-                                                                        key={stu.id}
-                                                                        type="button"
-                                                                        onClick={() => void openStudentDirectly(stu as PortalUser)}
-                                                                        className="inline-flex min-h-9 items-center gap-2 rounded-xl border border-border bg-card px-3 py-1.5 text-left text-xs font-bold text-foreground hover:border-primary/40 hover:bg-primary/5"
-                                                                    >
-                                                                        <span>{stu.full_name}</span>
-                                                                        <span className="text-[10px] text-muted-foreground">
-                                                                            {[stu.grade_level || stu.grade, stu.section_class].filter(Boolean).join(' · ')}
-                                                                        </span>
-                                                                        <span className="text-[10px] font-black text-primary">Open →</span>
-                                                                    </button>
-                                                                ))}
-                                                            </div>
-                                                        </div>
-                                                    )}
-                                                </div>
-                                            );
-                                        })()}
-                                    </div>
-                                ) : recentReports.length > 0 && !prefStudentId && !prefReportId ? (
-                                    <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
-                                        {recentReports.slice(0, 8).map((report) => {
-                                            const destination = learnerReportHref(report.is_published ? 'publish' : 'write', {
-                                                studentId: report.student_id,
-                                                reportId: report.id,
-                                                classId: report.class_id,
-                                                courseId: report.course_id,
-                                                schoolId: report.school_id,
-                                                term: report.report_term,
-                                                period: report.report_period,
-                                                from: 'results',
-                                            });
-                                            return (
-                                                <Link
-                                                    key={report.id}
-                                                    href={destination}
-                                                    onClick={(e) => {
-                                                        e.preventDefault();
-                                                        void openSavedReportDirectly(report);
-                                                    }}
-                                                    className="group flex min-h-20 flex-col justify-between rounded-xl border border-border bg-background p-3 transition-colors hover:border-primary/40 hover:bg-primary/5"
-                                                >
-                                                    <span className="min-w-0">
-                                                        <span className="block truncate text-sm font-black text-foreground">{report.student_name || 'Student report'}</span>
-                                                        <span className="mt-0.5 block truncate text-xs text-muted-foreground">{[report.section_class, report.course_name].filter(Boolean).join(' · ') || report.school_name || 'Progress report'}</span>
-                                                        <span className="mt-0.5 block truncate text-[11px] font-semibold text-primary/80">{[report.report_term, report.report_period].filter(Boolean).join(' · ')}</span>
-                                                    </span>
-                                                    <span className="mt-2 flex items-center justify-between gap-2">
-                                                        <span className={`rounded-full border px-2 py-0.5 text-[10px] font-black uppercase ${report.is_published ? 'border-emerald-500/30 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300' : 'border-amber-500/30 bg-amber-500/10 text-amber-800 dark:text-amber-300'}`}>
-                                                            {report.is_published ? 'Published' : 'Draft'}
-                                                        </span>
-                                                        <span className="inline-flex items-center gap-1 text-xs font-black text-primary">
-                                                            {report.is_published ? 'Open' : 'Open draft'} <ChevronRightIcon className="h-3.5 w-3.5" />
-                                                        </span>
-                                                    </span>
-                                                </Link>
-                                            );
-                                        })}
-                                    </div>
-                                ) : (
-                                    <p className="text-xs text-muted-foreground">No recent drafts yet — pick your class above to start.</p>
-                                )}
+                        <section aria-label="Saved reports" className="space-y-3 rounded-xl border border-border bg-card p-3 sm:p-4">
+                            <div className="flex flex-wrap items-center justify-between gap-2">
+                                <h3 className="text-sm font-bold text-foreground">Saved reports</h3>
+                                <button type="button" onClick={() => setFinderOpen(true)}
+                                    className="inline-flex min-h-11 items-center gap-2 rounded-lg border border-primary/40 bg-primary/10 px-4 text-sm font-bold text-primary">
+                                    <MagnifyingGlassIcon className="h-4 w-4" /> Find old report
+                                </button>
                             </div>
-                        </details>
+                            {recentReports.length > 0 && !prefStudentId && !prefReportId && (
+                                <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
+                                    {recentReports.map((report) => (
+                                        <button key={report.id} type="button" onClick={() => void openSavedReportDirectly(report)}
+                                            className="min-h-16 rounded-lg border border-border bg-background p-3 text-left hover:border-primary/40">
+                                            <span className="block truncate text-sm font-bold text-foreground">{report.student_name || 'Student report'}</span>
+                                            <span className="block truncate text-xs text-muted-foreground">{[report.section_class, report.report_term, report.report_period].filter(Boolean).join(' · ')}</span>
+                                            <span className={`text-xs font-bold ${report.is_published ? 'text-emerald-700 dark:text-emerald-300' : 'text-amber-700 dark:text-amber-300'}`}>{report.is_published ? 'Published' : 'Open draft'}</span>
+                                        </button>
+                                    ))}
+                                </div>
+                            )}
+                        </section>
 
                         {/* Single consolidated optional drawer — Modules, Learning Milestones & Payment notice */}
                         <details className="group overflow-hidden rounded-xl border border-border bg-card">
@@ -5836,7 +5721,9 @@ function ReportBuilderInner() {
                                         </div>
                                     ) : studentHistoryReports.length === 0 ? (
                                         <div className="py-4 text-center rounded-xl border border-dashed border-border bg-muted/10 text-xs text-muted-foreground">
-                                            No previous term reports found for this student. This may be their first term on file.
+                                            {historyFailed
+                                                ? 'The earlier reports could not be loaded. Close this student and open them again.'
+                                                : 'No earlier reports for this student yet.'}
                                         </div>
                                     ) : (
                                         <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5 max-h-72 overflow-y-auto pr-1">

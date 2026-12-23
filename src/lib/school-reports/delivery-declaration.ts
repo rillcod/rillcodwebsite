@@ -1,3 +1,4 @@
+import { allRows } from '@/lib/supabase/fetch-all-rows';
 import type { SupabaseClient } from "@supabase/supabase-js";
 import {
   DEFAULT_SCHOOL_REPORT_POLICY,
@@ -424,14 +425,14 @@ export async function loadSchoolDeliveryCurricula(
 ) {
   let studentRows = opts?.studentRows;
   if (!studentRows) {
-    const { data: students } = await admin
+    const { data: students } = await allRows(admin
       .from("portal_users")
       .select("id, class_id, grade, section_class")
       .eq("role", "student")
       .eq("school_id", schoolId)
       .eq("is_active", true)
       .or("is_deleted.is.null,is_deleted.eq.false")
-      .limit(5000);
+      .limit(5000));
     studentRows = (students ?? []) as SchoolRosterRow[];
   }
   const schoolScope = opts?.schoolScope ?? await loadSchoolProgrammeScope(admin, schoolId, studentRows);
@@ -533,14 +534,14 @@ export async function loadDeliveryTopicCatalogForReport(
 }> {
   let studentRows = input.studentRows;
   if (!studentRows) {
-    const { data: students } = await admin
+    const { data: students } = await allRows(admin
       .from("portal_users")
       .select("id, class_id, grade, section_class")
       .eq("role", "student")
       .eq("school_id", input.schoolId)
       .eq("is_active", true)
       .or("is_deleted.is.null,is_deleted.eq.false")
-      .limit(5000);
+      .limit(5000));
     studentRows = (students ?? []) as SchoolRosterRow[];
   }
 

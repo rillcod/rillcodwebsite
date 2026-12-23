@@ -1,6 +1,7 @@
 // @refresh reset
 'use client';
 
+import { allRows } from '@/lib/supabase/fetch-all-rows';
 import { useState, useEffect, useMemo } from 'react';
 import { useAuth } from '@/contexts/auth-context';
 import Link from 'next/link';
@@ -59,7 +60,7 @@ export default function BulkDeletePage() {
       .from('portal_users')
       .select('id, full_name, email, section_class, school_name, is_active, is_deleted, created_at')
       .eq('role', 'student');
-    const { data, error } = await (showHidden ? query.eq('is_deleted', true) : query.eq('is_deleted', false)).order('full_name');
+    const { data, error } = await allRows((showHidden ? query.eq('is_deleted', true) : query.eq('is_deleted', false)).order('full_name'));
     
     if (!error) {
       const mapped: StudentRow[] = (data ?? []).map((s) => ({

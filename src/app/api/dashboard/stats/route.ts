@@ -1,3 +1,4 @@
+import { allRows } from '@/lib/supabase/fetch-all-rows';
 import { createClient } from '@/lib/supabase/server';
 import { NextRequest, NextResponse } from 'next/server';
 
@@ -116,10 +117,10 @@ export async function GET(req: NextRequest) {
 
       const [studentsRes, transactionsRes] = approvedSchoolIds.length > 0
         ? await Promise.all([
-            supabase
+            allRows(supabase
               .from('students')
               .select('id, user_id, school_id, enrollment_type, partner_program_track, status')
-              .in('school_id', approvedSchoolIds),
+              .in('school_id', approvedSchoolIds)),
             supabase
               .from('payment_transactions')
               .select('id, school_id, amount, payment_gateway_response, portal_user_id')

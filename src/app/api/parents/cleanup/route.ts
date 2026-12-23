@@ -1,3 +1,4 @@
+import { allRows } from '@/lib/supabase/fetch-all-rows';
 import { NextResponse } from 'next/server';
 import { createClient } from '@/lib/supabase/server';
 import { createClient as createAdminClient } from '@supabase/supabase-js';
@@ -46,11 +47,11 @@ export async function POST() {
   };
 
   // ── 1. Hard-delete soft-deleted parent accounts ─────────────────────────
-  const { data: softDeleted } = await (sb as any)
+  const { data: softDeleted } = await allRows((sb as any)
     .from('portal_users')
     .select('id, email')
     .eq('role', 'parent')
-    .eq('is_deleted', true);
+    .eq('is_deleted', true));
 
   if (softDeleted && softDeleted.length > 0) {
     const emails: string[] = [];
@@ -74,10 +75,10 @@ export async function POST() {
   }
 
   // ── 2. Find students with parent_email pointing to no active portal account ──
-  const { data: studentsWithParent } = await (sb as any)
+  const { data: studentsWithParent } = await allRows((sb as any)
     .from('students')
     .select('id, parent_email')
-    .not('parent_email', 'is', null);
+    .not('parent_email', 'is', null));
 
   if (studentsWithParent && studentsWithParent.length > 0) {
     const uniqueEmails = [...new Set<string>(studentsWithParent.map((s: any) => s.parent_email as string))];

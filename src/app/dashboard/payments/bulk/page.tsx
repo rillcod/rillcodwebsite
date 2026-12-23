@@ -1,6 +1,7 @@
 // @refresh reset
 'use client';
 
+import { allRows } from '@/lib/supabase/fetch-all-rows';
 import { useState, useEffect } from 'react';
 import { useAuth } from '@/contexts/auth-context';
 import { createClient } from '@/lib/supabase/client';
@@ -245,7 +246,7 @@ export default function BulkPaymentsPage() {
       .select('id, full_name, email, school_id, created_at, metadata, schools(name)')
       .eq('role', 'student')
       .eq('is_active', true);
-    const { data } = await (
+    const { data } = await allRows(
       isSchool && profile?.school_id
         ? base.eq('school_id', profile.school_id).order('full_name')
         : base.order('full_name')
@@ -265,7 +266,7 @@ export default function BulkPaymentsPage() {
   async function loadNonPortalStudents() {
     const base = db.from('students').select('id, full_name, school_name, status');
     const sch = isSchool && profile?.school_id ? schools.find(s => s.id === profile.school_id) : null;
-    const { data } = await (
+    const { data } = await allRows(
       sch
         ? base.ilike('school_name', `%${sch.name}%`).eq('status', 'active').order('full_name')
         : base.eq('status', 'active').order('full_name')

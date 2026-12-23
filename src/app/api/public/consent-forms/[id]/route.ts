@@ -1,3 +1,4 @@
+import { allRows } from '@/lib/supabase/fetch-all-rows';
 import { NextRequest, NextResponse } from 'next/server';
 import { createClient } from '@supabase/supabase-js';
 import {
@@ -101,13 +102,13 @@ async function findStudentMatch(
   if (schoolIds.length === 0) return null;
 
   // Identity fields only — never pull student email/phone into the matcher.
-  const { data: students } = await (sb as any)
+  const { data: students } = await allRows((sb as any)
     .from('portal_users')
     .select('id, full_name, section_class, school_id')
     .eq('role', 'student')
     .eq('is_active', true)
     .eq('is_deleted', false)
-    .in('school_id', schoolIds);
+    .in('school_id', schoolIds));
 
   if (!students || students.length === 0) return null;
 

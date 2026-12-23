@@ -1,3 +1,4 @@
+import { allRows } from '@/lib/supabase/fetch-all-rows';
 import { createClient } from '@/lib/supabase/client';
 import { fetchAllReportRows } from '@/lib/school-reports/paginated-query';
 
@@ -42,7 +43,7 @@ async function computeAverageProgress(opts: { schoolId?: string; schoolName?: st
         if (opts.schoolName) filter += `${filter ? ',' : ''}school_name.eq.${JSON.stringify(opts.schoolName)}`;
         if (filter) userQ = (userQ as any).or(filter);
 
-        const { data: users } = await userQ;
+        const { data: users } = await allRows(userQ);
         const userIds = (users ?? []).map((row: any) => row.id).filter(Boolean);
         if (userIds.length === 0) return 0;
         subsQ = (subsQ as any).or(
@@ -602,7 +603,7 @@ export async function fetchTeachers(opts: { schoolId?: string; schoolName?: stri
         q = (q as any).or(filter);
     }
 
-    const { data, error } = await q;
+    const { data, error } = await allRows(q);
     if (error) throw error;
     return data ?? [];
 }
@@ -621,7 +622,7 @@ export async function fetchStudents(opts: { schoolId?: string; schoolName?: stri
         q = (q as any).or(filter);
     }
 
-    const { data, error } = await q;
+    const { data, error } = await allRows(q);
     if (error) throw error;
     return data ?? [];
 }

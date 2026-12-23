@@ -1,5 +1,6 @@
 "use client";
 
+import { allRows } from '@/lib/supabase/fetch-all-rows';
 import { useState, useEffect, useMemo } from "react";
 import Link from "next/link";
 import { useAuth } from "@/contexts/auth-context";
@@ -302,12 +303,12 @@ export default function ProgressionPage({
           const allReports: any[] = [];
           await Promise.all(
             chunks.map(async (chunk) => {
-              const { data: reportRows, error } = await db
+              const { data: reportRows, error } = await allRows(db
                 .from("student_progress_reports")
                 .select(
                   "id, student_id, overall_grade, overall_score, is_published, report_term, report_period, updated_at"
                 )
-                .in("student_id", chunk);
+                .in("student_id", chunk));
               if (!error && reportRows) {
                 allReports.push(...reportRows);
               }

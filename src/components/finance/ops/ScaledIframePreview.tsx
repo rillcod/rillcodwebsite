@@ -1,6 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { paperWidthPx } from '@/lib/billing/join-documents';
 
 /**
  * ScaledIframePreview
@@ -18,15 +19,17 @@ export function ScaledIframePreview({
   html,
   srcUrl,
   label,
-  baseWidth = 900,
+  baseWidth: givenWidth,
   minHeight = 1100,
 }: {
   html?: string;
   srcUrl?: string;
   label: string;
+  /** Leave out to use the paper size the document itself asks for. */
   baseWidth?: number;
   minHeight?: number;
 }) {
+  const baseWidth = givenWidth ?? paperWidthPx(html ?? '') ?? 900;
   const containerRef = useRef<HTMLDivElement>(null);
   const iframeElRef = useRef<HTMLIFrameElement>(null);
   const [fitScale, setFitScale] = useState(0.42);
@@ -41,6 +44,13 @@ export function ScaledIframePreview({
       const doc = iframeElRef.current?.contentDocument;
       const body = doc?.body;
       if (!doc || !body) return;
+      // Width first, always from the paper's own width. Measuring from the width the frame
+      // already has could only ever grow, so the page stretched a little on each change.
+      const frame = iframeElRef.current!;
+      const shown = frame.style.width;
+      frame.style.width = `${baseWidth}px`;
+      const w = Math.max(baseWidth, doc.documentElement.scrollWidth);
+      frame.style.width = `${w}px`;
       // documentElement.scrollHeight is never smaller than the frame itself, so measuring
       // it makes the preview grow on every pass. Measure where the content really ends.
       const style = doc.defaultView?.getComputedStyle(body);
@@ -54,8 +64,7 @@ export function ScaledIframePreview({
       }
       const h = Math.ceil(bottom + (parseFloat(style?.paddingBottom || '0') || 0));
       if (h > 100) setHeight((prev) => (Math.abs(prev - h) < 2 ? prev : h));
-      const w = Math.max(baseWidth, doc.documentElement.scrollWidth);
-      setDocWidth((prev) => (w > prev + 1 ? w : prev));
+      if (shown !== `${w}px`) setDocWidth(w);
     } catch {
       /* cross-origin — keep current size */
     }
@@ -78,9 +87,6 @@ export function ScaledIframePreview({
     }
   };
   useEffect(() => () => observerRef.current?.disconnect(), []);
-
-  // A different document may be narrower than the last one.
-  useEffect(() => { setDocWidth(baseWidth); }, [html, srcUrl, baseWidth]);
 
   useEffect(() => {
     const el = containerRef.current;

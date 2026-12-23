@@ -1,3 +1,4 @@
+import { allRows } from '@/lib/supabase/fetch-all-rows';
 import { NextResponse } from 'next/server';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { getStaffContext } from '@/lib/cards/rbac';
@@ -36,8 +37,8 @@ export async function GET(request: Request) {
     if (ctx.school_ids.length === 0) return NextResponse.json({ data: [], total: 0 });
     if (holderType === 'parent') {
       // Parent cards have school_id=null on the card itself — scope by the holder's school.
-      const { data: parents } = await (db as any)
-        .from('portal_users').select('id').eq('role', 'parent').in('school_id', ctx.school_ids);
+      const { data: parents } = await allRows((db as any)
+        .from('portal_users').select('id').eq('role', 'parent').in('school_id', ctx.school_ids));
       const ids: string[] = (parents ?? []).map((p: any) => p.id);
       if (ids.length === 0) return NextResponse.json({ data: [], total: 0 });
       scopedParentIds = ids;

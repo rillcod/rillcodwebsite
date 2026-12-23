@@ -1,3 +1,4 @@
+import { allRows } from '@/lib/supabase/fetch-all-rows';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { notificationsService } from '@/services/notifications.service';
 import { sendPushNotification } from '@/lib/push';
@@ -10,11 +11,11 @@ type Recipient = { id: string; email: string; full_name: string };
 export async function resolveSessionStudents(session: { program_id?: string | null; school_id?: string | null }): Promise<Recipient[]> {
   const db = createAdminClient() as any;
   if (session.program_id) {
-    const { data: enrollments } = await db
+    const { data: enrollments } = await allRows(db
       .from('enrollments')
       .select('user_id, portal_users!enrollments_user_id_fkey(id, email, full_name)')
       .eq('program_id', session.program_id)
-      .eq('status', 'active');
+      .eq('status', 'active'));
     return (enrollments ?? [])
       .map((e: { portal_users?: Recipient | Recipient[] | null }) =>
         Array.isArray(e.portal_users) ? e.portal_users[0] : e.portal_users,
@@ -22,12 +23,12 @@ export async function resolveSessionStudents(session: { program_id?: string | nu
       .filter((u: Recipient | null | undefined): u is Recipient => !!(u?.id && u?.email));
   }
   if (session.school_id) {
-    const { data: users } = await db
+    const { data: users } = await allRows(db
       .from('portal_users')
       .select('id, email, full_name')
       .eq('school_id', session.school_id)
       .eq('role', 'student')
-      .eq('is_active', true);
+      .eq('is_active', true));
     return (users ?? []).filter((u: any) => u?.id && u?.email);
   }
   return [];

@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { toast } from 'sonner';
 import {
@@ -21,6 +21,8 @@ import {
 } from '@/lib/icons';
 import { SINGLE_GRADES, canonicalGrade, parseBandLabel } from '@/lib/classes/naming';
 import { accessCardCodeForStudent, formatAccessCardCodeDisplay } from '@/lib/access-card-code';
+import { maskPhone, rankLearners, sureLearner } from '@/lib/students/learner-match';
+import { mergeQueues } from '@/lib/classes/intake-queue';
 import { openClassIntakeLetterheadPdf } from '@/lib/classes/print-intake-sheet';
 
 export interface IntakeStudentRow {
@@ -92,8 +94,14 @@ export interface DirectoryCandidate {
   consent_signed?: boolean;
 }
 
-interface PendingIntakeEntry {
+/** The name should wait for the teacher instead of being saved straight away. */
+class KeepForTeacher extends Error {}
+
+type PendingIntakeEntry = {
   localId: string;
+  synced?: boolean;
+  /** Staff said this is not the learner with the similar name. */
+  is_new?: boolean;
   full_name: string;
   grade: string;
   parent_name?: string;
@@ -102,7 +110,7 @@ interface PendingIntakeEntry {
   matched_label?: string | null;
   matched_verified?: boolean;
   consent_signed?: boolean;
-}
+};
 
 interface IssuedStudentLogin {
   student_id: string;
@@ -190,34 +198,22 @@ function parseSmartBulkLines(
       .trim();
 
     if (fullName.length < 2) continue;
-    const dedupeKey = fullName.toLowerCase();
+    // Two learners can share a name, so only a repeated line is dropped.
+    const dedupeKey = `${fullName.toLowerCase()}|${phone.replace(/\D/g, '')}|${grade}`;
     if (seen.has(dedupeKey)) continue;
     seen.add(dedupeKey);
 
-    const match = findSmartCandidateMatches(fullName, directory, 1)[0] ?? null;
-    const strongMatch =
-      match &&
-      (match.full_name.toLowerCase() === dedupeKey ||
-        normalizeNameTokens(fullName).length >= 2);
+    const match = sureLearner(fullName, directory, phone);
 
     parsed.push({
-      full_name: strongMatch ? match.full_name : fullName,
+      full_name: match ? match.full_name : fullName,
       grade,
-      parent_phone: phone || (strongMatch ? match.parent_phone || '' : ''),
-      matched: strongMatch ? match : null,
+      parent_phone: phone || match?.parent_phone || '',
+      matched: match,
     });
   }
 
   return parsed;
-}
-
-function normalizeNameTokens(name: string): string[] {
-  return name
-    .toLowerCase()
-    .replace(/[^a-z0-9\s]/g, ' ')
-    .trim()
-    .split(/\s+/)
-    .filter((t) => t.length >= 2);
 }
 
 function findSmartCandidateMatches(
@@ -225,38 +221,7 @@ function findSmartCandidateMatches(
   candidates: DirectoryCandidate[],
   limit = 5,
 ): DirectoryCandidate[] {
-  const q = query.trim().toLowerCase();
-  if (q.length < 2) return [];
-  const qTokens = normalizeNameTokens(q);
-  const scored: Array<{ c: DirectoryCandidate; score: number }> = [];
-
-  for (const c of candidates) {
-    const nameLower = c.full_name.toLowerCase();
-    if (nameLower === q) {
-      scored.push({ c, score: 100 });
-      continue;
-    }
-    if (nameLower.startsWith(q)) {
-      scored.push({ c, score: 85 + (c.in_this_class ? 5 : 0) });
-      continue;
-    }
-    if (nameLower.includes(q)) {
-      scored.push({ c, score: 70 + (c.in_this_class ? 5 : 0) });
-      continue;
-    }
-    if (qTokens.length >= 2) {
-      const cTokens = normalizeNameTokens(c.full_name);
-      const overlap = qTokens.filter((t) => cTokens.some((ct) => ct.startsWith(t) || t.startsWith(ct))).length;
-      if (overlap >= 2) {
-        scored.push({ c, score: 60 + overlap * 8 + (c.in_this_class ? 5 : 0) });
-      }
-    }
-  }
-
-  return scored
-    .sort((a, b) => b.score - a.score || a.c.full_name.localeCompare(b.c.full_name))
-    .slice(0, limit)
-    .map((s) => s.c);
+  return rankLearners(query, candidates, { limit }).map((m) => m.learner);
 }
 
 function formatWhatsAppDigits(phone?: string | null): string | null {
@@ -382,8 +347,9 @@ export function ClassIntakeAndSessionPanel({
         selectedGrade,
         requirePhone,
         instantAccountMode,
-        issuedLogins: issuedLogins.slice(0, 120),
-        checkedInLog: checkedInLog.slice(0, 200),
+        // This phone goes round the class, so passwords are never written to it.
+        issuedLogins: issuedLogins.slice(0, 120).map((c) => ({ ...c, password: null })),
+        checkedInLog: checkedInLog.slice(0, 200).map((c) => ({ ...c, password: null })),
         passAroundAddedCount,
       };
       window.localStorage.setItem(uiStateStorageKey, JSON.stringify(payload));
@@ -452,7 +418,32 @@ export function ClassIntakeAndSessionPanel({
     }
   };
 
-  const enterPassAroundMode = () => {
+  const [pinSetup, setPinSetup] = useState(false);
+  const [kioskPin, setKioskPin] = useState('');
+  const [pinDraft, setPinDraft] = useState('');
+  /** What the teacher is trying to open while learners hold the phone. */
+  const [pinAsk, setPinAsk] = useState<'exit' | 'state' | null>(null);
+  const kioskPinRef = useRef('');
+  kioskPinRef.current = kioskPin;
+
+  const askTeacher = (what: 'exit' | 'state') => {
+    if (kioskPin) { setPinDraft(''); setPinAsk(what); return; }
+    if (what === 'exit') exitPassAroundMode(); else setShowKioskState(true);
+  };
+  const checkPin = () => {
+    if (pinDraft !== kioskPin) { toast.error('Wrong PIN.'); setPinDraft(''); return; }
+    const what = pinAsk;
+    setPinAsk(null); setPinDraft('');
+    if (what === 'exit') exitPassAroundMode(); else setShowKioskState(true);
+  };
+
+  const enterPassAroundMode = () => { setPinDraft(''); setPinSetup(true); };
+
+  const startPassAround = (pin: string) => {
+    setPinSetup(false);
+    setKioskPin(pin);
+    setPinDraft('');
+    setPinAsk(null);
     // Respect whatever Instant Logins / Queue First setting the teacher selected!
     setPassAroundMode(true);
     setKioskPickedGrade('');
@@ -465,6 +456,8 @@ export function ClassIntakeAndSessionPanel({
   };
 
   const exitPassAroundMode = () => {
+    setKioskPin('');
+    setPinAsk(null);
     setShowKioskState(false);
     setPassAroundMode(false);
     setKioskCelebration(null);
@@ -490,7 +483,7 @@ export function ClassIntakeAndSessionPanel({
     setPendingQueue((prev) =>
       prev.map((row) => {
         if (row.matched_student_id) return row;
-        const suggestion = findSmartCandidateMatches(row.full_name, directory, 1)[0];
+        const suggestion = row.is_new ? null : sureLearner(row.full_name, directory, row.parent_phone);
         if (!suggestion) return row;
         matchedCount += 1;
         return {
@@ -511,7 +504,7 @@ export function ClassIntakeAndSessionPanel({
   };
 
   const queueCandidateDirect = async (cand: DirectoryCandidate, phoneOverride?: string, gradeOverride?: string) => {
-    const finalPhone = (phoneOverride !== undefined ? phoneOverride.trim() : cand.parent_phone || '') || '';
+    const finalPhone = phoneOverride?.trim() || cand.parent_phone || '';
     const finalGrade = (gradeOverride?.trim()) || (lockGrade ? selectedGrade : (cand.grade || selectedGrade));
 
     // In Pass-Around Kiosk with Instant Logins ON, commit immediately so the student sees their
@@ -529,9 +522,11 @@ export function ClassIntakeAndSessionPanel({
             parent_name: cand.parent_name || undefined,
             parent_phone: finalPhone || undefined,
             matched_student_id: cand.id,
+            kiosk: true,
           }),
         });
         const json = await res.json().catch(() => ({}));
+        if (res.status === 409 && json.code === 'NAME_CHOICE') throw new KeepForTeacher(json.error);
         if (!res.ok) throw new Error(json.error || 'Could not confirm student record.');
         const st = json.student;
         const cred: IssuedStudentLogin | null = st?.email
@@ -580,8 +575,11 @@ export function ClassIntakeAndSessionPanel({
         await onRefresh();
         return;
       } catch (err: any) {
-        toast.error(err?.message || 'Could not confirm student record.');
-        return;
+        // No internet, or the teacher must choose: keep the name in the waiting list.
+        if (!(err instanceof TypeError) && !(err instanceof KeepForTeacher)) {
+          toast.error(err?.message || 'Could not confirm student record.');
+          return;
+        }
       } finally {
         setSubmitting(false);
       }
@@ -655,6 +653,74 @@ export function ClassIntakeAndSessionPanel({
     }
   });
   const [committingBatch, setCommittingBatch] = useState(false);
+
+  // ── The waiting list lives in the database as well as on this phone ─────────
+  const removedKey = `rillcod:intake-removed:${classId}`;
+  const removedRef = useRef<Set<string> | null>(null);
+  if (!removedRef.current) {
+    try { removedRef.current = new Set(JSON.parse(window.localStorage.getItem(removedKey) || '[]')); }
+    catch { removedRef.current = new Set(); }
+  }
+  const queueRef = useRef(pendingQueue);
+  const sentRef = useRef(new Map<string, string>());
+  const syncingRef = useRef(false);
+  const [queueSync, setQueueSync] = useState<'saving' | 'saved' | 'device'>('saving');
+  const entryText = (entry: PendingIntakeEntry) => JSON.stringify({ ...entry, synced: undefined });
+
+  const syncQueue = useCallback(async () => {
+    if (syncingRef.current) return;
+    syncingRef.current = true;
+    const add = queueRef.current.filter((e) => sentRef.current.get(e.localId) !== entryText(e));
+    const remove = [...removedRef.current!];
+    try {
+      const res = await fetch(`/api/classes/${classId}/intake-queue`, {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ add, remove }),
+      });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok || !Array.isArray(json.entries)) throw new Error('not saved');
+      for (const e of add) sentRef.current.set(e.localId, entryText(e));
+      const server = json.entries as PendingIntakeEntry[];
+      for (const id of remove) if (!server.some((e) => e.localId === id)) removedRef.current!.delete(id);
+      window.localStorage.setItem(removedKey, JSON.stringify([...removedRef.current!]));
+      setPendingQueue((prev) => {
+        const next = mergeQueues(prev, server, removedRef.current!);
+        for (const e of next) if (!sentRef.current.has(e.localId)) sentRef.current.set(e.localId, entryText(e));
+        const same = next.length === prev.length && next.every((e, i) => e.localId === prev[i].localId && Boolean(e.synced) === Boolean(prev[i].synced));
+        return same ? prev : next;
+      });
+      setQueueSync('saved');
+    } catch {
+      setQueueSync('device');
+    } finally {
+      syncingRef.current = false;
+    }
+  }, [classId, removedKey]);
+
+  useEffect(() => {
+    const now = new Set(pendingQueue.map((e) => e.localId));
+    const gone = queueRef.current.filter((e) => !now.has(e.localId));
+    queueRef.current = pendingQueue;
+    for (const e of gone) removedRef.current!.add(e.localId);
+    if (gone.length) window.localStorage.setItem(removedKey, JSON.stringify([...removedRef.current!]));
+    if (!gone.length && pendingQueue.every((e) => sentRef.current.get(e.localId) === entryText(e))) return;
+    const timer = setTimeout(() => void syncQueue(), 700);
+    return () => clearTimeout(timer);
+  }, [pendingQueue, removedKey, syncQueue]);
+
+  // Names typed on another phone appear here, and unsent names go up when internet returns.
+  useEffect(() => {
+    void syncQueue();
+    const again = () => { if (document.visibilityState === 'visible') void syncQueue(); };
+    const timer = setInterval(again, 20_000);
+    window.addEventListener('online', again);
+    document.addEventListener('visibilitychange', again);
+    return () => {
+      clearInterval(timer);
+      window.removeEventListener('online', again);
+      document.removeEventListener('visibilitychange', again);
+    };
+  }, [syncQueue]);
+
   const [submitting, setSubmitting] = useState(false);
   const nameInputRef = useRef<HTMLInputElement>(null);
 
@@ -721,11 +787,12 @@ export function ClassIntakeAndSessionPanel({
       toast.error('Paste at least one student name first.');
       return;
     }
-    const existingNames = new Set(pendingQueue.map((p) => p.full_name.trim().toLowerCase()));
+    const entryKey = (p: { full_name: string; grade: string; parent_phone: string }) => `${p.full_name.trim().toLowerCase()}|${p.grade}|${p.parent_phone.replace(/\D/g, '')}`;
+    const existingNames = new Set(pendingQueue.map(entryKey));
     const additions: PendingIntakeEntry[] = [];
     for (const item of parsedBulkPreview) {
-      if (existingNames.has(item.full_name.trim().toLowerCase())) continue;
-      existingNames.add(item.full_name.trim().toLowerCase());
+      if (existingNames.has(entryKey(item))) continue;
+      existingNames.add(entryKey(item));
       additions.push({
         localId: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}-${additions.length}`,
         full_name: item.full_name,
@@ -877,6 +944,13 @@ export function ClassIntakeAndSessionPanel({
     window.history.pushState({ rillcodIntakeModal: true }, '');
     const onPopState = () => {
       if (passAroundRef.current) {
+        if (kioskPinRef.current && !acknowledgeRef.current) {
+          setShowKioskState(false);
+          setPinDraft('');
+          setPinAsk('exit');
+          window.history.pushState({ rillcodIntakeModal: true }, '');
+          return;
+        }
         if (showKioskStateRef.current) {
           setShowKioskState(false);
           window.history.pushState({ rillcodIntakeModal: true }, '');
@@ -1070,16 +1144,17 @@ export function ClassIntakeAndSessionPanel({
     // Smart auto-match if exact match exists in school directory
     let matched = selectedCandidate;
     if (!matched) {
-      const exact = directory.find(
-        (c) => c.full_name.trim().toLowerCase() === trimmed.toLowerCase(),
-      );
-      if (exact) matched = exact;
+      matched = sureLearner(trimmed, directory, parentPhone);
     }
+    // Looks like someone we already have, but not surely. The teacher decides, so a
+    // small spelling difference does not become a second account.
+    const unsure = !matched && rankLearners(trimmed, directory, { phone: parentPhone, limit: 1 })[0]?.level === 'likely';
 
     // In Pass-Around Kiosk (with instantAccountMode) OR brand-new student in Quick Add →
     // commit immediately and display the student's full Username, Rillcod@XXXX Password & RC Code!
-    if ((passAroundMode && instantAccountMode) || (!matched && instantAccountMode)) {
+    if (!unsure && ((passAroundMode && instantAccountMode) || (!matched && instantAccountMode))) {
       setSubmitting(true);
+      let keepForTeacher = false;
       try {
         const res = await fetch(`/api/classes/${classId}/intake`, {
           method: 'POST',
@@ -1091,9 +1166,11 @@ export function ClassIntakeAndSessionPanel({
             parent_name: matched?.parent_name || undefined,
             parent_phone: effectivePhone || undefined,
             matched_student_id: matched?.id || undefined,
+            kiosk: passAroundMode,
           }),
         });
         const json = await res.json().catch(() => ({}));
+        if (res.status === 409 && json.code === 'NAME_CHOICE') throw new KeepForTeacher(json.error);
         if (!res.ok) throw new Error(json.error || 'Could not create student account.');
         const st = json.student;
         const cred: IssuedStudentLogin | null = st?.email
@@ -1142,16 +1219,18 @@ export function ClassIntakeAndSessionPanel({
         }
         await onRefresh();
       } catch (err: any) {
-        toast.error(err?.message || 'Could not create account.');
+        keepForTeacher = err instanceof TypeError || err instanceof KeepForTeacher;
+        if (!keepForTeacher) toast.error(err?.message || 'Could not create account.');
       } finally {
         setSubmitting(false);
       }
-      return;
+      if (!keepForTeacher) return;
     }
 
     // Prevent duplicate entries in the local queue
     const alreadyQueued = pendingQueue.some(
-      (item) => item.full_name.trim().toLowerCase() === trimmed.toLowerCase(),
+      (item) => item.full_name.trim().toLowerCase() === trimmed.toLowerCase() && item.grade === effectiveGrade
+        && item.parent_phone.replace(/\D/g, '') === effectivePhone.replace(/\D/g, ''),
     );
     if (alreadyQueued) {
       toast.info(`${trimmed} is already in the verification queue below.`);
@@ -1219,6 +1298,8 @@ export function ClassIntakeAndSessionPanel({
             parent_name: item.parent_name || undefined,
             parent_phone: item.parent_phone || undefined,
             matched_student_id: item.matched_student_id,
+            local_id: item.localId,
+            is_new: item.is_new === true,
           })),
         }),
       });
@@ -1227,8 +1308,11 @@ export function ClassIntakeAndSessionPanel({
       if (Array.isArray(json.created_credentials) && json.created_credentials.length > 0) {
         setIssuedLogins((prev) => [...json.created_credentials, ...prev]);
       }
-      toast.success(json.message || `Verified & saved ${pendingQueue.length} students!`);
-      setPendingQueue([]);
+      // Only what was really saved leaves the waiting list.
+      const saved = new Set<string>(json.saved_ids ?? []);
+      if (json.committed > 0) toast.success(json.message);
+      if (json.errors?.length) toast.error(json.errors.slice(0, 4).join('\n'), { duration: 12_000 });
+      setPendingQueue((prev) => prev.filter((item) => !saved.has(item.localId)));
       setLastAddedName(null);
       await onRefresh();
     } catch (err: any) {
@@ -1448,7 +1532,7 @@ export function ClassIntakeAndSessionPanel({
               <button
                 type="button"
                 aria-label="Exit pass-around mode and go back"
-                onClick={exitPassAroundMode}
+                onClick={() => askTeacher('exit')}
                 className="relative z-10 shrink-0 inline-flex items-center gap-1.5 min-h-11 px-3.5 py-2 rounded-xl border border-border bg-muted hover:bg-muted/80 active:scale-95 text-xs font-black text-foreground transition-all cursor-pointer touch-manipulation"
               >
                 <ArrowLeftIcon className="w-4 h-4" />
@@ -1484,7 +1568,7 @@ export function ClassIntakeAndSessionPanel({
 
               <button
                 type="button"
-                onClick={() => setShowKioskState((v) => !v)}
+                onClick={() => { if (showKioskState) setShowKioskState(false); else askTeacher('state'); }}
                 aria-expanded={showKioskState}
                 className={`shrink-0 inline-flex items-center gap-1.5 min-h-11 px-3.5 py-2 rounded-xl border text-xs font-black transition-all cursor-pointer touch-manipulation ${
                   showKioskState
@@ -1501,7 +1585,18 @@ export function ClassIntakeAndSessionPanel({
           {/* Mobile Keyboard-Safe Scrollable Body (top-aligned on mobile so keyboard never clips card!) */}
           <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain px-3 sm:px-8 pt-3 pb-28 sm:py-8 flex flex-col sm:items-center sm:justify-center">
             <div className="w-full max-w-2xl mx-auto">
-              {showKioskState ? (
+              {pinAsk ? (
+                <form onSubmit={(e) => { e.preventDefault(); checkPin(); }} className="mx-auto max-w-sm space-y-4 rounded-2xl border border-border bg-card p-6 text-center">
+                  <h2 className="text-xl font-bold text-foreground">Teacher only</h2>
+                  <input type="password" inputMode="numeric" autoComplete="off" autoFocus aria-label="Teacher PIN" value={pinDraft}
+                    onChange={(e) => setPinDraft(e.target.value.replace(/\D/g, '').slice(0, 8))}
+                    className="h-14 w-full rounded-xl border-2 border-border bg-background text-center text-2xl font-bold tracking-[0.4em] text-foreground" />
+                  <div className="grid grid-cols-2 gap-2">
+                    <button type="button" onClick={() => { setPinAsk(null); setPinDraft(''); }} className="min-h-12 rounded-xl border border-border text-sm font-bold text-foreground">Go back</button>
+                    <button type="submit" disabled={!pinDraft} className="min-h-12 rounded-xl bg-primary text-sm font-bold text-primary-foreground disabled:opacity-50">Open</button>
+                  </div>
+                </form>
+              ) : showKioskState ? (
                 <div className="rounded-2xl sm:rounded-3xl border-2 border-primary/30 bg-card p-4 sm:p-6 shadow-xl space-y-4">
                   <div className="flex items-start justify-between gap-2">
                     <div>
@@ -1763,7 +1858,7 @@ export function ClassIntakeAndSessionPanel({
                       {className}{kioskNewLogin.grade ? ` · ${kioskNewLogin.grade}` : ''} · {currentSession}
                     </p>
                     <p className="text-xs sm:text-sm text-muted-foreground">
-                      Write down or copy your portal login details below before passing the device!
+                      {kioskNewLogin.password ? 'Write down your login before you pass the phone.' : 'You already have a login. Ask your teacher if you forgot your password.'}
                     </p>
                   </div>
 
@@ -1909,12 +2004,6 @@ export function ClassIntakeAndSessionPanel({
                         </div>
                       )}
                     </div>
-                    {acknowledgeCandidate.parent_name && (
-                      <div className="flex items-center justify-between gap-2">
-                        <span className="text-muted-foreground font-semibold">Parent / Guardian</span>
-                        <span className="font-bold text-foreground">{acknowledgeCandidate.parent_name}</span>
-                      </div>
-                    )}
                     <div className="space-y-1.5 pt-1 border-t border-border/60">
                       <div className="flex items-center justify-between gap-2">
                         <span className="text-muted-foreground font-semibold">
@@ -1924,7 +2013,7 @@ export function ClassIntakeAndSessionPanel({
                           <button
                             type="button"
                             onClick={() => {
-                              setAckPhoneOverride(acknowledgeCandidate.parent_phone || '');
+                              setAckPhoneOverride('');
                               setEditingAckPhone(true);
                             }}
                             className="text-[11px] font-black text-primary hover:underline"
@@ -1948,7 +2037,7 @@ export function ClassIntakeAndSessionPanel({
                         />
                       ) : (
                         <p className="text-base sm:text-xl font-mono font-black text-emerald-700 dark:text-emerald-400 tracking-wide">
-                          {acknowledgeCandidate.parent_phone}
+                          {maskPhone(acknowledgeCandidate.parent_phone) || 'On file'}
                         </p>
                       )}
                     </div>
@@ -2052,7 +2141,7 @@ export function ClassIntakeAndSessionPanel({
                                 onClick={() => {
                                   // Always open the clear Confirmation Card so every returning/consent student
                                   // confirms their identity, grade, and optional parent phone with zero silent resets!
-                                  setAckPhoneOverride(cand.parent_phone || '');
+                                  setAckPhoneOverride('');
                                   setEditingAckPhone(false);
                                   setAckGradeOverride(cand.grade && (SINGLE_GRADES as readonly string[]).includes(cand.grade) ? cand.grade : '');
                                   setAcknowledgeCandidate(cand);
@@ -2163,6 +2252,22 @@ export function ClassIntakeAndSessionPanel({
               )}
             </div>
           </div>
+        </div>
+      )}
+      {pinSetup && (
+        <div role="dialog" aria-modal="true" aria-label="Start pass-around" className="fixed inset-0 z-[10070] flex items-center justify-center bg-black/60 p-4">
+          <form onSubmit={(e) => { e.preventDefault(); if (pinDraft.length >= 4) startPassAround(pinDraft); }} className="w-full max-w-sm space-y-4 rounded-2xl border border-border bg-card p-6">
+            <h2 className="text-lg font-bold text-foreground">Lock the phone to check-in</h2>
+            <p className="text-sm text-muted-foreground">Choose a 4 number PIN. Learners cannot leave check-in or see other learners&apos; details without it.</p>
+            <input inputMode="numeric" autoComplete="off" autoFocus aria-label="Choose a PIN" placeholder="4 numbers" value={pinDraft}
+              onChange={(e) => setPinDraft(e.target.value.replace(/\D/g, '').slice(0, 8))}
+              className="h-12 w-full rounded-xl border border-border bg-background text-center text-xl font-bold tracking-[0.3em] text-foreground" />
+            <button type="submit" disabled={pinDraft.length < 4} className="min-h-12 w-full rounded-xl bg-emerald-700 text-sm font-bold text-white disabled:opacity-50">Start</button>
+            <div className="flex justify-between text-sm font-semibold">
+              <button type="button" className="min-h-11 text-muted-foreground" onClick={() => setPinSetup(false)}>Cancel</button>
+              <button type="button" className="min-h-11 text-muted-foreground" onClick={() => startPassAround('')}>Start without a PIN</button>
+            </div>
+          </form>
         </div>
       )}
       {/* Crisp 2-row sticky mobile & desktop header — always visible Back button, zero screen crowding */}
@@ -2734,11 +2839,12 @@ export function ClassIntakeAndSessionPanel({
                     Teacher / Admin Verification Queue ({pendingQueue.length} ready)
                   </p>
                   <p className="text-xs text-muted-foreground mt-0.5">
-                    Collected with zero lag. Review names, grades, smart existing-student matches &amp; optional phones below, then save all in 1 click.
+                    Check the names, then save.{' '}
+                    {queueSync === 'device' ? 'Kept on this phone only for now. It will be backed up when the internet returns.' : queueSync === 'saved' ? 'Backed up, and visible on your other devices.' : 'Backing up…'}
                   </p>
                 </div>
                 <div className="flex flex-wrap items-center gap-2 shrink-0">
-                  {pendingQueue.some((r) => !r.matched_student_id && findSmartCandidateMatches(r.full_name, directory, 1).length > 0) && (
+                  {pendingQueue.some((r) => !r.matched_student_id && !r.is_new && sureLearner(r.full_name, directory, r.parent_phone)) && (
                     <button
                       type="button"
                       onClick={acceptAllSmartMatches}
@@ -2772,9 +2878,10 @@ export function ClassIntakeAndSessionPanel({
 
               <div className="max-h-96 overflow-y-auto space-y-2.5 pr-0.5">
                 {pendingQueue.map((entry, i) => {
-                  const smartSuggestion = !entry.matched_student_id
-                    ? findSmartCandidateMatches(entry.full_name, directory, 1)[0] ?? null
-                    : null;
+                  const bestMatch = !entry.matched_student_id && !entry.is_new
+                    ? rankLearners(entry.full_name, directory, { phone: entry.parent_phone, limit: 1 })[0]
+                    : undefined;
+                  const smartSuggestion = bestMatch && bestMatch.level !== 'maybe' ? bestMatch.learner : null;
                   return (
                     <div key={entry.localId} className="rounded-xl border border-border bg-card p-3 shadow-sm space-y-2.5">
                       <div className="flex items-center gap-2">
@@ -2863,8 +2970,12 @@ export function ClassIntakeAndSessionPanel({
                         <div className="sm:ml-8 flex flex-wrap items-center justify-between gap-2 rounded-lg bg-amber-500/10 border border-amber-500/30 px-3 py-2 text-[11px]">
                           <span className="text-amber-950 dark:text-amber-200 font-semibold">
                             Match found: <strong>{smartSuggestion.full_name}</strong> ({smartSuggestion.grade || smartSuggestion.section_class || 'In school'})
-                            {smartSuggestion.parent_verified ? ' · Verified' : ''}
+                            {bestMatch ? ` · ${bestMatch.reason}` : ''}
                           </span>
+                          <button type="button" className="min-h-9 px-2 text-xs font-bold text-foreground underline"
+                            onClick={() => setPendingQueue((prev) => prev.map((row) => (row.localId === entry.localId ? { ...row, is_new: true } : row)))}>
+                            Different learner
+                          </button>
                           <button
                             type="button"
                             onClick={() =>

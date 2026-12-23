@@ -1,3 +1,4 @@
+import { allRows } from '@/lib/supabase/fetch-all-rows';
 import { NextResponse } from 'next/server';
 import { createClient } from '@/lib/supabase/server';
 import { createAdminClient } from '@/lib/supabase/admin';
@@ -540,13 +541,13 @@ export async function GET(req: Request) {
       let scopedStudents: any[] = [];
       if (classParam) {
         const cp = classParam.toLowerCase();
-        const { data: allScoped } = await stuQuery;
+        const { data: allScoped } = await allRows(stuQuery);
         scopedStudents = (allScoped ?? []).filter((s: any) => {
           const fields = [s.current_class, s.grade_level, s.section].map((v: any) => (v ?? '').toLowerCase());
           return fields.some((f: string) => f === cp || f.includes(cp));
         });
       } else {
-        const { data } = await stuQuery;
+        const { data } = await allRows(stuQuery);
         scopedStudents = data ?? [];
       }
       allowedEmails = scopedStudents.map((s: any) => s.parent_email).filter(Boolean);
@@ -556,7 +557,7 @@ export async function GET(req: Request) {
         .from('students')
         .select('id, current_class, grade_level, section')
         .ilike('school_name', effectiveSchool);
-      const { data: schoolStudents } = await schoolStudentIdsQuery;
+      const { data: schoolStudents } = await allRows(schoolStudentIdsQuery);
       let schoolStudentIds = (schoolStudents ?? []).map((s: any) => s.id).filter(Boolean);
       if (classParam) {
         const cp = classParam.toLowerCase();
@@ -617,7 +618,7 @@ export async function GET(req: Request) {
                 .neq('is_deleted', true)
                 .in('id', chunk),
             );
-            const { data, error } = await query;
+            const { data, error } = await allRows(query);
             if (error) throw error;
             for (const p of data ?? []) byId.set(p.id, p);
           }
@@ -634,7 +635,7 @@ export async function GET(req: Request) {
                 .neq('is_deleted', true)
                 .in('email', chunk),
             );
-            const { data, error } = await query;
+            const { data, error } = await allRows(query);
             if (error) throw error;
             for (const p of data ?? []) byId.set(p.id, p);
           }
@@ -661,7 +662,7 @@ export async function GET(req: Request) {
     if (childrenQuery && effectiveSchool) {
       childrenQuery = childrenQuery.ilike('school_name', effectiveSchool);
     }
-    const { data: linkedStudents } = childrenQuery ? await childrenQuery : { data: [] };
+    const { data: linkedStudents } = childrenQuery ? await allRows(childrenQuery) : { data: [] };
 
     const childrenByEmail: Record<string, any[]> = {};
     for (const s of linkedStudents ?? []) {
@@ -746,7 +747,7 @@ export async function GET(req: Request) {
       { data: allTeachers },
       { data: officialClasses },
       { data: linkedStudentIds },
-    ] = await Promise.all([portalStudentsQuery, teachersQuery, classesQuery, linkedQuery]);
+    ] = await Promise.all([allRows(portalStudentsQuery), allRows(teachersQuery), classesQuery, allRows(linkedQuery)]);
 
     const linkedSet = new Set(
       (linkedStudentIds ?? []).map((s: any) => s.user_id).filter(Boolean)

@@ -13,6 +13,8 @@ import {
   ClipboardDocumentCheckIcon, ArrowsRightLeftIcon, ChevronDownIcon,
 } from '@/lib/icons';
 import { MOBILE_PAGE_BOTTOM } from '@/components/mobile/mobile-styles';
+import { ClassListMaker } from '@/components/classes/ClassListMaker';
+import { getSessionBoundary } from '@/lib/academic/session-scope';
 import { SessionPromotionModal } from '@/components/classes/SessionPromotionModal';
 import { SessionRolloverModal } from '@/components/classes/SessionRolloverModal';
 
@@ -41,6 +43,7 @@ export default function ClassesPage() {
   const [deleting, setDeleting] = useState<string | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<{ id: string; name: string } | null>(null);
   const [showMoreMenu, setShowMoreMenu] = useState(false);
+  const [listMakerOpen, setListMakerOpen] = useState(false);
   const [graduationModalOpen, setGraduationModalOpen] = useState(false);
   const [rolloverModalOpen, setRolloverModalOpen] = useState(false);
   const [rolloverInitialMode, setRolloverInitialMode] = useState<'confirm' | 'promote'>('confirm');
@@ -223,6 +226,24 @@ export default function ClassesPage() {
               <AcademicCapIcon className="h-4 w-4" />
               New Session Rollover ({needsCleanSlateCount})
             </button>
+          )}
+          {classes.length > 0 && (
+            <button
+              type="button"
+              onClick={() => setListMakerOpen(true)}
+              className="inline-flex items-center gap-2 rounded-xl border border-border bg-card px-4 py-2.5 text-sm font-bold text-foreground transition-colors hover:border-primary/50"
+            >
+              <DocumentTextIcon className="h-4 w-4 text-primary" />
+              Print student lists
+            </button>
+          )}
+          {listMakerOpen && (
+            <ClassListMaker
+              classes={classes.map((c) => ({ id: c.id, name: c.name, schoolName: c.schools?.name || c.school_name || '' }))}
+              initialIds={[]}
+              session={getSessionBoundary().periodLabel}
+              onClose={() => setListMakerOpen(false)}
+            />
           )}
           <div className="relative">
             <button

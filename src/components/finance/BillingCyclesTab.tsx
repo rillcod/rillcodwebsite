@@ -1,5 +1,6 @@
 'use client';
 
+import { allRows } from '@/lib/supabase/fetch-all-rows';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
 import { toast } from 'sonner';
@@ -159,11 +160,11 @@ export function BillingCyclesTab({ profile }: { profile: any }) {
       const db = createClient();
       const { data } = await db.from('schools').select('id, name').eq('status', 'approved').order('name');
       setSchools((data ?? []) as { id: string; name: string }[]);
-      const { data: users } = await db
+      const { data: users } = await allRows(db
         .from('portal_users')
         .select('id, full_name, email, role')
         .in('role', ['student', 'parent'])
-        .order('full_name');
+        .order('full_name'));
       setContactUsers((users ?? []) as { id: string; full_name: string | null; email: string | null; role: string | null }[]);
     })();
   }, [isAdmin]);

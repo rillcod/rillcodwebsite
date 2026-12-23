@@ -1,3 +1,4 @@
+import { allRows } from '@/lib/supabase/fetch-all-rows';
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { inCurriculumRange } from "./calculations";
 import {
@@ -299,14 +300,14 @@ export async function loadReportCurriculumRangeSuggestion(
     { data: officialAdoptions, error: officialError },
     { data: curriculaMeta, error: legacyError },
   ] = await Promise.all([
-    admin
+    allRows(admin
       .from("portal_users")
       .select("id,class_id,full_name,section_class,grade,class_arm")
       .eq("role", "student")
       .eq("school_id", schoolId)
       .eq("is_active", true)
       .or("is_deleted.is.null,is_deleted.eq.false")
-      .limit(5000),
+      .limit(5000)),
     admin
       .from("academic_curriculum_adoptions")
       .select(

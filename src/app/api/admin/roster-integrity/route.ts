@@ -1,3 +1,4 @@
+import { allRows } from '@/lib/supabase/fetch-all-rows';
 import { NextRequest, NextResponse } from 'next/server';
 import { createClient as createServerClient } from '@/lib/supabase/server';
 import { createAdminClient } from '@/lib/supabase/admin';
@@ -14,19 +15,19 @@ type ScanResult = {
 };
 
 async function scanRosterIntegrity(admin: ReturnType<typeof createAdminClient>): Promise<ScanResult> {
-  const { data: activeRosters, error: rErr } = await (admin as any)
+  const { data: activeRosters, error: rErr } = await allRows((admin as any)
     .from('class_term_rosters')
     .select('id, student_id, class_id, status, classes:class_id(name)')
     .eq('status', 'active')
-    .limit(5000);
+    .limit(5000));
   if (rErr) throw new Error(rErr.message);
 
-  const { data: students, error: sErr } = await admin
+  const { data: students, error: sErr } = await allRows(admin
     .from('portal_users')
     .select('id, class_id, enrollment_type, classes:class_id(id, name, program_id)')
     .eq('role', 'student')
     .not('class_id', 'is', null)
-    .limit(5000);
+    .limit(5000));
   if (sErr) throw new Error(sErr.message);
 
   const regularMap = new Map<string, { class_id: string; program_id: string | null }>();

@@ -1,3 +1,4 @@
+import { allRows } from '@/lib/supabase/fetch-all-rows';
 import { createClient } from '@/lib/supabase/client';
 import type { Student, ProspectiveStudent, StudentFormData, ApiResponse } from '@/types';
 import type { Database } from '@/types/supabase';
@@ -47,7 +48,7 @@ export async function getStudents(schoolId?: string): Promise<ApiResponse<Studen
         query = query.eq('school_id', schoolId);
     }
 
-    const { data, error } = await query;
+    const { data, error } = await allRows(query);
     return {
         data: (data as unknown as Student[]) ?? null,
         error: error?.message ?? null,
@@ -68,11 +69,11 @@ export async function getStudentById(id: string): Promise<ApiResponse<Student>> 
 
 /** Pending rows on `students` (not `prospective_students`) — normalized for approval UI. */
 export async function getProspectiveStudents(): Promise<ApiResponse<ProspectiveStudent[]>> {
-    const { data, error } = await db()
+    const { data, error } = await allRows(db()
         .from('students')
         .select('*')
         .eq('status', 'pending')
-        .order('created_at', { ascending: false });
+        .order('created_at', { ascending: false }));
 
     if (error) return { data: null, error: error.message };
 

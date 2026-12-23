@@ -1,3 +1,4 @@
+import { allRows } from '@/lib/supabase/fetch-all-rows';
 import { NextRequest, NextResponse } from 'next/server';
 import { createClient } from '@/lib/supabase/server';
 import { createAdminClient } from '@/lib/supabase/admin';
@@ -43,11 +44,11 @@ export async function GET(req: NextRequest) {
     if (!profile.school_id) {
       return NextResponse.json({ rows: [], total: 0, page, limit });
     }
-    const { data: students, error: scopeError } = await admin
+    const { data: students, error: scopeError } = await allRows(admin
       .from('portal_users')
       .select('id')
       .eq('role', 'student')
-      .eq('school_id', profile.school_id);
+      .eq('school_id', profile.school_id));
     if (scopeError) {
       console.error('[parent-claim/audit] failed to resolve staff scope:', scopeError);
       return NextResponse.json({ error: 'Could not load parent claim activity.' }, { status: 500 });

@@ -1,3 +1,4 @@
+import { allRows } from '@/lib/supabase/fetch-all-rows';
 import { NextRequest, NextResponse } from 'next/server';
 import { createClient } from '@supabase/supabase-js';
 import { createClient as createServerClient } from '@/lib/supabase/server';
@@ -212,13 +213,13 @@ export async function GET(req: NextRequest) {
     // 4. Students currently in teacher's classes
     const classIds = (teacherClasses ?? []).map((c: any) => c.id);
     const { data: classStudents } = classIds.length > 0
-      ? await db.from('portal_users').select('id, full_name, email, school_id, class_id, section_class').in('class_id', classIds).eq('role', 'student').eq('is_deleted', false)
+      ? await allRows(db.from('portal_users').select('id, full_name, email, school_id, class_id, section_class').in('class_id', classIds).eq('role', 'student').eq('is_deleted', false))
       : { data: [] };
 
     const classStudentIdSet = new Set((classStudents ?? []).map((s: any) => s.id));
 
     // 5a. Students who have reports authored by this teacher but are NOT in their class
-    const { data: rptRows } = await db.from('student_progress_reports').select('student_id').eq('teacher_id', teacherAuditId).not('student_id', 'is', null);
+    const { data: rptRows } = await allRows(db.from('student_progress_reports').select('student_id').eq('teacher_id', teacherAuditId).not('student_id', 'is', null));
     const rptStudentIds = [...new Set((rptRows ?? []).map((r: any) => r.student_id).filter(Boolean))] as string[];
     const reportDisplacedIds = new Set(rptStudentIds.filter(id => !classStudentIdSet.has(id)));
 
@@ -231,10 +232,10 @@ export async function GET(req: NextRequest) {
     const teacherBatchIds = (teacherBatches ?? []).map((b: any) => b.id);
     const batchDisplacedIds = new Set<string>();
     if (teacherBatchIds.length > 0) {
-      const { data: batchResultRows } = await db
+      const { data: batchResultRows } = await allRows(db
         .from('registration_results')
         .select('email')
-        .in('batch_id', teacherBatchIds);
+        .in('batch_id', teacherBatchIds));
       const batchEmails = [...new Set((batchResultRows ?? []).map((r: any) => r.email?.toLowerCase()).filter(Boolean))];
       if (batchEmails.length > 0) {
         const { data: batchStudentRows } = await db
@@ -252,11 +253,11 @@ export async function GET(req: NextRequest) {
     // 5c. Students whose official registry record (students table) was created by this teacher.
     // This captures individual registrations made outside the CSV batch flow.
     // students.created_by is set on every POST /api/students call.
-    const { data: createdByRows } = await db
+    const { data: createdByRows } = await allRows(db
       .from('students')
       .select('user_id')
       .eq('created_by', teacherAuditId)
-      .not('user_id', 'is', null);
+      .not('user_id', 'is', null));
     const registeredByIds = new Set<string>();
     (createdByRows ?? []).forEach((s: any) => {
       if (s.user_id && !classStudentIdSet.has(s.user_id)) registeredByIds.add(s.user_id);
@@ -371,12 +372,12 @@ export async function GET(req: NextRequest) {
   }
 
   // 1. Students with no school_id — cross-check against students registry
-  const { data: noSchoolRaw } = await db
+  const { data: noSchoolRaw } = await allRows(db
     .from('portal_users')
     .select('id, full_name, email, class_id, school_id, section_class')
     .eq('role', 'student')
     .is('school_id', null)
-    .eq('is_deleted', false);
+    .eq('is_deleted', false));
 
   // Look up registry records for each no-school student
   const noSchoolIds = (noSchoolRaw ?? []).map((s: any) => s.id);
@@ -403,13 +404,13 @@ export async function GET(req: NextRequest) {
   }));
 
   // 2. Students with no class_id — also fetch primary_teacher_id for protection badge
-  const { data: noClassRaw } = await db
+  const { data: noClassRaw } = await allRows(db
     .from('portal_users')
     .select('id, full_name, email, class_id, school_id, section_class, school_name, primary_teacher_id')
     .eq('role', 'student')
     .is('class_id', null)
     .not('school_id', 'is', null)
-    .eq('is_deleted', false);
+    .eq('is_deleted', false));
 
   // Enrich school_name for noClass students where it's missing from the DB
   const noClassMissingSchoolIds = [...new Set((noClassRaw ?? []).filter((s: any) => !s.school_name && s.school_id).map((s: any) => s.school_id))] as string[];
@@ -424,13 +425,13 @@ export async function GET(req: NextRequest) {
   }));
 
   // 3. Students whose class belongs to a different school than their school_id
-  const { data: allStudents } = await db
+  const { data: allStudents } = await allRows(db
     .from('portal_users')
     .select('id, full_name, email, school_id, class_id, school_name, primary_teacher_id')
     .eq('role', 'student')
     .not('school_id', 'is', null)
     .not('class_id', 'is', null)
-    .eq('is_deleted', false);
+    .eq('is_deleted', false));
 
   const { data: allClasses } = await db
     .from('classes')
@@ -538,11 +539,11 @@ export async function GET(req: NextRequest) {
     .select('id, name, school_id, created_at, schools(name)')
     .not('school_id', 'is', null);
 
-  const { data: classStudentCounts } = await db
+  const { data: classStudentCounts } = await allRows(db
     .from('portal_users')
     .select('class_id')
     .eq('role', 'student')
-    .not('class_id', 'is', null);
+    .not('class_id', 'is', null));
 
   const { data: classLessonPlanCounts } = await db
     .from('lesson_plans')
@@ -552,7 +553,7 @@ export async function GET(req: NextRequest) {
     db.from('assignments').select('class_id').not('class_id', 'is', null),
     db.from('cbt_exams').select('class_id').not('class_id', 'is', null),
     db.from('exams').select('class_id').not('class_id', 'is', null),
-    db.from('student_progress_reports').select('class_id').not('class_id', 'is', null),
+    allRows(db.from('student_progress_reports').select('class_id').not('class_id', 'is', null)),
   ]);
 
   const classHasStudents = new Set((classStudentCounts ?? []).map((r: any) => r.class_id));
@@ -635,12 +636,12 @@ export async function GET(req: NextRequest) {
   // Two strict duplicate rules:
   //   1. Same email (any school)          → always a duplicate
   //   2. Same full_name + same school_name → duplicate even across different school_ids
-  const { data: allActiveStudents } = await db
+  const { data: allActiveStudents } = await allRows(db
     .from('portal_users')
     .select('id, full_name, email, school_id, school_name, class_id, section_class, created_at, primary_teacher_id')
     .eq('role', 'student')
     .eq('is_deleted', false)
-    .order('created_at');
+    .order('created_at'));
 
   // Enrich all duplicate groups with class names upfront
   const allDupClassIds = [...new Set((allActiveStudents ?? []).map((s: any) => s.class_id).filter(Boolean))] as string[];
@@ -823,11 +824,11 @@ export async function POST(req: NextRequest) {
     }
 
     // Scan / clean paths both need the full active student set.
-    const { data: students } = await db
+    const { data: students } = await allRows(db
       .from('portal_users')
       .select('id, full_name, email, school_id, school_name, class_id')
       .eq('role', 'student')
-      .eq('is_deleted', false);
+      .eq('is_deleted', false));
     const all = students ?? [];
 
     // Reports/subs lookup for duplicate survivor selection.
@@ -918,11 +919,11 @@ export async function POST(req: NextRequest) {
 
     // Registry desync: students rows still active while their portal account is soft-deleted
     // (the phantom-duplicate cause). Reported so the UI can offer a one-click resync.
-    const { data: phantomRows } = await db
+    const { data: phantomRows } = await allRows(db
       .from('students')
       .select('user_id, full_name, portal_users!students_user_id_fkey!inner(is_deleted)')
       .eq('is_deleted', false)
-      .eq('portal_users.is_deleted', true);
+      .eq('portal_users.is_deleted', true));
     const registryDesync = (phantomRows ?? []).length;
 
     // Half a name — a first name with no surname, or the reverse.
@@ -958,11 +959,11 @@ export async function POST(req: NextRequest) {
   // Resync the students registry to portal_users deletions — clears phantom duplicates that
   // remain visible in registry-backed lists after an account was soft-deleted.
   if (action === 'sync_registry') {
-    const { data: phantoms } = await db
+    const { data: phantoms } = await allRows(db
       .from('students')
       .select('user_id, portal_users!students_user_id_fkey!inner(is_deleted)')
       .eq('is_deleted', false)
-      .eq('portal_users.is_deleted', true);
+      .eq('portal_users.is_deleted', true));
     const ids = (phantoms ?? []).map((p: any) => p.user_id).filter(Boolean);
     for (let i = 0; i < ids.length; i += 200) {
       // No status write: students_status_check allows only pending, approved and
@@ -1115,14 +1116,14 @@ export async function POST(req: NextRequest) {
       if (c.school_id && c.name) sectionToClass[`${c.school_id}::${c.name}`] = { id: c.id, teacher_id: c.teacher_id ?? null };
     });
 
-    const { data: noClassStudents } = await db
+    const { data: noClassStudents } = await allRows(db
       .from('portal_users')
       .select('id, school_id, section_class')
       .eq('role', 'student')
       .is('class_id', null)
       .not('school_id', 'is', null)
       .not('section_class', 'is', null)
-      .eq('is_deleted', false);
+      .eq('is_deleted', false));
 
     let classAssigned = 0;
     for (const s of (noClassStudents ?? [])) {
@@ -1194,13 +1195,13 @@ export async function POST(req: NextRequest) {
 
   if (action === 'seal_structure_backfill') {
     // 1) Students: copy school from class when class is set but school is null
-    const { data: classBackfill } = await db
+    const { data: classBackfill } = await allRows(db
       .from('portal_users')
       .select('id, class_id')
       .eq('role', 'student')
       .is('school_id', null)
       .not('class_id', 'is', null)
-      .eq('is_deleted', false);
+      .eq('is_deleted', false));
     let schoolFromClass = 0;
     for (const row of classBackfill ?? []) {
       const { data: cls } = await db.from('classes').select('school_id, name').eq('id', row.class_id).maybeSingle();
@@ -1220,12 +1221,12 @@ export async function POST(req: NextRequest) {
     }
 
     // 2) Parents: copy school from linked children
-    const { data: schoollessParents } = await db
+    const { data: schoollessParents } = await allRows(db
       .from('portal_users')
       .select('id, email')
       .eq('role', 'parent')
       .is('school_id', null)
-      .eq('is_deleted', false);
+      .eq('is_deleted', false));
     let parentsFilled = 0;
     for (const p of schoollessParents ?? []) {
       const { data: links } = await db
@@ -1308,25 +1309,25 @@ export async function POST(req: NextRequest) {
     }
 
     // 4) Deactivate remaining active violators (keep auth; place via Heal)
-    const { data: badStudents } = await db
+    const { data: badStudents } = await allRows(db
       .from('portal_users')
       .select('id')
       .eq('role', 'student')
       .eq('is_active', true)
       .eq('is_deleted', false)
-      .or('school_id.is.null,class_id.is.null');
+      .or('school_id.is.null,class_id.is.null'));
     const badStudentIds = (badStudents ?? []).map((s: { id: string }) => s.id);
     if (badStudentIds.length) {
       await db.from('portal_users').update({ is_active: false, updated_at: new Date().toISOString() }).in('id', badStudentIds);
     }
 
-    const { data: badStaff } = await db
+    const { data: badStaff } = await allRows(db
       .from('portal_users')
       .select('id')
       .in('role', ['parent', 'teacher', 'school'])
       .eq('is_active', true)
       .eq('is_deleted', false)
-      .is('school_id', null);
+      .is('school_id', null));
     const badStaffIds = (badStaff ?? []).map((s: { id: string }) => s.id);
     if (badStaffIds.length) {
       await db.from('portal_users').update({ is_active: false, updated_at: new Date().toISOString() }).in('id', badStaffIds);
@@ -1465,7 +1466,7 @@ export async function POST(req: NextRequest) {
     if (schoolIds.length) { const { data } = await db.from('schools').select('id, name').in('id', schoolIds); (data ?? []).forEach((s: any) => { schoolMap[s.id] = s.name; }); }
 
     // Student counts — used to keep the fullest class as the survivor when merging.
-    const { data: countRows } = await db.from('portal_users').select('class_id').eq('role', 'student').not('class_id', 'is', null);
+    const { data: countRows } = await allRows(db.from('portal_users').select('class_id').eq('role', 'student').not('class_id', 'is', null));
     const countMap: Record<string, number> = {};
     (countRows ?? []).forEach((r: any) => { countMap[r.class_id] = (countMap[r.class_id] || 0) + 1; });
 
@@ -1621,11 +1622,11 @@ export async function POST(req: NextRequest) {
     if (!cls) return NextResponse.json({ error: 'Class not found' }, { status: 404 });
 
     // Students with reports authored by this teacher
-    const { data: reports } = await db
+    const { data: reports } = await allRows(db
       .from('student_progress_reports')
       .select('student_id')
       .eq('teacher_id', teacherId)
-      .not('student_id', 'is', null);
+      .not('student_id', 'is', null));
     const reportStudentIds = [...new Set((reports ?? []).map((r: any) => r.student_id).filter(Boolean))];
     if (reportStudentIds.length === 0) return NextResponse.json({ updated: 0, message: 'No students found with reports by this teacher' });
 
@@ -1671,12 +1672,12 @@ export async function POST(req: NextRequest) {
   // doesn't match their primary report teacher, move them to a class owned by
   // their report teacher at the same school.
   if (action === 'auto_align_by_reports') {
-    const { data: students } = await db
+    const { data: students } = await allRows(db
       .from('portal_users')
       .select('id, school_id, class_id, primary_teacher_id')
       .eq('role', 'student')
       .not('class_id', 'is', null)
-      .eq('is_deleted', false);
+      .eq('is_deleted', false));
 
     const cids = [...new Set((students ?? []).map((s: any) => s.class_id).filter(Boolean))];
     const cMap: Record<string, { teacher_id: string | null; school_id: string | null; name: string }> = {};

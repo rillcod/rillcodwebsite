@@ -1,3 +1,4 @@
+import { allRows } from '@/lib/supabase/fetch-all-rows';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { accessCardCodeForStudent } from '@/lib/access-card-code';
 import { isParentCaptured } from '@/lib/parent-claim/captured';
@@ -136,7 +137,7 @@ export async function listUnlinkedStudents(
   if (opts.schoolId) query = query.eq('school_id', opts.schoolId);
   else if (opts.schoolName) query = query.ilike('school_name', opts.schoolName);
 
-  const { data: students } = await query;
+  const { data: students } = await allRows(query);
   if (!students?.length) return [];
 
   const studentRowIds = students.map(s => s.id);

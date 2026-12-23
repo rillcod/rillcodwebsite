@@ -1,6 +1,7 @@
 // @refresh reset
 'use client';
 
+import { allRows } from '@/lib/supabase/fetch-all-rows';
 import React, { useState, useEffect, useRef, useCallback, Suspense } from 'react';
 import Link from 'next/link';
 import { useAuth } from '@/contexts/auth-context';
@@ -336,7 +337,7 @@ function AttendanceContent() {
       .eq('class_sessions.class_id', selectedClass)
       .order('created_at', { ascending: false });
     if (selectedClassTermId) logQuery = logQuery.eq('term_id', selectedClassTermId);
-    Promise.resolve(logQuery)
+    allRows(logQuery)
       .then(({ data, error }) => {
         if (error) throw error;
         setFullAttendanceData(data ?? []);

@@ -42,6 +42,8 @@ import { assessmentExperience, type AssessmentExperience } from '@/lib/academic/
 import { resolveSchoolProgrammePolicy, type SchoolProgrammePolicy } from '@/lib/academic/school-programme-standing';
 
 import { ClassPromotionPanel } from '@/components/classes/ClassPromotionPanel';
+import { ClassListMaker } from '@/components/classes/ClassListMaker';
+import { ClassIntakeAndSessionPanel } from '@/components/classes/ClassIntakeAndSessionPanel';
 import { ClassTeachingWorkspace } from '@/components/classes/ClassTeachingWorkspace';
 import { ClassSmartStudentLookup } from '@/components/classes/ClassSmartStudentLookup';
 import { matchesStudentQuery } from '@/lib/students/smart-name-match';
@@ -73,6 +75,8 @@ export default function ClassDetailPage() {
   const [sessions, setSessions] = useState<any[]>([]);
   const [enrollments, setEnrollments] = useState<any[]>([]);
   const [destinationClasses, setDestinationClasses] = useState<any[]>([]);
+  const [listMakerOpen, setListMakerOpen] = useState(false);
+  const [passAroundOpen, setPassAroundOpen] = useState(false);
   const [movingStudent, setMovingStudent] = useState<string | null>(null);
   const [formerEnrollments, setFormerEnrollments] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
@@ -1557,7 +1561,7 @@ export default function ClassDetailPage() {
     if (!id || !pasteNamesText.trim()) return;
     const claimCount = pastePreview?.claimable?.length ?? 0;
     if (claimCount === 0) {
-      setPasteError('No claimable matches. Fix ambiguous / unmatched names, then match again.');
+      setPasteError('No exact matches. Choose from the close names below, or register the new ones.');
       return;
     }
     if (!confirm(
@@ -2819,6 +2823,26 @@ export default function ClassDetailPage() {
                                 <span>+ Add &amp; Adopt Students</span>
                               </button>
                             )}
+                            {isStaff && !viewingLockedTerm && (
+                              <button
+                                type="button"
+                                onClick={() => setPassAroundOpen(true)}
+                                className="inline-flex min-h-10 items-center justify-center gap-1.5 rounded-xl border border-border bg-card px-3.5 py-2 text-xs font-bold text-foreground hover:border-primary/50"
+                              >
+                                <UserPlusIcon className="h-3.5 w-3.5 shrink-0 text-primary" />
+                                <span>Pass around</span>
+                              </button>
+                            )}
+                            {isStaff && (
+                              <button
+                                type="button"
+                                onClick={() => setListMakerOpen(true)}
+                                className="inline-flex min-h-10 items-center justify-center gap-1.5 rounded-xl border border-border bg-card px-3.5 py-2 text-xs font-bold text-foreground hover:border-primary/50"
+                              >
+                                <PrinterIcon className="h-3.5 w-3.5 shrink-0 text-primary" />
+                                <span>Print a list</span>
+                              </button>
+                            )}
                             {!viewingLockedTerm && currentTermStudents.length > 0 && (
                               <button
                                 type="button"
@@ -2972,7 +2996,29 @@ export default function ClassDetailPage() {
                       })()}
                     </div>
 
-                    {/* (Consolidated: NewSessionQuickStartBanner merged into the single unified inline onboarding bar below) */}
+                    {listMakerOpen && cls && (
+                      <ClassListMaker
+                        classes={[{ id: String(id), name: cls.name, schoolName: cls.schools?.name || cls.school_name || '' }]}
+                        initialIds={[String(id)]}
+                        session={currentSessionLabel}
+                        onClose={() => setListMakerOpen(false)}
+                      />
+                    )}
+                    {passAroundOpen && cls && (
+                      <ClassIntakeAndSessionPanel
+                        classId={String(id)}
+                        className={cls.name}
+                        schoolName={cls.schools?.name || cls.school_name || ''}
+                        classGradeKey={cls.qa_grade_key}
+                        classGradeBand={cls.qa_grade_band}
+                        currentSession={currentSessionLabel}
+                        students={currentTermStudents}
+                        formerStudents={inactiveTermStudents}
+                        destinationClasses={destinationClasses}
+                        onClose={() => setPassAroundOpen(false)}
+                        onRefresh={() => fetchData({ silent: true })}
+                      />
+                    )}
 
                     {rosterOpen && showCredSheet && isStaff && (
                       <ClassCredentialsSheetCard
@@ -5693,7 +5739,7 @@ export default function ClassDetailPage() {
                             {[
                               { label: 'Claim now', value: claimable.length, tone: 'text-emerald-600 dark:text-emerald-400 border-emerald-500/25 bg-emerald-500/10' },
                               { label: 'Already here', value: alreadyHere.length, tone: 'text-muted-foreground border-border bg-muted/30' },
-                              { label: 'Ambiguous', value: ambiguous.length, tone: 'text-amber-600 dark:text-amber-400 border-amber-500/25 bg-amber-500/10' },
+                              { label: 'You choose', value: ambiguous.length, tone: 'text-amber-600 dark:text-amber-400 border-amber-500/25 bg-amber-500/10' },
                               { label: 'Not found', value: unmatched.length, tone: 'text-rose-700 dark:text-rose-300 border-rose-500/25 bg-rose-500/10' },
                             ].map((metric) => (
                               <div key={metric.label} className={`rounded-xl border p-3 ${metric.tone}`}>
@@ -5759,8 +5805,8 @@ export default function ClassDetailPage() {
 
                           {ambiguous.length > 0 && (
                             <div className="rounded-xl border border-amber-500/25 bg-amber-500/5 p-3">
-                              <p className="mb-2 text-xs font-black text-amber-600 dark:text-amber-400">Ambiguous — skipped ({ambiguous.length})</p>
-                              <p className="mb-2 text-[11px] text-muted-foreground">More than one student matched these names. Disambiguate with a unique spelling, then rematch.</p>
+                              <p className="mb-2 text-xs font-black text-amber-600 dark:text-amber-400">Choose the right learner ({ambiguous.length})</p>
+                              <p className="mb-2 text-[11px] text-muted-foreground">These names are close to learners you already have. Tap the right one. If it is someone new, use Register New Student.</p>
                               <ul className="space-y-2 text-xs">
                                 {ambiguous.map((row: any) => (
                                   <li key={`a-${row.input}`} className="break-words rounded-lg border border-amber-500/15 bg-background/60 px-2.5 py-2 space-y-1.5">

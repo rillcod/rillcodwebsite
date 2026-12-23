@@ -1,3 +1,4 @@
+import { allRows } from '@/lib/supabase/fetch-all-rows';
 import { NextRequest, NextResponse } from "next/server";
 import { createClient } from "@supabase/supabase-js";
 import { createClient as createServerClient } from "@/lib/supabase/server";
@@ -670,10 +671,10 @@ export async function GET(req: NextRequest) {
       email: user.email,
     });
     if (childIds.length > 0) {
-      const { data: children } = await admin
+      const { data: children } = await allRows(admin
         .from("portal_users")
         .select("school_id, class_id")
-        .in("id", childIds);
+        .in("id", childIds));
       learnerSchoolIds = Array.from(
         new Set(
           (children ?? []).map((row: any) => row.school_id).filter(Boolean)

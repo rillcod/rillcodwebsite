@@ -1,6 +1,7 @@
 // @refresh reset
 'use client';
 
+import { allRows } from '@/lib/supabase/fetch-all-rows';
 import { useState, useEffect } from 'react';
 import Link from 'next/link';
 import { useAuth } from '@/contexts/auth-context';
@@ -142,7 +143,7 @@ export default function ApprovalsPage() {
             try {
                 const supabase = createClient();
                 const [studRes, schRes, prosRes] = await Promise.allSettled([
-                    supabase.from('students').select('*').eq('status', 'pending').neq('is_deleted', true).order('created_at', { ascending: true }),
+                    allRows(supabase.from('students').select('*').eq('status', 'pending').neq('is_deleted', true).order('created_at', { ascending: true })),
                     supabase.from('schools').select('*').eq('status', 'pending').neq('is_deleted', true).order('created_at', { ascending: true }),
                     supabase.from('prospective_students').select('*').neq('is_deleted', true).eq('is_active', false).order('created_at', { ascending: true }),
                 ]);

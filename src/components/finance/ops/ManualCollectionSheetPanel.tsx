@@ -1,6 +1,6 @@
 'use client';
 
-import { printHtml } from '@/lib/print/print-document';
+import { printInFrame } from '@/lib/print/print-document';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { toast } from 'sonner';
 import { financeStore } from '@/lib/finance/workspace-sync';
@@ -245,7 +245,6 @@ export function ManualCollectionSheetPanel({
   // Inline PDF Preview (works even when mobile browsers block pop-ups!)
   const [previewDoc, setPreviewDoc] = useState<{ title: string; html: string; mode: 'filled' | 'blank' } | null>(null);
   const autoPreviewFiredRef = useRef(false);
-  const previewIframeRef = useRef<HTMLIFrameElement | null>(null);
   const previewSectionRef = useRef<HTMLDivElement | null>(null);
   useEffect(() => {
     if (!previewDoc) return;
@@ -3823,15 +3822,7 @@ export function ManualCollectionSheetPanel({
               <button
                 type="button"
                 onClick={() => {
-                  try {
-                    const frameWin = previewIframeRef.current?.contentWindow;
-                    if (frameWin) {
-                      frameWin.focus();
-                      frameWin.print();
-                      return;
-                    }
-                  } catch { /* fall through */ }
-                  printHtml(livePreviewHtml || previewDoc.html, { features: 'width=940,height=820' });
+                  printInFrame(livePreviewHtml || previewDoc.html);
                 }}
                 className="inline-flex min-h-10 sm:min-h-8 items-center gap-1.5 px-3 py-1.5 rounded-lg bg-primary hover:bg-primary/90 text-primary-foreground text-xs font-black transition-colors"
               >
@@ -3848,14 +3839,8 @@ export function ManualCollectionSheetPanel({
             </div>
           </div>
           <div className="p-2 sm:p-4 bg-slate-100 dark:bg-slate-950/70">
-            <ScaledIframePreview html={livePreviewHtml || previewDoc.html} label={previewDoc.title} baseWidth={820} minHeight={980} />
+            <ScaledIframePreview html={livePreviewHtml || previewDoc.html} label={previewDoc.title} minHeight={980} />
           </div>
-          <iframe
-            ref={previewIframeRef}
-            srcDoc={livePreviewHtml || previewDoc.html}
-            title={`${previewDoc.title} print frame`}
-            style={{ position: 'fixed', width: 1, height: 1, opacity: 0, pointerEvents: 'none', border: 'none' }}
-          />
         </div>
       )}
     </div>

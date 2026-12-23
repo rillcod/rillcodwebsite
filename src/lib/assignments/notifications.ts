@@ -1,3 +1,4 @@
+import { allRows } from '@/lib/supabase/fetch-all-rows';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { sendPushNotification } from '@/lib/push';
 import { recordDeadLetter } from '@/lib/operations/dead-letter';
@@ -276,7 +277,7 @@ async function resolveTargetStudents(db: ReturnType<typeof createAdminClient>, a
     if (assignment.school_name) filters.push(`school_name.eq.${JSON.stringify(assignment.school_name)}`);
     query = (query as any).or(filters.join(','));
 
-    const { data, error } = await query;
+    const { data, error } = await allRows(query);
     if (error) {
       throw error;
     }
@@ -293,10 +294,10 @@ async function resolveTargetStudents(db: ReturnType<typeof createAdminClient>, a
 
     if (!course?.program_id) return [];
 
-    const { data: enrollments, error } = await db
+    const { data: enrollments, error } = await allRows(db
       .from('enrollments')
       .select('user_id')
-      .eq('program_id', course.program_id);
+      .eq('program_id', course.program_id));
 
     if (error) {
       throw error;

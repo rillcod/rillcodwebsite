@@ -5,7 +5,7 @@ import { permanentWipePortalUsers } from '@/lib/students/permanent-wipe';
 import { isTeacherIsolationOn } from '@/lib/server/teacher-scope';
 import { getTeacherClassScope } from '@/lib/server/teacher-class-scope';
 import { SELECT } from '@/lib/supabase/embed-hints';
-import { fetchAllSupabaseRows, fetchRowsByIds } from '@/lib/supabase/fetch-all-rows';
+import { allRows, fetchAllSupabaseRows, fetchRowsByIds } from '@/lib/supabase/fetch-all-rows';
 import { preparePortalStructure } from '@/lib/portal/ensure-structure';
 import { getProtectedAcademicEvidence, protectedAcademicEvidenceMessage } from '@/lib/students/protected-academic-evidence';
 import { logAudit } from '@/lib/audit/log';
@@ -105,11 +105,11 @@ export async function GET(request: NextRequest) {
         // Always include students this teacher has authored reports for — ensures
         // visibility is preserved even when students are moved to another class
         // (e.g. after a class reshuffle overwrites class_id on portal_users).
-        const { data: authoredReports } = await admin
+        const { data: authoredReports } = await allRows(admin
           .from('student_progress_reports')
           .select('student_id')
           .eq('teacher_id', caller.id)
-          .not('student_id', 'is', null);
+          .not('student_id', 'is', null));
         const reportedStudentIds = new Set<string>(
           (authoredReports ?? []).map((r: any) => r.student_id).filter(Boolean)
         );
@@ -117,17 +117,17 @@ export async function GET(request: NextRequest) {
         if (myClassIds.length > 0) {
           // Collect student IDs: class_id primary + section_class fallback
           const studentIdSet = new Set<string>();
-          const { data: direct } = await admin
-            .from('portal_users').select('id').in('class_id', myClassIds).eq('role', 'student');
+          const { data: direct } = await allRows(admin
+            .from('portal_users').select('id').in('class_id', myClassIds).eq('role', 'student'));
           (direct ?? []).forEach((s: any) => studentIdSet.add(s.id));
 
           if (myClassNames.length > 0) {
-            const { data: fallback } = await admin
+            const { data: fallback } = await allRows(admin
               .from('portal_users').select('id')
               .in('section_class', myClassNames)
               .in('school_id', assignedIds)
               .is('class_id', null)
-              .eq('role', 'student');
+              .eq('role', 'student'));
             (fallback ?? []).forEach((s: any) => studentIdSet.add(s.id));
           }
 

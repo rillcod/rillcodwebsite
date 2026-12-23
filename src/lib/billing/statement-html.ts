@@ -511,6 +511,7 @@ export function buildStatementHtml(
     ? combinedBuckets
     : [{ key: 'cur', label: termLabel, rows: printScope, totalAmount: printTotalAmt }];
 
+  // With one term, a total row would only repeat the line above it.
   const secMatrixRows = summaryBuckets.map((b) => {
     let priC = 0, priA = 0, jssC = 0, jssA = 0, sssC = 0, sssA = 0;
     for (const r of b.rows) {
@@ -554,7 +555,7 @@ export function buildStatementHtml(
               </div>
               <div style="font-size:10.5px;font-weight:800;color:#0f172a">${printScope.length} Students · ${fmtMoney(printTotalAmt)}</div>
             </div>
-          ` : `<div style="font-size:10.5px;font-weight:900;text-transform:uppercase;letter-spacing:.5px;color:#0f172a;margin-bottom:5px">Term-by-Term Section Summary (Primary · JNR · SNR)</div>`}
+          ` : `<div style="font-size:10.5px;font-weight:900;text-transform:uppercase;letter-spacing:.5px;color:#0f172a;margin-bottom:5px">${secMatrixRows.length > 1 ? 'Term-by-Term ' : ''}Section Summary (Primary · JNR · SNR)</div>`}
           <table>
             <thead>
               <tr>
@@ -601,18 +602,18 @@ export function buildStatementHtml(
                       ${hasSss ? `<td style="text-align:center">${fmtCell(row.sssC, row.sssA)}</td>` : ''}
                       <td style="text-align:right;font-weight:900;color:#0f172a">${row.totC} · ${fmtMoney(row.totA)}</td>
                     </tr>`).join('')}
-                    <tr style="background:#f8fafc;font-weight:900;border-top:1.25px solid #475569">
+                    ${yRows.length > 1 ? `<tr style="background:#f8fafc;font-weight:900;border-top:1.25px solid #475569">
                       <td style="font-weight:900;color:#0f172a">${yr}/${yrNum + 1} Session Subtotal</td>
                       ${hasPri ? `<td style="text-align:center">${fmtCell(yPriC, yPriA)}</td>` : ''}
                       ${hasJss ? `<td style="text-align:center">${fmtCell(yJssC, yJssA)}</td>` : ''}
                       ${hasSss ? `<td style="text-align:center">${fmtCell(ySssC, ySssA)}</td>` : ''}
                       <td style="text-align:right;font-weight:900;color:#0f172a">${yTotC} · ${fmtMoney(yTotA)}</td>
-                    </tr>
+                    </tr>` : ''}
                   `;
         }).join('');
       })()}
             </tbody>
-            <tfoot>
+            ${secMatrixRows.length > 1 ? `<tfoot>
               <tr style="background:#f1f5f9;font-weight:900;border-top:2px solid #0f172a">
                 <td style="text-transform:uppercase">CONSOLIDATED TOTAL</td>
                 ${hasPri ? `<td style="text-align:center">${fmtCell(mPriC, mPriA)}</td>` : ''}
@@ -620,7 +621,7 @@ export function buildStatementHtml(
                 ${hasSss ? `<td style="text-align:center">${fmtCell(mSssC, mSssA)}</td>` : ''}
                 <td style="text-align:right;font-size:12.5px">${printScope.length} · ${fmtMoney(printTotalAmt)}</td>
               </tr>
-            </tfoot>
+            </tfoot>` : ''}
           </table>
           ${showSplit ? `
             <table style="margin-top:8px">
@@ -717,7 +718,7 @@ tfoot{display:table-row-group}
 tr{break-inside:avoid;page-break-inside:avoid}
 tr.class-band{break-after:avoid;page-break-after:avoid}
 table{width:100% !important;break-inside:auto !important;page-break-inside:auto !important;border-collapse:collapse}
-.totals-bar{overflow:visible !important}
+.totals-bar{overflow:visible !important;break-inside:avoid;break-after:avoid;page-break-after:avoid}
 }
 .sheet-bottom{margin-top:${isShortSinglePage ? '16px' : '8px'};padding-top:2px;break-inside:avoid;page-break-inside:avoid}
 .header{display:flex;align-items:center;justify-content:space-between;gap:10px;border-top:${isShortSinglePage ? '4px' : '3px'} solid ${accentColor};border-bottom:1.5px solid #64748b;padding:${isShortSinglePage ? '8px 0' : '5px 0'};margin-bottom:${isShortSinglePage ? '10px' : '6px'}}

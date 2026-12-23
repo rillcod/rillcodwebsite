@@ -15,6 +15,7 @@
  *
  * Body: { dryRun?: boolean } — when true, reports what WOULD change without writing.
  */
+import { allRows } from '@/lib/supabase/fetch-all-rows';
 import { NextRequest, NextResponse } from 'next/server';
 import { z } from 'zod';
 import { createClient } from '@supabase/supabase-js';
@@ -145,11 +146,11 @@ export async function POST(req: NextRequest) {
     }
 
     // ── 3. Approved students with no school → canonical online school ──
-    const { data: schoolless } = await admin
+    const { data: schoolless } = await allRows(admin
       .from('students')
       .select('id, user_id')
       .in('status', ['approved', 'paid', 'partially_paid'])
-      .is('school_id', null);
+      .is('school_id', null));
 
     for (const s of (schoolless ?? []) as Array<{ id: string; user_id: string | null }>) {
       if (!dryRun) {
@@ -174,11 +175,11 @@ export async function POST(req: NextRequest) {
     }
 
     // ── 4. Approved students with a portal account but no enrollment → enrol ──
-    const { data: approved } = await admin
+    const { data: approved } = await allRows(admin
       .from('students')
       .select('user_id, grade_level, current_class, enrollment_type')
       .in('status', ['approved', 'paid', 'partially_paid'])
-      .not('user_id', 'is', null);
+      .not('user_id', 'is', null));
 
     for (const s of (approved ?? []) as Array<{
       user_id: string; grade_level: string | null; current_class: string | null; enrollment_type: string | null;
@@ -202,12 +203,12 @@ export async function POST(req: NextRequest) {
     }
 
     // ── 5. Summer students: backfill class assignment + parent account/link + payment reconciliation ──
-    const { data: summerStudents } = await admin
+    const { data: summerStudents } = await allRows(admin
       .from('students')
       .select('id, user_id, full_name, parent_email, parent_name, student_email, school_id, school_name, grade, status')
       .eq('enrollment_type', 'special')
       .in('status', ['approved', 'paid', 'partially_paid'])
-      .or('is_deleted.is.null,is_deleted.eq.false');
+      .or('is_deleted.is.null,is_deleted.eq.false'));
 
     // Cache class id per school so we don't re-create/query repeatedly.
     const classBySchool = new Map<string, string | null>();

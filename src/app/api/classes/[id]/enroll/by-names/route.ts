@@ -1,3 +1,4 @@
+import { rankLearners } from '@/lib/students/learner-match';
 import { NextRequest, NextResponse } from 'next/server';
 import { createClient as createSupabase } from '@supabase/supabase-js';
 import { createClient as createServerClient } from '@/lib/supabase/server';
@@ -133,7 +134,13 @@ export async function POST(
     return NextResponse.json({ error: e?.message || 'Failed to load school students' }, { status: 500 });
   }
 
-  const matches = matchPastedNamesToStudents(names, students, classId);
+  // A near spelling is shown for staff to choose, not reported as "not found",
+  // which used to end in a second account for the same learner.
+  const matches = matchPastedNamesToStudents(names, students, classId).map((m) => {
+    if (m.status !== 'unmatched') return m;
+    const near = rankLearners(m.input, students, { limit: 6 }).filter((r) => r.level !== 'maybe').map((r) => r.learner);
+    return near.length ? { input: m.input, status: 'ambiguous' as const, candidates: near } : m;
+  });
 
   const preview = {
     claimable: matches.filter((m) => m.status === 'claimable'),

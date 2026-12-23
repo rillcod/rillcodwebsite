@@ -7,7 +7,7 @@ import { getTeacherClassScope } from '@/lib/server/teacher-class-scope';
 import { programLabel } from '@/lib/consent/onboard-lead-children';
 import { RESULT_INTAKE_FORM_TYPE } from '@/lib/parent-claim/intake-form';
 import { roleHasCapability } from '@/lib/auth/capabilities';
-import { fetchAllSupabaseRows } from '@/lib/supabase/fetch-all-rows';
+import { allRows, fetchAllSupabaseRows } from '@/lib/supabase/fetch-all-rows';
 import { accessCardCodeForStudent } from '@/lib/access-card-code';
 import { resolveReportClassIdentity } from '@/lib/reports/class-identity';
 import { classifyStudentSessionStatus, getSessionBoundary, shouldReplaceRosterRow } from '@/lib/academic/session-scope';
@@ -71,17 +71,17 @@ export async function GET() {
     const classScope = await getTeacherClassScope(sb, user.id, profile.school_id);
     visibleStudentIds = new Set<string>();
     if (classScope.classIds.length > 0) {
-      const { data: classStudents, error: classStudentError } = await sb.from('portal_users').select('id').eq('role', 'student').in('class_id', classScope.classIds);
+      const { data: classStudents, error: classStudentError } = await allRows(sb.from('portal_users').select('id').eq('role', 'student').in('class_id', classScope.classIds));
       if (classStudentError) return NextResponse.json({ error: classStudentError.message }, { status: 500 });
       for (const row of classStudents ?? []) visibleStudentIds.add(row.id);
     }
     if (classScope.classNames.length > 0) {
-      const { data: sectionStudents, error: sectionStudentError } = await sb.from('portal_users').select('id').eq('role', 'student').is('class_id', null)
-        .in('school_id', classScope.assignedSchoolIds).in('section_class', classScope.classNames);
+      const { data: sectionStudents, error: sectionStudentError } = await allRows(sb.from('portal_users').select('id').eq('role', 'student').is('class_id', null)
+        .in('school_id', classScope.assignedSchoolIds).in('section_class', classScope.classNames));
       if (sectionStudentError) return NextResponse.json({ error: sectionStudentError.message }, { status: 500 });
       for (const row of sectionStudents ?? []) visibleStudentIds.add(row.id);
     }
-    const { data: authored, error: authoredError } = await sb.from('student_progress_reports').select('student_id').eq('teacher_id', user.id);
+    const { data: authored, error: authoredError } = await allRows(sb.from('student_progress_reports').select('student_id').eq('teacher_id', user.id));
     if (authoredError) return NextResponse.json({ error: authoredError.message }, { status: 500 });
     for (const row of authored ?? []) if (row.student_id) visibleStudentIds.add(row.student_id);
   }

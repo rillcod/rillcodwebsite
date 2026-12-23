@@ -1,3 +1,4 @@
+import { allRows } from '@/lib/supabase/fetch-all-rows';
 import { NextRequest, NextResponse } from 'next/server';
 import { createClient as createServerClient } from '@/lib/supabase/server';
 import { createAdminClient } from '@/lib/supabase/admin';
@@ -66,16 +67,16 @@ export async function GET(
     const requestedTermId = new URL(request.url).searchParams.get('term_id')?.trim() || null;
 
     // Fetch all roster rows for this class so we know every term that has history
-    const { data: rosterRows, error: rosterErr } = await admin
+    const { data: rosterRows, error: rosterErr } = await allRows(admin
       .from('class_term_rosters')
       .select('student_id, term_id, status, started_at, ended_at, reinstated_at, updated_at')
-      .eq('class_id', classId);
+      .eq('class_id', classId));
 
     if (rosterErr) {
       return NextResponse.json({ error: rosterErr.message }, { status: 500 });
     }
 
-    const allRows = (rosterRows ?? []) as Array<{
+    const termRows = (rosterRows ?? []) as Array<{
       student_id: string;
       term_id: string | null;
       status: string | null;
@@ -86,7 +87,7 @@ export async function GET(
     }>;
 
     const termCounts = new Map<string, Set<string>>();
-    for (const r of allRows) {
+    for (const r of termRows) {
       if (!r.term_id || !r.student_id) continue;
       if (!termCounts.has(r.term_id)) termCounts.set(r.term_id, new Set());
       termCounts.get(r.term_id)!.add(r.student_id);
@@ -121,8 +122,8 @@ export async function GET(
     }
 
     // Deduplicate latest row per student for this term
-    const latestByStudent = new Map<string, typeof allRows[number]>();
-    for (const r of allRows) {
+    const latestByStudent = new Map<string, typeof termRows[number]>();
+    for (const r of termRows) {
       if (r.term_id !== requestedTermId || !r.student_id) continue;
       const prev = latestByStudent.get(r.student_id);
       const rMs = Date.parse(r.updated_at || r.reinstated_at || r.started_at || '') || 0;

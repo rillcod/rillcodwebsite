@@ -1,3 +1,4 @@
+import { allRows } from '@/lib/supabase/fetch-all-rows';
 import { createClient } from '@/lib/supabase/server';
 import { AppError } from '@/lib/errors';
 
@@ -64,10 +65,10 @@ export class AnalyticsService {
             };
         }
 
-        const { data: students } = await supabase
+        const { data: students } = await allRows(supabase
             .from('enrollments')
             .select('user_id, status')
-            .eq('program_id', programId);
+            .eq('program_id', programId));
 
         const total = students?.length || 0;
         const completed = students?.filter(s => s.status === 'completed').length || 0;
@@ -158,10 +159,10 @@ export class AnalyticsService {
         const supabase = await createClient();
 
         // Calculate completion rates
-        const { data: enrollments } = await supabase
+        const { data: enrollments } = await allRows(supabase
             .from('enrollments')
             .select('status')
-            .eq('program_id', programId);
+            .eq('program_id', programId));
 
         if (!enrollments) return { completionRate: 0 };
 

@@ -1,3 +1,4 @@
+import { allRows } from '@/lib/supabase/fetch-all-rows';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import {
   endWeekForReportWindow,
@@ -228,14 +229,14 @@ export function mergeGeneratedWeeksIntoContent(
 
 async function loadStudentRows(admin: AnyClient, schoolId: string, existing?: GenerateOnSpotInput['studentRows']) {
   if (existing) return existing;
-  const { data: students, error } = await admin
+  const { data: students, error } = await allRows(admin
     .from('portal_users')
     .select('id,class_id,full_name,section_class,grade,class_arm')
     .eq('role', 'student')
     .eq('school_id', schoolId)
     .eq('is_active', true)
     .or('is_deleted.is.null,is_deleted.eq.false')
-    .limit(5000);
+    .limit(5000));
   if (error) throw new Error(`Learner lookup failed: ${error.message}`);
   return (students ?? []) as Array<Record<string, unknown>>;
 }

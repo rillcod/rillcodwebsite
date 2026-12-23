@@ -1,4 +1,6 @@
+import { allRows } from '@/lib/supabase/fetch-all-rows';
 import { NextRequest, NextResponse } from 'next/server';
+import { rankLearners } from '@/lib/students/learner-match';
 import { createClient as createSupabase } from '@supabase/supabase-js';
 import { createClient as createServerClient } from '@/lib/supabase/server';
 import { queueService } from '@/services/queue.service';
@@ -380,7 +382,7 @@ export async function GET(
     }
   }
 
-  const { data: allData, error } = await query.order('full_name');
+  const { data: allData, error } = await allRows(query.order('full_name'));
   if (error) return NextResponse.json({ error: error.message }, { status: 500 });
 
   const ownerIds = [...new Set((allData ?? []).map((row: any) => row.classes?.teacher_id ?? row.primary_teacher_id).filter(Boolean))];
@@ -502,10 +504,10 @@ export async function GET(
   const schoolClasses = Array.from(classBuckets.values()).sort((a, b) => a.name.localeCompare(b.name));
 
   // Include current class roster from the same single DB pull, excluding soft-withdrawn class_term_rosters
-  const { data: classRosterRows } = await (admin as any)
+  const { data: classRosterRows } = await allRows((admin as any)
     .from('class_term_rosters')
     .select('student_id, status, updated_at, reinstated_at, started_at')
-    .eq('class_id', classId);
+    .eq('class_id', classId));
   const withdrawnRosterIds = new Set<string>();
   const latestRosterByStudent = new Map<string, any>();
   for (const rr of (classRosterRows ?? []) as any[]) {
@@ -1243,45 +1245,10 @@ export async function PATCH(
         .filter(Boolean),
     );
 
-    const nameTokens = (raw: string): string[] =>
-      raw
-        .toLowerCase()
-        .replace(/[^a-z0-9\s]/g, ' ')
-        .split(/\s+/)
-        .filter((t) => t.length >= 2);
-
-    const levenshtein1 = (a: string, b: string): boolean => {
-      if (a === b) return true;
-      if (Math.abs(a.length - b.length) > 1) return false;
-      if (a.length < 4 || b.length < 4) return false;
-      let i = 0, j = 0, edits = 0;
-      while (i < a.length && j < b.length) {
-        if (a[i] === b[j]) { i++; j++; continue; }
-        edits++;
-        if (edits > 1) return false;
-        if (a.length > b.length) i++;
-        else if (b.length > a.length) j++;
-        else { i++; j++; }
-      }
-      return true;
-    };
-
-    const findNearSchoolDuplicates = (inputName: string) => {
-      const inTokens = nameTokens(inputName);
-      if (inTokens.length === 0) return [];
-      return existingPool.filter((stu) => {
-        const stuTokens = nameTokens(stu.full_name);
-        if (stuTokens.length === 0) return false;
-        // 1. All input tokens appear in existing name (e.g. "Samuel Agha" vs "Samuel Osahon Agha")
-        //    or all existing tokens appear in input (e.g. "Samuel Osahon Agha" vs "Samuel Agha")
-        const inSubsetOfStu = inTokens.length >= 2 && inTokens.every((t) => stuTokens.some((st) => levenshtein1(t, st)));
-        const stuSubsetOfIn = stuTokens.length >= 2 && stuTokens.every((st) => inTokens.some((t) => levenshtein1(t, st)));
-        if (inSubsetOfStu || stuSubsetOfIn) return true;
-        // 2. At least 2 matching tokens (same first + surname with different middle name)
-        const overlap = inTokens.filter((t) => stuTokens.some((st) => levenshtein1(t, st))).length;
-        return overlap >= 2;
-      });
-    };
+    // Shared rule with pass-around and paste. Two matching words are not enough:
+    // "Samuel Osahon Bello" is not "Samuel Osahon Agha".
+    const findNearSchoolDuplicates = (inputName: string) =>
+      rankLearners(inputName, existingPool, { limit: 6 }).filter((m) => m.level !== 'maybe');
 
     for (const rawLine of quickLines) {
       // Optional inline email support: "Ada Okafor, ada@school.com" or "Ada Okafor <ada@school.com>"
@@ -1336,12 +1303,13 @@ export async function PATCH(
       // If 2+ match, pause and let staff pick the exact student (or explicitly confirm creating a new one).
       if (!matchedCandidate && !forceCreateSet.has(cleanedName.toLowerCase())) {
         const nearMatches = findNearSchoolDuplicates(cleanedName);
-        if (nearMatches.length === 1) {
-          matchedCandidate = nearMatches[0];
-        } else if (nearMatches.length > 1) {
+        if (nearMatches.length === 1 && nearMatches[0].sameWords) {
+          matchedCandidate = nearMatches[0].learner;
+        } else if (nearMatches.length > 0) {
+          // A different spelling is a guess, so a person chooses.
           quickAmbiguous.push({
             input: cleanedName,
-            candidates: nearMatches.slice(0, 6).map((c) => ({
+            candidates: nearMatches.map(({ learner: c }) => ({
               id: c.id,
               full_name: c.full_name,
               grade: existingGradesMap.get(c.id) ?? null,

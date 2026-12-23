@@ -18,7 +18,7 @@ import {
   getSessionBoundary,
   shouldReplaceRosterRow,
 } from '@/lib/academic/session-scope';
-import { fetchAllSupabaseRows } from '@/lib/supabase/fetch-all-rows';
+import { allRows, fetchAllSupabaseRows } from '@/lib/supabase/fetch-all-rows';
 import { findOrCreateParentPortal } from '@/lib/parents/provision';
 import { findOrCreateStudentPortal } from '@/lib/students/provision';
 import { findAuthUserIdByEmail } from '@/lib/auth/list-all-users';
@@ -162,7 +162,7 @@ export async function GET(req: NextRequest) {
         const ids = schoolIds === 'all' ? null : schoolIds;
         studentQ = studentQ.in('school_id', ids?.length ? ids : [EMPTY_ID]);
       }
-      const { data: studentRows } = await studentQ;
+      const { data: studentRows } = await allRows(studentQ);
 
       const schoolByEmail: Record<string, { school_name: string; school_id: string }> = {};
       const childCountByEmail: Record<string, number> = {};

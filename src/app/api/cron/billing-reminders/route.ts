@@ -1,3 +1,4 @@
+import { allRows } from '@/lib/supabase/fetch-all-rows';
 import { NextResponse } from 'next/server';
 import { extractCronSecret, isValidCronSecret } from '@/lib/server/cron-auth';
 import { createAdminClient } from '@/lib/supabase/admin';
@@ -335,11 +336,11 @@ async function handleRequest(request: Request) {
         .eq('id', cycle.owner_school_id)
         .maybeSingle();
       if (schoolError) return NextResponse.json({ error: `Could not load billed school: ${schoolError.message}`, cycle_id: cycle.id }, { status: 500 });
-      const { data: users, error: usersError } = await db
+      const { data: users, error: usersError } = await allRows(db
         .from('portal_users')
         .select('id')
         .eq('school_id', cycle.owner_school_id)
-        .in('role', ['school', 'teacher', 'admin']);
+        .in('role', ['school', 'teacher', 'admin']));
       if (usersError) return NextResponse.json({ error: `Could not load in-app recipients: ${usersError.message}`, cycle_id: cycle.id }, { status: 500 });
 
       emailTarget = contact?.representative_email || school?.email || null;

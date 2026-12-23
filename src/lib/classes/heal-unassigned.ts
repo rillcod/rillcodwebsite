@@ -1,3 +1,4 @@
+import { allRows } from '@/lib/supabase/fetch-all-rows';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { resolveOnlineSchool } from '@/lib/schools/resolve-online-school';
 import { inferProgramme, canonicalTier, buildClassName, bandForGrade } from '@/lib/classes/naming';
@@ -29,13 +30,13 @@ export async function healUnassignedStudents(admin: AnySupabase): Promise<HealRe
   };
 
   // 1. Fetch unassigned portal users
-  const { data: unassignedUsers } = await admin
+  const { data: unassignedUsers } = await allRows(admin
     .from('portal_users')
     .select('id, full_name, email, role, school_id, school_name, section_class, grade, is_active, is_deleted')
     .eq('role', 'student')
     .eq('is_active', true)
     .or('is_deleted.is.null,is_deleted.eq.false')
-    .or('class_id.is.null,class_id.eq.');
+    .or('class_id.is.null,class_id.eq.'));
 
   if (!unassignedUsers || unassignedUsers.length === 0) {
     return result;

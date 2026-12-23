@@ -1,3 +1,4 @@
+import { allRows } from '@/lib/supabase/fetch-all-rows';
 import { NextRequest, NextResponse } from 'next/server';
 import { createClient } from '@/lib/supabase/server';
 import { createAdminClient } from '@/lib/supabase/admin';
@@ -52,7 +53,7 @@ export async function GET(request: NextRequest) {
           .limit(1500);
         if (schoolId) q = q.eq('school_id', schoolId);
         else if (fallbackSchoolName) q = q.eq('school_name', fallbackSchoolName);
-        return q;
+        return allRows(q);
       })(),
       schoolId
         ? admin.from('classes').select('id, name, status').eq('school_id', schoolId).limit(300)
@@ -136,13 +137,13 @@ export async function GET(request: NextRequest) {
       if (liveTermId) attQ = attQ.or(`term_id.eq.${liveTermId},term_id.is.null`) as typeof attQ;
 
       const [repRes, subRes, attRes, cbtRes] = await Promise.all([
-        repQ,
+        allRows(repQ),
         admin
           .from('assignment_submissions')
           .select('portal_user_id, user_id, grade, status, assignments(term_id)')
           .or(`portal_user_id.in.(${chunkList}),user_id.in.(${chunkList})`)
           .limit(5000),
-        attQ,
+        allRows(attQ),
         admin
           .from('cbt_sessions')
           .select('id, user_id, exam_id, status, score, end_time, cbt_exams(id, title, term_id)')

@@ -25,6 +25,14 @@ describe('SBS + CS + settlement together', () => {
     expect(html).toContain('DOC ONE');
   });
 
+  it('adds a consolidated total only when there is more than one term to add up', () => {
+    const buckets = readTermBuckets(src);
+    const sbs = (b: typeof buckets) => buildDocumentSet('Set', src, b, { statement: true, schedule: false }, null).toLowerCase();
+    expect(sbs(buckets)).toContain('consolidated total');
+    expect(sbs(buckets.slice(0, 1))).not.toContain('consolidated total');
+    expect(sbs(buckets.slice(0, 1))).toContain('section summary');
+  });
+
   it('saves one full SBS and one CS per term, keeping every section in the list behind them', () => {
     const papers = setDocumentsToSave(src, readTermBuckets(src), { statement: true, schedule: true });
     expect(papers.map((p) => [p.termNumber, p.role, p.amount])).toEqual([

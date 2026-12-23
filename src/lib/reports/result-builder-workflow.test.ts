@@ -36,7 +36,11 @@ describe('result builder operational workflow', () => {
   });
 
   it('lets a returning teacher reopen the exact canonical record', () => {
-    expect(builder).toContain('Continue recent work');
+    expect(builder).toContain('Find old report');
+    expect(builder).toContain('<SavedReportFinder');
+    // Returning opens the report that was open, with the page's current state.
+    expect(builder).toContain('latest.current?.openReport(place)');
+    expect(builder).toContain('_reportId: existingReport?.id ?? null');
     expect(builder).toContain("reportId: report.id");
     expect(builder).toContain("report.is_published ? 'publish' : 'write'");
     expect(builder).toContain('Open draft');

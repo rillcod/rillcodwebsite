@@ -12,6 +12,7 @@
  *
  * Body: { dryRun?: boolean }. Idempotent and safe to re-run.
  */
+import { allRows } from '@/lib/supabase/fetch-all-rows';
 import { NextRequest, NextResponse } from 'next/server';
 import { createClient } from '@supabase/supabase-js';
 import { createClient as createServerClient } from '@/lib/supabase/server';
@@ -70,12 +71,12 @@ export async function POST(req: NextRequest) {
     const { dryRun = false } = await req.json().catch(() => ({}));
 
     // Pull non-deleted students that have a parent email (the dedupe key).
-    const { data: rows } = await admin
+    const { data: rows } = await allRows(admin
       .from('students')
       .select('id, user_id, full_name, parent_email, created_at')
       .not('parent_email', 'is', null)
       .or('is_deleted.is.null,is_deleted.eq.false')
-      .limit(5000);
+      .limit(5000));
 
     // Reports are keyed to portal_users.id, not students.id. Score every candidate
     // before selecting a survivor so even one Third Term draft/published report wins.

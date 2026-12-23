@@ -1,3 +1,4 @@
+import { allRows } from '@/lib/supabase/fetch-all-rows';
 import { NextRequest, NextResponse } from 'next/server';
 import { createClient } from '@supabase/supabase-js';
 import { createClient as createServerClient } from '@/lib/supabase/server';
@@ -140,10 +141,10 @@ export async function GET(req: NextRequest) {
     } else if (caller.role === 'school') {
       // School admins see conversations for their own school's users only.
       if (caller.school_id) {
-        const { data: schoolUsers } = await admin
+        const { data: schoolUsers } = await allRows(admin
           .from('portal_users')
           .select('id')
-          .eq('school_id', caller.school_id);
+          .eq('school_id', caller.school_id));
         const userIds = (schoolUsers ?? []).map((u: any) => u.id);
         if (userIds.length === 0) return NextResponse.json({ data: [] });
         convQuery = convQuery.in('portal_user_id', userIds);

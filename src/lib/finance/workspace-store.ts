@@ -1,5 +1,7 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
+import { allRows } from '@/lib/supabase/fetch-all-rows';
 import {
+  FINANCE_KINDS,
   parseWorkspaceKey,
   summarizeWorkspacePayload,
   type ParsedWorkspaceKey,
@@ -64,12 +66,13 @@ export function parseKeyForSchool(key: unknown): ParsedWorkspaceKey | null {
 }
 
 export async function listWorkspaceRecords(db: Db, schoolId: string): Promise<WorkspaceRecordDto[]> {
-  const { data, error } = await db
+  // The store also holds class lists. Finance only ever reads its own kinds.
+  const { data, error } = await allRows<any>(db
     .from(TABLE)
     .select(RECORD_COLS)
     .eq('school_id', schoolId)
-    .order('updated_at', { ascending: false })
-    .limit(2000);
+    .in('kind', FINANCE_KINDS)
+    .order('updated_at', { ascending: false }));
   if (error) throw new Error(error.message);
   return (data ?? []).map(toDto);
 }

@@ -1,3 +1,4 @@
+import { allRows } from '@/lib/supabase/fetch-all-rows';
 import { NextResponse } from 'next/server';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { checkCustomRateLimit, getClientIp } from '@/proxies/rateLimit.proxy';
@@ -114,7 +115,7 @@ export async function GET(request: Request) {
         q = q.eq('report_term', report.report_term).eq('report_period', report.report_period);
       }
       if (report.course_name) q = q.eq('course_name', report.course_name);
-      const { data: peers } = await q;
+      const { data: peers } = await allRows(q);
       const scores = ((peers ?? []) as Array<{ overall_score: number | null }>)
         .map(p => p.overall_score).filter((s): s is number => typeof s === 'number');
       if (scores.length >= 2) {

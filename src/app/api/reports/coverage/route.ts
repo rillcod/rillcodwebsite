@@ -8,7 +8,7 @@ import {
   getSessionBoundary,
   shouldReplaceRosterRow,
 } from '@/lib/academic/session-scope';
-import { fetchAllSupabaseRows } from '@/lib/supabase/fetch-all-rows';
+import { allRows, fetchAllSupabaseRows } from '@/lib/supabase/fetch-all-rows';
 
 export const dynamic = 'force-dynamic';
 
@@ -75,7 +75,7 @@ export async function GET() {
       q = q.in('class_id', classScope.classIds) as any;
     }
 
-    const { data: students, error } = await q;
+    const { data: students, error } = await allRows(q);
     if (error) return NextResponse.json({ error: error.message }, { status: 500 });
     const rawList = students ?? [];
     const academicPeriod = currentAcademicPeriod();

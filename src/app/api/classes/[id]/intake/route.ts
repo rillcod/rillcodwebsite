@@ -1,3 +1,4 @@
+import { allRows } from '@/lib/supabase/fetch-all-rows';
 import { NextRequest, NextResponse } from 'next/server';
 import { createClient as createSupabase } from '@supabase/supabase-js';
 import { createClient as createServerClient } from '@/lib/supabase/server';
@@ -163,13 +164,13 @@ export async function GET(
       q = q.eq('class_id', classId);
     }
 
-    const { data: portalRows, error: qErr } = await q;
+    const { data: portalRows, error: qErr } = await allRows(q);
     if (qErr) return NextResponse.json({ error: qErr.message }, { status: 500 });
 
-    const { data: classRosterRows } = await (admin as any)
+    const { data: classRosterRows } = await allRows((admin as any)
       .from('class_term_rosters')
       .select('student_id, status, updated_at, reinstated_at, started_at')
-      .eq('class_id', classId);
+      .eq('class_id', classId));
     const withdrawnInThisClass = new Set<string>();
     const latestRosterByStudent = new Map<string, any>();
     for (const rr of (classRosterRows ?? []) as any[]) {
@@ -392,6 +393,8 @@ export async function POST(
       const resolvedGrade = cleanGrade(rawGrade) || canonicalGrade(cls.qa_grade_key || cls.name) || rawGrade || null;
       const parentPhone = normalizePhoneInput(body?.parent_phone);
       const parentName = String(body?.parent_name || '').trim() || null;
+      // The phone is in a learner's hands: never hand out someone else's password.
+      const fromKiosk = body?.kiosk === true;
       const rawMatchId = String(body?.matched_student_id || '').trim() || null;
       const explicitMatchId = rawMatchId && !rawMatchId.startsWith('consent:') ? rawMatchId : null;
 
@@ -454,9 +457,11 @@ export async function POST(
             .eq('role', 'student')
             .neq('is_deleted', true)
             .ilike('full_name', cleanedName)
-            .limit(1)
-            .maybeSingle();
-          existingInSchool = data;
+            .limit(2);
+          if ((data ?? []).length > 1) {
+            return NextResponse.json({ error: `More than one learner is called ${cleanedName}. The teacher will choose the right one.`, code: 'NAME_CHOICE' }, { status: 409 });
+          }
+          existingInSchool = data?.[0] ?? null;
         }
 
         if (existingInSchool) {
@@ -520,7 +525,7 @@ export async function POST(
           },
         ]).catch(() => { });
 
-        const { data: archivedCred } = await admin
+        const { data: archivedCred } = fromKiosk ? { data: null } : await admin
           .from('registration_results')
           .select('password')
           .eq('email', studentEmail.trim().toLowerCase())
@@ -643,12 +648,15 @@ export async function POST(
         parent_name?: string;
         parent_phone?: string;
         matched_student_id?: string | null;
+        local_id?: string;
+        is_new?: boolean;
       }> = Array.isArray(body?.entries) ? body.entries : [];
 
       if (entries.length === 0) {
         return NextResponse.json({ error: 'No intake entries to verify and save.' }, { status: 400 });
       }
 
+      const savedIds: string[] = [];
       let linkedExisting = 0;
       let createdNew = 0;
       const errors: string[] = [];
@@ -698,13 +706,24 @@ export async function POST(
 
         if (!studentId) {
           // Exact name match in this class first
-          const { data: inClass } = await admin
+          const { data: sameName, error: sameNameError } = await admin
             .from('portal_users')
-            .select('id, full_name, email, metadata')
-            .eq('class_id', classId)
+            .select('id, full_name, email, metadata, class_id')
             .eq('role', 'student')
+            .neq('is_deleted', true)
+            .eq(cls.school_id ? 'school_id' : 'class_id', cls.school_id ?? classId)
             .ilike('full_name', cleanedName)
-            .maybeSingle();
+            .limit(10);
+          if (sameNameError) {
+            errors.push(`${cleanedName}: could not be checked. Please try again.`);
+            continue;
+          }
+          const here = entry?.is_new === true ? [] : (sameName ?? []).filter((s: any) => s.class_id === classId);
+          if (entry?.is_new !== true && (here.length > 1 || (!here.length && sameName?.length))) {
+            errors.push(`${cleanedName}: a learner with this name is already in the school. Link them, or choose "Different learner".`);
+            continue;
+          }
+          const inClass = here[0];
           if (inClass) {
             studentId = inClass.id;
             studentEmail = inClass.email;
@@ -838,6 +857,7 @@ export async function POST(
           } as any);
         }
 
+        if (entry?.local_id) savedIds.push(String(entry.local_id));
         if (!isExisting) {
           void ensureStudentCardIssued(admin as any, {
             holderId: studentId,
@@ -858,7 +878,8 @@ export async function POST(
         created_new: createdNew,
         created_credentials: createdCredentials,
         errors,
-        message: `Verified & saved ${committed} student${committed === 1 ? '' : 's'} (${linkedExisting} matched existing, ${createdNew} new).`,
+        saved_ids: savedIds,
+        message: `Saved ${committed} student${committed === 1 ? '' : 's'} (${linkedExisting} matched existing, ${createdNew} new).`,
       });
     }
 

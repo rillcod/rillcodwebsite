@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { joinPrintableDocuments } from './join-documents';
+import { joinPrintableDocuments, paperWidthPx } from './join-documents';
 
 const page = (size: string, text: string) =>
   `<html><head><style>@page { size: A4 ${size}; margin: 9mm; @bottom-left{content:"Ref"} } body{color:red} .doc-body, tbody td{padding:1px}</style></head><body><p>${text}</p><script>print()</script></body></html>`;
@@ -22,5 +22,19 @@ describe('joinPrintableDocuments', () => {
   it('never carries over print scripts', () => {
     expect(out).not.toContain('<script');
     expect(out).toContain('All &lt;terms&gt;');
+  });
+});
+
+describe('paper width in the preview', () => {
+  it('keeps a portrait statement portrait beside a landscape settlement', () => {
+    const out = joinPrintableDocuments('Set', [page('portrait', 'SBS'), page('landscape', 'SET')]);
+    expect(out).toMatch(/@media screen\{\.joined-doc-1\{[^}]*width:210mm !important/);
+    expect(out).toMatch(/@media screen\{\.joined-doc-2\{[^}]*width:297mm !important/);
+  });
+
+  it('reads the frame width from the document itself', () => {
+    expect(paperWidthPx(page('portrait', 'a'))).toBe(794);
+    expect(paperWidthPx(joinPrintableDocuments('Set', [page('portrait', 'a'), page('landscape', 'b')]))).toBe(1123);
+    expect(paperWidthPx('<p>no page size</p>')).toBeNull();
   });
 });

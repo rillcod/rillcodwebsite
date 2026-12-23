@@ -3,6 +3,7 @@
  * Linked children → won; portal account only → contacted (active).
  */
 
+import { allRows } from '@/lib/supabase/fetch-all-rows';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { autoPromoteParentPipeline } from '@/lib/crm/auto-promote-parent';
 import { upsertBookParent } from '@/lib/crm/contact-book';
@@ -22,12 +23,12 @@ export async function reconcileKnownParentStages(sb: AnySupabase): Promise<Recon
   let bookRowsUpdated = 0;
   let pipelinePromoted = 0;
 
-  const { data: portalParents } = await sb
+  const { data: portalParents } = await allRows(sb
     .from('portal_users')
     .select('id, full_name, email, phone')
     .eq('role', 'parent')
     .eq('is_active', true)
-    .eq('is_deleted', false);
+    .eq('is_deleted', false));
 
   for (const parent of portalParents ?? []) {
     const result = await autoPromoteParentPipeline(sb, {

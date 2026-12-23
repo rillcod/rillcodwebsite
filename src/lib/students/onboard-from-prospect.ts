@@ -1,3 +1,4 @@
+import { allRows } from '@/lib/supabase/fetch-all-rows';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import crypto from 'crypto';
 import { resolveOnlineSchool } from '@/lib/schools/resolve-online-school';
@@ -90,11 +91,11 @@ async function findDuplicateStudentByName(
   if (!schoolId) return null;
   if (nameTokens(fullName).size < 2) return null;
   const targetKey = duplicateNameKey(fullName);
-  const { data } = await admin
+  const { data } = await allRows(admin
     .from('students')
     .select('id, user_id, student_email, full_name, school_id, school_name')
     .eq('school_id', schoolId)
-    .neq('is_deleted', true);
+    .neq('is_deleted', true));
   const rows = (data ?? []) as Array<{ id: string; user_id: string | null; student_email: string | null; full_name: string | null; school_id: string | null; school_name: string | null }>;
   const hit = (s: typeof rows[number]) => ({ rowId: s.id, userId: s.user_id, studentEmail: s.student_email, schoolId: s.school_id, schoolName: s.school_name });
   // 1) exact normalized key (order/number/casing-insensitive) — highest confidence.

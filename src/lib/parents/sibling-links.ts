@@ -1,3 +1,4 @@
+import { allRows } from '@/lib/supabase/fetch-all-rows';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import {
   getExistingParentLink,
@@ -199,21 +200,21 @@ export async function linkParentSiblings(
 
   // 2. Exact phone match, as stored.
   for (const raw of rawPhones) {
-    const { data } = await admin
+    const { data } = await allRows(admin
       .from('students').select(STUDENT_COLS)
       .eq('parent_phone', raw)
-      .neq('is_deleted', true);
+      .neq('is_deleted', true));
     collect(data, 'phone');
   }
 
   // 3. Format-tolerant phone match, bounded to the parent's school. Catches
   //    "+2347041232094" vs "07041232094" vs "7041232094" on the same roster.
   if (phones.length > 0 && schoolId) {
-    const { data } = await admin
+    const { data } = await allRows(admin
       .from('students').select(STUDENT_COLS)
       .eq('school_id', schoolId)
       .neq('is_deleted', true)
-      .limit(5000);
+      .limit(5000));
     collect(
       (data ?? []).filter((row: any) => phones.includes(normPhone(row.parent_phone))),
       'phone',
@@ -229,11 +230,11 @@ export async function linkParentSiblings(
   //    weak (shared surnames are common), so these are only ever SUGGESTED.
   const surnameHits = new Map<string, SiblingCandidate>();
   if (schoolId && parent.full_name) {
-    const { data } = await admin
+    const { data } = await allRows(admin
       .from('students').select(STUDENT_COLS)
       .eq('school_id', schoolId)
       .neq('is_deleted', true)
-      .limit(5000);
+      .limit(5000));
     for (const row of data ?? []) {
       if (!row?.id || exclude.has(row.id) || byRowId.has(row.id) || surnameHits.has(row.id)) continue;
       const token = familyTokenMatch(row.full_name ?? '', parent.full_name);

@@ -1,3 +1,4 @@
+import { allRows } from '@/lib/supabase/fetch-all-rows';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { normalisePhone } from './send';
 import { classifyStudentSessionStatus } from '@/lib/academic/session-scope';
@@ -28,10 +29,10 @@ export async function resolveClassWhatsAppAudience(admin: SupabaseClient<any>, c
       id, full_name, phone, whatsapp_opt_in, is_active, created_at, metadata, enrollment_type,
       students!portal_users_student_id_fkey(id, parent_phone, parent_name, phone)
     `).eq('class_id', classId).eq('role', 'student').neq('is_deleted', true).or('is_active.eq.true,is_active.is.null'),
-    (admin as any)
+    allRows((admin as any)
       .from('class_term_rosters')
       .select('student_id, status, term_id, started_at, reinstated_at, updated_at')
-      .eq('class_id', classId),
+      .eq('class_id', classId)),
   ]);
   if (error) throw error;
 

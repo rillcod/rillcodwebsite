@@ -1,5 +1,6 @@
 'use client';
 
+import { allRows } from '@/lib/supabase/fetch-all-rows';
 import { useState, useEffect, useCallback, useMemo } from 'react';
 import { useRouter, useParams } from 'next/navigation';
 import { useAuth } from '@/contexts/auth-context';
@@ -129,7 +130,7 @@ export default function EditInvoicePage() {
     const fetchStudents = async () => {
       let q = db.from('portal_users').select('id, full_name, email').eq('role', 'student').eq('is_active', true);
       if (profile.role === 'school' && profile.school_id) q = q.eq('school_id', profile.school_id);
-      const { data } = await q.order('full_name');
+      const { data } = await allRows(q.order('full_name'));
       if (data) setStudents(data as any);
     };
     fetchStudents();

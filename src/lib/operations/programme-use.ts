@@ -1,3 +1,4 @@
+import { allRows } from '@/lib/supabase/fetch-all-rows';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import {
   hasLearnerAssignmentEvidence,
@@ -65,7 +66,7 @@ export async function programmeHasProtectedLearnerWork(
   const [classResult, courseResult, enrollmentResult] = await Promise.all([
     db.from('classes').select('id').eq('program_id', programId),
     db.from('courses').select('id').eq('program_id', programId),
-    db.from('enrollments').select('id').eq('program_id', programId),
+    allRows(db.from('enrollments').select('id').eq('program_id', programId)),
   ]);
   const identityError = [classResult.error, courseResult.error, enrollmentResult.error].find(Boolean);
   if (identityError) throw identityError;
@@ -88,9 +89,9 @@ export async function programmeHasProtectedLearnerWork(
     db.from('assignments').select('id').or(parentScope),
     db.from('cbt_exams').select('id').or(parentScope),
     db.from('exams').select('id').or(parentScope),
-    db.from('student_progress_reports')
+    allRows(db.from('student_progress_reports')
       .select('is_published,published_at,calculation_mode,theory_score,practical_score,attendance_score,participation_score,overall_score')
-      .or(parentScope),
+      .or(parentScope)),
     evidenceScope
       ? db.from('academic_assessment_evidence').select('id', { count: 'exact', head: true }).or(evidenceScope)
       : Promise.resolve({ data: null, count: 0, error: null }),

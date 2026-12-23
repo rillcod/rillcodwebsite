@@ -1,6 +1,7 @@
 // @refresh reset
 "use client";
 
+import { allRows } from '@/lib/supabase/fetch-all-rows';
 import { useState, useEffect, useRef } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -150,7 +151,7 @@ function AdminTeacherView() {
           const chunk = teacherIds.slice(i, i + chunkSize);
           const [{ data: phones }, { data: assignments, error: assignErr }] =
             await Promise.all([
-              db.from("portal_users").select("id, phone").in("id", chunk),
+              allRows(db.from("portal_users").select("id, phone").in("id", chunk)),
               db
                 .from("teacher_schools")
                 .select("id, teacher_id, school_id, schools(name)")

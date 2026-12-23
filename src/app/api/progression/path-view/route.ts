@@ -1,3 +1,4 @@
+import { allRows } from '@/lib/supabase/fetch-all-rows';
 import { NextRequest, NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
@@ -159,12 +160,12 @@ export async function GET(req: NextRequest) {
   );
   const { data: studentRows } =
     uniqueStudentIds.length > 0
-      ? await admin
+      ? await allRows(admin
           .from("portal_users")
           .select(
             "id, class_id, classes:class_id(id, name, term_id, current_course_id)"
           )
-          .in("id", uniqueStudentIds)
+          .in("id", uniqueStudentIds))
       : { data: [] };
   const classByStudent: Record<string, string | null> = Object.fromEntries(
     (studentRows ?? []).map((s: any) => [s.id, s.class_id ?? null])

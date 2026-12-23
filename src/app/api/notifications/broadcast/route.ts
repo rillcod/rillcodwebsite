@@ -1,3 +1,4 @@
+import { allRows } from '@/lib/supabase/fetch-all-rows';
 import { NextRequest, NextResponse } from 'next/server';
 import { createClient } from '@/lib/supabase/server';
 import { createAdminClient } from '@/lib/supabase/admin';
@@ -72,7 +73,7 @@ export async function POST(req: NextRequest) {
     userQuery = userQuery.eq('school_id', school_id);
   }
 
-  const { data: recipients } = await userQuery;
+  const { data: recipients } = await allRows(userQuery);
   if (!recipients?.length) {
     return NextResponse.json({ success: true, sent: 0, message: 'No recipients found' });
   }

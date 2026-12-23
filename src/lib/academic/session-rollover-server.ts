@@ -10,6 +10,7 @@
  * that there is exactly one answer to "what session is this".
  */
 
+import { allRows } from '@/lib/supabase/fetch-all-rows';
 import {
   adoptionKey,
   buildRolloverPlan,
@@ -70,11 +71,11 @@ export async function gatherRolloverPlan(
   const classIds = (classes ?? []).filter((row: any) => row.term_id === from.id).map((row: any) => row.id);
 
   const { data: rosters } = classIds.length
-    ? await db
+    ? await allRows(db
       .from('class_term_rosters')
       .select('id, class_id, student_id, term_id, school_id, program_id, status')
       .in('class_id', classIds)
-      .in('term_id', [from.id, to.id])
+      .in('term_id', [from.id, to.id]))
     : { data: [] };
   const existingRosterKeys = new Set<string>(
     (rosters ?? []).filter((row: any) => row.term_id === to.id).map((row: any) => rosterKey(row)),

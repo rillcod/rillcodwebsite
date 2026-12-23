@@ -1,6 +1,7 @@
 // @refresh reset
 'use client';
 
+import { allRows } from '@/lib/supabase/fetch-all-rows';
 import { useState, useEffect, useMemo } from 'react';
 import { useRouter } from 'next/navigation';
 import Link from 'next/link';
@@ -192,7 +193,7 @@ export default function AddClassPage() {
           // (admin can always further restrict via school_id selection)
         }
 
-        const { data: studs } = await poolQuery.eq('enrollment_type', form.enrollment_type).order('full_name');
+        const { data: studs } = await allRows(poolQuery.eq('enrollment_type', form.enrollment_type).order('full_name'));
         const sisterIds = new Set(
           form.school_id && sName
             ? schools.filter((sc: any) => sc.id !== form.school_id && areSisterSchools(sName, sc.name)).map((sc: any) => sc.id)
@@ -218,7 +219,7 @@ export default function AddClassPage() {
             ? pendingQuery.or(`school_id.in.(${assignedSchoolIds.join(',')}),created_by.eq.${profile.id}`)
             : pendingQuery.eq('created_by', profile.id);
         }
-        const { data: pData } = await pendingQuery;
+        const { data: pData } = await allRows(pendingQuery);
         setPendingCount(pData?.length ?? 0);
       } catch (err) {
         console.error('Error fetching students:', err);

@@ -1,6 +1,7 @@
 // @refresh reset
 "use client";
 
+import { allRows } from '@/lib/supabase/fetch-all-rows';
 import { useState, useEffect } from "react";
 import Link from "next/link";
 import { useAuth } from "@/contexts/auth-context";
@@ -263,14 +264,14 @@ export default function ProgressPage({
               )
               .or(`portal_user_id.eq.${profile!.id},user_id.eq.${profile!.id}`)
               .order("submitted_at", { ascending: false }),
-            supabase
+            allRows(supabase
               .from("enrollments")
               .select(
                 `id, status, grade, enrollment_date,
                 programs ( id, name, difficulty_level, duration_weeks ),
                 enrollment_term_grades ( term_id, grade, notes )`
               )
-              .eq("user_id", profile!.id),
+              .eq("user_id", profile!.id)),
           ]);
           if (!cancelled) {
             setSubmissions(
@@ -305,14 +306,14 @@ export default function ProgressPage({
         // student_id is portal_users.id (by design). Chart keeps history but labels year+term.
         try {
           if (profile?.role === "student") {
-            const { data: reports } = await supabase
+            const { data: reports } = await allRows(supabase
               .from("student_progress_reports")
               .select(
                 "report_term, report_period, report_date, overall_score, theory_score, practical_score, course_name"
               )
               .eq("student_id", profile.id)
               .eq("is_published", true)
-              .order("report_date", { ascending: true });
+              .order("report_date", { ascending: true }));
             if (!cancelled) setScoreReports(reports ?? []);
           } else if (isStaff) {
             // School-scoped published reports (not teacher_id) so class handoffs still show.

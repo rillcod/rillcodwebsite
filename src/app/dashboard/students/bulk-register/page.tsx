@@ -1,6 +1,7 @@
 // @refresh reset
 'use client';
 
+import { allRows } from '@/lib/supabase/fetch-all-rows';
 import { printHtml } from '@/lib/print/print-document';
 import { useState, useCallback, useEffect, useMemo } from 'react';
 import { useAuth } from '@/contexts/auth-context';
@@ -384,10 +385,10 @@ export default function BulkRegisterPage() {
       const batchMap = new Map<string, any>(batches.map(b => [b.id, b]));
       const batchIds = batches.map(b => b.id);
 
-      const { data: results, error: resultsErr } = await supabase
+      const { data: results, error: resultsErr } = await allRows(supabase
         .from('registration_results')
         .select('*')
-        .in('batch_id', batchIds);
+        .in('batch_id', batchIds));
 
       if (resultsErr) throw resultsErr;
 

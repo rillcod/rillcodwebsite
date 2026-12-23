@@ -1,3 +1,4 @@
+import { allRows } from '@/lib/supabase/fetch-all-rows';
 import { NextRequest, NextResponse } from 'next/server';
 import { createClient } from '@supabase/supabase-js';
 import { createClient as createServerClient } from '@/lib/supabase/server';
@@ -65,7 +66,7 @@ export async function POST(request: NextRequest) {
       if (ownsClass) {
         const [{ data: direct }, { data: roster }] = await Promise.all([
           admin.from('portal_users').select('id').eq('class_id', classId).eq('role', 'student'),
-          (admin as any).from('class_term_rosters').select('student_id').eq('class_id', classId),
+          allRows((admin as any).from('class_term_rosters').select('student_id').eq('class_id', classId)),
         ]);
         (direct ?? []).forEach((r: any) => r.id && classMemberIds.add(r.id));
         (roster ?? []).forEach((r: any) => r.student_id && classMemberIds.add(r.student_id));

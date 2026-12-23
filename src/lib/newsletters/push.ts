@@ -1,3 +1,4 @@
+import { allRows } from '@/lib/supabase/fetch-all-rows';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { isInAppEmail } from '@/lib/email/rillcod-transactional-email';
 
@@ -35,7 +36,7 @@ export async function resolveRecipients(
   if (opts.schoolScope !== null) {
     q = opts.schoolScope.length ? q.in('school_id', opts.schoolScope) : q.in('id', [NO_MATCH]);
   }
-  const { data } = await q;
+  const { data } = await allRows(q);
   let ids = (data ?? []).map((u: any) => u.id);
   if (opts.purpose === 'marketing' && ids.length) {
     const consented = new Set<string>();

@@ -29,6 +29,6 @@ describe('school selection and daily report work', () => {
     expect(keyboard.match(/if \(autoSaveTimer\.current\) clearTimeout\(autoSaveTimer\.current\);/g)).toHaveLength(2);
     expect(keyboard).not.toContain('handleSave(false)');
     expect(keyboard).toContain('keyboardNavigationBusy.current');
-    expect(page).toContain('Find an older report');
+    expect(page).toContain('Find old report');
   });
 });

@@ -1,3 +1,4 @@
+import { allRows } from '@/lib/supabase/fetch-all-rows';
 import { NextRequest, NextResponse } from 'next/server';
 import { createClient } from '@supabase/supabase-js';
 import { createClient as createServerClient } from '@/lib/supabase/server';
@@ -24,11 +25,11 @@ export async function GET(request: NextRequest) {
     }
 
     // Fetch students who have a class assigned
-    const { data: students, error: stuErr } = await admin
+    const { data: students, error: stuErr } = await allRows(admin
       .from('portal_users')
       .select('id, full_name, email, school_id, school_name, class_id, section_class')
       .eq('role', 'student')
-      .not('class_id', 'is', null);
+      .not('class_id', 'is', null));
 
     if (stuErr) return NextResponse.json({ error: stuErr.message }, { status: 500 });
 
@@ -112,15 +113,15 @@ export async function PATCH(request: NextRequest) {
     }
 
     // Fetch all students
-    const { data: students } = await admin
+    const { data: students } = await allRows(admin
       .from('portal_users')
       .select('id, full_name, email, school_id, school_name, class_id, section_class')
-      .eq('role', 'student');
+      .eq('role', 'student'));
 
     const allStudentIds = students?.map(s => s.id) ?? [];
 
     // Fetch registration history — group by email so we handle multiple batches per student
-    const { data: histResults } = await admin.from('registration_results').select('email, batch_id');
+    const { data: histResults } = await allRows(admin.from('registration_results').select('email, batch_id'));
     const batchIds = [...new Set(histResults?.map(r => r.batch_id) ?? [])];
     const { data: batches } = await admin.from('registration_batches').select('*').in('id', batchIds);
 

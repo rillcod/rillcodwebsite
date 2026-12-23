@@ -4,7 +4,7 @@
 import { useState, useEffect, useMemo } from 'react';
 import { useAuth } from '@/contexts/auth-context';
 import { createClient } from '@/lib/supabase/client';
-import { fetchAllSupabaseRows } from '@/lib/supabase/fetch-all-rows';
+import { allRows, fetchAllSupabaseRows } from '@/lib/supabase/fetch-all-rows';
 import {
   classifyStudentSessionStatus,
   getSessionBoundary,
@@ -274,8 +274,8 @@ export default function SchoolOverviewPage() {
           .select('portal_user_id, user_id, grade, status, assignments(term_id)')
           .or(`portal_user_id.in.(${chunkList}),user_id.in.(${chunkList})`)
           .limit(5000),
-        attQ,
-        repQ,
+        allRows(attQ),
+        allRows(repQ),
         supabase
           .from('cbt_sessions')
           .select('user_id, score, status, end_time, cbt_exams(term_id)')

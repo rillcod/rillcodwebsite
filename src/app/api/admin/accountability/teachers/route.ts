@@ -6,7 +6,7 @@ import { roleHasCapability } from '@/lib/auth/capabilities';
 import { auditContent, contentVerdict, type ContentAuditInput } from '@/lib/academic/content-inventory';
 import { classifyStudentSessionStatus, getSessionBoundary } from '@/lib/academic/session-scope';
 import type { WeekPackageAsset } from '@/lib/academic/week-package';
-import { fetchAllSupabaseRows } from '@/lib/supabase/fetch-all-rows';
+import { allRows, fetchAllSupabaseRows } from '@/lib/supabase/fetch-all-rows';
 
 export const dynamic = 'force-dynamic';
 
@@ -191,12 +191,12 @@ export async function GET() {
   if (teacherIds.length > 0) {
     for (let i = 0; i < teacherIds.length; i += 100) {
       const tChunk = teacherIds.slice(i, i + 100);
-      const { data: attRows } = await db
+      const { data: attRows } = await allRows(db
         .from('attendance')
         .select('recorded_by, created_at')
         .in('recorded_by', tChunk)
         .gte('created_at', fourteenDaysAgoIso)
-        .limit(2000);
+        .limit(2000));
       for (const row of attRows ?? []) {
         if (!row.recorded_by || !row.created_at) continue;
         let set = attendanceDatesByTeacher.get(row.recorded_by);

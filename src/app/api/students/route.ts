@@ -7,7 +7,7 @@ import { cleanGrade } from '@/lib/classes/naming';
 import { isAutoPortalsOn } from '@/lib/server/lms-policy';
 import { isTeacherIsolationOn } from '@/lib/server/teacher-scope';
 import { resolveOnlineSchool } from '@/lib/schools/resolve-online-school';
-import { fetchAllSupabaseRows } from '@/lib/supabase/fetch-all-rows';
+import { allRows, fetchAllSupabaseRows } from '@/lib/supabase/fetch-all-rows';
 
 function adminClient() {
   return createClient(
@@ -132,20 +132,20 @@ export async function POST(request: Request) {
       // 1) Same-school scan by normalized key (fetch the school's students once).
       let sameSchoolHit: any = null;
       if (targetSchoolId && incomingKey) {
-        const { data: schoolStudents } = await supabase
+        const { data: schoolStudents } = await allRows(supabase
           .from('students')
           .select(dupSelect)
           .eq('school_id', targetSchoolId)
-          .neq('is_deleted', true);
+          .neq('is_deleted', true));
         sameSchoolHit = (schoolStudents ?? []).find(m => duplicateNameKey(m.full_name) === incomingKey) ?? null;
       }
 
       // 2) Global exact/reversed name net (catches cross-school twins / the "stray").
-      const { data: nameMatches } = await supabase
+      const { data: nameMatches } = await allRows(supabase
         .from('students')
         .select(dupSelect)
         .ilike('full_name', fullName)
-        .neq('is_deleted', true);
+        .neq('is_deleted', true));
       const globalHit = sameSchoolHit
         ?? (targetSchoolId ? (nameMatches ?? []).find(m => m.school_id === targetSchoolId) : null)
         ?? (nameMatches ?? []).find(m => incomingKey && duplicateNameKey(m.full_name) === incomingKey)
@@ -331,23 +331,23 @@ export async function GET(request: Request) {
 
       // Primary: portal students directly assigned via class_id
       if (myClassIds.length > 0) {
-        const { data: direct } = await supabase
+        const { data: direct } = await allRows(supabase
           .from('portal_users')
           .select('id')
           .in('class_id', myClassIds)
-          .eq('role', 'student');
+          .eq('role', 'student'));
         (direct ?? []).forEach((s: any) => userIdSet.add(s.id));
       }
 
       // Fallback: class_id was cleared (e.g. DB repair) but section_class text still matches
       if (myClassNames.length > 0 && assignedIds.length > 0) {
-        const { data: fallback } = await supabase
+        const { data: fallback } = await allRows(supabase
           .from('portal_users')
           .select('id')
           .in('section_class', myClassNames)
           .in('school_id', assignedIds)
           .is('class_id', null)
-          .eq('role', 'student');
+          .eq('role', 'student'));
         (fallback ?? []).forEach((s: any) => userIdSet.add(s.id));
       }
 
@@ -358,11 +358,11 @@ export async function GET(request: Request) {
       // Use a separate pre-query to avoid PostgREST string escaping issues with class names.
       let currentClassStudentIds: string[] = [];
       if (myClassNames.length > 0 && assignedIds.length > 0) {
-        const { data: ccRows } = await supabase
+        const { data: ccRows } = await allRows(supabase
           .from('students')
           .select('id')
           .in('current_class', myClassNames)
-          .in('school_id', assignedIds);
+          .in('school_id', assignedIds));
         currentClassStudentIds = (ccRows ?? []).map((s: any) => s.id);
       }
 

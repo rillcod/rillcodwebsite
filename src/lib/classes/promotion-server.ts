@@ -1,3 +1,4 @@
+import { allRows } from '@/lib/supabase/fetch-all-rows';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { classMemberIds } from '@/lib/rosters/membership';
 import {
@@ -100,10 +101,10 @@ export async function loadPromotionContext(
   const prog = (sourceClass as { programs?: { name?: string | null } | null }).programs;
   if (prog && typeof prog === 'object' && 'name' in prog) programName = prog.name ?? null;
 
-  const { data: rosterRows } = await (admin as any)
+  const { data: rosterRows } = await allRows((admin as any)
     .from('class_term_rosters')
     .select('class_id, student_id, term_id, status')
-    .eq('class_id', classId);
+    .eq('class_id', classId));
 
   const { data: learners } = await admin
     .from('portal_users')

@@ -1,3 +1,4 @@
+import { allRows } from '@/lib/supabase/fetch-all-rows';
 import { NextRequest, NextResponse } from 'next/server';
 import { createClient as createServerClient } from '@/lib/supabase/server';
 import { createAdminClient } from '@/lib/supabase/admin';
@@ -261,12 +262,12 @@ export async function POST(
     const alreadyRolledOverIds = new Set<string>();
 
     if (classIds.length > 0) {
-      const { data: activeStudents } = await admin
+      const { data: activeStudents } = await allRows(admin
         .from('portal_users')
         .select('id, full_name, email, class_id, grade, metadata')
         .eq('role', 'student')
         .eq('is_active', true)
-        .in('class_id', classIds);
+        .in('class_id', classIds));
 
       // DOUBLE-PROMOTION GUARD: check portal_users.metadata (same ledger used by Class Intake)
       // so if either the teacher OR admin already promoted/confirmed a student this session,
