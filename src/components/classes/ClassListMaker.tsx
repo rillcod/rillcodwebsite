@@ -4,7 +4,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { toast } from 'sonner';
 import Modal from '@/components/ui/Modal';
 import {
-  buildListGroups, classListCsv, classListHtml, LIST_COLUMNS, LIST_PRESETS, listCell, normalizeListConfig,
+  buildListGroups, classListCsv, classListHtml, columnsWithData, LIST_COLUMNS, LIST_PRESETS, NAMES_ON_SCREEN, listCell, normalizeListConfig,
   type ListColumn, type ListConfig, type ListStudent,
 } from '@/lib/classes/class-list';
 import { downloadListPdf } from '@/lib/classes/class-list-pdf';
@@ -28,14 +28,17 @@ async function readJson(res: Response, fallback: string) {
 }
 
 /** Make, print, save and reopen your own student lists for one class or several. */
-export function ClassListMaker({ classes, initialIds, session, onClose }: {
-  classes: ClassOption[]; initialIds: string[]; session: string; onClose: () => void;
+export function ClassListMaker({ classes = [], initialIds = [], people, session, onClose }: {
+  classes?: ClassOption[]; initialIds?: string[];
+  /** The names a screen is showing. When given, exactly these are listed and no class is chosen. */
+  people?: ListStudent[];
+  session: string; onClose: () => void;
 }) {
   const [tab, setTab] = useState<'make' | 'bank'>('make');
   const [picked, setPicked] = useState<string[]>(initialIds);
   const [loaded, setLoaded] = useState<Record<string, ListStudent[]>>({});
   const [failed, setFailed] = useState<Record<string, string>>({});
-  const [config, setConfig] = useState<ListConfig>(LIST_PRESETS[0].config);
+  const [config, setConfig] = useState<ListConfig>(people ? NAMES_ON_SCREEN : LIST_PRESETS[0].config);
   const [blank, setBlank] = useState('');
   const [layouts, setLayouts] = useState<SavedLayout[]>([]);
   const [bank, setBank] = useState<SavedList[]>([]);
@@ -73,20 +76,26 @@ export function ClassListMaker({ classes, initialIds, session, onClose }: {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [picked]);
 
-  const students = useMemo(() => picked.flatMap((id) => loaded[id] ?? []), [picked, loaded]);
+  const students = useMemo(() => people ?? picked.flatMap((id) => loaded[id] ?? []), [people, picked, loaded]);
+  const offered = useMemo(() => (people ? columnsWithData(people) : (Object.keys(LIST_COLUMNS) as ListColumn[]).filter((c) => c !== 'result')), [people]);
+  const knowsResult = offered.includes('result');
   const waiting = picked.some((id) => !loaded[id] && !failed[id]);
   const problems = picked.filter((id) => failed[id]);
   const grades = useMemo(() => [...new Set(students.map((s) => s.grade).filter(Boolean) as string[])].sort(compareClassNames), [students]);
   // A grade left over from another class would quietly empty the list.
-  const active = useMemo(() => (config.grade && !grades.includes(config.grade) ? { ...config, grade: '' } : config), [config, grades]);
+  const active = useMemo(() => {
+    const columns = config.columns.filter((c) => offered.includes(c));
+    return { ...config, columns: columns.length ? columns : ['name' as const], grade: grades.includes(config.grade) ? config.grade : '' };
+  }, [config, grades, offered]);
   const groups = useMemo(() => buildListGroups(students, active), [students, active]);
   const total = groups.reduce((n, g) => n + g.rows.length, 0);
   const noPhone = groups.reduce((n, g) => n + g.rows.filter((s) => !s.parent_phone).length, 0);
 
   const subtitle = useMemo(() => {
     const schools = [...new Set(picked.map((id) => classes.find((c) => c.id === id)?.schoolName).filter(Boolean))];
+    if (people) return [active.grade, session].filter(Boolean).join(' · ');
     return [picked.length === 1 ? nameOf(picked[0]) : `${picked.length} classes`, active.grade, schools.length === 1 ? schools[0] : '', session].filter(Boolean).join(' · ');
-  }, [picked, classes, nameOf, active.grade, session]);
+  }, [people, picked, classes, nameOf, active.grade, session]);
   const html = useMemo(() => classListHtml(groups, active, {
     subtitle, origin: typeof window === 'undefined' ? '' : window.location.origin,
     printedOn: new Date().toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' }),
@@ -96,6 +105,7 @@ export function ClassListMaker({ classes, initialIds, session, onClose }: {
   const bankTitle = [active.title.trim() || 'Class list', active.grade, picked.length > 1 ? `${picked.length} classes` : '', session].filter(Boolean).join(' · ');
   const fileName = (title: string) => `${title}`.replace(/[^\p{L}\p{N}]+/gu, '-').replace(/^-|-$/g, '').toLowerCase();
 
+  /** The bank is kept per class, so names taken from another screen are not filed there. */
   const save = async (kind: 'layout' | 'document', quiet = false) => {
     if (!picked.length) return;
     try {
@@ -180,12 +190,12 @@ export function ClassListMaker({ classes, initialIds, session, onClose }: {
       ) : undefined}
     >
       <div className="space-y-5">
-        <div role="tablist" className="grid grid-cols-2 gap-1 rounded-lg bg-muted p-1">
+        {!people && <div role="tablist" className="grid grid-cols-2 gap-1 rounded-lg bg-muted p-1">
           {([['make', 'Make a list'], ['bank', `PDF bank${bank.length ? ` (${bank.length})` : ''}`]] as const).map(([id, label]) => (
             <button key={id} type="button" role="tab" aria-selected={tab === id} onClick={() => setTab(id)}
               className={`min-h-10 rounded-md text-sm font-bold ${tab === id ? 'bg-card text-foreground shadow-sm' : 'text-muted-foreground'}`}>{label}</button>
           ))}
-        </div>
+        </div>}
 
         {classes.length > 1 && (
           <details open={picked.length === 0} className="rounded-lg border border-border">
@@ -223,12 +233,12 @@ export function ClassListMaker({ classes, initialIds, session, onClose }: {
           </div>
         ) : (
           <>
-            <div className="flex flex-wrap gap-2">
+            {!people && <div className="flex flex-wrap gap-2">
               {LIST_PRESETS.map((p) => (
                 <button key={p.id} type="button" onClick={() => setConfig(p.config)} aria-pressed={config.title === p.config.title}
                   className={`${CHIP} ${config.title === p.config.title ? ON : OFF}`}>{p.label}</button>
               ))}
-            </div>
+            </div>}
             {layouts.length > 0 && (
               <div className="space-y-2">
                 <p className="text-sm font-bold text-foreground">Your layouts</p>
@@ -246,7 +256,7 @@ export function ClassListMaker({ classes, initialIds, session, onClose }: {
             <fieldset className="space-y-2">
               <legend className="text-sm font-bold text-foreground">What to show</legend>
               <div className="flex flex-wrap gap-2">
-                {(Object.keys(LIST_COLUMNS) as ListColumn[]).map((c) => {
+                {offered.map((c) => {
                   const on = config.columns.includes(c);
                   return (
                     <button key={c} type="button" aria-pressed={on} className={`${CHIP} ${on ? ON : OFF}`}
@@ -286,10 +296,22 @@ export function ClassListMaker({ classes, initialIds, session, onClose }: {
               </label>
               <label className="space-y-1 text-sm font-semibold text-foreground">Who is on it
                 <select className={INPUT} value={config.who} onChange={(e) => set({ who: e.target.value as ListConfig['who'] })}>
-                  <option value="this_session">This session&apos;s learners</option>
-                  <option value="everyone">Everyone on the class list</option>
-                  <option value="with_phone">Only with a parent phone</option>
-                  <option value="no_phone">Only with no parent phone</option>
+                  {people ? <option value="everyone">Everyone shown on the screen</option> : (
+                    <>
+                      <option value="this_session">This session&apos;s learners</option>
+                      <option value="everyone">Everyone on the class list</option>
+                      <option value="with_phone">Only with a parent phone</option>
+                      <option value="no_phone">Only with no parent phone</option>
+                    </>
+                  )}
+                  {knowsResult && (
+                    <>
+                      <option value="has_result">Only with a report</option>
+                      <option value="published">Only published reports</option>
+                      <option value="draft">Only draft reports</option>
+                      <option value="no_result">Only with no report</option>
+                    </>
+                  )}
                 </select>
               </label>
               <label className="space-y-1 text-sm font-semibold text-foreground">Grade
@@ -305,7 +327,7 @@ export function ClassListMaker({ classes, initialIds, session, onClose }: {
               </label>
               <label className="space-y-1 text-sm font-semibold text-foreground">Separate by
                 <select className={INPUT} value={config.group} onChange={(e) => set({ group: e.target.value as ListConfig['group'] })}>
-                  <option value="none">One list</option><option value="class">Class</option><option value="grade">Grade</option>
+                  <option value="none">One list</option><option value="class">Class</option><option value="grade">Grade</option><option value="school">School</option>
                 </select>
               </label>
               <label className="space-y-1 text-sm font-semibold text-foreground">Paper
@@ -321,9 +343,9 @@ export function ClassListMaker({ classes, initialIds, session, onClose }: {
             <div className="space-y-2">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <p aria-live="polite" className="text-sm text-muted-foreground">
-                  {!picked.length ? 'Choose a class first.' : waiting ? 'Loading learners…' : `${total} learner${total === 1 ? '' : 's'}${active.columns.includes('phone') && noPhone ? ` · ${noPhone} without a parent phone` : ''}`}
+                  {!people && !picked.length ? 'Choose a class first.' : waiting ? 'Loading learners…' : `${total} learner${total === 1 ? '' : 's'}${active.columns.includes('phone') && noPhone ? ` · ${noPhone} without a parent phone` : ''}`}
                 </p>
-                <button type="button" className="min-h-10 text-sm font-bold text-primary disabled:opacity-50" disabled={!picked.length} onClick={() => void save('layout')}>Save this layout</button>
+                {!people && <button type="button" className="min-h-10 text-sm font-bold text-primary disabled:opacity-50" disabled={!picked.length} onClick={() => void save('layout')}>Save this layout</button>}
               </div>
               {problems.map((id) => (
                 <p key={id} role="alert" className="text-sm text-rose-600 dark:text-rose-400">

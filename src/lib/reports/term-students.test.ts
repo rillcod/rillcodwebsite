@@ -39,6 +39,16 @@ describe('who had a result in a term', () => {
     expect(reportFlags(s.reports)).toEqual({ published: 1, drafts: 1 });
     expect(termClassSummary([s])[0]).toMatchObject({ students: 1, published: 1, drafts: 1 });
   });
+  it('goes by the class register, so a misspelt report label cannot split a class', () => {
+    const roster = (student_id: string) => ({ student_id, class_id: 'old', term_id: 't3', school_id: 'sch' });
+    const list = buildTermStudents({
+      learners: [learner('ada'), learner('bola'), learner('chi')],
+      reports: [report('r', 'ada', { section_class: 'JS 2 A' }), report('q', 'bola')],
+      rosters: [roster('ada'), roster('bola'), roster('chi')], classes,
+    });
+    expect(termClassSummary(list)).toHaveLength(1);
+    expect(termClassSummary(list)[0]).toMatchObject({ class_id: 'old', students: 3, published: 2 });
+  });
   it('includes a learner on the term’s class list with no report yet', () => {
     const [s] = buildTermStudents({ learners: [learner('bola')], reports: [], rosters: [{ student_id: 'bola', class_id: 'old', term_id: 't3', school_id: 'sch' }], classes });
     expect(s).toMatchObject({ reports: [], placement: { class_id: 'old', source: 'roster' } });

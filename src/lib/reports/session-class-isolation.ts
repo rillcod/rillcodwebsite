@@ -51,6 +51,8 @@ export function shouldIncludeStudentInSessionResultsView(params: {
   viewerRole?: string | null;
   viewerId?: string | null;
   isConfirmedInCurrentSession: boolean;
+  /** On the class register of the past term being viewed. */
+  onTermRegister?: boolean;
 }): boolean {
   const {
     student,
@@ -69,7 +71,8 @@ export function shouldIncludeStudentInSessionResultsView(params: {
   if (showAllSessionsRoster) return true;
 
   // Past session: do not clutter historical terms with brand-new intakes who had no report then
-  if (!isLiveSession) return false;
+  // Those who were in class that term stay, so a missing report can be seen and written.
+  if (!isLiveSession) return params.onTermRegister === true;
 
   // Live session: must be confirmed for the current session
   if (!isConfirmedInCurrentSession) return false;

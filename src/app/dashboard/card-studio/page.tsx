@@ -48,6 +48,9 @@ import { cardActionScope } from '@/lib/cards/action-scope';
 import { readCardResponse } from '@/lib/cards/read-response';
 import { reportBucket, matchesReportFilter, type ReportFilter } from '@/lib/cards/report-status';
 import { matchesCardSearch, parseCardSearch, type CardStatusFilter } from '@/lib/cards/smart-search';
+import { ClassListMaker } from '@/components/classes/ClassListMaker';
+import { getSessionBoundary } from '@/lib/academic/session-scope';
+import { resultWord, type ListStudent } from '@/lib/classes/class-list';
 import { fetchTermStudents, reportFlags, type TermStudent } from '@/lib/reports/term-students';
 import { ResultTermPicker, type ResultTerm } from '@/components/reports/ResultTermPicker';
 import {
@@ -71,6 +74,11 @@ const manageHierarchyPick = (r: CardRecord): HierarchyItemFields => {
   const place = placeOf(r);
   return { school: place.school, grade: place.grade, section: place.section, name: r.name };
 };
+
+const asListStudent = (r: CardRecord): ListStudent => ({
+  id: r.id, full_name: r.name, email: r.email === 'N/A' ? null : r.email, grade: placeOf(r).grade,
+  class_name: placeOf(r).section, school_name: placeOf(r).school, result: resultWord(r.has_published_report, r.has_draft_report),
+});
 
 /** Class lists follow the term being looked at; printed cards never do. */
 const rosterInput = (list: CardRecord[]) => mapRecordsToRosterInput(list.map((r) => ({
@@ -907,6 +915,9 @@ export default function CardStudioPage() {
   const [termBusy, setTermBusy] = useState(false);
   const [termError, setTermError] = useState<string | null>(null);
   const [termTick, setTermTick] = useState(0);
+  const viewRestored = useRef(false);
+  const filteredType = useRef(cardType);
+  const [namesToPrint, setNamesToPrint] = useState<ListStudent[] | null>(null);
   const termOn = cardType === 'student' ? resultTerm : null;
   const listTop = useRef<HTMLDivElement>(null);
   const [isDeletingIds, setIsDeletingIds] = useState<Set<string>>(new Set());
@@ -1005,7 +1016,9 @@ export default function CardStudioPage() {
   useEffect(()=>{
     if(!canAccess || activeTab!=='manage') return;
     loadManageConfig(cardType); loadRecords(cardType); loadDbCards(cardType);
-    setSelectedIds(new Set()); setStatusFilter('all'); setReportFilter('all');
+    setSelectedIds(new Set());
+    // Only a different kind of card starts afresh; coming back to this tab keeps the view.
+    if (filteredType.current !== cardType) { filteredType.current = cardType; setStatusFilter('all'); setReportFilter('all'); }
   },[cardType,canAccess,activeTab,showHiddenAccounts,loadManageConfig,loadRecords,loadDbCards]); // eslint-disable-line
 
   useEffect(()=>{ setSelectedIds(new Set()); },[manageQuery,selectedClass,selectedGrade,selectedSchool,statusFilter,reportFilter,resultTerm]);
@@ -1016,8 +1029,9 @@ export default function CardStudioPage() {
     if (!termOn || activeTab !== 'manage' || !canAccess) { setTermBusy(false); return; }
     const controller = new AbortController();
     setTermBusy(true);
-    fetchTermStudents(termOn, { signal: controller.signal })
-      .then((rows) => { if (!controller.signal.aborted) setTermStudents(rows.filter((s) => s.reports.length > 0)); })
+    // Those in class that term without a report are listed too, marked "No result".
+    fetchTermStudents(termOn, { includeRoster: true, signal: controller.signal })
+      .then((rows) => { if (!controller.signal.aborted) setTermStudents(rows); })
       .catch((cause) => { if (!controller.signal.aborted) setTermError(cause?.message || 'Results for this term could not be loaded.'); })
       .finally(() => { if (!controller.signal.aborted) setTermBusy(false); });
     return () => controller.abort();
@@ -1028,6 +1042,31 @@ export default function CardStudioPage() {
     // Class names differ from term to term, so an old choice would hide everyone.
     setSelectedGrade('all'); setSelectedClass('all'); setSelectedSchool('all'); setSelectedRosterGrades(new Set());
   };
+
+  // Term, school, class and filters are kept, so leaving or refreshing returns to the same list.
+  useEffect(() => {
+    if (!profile?.id || viewRestored.current) return;
+    viewRestored.current = true;
+    if (searchParams.get('class_id') || searchParams.get('student_id') || searchParams.get('school')) return;
+    try {
+      const v = JSON.parse(localStorage.getItem(`card-studio:view:${profile.id}`) || 'null');
+      if (!v || v.cardType !== cardType) return;
+      if (v.term?.term && v.term?.period) setResultTerm({ term: String(v.term.term), period: String(v.term.period) });
+      if (typeof v.school === 'string') setSelectedSchool(v.school);
+      if (typeof v.grade === 'string') setSelectedGrade(v.grade);
+      if (typeof v.klass === 'string') setSelectedClass(v.klass);
+      if (typeof v.query === 'string') setManageQuery(v.query);
+      if (['all', 'has_report', 'published', 'draft', 'no_report'].includes(v.report)) setReportFilter(v.report);
+    } catch { /* nothing usable was kept */ }
+  }, [profile?.id, searchParams, cardType]);
+  useEffect(() => {
+    if (!profile?.id || !viewRestored.current) return;
+    try {
+      localStorage.setItem(`card-studio:view:${profile.id}`, JSON.stringify({
+        cardType, term: resultTerm, school: selectedSchool, grade: selectedGrade, klass: selectedClass, query: manageQuery, report: reportFilter,
+      }));
+    } catch { /* storage is full or blocked */ }
+  }, [profile?.id, cardType, resultTerm, selectedSchool, selectedGrade, selectedClass, manageQuery, reportFilter]);
 
   /** Everyone this screen can show, before search and filters. */
   const holders = useMemo((): CardRecord[] => {
@@ -1333,7 +1372,7 @@ export default function CardStudioPage() {
     ['unissued', 'No card yet'], ['active', 'Card ready'], ['revoked', 'Card cancelled'], ['expired', 'Card expired'],
   ];
   const REPORT_CHOICES: Array<[Exclude<ReportFilter, 'all'>, string, number]> = [
-    ['published', 'Result published', counts.published], ['draft', 'Has a draft result', counts.draft], ['no_report', 'No result', counts.none],
+    ['has_report', 'Has a result', counts.total - counts.none], ['published', 'Result published', counts.published], ['draft', 'Has a draft result', counts.draft], ['no_report', 'No result', counts.none],
   ];
   const isStudentList = cardType === 'student';
   const cardChoices = CARD_CHOICES.filter(([v]) => (counts.card[v] ?? 0) > 0 || statusFilter === v);
@@ -1439,7 +1478,7 @@ export default function CardStudioPage() {
   const suggestions: StudioSuggestion[] = [
     { key: 'unissued', label: 'No card yet', count: statusFilter === 'all' ? filtered.filter((r) => cardStatus(r) === 'unissued').length : 0, onPick: () => setStatusFilter('unissued') },
     { key: 'draft', label: 'Draft results', count: isStudentList && reportFilter === 'all' ? filtered.filter((r) => r.has_draft_report).length : 0, onPick: () => setReportFilter('draft') },
-    { key: 'no_report', label: 'No result', count: isStudentList && reportFilter === 'all' && !termOn ? filtered.filter((r) => reportBucket(r) === 'none').length : 0, onPick: () => setReportFilter('no_report') },
+    { key: 'no_report', label: 'No result', count: isStudentList && reportFilter === 'all' ? filtered.filter((r) => reportBucket(r) === 'none').length : 0, onPick: () => setReportFilter('no_report') },
   ].filter((s) => s.count > 0 && s.count < filtered.length);
 
   const exportManageCsv = useCallback((list: CardRecord[], label = `${cardType}-cards`) => {
@@ -2260,6 +2299,7 @@ export default function CardStudioPage() {
           { label: `Create ${plural(missing.length, 'missing card')}`, icon: <CreditCardIcon />, tone: 'primary', hidden: !missing.length || !!ticked, disabled: bulkIssuing, onSelect: createMissing },
         ] },
         { label: 'Save or copy', actions: [
+          { label: 'Print a list of names', hint: 'Name, class and result. Choose the columns', icon: <DocumentTextIcon />, hidden: cardType !== 'student', disabled: !people.length, onSelect: () => setNamesToPrint(people.map(asListStudent)) },
           { label: 'Login sheet (PDF)', hint: 'Email, password and card code', icon: <DocumentTextIcon />, disabled: !people.length, onSelect: () => void saveLoginSheet(people) },
           { label: 'Spreadsheet (CSV)', icon: <ArrowDownTrayIcon />, disabled: !people.length, onSelect: () => exportManageCsv(people, `${cardType}-cards`) },
           { label: 'Copy names and codes', icon: <ClipboardIcon />, disabled: !people.length, onSelect: () => void copyRcSummaryList(people) },
@@ -2506,6 +2546,7 @@ export default function CardStudioPage() {
       </div>
 
       <ActionSheet menu={openMenu} onClose={() => setMenuFor(null)} />
+      {namesToPrint && <ClassListMaker people={namesToPrint} session={termOn ? `${termOn.term} · ${termOn.period}` : getSessionBoundary().periodLabel} onClose={() => setNamesToPrint(null)} />}
       <FilterSheet
         open={manageToolsOpen}
         onClose={() => setManageToolsOpen(false)}

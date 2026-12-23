@@ -89,4 +89,10 @@ describe('session-class-isolation (Standing Classrooms + Frozen Term Snapshots)'
       }),
     ).toBe(false);
   });
+
+  it('keeps a learner on a past term register even without a report', () => {
+    const view = { student: promotedStudent, report: null, isLiveSession: false, showAllSessionsRoster: false, viewerRole: 'teacher', viewerId: 'teacher-a', isConfirmedInCurrentSession: true };
+    expect(shouldIncludeStudentInSessionResultsView({ ...view, onTermRegister: true })).toBe(true);
+    expect(shouldIncludeStudentInSessionResultsView(view)).toBe(false);
+  });
 });

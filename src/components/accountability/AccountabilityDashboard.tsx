@@ -1,6 +1,8 @@
 'use client';
 
 import { useMemo, useState } from 'react';
+import { ClassListMaker } from '@/components/classes/ClassListMaker';
+import { resultWord } from '@/lib/classes/class-list';
 import Link from 'next/link';
 import {
   AcademicCapIcon, ArrowDownTrayIcon, ArrowPathIcon, BuildingOfficeIcon,
@@ -315,6 +317,8 @@ export default function AccountabilityDashboard({
   const [flag, setFlag] = useState<string | null>(null);
   const [role, setRole] = useState<string | null>(null);
   const [school, setSchool] = useState('');
+  const [report, setReport] = useState<'' | 'any' | 'Published' | 'Draft' | 'None'>('');
+  const [namesOpen, setNamesOpen] = useState(false);
   const [search, setSearch] = useState('');
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(50);
@@ -356,6 +360,11 @@ export default function AccountabilityDashboard({
       if (flag && !(p.flags ?? []).includes(flag)) return false;
       if (role && normalizeRole(p.role) !== role) return false;
       if (school && (p.school_name ?? '') !== school) return false;
+      if (report) {
+        if (!isStudent(p)) return false;
+        const word = resultWord(p.reports_published, p.reports_draft);
+        if (report === 'any' ? word === 'None' : word !== report) return false;
+      }
       if (q && !(`${p.full_name ?? ''} ${p.email ?? ''} ${p.school_name ?? ''} ${p.class_from_roster ?? ''} ${p.role ?? ''} ${roleMeta(p.role).label}`)
         .toLowerCase().includes(q)) return false;
       return true;
@@ -372,7 +381,7 @@ export default function AccountabilityDashboard({
       return (a.full_name || '').localeCompare(b.full_name || '');
     });
     return rows;
-  }, [people, flag, role, school, search, peopleSort]);
+  }, [people, flag, role, school, report, search, peopleSort]);
 
   const selectedPeopleTargets: ReachOutPersonTarget[] = useMemo(
     () => people.filter((p) => selectedIds.has(p.id)),
@@ -495,6 +504,7 @@ export default function AccountabilityDashboard({
     setFlag(null);
     setRole(null);
     setSchool('');
+    setReport('');
     setSearch('');
     setSelectedIds(new Set());
     setPage(1);
@@ -1177,6 +1187,18 @@ export default function AccountabilityDashboard({
                     ))}
                   </select>
                   <select
+                    aria-label="Filter by report this term"
+                    value={report}
+                    onChange={(e) => { setReport(e.target.value as typeof report); setPage(1); }}
+                    className="bg-card border border-border rounded-xl px-3 py-2 text-xs font-bold"
+                  >
+                    <option value="">Reports: all</option>
+                    <option value="any">Has a report</option>
+                    <option value="Published">Published</option>
+                    <option value="Draft">Draft only</option>
+                    <option value="None">No report</option>
+                  </select>
+                  <select
                     aria-label="Filter by issue"
                     value={flag || ''}
                     onChange={(e) => { setFlag(e.target.value || null); setPage(1); }}
@@ -1206,10 +1228,28 @@ export default function AccountabilityDashboard({
                     <option value="name">Sort: Name</option>
                     <option value="school">Sort: School</option>
                   </select>
-                  {(flag || role || school || search) && (
+                  {(flag || role || school || report || search) && (
                     <button type="button" onClick={clearFilters} className="rounded-xl border border-border px-3 py-2 text-xs font-black uppercase tracking-wider text-muted-foreground hover:bg-accent">
                       Clear
                     </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => setNamesOpen(true)}
+                    disabled={!filtered.some(isStudent)}
+                    className="inline-flex items-center gap-1.5 rounded-xl border border-primary/40 bg-primary/10 px-3 py-2 text-xs font-bold text-primary disabled:opacity-40"
+                  >
+                    Print student names
+                  </button>
+                  {namesOpen && (
+                    <ClassListMaker
+                      people={filtered.filter(isStudent).map((p) => ({
+                        id: p.id, full_name: p.full_name ?? 'Student', email: p.email, school_name: p.school_name,
+                        class_name: p.class_from_roster ?? p.class_on_profile, result: resultWord(p.reports_published, p.reports_draft),
+                      }))}
+                      session={c?.term_context ? [c.term_context.term_label, c.term_context.academic_year].filter(Boolean).join(' · ') : ''}
+                      onClose={() => setNamesOpen(false)}
+                    />
                   )}
                   <button
                     type="button"

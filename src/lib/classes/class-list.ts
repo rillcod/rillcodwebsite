@@ -6,11 +6,18 @@ export type ListStudent = {
   id: string; full_name: string; email?: string | null; grade?: string | null; gender?: string | null;
   date_of_birth?: string | null; parent_name?: string | null; parent_phone?: string | null; parent_email?: string | null;
   school_name?: string | null; class_name?: string | null; session_status?: string | null;
+  /** Their report in the term being looked at. Left out when the screen does not know. */
+  result?: 'Published' | 'Draft' | 'None';
 };
+
+/** One word for a learner's reports in a term. One published course is enough to be published. */
+export function resultWord(published: number | boolean | null | undefined, drafts: number | boolean | null | undefined): 'Published' | 'Draft' | 'None' {
+  return Number(published) > 0 ? 'Published' : Number(drafts) > 0 ? 'Draft' : 'None';
+}
 
 export const LIST_COLUMNS = {
   name: 'Student', grade: 'Grade', class: 'Class', gender: 'Gender', dob: 'Date of birth',
-  parent: 'Parent name', phone: 'Parent phone', parent_email: 'Parent email', rc: 'RC number', login: 'Login email', school: 'School',
+  parent: 'Parent name', phone: 'Parent phone', parent_email: 'Parent email', rc: 'RC number', login: 'Login email', school: 'School', result: 'Result',
 } as const;
 export type ListColumn = keyof typeof LIST_COLUMNS;
 
@@ -19,10 +26,10 @@ export type ListConfig = {
   columns: ListColumn[];
   /** Empty columns to write in by hand. */
   blanks: string[];
-  who: 'everyone' | 'this_session' | 'with_phone' | 'no_phone';
+  who: 'everyone' | 'this_session' | 'with_phone' | 'no_phone' | 'has_result' | 'published' | 'draft' | 'no_result';
   grade: string;
   sort: 'name' | 'grade' | 'class';
-  group: 'none' | 'class' | 'grade';
+  group: 'none' | 'class' | 'grade' | 'school';
   paper: 'auto' | 'portrait' | 'landscape';
   /** Empty numbered lines at the end, for names added by hand. */
   spareRows: number;
@@ -42,6 +49,14 @@ export const LIST_PRESETS: Array<{ id: string; label: string; config: ListConfig
   { id: 'rc', label: 'RC numbers', config: { ...base, title: 'RC number list', columns: ['name', 'grade', 'rc'] } },
 ];
 
+/** Starting point when a screen hands over the names it is showing. */
+export const NAMES_ON_SCREEN: ListConfig = { ...base, title: 'Student list', columns: ['name', 'class', 'result'], who: 'everyone' };
+
+/** Columns these learners really have something for, so no empty column is offered. */
+export function columnsWithData(students: readonly ListStudent[]): ListColumn[] {
+  return (Object.keys(LIST_COLUMNS) as ListColumn[]).filter((c) => c === 'name' || students.some((s) => listCell(s, c) !== ''));
+}
+
 /** Reads a saved layout safely: an old or half-written one still opens. */
 export function normalizeListConfig(raw: unknown): ListConfig {
   const c = (raw && typeof raw === 'object' ? raw : {}) as Partial<ListConfig>;
@@ -51,10 +66,10 @@ export function normalizeListConfig(raw: unknown): ListConfig {
     title: String(c.title ?? base.title).slice(0, 120),
     columns: columns.length ? columns : base.columns,
     blanks: (Array.isArray(c.blanks) ? c.blanks : []).map((b) => String(b).slice(0, 40)).slice(0, 20),
-    who: pick(c.who, ['everyone', 'this_session', 'with_phone', 'no_phone'], base.who),
+    who: pick(c.who, ['everyone', 'this_session', 'with_phone', 'no_phone', 'has_result', 'published', 'draft', 'no_result'], base.who),
     grade: String(c.grade ?? ''),
     sort: pick(c.sort, ['name', 'grade', 'class'], base.sort),
-    group: pick(c.group, ['none', 'class', 'grade'], base.group),
+    group: pick(c.group, ['none', 'class', 'grade', 'school'], base.group),
     paper: pick(c.paper, ['auto', 'portrait', 'landscape'], base.paper),
     spareRows: Math.max(0, Math.min(60, Math.trunc(Number(c.spareRows)) || 0)),
   };
@@ -81,6 +96,7 @@ export function listCell(s: ListStudent, column: ListColumn): string {
     case 'rc': return formatAccessCardCodeDisplay(accessCardCodeForStudent(s.id));
     case 'login': return s.email ?? '';
     case 'school': return s.school_name ?? '';
+    case 'result': return s.result ?? '';
   }
 }
 
@@ -97,20 +113,24 @@ export function buildListGroups(students: readonly ListStudent[], config: ListCo
     if (config.who === 'this_session') return s.session_status !== 'carryover_unconfirmed';
     if (config.who === 'with_phone') return Boolean(phoneKey(s.parent_phone));
     if (config.who === 'no_phone') return !phoneKey(s.parent_phone);
+    if (config.who === 'has_result') return s.result === 'Published' || s.result === 'Draft';
+    if (config.who === 'published') return s.result === 'Published';
+    if (config.who === 'draft') return s.result === 'Draft';
+    if (config.who === 'no_result') return s.result === 'None';
     return true;
   }).sort((a, b) =>
     (config.sort === 'grade' ? cmp(a.grade, b.grade) : config.sort === 'class' ? cmp(a.class_name, b.class_name) : 0) || cmp(a.full_name, b.full_name));
   if (config.group === 'none') return rows.length ? [{ label: '', rows }] : [];
   const groups = new Map<string, ListStudent[]>();
   for (const s of rows) {
-    const label = (config.group === 'class' ? s.class_name : s.grade) || (config.group === 'class' ? 'No class' : 'No grade');
+    const label = (config.group === 'class' ? s.class_name : config.group === 'school' ? s.school_name : s.grade) || `No ${config.group}`;
     groups.set(label, [...(groups.get(label) ?? []), s]);
   }
   return [...groups].map(([label, r]) => ({ label, rows: r })).sort((a, b) => cmp(a.label, b.label));
 }
 
 /** Room each column needs, in characters. Decides the paper when it is left on automatic. */
-const WIDTH: Record<ListColumn, number> = { name: 24, grade: 8, class: 20, gender: 7, dob: 11, parent: 20, phone: 14, parent_email: 24, rc: 12, login: 24, school: 20 };
+const WIDTH: Record<ListColumn, number> = { name: 24, grade: 8, class: 20, gender: 7, dob: 11, parent: 20, phone: 14, parent_email: 24, rc: 12, login: 24, school: 20, result: 10 };
 export function listIsLandscape(config: ListConfig): boolean {
   if (config.paper !== 'auto') return config.paper === 'landscape';
   return config.columns.reduce((n, c) => n + WIDTH[c], 0) + config.blanks.reduce((n, b) => n + Math.max(10, b.length), 0) > 92;

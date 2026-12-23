@@ -13,6 +13,11 @@ describe('Card Studio report filters', () => {
     expect(matchesReportFilter(report, 'published')).toBe(true);
     expect(matchesReportFilter(report, 'draft')).toBe(true);
   });
+  it('finds everyone with any result', () => {
+    expect(matchesReportFilter({ has_draft_report: true }, 'has_report')).toBe(true);
+    expect(matchesReportFilter({ has_published_report: true }, 'has_report')).toBe(true);
+    expect(matchesReportFilter({}, 'has_report')).toBe(false);
+  });
   it('includes all states in All and drafts in Draft', () => {
     for (const report of [{}, { has_draft_report: true }, { has_published_report: true }]) {
       expect(matchesReportFilter(report, 'all')).toBe(true);

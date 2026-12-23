@@ -8,6 +8,9 @@ import { createClient } from '@/lib/supabase/client';
 import { compareReportsByPeriodDesc, liveAcademicSession, isStaleAcademicSession, academicYearOptions, ACADEMIC_TERM_OPTIONS, recentSelectableSessions } from '@/lib/reports/academic-period';
 import { fetchJsonWithTimeout, withTimeout } from '@/lib/async-timeout';
 import { fetchRowsByIds } from '@/lib/supabase/fetch-all-rows';
+import { ClassListMaker } from '@/components/classes/ClassListMaker';
+import { resultWord } from '@/lib/classes/class-list';
+import { matchesStudentQuery } from '@/lib/students/smart-name-match';
 import { distinctClassNames, fetchTermStudents, reportFlags, sameClassName, sortTermReports, type TermStudent } from '@/lib/reports/term-students';
 import { requiredReportRead } from '@/lib/reports/required-report-read';
 import { selectSavedReport } from '@/lib/reports/select-saved-report';
@@ -321,6 +324,7 @@ function ResultsPageInner() {
     const [emailShareError, setEmailShareError] = useState<string | null>(null);
     const [isBatchDownloading, setIsBatchDownloading] = useState(false);
     const [isBulkPrinting, setIsBulkPrinting] = useState(false);
+    const [namesOpen, setNamesOpen] = useState(false);
     const [isBulkEmailing, setIsBulkEmailing] = useState(false);
     const [reportEmailEvents, setReportEmailEvents] = useState<{ id: string; event: string; email: string | null; occurred_at: string | null }[]>([]);
     const [loadingEmailEvents, setLoadingEmailEvents] = useState(false);
@@ -493,7 +497,11 @@ function ResultsPageInner() {
             // Asked for first and separately: a learner who changed class must not
             // disappear from the term they were graded in.
             const termStudentsPromise: Promise<{ rows: TermStudent[]; error: string | null }> = confirmedPeriod
-                ? fetchTermStudents({ term: confirmedPeriod.term, period: confirmedPeriod.year })
+                ? fetchTermStudents(
+                    { term: confirmedPeriod.term, period: confirmedPeriod.year },
+                    // A finished term also lists those who were in class but have no report yet.
+                    { includeRoster: !sessionsMatch({ term: confirmedPeriod.term, period: confirmedPeriod.year }, liveSessionLike()) },
+                )
                     .then((rows) => ({ rows, error: null }))
                     .catch((e: any) => ({ rows: [], error: e?.message || 'The results for this term could not be loaded.' }))
                 : Promise.resolve({ rows: [], error: null });
@@ -667,6 +675,7 @@ function ResultsPageInner() {
             const viewingLive = !confirmedPeriod || sessionsMatch({ term: confirmedPeriod.term, period: confirmedPeriod.year }, liveSessionLike());
             const { classifyStudentSessionStatus } = await import('@/lib/academic/session-scope');
             const cohortStudentIds = new Set<string>();
+            const placedThen = new Map(viewingLive ? [] : termResult.rows.map((t) => [t.id, t.placement] as const));
             const studsWithGrade = studs.map((s: any) => {
                 const ar = bestRosterByUserId[s.id] ?? null;
                 const classEnrollmentType = s.classes?.academic_offerings?.enrollment_type ?? null;
@@ -686,6 +695,7 @@ function ResultsPageInner() {
                     grade_level: s.grade || gradeByUserId[s.id] || '',
                     parent_email: parentEmailByUserId[s.id] ?? null,
                     session_status,
+                    _then: placedThen.get(s.id) ?? null,
                 };
             });
             setStudents(studsWithGrade as unknown as PortalUser[]);
@@ -893,12 +903,17 @@ function ResultsPageInner() {
         ),
     );
     // Term-aware class/section & grade resolution (shared source of truth):
+    /** Where the learner was in the term shown: its class register first, then the report. */
+    const placeOf = (s: any) => (s._then
+        ? { section_class: s._then.class_name, student_grade: s._then.grade, school_name: s._then.school_name }
+        : reportsMap[s.id]);
+    const thenClassId = (s: any): string | null => s._then?.class_id ?? reportsMap[s.id]?.class_id ?? null;
     const studentClassName = (s: any): string =>
-        resolveEffectiveReportClassName(s, reportsMap[s.id], isViewingLiveSession);
+        resolveEffectiveReportClassName(s, placeOf(s), isViewingLiveSession);
     const studentEffectiveGrade = (s: any): string =>
-        resolveEffectiveReportGrade(s, reportsMap[s.id], isViewingLiveSession);
+        resolveEffectiveReportGrade(s, placeOf(s), isViewingLiveSession);
     const studentSchoolName = (s: any): string =>
-        resolveEffectiveReportSchoolName(s, reportsMap[s.id], isViewingLiveSession);
+        resolveEffectiveReportSchoolName(s, placeOf(s), isViewingLiveSession);
 
     // Resolve incoming ?school_id=<uuid> or ?class_id=<uuid> query params into display names once roster loads
     useEffect(() => {
@@ -914,8 +929,7 @@ function ResultsPageInner() {
             // In a past term the class link belongs to the report, not to today's roster.
             const byUuid = isViewingLiveSession
                 ? students.find(s => s.class_id === filterClass)
-                : students.find(s => reportsMap[s.id]?.class_id === filterClass)
-                    ?? students.find(s => s.class_id === filterClass && reportsMap[s.id]);
+                : students.find(s => thenClassId(s) === filterClass);
             const resolvedClass = byUuid ? studentClassName(byUuid) : '';
             if (resolvedClass && resolvedClass !== filterClass) {
                 setFilterClass(resolvedClass);
@@ -923,8 +937,8 @@ function ResultsPageInner() {
         }
     }, [students, reportsMap, prefSchoolId, prefSchoolName, filterClass]); // eslint-disable-line react-hooks/exhaustive-deps
 
-    // Learners who belong in the chosen term. A past term lists only those who had a result in it.
-    const termList = isViewingLiveSession ? students : students.filter(s => reportsMap[s.id]);
+    // Learners who belong in the chosen term. A past term lists those with a result in it and those on its class register.
+    const termList = isViewingLiveSession ? students : students.filter(s => reportsMap[s.id] || (s as any)._then);
     /** Today's class, when it is not the one shown for a past term. */
     const movedTo = (s: any): string | null => {
         if (isViewingLiveSession) return null;
@@ -943,7 +957,7 @@ function ResultsPageInner() {
         if (filterSchool && !termList.some(s => studentSchoolName(s) === filterSchool || s.school_id === filterSchool)) {
             dropped.push(filterSchool); setFilterSchool('');
         }
-        if (filterClass && !termList.some(s => sameClassName(studentClassName(s), filterClass) || s.class_id === filterClass || reportsMap[s.id]?.class_id === filterClass)) {
+        if (filterClass && !termList.some(s => sameClassName(studentClassName(s), filterClass) || (isViewingLiveSession ? s.class_id : thenClassId(s)) === filterClass)) {
             dropped.push(isId ? 'that class' : filterClass); setFilterClass('');
         }
         if (filterGrade && !termList.some(s => studentEffectiveGrade(s) === filterGrade)) {
@@ -955,7 +969,7 @@ function ResultsPageInner() {
     const activeFilterClassId = (() => {
         if (!filterClass) return prefClassParam || null;
         const match = termList.find(s => sameClassName(studentClassName(s), filterClass) || s.class_id === filterClass);
-        return (match && !isViewingLiveSession ? reportsMap[match.id]?.class_id : null) ?? match?.class_id ?? (prefClassParam || filterClass);
+        return (match && !isViewingLiveSession ? thenClassId(match) : null) ?? match?.class_id ?? (prefClassParam || filterClass);
     })();
     const activeFilterSchoolId = (() => {
         if (!filterSchool) return prefSchoolId || null;
@@ -1005,16 +1019,18 @@ function ResultsPageInner() {
             viewerRole: profile?.role,
             viewerId: profile?.id,
             isConfirmedInCurrentSession: confirmedNow,
+            onTermRegister: Boolean((s as any)._then),
         })) {
             return false;
         }
         const matchSearch = !search
+            || matchesStudentQuery(s as any, search)
             || (s.full_name ?? '').toLowerCase().includes(search.toLowerCase())
             || (s.email ?? '').toLowerCase().includes(search.toLowerCase());
         const matchSchool = !filterSchool || studentSchoolName(s) === filterSchool || s.school_id === filterSchool || r?.school_id === filterSchool;
         const matchClass = !filterClass
             || sameClassName(studentClassName(s), filterClass)
-            || (isViewingLiveSession ? s.class_id === filterClass : (r?.class_id === filterClass || s.class_id === filterClass));
+            || (isViewingLiveSession ? s.class_id : thenClassId(s)) === filterClass;
         const matchGrade = !filterGrade || studentEffectiveGrade(s) === filterGrade;
         const matchStatus =
             filterStatus === 'all' ? true :
@@ -1938,6 +1954,15 @@ function ResultsPageInner() {
                                     <div className="absolute right-0 z-40 mt-1.5 w-52 rounded-xl border border-border bg-card p-1.5 shadow-xl space-y-1">
                                         {students.length > 0 && (
                                             <>
+                                                <button
+                                                    type="button"
+                                                    disabled={filtered.length === 0}
+                                                    onClick={() => setNamesOpen(true)}
+                                                    className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-xs font-bold text-foreground hover:bg-muted disabled:opacity-50"
+                                                >
+                                                    <PrinterIcon className="h-4 w-4 text-primary shrink-0" />
+                                                    <span>Print names ({filtered.length})</span>
+                                                </button>
                                                 <button
                                                     type="button"
                                                     onClick={handlePrintPerformanceSheet}
@@ -3357,6 +3382,18 @@ function ResultsPageInner() {
                     setRefreshTick((t) => t + 1);
                 }}
             />
+            {namesOpen && (
+                <ClassListMaker
+                    people={filtered.map((s) => ({
+                        id: s.id, full_name: s.full_name ?? 'Student', email: s.email, gender: (s as any).gender ?? null,
+                        grade: studentEffectiveGrade(s), class_name: studentClassName(s), school_name: studentSchoolName(s),
+                        parent_email: (s as any).parent_email ?? null,
+                        result: resultWord(reportsMap[s.id]?.is_published, draftsOf(s.id).length || Boolean(reportsMap[s.id])),
+                    }))}
+                    session={confirmedPeriod ? `${confirmedPeriod.term} · ${confirmedPeriod.year}` : ''}
+                    onClose={() => setNamesOpen(false)}
+                />
+            )}
         </div>
         </>
     );

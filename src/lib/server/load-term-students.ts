@@ -51,7 +51,8 @@ export async function loadTermStudents(
     termId
       ? all<TermRosterRow>(
         admin.from('class_term_rosters').select('student_id, class_id, term_id, school_id')
-          .eq('term_id', termId).order('updated_at', { ascending: false }).order('id'),
+          // Active first: a learner who changed class in the term is placed where they ended up.
+          .eq('term_id', termId).order('status').order('updated_at', { ascending: false }).order('id'),
         'term roster',
       )
       : Promise.resolve([] as TermRosterRow[]),

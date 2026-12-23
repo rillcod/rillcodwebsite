@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { buildListGroups, classListCsv, classListHtml, displayPhone, LIST_PRESETS, listIsLandscape, listKey, normalizeListConfig } from './class-list';
+import { buildListGroups, classListCsv, classListHtml, columnsWithData, displayPhone, LIST_PRESETS, listIsLandscape, listKey, NAMES_ON_SCREEN, normalizeListConfig, resultWord, type ListConfig } from './class-list';
 
 const students = [
   { id: '11111111-1111-4111-8111-111111111111', full_name: 'Zainab <b>Bello</b>', grade: 'JSS 1', class_name: 'JSS 1A', parent_name: 'Mrs Bello', parent_phone: '+2348031234567' },
@@ -37,4 +37,25 @@ describe('class lists', () => {
     expect(listKey('Parent phone list', 'First Term 2026/2027')).toBe(listKey(' parent PHONE list ', 'first term 2026/2027'));
   });
   it('leaves foreign numbers as typed', () => { expect(displayPhone('+44 7911 123456')).toBe('+44 7911 123456'); });
+});
+
+describe('names handed over by another screen', () => {
+  const people = [
+    { id: '1', full_name: 'Ada', class_name: 'JSS 1', result: resultWord(1, 1) },
+    { id: '2', full_name: 'Bola', class_name: 'JSS 1', result: resultWord(0, 2) },
+    { id: '3', full_name: 'Chi', class_name: 'JSS 2', result: resultWord(false, false) },
+  ];
+  const names = (who: ListConfig['who']) => buildListGroups(people, { ...NAMES_ON_SCREEN, who }).flatMap((g) => g.rows.map((r) => r.full_name));
+
+  it('lists who has a report, published, draft or none', () => {
+    expect(names('everyone')).toEqual(['Ada', 'Bola', 'Chi']);
+    expect(names('has_result')).toEqual(['Ada', 'Bola']);
+    expect(names('published')).toEqual(['Ada']);
+    expect(names('draft')).toEqual(['Bola']);
+    expect(names('no_result')).toEqual(['Chi']);
+  });
+
+  it('offers only columns that have something in them', () => {
+    expect(columnsWithData(people)).toEqual(['name', 'class', 'result']);
+  });
 });

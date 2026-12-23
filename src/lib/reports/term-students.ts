@@ -4,8 +4,9 @@
  * One answer for Results & Publish, the Result Builder, Card Studio and the
  * student list. Class rows roll forward every term and learners change class,
  * so nothing here may look at where a learner sits today to decide whether a
- * past-term result exists. The report itself is the record; the term roster
- * fills in learners who were in a class but have no report yet.
+ * past-term result exists. The term's class register says who was in which class;
+ * the class typed on a report is used only for a learner the register does not have,
+ * because that text is misspelt or shortened often enough to split one class in two.
  */
 
 export type TermReport = {
@@ -63,7 +64,7 @@ export type TermPlacement = {
   grade: string;
   school_id: string | null;
   school_name: string;
-  /** Where the answer came from: the saved report, or only the term's class list. */
+  /** Where the class came from: the term's class register, or the text on the report. */
   source: 'report' | 'roster';
 };
 
@@ -124,6 +125,16 @@ function placementOf(
 ): TermPlacement {
   const report = reports.find((r) => classNameKey(r.section_class)) ?? reports[0];
   const rosterClass = roster?.class_id ? classById.get(roster.class_id) : undefined;
+  if (roster && rosterClass?.name) {
+    return {
+      class_id: rosterClass.id,
+      class_name: rosterClass.name.replace(/\s+/g, ' ').trim(),
+      grade: String(report?.student_grade ?? '').trim() || String(learner.grade ?? ''),
+      school_id: roster.school_id ?? rosterClass.school_id ?? report?.school_id ?? learner.school_id,
+      school_name: String(report?.school_name ?? '').trim() || String(learner.school_name ?? ''),
+      source: 'roster',
+    };
+  }
   if (report) {
     const reportClass = report.class_id ? classById.get(report.class_id) : undefined;
     const className = String(report.section_class ?? '').trim() || reportClass?.name || rosterClass?.name || '';
