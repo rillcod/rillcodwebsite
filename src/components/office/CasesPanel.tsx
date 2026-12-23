@@ -1,7 +1,7 @@
 'use client';
 
-import { useEffect, useMemo, useState } from 'react';
-import { useOfficeOptional } from './OfficeContext';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { useOfficeOptional, useOfficeReload } from './OfficeContext';
 
 type CaseEvent = { id: string; channel: string; direction: string; subject?: string | null; body: string; created_at: string };
 type Delivery = { id: string; channel: string; status: string; created_at: string };
@@ -47,18 +47,31 @@ const stageName = (value: string) =>
     suppressed: 'Stopped by preference',
   }[value] || value.replace('_', ' '));
 
+/** The time as this person's clock shows it; the saved time is in world time. */
+function localDateTime(value?: string | null) {
+  if (!value) return '';
+  const date = new Date(value);
+  return new Date(date.getTime() - date.getTimezoneOffset() * 60_000).toISOString().slice(0, 16);
+}
+
+const FINISHED = ['resolved', 'closed'];
+const inStage = (row: CaseRow, stage: string) =>
+  stage === 'all' || (stage === 'active' ? !FINISHED.includes(row.status) : row.status === stage);
+const isLate = (row: CaseRow) =>
+  !FINISHED.includes(row.status) && !!row.next_action_due_at && new Date(row.next_action_due_at).getTime() < Date.now();
+
 type Props = { embedded?: boolean; initialCaseId?: string | null };
 
 export function CasesPanel({ embedded = false, initialCaseId = null }: Props) {
   const office = useOfficeOptional();
-  const revision = office?.revision ?? 0;
-  const lastChange = office?.lastChange;
   const [rows, setRows] = useState<CaseRow[]>([]);
   const [staff, setStaff] = useState<Staff[]>([]);
   const [role, setRole] = useState('');
   const [selected, setSelected] = useState<CaseRow | null>(null);
   const [canManage, setCanManage] = useState(false);
   const [filter, setFilter] = useState('active');
+  const [search, setSearch] = useState('');
+  const [loading, setLoading] = useState(true);
   const [nextAction, setNextAction] = useState('');
   const [nextActionDue, setNextActionDue] = useState('');
   const [score, setScore] = useState(0);
@@ -68,6 +81,8 @@ export function CasesPanel({ embedded = false, initialCaseId = null }: Props) {
   const [bulkAssignTo, setBulkAssignTo] = useState('');
   const [bulkWorking, setBulkWorking] = useState(false);
   const [saving, setSaving] = useState(false);
+  const detail = useRef<HTMLDivElement>(null);
+  const wanted = useRef<string | null>(null);
 
   async function load() {
     try {
@@ -80,19 +95,31 @@ export function CasesPanel({ embedded = false, initialCaseId = null }: Props) {
       setError('');
     } catch (loadError) {
       setError(loadError instanceof Error ? loadError.message : 'Unable to load requests.');
+    } finally {
+      setLoading(false);
     }
   }
 
+  function closeCase() {
+    wanted.current = null;
+    setSelected(null);
+    setError('');
+    office?.clearCase();
+  }
+
   async function openCase(id: string, syncUrl = true) {
+    wanted.current = id;
     try {
       const response = await fetch(`/api/communication-cases?id=${id}`, { cache: 'no-store' });
       const json = await response.json().catch(() => ({}));
       if (!response.ok) throw new Error(json.error || 'Unable to open this request.');
+      // Another request was opened, or this one closed, while it was loading.
+      if (wanted.current !== id) return;
       setSelected(json.data);
       setCanManage(Boolean(json.canManage));
       if (json.staff) setStaff(json.staff.filter((person: Staff) => !json.data.restricted || person.role === 'admin'));
       setNextAction(json.data.next_action || '');
-      setNextActionDue(json.data.next_action_due_at ? new Date(json.data.next_action_due_at).toISOString().slice(0, 16) : '');
+      setNextActionDue(localDateTime(json.data.next_action_due_at));
       setError('');
       if (syncUrl && office && office.caseId !== id) office.openCase(id);
     } catch (openError) {
@@ -100,10 +127,7 @@ export function CasesPanel({ embedded = false, initialCaseId = null }: Props) {
     }
   }
 
-  useEffect(() => {
-    if (lastChange && !['cases', 'duty', 'feedback', 'desk'].includes(lastChange)) return;
-    void load();
-  }, [revision, lastChange]);
+  useOfficeReload(['cases', 'duty', 'feedback', 'desk', 'inbox'], load);
 
   useEffect(() => {
     const id =
@@ -112,6 +136,12 @@ export function CasesPanel({ embedded = false, initialCaseId = null }: Props) {
     if (id) void openCase(id, false);
     // eslint-disable-next-line react-hooks/exhaustive-deps -- open when case id from shell changes
   }, [initialCaseId]);
+
+  const selectedId = selected?.id;
+  useEffect(() => {
+    // On a phone the request takes the place of the list, so begin at its top.
+    if (selectedId && window.innerWidth < 1024) detail.current?.scrollIntoView({ block: 'start' });
+  }, [selectedId]);
 
   async function save(payload: Record<string, unknown>) {
     if (!selected) return;
@@ -126,7 +156,7 @@ export function CasesPanel({ embedded = false, initialCaseId = null }: Props) {
       const json = await response.json().catch(() => ({}));
       if (!response.ok) throw new Error(json.error || 'Unable to save.');
       await load();
-      await openCase(selected.id, false);
+      if (wanted.current === selected.id) await openCase(selected.id, false);
       if (json.warning) setError(json.warning);
       office?.notifyOfficeChange('cases');
     } catch (saveError) {
@@ -166,18 +196,22 @@ export function CasesPanel({ embedded = false, initialCaseId = null }: Props) {
 
   const visible = useMemo(
     () =>
-      rows.filter((row) =>
-        filter === 'all'
-          ? true
-          : filter === 'active'
-            ? ['open', 'reopened', 'in_progress', 'pending_customer'].includes(row.status)
-            : row.status === filter,
-      ),
-    [rows, filter],
+      rows
+        .filter((row) => inStage(row, filter))
+        .filter((row) => {
+          const words = search.toLowerCase().split(/\s+/).filter(Boolean);
+          const text = `${row.requester_name ?? ''} ${row.subject} ${row.assigned_name ?? ''} ${row.next_action ?? ''}`.toLowerCase();
+          return words.every((word) => text.includes(word));
+        })
+        // Unfinished work: what is due first comes first, then what has waited longest.
+        .sort((a, b) => FINISHED.includes(a.status) || FINISHED.includes(b.status)
+          ? 0
+          : (a.next_action_due_at ?? '9999').localeCompare(b.next_action_due_at ?? '9999') || a.updated_at.localeCompare(b.updated_at)),
+    [rows, filter, search],
   );
 
   return (
-    <div className={embedded ? 'space-y-6' : 'mx-auto max-w-7xl space-y-6 p-4 md:p-8'}>
+    <div className={embedded ? 'space-y-4' : 'mx-auto max-w-7xl space-y-6 p-4 md:p-8'}>
       {!embedded ? (
         <header>
           <p className="text-xs font-black uppercase tracking-widest text-primary">Help requests</p>
@@ -188,7 +222,7 @@ export function CasesPanel({ embedded = false, initialCaseId = null }: Props) {
           </p>
         </header>
       ) : (
-        <div className="space-y-2">
+        <div className="hidden space-y-2 lg:block">
           <p className="text-sm text-muted-foreground">
             Choose a person and item, assign the staff owner, and complete the next step.
           </p>
@@ -206,7 +240,7 @@ export function CasesPanel({ embedded = false, initialCaseId = null }: Props) {
           ) : null}
         </div>
       )}
-      <section className={embedded ? 'rounded-xl border border-blue-500/20 bg-blue-500/5 p-3' : 'rounded-2xl border border-blue-500/25 bg-blue-500/5 p-4'}>
+      <section className={embedded ? 'hidden rounded-xl border border-blue-500/20 bg-blue-500/5 p-3 lg:block' : 'rounded-2xl border border-blue-500/25 bg-blue-500/5 p-4'}>
         {embedded ? (
           <details className="group">
             <summary className="cursor-pointer list-none font-bold text-sm [&::-webkit-details-marker]:hidden">
@@ -266,7 +300,7 @@ export function CasesPanel({ embedded = false, initialCaseId = null }: Props) {
           </button>
         </div>
       ) : null}
-      <div className="-mx-1 flex gap-2 overflow-x-auto px-1 pb-1 scrollbar-hide">
+      <div className={`-mx-1 gap-2 overflow-x-auto px-1 pb-1 scrollbar-hide ${selected ? 'hidden lg:flex' : 'flex'}`}>
         {['active', 'open', 'reopened', 'in_progress', 'pending_customer', 'resolved', 'closed', 'all'].map((value) => (
           <button
             key={value}
@@ -276,12 +310,14 @@ export function CasesPanel({ embedded = false, initialCaseId = null }: Props) {
               filter === value ? 'bg-primary text-primary-foreground' : 'bg-muted'
             }`}
           >
-            {stageName(value)}
+            {stageName(value)} <span className="tabular-nums">{rows.filter((row) => inStage(row, value)).length}</span>
           </button>
         ))}
       </div>
+      <input type="search" value={search} onChange={(event) => setSearch(event.target.value)} aria-label="Search requests" placeholder="Search a name or request"
+        className={`min-h-11 w-full rounded-xl border border-border bg-background px-4 text-base sm:text-sm ${selected ? 'hidden lg:block' : ''}`} />
       <div className="grid gap-5 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.25fr)]">
-        <div className="space-y-3">
+        <div className={`min-w-0 space-y-3 ${selected ? 'hidden lg:block' : ''}`}>
           {visible.map((row) => (
             <div key={row.id} className="flex gap-2">
               {role === 'admin' ? (
@@ -289,26 +325,27 @@ export function CasesPanel({ embedded = false, initialCaseId = null }: Props) {
                   type="checkbox"
                   checked={selectedIds.includes(row.id)}
                   onChange={() => toggleSelected(row.id)}
-                  className="mt-6 h-4 w-4 shrink-0"
+                  className="mt-5 h-5 w-5 shrink-0 accent-primary"
                   aria-label={`Select ${row.subject}`}
                 />
               ) : null}
               <button
                 type="button"
                 onClick={() => void openCase(row.id)}
-                className="block min-h-11 flex-1 touch-manipulation rounded-2xl border border-border bg-card p-5 text-left active:border-primary/50"
+                className="block min-h-11 min-w-0 flex-1 touch-manipulation rounded-2xl border border-border bg-card p-4 text-left active:border-primary/50"
               >
               <div className="flex justify-between gap-3">
                 <div className="min-w-0">
                   <p className="text-[11px] font-black uppercase text-muted-foreground">
                     {(row.channels || []).map(channelName).join(' + ') || 'Office message'}
                   </p>
-                  <h2 className="mt-2 font-black">
+                  <h2 className="mt-1 break-words font-bold">
                     {row.requester_name || 'Customer'} — {row.subject}
                   </h2>
                   <p className="mt-2 text-xs text-muted-foreground">
                     Staff owner: {row.assigned_name || 'Not assigned yet'} | Updated {new Date(row.updated_at).toLocaleString()}
                   </p>
+                  {isLate(row) ? <p className="mt-2 text-sm font-semibold text-rose-700 dark:text-rose-300">Late: due {new Date(row.next_action_due_at!).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })}</p> : null}
                   <p className="mt-3 text-xs font-bold text-primary">Do next: {row.next_action || 'Review and respond'}</p>
                 </div>
                 <span className="h-fit shrink-0 rounded-full bg-muted px-3 py-1 text-xs font-black">{stageName(row.status)}</span>
@@ -318,17 +355,18 @@ export function CasesPanel({ embedded = false, initialCaseId = null }: Props) {
           ))}
           {visible.length === 0 ? (
             <p className="rounded-2xl border border-dashed p-8 text-center text-sm text-muted-foreground">
-              Nothing needs attention in this view.
+              {loading ? 'Loading requests…' : search ? 'No request matches that search.' : 'Nothing needs attention in this view.'}
             </p>
           ) : null}
         </div>
-        <div className="rounded-2xl border border-border bg-card p-5">
+        <div ref={detail} className={`min-w-0 scroll-mt-20 rounded-2xl border border-border bg-card p-4 sm:p-5 ${selected ? '' : 'hidden lg:block'}`}>
           {selected ? (
             <div className="space-y-5">
+              <button type="button" onClick={closeCase} className="min-h-11 touch-manipulation rounded-xl border border-border px-4 text-sm font-semibold lg:hidden">Back to the list</button>
               <div className="flex flex-wrap items-start justify-between gap-3">
                 <div>
                   <p className="text-xs font-black uppercase text-primary">{selected.requester_name || 'Customer'}</p>
-                  <h2 className="mt-2 text-2xl font-black">{selected.subject}</h2>
+                  <h2 className="mt-1 break-words text-xl font-bold sm:text-2xl">{selected.subject}</h2>
                   <p className="mt-2 text-xs font-bold text-muted-foreground">
                     Staff owner: {selected.assigned_name || 'Not assigned yet'}
                     {selected.restricted ? ' | Private — administrator only' : ''}
@@ -379,7 +417,8 @@ export function CasesPanel({ embedded = false, initialCaseId = null }: Props) {
                           type="button"
                           disabled={saving}
                           onClick={() => void save({ status })}
-                          className="min-h-11 touch-manipulation rounded-lg border border-border px-3 py-2 text-xs font-black"
+                          aria-pressed={selected.status === status}
+                          className={`min-h-11 touch-manipulation rounded-lg border px-3 py-2 text-xs font-black ${selected.status === status ? 'border-primary bg-primary text-primary-foreground' : 'border-border'}`}
                         >
                           {stageName(status)}
                         </button>
@@ -400,7 +439,7 @@ export function CasesPanel({ embedded = false, initialCaseId = null }: Props) {
                       type="datetime-local"
                       value={nextActionDue}
                       onChange={(event) => setNextActionDue(event.target.value)}
-                      className="mt-2 min-h-11 rounded-lg border border-border bg-background p-3 text-sm"
+                      className="mt-2 min-h-11 w-full rounded-lg border border-border bg-background p-3 text-sm sm:w-auto"
                     />
                     <button
                       type="button"
@@ -469,7 +508,7 @@ export function CasesPanel({ embedded = false, initialCaseId = null }: Props) {
                         {new Date(event.created_at).toLocaleString()}
                       </p>
                       {event.subject ? <p className="mt-2 font-bold">{event.subject}</p> : null}
-                      <p className="mt-2 whitespace-pre-wrap text-sm">{event.body}</p>
+                      <p className="mt-2 whitespace-pre-wrap break-words text-sm">{event.body}</p>
                     </div>
                   ))}
                 </div>

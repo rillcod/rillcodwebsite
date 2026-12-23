@@ -1,3 +1,4 @@
+import { allRows } from '@/lib/supabase/fetch-all-rows';
 import { NextRequest, NextResponse } from 'next/server';
 import { createClient as createServerClient } from '@/lib/supabase/server';
 import { createAdminClient } from '@/lib/supabase/admin';
@@ -50,10 +51,18 @@ export async function GET(req: NextRequest) {
     });
   }
 
-  let query = current.admin.from('communication_cases').select('*').order('updated_at', { ascending: false }).limit(200);
-  if (current.profile.role === 'teacher') query = query.eq('assigned_to', current.user.id);
-  else if (current.profile.role !== 'admin') query = query.eq('requester_id', current.user.id);
-  const { data, error } = await query;
+  const mine = () => {
+    const query = current.admin.from('communication_cases').select('*').order('updated_at', { ascending: false });
+    if (current.profile.role === 'teacher') return query.eq('assigned_to', current.user.id);
+    return current.profile.role === 'admin' ? query : query.eq('requester_id', current.user.id);
+  };
+  // All unfinished work, however old, then the latest finished work.
+  const [unfinished, finished] = await Promise.all([
+    allRows(mine().not('status', 'in', '(resolved,closed)')),
+    mine().in('status', ['resolved', 'closed']).limit(200),
+  ]);
+  const error = unfinished.error || finished.error;
+  const data = [...(unfinished.data ?? []), ...(finished.data ?? [])];
   if (error) return NextResponse.json({ error: 'Unable to load cases.' }, { status: 500 });
   const staffResult: any = current.profile.role === 'admin'
     ? await current.admin.from('portal_users').select('id,full_name,role').eq('is_active', true).in('role', ['admin', 'teacher']).order('full_name')

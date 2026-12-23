@@ -1,3 +1,4 @@
+import { allRows } from '@/lib/supabase/fetch-all-rows';
 import { NextRequest, NextResponse } from 'next/server';
 import { createClient } from '@supabase/supabase-js';
 import { createClient as createServerClient } from '@/lib/supabase/server';
@@ -250,14 +251,13 @@ export async function GET(req: NextRequest) {
     let query = admin
       .from('feedback')
       .select('*')
-      .order('created_at', { ascending: false })
-      .limit(100);
+      .order('created_at', { ascending: false });
 
     if (status) query = query.eq('status', status);
     if (profile.role === 'teacher') query = query.eq('assigned_to', user.id).neq('type', 'complaint');
     if (type) query = query.eq('type', type);
 
-    const { data: feedbackList, error } = await query;
+    const { data: feedbackList, error } = await allRows(query);
 
     if (error) {
       return NextResponse.json({ error: error.message }, { status: 500 });

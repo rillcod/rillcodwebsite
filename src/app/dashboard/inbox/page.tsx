@@ -172,7 +172,7 @@ const renderMessageBody = (body: string) => {
           </div>
           {variables.length > 0 && (
             <div className="flex flex-col gap-1 mt-1">
-              <span className="text-[10px] uppercase font-bold text-muted-foreground tracking-wider">Variables</span>
+              <span className="text-[11px] uppercase font-bold text-muted-foreground tracking-wider">Variables</span>
               <div className="flex flex-wrap gap-1">
                 {variables.map((v, i) => (
                   <span key={i} className="text-[11px] bg-white/5 border border-white/10 text-muted-foreground px-2 py-0.5 rounded font-mono break-all">
@@ -1598,7 +1598,7 @@ export default function UnifiedInbox() {
 
   // ── Render ─────────────────────────────────────────────────────────────────
   return (
-    <div className="flex h-full w-full overflow-hidden bg-[#111b21]">
+    <div className="dark dark-panel flex h-full w-full overflow-hidden bg-[#111b21] text-foreground">
 
       {/* ══ SIDEBAR ══════════════════════════════════════════════════════════ */}
       <div className={`${showSidebar ? 'flex' : 'hidden'} md:flex w-full md:w-[340px] lg:w-[380px] flex-col bg-[#111b21] border-r border-white/[0.07] shrink-0`}>
@@ -1610,7 +1610,7 @@ export default function UnifiedInbox() {
               {sidebarView === 'contacts' ? 'Contacts' : 'Inbox'}
             </h2>
             {sidebarView === 'chats' && totalUnread > 0 && (
-              <span className="bg-primary text-white text-[10px] font-black px-1.5 py-0.5 rounded-full">{totalUnread}</span>
+              <span className="bg-primary text-white text-[11px] font-black px-1.5 py-0.5 rounded-full">{totalUnread}</span>
             )}
           </div>
           <div className="flex items-center gap-1">
@@ -1663,7 +1663,7 @@ export default function UnifiedInbox() {
                     // Students need to see the sidebar when on the Teachers tab
                     if (profile?.role === 'student' && tab.id === 'teachers') setShowSidebar(true);
                   }}
-                  className={`flex-1 flex flex-col items-center py-2.5 gap-1 transition-all border-b-2 text-[9px] font-black uppercase tracking-wider ${activeTab === tab.id ? 'border-primary text-primary' : 'border-transparent text-muted-foreground hover:text-white/60 hover:bg-white/[0.03]'
+                  className={`flex-1 flex flex-col items-center py-2.5 gap-1 transition-all border-b-2 text-[11px] font-black uppercase tracking-wider ${activeTab === tab.id ? 'border-primary text-primary' : 'border-transparent text-muted-foreground hover:text-white/60 hover:bg-white/[0.03]'
                     }`}>
                   <tab.icon className="w-[15px] h-[15px]" />{tab.label}
                 </button>
@@ -1697,7 +1697,7 @@ export default function UnifiedInbox() {
                     key={q.id}
                     type="button"
                     onClick={() => setQueueFilter(q.id as typeof queueFilter)}
-                    className={`text-[10px] font-black uppercase tracking-wider px-2 py-1 rounded-full ${queueFilter === q.id ? 'bg-primary/30 text-violet-800 dark:text-violet-200' : 'bg-white/5 text-muted-foreground hover:bg-white/10'
+                    className={`text-[11px] font-black uppercase tracking-wider px-2 py-1 rounded-full ${queueFilter === q.id ? 'bg-primary/30 text-violet-800 dark:text-violet-200' : 'bg-white/5 text-muted-foreground hover:bg-white/10'
                       }`}
                   >
                     {q.label}
@@ -1709,19 +1709,19 @@ export default function UnifiedInbox() {
             {isParentOrStudent && activeTab === 'students' && (
               <div className="px-3 pb-3 shrink-0">
                 <div className="bg-primary/10 border border-primary/20 p-3 rounded-lg">
-                  <h4 className="text-[10px] font-black text-brand-red-600 uppercase tracking-[0.2em] mb-2">Support Channels</h4>
+                  <h4 className="text-[11px] font-black text-brand-red-600 uppercase tracking-[0.2em] mb-2">Support Channels</h4>
                   <div className="grid grid-cols-3 gap-2">
                     <button onClick={startSupportConversation} className="flex flex-col items-center gap-1 p-2 bg-[#202c33] border border-white/5 hover:border-primary/40 rounded-lg transition-all group">
                       <MessageSquare className="w-4 h-4 text-primary group-hover:scale-110 transition-transform" />
-                      <span className="text-[8px] font-bold text-muted-foreground uppercase">In-App</span>
+                      <span className="text-[11px] font-bold text-muted-foreground uppercase">In-App</span>
                     </button>
                     <a href={brandContact.whatsapp} target="_blank" rel="noopener noreferrer" className="flex flex-col items-center gap-1 p-2 bg-[#202c33] border border-white/5 hover:border-emerald-500/40 rounded-lg transition-all group">
                       <Phone className="w-4 h-4 text-emerald-600 dark:text-emerald-400 group-hover:scale-110 transition-transform" />
-                      <span className="text-[8px] font-bold text-muted-foreground uppercase">WhatsApp</span>
+                      <span className="text-[11px] font-bold text-muted-foreground uppercase">WhatsApp</span>
                     </a>
                     <button onClick={openSupportEmailCompose} className="flex flex-col items-center gap-1 p-2 bg-[#202c33] border border-white/5 hover:border-primary/40 rounded-lg transition-all group">
                       <Mail className="w-4 h-4 text-primary group-hover:scale-110 transition-transform" />
-                      <span className="text-[8px] font-bold text-muted-foreground uppercase">Email</span>
+                      <span className="text-[11px] font-bold text-muted-foreground uppercase">Email</span>
                     </button>
                   </div>
                 </div>
@@ -1730,9 +1730,9 @@ export default function UnifiedInbox() {
             {profile?.role === 'student' && activeTab === 'teachers' && (
               <div className="px-3 pb-3 shrink-0">
                 <div className="bg-violet-900/20 border border-violet-500/20 p-3 rounded-lg">
-                  <h4 className="text-[10px] font-black text-violet-600 dark:text-violet-400 uppercase tracking-[0.2em] mb-1">Direct to Teacher</h4>
-                  <p className="text-[10px] text-muted-foreground mb-2">Pick any of your teachers to start a private conversation.</p>
-                  <button onClick={() => setShowNewChat(true)} className="w-full flex items-center justify-center gap-1.5 py-1.5 bg-violet-600/20 hover:bg-violet-600/30 border border-violet-500/30 rounded-lg text-[10px] font-bold text-violet-700 dark:text-violet-300 transition-all">
+                  <h4 className="text-[11px] font-black text-violet-600 dark:text-violet-400 uppercase tracking-[0.2em] mb-1">Direct to Teacher</h4>
+                  <p className="text-[11px] text-muted-foreground mb-2">Pick any of your teachers to start a private conversation.</p>
+                  <button onClick={() => setShowNewChat(true)} className="w-full flex items-center justify-center gap-1.5 py-1.5 bg-violet-600/20 hover:bg-violet-600/30 border border-violet-500/30 rounded-lg text-[11px] font-bold text-violet-700 dark:text-violet-300 transition-all">
                     <GraduationCap className="w-3.5 h-3.5" /> Pick a Teacher
                   </button>
                 </div>
@@ -1794,7 +1794,7 @@ export default function UnifiedInbox() {
                               // eslint-disable-next-line @next/next/no-img-element
                               <img src={assignedStaff.avatar_url} alt="" className="w-full h-full object-cover" />
                             ) : (
-                              <div className="w-full h-full flex items-center justify-center bg-primary text-[8px] font-black text-white">
+                              <div className="w-full h-full flex items-center justify-center bg-primary text-[11px] font-black text-white">
                                 {initials(assignedStaff.full_name)}
                               </div>
                             )}
@@ -1809,7 +1809,7 @@ export default function UnifiedInbox() {
                           <div className="flex items-center gap-1.5 min-w-0 flex-1">
                             <span className="font-bold text-foreground text-[15px] truncate">{conv.contact_name}</span>
                             {conv.opted_out && (
-                              <span className="text-[9px] font-black uppercase px-1.5 py-0.5 rounded-full bg-red-500/20 text-red-600 dark:text-red-400 border border-red-500/35 shrink-0">
+                              <span className="text-[11px] font-black uppercase px-1.5 py-0.5 rounded-full bg-red-500/20 text-red-600 dark:text-red-400 border border-red-500/35 shrink-0">
                                 Opted Out
                               </span>
                             )}
@@ -1818,9 +1818,9 @@ export default function UnifiedInbox() {
                         </div>
 
                         <div className="flex items-center gap-1.5 flex-wrap">
-                          {isAssignedToMe && <span className="text-[8px] font-black uppercase px-1.5 py-0.5 rounded-full bg-primary text-white shadow-sm shadow-primary/40">You</span>}
-                          {conv.role && <span className={`text-[8px] font-black uppercase px-1.5 py-0.5 rounded-full ${ROLE_COLORS[conv.role] || 'bg-white/10 text-muted-foreground'}`}>{conv.role}</span>}
-                          {conv.school_name && <span className="text-[8px] font-black uppercase px-1.5 py-0.5 rounded-full bg-white/5 text-muted-foreground truncate max-w-[80px]">{conv.school_name}</span>}
+                          {isAssignedToMe && <span className="text-[11px] font-black uppercase px-1.5 py-0.5 rounded-full bg-primary text-white shadow-sm shadow-primary/40">You</span>}
+                          {conv.role && <span className={`text-[11px] font-black uppercase px-1.5 py-0.5 rounded-full ${ROLE_COLORS[conv.role] || 'bg-white/10 text-muted-foreground'}`}>{conv.role}</span>}
+                          {conv.school_name && <span className="text-[11px] font-black uppercase px-1.5 py-0.5 rounded-full bg-white/5 text-muted-foreground truncate max-w-[80px]">{conv.school_name}</span>}
                         </div>
 
                         <div className="flex justify-between items-center mt-1">
@@ -1858,12 +1858,12 @@ export default function UnifiedInbox() {
               <div className="flex gap-1.5 overflow-x-auto pb-0.5 custom-scrollbar">
                 {['all', 'student', 'parent', 'teacher', 'school', 'external'].map(r => (
                   <button key={r} onClick={() => setContactRoleFilter(r)}
-                    className={`shrink-0 text-[9px] font-black uppercase px-2.5 py-1 rounded-full transition-colors ${contactRoleFilter === r ? 'bg-primary text-white' : 'bg-white/5 text-muted-foreground hover:bg-white/10'}`}>
+                    className={`shrink-0 text-[11px] font-black uppercase px-2.5 py-1 rounded-full transition-colors ${contactRoleFilter === r ? 'bg-primary text-white' : 'bg-white/5 text-muted-foreground hover:bg-white/10'}`}>
                     {r}
                   </button>
                 ))}
                 <button onClick={() => setShowAdvancedFilters(v => !v)}
-                  className={`shrink-0 text-[9px] font-black uppercase px-2.5 py-1 rounded-full transition-colors flex items-center gap-1 ${showAdvancedFilters || contactSchoolFilter || contactClassFilter ? 'bg-primary/20 text-primary' : 'bg-white/5 text-muted-foreground hover:bg-white/10'}`}>
+                  className={`shrink-0 text-[11px] font-black uppercase px-2.5 py-1 rounded-full transition-colors flex items-center gap-1 ${showAdvancedFilters || contactSchoolFilter || contactClassFilter ? 'bg-primary/20 text-primary' : 'bg-white/5 text-muted-foreground hover:bg-white/10'}`}>
                   <Filter className="w-2.5 h-2.5" /> More
                 </button>
               </div>
@@ -1889,7 +1889,7 @@ export default function UnifiedInbox() {
                   </div>
                   {(contactSchoolFilter || contactClassFilter) && (
                     <button onClick={() => { setContactSchoolFilter(''); setContactClassFilter(''); }}
-                      className="text-[10px] text-primary/70 hover:text-primary font-bold transition-colors">
+                      className="text-[11px] text-primary/70 hover:text-primary font-bold transition-colors">
                       Clear filters ×
                     </button>
                   )}
@@ -1899,10 +1899,10 @@ export default function UnifiedInbox() {
 
             {/* Contact count */}
             <div className="px-4 py-1.5 shrink-0 flex items-center justify-between">
-              <span className="text-[10px] text-muted-foreground font-bold uppercase tracking-widest">
+              <span className="text-[11px] text-muted-foreground font-bold uppercase tracking-widest">
                 {contactsLoading ? 'Loading…' : `${filteredContacts.length} contact${filteredContacts.length !== 1 ? 's' : ''}`}
               </span>
-              <button onClick={fetchContacts} className="text-[10px] text-primary/60 hover:text-primary font-bold transition-colors">Refresh</button>
+              <button onClick={fetchContacts} className="text-[11px] text-primary/60 hover:text-primary font-bold transition-colors">Refresh</button>
             </div>
 
             {/* Contact list */}
@@ -1930,8 +1930,8 @@ export default function UnifiedInbox() {
                       <div className="flex-1 min-w-0">
                         <div className="flex items-center gap-2">
                           <span className="font-bold text-foreground text-[14px] truncate">{contact.full_name}</span>
-                          <span className={`text-[8px] font-black uppercase px-1.5 py-0.5 rounded-full shrink-0 ${ROLE_COLORS[contact.role] || 'bg-white/10 text-muted-foreground'}`}>{contact.role}</span>
-                          {contact.source === 'whatsapp' && <span className="text-[8px] font-black uppercase px-1.5 py-0.5 rounded-full bg-emerald-900/40 text-emerald-600 dark:text-emerald-400 shrink-0">WA</span>}
+                          <span className={`text-[11px] font-black uppercase px-1.5 py-0.5 rounded-full shrink-0 ${ROLE_COLORS[contact.role] || 'bg-white/10 text-muted-foreground'}`}>{contact.role}</span>
+                          {contact.source === 'whatsapp' && <span className="text-[11px] font-black uppercase px-1.5 py-0.5 rounded-full bg-emerald-900/40 text-emerald-600 dark:text-emerald-400 shrink-0">WA</span>}
                         </div>
                         <div className="flex items-center gap-2 mt-0.5 flex-wrap">
                           {contact.phone && <span className="text-[11px] text-emerald-600 dark:text-emerald-400 flex items-center gap-0.5"><Phone className="w-2.5 h-2.5" />{contact.phone}</span>}
@@ -2002,7 +2002,7 @@ export default function UnifiedInbox() {
                       <div className="flex items-center gap-1.5 min-w-0">
                         <h3 className="font-bold text-foreground text-[15px] truncate group-hover:text-primary transition-colors">{activeConv.contact_name}</h3>
                         {activeConv.opted_out && (
-                          <span className="text-[9px] font-black uppercase px-1.5 py-0.5 rounded-full bg-red-500/20 text-red-600 dark:text-red-400 border border-red-500/35 shrink-0">
+                          <span className="text-[11px] font-black uppercase px-1.5 py-0.5 rounded-full bg-red-500/20 text-red-600 dark:text-red-400 border border-red-500/35 shrink-0">
                             Opted Out
                           </span>
                         )}
@@ -2014,14 +2014,14 @@ export default function UnifiedInbox() {
                               activeConv.role || 'Chat'}
 
                         {activeConv.type === 'students' && (
-                          <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 text-[9px] font-black uppercase">
+                          <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 text-[11px] font-black uppercase">
                             Company WhatsApp
                           </span>
                         )}
 
                         {/* Assignment Status Pill */}
                         {activeConv.type === 'students' && (
-                          <span className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full text-[9px] font-black uppercase ${activeConv.assigned_staff_id === profile?.id ? 'bg-primary/20 text-primary' :
+                          <span className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full text-[11px] font-black uppercase ${activeConv.assigned_staff_id === profile?.id ? 'bg-primary/20 text-primary' :
                             activeConv.assigned_staff_id ? 'bg-primary/20 text-primary' : 'bg-white/5 text-muted-foreground'
                             }`}>
                             {activeConv.assigned_staff_id === profile?.id ? 'Assigned to you' :
@@ -2051,17 +2051,17 @@ export default function UnifiedInbox() {
                     {showAssignMenu && (
                     <div className="absolute right-0 top-full mt-2 w-56 bg-[#233138] rounded-xl shadow-2xl border border-white/[0.08] z-50 overflow-hidden">
                       <div className="p-2 border-b border-white/5">
-                        <p className="text-[10px] font-black text-muted-foreground uppercase tracking-widest px-2 py-1">Assign to Staff</p>
+                        <p className="text-[11px] font-black text-muted-foreground uppercase tracking-widest px-2 py-1">Assign to Staff</p>
                       </div>
                       <div className="max-h-[300px] overflow-y-auto custom-scrollbar">
                         <button
                           onClick={() => assignConversation(activeConv.id, profile!.id)}
                           className="w-full flex items-center gap-3 px-4 py-2.5 text-left hover:bg-white/10 transition-colors border-b border-white/5"
                         >
-                          <div className="w-7 h-7 rounded-full bg-primary flex items-center justify-center text-[10px] font-black text-white">ME</div>
+                          <div className="w-7 h-7 rounded-full bg-primary flex items-center justify-center text-[11px] font-black text-white">ME</div>
                           <div className="flex-1 min-w-0">
                             <p className="text-[12px] font-bold text-foreground truncate">Assign to myself</p>
-                            <p className="text-[10px] text-primary font-bold uppercase tracking-tight">You</p>
+                            <p className="text-[11px] text-primary font-bold uppercase tracking-tight">You</p>
                           </div>
                           {activeConv.assigned_staff_id === profile?.id && <Check className="w-4 h-4 text-primary" />}
                         </button>
@@ -2071,13 +2071,13 @@ export default function UnifiedInbox() {
                             onClick={() => assignConversation(activeConv.id, s.id)}
                             className="w-full flex items-center gap-3 px-4 py-2.5 text-left hover:bg-white/10 transition-colors border-b border-white/5"
                           >
-                            <div className="w-7 h-7 rounded-full bg-primary flex items-center justify-center text-[10px] font-black text-white overflow-hidden">
+                            <div className="w-7 h-7 rounded-full bg-primary flex items-center justify-center text-[11px] font-black text-white overflow-hidden">
                               {/* eslint-disable-next-line @next/next/no-img-element */}
                               {s.avatar_url ? <img src={s.avatar_url} alt="" className="w-full h-full object-cover" /> : initials(s.full_name)}
                             </div>
                             <div className="flex-1 min-w-0">
                               <p className="text-[12px] font-bold text-foreground truncate">{s.full_name}</p>
-                              <p className="text-[10px] text-muted-foreground font-bold uppercase tracking-tight">{s.role}</p>
+                              <p className="text-[11px] text-muted-foreground font-bold uppercase tracking-tight">{s.role}</p>
                             </div>
                             {activeConv.assigned_staff_id === s.id && <Check className="w-4 h-4 text-primary" />}
                           </button>
@@ -2122,9 +2122,9 @@ export default function UnifiedInbox() {
                 {(isStaff || (profile?.role === 'student' && activeConv.type === 'teachers')) && (
                   deleteConfirmConvId === activeConv.id ? (
                     <div className="flex items-center gap-1 shrink-0">
-                      <span className="text-rose-600 dark:text-rose-400 text-[10px] font-black hidden sm:inline">Delete?</span>
-                      <button onClick={() => deleteConversation(activeConv)} className="px-2 py-1 bg-rose-500/20 hover:bg-rose-500/30 text-rose-600 dark:text-rose-400 text-[10px] font-black rounded-lg transition-colors">Yes</button>
-                      <button onClick={() => setDeleteConfirmConvId(null)} className="px-2 py-1 bg-white/5 hover:bg-white/10 text-muted-foreground text-[10px] font-black rounded-lg transition-colors">No</button>
+                      <span className="text-rose-600 dark:text-rose-400 text-[11px] font-black hidden sm:inline">Delete?</span>
+                      <button onClick={() => deleteConversation(activeConv)} className="px-2 py-1 bg-rose-500/20 hover:bg-rose-500/30 text-rose-600 dark:text-rose-400 text-[11px] font-black rounded-lg transition-colors">Yes</button>
+                      <button onClick={() => setDeleteConfirmConvId(null)} className="px-2 py-1 bg-white/5 hover:bg-white/10 text-muted-foreground text-[11px] font-black rounded-lg transition-colors">No</button>
                     </div>
                   ) : (
                     <button
@@ -2204,16 +2204,16 @@ export default function UnifiedInbox() {
                               <div className="flex flex-wrap items-center gap-1.5 mb-1.5">
                                 <span className="text-primary text-[11px] font-black">{activeConv.contact_name}</span>
                                 {activeConv.role && (
-                                  <span className={`text-[9px] font-black uppercase tracking-wider px-1.5 py-0.5 rounded-full ${ROLE_COLORS[activeConv.role] || 'bg-white/10 text-muted-foreground'}`}>{activeConv.role}</span>
+                                  <span className={`text-[11px] font-black uppercase tracking-wider px-1.5 py-0.5 rounded-full ${ROLE_COLORS[activeConv.role] || 'bg-white/10 text-muted-foreground'}`}>{activeConv.role}</span>
                                 )}
-                                <span className={`text-[9px] font-black uppercase tracking-wider px-1.5 py-0.5 rounded-full ${CHANNEL_COLORS[activeConv.type]}`}>
+                                <span className={`text-[11px] font-black uppercase tracking-wider px-1.5 py-0.5 rounded-full ${CHANNEL_COLORS[activeConv.type]}`}>
                                   {activeConv.type === 'students' ? 'WhatsApp' : activeConv.type === 'parents' ? 'Parent' : activeConv.type === 'teachers' ? 'Teacher' : 'School'}
                                 </span>
                                 {activeConv.school_name && (
-                                  <span className="text-[9px] font-black uppercase px-1.5 py-0.5 rounded-full bg-white/5 text-muted-foreground truncate max-w-[120px]">{activeConv.school_name}</span>
+                                  <span className="text-[11px] font-black uppercase px-1.5 py-0.5 rounded-full bg-white/5 text-muted-foreground truncate max-w-[120px]">{activeConv.school_name}</span>
                                 )}
                                 {activeConv.class_name && (
-                                  <span className="text-[9px] font-black uppercase px-1.5 py-0.5 rounded-full bg-primary/20 text-primary">{activeConv.class_name}</span>
+                                  <span className="text-[11px] font-black uppercase px-1.5 py-0.5 rounded-full bg-primary/20 text-primary">{activeConv.class_name}</span>
                                 )}
                               </div>
                             )}
@@ -2283,23 +2283,23 @@ export default function UnifiedInbox() {
                           <div className="flex items-center justify-center gap-1.5 min-w-0">
                             <h3 className="font-black text-foreground text-[15px] leading-tight">{activeConv.contact_name}</h3>
                             {activeConv.opted_out && (
-                              <span className="text-[9px] font-black uppercase px-1.5 py-0.5 rounded-full bg-red-500/20 text-red-600 dark:text-red-400 border border-red-500/35 shrink-0">
+                              <span className="text-[11px] font-black uppercase px-1.5 py-0.5 rounded-full bg-red-500/20 text-red-600 dark:text-red-400 border border-red-500/35 shrink-0">
                                 Opted Out
                               </span>
                             )}
                           </div>
                           <div className="flex items-center justify-center gap-1.5 mt-1 flex-wrap">
                             {activeConv.role && (
-                              <span className={`text-[9px] font-black uppercase tracking-wider px-2 py-0.5 rounded-full ${ROLE_COLORS[activeConv.role] || 'bg-white/10 text-muted-foreground'}`}>
+                              <span className={`text-[11px] font-black uppercase tracking-wider px-2 py-0.5 rounded-full ${ROLE_COLORS[activeConv.role] || 'bg-white/10 text-muted-foreground'}`}>
                                 {activeConv.role}
                               </span>
                             )}
-                            <span className={`text-[9px] font-black uppercase tracking-wider px-2 py-0.5 rounded-full ${CHANNEL_COLORS[activeConv.type]}`}>
+                            <span className={`text-[11px] font-black uppercase tracking-wider px-2 py-0.5 rounded-full ${CHANNEL_COLORS[activeConv.type]}`}>
                               {activeConv.type === 'teachers' ? 'Teacher' : activeConv.type === 'school' ? 'School' : activeConv.type === 'parents' ? 'Parent' : 'WhatsApp'}
                             </span>
                           </div>
                           {activeConv.class_name && (
-                            <p className="text-[10px] mt-1" style={{ color: '#8696a0' }}>{activeConv.class_name}</p>
+                            <p className="text-[11px] mt-1" style={{ color: '#8696a0' }}>{activeConv.class_name}</p>
                           )}
                         </div>
                       </div>
@@ -2315,7 +2315,7 @@ export default function UnifiedInbox() {
                             className="flex flex-col items-center gap-1.5 py-3 rounded-xl transition-colors"
                             style={{ background: 'rgba(124,58,237,0.12)', color: '#a78bfa' }}>
                             <Mail className="w-5 h-5" />
-                            <span className="text-[10px] font-black uppercase tracking-wide">Email</span>
+                            <span className="text-[11px] font-black uppercase tracking-wide">Email</span>
                           </button>
                           {activeConv.phone_number ? (
                             <a href={buildWaUrl(activeConv.phone_number, newMessage)}
@@ -2324,14 +2324,14 @@ export default function UnifiedInbox() {
                               style={{ background: newMessage.trim() ? 'rgba(0,168,132,0.2)' : 'rgba(0,168,132,0.1)', color: '#00a884' }}
                               title={newMessage.trim() ? 'Opens WhatsApp with your message pre-filled' : 'Open WhatsApp'}>
                               <Phone className="w-5 h-5" />
-                              <span className="text-[10px] font-black uppercase tracking-wide leading-tight text-center">
+                              <span className="text-[11px] font-black uppercase tracking-wide leading-tight text-center">
                                 {newMessage.trim() ? 'Send WA' : 'WhatsApp'}
                               </span>
                             </a>
                           ) : (
                             <div className="flex flex-col items-center gap-1.5 py-3 rounded-xl opacity-30" style={{ background: 'rgba(255,255,255,0.05)', color: '#8696a0' }}>
                               <Phone className="w-5 h-5" />
-                              <span className="text-[10px] font-black uppercase tracking-wide">No Phone</span>
+                              <span className="text-[11px] font-black uppercase tracking-wide">No Phone</span>
                             </div>
                           )}
                         </div>
@@ -2347,7 +2347,7 @@ export default function UnifiedInbox() {
                           <div key={item.label} className="flex items-start gap-3 px-3 py-2.5 rounded-xl" style={{ background: 'rgba(255,255,255,0.04)' }}>
                             <span className="mt-0.5 shrink-0" style={{ color: '#8696a0' }}>{item.icon}</span>
                             <div className="min-w-0">
-                              <p className="text-[9px] font-black uppercase tracking-widest mb-0.5" style={{ color: '#8696a0' }}>{item.label}</p>
+                              <p className="text-[11px] font-black uppercase tracking-widest mb-0.5" style={{ color: '#8696a0' }}>{item.label}</p>
                               <p className="text-foreground text-[12px] font-bold break-words">{item.value}</p>
                             </div>
                           </div>
@@ -2371,7 +2371,7 @@ export default function UnifiedInbox() {
                         {/* Queue controls (staff only) */}
                         {isStaff && activeConv.type === 'students' && (
                           <div className="rounded-xl p-3 space-y-2.5" style={{ background: 'rgba(255,255,255,0.04)', border: '1px solid rgba(255,255,255,0.07)' }}>
-                            <p className="text-[9px] font-black uppercase tracking-widest" style={{ color: '#8696a0' }}>Queue Controls</p>
+                            <p className="text-[11px] font-black uppercase tracking-widest" style={{ color: '#8696a0' }}>Queue Controls</p>
                             <div className="grid grid-cols-1 gap-2">
                               <select value={convPriority}
                                 onChange={e => setConvPriority((e.target.value as 'low' | 'medium' | 'high') || 'medium')}
@@ -2425,7 +2425,7 @@ export default function UnifiedInbox() {
                         href={waFallbackUrl}
                         target="_blank"
                         rel="noopener noreferrer"
-                        className="flex items-center gap-1 px-2.5 py-1 bg-emerald-700 hover:bg-emerald-800 text-white text-[10px] font-black rounded-full transition-colors"
+                        className="flex items-center gap-1 px-2.5 py-1 bg-emerald-700 hover:bg-emerald-800 text-white text-[11px] font-black rounded-full transition-colors"
                       >
                         <ExternalLink className="w-3 h-3" /> Open WhatsApp
                       </a>
@@ -2534,7 +2534,7 @@ export default function UnifiedInbox() {
                       placeholder="Type a message" rows={1}
                       className="w-full bg-[#2a3942] text-[#d1d7db] text-[15px] rounded-lg px-4 py-2.5 outline-none resize-none placeholder-[#8696a0] focus:ring-0 transition-all max-h-[120px] overflow-y-auto leading-relaxed" />
                     {newMessage.length > 3500 && (
-                      <span className={`absolute bottom-1.5 right-2 text-[9px] font-black pointer-events-none ${newMessage.length > 4000 ? 'text-rose-600 dark:text-rose-400' : 'text-amber-600 dark:text-amber-400'}`}>
+                      <span className={`absolute bottom-1.5 right-2 text-[11px] font-black pointer-events-none ${newMessage.length > 4000 ? 'text-rose-600 dark:text-rose-400' : 'text-amber-600 dark:text-amber-400'}`}>
                         {4096 - newMessage.length}
                       </span>
                     )}
@@ -2605,10 +2605,10 @@ export default function UnifiedInbox() {
                 <div className="w-10 h-10 rounded-full bg-emerald-500/20 flex items-center justify-center mb-3 group-hover:bg-emerald-500/30 transition-colors">
                   <MessageSquare className="w-5 h-5 text-emerald-600 dark:text-emerald-400" />
                 </div>
-                <p className="text-[10px] font-black uppercase tracking-[0.22em] text-emerald-700 dark:text-emerald-300">Fast Response</p>
+                <p className="text-[11px] font-black uppercase tracking-[0.22em] text-emerald-700 dark:text-emerald-300">Fast Response</p>
                 <h3 className="text-base font-black text-foreground mt-2">Start WhatsApp Chat</h3>
                 <p className="text-[11px] text-muted-foreground mt-2 leading-relaxed">Direct line to rillcod support. Chat in real-time for quick answers.</p>
-                <div className="mt-4 flex items-center gap-1.5 text-emerald-600 dark:text-emerald-400 text-[10px] font-black uppercase tracking-widest">
+                <div className="mt-4 flex items-center gap-1.5 text-emerald-600 dark:text-emerald-400 text-[11px] font-black uppercase tracking-widest">
                   Open Channel <ChevronRight className="w-3 h-3" />
                 </div>
               </button>
@@ -2617,10 +2617,10 @@ export default function UnifiedInbox() {
                 <div className="w-10 h-10 rounded-full bg-cyan-500/20 flex items-center justify-center mb-3 group-hover:bg-cyan-500/30 transition-colors">
                   <FileText className="w-5 h-5 text-cyan-600 dark:text-cyan-400" />
                 </div>
-                <p className="text-[10px] font-black uppercase tracking-[0.22em] text-cyan-700 dark:text-cyan-300">Formal Support</p>
+                <p className="text-[11px] font-black uppercase tracking-[0.22em] text-cyan-700 dark:text-cyan-300">Formal Support</p>
                 <h3 className="text-base font-black text-foreground mt-2">Open Support Ticket</h3>
                 <p className="text-[11px] text-muted-foreground mt-2 leading-relaxed">Log billing, access, and platform issues with tracked staff follow-up.</p>
-                <div className="mt-4 flex items-center gap-1.5 text-cyan-600 dark:text-cyan-400 text-[10px] font-black uppercase tracking-widest">
+                <div className="mt-4 flex items-center gap-1.5 text-cyan-600 dark:text-cyan-400 text-[11px] font-black uppercase tracking-widest">
                   Create Ticket <ChevronRight className="w-3 h-3" />
                 </div>
               </Link>
@@ -2629,10 +2629,10 @@ export default function UnifiedInbox() {
                 <div className="w-10 h-10 rounded-full bg-primary/20 flex items-center justify-center mb-3 group-hover:bg-primary/30 transition-colors">
                   <Mail className="w-5 h-5 text-primary" />
                 </div>
-                <p className="text-[10px] font-black uppercase tracking-[0.22em] text-violet-700 dark:text-violet-300">Company Email</p>
+                <p className="text-[11px] font-black uppercase tracking-[0.22em] text-violet-700 dark:text-violet-300">Company Email</p>
                 <h3 className="text-base font-black text-foreground mt-2">Contact Support Team</h3>
                 <p className="text-[11px] text-muted-foreground mt-2 leading-relaxed">Send a branded company email to <span className="text-violet-700 dark:text-violet-300">{brandContact.email}</span>.</p>
-                <div className="mt-4 flex items-center gap-1.5 text-primary text-[10px] font-black uppercase tracking-widest">
+                <div className="mt-4 flex items-center gap-1.5 text-primary text-[11px] font-black uppercase tracking-widest">
                   Send Email <ChevronRight className="w-3 h-3" />
                 </div>
               </button>
@@ -2647,18 +2647,18 @@ export default function UnifiedInbox() {
                   }}
                   className="rounded-2xl border border-amber-500/20 bg-amber-500/10 p-4 hover:border-amber-400/40 transition-colors text-left"
                 >
-                  <p className="text-[10px] font-black uppercase tracking-[0.22em] text-amber-700 dark:text-amber-300">Teacher Contact</p>
+                  <p className="text-[11px] font-black uppercase tracking-[0.22em] text-amber-700 dark:text-amber-300">Teacher Contact</p>
                   <h3 className="text-sm font-black text-foreground mt-2">Find Teachers</h3>
                   <p className="text-[11px] text-muted-foreground mt-2 leading-relaxed">Open the directory filtered to teachers who can reply through the company WhatsApp lane.</p>
                 </button>
                 <button onClick={openAdminEmailCompose} className="rounded-2xl border border-rose-500/20 bg-rose-500/10 p-4 hover:border-rose-400/40 transition-colors text-left">
-                  <p className="text-[10px] font-black uppercase tracking-[0.22em] text-rose-700 dark:text-rose-300">Admin Escalation</p>
+                  <p className="text-[11px] font-black uppercase tracking-[0.22em] text-rose-700 dark:text-rose-300">Admin Escalation</p>
                   <h3 className="text-sm font-black text-foreground mt-2">Contact Admin Team</h3>
                   <p className="text-[11px] text-muted-foreground mt-2 leading-relaxed">Escalate urgent academic or account issues for admin review.</p>
                 </button>
                 {profile?.role === 'student' && (
                   <Link href="/dashboard/assignments" className="rounded-2xl border border-emerald-500/20 bg-emerald-500/10 p-4 hover:border-emerald-400/40 transition-colors">
-                    <p className="text-[10px] font-black uppercase tracking-[0.22em] text-emerald-700 dark:text-emerald-300">Assignment Alerts</p>
+                    <p className="text-[11px] font-black uppercase tracking-[0.22em] text-emerald-700 dark:text-emerald-300">Assignment Alerts</p>
                     <h3 className="text-sm font-black text-foreground mt-2">Assignments & Projects</h3>
                     <p className="text-[11px] text-muted-foreground mt-2 leading-relaxed">Coursework updates continue inside your assignment system alongside this WhatsApp lane.</p>
                   </Link>
@@ -2668,7 +2668,7 @@ export default function UnifiedInbox() {
             {isTeacher && (
               <div className="w-full max-w-3xl mt-6 grid grid-cols-1 sm:grid-cols-3 gap-3 text-left">
                 <button onClick={openAdminEmailCompose} className="rounded-2xl border border-primary/20 bg-primary/10 p-4 hover:border-primary/40 transition-colors text-left">
-                  <p className="text-[10px] font-black uppercase tracking-[0.22em] text-violet-700 dark:text-violet-300">Company Email</p>
+                  <p className="text-[11px] font-black uppercase tracking-[0.22em] text-violet-700 dark:text-violet-300">Company Email</p>
                   <h3 className="text-sm font-black text-foreground mt-2">Email Admin</h3>
                   <p className="text-[11px] text-muted-foreground mt-2 leading-relaxed">Use the branded company email flow for escalations and formal teacher-to-admin communication.</p>
                 </button>
@@ -2680,12 +2680,12 @@ export default function UnifiedInbox() {
                   }}
                   className="rounded-2xl border border-amber-500/20 bg-amber-500/10 p-4 hover:border-amber-400/40 transition-colors text-left"
                 >
-                  <p className="text-[10px] font-black uppercase tracking-[0.22em] text-amber-700 dark:text-amber-300">Peer Contact</p>
+                  <p className="text-[11px] font-black uppercase tracking-[0.22em] text-amber-700 dark:text-amber-300">Peer Contact</p>
                   <h3 className="text-sm font-black text-foreground mt-2">Open Teacher Contacts</h3>
                   <p className="text-[11px] text-muted-foreground mt-2 leading-relaxed">Jump straight into the teacher directory when you need to coordinate as a company representative.</p>
                 </button>
                 <Link href="/dashboard/support" className="rounded-2xl border border-cyan-500/20 bg-cyan-500/10 p-4 hover:border-cyan-400/40 transition-colors">
-                  <p className="text-[10px] font-black uppercase tracking-[0.22em] text-cyan-700 dark:text-cyan-300">Support</p>
+                  <p className="text-[11px] font-black uppercase tracking-[0.22em] text-cyan-700 dark:text-cyan-300">Support</p>
                   <h3 className="text-sm font-black text-foreground mt-2">Open Staff Ticket</h3>
                   <p className="text-[11px] text-muted-foreground mt-2 leading-relaxed">Create a tracked support request when the issue should not live only in chat.</p>
                 </Link>
@@ -2757,8 +2757,8 @@ export default function UnifiedInbox() {
                         <div className="flex items-center gap-2 flex-wrap mt-0.5">
                           {item.phone && <span className="text-[11px] flex items-center gap-0.5" style={{ color: '#00a884' }}><Phone className="w-2.5 h-2.5" />+{item.phone.replace(/\D/g, '')}</span>}
                           {item.school_name && <span className="text-[11px] truncate" style={{ color: '#8696a0' }}>{item.school_name}</span>}
-                          {item.role && <span className={`text-[9px] font-black uppercase px-1.5 py-0.5 rounded-full ${ROLE_COLORS[item.role] || 'bg-white/10 text-muted-foreground'}`}>{item.role}</span>}
-                          {!item.phone && activeTab === 'students' && <span className="text-[10px] font-bold" style={{ color: '#f87171' }}>No phone</span>}
+                          {item.role && <span className={`text-[11px] font-black uppercase px-1.5 py-0.5 rounded-full ${ROLE_COLORS[item.role] || 'bg-white/10 text-muted-foreground'}`}>{item.role}</span>}
+                          {!item.phone && activeTab === 'students' && <span className="text-[11px] font-bold" style={{ color: '#f87171' }}>No phone</span>}
                         </div>
                       </div>
                       <ChevronRight className="w-4 h-4 shrink-0 group-hover:opacity-80 transition-opacity" style={{ color: '#8696a0' }} />
@@ -2832,7 +2832,7 @@ export default function UnifiedInbox() {
 
               {/* Full Name */}
               <div>
-                <label className="block text-[10px] font-black uppercase tracking-widest text-muted-foreground mb-1.5">
+                <label className="block text-[11px] font-black uppercase tracking-widest text-muted-foreground mb-1.5">
                   Full Name <span className="text-rose-600 dark:text-rose-400">*</span>
                 </label>
                 <div className="relative">
@@ -2845,7 +2845,7 @@ export default function UnifiedInbox() {
 
               {/* Phone */}
               <div>
-                <label className="block text-[10px] font-black uppercase tracking-widest text-muted-foreground mb-1.5">Phone / WhatsApp</label>
+                <label className="block text-[11px] font-black uppercase tracking-widest text-muted-foreground mb-1.5">Phone / WhatsApp</label>
                 <div className="relative">
                   <Phone className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground" />
                   <input value={addContactForm.phone} onChange={e => setAddContactForm(f => ({ ...f, phone: e.target.value }))}
@@ -2856,7 +2856,7 @@ export default function UnifiedInbox() {
 
               {/* Email */}
               <div>
-                <label className="block text-[10px] font-black uppercase tracking-widest text-muted-foreground mb-1.5">Email</label>
+                <label className="block text-[11px] font-black uppercase tracking-widest text-muted-foreground mb-1.5">Email</label>
                 <div className="relative">
                   <Mail className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground" />
                   <input value={addContactForm.email} onChange={e => setAddContactForm(f => ({ ...f, email: e.target.value }))}
@@ -2868,7 +2868,7 @@ export default function UnifiedInbox() {
               {/* Role */}
               {!editingContact && (
                 <div>
-                  <label className="block text-[10px] font-black uppercase tracking-widest text-muted-foreground mb-1.5">Role / Type</label>
+                  <label className="block text-[11px] font-black uppercase tracking-widest text-muted-foreground mb-1.5">Role / Type</label>
                   <div className="flex gap-2 flex-wrap">
                     {['student', 'parent', 'teacher', 'school', 'external'].map(r => (
                       <button key={r} type="button" onClick={() => setAddContactForm(f => ({ ...f, role: r }))}
@@ -2882,7 +2882,7 @@ export default function UnifiedInbox() {
 
               {/* School */}
               <div>
-                <label className="block text-[10px] font-black uppercase tracking-widest text-muted-foreground mb-1.5">School / Organisation</label>
+                <label className="block text-[11px] font-black uppercase tracking-widest text-muted-foreground mb-1.5">School / Organisation</label>
                 <div className="relative">
                   <School className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground" />
                   <input value={addContactForm.school_name} onChange={e => setAddContactForm(f => ({ ...f, school_name: e.target.value }))}
@@ -2893,7 +2893,7 @@ export default function UnifiedInbox() {
 
               {/* Class */}
               <div>
-                <label className="block text-[10px] font-black uppercase tracking-widest text-muted-foreground mb-1.5">Class / Group</label>
+                <label className="block text-[11px] font-black uppercase tracking-widest text-muted-foreground mb-1.5">Class / Group</label>
                 <div className="relative">
                   <GraduationCap className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground" />
                   <input value={addContactForm.class_name} onChange={e => setAddContactForm(f => ({ ...f, class_name: e.target.value }))}
@@ -2904,7 +2904,7 @@ export default function UnifiedInbox() {
 
               {/* Notes */}
               <div>
-                <label className="block text-[10px] font-black uppercase tracking-widest text-muted-foreground mb-1.5">Notes (optional)</label>
+                <label className="block text-[11px] font-black uppercase tracking-widest text-muted-foreground mb-1.5">Notes (optional)</label>
                 <textarea value={addContactForm.notes} onChange={e => setAddContactForm(f => ({ ...f, notes: e.target.value }))}
                   placeholder="Any additional context…" rows={2}
                   className="w-full bg-[#2a3942] text-foreground text-sm rounded-xl px-4 py-2.5 outline-none resize-none placeholder-white/30 focus:ring-1 focus:ring-primary/40" />
@@ -2942,7 +2942,7 @@ export default function UnifiedInbox() {
             </div>
             <div className="p-5 space-y-4">
               <div>
-                <label className="block text-[10px] font-black uppercase tracking-widest text-muted-foreground mb-1.5">
+                <label className="block text-[11px] font-black uppercase tracking-widest text-muted-foreground mb-1.5">
                   Subject / Topic <span className="text-rose-600 dark:text-rose-400">*</span>
                 </label>
                 <div className="relative">
@@ -3018,7 +3018,7 @@ export default function UnifiedInbox() {
 
               {/* To */}
               <div>
-                <label className="block text-[10px] font-black uppercase tracking-widest mb-1.5" style={{ color: '#8696a0' }}>
+                <label className="block text-[11px] font-black uppercase tracking-widest mb-1.5" style={{ color: '#8696a0' }}>
                   To <span style={{ color: '#f87171' }}>*</span>
                 </label>
                 <div className="relative">
@@ -3029,13 +3029,13 @@ export default function UnifiedInbox() {
                     style={{ background: '#2a3942', caretColor: '#7c3aed' }} />
                 </div>
                 {emailForm.to_name && (
-                  <p className="text-[10px] font-bold mt-1 ml-1" style={{ color: '#7c3aed' }}>To: {emailForm.to_name}</p>
+                  <p className="text-[11px] font-bold mt-1 ml-1" style={{ color: '#7c3aed' }}>To: {emailForm.to_name}</p>
                 )}
               </div>
 
               {/* CC */}
               <div>
-                <label className="block text-[10px] font-black uppercase tracking-widest mb-1.5" style={{ color: '#8696a0' }}>CC (optional)</label>
+                <label className="block text-[11px] font-black uppercase tracking-widest mb-1.5" style={{ color: '#8696a0' }}>CC (optional)</label>
                 <div className="relative">
                   <AtSign className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2" style={{ color: '#8696a0' }} />
                   <input value={emailForm.cc} onChange={e => setEmailForm(f => ({ ...f, cc: e.target.value }))}
@@ -3047,7 +3047,7 @@ export default function UnifiedInbox() {
 
               {/* Subject */}
               <div>
-                <label className="block text-[10px] font-black uppercase tracking-widest mb-1.5" style={{ color: '#8696a0' }}>
+                <label className="block text-[11px] font-black uppercase tracking-widest mb-1.5" style={{ color: '#8696a0' }}>
                   Subject <span style={{ color: '#f87171' }}>*</span>
                 </label>
                 <div className="relative">
@@ -3061,7 +3061,7 @@ export default function UnifiedInbox() {
 
               {/* Body */}
               <div>
-                <label className="block text-[10px] font-black uppercase tracking-widest mb-1.5" style={{ color: '#8696a0' }}>
+                <label className="block text-[11px] font-black uppercase tracking-widest mb-1.5" style={{ color: '#8696a0' }}>
                   Message <span style={{ color: '#f87171' }}>*</span>
                 </label>
                 <textarea
@@ -3124,7 +3124,7 @@ export default function UnifiedInbox() {
             {/* Form */}
             <div className="p-5 space-y-3">
               <div>
-                <label className="block text-[10px] font-black uppercase tracking-widest text-muted-foreground mb-1.5">Your Full Name <span className="text-rose-600 dark:text-rose-400">*</span></label>
+                <label className="block text-[11px] font-black uppercase tracking-widest text-muted-foreground mb-1.5">Your Full Name <span className="text-rose-600 dark:text-rose-400">*</span></label>
                 <div className="relative">
                   <UserCircle className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground" />
                   <input value={profileForm.full_name} onChange={e => setProfileForm(f => ({ ...f, full_name: e.target.value }))}
@@ -3133,7 +3133,7 @@ export default function UnifiedInbox() {
                 </div>
               </div>
               <div>
-                <label className="block text-[10px] font-black uppercase tracking-widest text-muted-foreground mb-1.5">Phone / WhatsApp</label>
+                <label className="block text-[11px] font-black uppercase tracking-widest text-muted-foreground mb-1.5">Phone / WhatsApp</label>
                 <div className="relative">
                   <Phone className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground" />
                   <input value={profileForm.phone} onChange={e => setProfileForm(f => ({ ...f, phone: e.target.value }))}
@@ -3142,7 +3142,7 @@ export default function UnifiedInbox() {
                 </div>
               </div>
               <div>
-                <label className="block text-[10px] font-black uppercase tracking-widest text-muted-foreground mb-1.5">School / Organisation</label>
+                <label className="block text-[11px] font-black uppercase tracking-widest text-muted-foreground mb-1.5">School / Organisation</label>
                 <div className="relative">
                   <School className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground" />
                   <input value={profileForm.school_name} onChange={e => setProfileForm(f => ({ ...f, school_name: e.target.value }))}
@@ -3312,7 +3312,7 @@ export default function UnifiedInbox() {
               )}
 
               <div>
-                <label className="block text-[10px] font-black uppercase tracking-widest mb-2" style={{ color: '#00a884' }}>
+                <label className="block text-[11px] font-black uppercase tracking-widest mb-2" style={{ color: '#00a884' }}>
                   Phone / WhatsApp Number
                 </label>
                 <div className="relative">

@@ -1,7 +1,7 @@
 'use client';
 
-import { useCallback, useEffect, useState } from 'react';
-import { useOfficeOptional } from './OfficeContext';
+import { useCallback, useState } from 'react';
+import { useOfficeOptional, useOfficeReload } from './OfficeContext';
 
 interface StaffRow {
   id: string;
@@ -34,12 +34,11 @@ type Props = { embedded?: boolean };
 
 export function DutyBoardPanel({ embedded = false }: Props) {
   const office = useOfficeOptional();
-  const revision = office?.revision ?? 0;
-  const lastChange = office?.lastChange;
   const [board, setBoard] = useState<DutyBoard | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [saving, setSaving] = useState('');
+  const [hours, setHours] = useState(8);
 
   const notify = office?.notifyOfficeChange;
 
@@ -58,10 +57,7 @@ export function DutyBoardPanel({ embedded = false }: Props) {
     }
   }, []);
 
-  useEffect(() => {
-    if (lastChange && !['duty', 'cases', 'desk'].includes(lastChange)) return;
-    void load();
-  }, [load, revision, lastChange]);
+  useOfficeReload(['duty', 'cases', 'desk'], load);
 
   async function updateAvailability(row: StaffRow) {
     setSaving(row.id);
@@ -90,7 +86,7 @@ export function DutyBoardPanel({ embedded = false }: Props) {
       const response = await fetch('/api/admin/operations-duty', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ staffId: row.id, dutyKind: 'general_service', hours: 8, isPrimary }),
+        body: JSON.stringify({ staffId: row.id, dutyKind: 'general_service', hours, isPrimary }),
       });
       const json = await response.json().catch(() => ({}));
       if (!response.ok) throw new Error(json.error || 'Unable to start duty.');
@@ -109,7 +105,7 @@ export function DutyBoardPanel({ embedded = false }: Props) {
         <div className="flex flex-wrap items-start justify-between gap-4">
           <div>
             <p className="text-xs font-black uppercase tracking-[0.25em] text-primary">Operations control</p>
-            <h1 className="mt-2 text-3xl font-black">Staff duty board</h1>
+            <h1 className="mt-1 text-2xl font-bold tabular-nums sm:text-3xl">Staff duty board</h1>
             <p className="mt-2 max-w-2xl text-sm text-muted-foreground">
               Built for an eight-person active team, while always using the actual active staff found in the database.
             </p>
@@ -118,7 +114,7 @@ export function DutyBoardPanel({ embedded = false }: Props) {
       ) : (
         <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
           <p className="text-sm text-muted-foreground">
-            Mark availability and choose primary or backup duty. The top available person receives the next routine case.
+            Choose who is on duty, and who is away.
           </p>
           {office && (office.summary?.unassigned ?? 0) > 0 ? (
             <button
@@ -126,54 +122,65 @@ export function DutyBoardPanel({ embedded = false }: Props) {
               onClick={() => office.setWorkspace('cases')}
               className="min-h-11 touch-manipulation rounded-xl bg-primary px-4 py-2 text-sm font-black text-primary-foreground"
             >
-              Assign {office.summary?.unassigned} unowned requests
+              Assign {office.summary?.unassigned} waiting requests
             </button>
           ) : null}
         </div>
       )}
 
-      {loading ? <p className="text-sm text-muted-foreground">Loading current capacity...</p> : null}
+      {loading && !board ? <p className="text-sm text-muted-foreground">Loading staff…</p> : null}
       {error ? <p role="alert" className="rounded-xl bg-red-500/10 p-4 text-sm text-red-600 dark:text-red-400">{error}</p> : null}
       {board ? (
         <>
-          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+          <div className="grid grid-cols-2 gap-2 sm:gap-3 lg:grid-cols-4">
             <Metric label="Active staff" value={`${board.totalEligible}/${board.expectedActiveStaff}`} />
             <Metric label="Available now" value={board.available} />
-            <Metric label="At capacity" value={board.atCapacity} />
-            <Metric label="Current owner" value={board.selected?.fullName || 'Admin review'} />
+            <Metric label="Fully busy" value={board.atCapacity} />
+            <Metric label="Next request goes to" value={board.selected?.fullName || 'Admin review'} />
           </div>
 
           {board.warnings.map((warning) => (
-            <p key={warning} className="rounded-xl border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900 dark:text-amber-200">
+            <p key={warning} className="rounded-xl border border-amber-500/40 bg-amber-500/10 p-3 text-sm text-amber-900 dark:text-amber-200">
               {warning}
             </p>
           ))}
 
           <div className="overflow-hidden rounded-2xl border border-border bg-card">
-            <div className="border-b border-border p-5">
-              <h2 className="font-black">Ranked duty capacity</h2>
-              <p className="mt-1 text-xs text-muted-foreground">
-                The top person receives the next routine case. Complaints remain restricted to the effective admin.
+            <div className="border-b border-border p-4 sm:p-5">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <h2 className="font-bold">Who gets the next request</h2>
+                <label className="flex items-center gap-2 text-sm">Duty lasts
+                  <select value={hours} onChange={(event) => setHours(Number(event.target.value))} className="min-h-11 rounded-xl border border-border bg-background px-3 text-sm">
+                    {[2, 4, 8, 12, 24].map((value) => <option key={value} value={value}>{value} hours</option>)}
+                  </select>
+                </label>
+              </div>
+              <p className="mt-1 text-sm text-muted-foreground">
+                The first person on the list gets it. Complaints always go to an administrator.
               </p>
             </div>
             <div className="divide-y divide-border">
               {board.ranked.map((row, index) => (
-                <div key={row.id} className="flex flex-col gap-4 p-5 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between">
+                <div key={row.id} className="flex flex-col gap-3 p-4 sm:flex-row sm:p-5 sm:flex-wrap sm:items-center sm:justify-between">
                   <div className="min-w-0">
                     <p className="font-black">
                       {index + 1}. {row.fullName}{' '}
-                      <span className="ml-2 text-xs font-bold uppercase text-muted-foreground">{row.role}</span>
+                      <span className="ml-1 text-sm font-normal text-muted-foreground">{row.role === 'admin' ? 'Administrator' : 'Teacher'}</span>
+                      {row.isPrimaryDuty || row.isBackupDuty ? (
+                        <span className="ml-2 rounded-full bg-emerald-500/15 px-2 py-0.5 text-xs font-semibold text-emerald-900 dark:text-emerald-200">{row.isPrimaryDuty ? 'On duty' : 'Backup'}</span>
+                      ) : null}
+                      {!row.isAvailable ? <span className="ml-2 rounded-full bg-muted px-2 py-0.5 text-xs font-semibold text-muted-foreground">Away</span> : null}
                     </p>
                     <p className="mt-1 text-xs text-muted-foreground">
-                      {row.activeCases}/{row.maxActiveCases} active cases
-                      {row.teachesWithinMinutes != null ? ` — teaches in ${row.teachesWithinMinutes} min` : ''}
+                      {row.activeCases}/{row.maxActiveCases} open requests
+                      {row.teachesWithinMinutes != null ? ` · teaches in ${row.teachesWithinMinutes} minutes` : ''}
                     </p>
                     <p className="mt-1 text-xs text-muted-foreground">{row.reasons.join(' · ') || 'available by default'}</p>
                   </div>
                   <div className="flex flex-wrap gap-2">
                     <button
                       type="button"
-                      disabled={saving === row.id}
+                      disabled={saving !== ''}
                       onClick={() => void updateAvailability(row)}
                       className="min-h-11 touch-manipulation rounded-lg bg-muted px-3 py-2 text-xs font-black"
                     >
@@ -181,19 +188,19 @@ export function DutyBoardPanel({ embedded = false }: Props) {
                     </button>
                     <button
                       type="button"
-                      disabled={saving === row.id}
+                      disabled={saving !== ''}
                       onClick={() => void startDuty(row, false)}
                       className="min-h-11 touch-manipulation rounded-lg border border-primary px-3 py-2 text-xs font-black text-primary"
                     >
-                      Backup 8h
+                      Set as backup
                     </button>
                     <button
                       type="button"
-                      disabled={saving === row.id}
+                      disabled={saving !== ''}
                       onClick={() => void startDuty(row, true)}
                       className="min-h-11 touch-manipulation rounded-lg bg-primary px-3 py-2 text-xs font-black text-primary-foreground"
                     >
-                      Primary 8h
+                      Put on duty
                     </button>
                   </div>
                 </div>
@@ -227,9 +234,9 @@ export function DutyBoardPanel({ embedded = false }: Props) {
 
 function Metric({ label, value }: { label: string; value: string | number }) {
   return (
-    <div className="rounded-2xl border border-border bg-card p-5">
+    <div className="rounded-2xl border border-border bg-card p-4 sm:p-5">
       <p className="text-xs font-bold uppercase text-muted-foreground">{label}</p>
-      <p className="mt-2 truncate text-2xl font-black">{value}</p>
+      <p className="mt-1 break-words text-lg font-bold sm:text-2xl">{value}</p>
     </div>
   );
 }

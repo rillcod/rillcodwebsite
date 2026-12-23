@@ -1,9 +1,11 @@
 import { allRows } from '@/lib/supabase/fetch-all-rows';
 import type { SupabaseClient } from '@supabase/supabase-js';
+import { renderMarkdown } from '@/lib/newsletter-markdown';
 import { isInAppEmail } from '@/lib/email/rillcod-transactional-email';
 
 type AnySupabase = SupabaseClient<any>;
-export type NewsletterTarget = 'all' | 'students' | 'teachers' | 'schools';
+export type NewsletterTarget = 'all' | 'parents' | 'students' | 'teachers' | 'schools';
+export const NEWSLETTER_TARGETS: NewsletterTarget[] = ['all', 'parents', 'students', 'teachers', 'schools'];
 
 const NO_MATCH = '00000000-0000-0000-0000-000000000000';
 
@@ -28,7 +30,9 @@ export async function resolveRecipients(
   opts: { target: NewsletterTarget; schoolScope: string[] | null; purpose?: 'marketing' | 'service' | 'retention' },
 ): Promise<string[]> {
   let q = admin.from('portal_users').select('id').eq('is_active', true);
-  if (opts.target === 'students') q = q.eq('role', 'student');
+  q = q.neq('is_deleted', true);
+  if (opts.target === 'parents') q = q.eq('role', 'parent');
+  else if (opts.target === 'students') q = q.eq('role', 'student');
   else if (opts.target === 'teachers') q = q.eq('role', 'teacher');
   else if (opts.target === 'schools') q = q.eq('role', 'school');
   else q = q.in('role', ['student', 'teacher', 'school', 'parent']);
@@ -36,7 +40,9 @@ export async function resolveRecipients(
   if (opts.schoolScope !== null) {
     q = opts.schoolScope.length ? q.in('school_id', opts.schoolScope) : q.in('id', [NO_MATCH]);
   }
-  const { data } = await allRows(q);
+  const { data, error } = await allRows(q);
+  // An unread list must never pass for an empty one.
+  if (error) throw new Error('The list of people could not be read. Nothing was sent.');
   let ids = (data ?? []).map((u: any) => u.id);
   if (opts.purpose === 'marketing' && ids.length) {
     const consented = new Set<string>();
@@ -58,14 +64,14 @@ export async function resolveRecipients(
   return ids;
 }
 
-const isRealEmail = (e?: string | null) => {
+export const isRealEmail = (e?: string | null) => {
   const x = (e || '').trim().toLowerCase();
   // isInAppEmail treats @rillcod.com as an internal identifier EXCEPT
   // support@rillcod.com, which is a real monitored inbox.
   return !!x && x.includes('@') && !x.endsWith('@noemail.local') && !isInAppEmail(x);
 };
 
-const chunk = <T,>(arr: T[], n: number): T[][] => {
+export const chunk = <T,>(arr: T[], n: number): T[][] => {
   const out: T[][] = [];
   for (let i = 0; i < arr.length; i += n) out.push(arr.slice(i, i + n));
   return out;
@@ -81,7 +87,7 @@ export async function deliverNewsletter(
   params: { newsletterId: string; userIds: string[]; suppressedUserIds?: string[]; sendEmail?: boolean; purpose?: 'marketing' | 'service' | 'retention' },
 ): Promise<{ delivered: number; emailed: number; failed: number }> {
   const { newsletterId, userIds } = params;
-  const { data: newsletter } = await admin.from('newsletters').select('title,content,purpose,campaign_id,author_id').eq('id', newsletterId).single();
+  const { data: newsletter } = await admin.from('newsletters').select('title,content,purpose,campaign_id,author_id,status,published_at').eq('id', newsletterId).single();
   const purpose = params.purpose || (newsletter as any)?.purpose || 'service';
   let campaignId = (newsletter as any)?.campaign_id || null;
   if (purpose === 'marketing' && !campaignId) {
@@ -116,7 +122,11 @@ export async function deliverNewsletter(
   }
 
   await admin.from('newsletters')
-    .update({ status: 'published', published_at: new Date().toISOString(), scheduled_for: null })
+    .update({
+      status: 'published', scheduled_for: null,
+      // Sending again to more people does not make it a new newsletter.
+      published_at: ((newsletter as any)?.status === 'published' && (newsletter as any)?.published_at) || new Date().toISOString(),
+    })
     .eq('id', newsletterId);
 
   let emailed = 0;
@@ -126,10 +136,8 @@ export async function deliverNewsletter(
       const { notificationsService } = await import('@/services/notifications.service');
       const { buildAnnouncementEmail } = await import('@/lib/email/rillcod-transactional-email');
       const title = (nl as any)?.title || 'Rillcod Technologies Newsletter';
-      // Plain-text body for email (the announcement template paragraph-wraps it).
-      const plain = String((nl as any)?.content || '')
-        .replace(/^#{1,6}\s+/gm, '').replace(/\*\*(.+?)\*\*/g, '$1').replace(/\*(.+?)\*/g, '$1')
-        .replace(/`([^`]+)`/g, '$1').replace(/^[*-]\s+/gm, '• ').replace(/\[(.+?)\]\(.+?\)/g, '$1').trim();
+      // The same headings, lists and links as the page itself.
+      const bodyHtml = renderMarkdown(String((nl as any)?.content || ''));
       const portalUrl = (process.env.NEXT_PUBLIC_APP_URL || 'https://academy.rillcod.com') + '/dashboard/newsletters';
       // Only recipients with a real inbox (student @rillcod logins have none).
       const recipients: { name: string; email: string }[] = [];
@@ -142,7 +150,7 @@ export async function deliverNewsletter(
           notificationsService.sendExternalEmail({
             to: r.email,
             subject: title,
-            html: buildAnnouncementEmail({ recipientName: r.name, schoolName: 'Rillcod Technologies', announcementTitle: title, body: plain, portalUrl }),
+            html: buildAnnouncementEmail({ recipientName: r.name, schoolName: 'Rillcod Technologies', announcementTitle: title, body: '', bodyHtml, portalUrl }),
             automated: true, campaignKey: campaignId || undefined, eventType: 'newsletter', referenceId: newsletterId,
           }),
         ));

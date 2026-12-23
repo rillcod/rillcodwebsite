@@ -42,11 +42,11 @@ export function CrmListToolbar({
           className="w-full pl-8 pr-3 py-2 text-sm bg-background border border-border rounded-lg text-foreground placeholder:text-muted-foreground/60 focus:outline-none focus:border-primary transition-colors"
         />
       </div>
-      <div className="flex flex-wrap gap-2">
+      <div className="flex gap-2">
         <select
           value={roleFilter}
           onChange={e => onRoleFilterChange(e.target.value)}
-          className="flex-1 min-w-[140px] text-xs bg-background border border-border rounded-lg px-2 py-1.5 text-muted-foreground focus:outline-none focus:border-primary transition-colors"
+          className="flex-1 min-w-0 text-xs bg-background border border-border rounded-lg px-2 py-1.5 text-muted-foreground focus:outline-none focus:border-primary transition-colors"
         >
           <option value="all">Parents &amp; Students</option>
           <option value="parent">Parents only</option>
@@ -59,8 +59,8 @@ export function CrmListToolbar({
           <button
             type="button"
             onClick={onRefresh}
-            title="Refresh"
-            className="p-1.5 rounded-lg bg-background border border-border text-muted-foreground hover:text-foreground hover:bg-muted transition-colors"
+            title="Refresh" aria-label="Refresh"
+            className="grid h-11 w-11 shrink-0 place-items-center rounded-lg bg-background border border-border text-muted-foreground hover:text-foreground hover:bg-muted transition-colors"
           >
             <RefreshCw size={13} />
           </button>
@@ -69,8 +69,8 @@ export function CrmListToolbar({
           <button
             type="button"
             onClick={onExportCsv}
-            title="Export CSV"
-            className="p-1.5 rounded-lg bg-background border border-border text-muted-foreground hover:text-emerald-600 dark:hover:text-emerald-400 hover:bg-muted transition-colors"
+            title="Save as a spreadsheet" aria-label="Save as a spreadsheet"
+            className="grid h-11 w-11 shrink-0 place-items-center rounded-lg bg-background border border-border text-muted-foreground hover:text-emerald-600 dark:hover:text-emerald-400 hover:bg-muted transition-colors"
           >
             <Download size={13} />
           </button>
@@ -79,8 +79,8 @@ export function CrmListToolbar({
           <button
             type="button"
             onClick={onPrint}
-            title="Print Directory"
-            className="p-1.5 rounded-lg bg-background border border-border text-muted-foreground hover:text-primary hover:bg-muted transition-colors"
+            title="Print the list" aria-label="Print the list"
+            className="grid h-11 w-11 shrink-0 place-items-center rounded-lg bg-background border border-border text-muted-foreground hover:text-primary hover:bg-muted transition-colors"
           >
             <FileText size={13} />
           </button>

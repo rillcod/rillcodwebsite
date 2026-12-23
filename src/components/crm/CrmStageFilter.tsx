@@ -16,7 +16,7 @@ export function CrmStageFilter({ value, onChange, counts, totalCount, className 
   const stages: (CrmPipelineStage | 'all')[] = ['all', ...CRM_PIPELINE_STAGE_META.map(s => s.value)];
 
   return (
-    <div className={`flex gap-1 flex-wrap max-h-24 overflow-y-auto sm:max-h-none ${className}`}>
+    <div className={`flex gap-1.5 overflow-x-auto scrollbar-hide md:flex-wrap ${className}`}>
       {stages.map(s => {
         const meta = CRM_PIPELINE_STAGE_META.find(p => p.value === s);
         const count =
@@ -29,7 +29,7 @@ export function CrmStageFilter({ value, onChange, counts, totalCount, className 
             key={s}
             type="button"
             onClick={() => onChange(s)}
-            className={`px-2 py-0.5 rounded-full text-[10px] font-semibold border transition-colors ${
+            className={`min-h-10 shrink-0 touch-manipulation px-3 rounded-full text-xs font-semibold border transition-colors ${
               active
                 ? (meta?.color || 'bg-muted text-foreground border-border')
                 : 'bg-transparent text-muted-foreground border-border hover:border-muted-foreground/60'

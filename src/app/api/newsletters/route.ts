@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { createClient } from '@supabase/supabase-js';
 import { createClient as createServerClient } from '@/lib/supabase/server';
 import { authorSchoolScope } from '@/lib/newsletters/push';
+import { allRows, fetchRowsByIds } from '@/lib/supabase/fetch-all-rows';
 
 export const dynamic = 'force-dynamic';
 
@@ -20,61 +21,64 @@ async function getCaller() {
 
 const isManager = (role: string) => ['admin', 'teacher', 'school'].includes(role);
 
+type Delivery = { newsletter_id: string | null; is_viewed: boolean | null };
+
+/** Newsletters this person has received, newest first, with whether they have opened each. */
+async function receivedBy(admin: ReturnType<typeof adminClient>, userId: string) {
+  const { data: deliveries, error } = await allRows(admin.from('newsletter_delivery').select('newsletter_id, is_viewed').eq('user_id', userId));
+  if (error) throw error;
+  const viewed = new Map(((deliveries ?? []) as Delivery[]).filter((d) => d.newsletter_id).map((d) => [d.newsletter_id!, d.is_viewed === true]));
+  if (!viewed.size) return [];
+  const { data, error: readError } = await fetchRowsByIds<any>([...viewed.keys()], (ids) => admin.from('newsletters')
+    .select('id, title, content, status, purpose, created_at, published_at').in('id', ids).eq('status', 'published'));
+  if (readError) throw readError;
+  return data.map((n) => ({ ...n, _unread: viewed.get(n.id) !== true, _can_edit: false }));
+}
+
 // GET /api/newsletters — role-scoped list (server-side, no client RLS dependency).
-//   admin   → all; teacher/school → their school(s) + own; student/parent → delivered + published.
-//   managers additionally get _total / _viewed delivery analytics per newsletter.
+//   admin          → every newsletter.
+//   teacher/school → what they wrote, what their school(s) sent, and what they received.
+//   student/parent → what they received. Opening one (PATCH viewed) is what marks it read.
 export async function GET() {
   try {
     const caller = await getCaller();
     if (!caller) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
     const admin = caller.admin;
+    const byDate = (a: any, b: any) => String(b.published_at ?? b.created_at ?? '').localeCompare(String(a.published_at ?? a.created_at ?? ''));
 
-    if (isManager(caller.role)) {
-      let q = admin.from('newsletters').select('*').order('created_at', { ascending: false });
-      if (caller.role !== 'admin') {
-        const scope = await authorSchoolScope(admin, caller);
-        const ids = scope ?? [];
-        // own authored OR within assigned school(s)
-        const parts = [`author_id.eq.${caller.id}`];
-        if (ids.length) parts.push(`school_id.in.(${ids.join(',')})`);
-        q = q.or(parts.join(',')) as any;
-      }
-      const { data: rows, error } = await q;
-      if (error) return NextResponse.json({ error: error.message }, { status: 500 });
-      const list = rows ?? [];
-
-      // Delivery analytics (total + viewed) per newsletter.
-      const nlIds = list.map((n: any) => n.id);
-      const totals: Record<string, number> = {};
-      const viewed: Record<string, number> = {};
-      for (let i = 0; i < nlIds.length; i += 100) {
-        const batch = nlIds.slice(i, i + 100);
-        const { data: dels } = await admin.from('newsletter_delivery').select('newsletter_id, is_viewed').in('newsletter_id', batch);
-        for (const d of dels ?? []) {
-          totals[d.newsletter_id] = (totals[d.newsletter_id] ?? 0) + 1;
-          if (d.is_viewed) viewed[d.newsletter_id] = (viewed[d.newsletter_id] ?? 0) + 1;
-        }
-      }
-      return NextResponse.json({
-        data: list.map((n: any) => ({ ...n, _total: totals[n.id] ?? 0, _viewed: viewed[n.id] ?? 0 })),
-        role: caller.role,
-      });
+    if (!isManager(caller.role)) {
+      return NextResponse.json({ data: (await receivedBy(admin, caller.id)).sort(byDate), role: caller.role });
     }
 
-    // Recipient (student/parent): their delivered + published newsletters; mark viewed.
-    const { data: deliveries } = await admin.from('newsletter_delivery')
-      .select('newsletter_id,campaign_id,is_viewed').eq('user_id', caller.id);
-    const ids = (deliveries ?? []).map((d: any) => d.newsletter_id).filter(Boolean);
-    if (ids.length === 0) return NextResponse.json({ data: [], role: caller.role });
-    const { data: nls } = await admin.from('newsletters')
-      .select('*').in('id', ids).eq('status', 'published').order('published_at', { ascending: false });
-    const newlyViewed = (deliveries ?? []).filter((delivery: any) => !delivery.is_viewed);
-    await admin.from('newsletter_delivery').update({ is_viewed: true, status: 'read', viewed_at: new Date().toISOString() }).eq('user_id', caller.id).in('newsletter_id', ids);
-    const campaignViews = newlyViewed.filter((delivery: any) => delivery.campaign_id).map((delivery: any) => ({
-      campaign_id: delivery.campaign_id, portal_user_id: caller.id, event_type: 'viewed', channel: 'in_app', source_id: delivery.newsletter_id,
+    let q = admin.from('newsletters').select('*');
+    if (caller.role !== 'admin') {
+      const ids = (await authorSchoolScope(admin, caller)) ?? [];
+      const parts = [`author_id.eq.${caller.id}`];
+      // A colleague's unfinished draft stays with them.
+      if (ids.length) parts.push(`and(school_id.in.(${ids.join(',')}),status.eq.published)`);
+      q = q.or(parts.join(',')) as any;
+    }
+    const { data: rows, error } = await allRows(q);
+    if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+    const list = (rows ?? []) as any[];
+
+    const { data: sent, error: sentError } = await fetchRowsByIds<Delivery>(list.map((n) => n.id), (ids) =>
+      allRows(admin.from('newsletter_delivery').select('newsletter_id, is_viewed').in('newsletter_id', ids)));
+    const total = new Map<string, number>();
+    const seen = new Map<string, number>();
+    for (const d of sent) {
+      total.set(d.newsletter_id!, (total.get(d.newsletter_id!) ?? 0) + 1);
+      if (d.is_viewed) seen.set(d.newsletter_id!, (seen.get(d.newsletter_id!) ?? 0) + 1);
+    }
+    const own = list.map((n) => ({
+      ...n,
+      _can_edit: caller.role === 'admin' || n.author_id === caller.id,
+      // Left out rather than shown as nought when the figures could not be read.
+      ...(sentError ? {} : { _total: total.get(n.id) ?? 0, _viewed: seen.get(n.id) ?? 0 }),
     }));
-    if (campaignViews.length) await admin.from('marketing_events').insert(campaignViews);
-    return NextResponse.json({ data: nls ?? [], role: caller.role });
+    const have = new Set(own.map((n) => n.id));
+    const received = caller.role === 'admin' ? [] : (await receivedBy(admin, caller.id)).filter((n) => !have.has(n.id));
+    return NextResponse.json({ data: [...own, ...received].sort(byDate), role: caller.role });
   } catch (err: any) {
     return NextResponse.json({ error: err.message || 'Unexpected error' }, { status: 500 });
   }
@@ -108,7 +112,7 @@ export async function POST(request: NextRequest) {
     }
 
     const { data, error } = await admin.from('newsletters')
-      .insert({ title, content, purpose, author_id: caller.id, school_id: caller.school_id ?? null, status: 'draft' })
+      .insert({ title, content, purpose, author_id: caller.id, school_id: caller.role === 'admin' ? null : caller.school_id ?? null, status: 'draft' })
       .select().single();
     if (error) return NextResponse.json({ error: error.message }, { status: 500 });
     return NextResponse.json({ data }, { status: 201 });

@@ -767,6 +767,8 @@ export function buildAnnouncementEmail(opts: {
   schoolName: string;
   announcementTitle: string;
   body: string;
+  /** Ready, already-escaped HTML used in place of `body`. Never pass typed text here. */
+  bodyHtml?: string;
   urgency?: 'normal' | 'important' | 'urgent';
   portalUrl: string;
   appUrl?: string;
@@ -789,7 +791,7 @@ export function buildAnnouncementEmail(opts: {
         Hello <strong style="color:${BRAND.white};">${escapeHtml(opts.recipientName)}</strong>,
       </p>
       <div style="background:${BRAND.cardAlt};border-left:3px solid ${urg.color};padding:16px 20px;margin:0 0 16px;border-radius:0 6px 6px 0;">
-        ${nl2p(opts.body)}
+        ${opts.bodyHtml ? `<div style="color:#d4d4d8;font-size:15px;line-height:1.65;">${opts.bodyHtml}</div>` : nl2p(opts.body)}
       </div>
     `,
     cta:        { href: opts.portalUrl, label: 'View in Portal', color: urg.color },

@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
 import { useOfficeOptional } from './OfficeContext';
 
@@ -61,6 +61,11 @@ export function CommunicationTemplatesPanel({ embedded = false }: Props) {
   const [pendingRecovery, setPendingRecovery] = useState(0);
   const [recoveryHref, setRecoveryHref] = useState('/dashboard/office?workspace=settings&section=health');
   const [form, setForm] = useState(EMPTY);
+  const [writing, setWriting] = useState(false);
+  const formBox = useRef<HTMLElement>(null);
+  useEffect(() => {
+    if (writing) formBox.current?.scrollIntoView({ block: 'start', behavior: 'smooth' });
+  }, [writing, form.templateId]);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState('');
   const [error, setError] = useState('');
@@ -118,10 +123,18 @@ export function CommunicationTemplatesPanel({ embedded = false }: Props) {
   async function saveVersion() {
     const action = form.templateId ? 'new_version' : 'create';
     const ok = await request({ action, ...form }, 'editor');
-    if (ok) setForm(EMPTY);
+    if (ok) { setForm(EMPTY); setWriting(false); }
+  }
+
+  function closeForm() {
+    if (form.body.trim() && !confirm('Close this and lose what you wrote?')) return;
+    setForm(EMPTY);
+    setWriting(false);
   }
 
   function edit(template: Template) {
+    if (writing && form.templateId !== template.id && form.body.trim() && !confirm('Leave the message you are writing?')) return;
+    setWriting(true);
     const latest = template.versions[0] || template.currentVersion;
     setForm({
       templateId: template.id,
@@ -160,7 +173,7 @@ export function CommunicationTemplatesPanel({ embedded = false }: Props) {
           </div>
           <button
             type="button"
-            onClick={() => setForm(EMPTY)}
+            onClick={() => { if (!writing) setForm(EMPTY); setWriting(true); }}
             className="min-h-11 touch-manipulation rounded-xl bg-primary px-4 py-2 text-sm font-black text-primary-foreground"
           >
             New template
@@ -171,7 +184,7 @@ export function CommunicationTemplatesPanel({ embedded = false }: Props) {
           <p className="text-sm text-muted-foreground">Review wording, who changed it, delivery results, and recover failed sends from one place.</p>
           <button
             type="button"
-            onClick={() => setForm(EMPTY)}
+            onClick={() => { if (!writing) setForm(EMPTY); setWriting(true); }}
             className="min-h-11 touch-manipulation rounded-xl bg-primary px-4 py-2 text-sm font-black text-primary-foreground"
           >
             New template
@@ -220,7 +233,8 @@ export function CommunicationTemplatesPanel({ embedded = false }: Props) {
         </div>
       </section>
 
-      <section className="rounded-2xl border border-border bg-card p-5">
+      {writing && (
+      <section ref={formBox} className="scroll-mt-20 rounded-2xl border border-border bg-card p-4 sm:p-5">
         <div className="flex items-start justify-between gap-3">
           <div>
             <h2 className="font-black">{form.templateId ? 'Create a new version' : 'Create a template'}</h2>
@@ -228,11 +242,9 @@ export function CommunicationTemplatesPanel({ embedded = false }: Props) {
               Use variables such as {'{{customer_name}}'}. Every variable must render before approval.
             </p>
           </div>
-          {form.templateId ? (
-            <button type="button" onClick={() => setForm(EMPTY)} className="min-h-11 touch-manipulation text-xs font-bold text-muted-foreground">
+          <button type="button" onClick={closeForm} className="min-h-11 touch-manipulation text-xs font-bold text-muted-foreground">
               Cancel editing
             </button>
-          ) : null}
         </div>
         <div className="mt-4 grid gap-4 md:grid-cols-2">
           {!form.templateId ? (
@@ -321,11 +333,13 @@ export function CommunicationTemplatesPanel({ embedded = false }: Props) {
         </button>
       </section>
 
+      )}
+
       <section className="space-y-3">
         <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
           <div>
-            <h2 className="font-black">Registered templates</h2>
-            <p className="text-xs text-muted-foreground">Only a tested version can become the approved current version.</p>
+            <h2 className="font-black">Message templates</h2>
+            <p className="text-xs text-muted-foreground">Test the wording first, then choose it for use.</p>
           </div>
           <div className="grid gap-2 sm:grid-cols-[minmax(14rem,1fr)_auto]">
             <input
@@ -340,14 +354,14 @@ export function CommunicationTemplatesPanel({ embedded = false }: Props) {
               onChange={(event) => setStatusFilter(event.target.value as typeof statusFilter)}
               className="min-h-11 rounded-xl border border-border bg-background px-3 text-sm"
             >
-              <option value="all">All states</option>
-              <option value="draft">Draft</option>
-              <option value="approved">Approved</option>
-              <option value="retired">Retired</option>
+              <option value="all">All</option>
+              <option value="draft">Not in use yet</option>
+              <option value="approved">In use</option>
+              <option value="retired">Stopped</option>
             </select>
           </div>
         </div>
-        {loading ? (
+        {loading && !templates.length ? (
           <p className="rounded-2xl border border-border bg-card p-8 text-sm text-muted-foreground">Loading templates...</p>
         ) : (
           visibleTemplates.map((template) => {
@@ -359,7 +373,7 @@ export function CommunicationTemplatesPanel({ embedded = false }: Props) {
                     <div className="flex flex-wrap items-center gap-2">
                       <h3 className="font-black">{template.name}</h3>
                       <span
-                        className={`rounded-full border px-2 py-0.5 text-[10px] font-black uppercase ${
+                        className={`rounded-full border px-2 py-0.5 text-[11px] font-black uppercase ${
                           template.status === 'approved'
                             ? 'border-emerald-500/30 bg-emerald-500/10 text-emerald-600 dark:text-emerald-400'
                             : template.status === 'retired'
@@ -367,14 +381,14 @@ export function CommunicationTemplatesPanel({ embedded = false }: Props) {
                               : 'border-amber-500/30 bg-amber-500/10 text-amber-600 dark:text-amber-400'
                         }`}
                       >
-                        {template.status}
+                        {{ draft: 'Not in use yet', approved: 'In use', retired: 'Stopped' }[template.status]}
                       </span>
-                      <span className="rounded-full bg-muted px-2 py-0.5 text-[10px] font-bold uppercase">{template.channel}</span>
+                      <span className="rounded-full bg-muted px-2 py-0.5 text-[11px] font-bold uppercase">{template.channel}</span>
                     </div>
                     <p className="mt-1 font-mono text-[11px] text-muted-foreground">{template.template_key}</p>
                     <p className="mt-2 text-sm text-muted-foreground">{template.description || 'No description.'}</p>
                     <p className="mt-2 text-xs text-muted-foreground">
-                      Variables: {template.required_variables?.length ? template.required_variables.join(', ') : 'none'}
+                      Filled in automatically: {template.required_variables?.length ? template.required_variables.join(', ') : 'none'}
                     </p>
                     <p className="mt-2 text-xs text-muted-foreground">
                       {template.createdByName ? `Created by ${template.createdByName}` : 'Creator not recorded'}
@@ -398,7 +412,7 @@ export function CommunicationTemplatesPanel({ embedded = false }: Props) {
                       onClick={() => edit(template)}
                       className="min-h-11 touch-manipulation rounded-lg border border-border px-3 py-2 text-xs font-black"
                     >
-                      New version
+                      Change wording
                     </button>
                     {latest ? (
                       <button
@@ -407,7 +421,7 @@ export function CommunicationTemplatesPanel({ embedded = false }: Props) {
                         onClick={() => void request({ action: 'test', versionId: latest.id }, latest.id)}
                         className="min-h-11 touch-manipulation rounded-lg border border-primary px-3 py-2 text-xs font-black text-primary disabled:opacity-50"
                       >
-                        Test v{latest.version_number}
+                        Test and preview
                       </button>
                     ) : null}
                     {latest?.test_status === 'passed' && template.current_version_id !== latest.id ? (
@@ -417,7 +431,7 @@ export function CommunicationTemplatesPanel({ embedded = false }: Props) {
                         onClick={() => void request({ action: 'approve', versionId: latest.id }, latest.id)}
                         className="min-h-11 touch-manipulation rounded-lg bg-emerald-700 px-3 py-2 text-xs font-black text-white disabled:opacity-50"
                       >
-                        Approve v{latest.version_number}
+                        Use this version
                       </button>
                     ) : null}
                     {(template.delivery?.failed ?? 0) > 0 ? (
@@ -432,10 +446,10 @@ export function CommunicationTemplatesPanel({ embedded = false }: Props) {
                       <button
                         type="button"
                         disabled={saving === template.id}
-                        onClick={() => void request({ action: 'retire', templateId: template.id }, template.id)}
+                        onClick={() => { if (confirm(`Stop using “${template.name}”? You can bring it back later.`)) void request({ action: 'retire', templateId: template.id }, template.id); }}
                         className="min-h-11 touch-manipulation rounded-lg border border-rose-500/30 px-3 py-2 text-xs font-black text-rose-600 dark:text-rose-400 disabled:opacity-50"
                       >
-                        Retire
+                        Stop using
                       </button>
                     ) : (
                       <button
@@ -444,48 +458,26 @@ export function CommunicationTemplatesPanel({ embedded = false }: Props) {
                         onClick={() => void request({ action: 'restore', templateId: template.id }, template.id)}
                         className="min-h-11 touch-manipulation rounded-lg border border-emerald-500/30 px-3 py-2 text-xs font-black text-emerald-700 dark:text-emerald-400 disabled:opacity-50"
                       >
-                        Restore
+                        Use again
                       </button>
                     )}
                   </div>
                 </div>
-                <div className="mt-4 overflow-x-auto">
-                  <table className="w-full text-left text-xs">
-                    <thead className="text-muted-foreground">
-                      <tr>
-                        <th className="py-2">Version</th>
-                        <th className="py-2">Test</th>
-                        <th className="py-2">Change</th>
-                        <th className="py-2">Changed by</th>
-                        <th className="py-2">Created</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {template.versions.map((version) => (
-                        <tr key={version.id} className="border-t border-border">
-                          <td className="py-2 font-bold">
-                            v{version.version_number}
-                            {template.current_version_id === version.id ? ' (current)' : ''}
-                          </td>
-                          <td
-                            className={`py-2 font-bold ${
-                              version.test_status === 'passed'
-                                ? 'text-emerald-600 dark:text-emerald-400'
-                                : version.test_status === 'failed'
-                                  ? 'text-rose-600 dark:text-rose-400'
-                                  : 'text-amber-600 dark:text-amber-400'
-                            }`}
-                          >
-                            {version.test_status}
-                          </td>
-                          <td className="py-2">{version.change_note || '-'}</td>
-                          <td className="py-2">{version.createdByName || 'Not recorded'}</td>
-                          <td className="py-2">{new Date(version.created_at).toLocaleDateString()}</td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
+                <details className="mt-3 border-t border-border">
+                  <summary className="flex min-h-11 cursor-pointer items-center text-sm font-semibold">Earlier versions ({template.versions.length})</summary>
+                  <ul className="divide-y divide-border">
+                    {template.versions.map((version) => (
+                      <li key={version.id} className="py-2 text-sm">
+                        <span className="font-semibold">Version {version.version_number}</span>
+                        {template.current_version_id === version.id ? ' · in use' : ''}
+                        {version.test_status === 'passed' ? ' · test passed' : version.test_status === 'failed' ? ' · test failed' : ' · not tested'}
+                        <span className="block break-words text-muted-foreground">
+                          {new Date(version.created_at).toLocaleDateString('en-GB')} · {version.createdByName || 'Writer not recorded'}{version.change_note ? ` · ${version.change_note}` : ''}
+                        </span>
+                      </li>
+                    ))}
+                  </ul>
+                </details>
               </article>
             );
           })

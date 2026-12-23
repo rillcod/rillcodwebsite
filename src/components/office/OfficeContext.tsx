@@ -339,6 +339,26 @@ export function useOffice() {
   return ctx;
 }
 
+/**
+ * Loads a panel when it opens, and again when related office work changes.
+ * It always loads on opening: the last change may have been in another panel.
+ */
+export function useOfficeReload(domains: readonly OfficeChangeDomain[], load: () => unknown) {
+  const office = useContext(OfficeContext);
+  const revision = office?.revision ?? 0;
+  const lastChange = office?.lastChange ?? null;
+  const latest = useRef({ domains, load });
+  const seen = useRef<number | null>(null);
+  useEffect(() => { latest.current = { domains, load }; });
+  useEffect(() => {
+    const opening = seen.current === null;
+    if (!opening && seen.current === revision) return;
+    seen.current = revision;
+    if (!opening && lastChange && !latest.current.domains.includes(lastChange)) return;
+    void latest.current.load();
+  }, [revision, lastChange]);
+}
+
 /** Safe optional hook for panels that may also render outside the shell. */
 export function useOfficeOptional() {
   return useContext(OfficeContext);

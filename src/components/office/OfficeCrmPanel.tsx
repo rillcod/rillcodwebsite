@@ -16,7 +16,7 @@ export function OfficeCrmPanel(_props: Props) {
   return (
     <div className="space-y-3">
       {office ? (
-        <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-border bg-muted/30 px-4 py-2.5 text-xs text-muted-foreground">
+        <div className="hidden flex-wrap items-center justify-between gap-2 rounded-xl border border-border bg-muted/30 px-4 py-2.5 text-xs text-muted-foreground lg:flex">
           <p>Same people as Desk and Help Requests — follow-ups respect your automation switches.</p>
           <div className="flex flex-wrap gap-2">
             <button
@@ -36,7 +36,7 @@ export function OfficeCrmPanel(_props: Props) {
           </div>
         </div>
       ) : null}
-      <div className="-mx-4 flex min-h-[min(520px,70dvh)] flex-1 flex-col overflow-hidden rounded-2xl border border-border sm:mx-0 lg:min-h-[min(640px,75dvh)]">
+      <div className="-mx-3 flex h-[calc(100dvh-var(--app-header-height)-var(--app-bottom-nav-height)-9.5rem)] min-h-[26rem] flex-col overflow-hidden border-y border-border sm:mx-0 sm:rounded-2xl sm:border-x lg:h-[78dvh]">
         <CrmPage />
       </div>
     </div>

@@ -805,7 +805,7 @@ export default function WhatsAppGroupsPage() {
   }
 
   return (
-    <div className="h-full flex flex-col overflow-hidden" style={{ background: '#0b141a', color: '#e9edef' }}>
+    <div className="dark dark-panel h-full flex flex-col overflow-hidden" style={{ background: '#0b141a', color: '#e9edef' }}>
 
       {/* Toast */}
       {toast && (
@@ -830,7 +830,7 @@ export default function WhatsAppGroupsPage() {
             </div>
             <div>
               <p className="font-black text-foreground text-[14px] leading-tight">Group Manager</p>
-              <p className="text-[10px] font-bold uppercase tracking-widest" style={{ color: '#8696a0' }}>
+              <p className="text-[11px] font-bold uppercase tracking-widest" style={{ color: '#8696a0' }}>
                 {isAdmin ? 'Admin · All Schools' : 'School Scope'}
               </p>
             </div>
@@ -838,7 +838,7 @@ export default function WhatsAppGroupsPage() {
 
           {/* Stats */}
           <div className="px-4 py-4 space-y-1" style={{ borderBottom: '1px solid rgba(255,255,255,0.06)' }}>
-            <p className="text-[9px] font-black uppercase tracking-widest mb-3" style={{ color: '#8696a0' }}>Overview</p>
+            <p className="text-[11px] font-black uppercase tracking-widest mb-3" style={{ color: '#8696a0' }}>Overview</p>
             {[
               { label: 'Total Groups',  value: stats.total,    color: '#e9edef' },
               { label: 'Active',         value: stats.active,   color: '#00a884' },
@@ -854,7 +854,7 @@ export default function WhatsAppGroupsPage() {
 
           {/* Status filter */}
           <div className="px-4 py-4 space-y-1" style={{ borderBottom: '1px solid rgba(255,255,255,0.06)' }}>
-            <p className="text-[9px] font-black uppercase tracking-widest mb-2" style={{ color: '#8696a0' }}>Status</p>
+            <p className="text-[11px] font-black uppercase tracking-widest mb-2" style={{ color: '#8696a0' }}>Status</p>
             {(['all', 'active', 'inactive', 'archived'] as const).map(s => (
               <button key={s} onClick={() => { setStatusFilter(s); loadGroups({ status: s, group_type: typeFilter, school_id: schoolFilter }); }}
                 className="w-full text-left px-3 py-2 rounded-lg text-[12px] font-bold capitalize transition-colors"
@@ -866,7 +866,7 @@ export default function WhatsAppGroupsPage() {
 
           {/* Type filter */}
           <div className="px-4 py-4 space-y-1 flex-1 overflow-y-auto" style={{ borderBottom: '1px solid rgba(255,255,255,0.06)' }}>
-            <p className="text-[9px] font-black uppercase tracking-widest mb-2" style={{ color: '#8696a0' }}>Group Type</p>
+            <p className="text-[11px] font-black uppercase tracking-widest mb-2" style={{ color: '#8696a0' }}>Group Type</p>
             <button onClick={() => { setTypeFilter(''); loadGroups({ status: statusFilter, group_type: '', school_id: schoolFilter }); }}
               className="w-full text-left px-3 py-2 rounded-lg text-[12px] font-bold transition-colors"
               style={{ background: !typeFilter ? 'rgba(0,168,132,0.15)' : 'transparent', color: !typeFilter ? '#00a884' : '#8696a0' }}>
@@ -880,7 +880,7 @@ export default function WhatsAppGroupsPage() {
                   className="w-full flex items-center justify-between px-3 py-2 rounded-lg text-[12px] font-bold transition-colors"
                   style={{ background: typeFilter === t.value ? `${t.color}20` : 'transparent', color: typeFilter === t.value ? t.color : '#8696a0' }}>
                   <span>{t.label}</span>
-                  {count > 0 && <span className="text-[10px] px-1.5 py-0.5 rounded-full" style={{ background: `${t.color}25`, color: t.color }}>{count}</span>}
+                  {count > 0 && <span className="text-[11px] px-1.5 py-0.5 rounded-full" style={{ background: `${t.color}25`, color: t.color }}>{count}</span>}
                 </button>
               );
             })}
@@ -889,7 +889,7 @@ export default function WhatsAppGroupsPage() {
           {/* School filter (admin only) */}
           {isAdmin && schools.length > 0 && (
             <div className="px-4 py-4 space-y-1">
-              <p className="text-[9px] font-black uppercase tracking-widest mb-2" style={{ color: '#8696a0' }}>School</p>
+              <p className="text-[11px] font-black uppercase tracking-widest mb-2" style={{ color: '#8696a0' }}>School</p>
               <button onClick={() => { setSchoolFilter(''); loadGroups({ status: statusFilter, group_type: typeFilter, school_id: '' }); }}
                 className="w-full text-left px-3 py-2 rounded-lg text-[12px] font-bold transition-colors"
                 style={{ background: !schoolFilter ? 'rgba(0,168,132,0.15)' : 'transparent', color: !schoolFilter ? '#00a884' : '#8696a0' }}>
@@ -922,7 +922,7 @@ export default function WhatsAppGroupsPage() {
               </div>
               <div className="min-w-0">
                 <h1 className="font-black text-foreground text-[15px] tracking-tight leading-tight truncate">Group Manager</h1>
-                <p className="text-[10px] leading-tight hidden sm:block" style={{ color: '#8696a0' }}>
+                <p className="text-[11px] leading-tight hidden sm:block" style={{ color: '#8696a0' }}>
                   {stats.active} active · {stats.total} total
                 </p>
               </div>
@@ -947,7 +947,7 @@ export default function WhatsAppGroupsPage() {
                 <AlertCircle className="w-4 h-4 shrink-0" />
                 <span className="hidden sm:inline">Audit Gaps</span>
                 {gaps.length > 0 && (
-                  <span className="absolute -top-1 -right-1 w-5 h-5 rounded-full bg-red-700 text-white font-black text-[9px] flex items-center justify-center animate-pulse">
+                  <span className="absolute -top-1 -right-1 w-5 h-5 rounded-full bg-red-700 text-white font-black text-[11px] flex items-center justify-center animate-pulse">
                     {gaps.length}
                   </span>
                 )}
@@ -1097,7 +1097,7 @@ export default function WhatsAppGroupsPage() {
                           return s;
                         });
                       }}
-                        className="shrink-0 flex items-center gap-1 px-2.5 py-1 rounded-full text-[10px] font-black transition-all"
+                        className="shrink-0 flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-black transition-all"
                         style={{ background: allSelected ? 'rgba(0,168,132,0.15)' : 'rgba(255,255,255,0.05)', color: allSelected ? '#00a884' : '#8696a0', border: `1px solid ${allSelected ? 'rgba(0,168,132,0.3)' : 'transparent'}` }}>
                         <span>{q.emoji}</span> {q.label} ({matching.length})
                       </button>
@@ -1169,31 +1169,31 @@ export default function WhatsAppGroupsPage() {
                           <div className="flex items-center gap-1.5 flex-wrap mb-0.5">
                             <span className="font-bold text-foreground text-[14px] truncate max-w-[180px]">{group.name}</span>
                             {group.status !== 'active' && (
-                              <span className="text-[9px] font-black uppercase px-1.5 py-0.5 rounded-full shrink-0"
+                              <span className="text-[11px] font-black uppercase px-1.5 py-0.5 rounded-full shrink-0"
                                 style={{ background: ss.bg, color: ss.text, border: `1px solid ${ss.border}` }}>
                                 {group.status}
                               </span>
                             )}
                           </div>
                           <div className="flex items-center gap-1.5 flex-wrap">
-                            <span className="text-[10px] font-black px-1.5 py-0.5 rounded-full shrink-0"
+                            <span className="text-[11px] font-black px-1.5 py-0.5 rounded-full shrink-0"
                               style={{ background: `${tc.color}18`, color: tc.color }}>
                               {tc.label}
                             </span>
                             {group.class_name && (
-                              <span className="text-[10px]" style={{ color: '#8696a0' }}>{group.class_name}</span>
+                              <span className="text-[11px]" style={{ color: '#8696a0' }}>{group.class_name}</span>
                             )}
                             {group.school_name && isAdmin && (
-                              <span className="text-[10px] truncate" style={{ color: '#8696a0' }}>· {group.school_name}</span>
+                              <span className="text-[11px] truncate" style={{ color: '#8696a0' }}>· {group.school_name}</span>
                             )}
                           </div>
                           {group.last_broadcast_at ? (
                             <div className="flex items-center gap-1 mt-0.5">
                               <Clock className="w-2.5 h-2.5 shrink-0" style={{ color: '#00a884' }} />
-                              <span className="text-[10px]" style={{ color: '#8696a0' }}>Sent {relTime(group.last_broadcast_at)}</span>
+                              <span className="text-[11px]" style={{ color: '#8696a0' }}>Sent {relTime(group.last_broadcast_at)}</span>
                             </div>
                           ) : (
-                            <span className="text-[10px] mt-0.5 block" style={{ color: '#8696a0' }}>No messages sent yet</span>
+                            <span className="text-[11px] mt-0.5 block" style={{ color: '#8696a0' }}>No messages sent yet</span>
                           )}
                         </div>
 
@@ -1269,18 +1269,18 @@ export default function WhatsAppGroupsPage() {
                         <div className="flex-1 min-w-0">
                           <div className="flex items-center gap-2 flex-wrap">
                             <h2 className="font-black text-foreground text-[16px] truncate">{g.name}</h2>
-                            <span className="text-[9px] font-black px-2 py-0.5 rounded-full shrink-0"
+                            <span className="text-[11px] font-black px-2 py-0.5 rounded-full shrink-0"
                               style={{ background: ss.bg, color: ss.text, border: `1px solid ${ss.border}` }}>
                               {g.status}
                             </span>
                           </div>
                           <div className="flex items-center gap-2 flex-wrap mt-0.5">
-                            <span className="text-[10px] font-black px-1.5 py-0.5 rounded-full"
+                            <span className="text-[11px] font-black px-1.5 py-0.5 rounded-full"
                               style={{ background: `${tc.color}18`, color: tc.color }}>{tc.label}</span>
-                            {g.class_name && <span className="text-[10px]" style={{ color: '#8696a0' }}>{g.class_name}</span>}
-                            {g.term && <span className="text-[10px]" style={{ color: '#8696a0' }}>· {g.term}</span>}
-                            {g.school_name && isAdmin && <span className="text-[10px]" style={{ color: '#8696a0' }}>· {g.school_name}</span>}
-                            {g.member_count && <span className="text-[10px]" style={{ color: '#8696a0' }}>· {g.member_count} members</span>}
+                            {g.class_name && <span className="text-[11px]" style={{ color: '#8696a0' }}>{g.class_name}</span>}
+                            {g.term && <span className="text-[11px]" style={{ color: '#8696a0' }}>· {g.term}</span>}
+                            {g.school_name && isAdmin && <span className="text-[11px]" style={{ color: '#8696a0' }}>· {g.school_name}</span>}
+                            {g.member_count && <span className="text-[11px]" style={{ color: '#8696a0' }}>· {g.member_count} members</span>}
                           </div>
                         </div>
                         {/* Actions */}
@@ -1311,9 +1311,9 @@ export default function WhatsAppGroupsPage() {
                             )}
                             {confirmDeleteId === g.id ? (
                               <div className="flex items-center gap-1">
-                                <span className="text-[10px] font-black" style={{ color: '#f87171' }}>Delete?</span>
-                                <button type="button" onClick={() => deleteGroup(g.id, g.name)} className="px-2 py-0.5 rounded-lg text-[10px] font-black" style={{ background: 'rgba(239,68,68,0.2)', color: '#f87171' }}>Yes</button>
-                                <button type="button" onClick={() => setConfirmDeleteId(null)} className="px-2 py-0.5 rounded-lg text-[10px] font-black" style={{ background: 'rgba(255,255,255,0.06)', color: '#8696a0' }}>No</button>
+                                <span className="text-[11px] font-black" style={{ color: '#f87171' }}>Delete?</span>
+                                <button type="button" onClick={() => deleteGroup(g.id, g.name)} className="px-2 py-0.5 rounded-lg text-[11px] font-black" style={{ background: 'rgba(239,68,68,0.2)', color: '#f87171' }}>Yes</button>
+                                <button type="button" onClick={() => setConfirmDeleteId(null)} className="px-2 py-0.5 rounded-lg text-[11px] font-black" style={{ background: 'rgba(255,255,255,0.06)', color: '#8696a0' }}>No</button>
                               </div>
                             ) : (
                               <button type="button" onClick={() => deleteGroup(g.id, g.name)} disabled={!!deletingId}
@@ -1369,7 +1369,7 @@ export default function WhatsAppGroupsPage() {
                           { label: 'Members',  value: g.member_count ? `~${g.member_count}` : '—', color: '#e9edef' },
                         ].map(card => (
                           <div key={card.label} className="px-4 py-3" style={{ background: '#0b141a' }}>
-                            <p className="text-[9px] font-black uppercase tracking-widest mb-1" style={{ color: '#8696a0' }}>{card.label}</p>
+                            <p className="text-[11px] font-black uppercase tracking-widest mb-1" style={{ color: '#8696a0' }}>{card.label}</p>
                             <p className="text-[13px] font-bold" style={{ color: card.color }}>{card.value}</p>
                           </div>
                         ))}
@@ -1430,7 +1430,7 @@ export default function WhatsAppGroupsPage() {
                             <div className={`grid gap-2 ${(activeTpl.fields?.length ?? 0) > 2 ? 'grid-cols-2' : 'grid-cols-1'}`}>
                               {activeTpl.fields?.map(f => (
                                 <div key={f.key}>
-                                  <label className="text-[9px] font-black uppercase tracking-widest block mb-1" style={{ color: '#8696a0' }}>{f.label}</label>
+                                  <label className="text-[11px] font-black uppercase tracking-widest block mb-1" style={{ color: '#8696a0' }}>{f.label}</label>
                                   <input
                                     type={f.type ?? 'text'}
                                     value={tplValues[f.key] ?? ''}
@@ -1488,13 +1488,13 @@ export default function WhatsAppGroupsPage() {
                               </div>
                             </div>
                             <div className="flex items-center gap-2 flex-wrap text-[11px]" style={{ color: '#8696a0' }}>
-                              <span className="flex items-center justify-center w-4 h-4 rounded-full text-[9px] font-black shrink-0" style={{ background: '#00a884', color: '#fff' }}>1</span>
+                              <span className="flex items-center justify-center w-4 h-4 rounded-full text-[11px] font-black shrink-0" style={{ background: '#00a884', color: '#fff' }}>1</span>
                               <span>Write your message</span>
                               <ChevronRight className="w-3 h-3 shrink-0" style={{ color: '#2a3942' }} />
-                              <span className="flex items-center justify-center w-4 h-4 rounded-full text-[9px] font-black shrink-0" style={{ background: '#00a884', color: '#fff' }}>2</span>
+                              <span className="flex items-center justify-center w-4 h-4 rounded-full text-[11px] font-black shrink-0" style={{ background: '#00a884', color: '#fff' }}>2</span>
                               <span>Tap "Copy & Send"</span>
                               <ChevronRight className="w-3 h-3 shrink-0" style={{ color: '#2a3942' }} />
-                              <span className="flex items-center justify-center w-4 h-4 rounded-full text-[9px] font-black shrink-0" style={{ background: '#00a884', color: '#fff' }}>3</span>
+                              <span className="flex items-center justify-center w-4 h-4 rounded-full text-[11px] font-black shrink-0" style={{ background: '#00a884', color: '#fff' }}>3</span>
                               <span>Paste in WhatsApp</span>
                             </div>
                           </div>
@@ -1574,7 +1574,7 @@ export default function WhatsAppGroupsPage() {
             <div className="flex-1 overflow-y-auto p-5 space-y-4">
               {/* Name */}
               <div>
-                <label className="block text-[10px] font-black uppercase tracking-widest mb-1.5" style={{ color: '#8696a0' }}>
+                <label className="block text-[11px] font-black uppercase tracking-widest mb-1.5" style={{ color: '#8696a0' }}>
                   Group Name <span style={{ color: '#f87171' }}>*</span>
                 </label>
                 <input value={form.name ?? ''} onChange={e => setForm(f => ({ ...f, name: e.target.value }))}
@@ -1585,21 +1585,21 @@ export default function WhatsAppGroupsPage() {
 
               {/* Link */}
               <div>
-                <label className="block text-[10px] font-black uppercase tracking-widest mb-1.5" style={{ color: '#8696a0' }}>
+                <label className="block text-[11px] font-black uppercase tracking-widest mb-1.5" style={{ color: '#8696a0' }}>
                   WhatsApp Invite Link <span style={{ color: '#f87171' }}>*</span>
                 </label>
                 <input value={form.link ?? ''} onChange={e => setForm(f => ({ ...f, link: e.target.value }))}
                   placeholder="https://chat.whatsapp.com/..."
                   className="w-full text-foreground text-[14px] rounded-xl px-4 py-3 outline-none"
                   style={{ background: '#2a3942', caretColor: '#00a884' }} />
-                <p className="text-[10px] mt-1.5 ml-1" style={{ color: '#8696a0' }}>
+                <p className="text-[11px] mt-1.5 ml-1" style={{ color: '#8696a0' }}>
                   WhatsApp → Group → Group Info → Invite via link → Copy
                 </p>
               </div>
 
               {/* Description */}
               <div>
-                <label className="block text-[10px] font-black uppercase tracking-widest mb-1.5" style={{ color: '#8696a0' }}>
+                <label className="block text-[11px] font-black uppercase tracking-widest mb-1.5" style={{ color: '#8696a0' }}>
                   Purpose / Description
                 </label>
                 <textarea value={form.description ?? ''} onChange={e => setForm(f => ({ ...f, description: e.target.value }))}
@@ -1610,7 +1610,7 @@ export default function WhatsAppGroupsPage() {
 
               {/* Type */}
               <div>
-                <label className="block text-[10px] font-black uppercase tracking-widest mb-2" style={{ color: '#8696a0' }}>Group Type</label>
+                <label className="block text-[11px] font-black uppercase tracking-widest mb-2" style={{ color: '#8696a0' }}>Group Type</label>
                 <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
                   {GROUP_TYPES.map(t => (
                     <button key={t.value} type="button" onClick={() => setForm(f => ({ ...f, group_type: t.value }))}
@@ -1629,7 +1629,7 @@ export default function WhatsAppGroupsPage() {
               {/* Class + Term + Members (3-col) */}
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                 <div>
-                  <label className="block text-[10px] font-black uppercase tracking-widest mb-1.5" style={{ color: '#8696a0' }}>Class / Year</label>
+                  <label className="block text-[11px] font-black uppercase tracking-widest mb-1.5" style={{ color: '#8696a0' }}>Class / Year</label>
                   <select value={form.class_id ?? ''} onChange={e => {
                     const selectedClass = classes.find(c => c.id === e.target.value);
                     setForm(f => ({ ...f, class_id: e.target.value || null, class_name: selectedClass?.name ?? null, school_id: selectedClass?.school_id ?? f.school_id }));
@@ -1641,7 +1641,7 @@ export default function WhatsAppGroupsPage() {
                   </select>
                 </div>
                 <div>
-                  <label className="block text-[10px] font-black uppercase tracking-widest mb-1.5" style={{ color: '#8696a0' }}>Term</label>
+                  <label className="block text-[11px] font-black uppercase tracking-widest mb-1.5" style={{ color: '#8696a0' }}>Term</label>
                   <select value={form.term ?? ''} onChange={e => setForm(f => ({ ...f, term: e.target.value }))}
                     className="w-full text-foreground text-[13px] rounded-xl px-3 py-2.5 outline-none appearance-none"
                     style={{ background: '#2a3942' }}>
@@ -1650,7 +1650,7 @@ export default function WhatsAppGroupsPage() {
                   </select>
                 </div>
                 <div>
-                  <label className="block text-[10px] font-black uppercase tracking-widest mb-1.5" style={{ color: '#8696a0' }}>Approx. Members</label>
+                  <label className="block text-[11px] font-black uppercase tracking-widest mb-1.5" style={{ color: '#8696a0' }}>Approx. Members</label>
                   <input value={form.member_count ?? ''} onChange={e => setForm(f => ({ ...f, member_count: parseInt(e.target.value) || undefined }))}
                     type="number" min="1" placeholder="e.g. 45"
                     className="w-full text-foreground text-[13px] rounded-xl px-3 py-2.5 outline-none"
@@ -1661,7 +1661,7 @@ export default function WhatsAppGroupsPage() {
               {/* School selector (admin only) */}
               {isAdmin && schools.length > 0 && (
                 <div>
-                  <label className="block text-[10px] font-black uppercase tracking-widest mb-1.5" style={{ color: '#8696a0' }}>School</label>
+                  <label className="block text-[11px] font-black uppercase tracking-widest mb-1.5" style={{ color: '#8696a0' }}>School</label>
                   <select value={form.school_id ?? ''} onChange={e => setForm(f => ({ ...f, school_id: e.target.value }))}
                     className="w-full text-foreground text-[13px] rounded-xl px-3 py-2.5 outline-none appearance-none"
                     style={{ background: '#2a3942' }}>
@@ -1730,7 +1730,7 @@ export default function WhatsAppGroupsPage() {
             <div className="flex flex-1 min-h-0 overflow-hidden">
               {/* Left: content picker */}
               <div className="w-[200px] shrink-0 flex flex-col overflow-hidden" style={{ borderRight: '1px solid rgba(255,255,255,0.06)' }}>
-                <div className="px-3 py-2.5 text-[9px] font-black uppercase tracking-widest" style={{ color: '#8696a0', borderBottom: '1px solid rgba(255,255,255,0.05)' }}>
+                <div className="px-3 py-2.5 text-[11px] font-black uppercase tracking-widest" style={{ color: '#8696a0', borderBottom: '1px solid rgba(255,255,255,0.05)' }}>
                   {pusherTab === 'assignment' ? 'Assignments' : pusherTab === 'newsletter' ? 'Templates' : 'Saved Templates'}
                 </div>
                 <div className="flex-1 overflow-y-auto">
@@ -1760,14 +1760,14 @@ export default function WhatsAppGroupsPage() {
                           style={{ background: selAssignment?.id === a.id ? 'rgba(0,168,132,0.1)' : 'transparent', borderBottom: '1px solid rgba(255,255,255,0.04)' }}>
                           <p className="font-bold text-foreground text-[12px] leading-tight line-clamp-2">{a.title}</p>
                           {cls && (
-                            <span className="inline-block text-[9px] font-black px-1.5 py-0.5 rounded-full mt-1" style={{ background: 'rgba(0,168,132,0.15)', color: '#00a884' }}>
+                            <span className="inline-block text-[11px] font-black px-1.5 py-0.5 rounded-full mt-1" style={{ background: 'rgba(0,168,132,0.15)', color: '#00a884' }}>
                               {cls}
                             </span>
                           )}
-                          {a.due_date && <p className="text-[10px] mt-1 flex items-center gap-1" style={{ color: '#8696a0' }}>
+                          {a.due_date && <p className="text-[11px] mt-1 flex items-center gap-1" style={{ color: '#8696a0' }}>
                             <CalendarDays className="w-3 h-3" /> {new Date(a.due_date).toLocaleDateString('en-NG', { day: 'numeric', month: 'short' })}
                           </p>}
-                          {a.courses?.title && <p className="text-[10px] truncate" style={{ color: '#8696a0' }}>{a.courses.title}</p>}
+                          {a.courses?.title && <p className="text-[11px] truncate" style={{ color: '#8696a0' }}>{a.courses.title}</p>}
                         </button>
                       );
                     })
@@ -1787,7 +1787,7 @@ export default function WhatsAppGroupsPage() {
                         <div className="px-2 py-2 flex flex-wrap gap-1" style={{ borderBottom: '1px solid rgba(255,255,255,0.05)' }}>
                           {cats.map(cat => (
                             <button key={cat} onClick={() => setPusherTplCategory(cat)}
-                              className="text-[9px] font-black px-2 py-0.5 rounded-full transition-all"
+                              className="text-[11px] font-black px-2 py-0.5 rounded-full transition-all"
                               style={{
                                 background: pusherTplCategory === cat ? (catColors[cat] ?? '#a78bfa') + '30' : 'rgba(255,255,255,0.06)',
                                 color:      pusherTplCategory === cat ? (catColors[cat] ?? '#a78bfa') : '#8696a0',
@@ -1808,11 +1808,11 @@ export default function WhatsAppGroupsPage() {
                               <span className="text-[15px]">{t.icon}</span>
                               <p className="font-bold text-foreground text-[12px] leading-tight mt-0.5 line-clamp-2">{t.title}</p>
                               <div className="flex items-center gap-1.5 mt-1">
-                                <span className="inline-block text-[8px] font-black px-1.5 py-0.5 rounded-full"
+                                <span className="inline-block text-[11px] font-black px-1.5 py-0.5 rounded-full"
                                   style={{ background: col + '20', color: col }}>
                                   {t.category}
                                 </span>
-                                {t.fields?.length ? <span className="text-[8px]" style={{ color: '#8696a0' }}>✏ {t.fields.length} field{t.fields.length !== 1 ? 's' : ''}</span> : null}
+                                {t.fields?.length ? <span className="text-[11px]" style={{ color: '#8696a0' }}>✏ {t.fields.length} field{t.fields.length !== 1 ? 's' : ''}</span> : null}
                               </div>
                             </button>
                           );
@@ -1828,7 +1828,7 @@ export default function WhatsAppGroupsPage() {
                       className="w-full text-left px-3 py-3 transition-colors"
                       style={{ background: pusherMsg === tpl.body ? 'rgba(2,132,199,0.1)' : 'transparent', borderBottom: '1px solid rgba(255,255,255,0.04)' }}>
                       <p className="font-bold text-foreground text-[12px] leading-tight">{tpl.title}</p>
-                      <p className="text-[10px] mt-0.5 line-clamp-1" style={{ color: '#8696a0' }}>{tpl.category}</p>
+                      <p className="text-[11px] mt-0.5 line-clamp-1" style={{ color: '#8696a0' }}>{tpl.category}</p>
                     </button>
                   ))}
                   {pusherTab === 'custom' && templates.length === 0 && (
@@ -1853,7 +1853,7 @@ export default function WhatsAppGroupsPage() {
                     <div className={`grid gap-2 ${(pusherActiveTpl.fields?.length ?? 0) > 2 ? 'grid-cols-2' : 'grid-cols-1'}`}>
                       {pusherActiveTpl.fields?.map(f => (
                         <div key={f.key}>
-                          <label className="text-[9px] font-black uppercase tracking-widest block mb-1" style={{ color: '#8696a0' }}>{f.label}</label>
+                          <label className="text-[11px] font-black uppercase tracking-widest block mb-1" style={{ color: '#8696a0' }}>{f.label}</label>
                           <input
                             type={f.type ?? 'text'}
                             value={pusherTplVals[f.key] ?? ''}
@@ -1877,8 +1877,8 @@ export default function WhatsAppGroupsPage() {
                 {/* Message editor */}
                 <div className="p-4 flex flex-col gap-2" style={{ borderBottom: '1px solid rgba(255,255,255,0.06)' }}>
                   <div className="flex items-center justify-between">
-                    <span className="text-[9px] font-black uppercase tracking-widest" style={{ color: '#8696a0' }}>Message Preview / Edit</span>
-                    <span className="text-[10px]" style={{ color: pusherMsg.length > 4000 ? '#f87171' : pusherMsg.length > 3000 ? '#fbbf24' : '#8696a0' }}>
+                    <span className="text-[11px] font-black uppercase tracking-widest" style={{ color: '#8696a0' }}>Message Preview / Edit</span>
+                    <span className="text-[11px]" style={{ color: pusherMsg.length > 4000 ? '#f87171' : pusherMsg.length > 3000 ? '#fbbf24' : '#8696a0' }}>
                       {pusherMsg.length > 3000 ? `${4096 - pusherMsg.length} left` : `${pusherMsg.length} chars`}
                     </span>
                   </div>
@@ -1892,14 +1892,14 @@ export default function WhatsAppGroupsPage() {
                 {/* Group picker */}
                 <div className="flex-1 overflow-y-auto">
                   <div className="flex items-center justify-between px-4 py-2.5" style={{ borderBottom: '1px solid rgba(255,255,255,0.05)' }}>
-                    <span className="text-[9px] font-black uppercase tracking-widest" style={{ color: '#8696a0' }}>
+                    <span className="text-[11px] font-black uppercase tracking-widest" style={{ color: '#8696a0' }}>
                       Target Groups ({pusherGroups.size} selected)
                     </span>
                     <button onClick={() => setPusherGroups(
                       pusherGroups.size === groups.filter(g => g.status === 'active').length
                         ? new Set()
                         : new Set(groups.filter(g => g.status === 'active').map(g => g.id))
-                    )} className="text-[10px] font-black transition-colors" style={{ color: '#00a884' }}>
+                    )} className="text-[11px] font-black transition-colors" style={{ color: '#00a884' }}>
                       {pusherGroups.size === groups.filter(g => g.status === 'active').length ? 'Deselect All' : 'Select All Active'}
                     </button>
                   </div>
@@ -1922,9 +1922,9 @@ export default function WhatsAppGroupsPage() {
                         <div className="flex-1 min-w-0">
                           <p className="font-bold text-foreground text-[13px] truncate">{g.name}</p>
                           <div className="flex items-center gap-1.5">
-                            <span className="text-[10px] font-black px-1.5 py-0.5 rounded-full" style={{ background: `${tc.color}18`, color: tc.color }}>{tc.label}</span>
-                            {g.class_name && <span className="text-[10px]" style={{ color: '#8696a0' }}>{g.class_name}</span>}
-                            {isAdmin && g.school_name && <span className="text-[10px] truncate" style={{ color: '#8696a0' }}>· {g.school_name}</span>}
+                            <span className="text-[11px] font-black px-1.5 py-0.5 rounded-full" style={{ background: `${tc.color}18`, color: tc.color }}>{tc.label}</span>
+                            {g.class_name && <span className="text-[11px]" style={{ color: '#8696a0' }}>{g.class_name}</span>}
+                            {isAdmin && g.school_name && <span className="text-[11px] truncate" style={{ color: '#8696a0' }}>· {g.school_name}</span>}
                           </div>
                         </div>
                       </button>
@@ -1977,13 +1977,13 @@ export default function WhatsAppGroupsPage() {
               {histGroupId && broadcasts.length > 0 && (
                 confirmClearHist ? (
                   <div className="flex items-center gap-1.5 shrink-0">
-                    <span className="text-[10px] font-black" style={{ color: '#f87171' }}>Clear all?</span>
+                    <span className="text-[11px] font-black" style={{ color: '#f87171' }}>Clear all?</span>
                     <button onClick={() => clearHistory(histGroupId)} disabled={clearingHist}
-                      className="px-2 py-1 rounded-lg text-[10px] font-black"
+                      className="px-2 py-1 rounded-lg text-[11px] font-black"
                       style={{ background: 'rgba(239,68,68,0.2)', color: '#f87171' }}>
                       {clearingHist ? <Loader2 className="w-3 h-3 animate-spin" /> : 'Yes'}
                     </button>
-                    <button onClick={() => setConfirmClearHist(false)} className="px-2 py-1 rounded-lg text-[10px] font-black" style={{ background: 'rgba(255,255,255,0.06)', color: '#8696a0' }}>No</button>
+                    <button onClick={() => setConfirmClearHist(false)} className="px-2 py-1 rounded-lg text-[11px] font-black" style={{ background: 'rgba(255,255,255,0.06)', color: '#8696a0' }}>No</button>
                   </div>
                 ) : (
                   <button
@@ -2015,11 +2015,11 @@ export default function WhatsAppGroupsPage() {
                         </span>
                       )}
                       {b.school_name && isAdmin && (
-                        <span className="text-[10px] truncate" style={{ color: '#8696a0' }}>{b.school_name}</span>
+                        <span className="text-[11px] truncate" style={{ color: '#8696a0' }}>{b.school_name}</span>
                       )}
                     </div>
                     <div className="flex items-center gap-2 shrink-0">
-                      <span className="text-[10px]" style={{ color: '#8696a0' }}>{relTime(b.sent_at)}</span>
+                      <span className="text-[11px]" style={{ color: '#8696a0' }}>{relTime(b.sent_at)}</span>
                       <button
                         onClick={() => deleteBroadcast(b.id)}
                         disabled={deletingBcast === b.id}
@@ -2033,7 +2033,7 @@ export default function WhatsAppGroupsPage() {
                   </div>
                   <p className="text-[13px] leading-relaxed whitespace-pre-wrap" style={{ color: '#d1d7db' }}>{b.message}</p>
                   {b.sent_by_name && (
-                    <p className="text-[10px] mt-2" style={{ color: '#8696a0' }}>Sent by {b.sent_by_name}</p>
+                    <p className="text-[11px] mt-2" style={{ color: '#8696a0' }}>Sent by {b.sent_by_name}</p>
                   )}
                 </div>
               ))}

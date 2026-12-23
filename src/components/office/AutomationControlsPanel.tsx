@@ -44,12 +44,12 @@ const GROUPS: Array<{ title: string; description: string; rows: Array<{ key: key
     rows: [
       {
         key: 'marketing_enabled',
-        label: 'Marketing master switch',
+        label: 'Main marketing switch',
         detail: 'Stop or allow all automated nurture and scheduled newsletter publishing.',
       },
       {
         key: 'lead_nurture_enabled',
-        label: 'Lead nurture emails',
+        label: 'Emails to interested families',
         detail: 'Friendly monthly-paced emails about programmes (Summer School, Young Innovators, Teen Developers).',
       },
       {
@@ -180,7 +180,7 @@ export function AutomationControlsPanel({ embedded = false }: Props) {
       {!loading &&
         controls &&
         GROUPS.map((group) => (
-          <section key={group.title} className="rounded-2xl border border-border bg-card p-5">
+          <section key={group.title} className="rounded-2xl border border-border bg-card p-4 sm:p-5">
             <h2 className="font-black text-foreground">{group.title}</h2>
             <p className="mt-1 text-sm text-muted-foreground">{group.description}</p>
             <div className="mt-4 divide-y divide-border">
@@ -191,22 +191,26 @@ export function AutomationControlsPanel({ embedded = false }: Props) {
                   row.key !== 'marketing_enabled' &&
                   !controls.marketing_enabled;
                 return (
-                  <div key={row.key} className="flex flex-col gap-3 py-4 sm:flex-row sm:items-center sm:justify-between">
+                  <div key={row.key} className="flex items-center justify-between gap-3 py-4">
                     <div className="min-w-0">
                       <p className="text-sm font-bold text-foreground">{row.label}</p>
-                      <p className="text-xs text-muted-foreground">{row.detail}</p>
+                      <p className="text-sm text-muted-foreground">{row.detail}</p>
+                      {on && blockedByMarketing ? <p className="mt-1 text-sm font-medium text-amber-900 dark:text-amber-200">Not running. Turn on the main marketing switch first.</p> : null}
                     </div>
                     <button
                       type="button"
                       onClick={() => void toggle(row.key)}
                       disabled={saving !== null}
-                      className={`min-h-11 min-w-24 shrink-0 touch-manipulation rounded-xl border px-3 py-2 text-xs font-black uppercase disabled:opacity-50 ${
+                      role="switch"
+                      aria-checked={on}
+                      aria-label={row.label}
+                      className={`min-h-11 min-w-20 shrink-0 touch-manipulation rounded-xl border px-3 py-2 text-sm font-semibold disabled:opacity-50 ${
                         on && !blockedByMarketing
                           ? 'border-emerald-500/40 bg-emerald-500/10 text-emerald-600 dark:text-emerald-400'
                           : 'border-border bg-muted text-muted-foreground'
                       }`}
                     >
-                      {saving === row.key ? 'Saving' : blockedByMarketing ? 'Blocked' : on ? 'On' : 'Off'}
+                      {saving === row.key ? 'Saving…' : on ? 'On' : 'Off'}
                     </button>
                   </div>
                 );

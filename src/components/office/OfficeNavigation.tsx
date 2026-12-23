@@ -62,7 +62,7 @@ export function OfficeNavigation({ mobileOpen = true, onNavigate }: Props) {
   return (
     <nav aria-label="Office Center" className="flex h-full min-h-0 flex-col gap-4">
       <div className="rounded-2xl border border-border bg-card p-3">
-        <p className="text-[10px] font-black uppercase tracking-widest text-muted-foreground">Office status</p>
+        <p className="text-[11px] font-black uppercase tracking-widest text-muted-foreground">Office status</p>
         <p className="mt-2 text-xs text-muted-foreground">
           {snapshotMeta?.stale ? (
             <span className="font-bold text-amber-700 dark:text-amber-400">Counts may be stale</span>
@@ -85,7 +85,7 @@ export function OfficeNavigation({ mobileOpen = true, onNavigate }: Props) {
         <section key={group.key} aria-labelledby={`office-nav-${group.key}`}>
           <h2
             id={`office-nav-${group.key}`}
-            className="px-2 text-[10px] font-black uppercase tracking-widest text-muted-foreground"
+            className="px-2 text-[11px] font-black uppercase tracking-widest text-muted-foreground"
           >
             {group.label}
           </h2>
@@ -109,14 +109,14 @@ export function OfficeNavigation({ mobileOpen = true, onNavigate }: Props) {
                     <span className="flex items-center gap-1.5">
                       {badge ? (
                         <span
-                          className={`rounded-full px-2 py-0.5 text-[10px] font-black ${
+                          className={`rounded-full px-2 py-0.5 text-[11px] font-black ${
                             active ? 'bg-white/20 text-primary-foreground' : 'bg-amber-500/15 text-amber-800 dark:text-amber-300'
                           }`}
                         >
                           {badge}
                         </span>
                       ) : null}
-                      <kbd className={`hidden lg:inline rounded px-1.5 py-0.5 text-[9px] font-bold ${
+                      <kbd className={`hidden lg:inline rounded px-1.5 py-0.5 text-[11px] font-bold ${
                         active ? 'bg-white/15 text-primary-foreground' : 'bg-muted text-muted-foreground'
                       }`}>
                         {WORKSPACE_SHORTCUTS[key]}

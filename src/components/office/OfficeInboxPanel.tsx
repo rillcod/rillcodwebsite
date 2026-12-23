@@ -2,6 +2,8 @@
 
 import dynamic from 'next/dynamic';
 import { useOfficeOptional } from './OfficeContext';
+import { OfficeTabs } from './OfficeTabs';
+import { INBOX_SECTIONS } from './types';
 
 const InboxPage = dynamic(() => import('@/app/dashboard/inbox/page'), {
   ssr: false,
@@ -22,26 +24,19 @@ export function OfficeInboxPanel({ embedded = false, section = 'chats' }: Props)
   return (
     <div className={embedded ? 'flex min-h-0 flex-1 flex-col gap-3' : 'space-y-3'}>
       {office ? (
-        <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-border bg-muted/30 px-4 py-2.5 text-xs text-muted-foreground shrink-0">
-          <p>
-            Replies here show up on Desk and in each person&apos;s help history.
-            {unassigned > 0 ? ` · ${unassigned} help request(s) still need a staff owner.` : ''}
-          </p>
-          {unassigned > 0 ? (
-            <button
-              type="button"
-              onClick={() => office.setWorkspace('cases')}
-              className="min-h-11 touch-manipulation rounded-lg border border-border px-3 py-2 text-xs font-black text-foreground"
-            >
-              Assign owners
-            </button>
-          ) : null}
-        </div>
+        <OfficeTabs quiet label="WhatsApp" className="shrink-0" tabs={INBOX_SECTIONS} current={section}
+          onSelect={(key) => office.setWorkspace('inbox', key as 'chats' | 'groups')} />
+      ) : null}
+      {office && unassigned > 0 ? (
+        <button type="button" onClick={() => office.setWorkspace('cases')}
+          className="min-h-11 shrink-0 touch-manipulation rounded-xl border border-amber-500/40 bg-amber-500/10 px-4 text-left text-sm font-semibold text-amber-950 dark:text-amber-100">
+          {unassigned} help {unassigned === 1 ? 'request has' : 'requests have'} no staff owner. Choose one
+        </button>
       ) : null}
       <div
         className={
           embedded
-            ? 'flex min-h-[min(520px,70dvh)] flex-1 flex-col overflow-hidden rounded-2xl border border-border lg:min-h-[min(640px,75dvh)]'
+            ? '-mx-3 flex h-[calc(100dvh-var(--app-header-height)-var(--app-bottom-nav-height)-9.5rem)] min-h-[26rem] flex-col overflow-hidden border-y border-border sm:mx-0 sm:rounded-2xl sm:border-x lg:h-[78dvh]'
             : '-mx-4 flex min-h-[min(520px,70dvh)] flex-col overflow-hidden rounded-2xl border border-border sm:mx-0 lg:min-h-[min(640px,75dvh)]'
         }
       >

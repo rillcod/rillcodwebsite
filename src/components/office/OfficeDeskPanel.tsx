@@ -84,7 +84,7 @@ export function OfficeDeskPanel({ embedded = false }: Props) {
   }, [attentionFilter, data?.attention, data?.viewerId]);
 
   return (
-    <div className="min-w-0 space-y-6">
+    <div className="min-w-0 space-y-4 sm:space-y-6">
       {!embedded ? (
         <header className="flex flex-col gap-3 lg:flex-row lg:items-start lg:justify-between">
           <div className="min-w-0">
@@ -103,21 +103,23 @@ export function OfficeDeskPanel({ embedded = false }: Props) {
           </button>
         </header>
       ) : (
-        <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+        <div className="flex items-center justify-between gap-3">
           <div className="min-w-0">
-            <p className="text-sm text-muted-foreground">Daily attention queue, messages, and morning guide.</p>
             {duty ? (
-              <p className="mt-1 break-words text-xs text-muted-foreground">
+              <p className="hidden break-words text-sm text-muted-foreground lg:block">
                 On duty now: <span className="font-bold text-foreground">{duty.primaryName || 'Admin review'}</span>
                 {' · '}
                 {duty.available}/{duty.totalEligible} staff available
               </p>
             ) : null}
+            <p className="text-sm text-muted-foreground">
+              {freshnessLabel}{snapshotMeta?.stale ? ' · numbers may be old' : ''}{snapshotMeta?.refreshing ? ' · refreshing…' : ''}
+            </p>
           </div>
           <button
             type="button"
             onClick={() => void office?.refreshSnapshot()}
-            className="min-h-11 w-full shrink-0 touch-manipulation rounded-xl bg-primary px-4 py-2 text-sm font-black text-primary-foreground sm:w-auto"
+            className="min-h-11 shrink-0 touch-manipulation rounded-xl border border-border bg-card px-4 text-sm font-semibold text-foreground"
           >
             Refresh
           </button>
@@ -138,19 +140,19 @@ export function OfficeDeskPanel({ embedded = false }: Props) {
 
       {summary ? (
         <>
-          <p className="text-[11px] font-bold text-muted-foreground">
+          <p className={embedded ? 'hidden' : 'text-[11px] font-bold text-muted-foreground'}>
             {snapshotMeta?.stale ? 'Stale counts — ' : ''}
             {freshnessLabel}
             {snapshotMeta?.refreshing ? ' · refreshing…' : ''}
           </p>
-          <section className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+          <section className="grid grid-cols-2 gap-2 sm:gap-3 lg:grid-cols-4">
             <button
               type="button"
               onClick={() => setView('attention')}
-              className="min-h-11 touch-manipulation rounded-2xl border border-amber-500/30 bg-amber-500/10 p-5 text-left"
+              className="min-h-11 touch-manipulation rounded-2xl border border-amber-500/30 bg-amber-500/10 p-3 text-left sm:p-5"
             >
               <p className="text-xs font-black uppercase text-amber-700 dark:text-amber-400">You should check</p>
-              <p className="mt-2 text-3xl font-black">{summary.needsAttention}</p>
+              <p className="mt-1 text-2xl font-bold tabular-nums sm:text-3xl">{summary.needsAttention}</p>
               <p className="mt-1 text-xs">Open items needing a person</p>
             </button>
             <button
@@ -159,77 +161,34 @@ export function OfficeDeskPanel({ embedded = false }: Props) {
                 if (office) office.setWorkspace('cases');
                 else window.location.assign('/dashboard/office?workspace=cases');
               }}
-              className="min-h-11 touch-manipulation rounded-2xl border border-border bg-card p-5 text-left"
+              className="min-h-11 touch-manipulation rounded-2xl border border-border bg-card p-3 text-left sm:p-5"
             >
               <p className="text-xs font-black uppercase text-muted-foreground">No staff owner yet</p>
-              <p className="mt-2 text-3xl font-black">{summary.unassigned}</p>
+              <p className="mt-1 text-2xl font-bold tabular-nums sm:text-3xl">{summary.unassigned}</p>
               <p className="mt-1 text-xs text-muted-foreground">Open Help Requests to assign</p>
             </button>
             <button
               type="button"
               onClick={() => office?.setWorkspace('settings', 'health')}
-              className={`min-h-11 touch-manipulation rounded-2xl border p-5 text-left ${
+              className={`min-h-11 touch-manipulation rounded-2xl border p-3 text-left sm:p-5 ${
                 summary.failedMessages ? 'border-rose-500/30 bg-rose-500/10' : 'border-emerald-500/30 bg-emerald-500/10'
               }`}
             >
               <p className="text-xs font-black uppercase">Messages that failed</p>
-              <p className="mt-2 text-3xl font-black">{summary.failedMessages}</p>
+              <p className="mt-1 text-2xl font-bold tabular-nums sm:text-3xl">{summary.failedMessages}</p>
               <p className="mt-1 text-xs">Successful recently: {summary.successfulMessages}</p>
             </button>
             <button
               type="button"
               onClick={() => office?.setWorkspace('settings', 'health')}
-              className={`min-h-11 touch-manipulation rounded-2xl border p-5 text-left ${
+              className={`min-h-11 touch-manipulation rounded-2xl border p-3 text-left sm:p-5 ${
                 summary.automationProblems ? 'border-rose-500/30 bg-rose-500/10' : 'border-emerald-500/30 bg-emerald-500/10'
               }`}
             >
               <p className="text-xs font-black uppercase">Automatic work problems</p>
-              <p className="mt-2 text-3xl font-black">{summary.automationProblems}</p>
+              <p className="mt-1 text-2xl font-bold tabular-nums sm:text-3xl">{summary.automationProblems}</p>
               <p className="mt-1 text-xs">Working normally: {summary.automationHealthy}</p>
             </button>
-          </section>
-
-          <section className="rounded-2xl border border-border bg-card p-4 sm:p-5">
-            <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-              <div>
-                <p className="text-xs font-black uppercase tracking-widest text-muted-foreground">Company Operations Bridge</p>
-                <p className="mt-1 text-xs sm:text-sm text-muted-foreground">
-                  Jump directly to Accountability, Partnerships, Classes, Finance, or Academic Exceptions.
-                </p>
-              </div>
-              <div className="flex flex-wrap gap-2">
-                <Link
-                  href="/dashboard/academic#academic-exceptions"
-                  className="inline-flex min-h-10 items-center touch-manipulation rounded-xl bg-amber-500/15 px-3.5 py-2 text-xs font-black text-amber-800 dark:text-amber-300"
-                >
-                  Exceptions
-                </Link>
-                <Link
-                  href="/dashboard/accountability"
-                  className="inline-flex min-h-10 items-center touch-manipulation rounded-xl border border-border px-3.5 py-2 text-xs font-black hover:border-primary/50"
-                >
-                  Accountability
-                </Link>
-                <Link
-                  href="/dashboard/partnerships"
-                  className="inline-flex min-h-10 items-center touch-manipulation rounded-xl border border-border px-3.5 py-2 text-xs font-black hover:border-primary/50"
-                >
-                  Partnerships
-                </Link>
-                <Link
-                  href="/dashboard/classes"
-                  className="inline-flex min-h-10 items-center touch-manipulation rounded-xl border border-border px-3.5 py-2 text-xs font-black hover:border-primary/50"
-                >
-                  Classes
-                </Link>
-                <Link
-                  href="/dashboard/finance"
-                  className="inline-flex min-h-10 items-center touch-manipulation rounded-xl border border-border px-3.5 py-2 text-xs font-black hover:border-primary/50"
-                >
-                  Finance
-                </Link>
-              </div>
-            </div>
           </section>
 
           <nav className="flex flex-wrap gap-2" aria-label="Office desk views">
@@ -256,12 +215,12 @@ export function OfficeDeskPanel({ embedded = false }: Props) {
 
           {view === 'attention' && data ? (
             <section className="overflow-hidden rounded-2xl border border-border bg-card">
-              <div className="border-b border-border p-5">
+              <div className="border-b border-border p-4 sm:p-5">
                 <h2 className="text-lg font-black">Work needing a human</h2>
                 <p className="mt-1 text-sm text-muted-foreground">
                   Begin at the top. Help-request items open the full case. Failed deliveries without a case open Scheduled jobs.
                 </p>
-                <div className="mt-4 flex flex-wrap gap-2" role="group" aria-label="Attention queue filters">
+                <div className="-mx-1 mt-4 flex gap-2 overflow-x-auto px-1 scrollbar-hide sm:flex-wrap" role="group" aria-label="Attention queue filters">
                   {(
                     [
                       ['all', 'All'],
@@ -276,12 +235,12 @@ export function OfficeDeskPanel({ embedded = false }: Props) {
                       type="button"
                       aria-pressed={attentionFilter === key}
                       onClick={() => setAttentionFilter(key)}
-                      className={`min-h-9 rounded-lg px-3 py-1.5 text-xs font-black ${
+                      className={`min-h-11 shrink-0 touch-manipulation rounded-lg px-3 text-sm font-semibold ${
                         attentionFilter === key ? 'bg-primary text-primary-foreground' : 'border border-border bg-background'
                       }`}
                     >
                       {label}{' '}
-                      <span className={`ml-1 rounded-full px-1.5 py-0.5 text-[10px] ${
+                      <span className={`ml-1 rounded-full px-1.5 py-0.5 text-[11px] ${
                         attentionFilter === key ? 'bg-white/20 text-primary-foreground' : 'bg-muted text-muted-foreground'
                       }`}>
                         {attentionCounts[key]}
@@ -298,7 +257,7 @@ export function OfficeDeskPanel({ embedded = false }: Props) {
               ) : (
                 <div className="divide-y divide-border">
                   {filteredAttention.map((row) => (
-                    <article key={row.id} className={`p-5 ${row.restricted ? 'bg-rose-500/5' : ''}`}>
+                    <article key={row.id} className={`p-4 sm:p-5 ${row.restricted ? 'bg-rose-500/5' : ''}`}>
                       <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
                         <div className="min-w-0 flex-1">
                           <div className="flex flex-wrap gap-2">
@@ -336,7 +295,7 @@ export function OfficeDeskPanel({ embedded = false }: Props) {
 
           {view === 'messages' && data ? (
             <section className="overflow-hidden rounded-2xl border border-border bg-card">
-              <div className="border-b border-border p-5">
+              <div className="border-b border-border p-4 sm:p-5">
                 <h2 className="text-lg font-black">Messages and office activity</h2>
                 <p className="mt-1 text-sm text-muted-foreground">
                   Search by a person&apos;s name or the real item. Related links open inside Office Center when possible.
@@ -466,6 +425,45 @@ export function OfficeDeskPanel({ embedded = false }: Props) {
               </div>
             </section>
           ) : null}
+          <section className="rounded-2xl border border-border bg-card p-4 sm:p-5">
+            <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+              <div>
+                <p className="text-xs font-black uppercase tracking-widest text-muted-foreground">Other offices</p>
+              </div>
+              <div className="flex flex-wrap gap-2">
+                <Link
+                  href="/dashboard/academic#academic-exceptions"
+                  className="inline-flex min-h-11 items-center touch-manipulation rounded-xl bg-amber-500/15 px-3.5 py-2 text-xs font-black text-amber-800 dark:text-amber-300"
+                >
+                  Exceptions
+                </Link>
+                <Link
+                  href="/dashboard/accountability"
+                  className="inline-flex min-h-11 items-center touch-manipulation rounded-xl border border-border px-3.5 py-2 text-xs font-black hover:border-primary/50"
+                >
+                  Accountability
+                </Link>
+                <Link
+                  href="/dashboard/partnerships"
+                  className="inline-flex min-h-11 items-center touch-manipulation rounded-xl border border-border px-3.5 py-2 text-xs font-black hover:border-primary/50"
+                >
+                  Partnerships
+                </Link>
+                <Link
+                  href="/dashboard/classes"
+                  className="inline-flex min-h-11 items-center touch-manipulation rounded-xl border border-border px-3.5 py-2 text-xs font-black hover:border-primary/50"
+                >
+                  Classes
+                </Link>
+                <Link
+                  href="/dashboard/finance"
+                  className="inline-flex min-h-11 items-center touch-manipulation rounded-xl border border-border px-3.5 py-2 text-xs font-black hover:border-primary/50"
+                >
+                  Finance
+                </Link>
+              </div>
+            </div>
+          </section>
         </>
       ) : null}
     </div>

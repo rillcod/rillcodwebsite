@@ -126,8 +126,8 @@ export function OfficeCommandBar() {
           autoFocus
           value={query}
           onChange={(e) => setQuery(e.target.value)}
-          placeholder="Jump to a workspace or search attention queue…"
-          className="w-full border-b border-border bg-background px-4 py-3 text-sm outline-none"
+          placeholder="Where do you want to go?"
+          className="w-full border-b border-border bg-background px-4 py-3 text-base outline-none"
         />
         <ul className="max-h-[50vh] overflow-y-auto p-2">
           {commands.map((command) => (
@@ -139,10 +139,10 @@ export function OfficeCommandBar() {
                   setOpen(false);
                   setQuery('');
                 }}
-                className="flex w-full items-start justify-between gap-3 rounded-xl px-3 py-2.5 text-left hover:bg-muted"
+                className="flex min-h-11 w-full items-center justify-between gap-3 rounded-xl px-3 py-2 text-left hover:bg-muted"
               >
-                <span className="text-sm font-black">{command.label}</span>
-                {command.hint ? <span className="text-[11px] text-muted-foreground">{command.hint}</span> : null}
+                <span className="min-w-0 break-words text-sm font-semibold">{command.label}</span>
+                {command.hint ? <span className="shrink-0 text-xs text-muted-foreground">{command.hint}</span> : null}
               </button>
             </li>
           ))}
@@ -150,7 +150,7 @@ export function OfficeCommandBar() {
             <li className="px-3 py-6 text-center text-sm text-muted-foreground">No matches.</li>
           ) : null}
         </ul>
-        <p className="border-t border-border px-4 py-2 text-[10px] text-muted-foreground">
+        <p className="border-t border-border px-4 py-2 hidden text-xs text-muted-foreground sm:block">
           Tip: Ctrl/Cmd+K opens this palette. Press Esc to close.
         </p>
       </div>

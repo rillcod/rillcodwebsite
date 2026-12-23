@@ -1,10 +1,11 @@
 'use client';
 
-import { Suspense, useEffect, useState } from 'react';
+import { Suspense, useEffect } from 'react';
 import Link from 'next/link';
 import { useAuth } from '@/contexts/auth-context';
 import { OfficeProvider, useOffice } from '@/components/office/OfficeContext';
 import { OfficeCommandBar } from '@/components/office/OfficeCommandBar';
+import { OfficeTabs } from '@/components/office/OfficeTabs';
 import { OfficeNavigation } from '@/components/office/OfficeNavigation';
 import {
   OFFICE_ZONES,
@@ -30,62 +31,7 @@ function ZoneIntro() {
   const { workspace } = useOffice();
   const zone = OFFICE_ZONES.find((item) => item.key === officeZoneForWorkspace(workspace));
   if (!zone) return null;
-  return (
-    <p className="mt-3 rounded-xl border border-border/70 bg-muted/30 px-4 py-3 text-sm text-muted-foreground">
-      {zone.intro}
-    </p>
-  );
-}
-
-function SectionTabs({
-  sections,
-  current,
-  onSelect,
-  vertical = false,
-}: {
-  sections: Array<{ key: string; label: string; hint?: string }>;
-  current: string;
-  onSelect: (key: string) => void;
-  vertical?: boolean;
-}) {
-  if (vertical) {
-    return (
-      <nav className="space-y-1">
-        {sections.map(({ key, label, hint }) => (
-          <button
-            key={key}
-            type="button"
-            onClick={() => onSelect(key)}
-            className={`w-full rounded-xl px-3 py-2.5 text-left transition-colors ${
-              current === key ? 'bg-muted text-foreground' : 'text-muted-foreground hover:bg-muted/50'
-            }`}
-          >
-            <p className="text-sm font-bold">{label}</p>
-            {hint ? <p className="mt-0.5 text-xs text-muted-foreground">{hint}</p> : null}
-          </button>
-        ))}
-      </nav>
-    );
-  }
-
-  return (
-    <div className="-mx-1 mb-4 flex gap-2 overflow-x-auto px-1 pb-1 scrollbar-hide touch-pan-x">
-      {sections.map(({ key, label, hint }) => (
-        <button
-          key={key}
-          type="button"
-          title={hint}
-          onClick={() => onSelect(key)}
-          className={`min-h-11 shrink-0 touch-manipulation rounded-xl px-4 py-2 text-left text-sm font-bold ${
-            current === key ? 'bg-muted text-foreground' : 'border border-border text-muted-foreground'
-          }`}
-        >
-          <span>{label}</span>
-          {hint ? <span className="mt-0.5 hidden text-[10px] font-normal sm:block">{hint}</span> : null}
-        </button>
-      ))}
-    </div>
-  );
+  return <p className="mb-4 hidden text-sm text-muted-foreground lg:block">{zone.intro}</p>;
 }
 
 function OfficeWorkspaceBody() {
@@ -104,30 +50,13 @@ function OfficeWorkspaceBody() {
   if (workspace === 'settings') {
     const settingsSection = (section as SettingsSection) || 'automation';
     return (
-      <div className="grid gap-6 lg:grid-cols-[220px_minmax(0,1fr)]">
-        <aside className="hidden lg:block">
-          <p className="mb-2 text-xs font-black uppercase tracking-widest text-muted-foreground">Systems</p>
-          <SectionTabs
-            sections={SETTINGS_SECTIONS}
-            current={settingsSection}
-            onSelect={(key) => setWorkspace('settings', key as SettingsSection)}
-            vertical
-          />
-        </aside>
-        <div className="min-w-0">
-          <div className="mb-4 lg:hidden">
-            <SectionTabs
-              sections={SETTINGS_SECTIONS}
-              current={settingsSection}
-              onSelect={(key) => setWorkspace('settings', key as SettingsSection)}
-              vertical
-            />
-          </div>
-          {settingsSection === 'automation' ? <AutomationControlsPanel embedded /> : null}
-          {settingsSection === 'templates' ? <CommunicationTemplatesPanel embedded /> : null}
-          {settingsSection === 'health' ? <OperationsHealthPanel embedded /> : null}
-          {settingsSection === 'results' ? <OperationsPerformancePanel embedded /> : null}
-        </div>
+      <div className="min-w-0">
+        <OfficeTabs quiet label="Settings" className="mb-4" tabs={SETTINGS_SECTIONS} current={settingsSection}
+          onSelect={(key) => setWorkspace('settings', key as SettingsSection)} />
+        {settingsSection === 'automation' ? <AutomationControlsPanel embedded /> : null}
+        {settingsSection === 'templates' ? <CommunicationTemplatesPanel embedded /> : null}
+        {settingsSection === 'health' ? <OperationsHealthPanel embedded /> : null}
+        {settingsSection === 'results' ? <OperationsPerformancePanel embedded /> : null}
       </div>
     );
   }
@@ -137,7 +66,6 @@ function OfficeWorkspaceBody() {
 function OfficeCenterInner() {
   const { profile, loading: authLoading, profileLoading } = useAuth();
   const { workspace, summary, duty, snapshotMeta, setWorkspace } = useOffice();
-  const [mobileNavOpen, setMobileNavOpen] = useState(false);
 
   useEffect(() => {
     const shortcuts: Record<string, () => void> = {
@@ -153,7 +81,7 @@ function OfficeCenterInner() {
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.metaKey || event.ctrlKey || event.altKey) return;
       const target = event.target;
-      if (target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement || target instanceof HTMLSelectElement) {
+      if (target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement || target instanceof HTMLSelectElement || document.querySelector('[role="dialog"]')) {
         return;
       }
       shortcuts[event.key]?.();
@@ -196,123 +124,54 @@ function OfficeCenterInner() {
 
   return (
     <div className="h-full min-h-0 overflow-y-auto overscroll-y-contain bg-background [-webkit-overflow-scrolling:touch]">
-      <div className="mx-auto w-full min-w-0 max-w-7xl px-3 py-4 sm:px-6 sm:py-8 mobile-page-root">
-        {/* Header */}
-        <div className="mb-5 bg-card border border-border rounded-2xl p-4 sm:p-6 shadow-sm relative overflow-hidden">
-          <div className="relative z-10 flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
-            <div className="min-w-0">
-              <div className="flex flex-wrap items-center gap-2 mb-1.5">
-                <span className="inline-block px-2.5 py-0.5 bg-brand-red-accent text-white text-[9px] font-black uppercase tracking-widest rounded-full">
-                  Rillcod Technologies · HQ
-                </span>
-                {duty && (
-                  <span className="inline-flex items-center gap-1 rounded-full border border-emerald-500/30 bg-emerald-500/10 px-2.5 py-0.5 text-[10px] font-bold text-emerald-700 dark:text-emerald-300">
-                    On duty: {duty.primaryName || 'Admin review'} ({duty.available}/{duty.totalEligible})
-                  </span>
-                )}
-                {snapshotMeta?.stale ? (
-                  <span className="rounded-full bg-amber-500/15 px-2.5 py-0.5 text-[10px] font-bold text-amber-800 dark:text-amber-300">
-                    Counts may be stale
-                  </span>
-                ) : snapshotMeta?.lastUpdatedAt ? (
-                  <span className="text-[11px] text-muted-foreground font-medium">
-                    Updated {new Date(snapshotMeta.lastUpdatedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
-                  </span>
-                ) : null}
-              </div>
-              <h1 className="text-2xl sm:text-3xl font-black tracking-tight text-foreground leading-tight">Office Center</h1>
-              <p className="mt-1 max-w-2xl text-xs sm:text-sm text-muted-foreground">
-                Unified headquarters for daily desk triage, conversations, relationships, and operations.
-              </p>
-            </div>
-
-            <div className="flex flex-wrap items-center gap-2 shrink-0">
-              <button
-                type="button"
-                onClick={() => window.dispatchEvent(new CustomEvent('rillcod:office-command-open'))}
-                className="inline-flex min-h-10 items-center gap-2 rounded-xl border border-border bg-background px-3.5 py-2 text-xs font-bold text-foreground hover:border-primary/50 transition-colors"
-              >
-                <span>Quick Jump</span>
-                <kbd className="hidden sm:inline rounded bg-muted px-1.5 py-0.5 text-[10px] font-black text-muted-foreground">Ctrl K</kbd>
-              </button>
-              <Link
-                href="/dashboard/accountability"
-                className="inline-flex min-h-10 items-center rounded-xl border border-border bg-background px-3 py-2 text-xs font-bold text-foreground hover:border-primary/50 transition-colors"
-              >
-                Accountability
-              </Link>
-              <Link
-                href="/dashboard/partnerships"
-                className="inline-flex min-h-10 items-center rounded-xl border border-border bg-background px-3 py-2 text-xs font-bold text-foreground hover:border-primary/50 transition-colors"
-              >
-                Partnerships
-              </Link>
-              <Link
-                href="/dashboard/finance"
-                className="inline-flex min-h-10 items-center rounded-xl bg-primary px-3.5 py-2 text-xs font-black text-primary-foreground hover:opacity-95 transition-opacity"
-              >
-                Finance
-              </Link>
-            </div>
+      <div className="mx-auto w-full min-w-0 max-w-7xl px-3 py-4 sm:px-6 sm:py-6 mobile-page-root">
+        <header className="mb-3 flex items-center justify-between gap-3 lg:mb-6">
+          <div className="min-w-0">
+            <h1 className="text-xl font-bold leading-tight text-foreground sm:text-3xl">Office Center</h1>
+            <p className="mt-0.5 truncate text-sm text-muted-foreground">
+              {duty ? `On duty: ${duty.primaryName || 'Admin review'}` : 'The daily work of the office'}
+              {snapshotMeta?.stale ? ' · numbers may be old' : ''}
+            </p>
           </div>
-        </div>
+          <div className="flex shrink-0 items-center gap-2">
+            {[['Accountability', '/dashboard/accountability'], ['Partnerships', '/dashboard/partnerships'], ['Finance', '/dashboard/finance']].map(([label, href]) => (
+              <Link key={href} href={href} className="hidden min-h-11 items-center rounded-xl border border-border bg-card px-4 text-sm font-semibold text-foreground hover:bg-muted lg:inline-flex">
+                {label}
+              </Link>
+            ))}
+            <button
+              type="button"
+              onClick={() => window.dispatchEvent(new CustomEvent('rillcod:office-command-open'))}
+              className="inline-flex min-h-11 touch-manipulation items-center gap-2 rounded-xl border border-border bg-card px-4 text-sm font-semibold text-foreground hover:bg-muted"
+            >
+              Find
+              <kbd className="hidden rounded bg-muted px-1.5 py-0.5 text-[11px] text-muted-foreground lg:inline">Ctrl K</kbd>
+            </button>
+          </div>
+        </header>
 
-        {/* Mobile 1-Tap Workspace Strip (eliminates opening a drawer just to switch tools) */}
-        <div className="mb-4 flex items-center gap-1.5 overflow-x-auto pb-1 lg:hidden scrollbar-hide">
-          {(
-            [
-              { key: 'desk', label: 'Desk' },
-              { key: 'cases', label: 'Cases', badge: summary?.needsAttention || 0 },
-              { key: 'inbox', label: 'Inbox' },
-              { key: 'duty', label: 'Duty' },
-              { key: 'feedback', label: 'Feedback' },
-              { key: 'crm', label: 'CRM' },
-              { key: 'newsletters', label: 'Newsletters' },
-              { key: 'settings', label: 'Systems', badge: summary?.failedMessages || 0 },
-            ] as Array<{ key: OfficeWorkspace; label: string; badge?: number }>
-          ).map((item) => {
-            const active = workspace === item.key;
-            return (
-              <button
-                key={item.key}
-                type="button"
-                onClick={() => {
-                  setWorkspace(item.key);
-                  setMobileNavOpen(false);
-                }}
-                className={`inline-flex min-h-10 shrink-0 items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-bold border transition-colors ${
-                  active
-                    ? 'bg-primary text-primary-foreground border-primary shadow-sm'
-                    : 'bg-card border-border text-foreground hover:bg-muted'
-                }`}
-              >
-                <span>{item.label}</span>
-                {item.badge ? (
-                  <span className={`rounded-full px-1.5 py-0.5 text-[10px] font-black ${active ? 'bg-white/20' : 'bg-amber-500/15 text-amber-800 dark:text-amber-300'}`}>
-                    {item.badge}
-                  </span>
-                ) : null}
-              </button>
-            );
-          })}
-          <button
-            type="button"
-            onClick={() => setMobileNavOpen((open) => !open)}
-            className="shrink-0 rounded-xl border border-border bg-background px-3 py-2 text-xs font-bold text-muted-foreground"
-          >
-            {mobileNavOpen ? 'Hide' : 'More'}
-          </button>
+        <div className="sticky top-0 z-30 -mx-3 mb-4 border-b border-border bg-background/95 px-3 py-2 backdrop-blur sm:-mx-6 sm:px-6 lg:hidden">
+          <OfficeTabs label="Office Center" current={workspace} onSelect={(key) => setWorkspace(key as OfficeWorkspace)} tabs={[
+            { key: 'desk', label: 'Desk' },
+            { key: 'cases', label: 'Help requests', badge: summary?.needsAttention },
+            { key: 'inbox', label: 'WhatsApp' },
+            { key: 'newsletters', label: 'Newsletters' },
+            { key: 'feedback', label: 'Feedback' },
+            { key: 'crm', label: 'Follow-up' },
+            { key: 'duty', label: 'Duty' },
+            { key: 'settings', label: 'Settings', badge: summary?.failedMessages },
+          ]} />
         </div>
 
         <div className="grid gap-6 lg:grid-cols-[240px_minmax(0,1fr)]">
-          <aside className={mobileNavOpen ? 'block' : 'hidden lg:block'}>
-            <OfficeNavigation mobileOpen onNavigate={() => setMobileNavOpen(false)} />
+          <aside className="hidden lg:block">
+            <OfficeNavigation />
           </aside>
 
           <div className="min-w-0">
             <ZoneIntro />
 
-            <div className="mt-4 pb-6">
+            <div className="pb-6">
               <OfficeWorkspaceBody />
             </div>
           </div>

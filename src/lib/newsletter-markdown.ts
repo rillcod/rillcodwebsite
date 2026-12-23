@@ -12,7 +12,27 @@ function escapeHtml(s: string): string {
     .replace(/"/g, '&quot;');
 }
 
+/** Only web, email and phone links become links; anything else stays as plain text. */
+const LINK = /(\[[^\]\n]+\]\((?:https?:\/\/|mailto:|tel:)[^\s)]+\))/;
+
 function inlineMd(t: string): string {
+  return t.split(LINK).map((part, index) => {
+    if (index % 2 === 0) return inlineText(part);
+    const [, label, url] = part.match(/^\[([^\]]+)\]\((.+)\)$/)!;
+    return `<a href="${escapeHtml(url)}" target="_blank" rel="noopener noreferrer">${inlineText(label)}</a>`;
+  }).join('');
+}
+
+/** The words without any formatting marks, for lists and message previews. */
+export function newsletterPlainText(text: string): string {
+  return text
+    .replace(/^#{1,6}\s+/gm, '').replace(/^---+$/gm, '').replace(/^[*-]\s+/gm, '• ')
+    .replace(/\[([^\]\n]+)\]\([^)\s]+\)/g, '$1')
+    .replace(/\*\*(.+?)\*\*/g, '$1').replace(/\*(.+?)\*/g, '$1').replace(/`([^`]+)`/g, '$1')
+    .replace(/\n{3,}/g, '\n\n').trim();
+}
+
+function inlineText(t: string): string {
   return escapeHtml(t)
     .replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>')
     .replace(/\*(.+?)\*/g, '<em>$1</em>')

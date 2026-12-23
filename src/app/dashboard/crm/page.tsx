@@ -994,22 +994,22 @@ export default function CRMPage() {
     <div className="h-full flex flex-col bg-background text-foreground overflow-hidden">
 
       {/* ── Top stats bar ─────────────────────────────────────────────────────── */}
-      <div className="flex-none border-b border-border bg-card">
+      <div className={`flex-none border-b border-border bg-card ${showList ? '' : 'hidden md:block'}`}>
         <div className="flex flex-wrap items-center gap-2 px-3 sm:px-4 py-2.5">
           {!office ? (
             <span className="text-xs font-black uppercase tracking-widest text-primary mr-1 shrink-0">Retention</span>
           ) : null}
-          <CrmStatChips stats={stats} className="flex-1 min-w-0" />
+          <CrmStatChips stats={stats} className="hidden flex-1 min-w-0 md:flex" />
           <div className="flex flex-wrap items-center gap-2 shrink-0 w-full sm:w-auto sm:ml-auto">
             <Link
               href="/dashboard/partnerships"
-              className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-border bg-background text-xs font-bold text-muted-foreground hover:text-foreground hover:bg-muted transition-colors"
+              className="hidden min-h-11 items-center gap-1.5 px-3 rounded-lg border border-border bg-background text-xs font-bold text-muted-foreground hover:text-foreground hover:bg-muted transition-colors md:flex"
             >
               <Building2 size={12} /> Partnerships
             </Link>
             <Link
               href="/dashboard/customer-book"
-              className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-border bg-background text-xs font-bold text-muted-foreground hover:text-foreground hover:bg-muted transition-colors"
+              className="hidden min-h-11 items-center gap-1.5 px-3 rounded-lg border border-border bg-background text-xs font-bold text-muted-foreground hover:text-foreground hover:bg-muted transition-colors md:flex"
             >
               <BookUser size={12} /> Directory
             </Link>
@@ -1109,7 +1109,7 @@ export default function CRMPage() {
               key={preset.label}
               type="button"
               onClick={preset.onClick}
-              className={`shrink-0 px-2.5 py-1 rounded-full text-[11px] font-bold border transition-colors ${
+              className={`min-h-10 shrink-0 px-3 rounded-full text-[13px] font-semibold border transition-colors ${
                 preset.active
                   ? 'bg-primary text-primary-foreground border-primary'
                   : 'bg-background border-border text-muted-foreground hover:text-foreground'
@@ -1133,7 +1133,7 @@ export default function CRMPage() {
         {/* Overdue alerts */}
         {overdueAlerts.length > 0 && (
           <div className="px-4 pb-2 flex items-center gap-2 overflow-x-auto scrollbar-none">
-            <span className="shrink-0 rounded-full bg-rose-700 px-2 py-0.5 text-[10px] font-black uppercase tracking-wider text-white">
+            <span className="shrink-0 rounded-full bg-rose-700 px-2 py-0.5 text-[11px] font-black uppercase tracking-wider text-white">
               Overdue ({overdueAlerts.length})
             </span>
             {overdueAlerts.slice(0, 4).map(t => (
@@ -1188,8 +1188,8 @@ export default function CRMPage() {
                       onClick={() => toggleSchool(school)}
                       className="w-full flex items-center gap-2 px-3 py-1.5 bg-muted/20 border-b border-border text-left sticky top-0 z-10 hover:bg-muted/40 transition-colors">
                       <Building2 size={10} className="text-primary shrink-0" />
-                      <span className="flex-1 text-[9px] font-black uppercase tracking-widest text-muted-foreground truncate">{school}</span>
-                      <span className="text-[10px] text-muted-foreground/80 mr-1">{schoolContacts.length}</span>
+                      <span className="flex-1 text-[11px] font-bold text-foreground truncate">{school}</span>
+                      <span className="text-[11px] text-muted-foreground/80 mr-1">{schoolContacts.length}</span>
                       <ChevronDown size={10} className={`text-muted-foreground/60 transition-transform ${collapsed ? '-rotate-90' : ''}`} />
                     </button>
                     {!collapsed && schoolContacts.map(c => {
@@ -1206,20 +1206,20 @@ export default function CRMPage() {
                         <Fragment key={c.id}>
                           {showRoleHeader && (
                             <div className="px-3 py-0.5 border-b border-border bg-muted/10 flex items-center gap-1.5">
-                              <span className="text-[8px] font-bold uppercase tracking-widest text-muted-foreground/80">
+                              <span className="text-[11px] font-bold uppercase tracking-widest text-muted-foreground/80">
                                 {ROLE_LABELS[c.role] || c.role}
                               </span>
                             </div>
                           )}
                           {showClassHeader && (
                             <div className="pl-4 pr-3 py-0.5 border-b border-border bg-muted/5">
-                              <span className="text-[8px] font-semibold uppercase tracking-widest text-muted-foreground/60">Class {cls}</span>
+                              <span className="text-[11px] font-semibold uppercase tracking-widest text-muted-foreground/60">Class {cls}</span>
                             </div>
                           )}
                           <button onClick={() => selectContact(c)}
-                            className={`w-full text-left px-3 py-2 border-b border-border hover:bg-muted/30 transition-colors ${isSelected ? 'bg-muted border-l-2 border-l-primary' : ''}`}>
+                            className={`w-full touch-manipulation text-left px-3 py-3 border-b border-border hover:bg-muted/30 transition-colors ${isSelected ? 'bg-muted border-l-2 border-l-primary' : ''}`}>
                             <div className="flex items-center gap-2.5">
-                              <div className={`w-7 h-7 rounded-full flex items-center justify-center text-[10px] font-black shrink-0 ${isSelected ? 'bg-primary text-primary-foreground' : 'bg-muted text-muted-foreground'}`}>
+                              <div className={`w-7 h-7 rounded-full flex items-center justify-center text-[11px] font-black shrink-0 ${isSelected ? 'bg-primary text-primary-foreground' : 'bg-muted text-muted-foreground'}`}>
                                 {initials(c.full_name)}
                               </div>
                               <div className="flex-1 min-w-0">
@@ -1227,20 +1227,20 @@ export default function CRMPage() {
                                   <span className="text-sm font-semibold truncate">{c.full_name}</span>
                                   <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${cSm.dot}`} />
                                   {c.role === 'parent' && (c as any).children_count > 0 && (
-                                    <span className="text-[9px] font-bold px-1 py-0.5 rounded bg-primary/10 text-primary shrink-0">
+                                    <span className="text-[11px] font-bold px-1 py-0.5 rounded bg-primary/10 text-primary shrink-0">
                                       {(c as any).children_count}👤
                                     </span>
                                   )}
                                 </div>
                                 <div className="space-y-0.5">
                                   {(c.phone || c.phone_number) && (
-                                    <div className="flex items-center gap-1 text-[10px] text-muted-foreground/90">
+                                    <div className="flex items-center gap-1 text-[11px] text-muted-foreground/90">
                                       <Phone size={8} className="shrink-0 text-emerald-600/70 dark:text-emerald-400/70" />
                                       <span className="truncate">{c.phone || c.phone_number}</span>
                                     </div>
                                   )}
                                   {c.email && (
-                                    <div className="flex items-center gap-1 text-[10px] text-muted-foreground/90">
+                                    <div className="flex items-center gap-1 text-[11px] text-muted-foreground/90">
                                       <Mail size={8} className="shrink-0 text-sky-600/70 dark:text-sky-400/70" />
                                       <span className="truncate">{c.email}</span>
                                     </div>
@@ -1287,8 +1287,8 @@ export default function CRMPage() {
                   <div className="flex-1 min-w-0">
                     <div className="flex items-center gap-2 flex-wrap">
                       <h2 className="text-base font-black">{selected.full_name}</h2>
-                      <span className={`px-2 py-0.5 rounded-full text-[10px] font-semibold border ${sm.color}`}>{sm.label}</span>
-                      <span className="text-[10px] text-muted-foreground bg-muted px-2 py-0.5 rounded-full border border-border">
+                      <span className={`px-2 py-0.5 rounded-full text-[11px] font-semibold border ${sm.color}`}>{sm.label}</span>
+                      <span className="text-[11px] text-muted-foreground bg-muted px-2 py-0.5 rounded-full border border-border">
                         {ROLE_LABELS[selected.role] || selected.role}
                       </span>
                     </div>
@@ -1344,7 +1344,7 @@ export default function CRMPage() {
                         onClick={convertLead}
                         disabled={editSaving}
                         title="Link to matching portal parent"
-                        className="px-2 py-1 rounded-lg border border-indigo-500/30 bg-indigo-500/10 text-indigo-600 dark:text-indigo-400 text-[10px] font-semibold hover:bg-indigo-500/20 transition-colors disabled:opacity-50"
+                        className="px-2 py-1 rounded-lg border border-indigo-500/30 bg-indigo-500/10 text-indigo-600 dark:text-indigo-400 text-[11px] font-semibold hover:bg-indigo-500/20 transition-colors disabled:opacity-50"
                       >
                         {editSaving ? '…' : 'Convert to parent'}
                       </button>
@@ -1360,7 +1360,7 @@ export default function CRMPage() {
                 {(selected.metadata?.tags || []).length > 0 && (
                   <div className="flex gap-1 mt-2 flex-wrap">
                     {((selected.metadata?.tags || []) as string[]).map(tag => (
-                      <span key={tag} className="flex items-center gap-1 px-2 py-0.5 rounded-full bg-muted border border-border text-[10px] text-muted-foreground">
+                      <span key={tag} className="flex items-center gap-1 px-2 py-0.5 rounded-full bg-muted border border-border text-[11px] text-muted-foreground">
                         <Tag size={8} /> {tag}
                       </span>
                     ))}
@@ -1405,14 +1405,14 @@ export default function CRMPage() {
                             ['Tags (comma separated)', editTags, setEditTags, 'text'],
                           ].map(([label, val, setter, type]) => (
                             <div key={label as string}>
-                              <label className="block text-[10px] text-muted-foreground mb-1">{label as string}</label>
+                              <label className="block text-[11px] text-muted-foreground mb-1">{label as string}</label>
                               <input value={val as string} onChange={e => (setter as any)(e.target.value)} type={type as string}
                                 className="w-full px-3 py-2 text-sm bg-background border border-border rounded-lg text-foreground focus:outline-none focus:border-primary" />
                             </div>
                           ))}
                         </div>
                         <div>
-                          <label className="block text-[10px] text-muted-foreground mb-1">Internal notes</label>
+                          <label className="block text-[11px] text-muted-foreground mb-1">Internal notes</label>
                           <textarea value={editNotes} onChange={e => setEditNotes(e.target.value)} rows={3}
                             className="w-full px-3 py-2 text-sm bg-background border border-border rounded-lg text-foreground focus:outline-none focus:border-primary resize-none" />
                         </div>
@@ -1437,13 +1437,13 @@ export default function CRMPage() {
                           ['Joined', fmtDate(selected.created_at)],
                         ].map(([k, v]) => (
                           <div key={k} className="p-3 bg-card rounded-xl border border-border">
-                            <div className="text-[10px] text-muted-foreground/80 uppercase tracking-wider mb-0.5">{k}</div>
+                            <div className="text-[11px] text-muted-foreground/80 uppercase tracking-wider mb-0.5">{k}</div>
                             <div className="text-sm text-foreground font-semibold break-all">{v}</div>
                           </div>
                         ))}
                         {selected.metadata?.notes && (
                           <div className="sm:col-span-2 p-3 bg-card rounded-xl border border-border">
-                            <div className="text-[10px] text-muted-foreground/80 uppercase tracking-wider mb-0.5">Notes</div>
+                            <div className="text-[11px] text-muted-foreground/80 uppercase tracking-wider mb-0.5">Notes</div>
                             <div className="text-sm text-muted-foreground whitespace-pre-wrap">{selected.metadata.notes}</div>
                           </div>
                         )}
@@ -1457,12 +1457,12 @@ export default function CRMPage() {
                           <h3 className="text-xs font-black uppercase tracking-widest text-primary flex items-center gap-2">
                             Children / Students
                             {children.length > 0 && (
-                              <span className="px-1.5 py-0.5 rounded-full bg-primary/10 text-primary text-[10px] font-bold">{children.length}</span>
+                              <span className="px-1.5 py-0.5 rounded-full bg-primary/10 text-primary text-[11px] font-bold">{children.length}</span>
                             )}
                           </h3>
                           <button
                             onClick={openLinkStudent}
-                            className="flex items-center gap-1 px-2.5 py-1 rounded-lg bg-primary/10 hover:bg-primary/20 border border-primary/20 text-primary text-[10px] font-bold transition-colors"
+                            className="flex items-center gap-1 px-2.5 py-1 rounded-lg bg-primary/10 hover:bg-primary/20 border border-primary/20 text-primary text-[11px] font-bold transition-colors"
                           >
                             <Plus size={10} /> Connect Student
                           </button>
@@ -1473,25 +1473,25 @@ export default function CRMPage() {
                           <div className="space-y-2">
                             {children.map(child => (
                               <div key={child.id} className="flex items-start gap-3 p-2.5 bg-background rounded-lg border border-border">
-                                <div className="w-7 h-7 rounded-full bg-primary/10 flex items-center justify-center text-[10px] font-black text-primary shrink-0">
+                                <div className="w-7 h-7 rounded-full bg-primary/10 flex items-center justify-center text-[11px] font-black text-primary shrink-0">
                                   {initials(child.full_name)}
                                 </div>
                                 <div className="flex-1 min-w-0">
                                   <p className="text-sm font-semibold text-foreground truncate">{child.full_name}</p>
                                   <div className="flex flex-wrap gap-x-3 gap-y-0.5 mt-0.5">
                                     {child.school_name && (
-                                      <span className="flex items-center gap-1 text-[10px] text-muted-foreground">
+                                      <span className="flex items-center gap-1 text-[11px] text-muted-foreground">
                                         <Building2 size={8} /> {child.school_name}
                                       </span>
                                     )}
                                     {child.section_class && (
-                                      <span className="text-[10px] text-muted-foreground">Class {child.section_class}</span>
+                                      <span className="text-[11px] text-muted-foreground">Class {child.section_class}</span>
                                     )}
                                     {child.grade_level && (
-                                      <span className="text-[10px] text-muted-foreground/80">{child.grade_level}</span>
+                                      <span className="text-[11px] text-muted-foreground/80">{child.grade_level}</span>
                                     )}
                                     {child.relationship && (
-                                      <span className="text-[10px] text-muted-foreground/80 italic">{child.relationship}</span>
+                                      <span className="text-[11px] text-muted-foreground/80 italic">{child.relationship}</span>
                                     )}
                                   </div>
                                 </div>
@@ -1566,9 +1566,9 @@ export default function CRMPage() {
                           <div key={item.id} className={`p-3 rounded-xl border ${item.channel === 'crm' ? 'bg-card border-border' : item.channel === 'whatsapp' ? 'bg-emerald-500/5 dark:bg-emerald-950/20 border-emerald-500/20' : 'bg-indigo-500/5 dark:bg-indigo-950/20 border-indigo-500/20'}`}>
                             <div className="flex items-center gap-2 mb-1">
                               <span className="text-base">{channelIcon(item.channel, item.type)}</span>
-                              <span className="text-[10px] text-muted-foreground capitalize">{item.type} · {item.direction}</span>
-                              {item.actor && <span className="text-[10px] text-muted-foreground">by {item.actor}</span>}
-                              <span className="ml-auto text-[10px] text-muted-foreground/60">{fmtTime(item.created_at)}</span>
+                              <span className="text-[11px] text-muted-foreground capitalize">{item.type} · {item.direction}</span>
+                              {item.actor && <span className="text-[11px] text-muted-foreground">by {item.actor}</span>}
+                              <span className="ml-auto text-[11px] text-muted-foreground/60">{fmtTime(item.created_at)}</span>
                             </div>
                             <p className="text-sm text-foreground whitespace-pre-wrap break-words">{item.content}</p>
                           </div>
@@ -1631,12 +1631,12 @@ export default function CRMPage() {
                               <p className={`text-sm font-medium ${task.status === 'completed' ? 'line-through text-muted-foreground' : 'text-foreground'}`}>{task.title}</p>
                               <div className="flex items-center gap-2 mt-0.5 flex-wrap">
                                 {task.due_at && (
-                                  <span className={`text-[10px] flex items-center gap-0.5 ${isOverdue(task) ? 'text-rose-600 dark:text-rose-400' : 'text-muted-foreground'}`}>
+                                  <span className={`text-[11px] flex items-center gap-0.5 ${isOverdue(task) ? 'text-rose-600 dark:text-rose-400' : 'text-muted-foreground'}`}>
                                     <Calendar size={9} /> {fmtDate(task.due_at)}
                                   </span>
                                 )}
-                                <span className={`text-[10px] font-semibold capitalize ${PRIORITY_COLOR[task.priority] || 'text-muted-foreground'}`}>{task.priority}</span>
-                                {task.owner_name && <span className="text-[10px] text-muted-foreground/80">→ {task.owner_name}</span>}
+                                <span className={`text-[11px] font-semibold capitalize ${PRIORITY_COLOR[task.priority] || 'text-muted-foreground'}`}>{task.priority}</span>
+                                {task.owner_name && <span className="text-[11px] text-muted-foreground/80">→ {task.owner_name}</span>}
                               </div>
                             </div>
                             <button onClick={() => deleteTask(task.id)} className="shrink-0 p-1 rounded text-muted-foreground/60 hover:text-rose-600 dark:hover:text-rose-400 transition-colors">
@@ -1671,35 +1671,35 @@ export default function CRMPage() {
                       <div className="p-4 bg-card rounded-xl border border-border space-y-3 mobile-page-root">
                         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                           <div>
-                            <label className="block text-[10px] text-muted-foreground mb-1">Stage</label>
+                            <label className="block text-[11px] text-muted-foreground mb-1">Stage</label>
                             <select value={oppStage} onChange={e => setOppStage(e.target.value)}
                               className="w-full px-3 py-2 text-sm bg-background border border-border rounded-lg text-foreground focus:outline-none">
                               {OPP_STAGES.map(s => <option key={s} value={s} className="capitalize">{s.charAt(0).toUpperCase() + s.slice(1)}</option>)}
                             </select>
                           </div>
                           <div>
-                            <label className="block text-[10px] text-muted-foreground mb-1">Value (₦)</label>
+                            <label className="block text-[11px] text-muted-foreground mb-1">Value (₦)</label>
                             <input value={oppValue} onChange={e => setOppValue(e.target.value)} placeholder="e.g. 150000" inputMode="numeric"
                               className="w-full px-3 py-2 text-sm bg-background border border-border rounded-lg text-foreground placeholder:text-muted-foreground/60 focus:outline-none" />
                           </div>
                           <div>
-                            <label className="block text-[10px] text-muted-foreground mb-1">Expected close date</label>
+                            <label className="block text-[11px] text-muted-foreground mb-1">Expected close date</label>
                             <input type="date" value={oppCloseDate} onChange={e => setOppCloseDate(e.target.value)}
                               className="w-full px-3 py-2 text-sm bg-background border border-border rounded-lg text-foreground focus:outline-none" />
                           </div>
                           <div>
-                            <label className="block text-[10px] text-muted-foreground mb-1">Probability (%)</label>
+                            <label className="block text-[11px] text-muted-foreground mb-1">Probability (%)</label>
                             <input value={oppProbability} onChange={e => setOppProbability(e.target.value)} placeholder="e.g. 70" inputMode="numeric"
                               className="w-full px-3 py-2 text-sm bg-background border border-border rounded-lg text-foreground placeholder:text-muted-foreground/60 focus:outline-none" />
                           </div>
                           <div>
-                            <label className="block text-[10px] text-muted-foreground mb-1">Source</label>
+                            <label className="block text-[11px] text-muted-foreground mb-1">Source</label>
                             <input value={oppSource} onChange={e => setOppSource(e.target.value)} placeholder="e.g. WhatsApp, Referral"
                               className="w-full px-3 py-2 text-sm bg-background border border-border rounded-lg text-foreground placeholder:text-muted-foreground/60 focus:outline-none" />
                           </div>
                         </div>
                         <div>
-                          <label className="block text-[10px] text-muted-foreground mb-1">Notes</label>
+                          <label className="block text-[11px] text-muted-foreground mb-1">Notes</label>
                           <textarea value={oppNotes} onChange={e => setOppNotes(e.target.value)} rows={2}
                             className="w-full px-3 py-2 text-sm bg-background border border-border rounded-lg text-foreground focus:outline-none resize-none" />
                         </div>
@@ -1725,24 +1725,24 @@ export default function CRMPage() {
                               <div className="flex-1 min-w-0">
                                 <div className="flex items-center gap-2 flex-wrap">
                                   <select value={opp.stage} onChange={e => updateOppStage(opp, e.target.value)}
-                                    className={`px-2 py-0.5 rounded-full text-[10px] font-semibold border-0 focus:outline-none ${OPP_STAGE_COLOR[opp.stage] || 'bg-muted text-muted-foreground'}`}>
+                                    className={`px-2 py-0.5 rounded-full text-[11px] font-semibold border-0 focus:outline-none ${OPP_STAGE_COLOR[opp.stage] || 'bg-muted text-muted-foreground'}`}>
                                     {OPP_STAGES.map(s => <option key={s} value={s} className="capitalize">{s.charAt(0).toUpperCase() + s.slice(1)}</option>)}
                                   </select>
                                   {opp.estimated_value && (
                                     <span className="text-sm font-black text-primary">{fmtNaira(opp.estimated_value)}</span>
                                   )}
                                   {opp.close_probability != null && (
-                                    <span className="text-[10px] text-muted-foreground">{opp.close_probability}% likely</span>
+                                    <span className="text-[11px] text-muted-foreground">{opp.close_probability}% likely</span>
                                   )}
                                 </div>
                                 <div className="flex gap-3 mt-1 flex-wrap">
                                   {opp.expected_close_at && (
-                                    <span className="text-[10px] text-muted-foreground flex items-center gap-0.5">
+                                    <span className="text-[11px] text-muted-foreground flex items-center gap-0.5">
                                       <Calendar size={9} /> Close {fmtDate(opp.expected_close_at)}
                                     </span>
                                   )}
-                                  {opp.source && <span className="text-[10px] text-muted-foreground/80">via {opp.source}</span>}
-                                  {opp.owner_name && <span className="text-[10px] text-muted-foreground/80">owner: {opp.owner_name}</span>}
+                                  {opp.source && <span className="text-[11px] text-muted-foreground/80">via {opp.source}</span>}
+                                  {opp.owner_name && <span className="text-[11px] text-muted-foreground/80">owner: {opp.owner_name}</span>}
                                 </div>
                                 {opp.notes && <p className="text-xs text-muted-foreground mt-1">{opp.notes}</p>}
                               </div>
@@ -1792,7 +1792,7 @@ export default function CRMPage() {
                             <span className="text-xl shrink-0">{fileIcon(a.file_type)}</span>
                             <div className="flex-1 min-w-0">
                               <p className="text-sm font-medium truncate">{a.file_name}</p>
-                              <div className="flex gap-2 text-[10px] text-muted-foreground mt-0.5">
+                              <div className="flex gap-2 text-[11px] text-muted-foreground mt-0.5">
                                 {a.file_size && <span>{(a.file_size / 1024).toFixed(0)} KB</span>}
                                 {a.uploaded_by_name && <span>by {a.uploaded_by_name}</span>}
                                 <span>{fmtDate(a.created_at)}</span>
@@ -1842,13 +1842,13 @@ export default function CRMPage() {
                   ['Class / Year (hint)', newClass, setNewClass, 'text', false],
                 ] as [string, string, (v: string) => void, string, boolean][]).map(([label, val, setter, type]) => (
                   <div key={label}>
-                    <label className="block text-[10px] text-muted-foreground mb-1">{label}</label>
+                    <label className="block text-[11px] text-muted-foreground mb-1">{label}</label>
                     <input value={val} onChange={e => setter(e.target.value)} type={type}
                       className="w-full px-3 py-2.5 text-sm bg-background border border-border rounded-lg text-foreground placeholder:text-muted-foreground/60 focus:outline-none focus:border-primary" />
                   </div>
                 ))}
                 <div>
-                  <label className="block text-[10px] text-muted-foreground mb-1">School *</label>
+                  <label className="block text-[11px] text-muted-foreground mb-1">School *</label>
                   <select
                     value={newSchoolId}
                     onChange={e => {
@@ -1871,10 +1871,10 @@ export default function CRMPage() {
                       <option key={s.id} value={s.id}>{s.name}</option>
                     ))}
                   </select>
-                  <p className="mt-1 text-[10px] text-muted-foreground">Required for parent / teacher / school / student portal contacts. Students auto-get a class.</p>
+                  <p className="mt-1 text-[11px] text-muted-foreground">Required for parent / teacher / school / student portal contacts. Students auto-get a class.</p>
                 </div>
                 <div>
-                  <label className="block text-[10px] text-muted-foreground mb-1">Role</label>
+                  <label className="block text-[11px] text-muted-foreground mb-1">Role</label>
                   <select value={newRole} onChange={e => setNewRole(e.target.value)}
                     className="w-full px-3 py-2.5 text-sm bg-background border border-border rounded-lg text-foreground focus:outline-none">
                     <option value="parent">Parent/Guardian</option>
@@ -1906,7 +1906,7 @@ export default function CRMPage() {
             <div className="flex items-center justify-between px-5 py-4 border-b border-border">
               <div>
                 <h2 className="text-sm font-black text-foreground">Connect Student</h2>
-                <p className="text-[10px] text-muted-foreground mt-0.5">
+                <p className="text-[11px] text-muted-foreground mt-0.5">
                   Link child to: <span className="text-foreground font-bold">{selected.full_name}</span>
                 </p>
               </div>
@@ -1922,7 +1922,7 @@ export default function CRMPage() {
               )}
               
               <div className="space-y-1">
-                <label className="block text-[10px] text-muted-foreground uppercase tracking-wider">Search Student</label>
+                <label className="block text-[11px] text-muted-foreground uppercase tracking-wider">Search Student</label>
                 <input aria-label="Search students"
                   type="search"
                   value={studentSearch}
@@ -1933,7 +1933,7 @@ export default function CRMPage() {
               </div>
 
               <div className="space-y-1">
-                <label className="block text-[10px] text-muted-foreground uppercase tracking-wider">Relationship</label>
+                <label className="block text-[11px] text-muted-foreground uppercase tracking-wider">Relationship</label>
                 <select
                   value={relationship}
                   onChange={e => setRelationship(e.target.value)}
@@ -1946,7 +1946,7 @@ export default function CRMPage() {
               </div>
 
               <div className="space-y-2">
-                <label className="block text-[10px] text-muted-foreground uppercase tracking-wider">Select Student</label>
+                <label className="block text-[11px] text-muted-foreground uppercase tracking-wider">Select Student</label>
                 {studentsLoading ? (
                   <div className="flex justify-center py-6">
                     <Loader2 className="w-6 h-6 text-primary animate-spin" />
@@ -1965,10 +1965,10 @@ export default function CRMPage() {
                         <div className="min-w-0">
                           <p className="text-sm font-bold text-foreground truncate">{s.full_name}</p>
                           {s.section_class && (
-                            <p className="text-[10px] text-muted-foreground mt-0.5">{s.section_class}</p>
+                            <p className="text-[11px] text-muted-foreground mt-0.5">{s.section_class}</p>
                           )}
                         </div>
-                        <span className="text-[10px] font-bold text-primary opacity-0 group-hover:opacity-100 transition-opacity shrink-0">
+                        <span className="text-[11px] font-bold text-primary opacity-0 group-hover:opacity-100 transition-opacity shrink-0">
                           {linkingStudentId === s.id ? 'Connecting...' : 'Connect →'}
                         </span>
                       </button>
@@ -1999,7 +1999,7 @@ export default function CRMPage() {
           <div className="w-full max-w-xl rounded-2xl border border-border bg-card shadow-2xl overflow-hidden flex flex-col max-h-[92dvh]">
             <div className="px-5 py-3.5 border-b border-border bg-primary/5 flex items-center justify-between gap-2">
               <div className="min-w-0">
-                <p className="text-[10px] font-black uppercase tracking-widest text-primary">
+                <p className="text-[11px] font-black uppercase tracking-widest text-primary">
                   {broadcastMode ? 'Rillcod Stage / Filtered Broadcast Email' : 'Rillcod Branded Email & Follow-Up'}
                 </p>
                 <p className="text-sm font-black text-foreground truncate">
@@ -2021,7 +2021,7 @@ export default function CRMPage() {
             <form onSubmit={handleSendCrmEmail} className="p-5 space-y-4 overflow-y-auto">
               {/* 1-Tap Marketing & Follow-Up Templates */}
               <div className="space-y-1.5">
-                <p className="text-[10px] font-black uppercase tracking-widest text-muted-foreground">
+                <p className="text-[11px] font-black uppercase tracking-widest text-muted-foreground">
                   Quick Templates
                 </p>
                 <div className="flex flex-wrap gap-1.5">
@@ -2044,7 +2044,7 @@ export default function CRMPage() {
               </div>
 
               <div>
-                <label className="block text-[10px] font-black uppercase tracking-widest text-muted-foreground mb-1">
+                <label className="block text-[11px] font-black uppercase tracking-widest text-muted-foreground mb-1">
                   Subject *
                 </label>
                 <input
@@ -2057,7 +2057,7 @@ export default function CRMPage() {
               </div>
 
               <div>
-                <label className="block text-[10px] font-black uppercase tracking-widest text-muted-foreground mb-1">
+                <label className="block text-[11px] font-black uppercase tracking-widest text-muted-foreground mb-1">
                   Message *
                 </label>
                 <textarea

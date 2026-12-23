@@ -1,0 +1,245 @@
+'use client';
+
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { unfilledGaps } from '@/lib/newsletters/document';
+import { NEWSLETTER_STARTERS } from '@/lib/newsletters/starters';
+import { NewsletterTypingPage, type TypingPageHandle } from './NewsletterTypingPage';
+import { FIELD, PLAIN, PRIMARY, PURPOSE_LABELS, showDate, statusOf, type Newsletter, type NewsletterPurpose } from './types';
+
+export type NewsletterDraft = Pick<Newsletter, 'title' | 'content'> & { purpose: NewsletterPurpose };
+const same = (a: NewsletterDraft, b: NewsletterDraft) => a.title === b.title && a.content === b.content && a.purpose === b.purpose;
+
+export function NewsletterEditor({ newsletter, isAdmin, inOffice, onSaved, onBack, onSend, onPrint }: {
+  /** Null for a new one. */
+  newsletter: Newsletter | null;
+  isAdmin: boolean;
+  /** The office center scrolls above the phone's bottom menu; other pages scroll behind it. */
+  inOffice: boolean;
+  onSaved: (saved: Newsletter) => void;
+  onBack: () => void;
+  onSend: (saved: Newsletter) => void;
+  onPrint: (draft: NewsletterDraft) => void;
+}) {
+  const [draft, setDraft] = useState<NewsletterDraft>({
+    title: newsletter?.title ?? '', content: newsletter?.content ?? '', purpose: newsletter?.purpose ?? 'service',
+  });
+  const [saved, setSaved] = useState<Newsletter | null>(newsletter);
+  const [savedDraft, setSavedDraft] = useState<NewsletterDraft>(draft);
+  const [saving, setSaving] = useState(false);
+  const [problem, setProblem] = useState<string | null>(null);
+  const [undo, setUndo] = useState<NewsletterDraft | null>(null);
+  const [ai, setAi] = useState({ topic: '', tone: 'warm and professional', audience: 'parents' });
+  const [writing, setWriting] = useState(false);
+  const [aiProblem, setAiProblem] = useState<string | null>(null);
+
+  const typing = useRef<TypingPageHandle>(null);
+  const latest = useRef({ draft, saved, savedDraft });
+  const queue = useRef<Promise<Newsletter | null>>(Promise.resolve(newsletter));
+  useEffect(() => { latest.current = { draft, saved, savedDraft }; }, [draft, saved, savedDraft]);
+
+  const status = saved ? statusOf(saved) : 'draft';
+  const live = status !== 'draft';
+  const changed = !same(draft, savedDraft);
+  const gaps = unfilledGaps(draft.title, draft.content);
+  const words = draft.content.split(/\s+/).filter(Boolean).length;
+
+  /** One save at a time, so a slow connection cannot create the same newsletter twice. */
+  const save = useCallback((): Promise<Newsletter | null> => {
+    const run = async (): Promise<Newsletter | null> => {
+      const { draft: now, saved: current, savedDraft: last } = latest.current;
+      if (!now.title.trim()) { setProblem('Give the newsletter a title first.'); return null; }
+      if (current && same(now, last)) return current;
+      setSaving(true);
+      setProblem(null);
+      try {
+        const res = await fetch('/api/newsletters', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ id: current?.id, ...now }),
+        });
+        const json = await res.json().catch(() => ({}));
+        if (!res.ok || !json.data) { setProblem(json.error || 'It could not be saved. Your words are still here.'); return null; }
+        const row: Newsletter = { ...current, ...json.data };
+        latest.current = { ...latest.current, saved: row, savedDraft: now };
+        setSaved(row);
+        setSavedDraft(now);
+        onSaved(row);
+        return row;
+      } catch {
+        setProblem('No internet. Your words are still here. Please save again.');
+        return null;
+      } finally {
+        setSaving(false);
+      }
+    };
+    queue.current = queue.current.then(run, run);
+    return queue.current;
+  }, [onSaved]);
+
+  // A draft saves itself. Something families can already see only changes when you say so.
+  useEffect(() => {
+    if (live || !changed || !draft.title.trim()) return;
+    const timer = setTimeout(() => { void save(); }, 2000);
+    return () => clearTimeout(timer);
+  }, [draft, live, changed, save]);
+
+  // Moving to another screen keeps the last words of a draft too.
+  useEffect(() => () => {
+    const { draft: now, saved: current, savedDraft: last } = latest.current;
+    if (now.title.trim() && !same(now, last) && (!current || statusOf(current) === 'draft')) void save();
+  }, [save]);
+
+  useEffect(() => {
+    if (!changed) return;
+    const warn = (event: BeforeUnloadEvent) => { event.preventDefault(); };
+    window.addEventListener('beforeunload', warn);
+    return () => window.removeEventListener('beforeunload', warn);
+  }, [changed]);
+
+  const type = useCallback((content: string) => setDraft((d) => ({ ...d, content })), []);
+
+  const back = async () => {
+    if (changed && (draft.title.trim() || draft.content.trim())) {
+      if (live) {
+        if (!confirm('Leave without saving your changes?')) return;
+      } else if (!(await save()) && !confirm('This could not be saved. Leave and lose what you wrote?')) return;
+    }
+    onBack();
+  };
+
+  /** Replaces the words but keeps the earlier ones for Undo. */
+  const replaceWords = (title: string, content: string) => {
+    const now = latest.current.draft;
+    setUndo(now.content.trim() ? now : null);
+    setDraft({ ...now, title: title || now.title, content });
+  };
+
+  const askAi = async (correct: boolean) => {
+    const sent = latest.current.draft;
+    setWriting(true);
+    setAiProblem(null);
+    try {
+      const res = await fetch('/api/ai/generate', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(correct ? { type: 'newsletter', topic: sent.title || 'Newsletter', currentContent: sent.content } : { type: 'newsletter', ...ai }),
+      });
+      const json = await res.json().catch(() => ({}));
+      const content = String(json.data?.content || json.data?.body || json.data?.text || '').trim();
+      if (!res.ok || !content) { setAiProblem(json.error || 'Nothing came back. Please try again, or write it yourself.'); return; }
+      if (latest.current.draft.content !== sent.content) { setAiProblem('You kept typing, so your words were left alone. Press it again when you are ready.'); return; }
+      if (correct && content.length < sent.content.length * 0.6) { setAiProblem('Part of the newsletter was missing from the answer, so nothing was changed. Please try again.'); return; }
+      replaceWords(String(json.data.title || json.data.headline || '').replace(/[#*]/g, '').trim(), content);
+    } catch {
+      setAiProblem('The AI could not be reached. Check your internet, or write it yourself.');
+    } finally {
+      setWriting(false);
+    }
+  };
+
+  const send = async () => {
+    const row = await save();
+    if (row) onSend(row);
+  };
+
+  return (
+    <div className="space-y-4">
+      <div className="flex items-center justify-between gap-3">
+        <button type="button" onClick={() => void back()} className={PLAIN}>Back</button>
+        <p role="status" className="text-right text-sm text-muted-foreground">
+          {saving ? 'Saving…' : changed ? (live ? 'Not saved yet' : 'Saves by itself') : saved ? 'Saved' : ''}
+        </p>
+      </div>
+
+      {live && (
+        <p className="rounded-xl border border-sky-500/40 bg-sky-500/10 px-4 py-3 text-sm text-sky-950 dark:text-sky-100">
+          {status === 'scheduled'
+            ? `This goes out on ${showDate(saved?.scheduled_for, true)}. Changes you save before then are included.`
+            : 'This has been sent. Changes you save will show in the portal, but emails already sent stay the same.'}
+        </p>
+      )}
+      {problem && <p role="alert" className="rounded-xl border border-rose-500/40 bg-rose-500/10 px-4 py-3 text-sm text-rose-900 dark:text-rose-100">{problem}</p>}
+
+      <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,1fr)_18rem]">
+        <div className="min-w-0 rounded-2xl border border-border bg-card">
+          <div className="border-b border-border px-5 py-4 sm:px-8">
+            <label className="block text-sm font-medium text-muted-foreground" htmlFor="newsletter-title">Title</label>
+            <textarea id="newsletter-title" value={draft.title} maxLength={160} rows={draft.title.length > 26 ? 2 : 1} onChange={(e) => setDraft((d) => ({ ...d, title: e.target.value.replace(/\n/g, ' ') }))} placeholder="What is it about?"
+              className="mt-1 w-full resize-none !border-0 !bg-transparent !p-0 text-xl font-bold leading-snug text-foreground placeholder:font-normal placeholder:text-muted-foreground focus:outline-none sm:text-2xl" />
+          </div>
+          <NewsletterTypingPage handle={typing} value={draft.content} onChange={type}
+            stickyTop={inOffice ? 'top-[60px] lg:top-0' : 'top-[var(--app-header-height)] md:top-0'} />
+          <p className="border-t border-border px-4 py-3 text-sm text-muted-foreground">
+            {words} {words === 1 ? 'word' : 'words'}{words > 550 && ' · long to read on a phone'}
+          </p>
+        </div>
+
+        <aside className="space-y-4">
+          <div className="space-y-2 rounded-2xl border border-border bg-card p-4">
+            <button type="button" disabled={writing || !draft.content.trim()} onClick={() => void askAi(true)} className={`${PLAIN} w-full`}>{writing ? 'Working…' : 'Correct spelling and grammar'}</button>
+            {aiProblem && <p role="alert" className="text-sm text-rose-700 dark:text-rose-300">{aiProblem}</p>}
+          </div>
+          {undo && (
+            <div className="flex items-center justify-between gap-3 rounded-2xl border border-border bg-card p-4 text-sm">
+              <span>Your earlier words were replaced.</span>
+              <button type="button" className={PLAIN} onClick={() => { setDraft(undo); setUndo(null); }}>Undo</button>
+            </div>
+          )}
+          <details className="rounded-2xl border border-border bg-card" open={!newsletter}>
+            <summary className="flex min-h-12 cursor-pointer items-center px-4 text-sm font-semibold">Ready layouts</summary>
+            <div className="grid grid-cols-2 gap-2 p-4 pt-0 lg:grid-cols-1">
+              {NEWSLETTER_STARTERS.map((starter) => (
+                <button key={starter.id} type="button" onClick={() => { replaceWords(starter.title, starter.content); }} className={`${PLAIN} !justify-start text-left`}>{starter.label}</button>
+              ))}
+            </div>
+          </details>
+          <details className="rounded-2xl border border-border bg-card">
+            <summary className="flex min-h-12 cursor-pointer items-center px-4 text-sm font-semibold">Write with AI</summary>
+            <div className="space-y-3 p-4 pt-0">
+              <label className="block space-y-1 text-sm font-medium">What should it say?
+                <textarea value={ai.topic} onChange={(e) => setAi((a) => ({ ...a, topic: e.target.value }))} rows={4} placeholder="Give the real facts: what, when and where." className={`${FIELD} resize-y`} />
+              </label>
+              <div className="grid grid-cols-2 gap-2 lg:grid-cols-1">
+                <label className="space-y-1 text-sm font-medium">For
+                  <select value={ai.audience} onChange={(e) => setAi((a) => ({ ...a, audience: e.target.value }))} className={FIELD}>
+                    <option value="parents">Parents</option><option value="students">Students</option><option value="parents, students, teachers and schools">Everyone</option>
+                  </select>
+                </label>
+                <label className="space-y-1 text-sm font-medium">Tone
+                  <select value={ai.tone} onChange={(e) => setAi((a) => ({ ...a, tone: e.target.value }))} className={FIELD}>
+                    <option value="warm and professional">Warm</option><option value="formal and respectful">Formal</option><option value="lively and cheerful">Lively</option>
+                  </select>
+                </label>
+              </div>
+              <button type="button" disabled={writing || !ai.topic.trim()} onClick={() => void askAi(false)} className={`${PLAIN} w-full`}>{writing ? 'Writing…' : 'Write it'}</button>
+            </div>
+          </details>
+          <label className="block space-y-1 rounded-2xl border border-border bg-card p-4 text-sm font-semibold">Type
+            <select value={draft.purpose} onChange={(e) => setDraft((d) => ({ ...d, purpose: e.target.value as NewsletterPurpose }))} className={FIELD}>
+              {(Object.keys(PURPOSE_LABELS) as NewsletterPurpose[]).filter((key) => key !== 'marketing' || isAdmin).map((key) => <option key={key} value={key}>{PURPOSE_LABELS[key]}</option>)}
+            </select>
+            {draft.purpose === 'marketing' && <span className="block pt-1 font-normal text-muted-foreground">Only people who agreed to marketing will get it.</span>}
+          </label>
+        </aside>
+      </div>
+
+      <div className={`sticky z-20 -mx-1 ${inOffice ? 'bottom-0' : 'bottom-[var(--app-bottom-nav-height)] md:bottom-0'} rounded-t-2xl border border-border bg-background/95 p-3 backdrop-blur`}>
+        {gaps.length > 0 && (
+          <div className="mb-2 flex items-center gap-2 overflow-x-auto scrollbar-hide">
+            <span className="shrink-0 text-sm font-medium text-amber-900 dark:text-amber-200">Fill in:</span>
+            {gaps.map((gap) => (
+              <button key={gap} type="button" onClick={() => typing.current?.goToGap(gap)} className="min-h-10 shrink-0 touch-manipulation rounded-lg border border-amber-500/40 bg-amber-500/10 px-3 text-sm font-medium text-amber-950 dark:text-amber-100">{gap}</button>
+            ))}
+          </div>
+        )}
+        <div className="flex gap-2 sm:justify-end">
+          <button type="button" disabled={!draft.content.trim()} onClick={() => onPrint(draft)} className={`${PLAIN} flex-1 !px-2 sm:flex-none sm:!px-4`}>Print or share</button>
+          {live && <button type="button" disabled={!changed || saving} onClick={() => void save()} className={`${PLAIN} flex-1 !px-2 sm:flex-none sm:!px-4`}>Save</button>}
+          <button type="button" disabled={!draft.title.trim() || !draft.content.trim() || gaps.length > 0 || saving} onClick={() => void send()} className={`${PRIMARY} flex-1 sm:flex-none`}>
+            {status === 'published' ? 'Send again' : status === 'scheduled' ? 'Change sending' : 'Send'}
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
