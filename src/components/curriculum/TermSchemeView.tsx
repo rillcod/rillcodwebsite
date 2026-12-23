@@ -2,10 +2,42 @@
 
 import Link from 'next/link';
 import { useCallback, useEffect, useState } from 'react';
-import { schemeHtml, schemeMessage, WEEK_KIND_LABELS, type SchemeWeek, type TermScheme } from '@/lib/academic/term-scheme';
+import { SchemeDatesForm } from '@/components/curriculum/SchemeDatesForm';
+import {
+  schemeHtml, schemeMessage, schemeRows, schemeSummary, WEEK_KIND_LABELS,
+  type CarriedTopic, type SchemeDate, type SchemeWeek, type TermScheme,
+} from '@/lib/academic/term-scheme';
 import { printHtml } from '@/lib/print/print-document';
 
-type Scheme = TermScheme & { learners: string[] };
+/** Present only for an administrator or the class's own teacher. */
+export interface SchemeStaff {
+  office: boolean;
+  start: string | null;
+  sessions: number;
+  termStart: string | null;
+  termEnd: string | null;
+  hasNextTerm: boolean;
+  notes: string[];
+}
+export type Scheme = TermScheme & { learners: string[]; staff?: SchemeStaff };
+
+/** Every change goes to the class plan itself, through the same doors the class pages use. */
+async function send(url: string, method: string, body: unknown): Promise<string | null> {
+  try {
+    const res = await fetch(url, { method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+    const json = await res.json().catch(() => ({}));
+    if (!res.ok) return json.error || 'That could not be saved. Please try again.';
+    return json.data?.failed_count ? json.warning || 'That could not be saved. Please try again.' : null;
+  } catch {
+    return 'Check your internet and try again.';
+  }
+}
+export const savePlan = (planId: string, body: unknown) => send(`/api/lesson-plans/${planId}`, 'PATCH', body);
+const saveTaught = (classId: string, planId: string, week: number, sessions: number, taught: boolean) =>
+  send(`/api/classes/${classId}/teaching-workspace`, 'POST', {
+    action: 'record_delivery_bulk', lesson_plan_id: planId, status: taught ? 'delivered' : 'planned',
+    targets: Array.from({ length: sessions }, (_, i) => ({ week_number: week, session: i + 1 })),
+  });
 interface Payload {
   schools: Array<{ id: string; name: string }>;
   schoolId: string | null;
@@ -52,7 +84,22 @@ function where(scheme: TermScheme): string {
   return '';
 }
 
-function Week({ week, now }: { week: SchemeWeek; now: boolean }) {
+const LINK = 'inline-flex min-h-11 items-center rounded-lg pr-4 text-sm font-semibold text-primary disabled:opacity-50';
+
+function SchoolDate({ date }: { date: SchemeDate }) {
+  return (
+    <li className="border-l-4 border-l-amber-500 bg-amber-500/10 p-4 sm:px-6">
+      <h3 className="font-bold leading-snug">{date.label}</h3>
+      <p className="text-sm">{date.when}</p>
+      {date.covers.length > 0 && <p className="mt-1 break-words text-sm leading-6 text-muted-foreground">Covers: {date.covers.join('; ')}</p>}
+    </li>
+  );
+}
+
+function Week({ week, now, staff, busy, onTaught, onCarry }: {
+  week: SchemeWeek; now: boolean; staff?: SchemeStaff; busy: boolean;
+  onTaught: (taught: boolean) => void; onCarry: (carry: boolean) => void;
+}) {
   return (
     <li className={`flex gap-3 p-4 sm:gap-5 sm:px-6 ${now ? 'bg-primary/10' : ''}`} aria-current={now ? 'date' : undefined}>
       <div className="w-14 shrink-0 text-center">
@@ -65,6 +112,7 @@ function Week({ week, now }: { week: SchemeWeek; now: boolean }) {
         <p className="mt-1 flex flex-wrap gap-1.5 text-xs font-semibold empty:hidden">
           {now && <span className="rounded-full bg-primary px-2 py-0.5 text-primary-foreground">This week</span>}
           {week.kind !== 'lesson' && <span className="rounded-full bg-amber-500/20 px-2 py-0.5 text-amber-950 dark:text-amber-100">{WEEK_KIND_LABELS[week.kind]}</span>}
+          {week.carried && <span className="rounded-full bg-sky-500/20 px-2 py-0.5 text-sky-950 dark:text-sky-100">Moves to next term</span>}
           {week.taught && <span className="rounded-full bg-emerald-500/15 px-2 py-0.5 text-emerald-900 dark:text-emerald-200">Taught</span>}
         </p>
         {week.points.length > 0 && (
@@ -80,6 +128,14 @@ function Week({ week, now }: { week: SchemeWeek; now: boolean }) {
             </ul>
           </details>
         )}
+        {staff && (
+          <div className="mt-1 flex flex-wrap">
+            {!week.carried && <button type="button" disabled={busy} onClick={() => onTaught(!week.taught)} className={LINK}>{week.taught ? 'Not taught yet' : 'Mark as taught'}</button>}
+            {!week.taught && (staff.hasNextTerm || week.carried) && (
+              <button type="button" disabled={busy} onClick={() => onCarry(!week.carried)} className={LINK}>{week.carried ? 'Keep in this term' : 'Move to next term'}</button>
+            )}
+          </div>
+        )}
       </div>
     </li>
   );
@@ -90,10 +146,29 @@ export function TermSchemeView() {
   const [schoolId, setSchoolId] = useState('');
   const [term, setTerm] = useState('');
   const [picked, setPicked] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [failed, setFailed] = useState<string | null>(null);
+  const [settingDates, setSettingDates] = useState(false);
   const { data, problem, loading, retry } = useTermScheme(schoolId, term);
   const schemes = data?.schemes ?? [];
   const scheme = schemes.find((item) => item.id === picked) ?? schemes[0];
   const print = (list: Scheme[]) => void printHtml(schemeHtml(list, window.location.origin));
+
+  const change = async (job: Promise<string | null>) => {
+    setBusy(true);
+    const problem = await job;
+    setFailed(problem);
+    setBusy(false);
+    if (!problem) retry();
+  };
+  const carry = (week: number, on: boolean) => {
+    if (!scheme) return;
+    const kept = scheme.weeks.filter((item) => item.carried && item.week !== week).map((item) => item.week);
+    void change(savePlan(scheme.id, { plan_data: { carried_weeks: on ? [...kept, week] : kept } }));
+  };
+  const finishCarried = (item: CarriedTopic) => {
+    if (scheme) void change(saveTaught(scheme.classId, item.planId, item.week, scheme.staff?.sessions ?? 1, !item.taught));
+  };
 
   const share = async () => {
     if (!scheme) return;
@@ -142,7 +217,7 @@ export function TermSchemeView() {
           <p className="font-semibold">{problem}</p>
           <button type="button" onClick={retry} className={`${BUTTON} mt-3`}>Try again</button>
         </div>
-      ) : loading ? (
+      ) : loading && !data ? (
         <div role="status" aria-label="Loading the scheme of work" className="h-72 animate-pulse rounded-2xl border border-border bg-card" />
       ) : !scheme ? (
         <div className="rounded-2xl border border-dashed border-border px-5 py-12 text-center">
@@ -157,6 +232,7 @@ export function TermSchemeView() {
               <p className="mt-1 break-words text-sm text-muted-foreground">
                 {scheme.learners.length ? `${scheme.learners.join(', ')} · ` : ''}{scheme.className}<br />{scheme.termLabel}{where(scheme) && ` · ${where(scheme)}`}
               </p>
+              <p className="mt-2 text-sm">{schemeSummary(scheme.weeks)}</p>
             </div>
             <div className="grid grid-cols-2 gap-2 sm:flex sm:shrink-0">
               <button type="button" onClick={() => print([scheme])} className={BUTTON}>Print</button>
@@ -164,8 +240,40 @@ export function TermSchemeView() {
               {schemes.length > 1 && <button type="button" onClick={() => print(schemes)} className={`${BUTTON} col-span-2`}>Print all {schemes.length}</button>}
             </div>
           </div>
+          {scheme.staff && (
+            <div className="space-y-2 border-b border-border p-4 text-sm sm:px-6">
+              {scheme.staff.notes.map((note) => <p key={note} className="leading-6">{note}</p>)}
+              <div className="flex flex-wrap gap-2">
+                {scheme.staff.office && scheme.staff.termStart && <button type="button" aria-expanded={settingDates} onClick={() => setSettingDates((open) => !open)} className={BUTTON}>Start and test dates</button>}
+                <Link href={`/dashboard/lesson-plans/${scheme.id}`} className={BUTTON}>Change topics</Link>
+                {scheme.staff.office && <Link href="/dashboard/academic/build" className={BUTTON}>Main curriculum</Link>}
+              </div>
+              {settingDates && scheme.staff.office && (
+                <SchemeDatesForm key={scheme.id} scheme={scheme} others={schemes.filter((item) => item.id !== scheme.id && item.staff?.termStart)}
+                  onClose={() => setSettingDates(false)} onSaved={() => { setSettingDates(false); retry(); }} />
+              )}
+            </div>
+          )}
+          {failed && <p role="alert" className="border-b border-border bg-rose-500/10 p-4 text-sm font-semibold text-rose-900 dark:text-rose-100 sm:px-6">{failed}</p>}
+          {(scheme.carriedIn?.length ?? 0) > 0 && (
+            <div className="border-b border-border bg-sky-500/10 p-4 sm:px-6">
+              <h3 className="font-bold">First, topics from {scheme.carriedIn![0].from}</h3>
+              <ul className="mt-1 space-y-1 text-sm">
+                {scheme.carriedIn!.map((item) => (
+                  <li key={item.week} className="flex flex-wrap items-center gap-x-4">
+                    <span className="break-words">{item.topic}{item.taught ? ' (taught)' : ''}</span>
+                    {scheme.staff && <button type="button" disabled={busy} onClick={() => finishCarried(item)} className={LINK}>{item.taught ? 'Not taught yet' : 'Mark as taught'}</button>}
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
           <ol className="divide-y divide-border">
-            {scheme.weeks.map((week) => <Week key={week.week} week={week} now={week.week === scheme.currentWeek} />)}
+            {schemeRows(scheme).map((row) => (row.date
+              ? <SchoolDate key={`${row.date.kind}-${row.date.start}`} date={row.date} />
+              : <Week key={row.week.week} week={row.week} now={row.week.week === scheme.currentWeek} staff={scheme.staff} busy={busy || loading}
+                  onTaught={(taught) => void change(saveTaught(scheme.classId, scheme.id, row.week.week, scheme.staff?.sessions ?? 1, taught))}
+                  onCarry={(on) => carry(row.week.week, on)} />))}
           </ol>
         </section>
       )}

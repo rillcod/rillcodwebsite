@@ -15,7 +15,9 @@ import {
   meetingSeedKey,
   orderPlansForSweep,
   planMeetingsForSweep,
+  repairMayJumpQueue,
   shouldStampSweepRun,
+  teachingIsOver,
 } from '@/lib/academic/generation-ops';
 import type { ExistingContent } from '@/lib/academic/content-reuse';
 import {
@@ -37,6 +39,7 @@ import {
   hostCalendarForClass,
   keepRillcodTeachingWeeks,
 } from '@/lib/academic/school-programme-standing';
+import { weekIsCustomised } from '@/lib/academic/plan-from-release';
 import { ensureGenerationPlanReady } from '@/lib/academic/generation-plan-state';
 
 export const dynamic = 'force-dynamic';
@@ -90,7 +93,7 @@ async function handleRequest(req: NextRequest) {
   // every night instead of moving through the programme.
   const { data: plans, error } = await db
     .from('lesson_plans')
-    .select('id, term_start, class_id, status, metadata, plan_data, curriculum_release_id, sessions_per_week, academic_offering_periods:offering_period_id(starts_on)')
+    .select('id, term_start, term_end, class_id, status, metadata, plan_data, curriculum_release_id, sessions_per_week, academic_offering_periods:offering_period_id(starts_on)')
     .in('status', ['draft', 'published']);
 
   if (error) {
@@ -138,7 +141,7 @@ async function handleRequest(req: NextRequest) {
       ? db
           .from('classes')
           .select(
-            'id, academic_terms(start_date,end_date), schools(programme_standing,sessions_per_week)',
+            'id, status, academic_terms(start_date,end_date), schools(programme_standing,sessions_per_week)',
           )
           .in('id', allClassIds)
       : emptyRows,
@@ -198,7 +201,11 @@ async function handleRequest(req: NextRequest) {
   const slidesByPlan = rowsByPlan(slideResult.data ?? []);
   const flashcardsByPlan = rowsByPlan(flashcardResult.data ?? []);
 
-  const prepared = enabledPlans.map((plan) => {
+  const duePlans = enabledPlans.filter((plan) => !teachingIsOver({
+    classStatus: (classById.get(plan.class_id) as { status?: string } | undefined)?.status,
+    termEnd: plan.term_end ?? null,
+  }));
+  const prepared = duePlans.map((plan) => {
     const meta = (plan.metadata ?? {}) as Record<string, unknown>;
     const ags = parseAutoGenerateSettings(meta.auto_generate_settings);
     const period = Array.isArray((plan as any).academic_offering_periods)
@@ -216,7 +223,7 @@ async function handleRequest(req: NextRequest) {
     const planWeekNumbers = planRows
       .map((w) => Number(w.week))
       .filter((n) => Number.isFinite(n) && n > 0);
-    const host = hostCalendarForClass(classById.get(plan.class_id));
+    const host = hostCalendarForClass(classById.get(plan.class_id), plan);
     const sessionsPerWeek = cadenceForTeachingPlan({
       planSessionsPerWeek: (plan as { sessions_per_week?: unknown }).sessions_per_week,
       schoolSessionsPerWeek: host.policy.sessionsPerWeek,
@@ -267,12 +274,16 @@ async function handleRequest(req: NextRequest) {
     )];
     const effectiveEligibleWeeks = [...new Set([...repairWeeks, ...eligibleWeeks])]
       .sort((a, b) => a - b);
+    const due = new Set(effectiveEligibleWeeks);
+    const waiting = weekState.some((row) =>
+      due.has(row.week) && (!row.packageStatus.complete || row.provenance.staleDerived));
     return {
       id: plan.id,
+      idle: !waiting,
       releaseId: (plan as { curriculum_release_id?: string | null }).curriculum_release_id ?? null,
       lastRunAt: lastRunAt(plan),
       calendarReady: effectiveEligibleWeeks.length > 0,
-      repairReady: repairWeeks.length > 0,
+      repairReady: repairWeeks.length > 0 && repairMayJumpQueue(lastRunAt(plan)),
       plan,
       meta,
       ags,
@@ -410,7 +421,7 @@ async function handleRequest(req: NextRequest) {
         siblings = (data ?? []) as ExistingContent[];
       }
       const copyableKeys = copyableMeetingKeysFromSources({
-        meetings: incomplete,
+        meetings: incomplete.filter((meeting) => !weekIsCustomised(plan.plan_data, meeting.week)),
         releaseId,
         targetPlanId: plan.id,
         siblings,
@@ -511,6 +522,8 @@ async function handleRequest(req: NextRequest) {
     skipped: results.filter((r) => r.status === 'skipped').length,
     batch: batch.length,
     total_enabled: enabledPlans.length,
+    finished_or_closed: enabledPlans.length - duePlans.length,
+    still_waiting: prepared.filter((plan) => plan.calendarReady && !plan.idle).length,
     stopped_early: stoppedEarly,
     results,
   });

@@ -214,7 +214,7 @@ export async function POST(req: NextRequest, context: { params: Promise<{ id: st
       });
 
   const session = parseRequestSession(body as Record<string, unknown>) ?? 1;
-  const host = hostCalendarForClass(klass);
+  const host = hostCalendarForClass(klass, plan as { term_start?: string | null; plan_data?: unknown });
   const calendarRole = classifyCalendarWeek({
     standing: host.policy.standing,
     termStart: host.termStart ?? plan.term_start,

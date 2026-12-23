@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { schemeHtml, schemeMessage, schemePosition, schemeWeeks, type TermScheme } from './term-scheme';
+import { schemeDates, schemeHtml, schemeMessage, schemeNotes, schemePosition, schemeRows, schemeSummary, schemeWeeks, type TermScheme } from './term-scheme';
+import { markChangedTopics } from './plan-from-release';
 
 const plan = { weeks: [
   { week: 2, type: 'assessment', topic: 'First Test <b>', subtopics: ['Loops'], notes: 'STAFF ONLY' },
@@ -32,5 +33,44 @@ describe('scheme of work', () => {
     expect(html.match(/<section>/g)).toHaveLength(2);
     expect(html).toContain('First Test &lt;b&gt;');
     expect(schemeMessage(scheme)).toContain('Week 3 (from 15 Sept): Final project [Examination]');
+  });
+});
+
+describe('scheme of work and the main curriculum', () => {
+  const python = { weeks: [
+    { week: 1, topic: 'Variables' }, { week: 2, topic: 'Loops', objectives: 'Students will write a loop.' },
+    { week: 3, topic: 'Foundations Checkpoint: Data' }, { week: 4, topic: 'Functions' }, { week: 5, topic: 'End-of-Term Project: Mini App' },
+  ], carried_weeks: [4], term_activities: [{ kind: 'first_test', label: 'First Test', start: '2026-09-16', end: '2026-09-18' }] };
+
+  it('finds tests by their words, says what they cover, and fills points an older plan lost', () => {
+    const weeks = schemeWeeks(python, '2026-09-01', [], [{ topic: 'loops', subtopics: ['for and while'] }]);
+    expect(weeks.map((w) => w.kind)).toEqual(['lesson', 'lesson', 'test', 'lesson', 'exam']);
+    expect(weeks[1]).toMatchObject({ points: ['for and while'], goals: ['Write a loop.'] });
+    expect(weeks[2].points).toEqual(['Variables', 'Loops']);
+    expect(weeks[4].points).toEqual(['Variables', 'Loops']);
+    expect(weeks[3].carried).toBe(true);
+    expect(schemeSummary(weeks)).toBe('2 lessons, 1 test and 1 examination. 0 of 4 weeks marked as taught.');
+  });
+
+  it('puts a school test in its place on the calendar', () => {
+    const weeks = schemeWeeks(python, '2026-09-01');
+    const dates = schemeDates(python, weeks);
+    expect(dates[0]).toMatchObject({ when: '16 Sept to 18 Sept', covers: ['Variables', 'Loops'] });
+    expect(schemeRows({ weeks, dates }).map((row) => row.week?.week ?? row.date?.kind)).toEqual([1, 2, 3, 'first_test', 4, 5]);
+  });
+
+  it('tells the office when the class, the released edition and the main curriculum differ', () => {
+    const terms = [{ term: 1, weeks: [{ topic: 'Variables' }, { topic: 'Lists' }] }];
+    const input = { termNumber: 1, weeks: [], planReleaseId: 'old', planTopics: [{ topic: 'Variables' }, { topic: 'Loops' }], adopted: { id: 'new', terms }, main: { terms: [{ term: 1, weeks: [{ topic: 'Sets' }, { topic: 'Lists' }] }] } };
+    expect(schemeNotes({ ...input, forOffice: true })).toHaveLength(3);
+    expect(schemeNotes({ ...input, forOffice: true })[1]).toContain('no Second Term topics');
+    expect(schemeNotes({ ...input, forOffice: false })).toHaveLength(1);
+    expect(schemeNotes({ ...input, planReleaseId: 'new', forOffice: false })).toEqual([]);
+  });
+
+  it('marks a rewritten topic as this class only', () => {
+    const [same, changed] = markChangedTopics([{ week: 1, topic: 'A' }, { week: 2, topic: 'B' }], [{ week: 1, topic: ' a ' }, { week: 2, topic: 'C' }]);
+    expect(same).not.toHaveProperty('is_customized');
+    expect(changed).toMatchObject({ is_customized: true, original_topic: 'B' });
   });
 });

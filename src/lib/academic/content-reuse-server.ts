@@ -19,6 +19,7 @@
  * the caller generates exactly as it does today — so wiring a generator into
  * this can make it cheaper, never broken.
  */
+import { weekIsCustomised } from './plan-from-release';
 import { buildCopy, decideReuse, type ExistingContent } from './content-reuse';
 
 type DbClient = { from: (table: string) => any };
@@ -263,6 +264,17 @@ function masterIdFor(table: ReuseTable, source: Record<string, unknown>, sourceI
  */
 const CANDIDATE_LIMIT = 20;
 
+/** Whether this plan teaches its own version of the week. An unreadable plan counts as shared, as before. */
+async function planOwnsWeek(db: DbClient, planId: string | null | undefined, week: unknown): Promise<boolean> {
+  if (!planId) return false;
+  try {
+    const { data } = await db.from('lesson_plans').select('plan_data').eq('id', planId).maybeSingle();
+    return weekIsCustomised(data?.plan_data, week);
+  } catch {
+    return false;
+  }
+}
+
 export async function reuseWeekContent(input: ReuseInput): Promise<ReuseResult> {
   const { db, table, releaseId, week, targetPlanId, classId } = input;
   const session = Number.isFinite(Number(input.session)) && Number(input.session) > 0
@@ -294,12 +306,21 @@ export async function reuseWeekContent(input: ReuseInput): Promise<ReuseResult> 
       .limit(CANDIDATE_LIMIT);
     if (findError) return { copied: false, reason: `lookup_failed:${findError.message}` };
 
-    const decision = decideReuse(candidates as ExistingContent[] | null, {
-      releaseId,
-      week,
-      session,
-      targetPlanId,
-    });
+    // A week whose topic was changed for one class is written for that class, and its
+    // lessons do not spread to classes still on the shared topic.
+    const request = { releaseId, week, session, targetPlanId };
+    let pool = (candidates ?? []) as ExistingContent[];
+    let decision = decideReuse(pool, request);
+    if (decision.action === 'copy' && await planOwnsWeek(db, targetPlanId, week)) {
+      return { copied: false, reason: 'week_changed_for_this_class' };
+    }
+    while (decision.action === 'copy') {
+      const chosen = decision.sourceId;
+      const ownerPlan = pool.find((row) => row.id === chosen)?.lesson_plan_id;
+      if (!await planOwnsWeek(db, ownerPlan, week)) break;
+      pool = pool.filter((row) => row.lesson_plan_id !== ownerPlan);
+      decision = decideReuse(pool, request);
+    }
     if (decision.action === 'generate') return { copied: false, reason: decision.reason };
 
     const { data: source, error: readError } = await db

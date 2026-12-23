@@ -264,11 +264,12 @@ export function visibleLessonsOnClassPlans(
   return sortLessonsByClassWeek(visible);
 }
 
-function currentWeekFromClass(klass: any): number {
+/** The class's own start date wins over the first day of term, as on the scheme of work. */
+function currentWeekFromClass(klass: any, plans: readonly any[] = []): number {
   const term = asOne(klass?.academic_terms);
   const period = asOne(klass?.academic_offering_periods);
   return currentDeliveryWeek({
-    termStart: term?.start_date ?? null,
+    termStart: term?.start_date ? plans.find((plan) => plan.term_start)?.term_start ?? term.start_date : null,
     periodStart: period?.starts_on ?? null,
   });
 }
@@ -290,7 +291,7 @@ export async function filterLessonsForClassPlans(
   const [{ data: plans }, { data: klass }] = await Promise.all([
     db
       .from('lesson_plans')
-      .select('id, class_id, course_id, term_id, offering_period_id, curriculum_release_id, status')
+      .select('id, class_id, course_id, term_id, offering_period_id, curriculum_release_id, status, term_start')
       .eq('class_id', cid),
     db
       .from('classes')
@@ -308,7 +309,7 @@ export async function filterLessonsForClassPlans(
     currentCourseId: opts?.currentCourseId ?? klass?.current_course_id,
   });
   return visibleLessonsOnClassPlans(lessons, scoped, cid, {
-    currentWeek: currentWeekFromClass(klass),
+    currentWeek: currentWeekFromClass(klass, scoped),
   });
 }
 
@@ -339,12 +340,10 @@ export async function loadLearnerClassWeek(
     .maybeSingle();
   if (classError) throw classError;
 
-  const currentWeek = currentWeekFromClass(klass);
-
   const { data: planRows, error: planError } = await db
     .from('lesson_plans')
     .select(
-      'id, class_id, course_id, term_id, offering_period_id, curriculum_release_id, status, courses(id, title, program_id, programs(name))',
+      'id, class_id, course_id, term_id, offering_period_id, curriculum_release_id, status, term_start, courses(id, title, program_id, programs(name))',
     )
     .eq('class_id', cid);
   if (planError) throw planError;
@@ -355,6 +354,7 @@ export async function loadLearnerClassWeek(
     offeringPeriodId: klass?.offering_period_id,
     currentCourseId: klass?.current_course_id,
   }).map((plan) => ({ ...plan, courses: asOne(plan.courses) }));
+  const currentWeek = currentWeekFromClass(klass, plans);
   if (plans.length === 0) return { ...empty, currentWeek };
 
   const { data: lessonRows, error: lessonError } = await db

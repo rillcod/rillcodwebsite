@@ -16,6 +16,7 @@ import {
   planMeetingKey,
   type PlanMeeting,
 } from "@/lib/academic/auto-generate-settings";
+import { isClosedClass } from "@/lib/classes/naming";
 import { canonicalMeetingSession } from "@/lib/academic/session-identity";
 import { expandPlanWeeksForMeetings } from "@/lib/academic/school-programme-standing";
 import {
@@ -85,7 +86,31 @@ export type SweepOrderPlan = {
   calendarReady: boolean;
   /** An already-started package has a genuine gap and should finish first. */
   repairReady?: boolean;
+  /** Everything due is prepared, so this plan must not take a turn from one that is waiting. */
+  idle?: boolean;
 };
+
+const REPAIR_REST_MS = 6 * 60 * 60 * 1000;
+
+/**
+ * A gap is worth jumping the queue for, but not every hour. One Python week that could
+ * never be completed kept its whole curriculum in front from September to December, and
+ * the 37 Scratch classes behind it were never prepared.
+ */
+export function repairMayJumpQueue(lastRunAt: number, now = Date.now()): boolean {
+  return now - lastRunAt >= REPAIR_REST_MS;
+}
+
+/** A closed class or a finished term needs no more lessons prepared. */
+export function teachingIsOver(input: {
+  classStatus?: string | null;
+  termEnd?: string | null;
+  today?: string;
+}): boolean {
+  if (isClosedClass({ status: input.classStatus })) return true;
+  const today = input.today ?? new Date().toISOString().slice(0, 10);
+  return Boolean(input.termEnd && input.termEnd.slice(0, 10) < today);
+}
 
 /**
  * Put one curriculum's classes together so the first pays for AI and the rest
@@ -93,7 +118,10 @@ export type SweepOrderPlan = {
  * the 12-plan budget.
  */
 export function orderPlansForSweep<T extends SweepOrderPlan>(plans: T[]): T[] {
-  const ready = plans.filter((plan) => plan.calendarReady);
+  const ready = plans.filter((plan) => plan.calendarReady && !plan.idle);
+  const idle = plans
+    .filter((plan) => plan.calendarReady && plan.idle)
+    .sort((a, b) => a.lastRunAt - b.lastRunAt || a.id.localeCompare(b.id));
   const blocked = plans.filter((plan) => !plan.calendarReady);
   const groups = new Map<string, T[]>();
   for (const plan of ready) {
@@ -117,7 +145,7 @@ export function orderPlansForSweep<T extends SweepOrderPlan>(plans: T[]): T[] {
       a[0].lastRunAt - b[0].lastRunAt || a[0].id.localeCompare(b[0].id),
   );
   blocked.sort((a, b) => a.lastRunAt - b.lastRunAt || a.id.localeCompare(b.id));
-  return [...grouped.flat(), ...blocked];
+  return [...grouped.flat(), ...idle, ...blocked];
 }
 
 /**

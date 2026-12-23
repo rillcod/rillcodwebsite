@@ -5,7 +5,10 @@ import { getTeacherSchoolIds } from '@/lib/auth-utils';
 import { getParentLinkScope } from '@/lib/parents/links';
 import { allRows, fetchRowsByIds } from '@/lib/supabase/fetch-all-rows';
 import { isClosedClass } from '@/lib/classes/naming';
-import { schemePosition, schemeWeeks, type TermScheme } from '@/lib/academic/term-scheme';
+import {
+  carriedWeeks, schemeDates, schemeNotes, schemePosition, schemeWeeks,
+  type CarriedTopic, type TermScheme,
+} from '@/lib/academic/term-scheme';
 
 export const dynamic = 'force-dynamic';
 
@@ -82,7 +85,7 @@ export async function GET(req: NextRequest) {
     }
 
     const { data: termRows, error: termError } = await admin.from('academic_terms')
-      .select('id, academic_year, term_label, start_date, is_current').order('start_date', { ascending: false });
+      .select('id, academic_year, term_label, term_number, start_date, end_date, is_current').order('start_date', { ascending: false });
     if (termError) throw termError;
     const known = new Map<string, any>((termRows ?? []).map((term: any) => [term.id, term]));
     const keyOf = (plan: PlanRow) => (plan.term_id && known.has(plan.term_id) ? plan.term_id : `other:${plan.term?.trim() || 'Programme'}`);
@@ -92,28 +95,75 @@ export async function GET(req: NextRequest) {
     const term = keys.find((key) => key === askedTerm) ?? keys.find((key) => known.get(key)?.is_current) ?? keys[0] ?? null;
 
     const wanted = plans.filter((plan) => keyOf(plan) === term);
+    // Topics passed on stay in last term's plan. A new school year has new learners, so they stop there.
+    const now = known.get(term ?? '');
+    const last = now ? [...known.values()].filter((row) => row.academic_year === now.academic_year && row.start_date < now.start_date)
+      .sort((a, b) => b.start_date.localeCompare(a.start_date))[0] : null;
+    const classes = new Set(wanted.map((plan) => plan.class_id));
+    const before = last ? plans.filter((plan) => plan.term_id === last.id && classes.has(plan.class_id)) : [];
     const [bodies, taught] = await Promise.all([
-      fetchRowsByIds<any>(wanted.map((plan) => plan.id), (ids) => admin.from('lesson_plans')
-        .select('id, plan_data, classes!lesson_plans_class_id_fkey(name, status), courses!lesson_plans_course_id_fkey(title), schools!lesson_plans_school_id_fkey(name)').in('id', ids), 20),
-      fetchRowsByIds<any>(wanted.map((plan) => plan.id), (ids) => admin.from('curriculum_week_tracking')
-        .select('lesson_plan_id, week_number').eq('status', 'completed').in('lesson_plan_id', ids)),
+      fetchRowsByIds<any>([...wanted, ...before].map((plan) => plan.id), (ids) => admin.from('lesson_plans')
+        .select('id, school_id, course_id, curriculum_release_id, sessions_per_week, plan_data, classes!lesson_plans_class_id_fkey(name, status, teacher_id), courses!lesson_plans_course_id_fkey(title), schools!lesson_plans_school_id_fkey(name)').in('id', ids), 20),
+      fetchRowsByIds<any>([...wanted, ...before].map((plan) => plan.id), (ids) => admin.from('class_lesson_delivery')
+        .select('lesson_plan_id, week_number').eq('status', 'delivered').in('lesson_plan_id', ids)),
     ]);
     if (bodies.error) throw bodies.error;
     // Without the register of taught weeks the scheme is still right; only the ticks are missing.
     const done = new Map<string, number[]>();
     for (const row of taught.data) done.set(row.lesson_plan_id, [...(done.get(row.lesson_plan_id) ?? []), row.week_number]);
     const meta = new Map(wanted.map((plan) => [plan.id, plan]));
+    const earlier = new Set(before.map((plan) => plan.id));
+
+    // The curriculum editions behind these plans. Staff also see how each class compares with the main one.
+    const staff = ['admin', 'teacher'].includes(me.role);
+    const rows = bodies.data.filter((row) => !earlier.has(row.id));
+    const adoptions = staff && now && schoolIds.length ? (await admin.from('academic_curriculum_adoptions')
+      .select('course_id, release_id, effective_term_number').in('school_id', schoolIds).eq('status', 'active')
+      .eq('academic_session', now.academic_year).lte('effective_term_number', now.term_number)
+      .order('effective_term_number', { ascending: false })).data ?? [] : [];
+    const editionIds = [...new Set([...rows.map((row) => row.curriculum_release_id), ...adoptions.map((row: any) => row.release_id)].filter(Boolean))] as string[];
+    const editions = new Map<string, any>((await fetchRowsByIds<any>(editionIds, (ids) => admin.from('academic_curriculum_releases')
+      .select('id, content, source_curriculum_id').in('id', ids))).data.map((row) => [row.id, row]));
+    const mainIds = me.role === 'admin' ? [...new Set([...editions.values()].map((row) => row.source_curriculum_id).filter(Boolean))] as string[] : [];
+    const main = new Map<string, any>((await fetchRowsByIds<any>(mainIds, (ids) => admin.from('course_curricula')
+      .select('id, content').in('id', ids))).data.map((row) => [row.id, row.content]));
 
     // A closed class is in the past: its scheme stays under old terms, not beside today's classes.
     const liveTerm = known.get(term ?? '')?.is_current === true;
-    const schemes = bodies.data.filter((row) => !(liveTerm && isClosedClass(row.classes))).map((row): TermScheme & { learners: string[] } => {
+    const schemes = rows.filter((row) => !(liveTerm && isClosedClass(row.classes))).map((row) => {
       const plan = meta.get(row.id)!;
       const start = plan.term_start ?? known.get(plan.term_id ?? '')?.start_date ?? null;
-      const weeks = schemeWeeks(row.plan_data, start, done.get(row.id));
-      return {
+      const edition = editions.get(row.curriculum_release_id);
+      const released = (Array.isArray(edition?.content?.terms) ? edition.content.terms : []).flatMap((item: any) => item?.weeks ?? []);
+      const weeks = schemeWeeks(row.plan_data, start, done.get(row.id), released);
+      const carriedIn = bodies.data.filter((old) => earlier.has(old.id) && old.course_id === row.course_id
+        && before.find((item) => item.id === old.id)?.class_id === plan.class_id).flatMap((old): CarriedTopic[] => {
+        const passed = new Set(carriedWeeks(old.plan_data));
+        return schemeWeeks(old.plan_data, null, done.get(old.id)).filter((week) => passed.has(week.week))
+          .map((week) => ({ planId: old.id, week: week.week, topic: week.topic, from: last!.term_label, taught: week.taught }));
+      });
+      const teaches = me.role === 'admin' || (me.role === 'teacher' && row.classes?.teacher_id === me.id);
+      const adopted = editions.get(adoptions.find((item: any) => item.course_id === row.course_id)?.release_id);
+      const scheme: TermScheme & Record<string, unknown> = {
         id: row.id, classId: plan.class_id, className: row.classes?.name ?? 'Class', schoolName: row.schools?.name ?? '',
         courseTitle: row.courses?.title ?? '', termLabel: labelOf(keyOf(plan)), weeks,
         ...schemePosition(weeks, start), learners: learners.get(plan.class_id) ?? [],
+        dates: schemeDates(row.plan_data, weeks), carriedIn,
+      };
+      if (!teaches) return scheme;
+      const number = Number(now?.term_number) || 0;
+      return {
+        ...scheme,
+        staff: {
+          office: me.role === 'admin', start: start?.slice(0, 10) ?? null, sessions: Number(row.sessions_per_week) || 1,
+          termStart: now?.start_date ?? null, termEnd: now?.end_date ?? null,
+          hasNextTerm: number > 0 && number < 3,
+          notes: schemeNotes({
+            termNumber: number, weeks, planReleaseId: row.curriculum_release_id, planTopics: row.plan_data?.weeks ?? [],
+            adopted: adopted ? { id: adopted.id, terms: adopted.content?.terms ?? [] } : null,
+            main: main.get(adopted?.source_curriculum_id), forOffice: me.role === 'admin' && liveTerm,
+          }),
+        },
       };
     }).filter((scheme) => scheme.weeks.length > 0)
       .sort((a, b) => a.className.localeCompare(b.className, 'en', { numeric: true }) || a.courseTitle.localeCompare(b.courseTitle));

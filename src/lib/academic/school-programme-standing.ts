@@ -145,7 +145,7 @@ export function hostCalendarForClass(klass: {
     | { start_date?: string | null; end_date?: string | null }
     | Array<{ start_date?: string | null; end_date?: string | null }>
     | null;
-} | null | undefined): {
+} | null | undefined, plan?: { term_start?: string | null; plan_data?: unknown } | null): {
   policy: SchoolProgrammePolicy;
   termStart: string | null;
   activities: TermActivity[];
@@ -154,11 +154,15 @@ export function hostCalendarForClass(klass: {
   const term = Array.isArray(klass?.academic_terms)
     ? klass?.academic_terms[0]
     : klass?.academic_terms;
+  // The class's own start and test dates win over the usual pattern for the term.
+  const termStart = plan?.term_start ?? term?.start_date ?? null;
+  const saved = parseTermActivities((plan?.plan_data as { term_activities?: unknown } | null)?.term_activities);
+  const kinds = new Set(saved.map((row) => row.kind));
   return {
     policy,
-    termStart: term?.start_date ?? null,
+    termStart,
     activities: policy.usesHostEvaluation
-      ? defaultCompulsoryTermActivities(term?.start_date, term?.end_date)
+      ? [...defaultCompulsoryTermActivities(termStart, term?.end_date).filter((row) => !kinds.has(row.kind)), ...saved]
       : [],
   };
 }

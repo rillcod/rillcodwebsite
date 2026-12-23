@@ -5,6 +5,7 @@
  */
 import { brandContact } from '@/config/brand';
 import { calendarHasStarted, currentTermWeek } from '@/lib/academic/delivery-calendar';
+import { parseTermActivities, type TermActivityKind } from '@/lib/academic/school-programme-standing';
 
 export type SchemeWeekKind = 'lesson' | 'test' | 'exam' | 'project';
 
@@ -16,6 +17,32 @@ export interface SchemeWeek {
   kind: SchemeWeekKind;
   points: string[];
   goals: string[];
+  taught: boolean;
+  /** The first day of the week, as a date. Null when the term has no dates. */
+  startsOn: string | null;
+  /** Passed on to next term; it is taught there instead. */
+  carried: boolean;
+  /** This class's topic was changed from the main curriculum. */
+  edited: boolean;
+}
+
+/** A school test, examination or break the office has put on the calendar. */
+export interface SchemeDate {
+  kind: TermActivityKind;
+  label: string;
+  start: string;
+  end: string;
+  /** Such as "12 Oct to 16 Oct". */
+  when: string;
+  covers: string[];
+}
+
+/** A topic last term did not finish, taught first this term. */
+export interface CarriedTopic {
+  planId: string;
+  week: number;
+  topic: string;
+  from: string;
   taught: boolean;
 }
 
@@ -30,6 +57,8 @@ export interface TermScheme {
   currentWeek: number | null;
   state: 'not_started' | 'running' | 'finished' | 'undated';
   weeks: SchemeWeek[];
+  dates?: SchemeDate[];
+  carriedIn?: CarriedTopic[];
 }
 
 export const WEEK_KIND_LABELS: Record<SchemeWeekKind, string> = {
@@ -41,17 +70,40 @@ const list = (value: unknown): string[] =>
   (Array.isArray(value) ? value : typeof value === 'string' ? value.split(/\n|;/) : [])
     .map((item) => text(item).replace(/^[-•*]\s*/, '')).filter(Boolean);
 
-function kindOf(row: Record<string, unknown>): SchemeWeekKind {
+/** The curriculum's own label wins. Newer editions leave it out, so the topic's words decide. */
+function kindOf(row: Record<string, unknown>, topic: string): SchemeWeekKind {
   const type = text(row.type || row.syllabus_week_type).toLowerCase();
   if (/exam/.test(type)) return 'exam';
   if (/assess|test/.test(type)) return 'test';
-  return /project/.test(type) ? 'project' : 'lesson';
+  if (/project/.test(type)) return 'project';
+  if (/\bend[- ]of[- ]term\b|\bexam(ination)?\b/i.test(topic)) return 'exam';
+  if (/^(first|second|third|mid-?term)\s+(assessment|test)\b|^(assessment|test)\b|\bcheckpoint\b/i.test(topic)) return 'test';
+  return /\bproject\b/i.test(topic) ? 'project' : 'lesson';
 }
 
-export function schemeWeeks(planData: unknown, termStart: string | null, taughtWeeks: readonly number[] = []): SchemeWeek[] {
+/** "Students will use loops" reads better to a parent as "Use loops". */
+function plainGoal(goal: string): string {
+  const short = goal.replace(/^(the\s+)?(students?|learners?|pupils?)\s+(will|should|can)\s+(be able to\s+)?/i, '');
+  return short ? short[0].toUpperCase() + short.slice(1) : goal;
+}
+
+const shortDay = (iso: string) => new Date(`${iso}T00:00:00Z`).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', timeZone: 'UTC' });
+export const sameTopic = (a: unknown, b: unknown) => text(a).toLowerCase() === text(b).toLowerCase();
+const coverage = (row: Record<string, unknown> | undefined) =>
+  list(row?.subtopics).concat(list(row?.subtopics).length ? [] : list((row?.assessment_plan as { coverage?: unknown } | null)?.coverage));
+
+/** Which weeks this class passed on to next term. */
+export function carriedWeeks(planData: unknown): number[] {
+  const saved = (planData as { carried_weeks?: unknown } | null)?.carried_weeks;
+  return Array.isArray(saved) ? [...new Set(saved.map(Number).filter((week) => Number.isInteger(week) && week > 0))] : [];
+}
+
+/** `released` is the curriculum edition the plan came from; it fills in points an older plan lost. */
+export function schemeWeeks(planData: unknown, termStart: string | null, taughtWeeks: readonly number[] = [], released: readonly unknown[] = []): SchemeWeek[] {
   const rows = (planData as { weeks?: unknown } | null)?.weeks;
   if (!Array.isArray(rows)) return [];
   const taught = new Set(taughtWeeks.map(Number));
+  const carried = new Set(carriedWeeks(planData));
   const byWeek = new Map<number, SchemeWeek>();
   rows.forEach((raw, index) => {
     if (!raw || typeof raw !== 'object') return;
@@ -59,8 +111,10 @@ export function schemeWeeks(planData: unknown, termStart: string | null, taughtW
     const week = Number(row.week ?? row.week_number) || index + 1;
     const topic = text(row.topic) || text(row.title);
     if (!topic) return;
-    const points = list(row.subtopics);
-    const goals = list((row.lesson_plan as { objectives?: unknown } | null)?.objectives ?? row.objectives);
+    const own = coverage(row);
+    const points = own.length ? own : coverage(released.find((item) =>
+      sameTopic((item as Record<string, unknown> | null)?.topic, topic)) as Record<string, unknown> | undefined);
+    const goals = list((row.lesson_plan as { objectives?: unknown } | null)?.objectives ?? row.objectives).map(plainGoal);
     const same = byWeek.get(week);
     if (same) {
       // Two sessions in one week are one line on the scheme.
@@ -69,15 +123,124 @@ export function schemeWeeks(planData: unknown, termStart: string | null, taughtW
       same.goals = [...new Set([...same.goals, ...goals])];
       return;
     }
-    let starts = '';
+    let startsOn: string | null = null;
     const day = termStart?.match(/^(\d{4})-(\d{2})-(\d{2})/);
     if (day) {
-      starts = new Date(Date.UTC(+day[1], +day[2] - 1, +day[3] + (week - 1) * 7))
-        .toLocaleDateString('en-GB', { day: 'numeric', month: 'short', timeZone: 'UTC' });
+      startsOn = new Date(Date.UTC(+day[1], +day[2] - 1, +day[3] + (week - 1) * 7)).toISOString().slice(0, 10);
     }
-    byWeek.set(week, { week, starts, topic, kind: kindOf(row), points, goals, taught: taught.has(week) });
+    byWeek.set(week, {
+      week, starts: startsOn ? shortDay(startsOn) : '', startsOn, topic, kind: kindOf(row, topic), points, goals,
+      taught: taught.has(week), carried: carried.has(week), edited: row.is_customized === true,
+    });
   });
-  return [...byWeek.values()].sort((a, b) => a.week - b.week);
+  const weeks = [...byWeek.values()].sort((a, b) => a.week - b.week);
+  // A test with nothing written under it still tells families what it is about.
+  let since: string[] = [];
+  const all: string[] = [];
+  for (const week of weeks) {
+    if (week.kind === 'lesson' || week.kind === 'project') {
+      if (!week.carried) { since.push(week.topic); all.push(week.topic); }
+      continue;
+    }
+    if (!week.points.length) week.points = [...(week.kind === 'exam' ? all : since)];
+    since = [];
+  }
+  return weeks;
+}
+
+const TESTS: TermActivityKind[] = ['first_test', 'second_test', 'examination'];
+
+/** School tests and breaks set by the office, each with the lessons it covers. */
+export function schemeDates(planData: unknown, weeks: readonly SchemeWeek[]): SchemeDate[] {
+  const saved = parseTermActivities((planData as { term_activities?: unknown } | null)?.term_activities)
+    .sort((a, b) => a.start.localeCompare(b.start));
+  let from = '';
+  return saved.map((row) => {
+    const test = TESTS.includes(row.kind);
+    const after = row.kind === 'examination' ? '' : from;
+    const covers = test
+      ? weeks.filter((week) => !week.carried && (week.kind === 'lesson' || week.kind === 'project')
+        && week.startsOn && week.startsOn < row.start && week.startsOn >= after).map((week) => week.topic)
+      : [];
+    if (test) from = row.start;
+    return { ...row, when: row.end === row.start ? shortDay(row.start) : `${shortDay(row.start)} to ${shortDay(row.end)}`, covers };
+  });
+}
+
+export type SchemeRow = { week: SchemeWeek; date?: undefined } | { date: SchemeDate; week?: undefined };
+
+/** Weeks and school dates in the order they happen. */
+export function schemeRows(scheme: Pick<TermScheme, 'weeks' | 'dates'>): SchemeRow[] {
+  const waiting = [...(scheme.dates ?? [])];
+  const rows: SchemeRow[] = [];
+  for (const week of scheme.weeks) {
+    while (week.startsOn && waiting.length && waiting[0].start < week.startsOn) rows.push({ date: waiting.shift()! });
+    rows.push({ week });
+  }
+  return [...rows, ...waiting.map((date) => ({ date }))];
+}
+
+/** "6 lessons, 2 tests and 1 examination. 3 of 8 weeks taught." */
+export function schemeSummary(weeks: readonly SchemeWeek[]): string {
+  const here = weeks.filter((week) => !week.carried);
+  const count = (kind: SchemeWeekKind, word: string, many = `${word}s`) => {
+    const n = here.filter((week) => week.kind === kind).length;
+    return n ? `${n} ${n === 1 ? word : many}` : '';
+  };
+  const parts = [count('lesson', 'lesson'), count('project', 'project'), count('test', 'test'), count('exam', 'examination')].filter(Boolean);
+  const words = parts.length > 1 ? `${parts.slice(0, -1).join(', ')} and ${parts.at(-1)}` : parts[0] ?? '';
+  return `${words}. ${here.filter((week) => week.taught).length} of ${here.length} weeks marked as taught.`;
+}
+
+type Edition = { id: string; terms: readonly unknown[] } | null | undefined;
+
+/** The topics an edition holds for one term. */
+export function editionWeeks(content: unknown, term: number): Record<string, unknown>[] {
+  const terms = (content as { terms?: unknown } | null)?.terms;
+  const found = Array.isArray(terms) ? terms.find((row) => Number(row?.term) === term) : null;
+  return Array.isArray(found?.weeks) ? found.weeks : [];
+}
+
+function topicsThatDiffer(mine: readonly unknown[], theirs: readonly unknown[]): number {
+  const topic = (row: unknown) => (row as Record<string, unknown> | null)?.topic;
+  const longest = Math.max(mine.length, theirs.length);
+  let different = 0;
+  for (let i = 0; i < longest; i += 1) if (!sameTopic(topic(mine[i]), topic(theirs[i]))) different += 1;
+  return different;
+}
+
+/**
+ * What staff should know about this scheme and the main curriculum. It only reports:
+ * the office decides when a curriculum is released, and a class keeps the edition it began with.
+ */
+export function schemeNotes(input: {
+  termNumber: number;
+  weeks: readonly SchemeWeek[];
+  planReleaseId: string | null;
+  planTopics: readonly unknown[];
+  adopted?: Edition;
+  main?: unknown;
+  forOffice: boolean;
+}): string[] {
+  const notes: string[] = [];
+  const edited = input.weeks.filter((week) => week.edited).map((week) => week.week);
+  if (edited.length) notes.push(`Changed for this class only: week ${edited.join(', ')}.`);
+  const adopted = input.adopted ? editionWeeks({ terms: input.adopted.terms }, input.termNumber) : [];
+  if (input.adopted && input.adopted.id !== input.planReleaseId && adopted.length) {
+    const n = topicsThatDiffer(input.planTopics, adopted);
+    if (n) notes.push(`This class is still on the edition it started the term with. The one your school uses now has ${adopted.length} weeks, and ${n} ${n === 1 ? 'topic is' : 'topics are'} different.`);
+  }
+  if (input.forOffice && input.adopted && input.termNumber) {
+    const names = ['First Term', 'Second Term', 'Third Term'];
+    const next = input.termNumber + 1;
+    if (next <= 3 && !editionWeeks({ terms: input.adopted.terms }, next).length) {
+      notes.push(`The released curriculum has no ${names[next - 1]} topics. Release them in Approve & assign before ${names[next - 1]}, or this class will be given earlier topics again.`);
+    }
+    const main = editionWeeks(input.main, input.termNumber);
+    const n = adopted.length && main.length ? topicsThatDiffer(adopted, main) : 0;
+    if (n) notes.push(`The main curriculum has ${n} ${n === 1 ? 'topic' : 'topics'} for this term that ${n === 1 ? 'is' : 'are'} not released yet. Classes do not see ${n === 1 ? 'it' : 'them'} until you release it.`);
+  }
+  return notes;
 }
 
 export function schemePosition(weeks: readonly SchemeWeek[], termStart: string | null, now = new Date()): Pick<TermScheme, 'currentWeek' | 'state'> {
@@ -96,9 +259,11 @@ export function schemeHtml(schemes: readonly TermScheme[], assetBase = ''): stri
 <header><img src="${esc(assetBase)}/logo.png" alt=""/><div class="who"><b>${esc(scheme.schoolName || brandContact.displayName)}</b><span>In partnership with ${esc(brandContact.displayName)}</span></div>
 <div class="term">${esc(scheme.termLabel)}</div></header>
 <h1>Scheme of Work</h1><p class="class"><b>${esc(scheme.className)}</b> · ${esc(scheme.courseTitle)}</p>
+${scheme.carriedIn?.length ? `<p class="class"><b>First, from ${esc(scheme.carriedIn[0].from)}:</b> ${esc(scheme.carriedIn.map((item) => item.topic).join('; '))}</p>` : ''}
 <table><thead><tr><th class="w">Week</th><th>Topic</th><th>What we will cover</th></tr></thead><tbody>
-${scheme.weeks.map((week) => `<tr class="${week.kind}"><td class="w"><b>${week.week}</b>${week.starts ? `<span>${esc(week.starts)}</span>` : ''}</td>
-<td class="t"><b>${esc(week.topic)}</b>${week.kind === 'lesson' ? '' : `<span class="k">${WEEK_KIND_LABELS[week.kind]}</span>`}</td>
+${schemeRows(scheme).map(({ week, date }) => date ? `<tr class="date"><td class="w"><span>${esc(date.when)}</span></td>
+<td class="t"><b>${esc(date.label)}</b></td><td>${date.covers.length ? `<ul>${date.covers.map((topic) => `<li>${esc(topic)}</li>`).join('')}</ul>` : ''}</td></tr>` : `<tr class="${week.kind}"><td class="w"><b>${week.week}</b>${week.starts ? `<span>${esc(week.starts)}</span>` : ''}</td>
+<td class="t"><b>${esc(week.topic)}</b>${week.kind === 'lesson' ? '' : `<span class="k">${WEEK_KIND_LABELS[week.kind]}</span>`}${week.carried ? '<span class="k">Moves to next term</span>' : ''}</td>
 <td>${week.points.length ? `<ul>${week.points.map((point) => `<li>${esc(point)}</li>`).join('')}</ul>` : ''}</td></tr>`).join('\n')}
 </tbody></table>
 <footer>${esc(brandContact.displayName)} · ${esc(brandContact.phoneShort)} · ${esc(brandContact.web)}</footer></section>`).join('\n');
@@ -112,9 +277,9 @@ header img{width:44px;height:44px;object-fit:contain}.who{flex:1}.who b{display:
 h1{font-size:17pt;margin-top:10px;line-height:1.2}.class{margin-bottom:10px}
 table{width:100%;border-collapse:collapse}thead{display:table-header-group}tr{break-inside:avoid}
 th,td{border:1px solid #6b7280;padding:5px 7px;text-align:left;vertical-align:top}th{font-weight:700;border-bottom-width:2px}
-.w{width:17mm;text-align:center}.w b{font-size:12pt;display:block}.w span{white-space:nowrap;font-size:8.5pt;color:#374151}.t{width:62mm}
+.w{width:17mm;text-align:center}.w b{font-size:12pt;display:block}.w span{font-size:8.5pt;color:#374151}.t{width:62mm}
 .k{display:table;margin-top:3px;border:1px solid #111827;padding:0 5px;font-size:8.5pt;font-weight:700}
-ul{padding-left:14px}footer{margin-top:8px;font-size:8.5pt;color:#374151}
+.date td{border-top-width:2px;border-bottom-width:2px}ul{padding-left:14px}footer{margin-top:8px;font-size:8.5pt;color:#374151}
 </style></head><body>${sheets}</body></html>`;
 }
 
@@ -122,6 +287,8 @@ ul{padding-left:14px}footer{margin-top:8px;font-size:8.5pt;color:#374151}
 export function schemeMessage(scheme: TermScheme): string {
   return [
     `*Scheme of Work: ${scheme.termLabel}*`, `${scheme.className} · ${scheme.courseTitle}`, '',
-    ...scheme.weeks.map((week) => `Week ${week.week}${week.starts ? ` (from ${week.starts})` : ''}: ${week.topic}${week.kind === 'lesson' ? '' : ` [${WEEK_KIND_LABELS[week.kind]}]`}`),
+    ...(scheme.carriedIn ?? []).map((item) => `From ${item.from}: ${item.topic}`),
+    ...schemeRows(scheme).map(({ week, date }) => (date ? `${date.when}: ${date.label}`
+      : `Week ${week.week}${week.starts ? ` (from ${week.starts})` : ''}: ${week.topic}${week.kind === 'lesson' ? '' : ` [${WEEK_KIND_LABELS[week.kind]}]`}${week.carried ? ' [moves to next term]' : ''}`)),
   ].join('\n');
 }

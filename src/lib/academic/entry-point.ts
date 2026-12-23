@@ -24,7 +24,9 @@
  */
 
 import { currentTermWeek } from '@/lib/academic/week-generation';
-import { TERM_WEEK_STRIDE } from '@/lib/curriculum/deliverySchedule';
+
+/** The database accepts a starting week from 1 to 12; a later one made the daily check fail every day. */
+const LAST_ENTRY_WEEK = 12;
 
 export type EntryPointDecision =
   | { create: false; reason: string }
@@ -73,7 +75,7 @@ export function decideEntryPoint(input: EntryPointInput): EntryPointDecision {
 
   const startDate = input.term?.start_date ?? null;
   const week = startDate
-    ? Math.max(1, Math.min(TERM_WEEK_STRIDE, currentTermWeek(startDate)))
+    ? Math.max(1, Math.min(LAST_ENTRY_WEEK, currentTermWeek(startDate)))
     : 1;
 
   return {

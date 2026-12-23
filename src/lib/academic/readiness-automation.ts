@@ -95,7 +95,7 @@ export async function runAcademicReadinessAutomation(
     // Week 3" — without it every mid-year joiner would be recorded at week one
     // and marked behind from its first day.
     'id,name,school_id,teacher_id,program_id,current_course_id,term_id,offering_period_id,academic_offering_id,status,academic_terms(academic_year,term_number,start_date,end_date),academic_offering_periods(label),schools(programme_standing,sessions_per_week)',
-  ).or('status.is.null,status.neq.archived').limit(Math.min(Math.max(scope.limit ?? 200, 1), 500));
+  ).or('status.is.null,status.not.in.(completed,cancelled)').limit(Math.min(Math.max(scope.limit ?? 200, 1), 500));
   if (scope.classIds?.length) query = query.in('id', scope.classIds);
   if (scope.offeringId) query = query.eq('academic_offering_id', scope.offeringId);
   if (scope.courseId) query = query.eq('current_course_id', scope.courseId);

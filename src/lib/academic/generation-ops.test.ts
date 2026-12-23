@@ -7,8 +7,10 @@ import {
   meetingSeedKey,
   orderPlansForSweep,
   planMeetingsForSweep,
+  repairMayJumpQueue,
   shouldStampSweepRun,
   siblingLessonCanBeCopied,
+  teachingIsOver,
   sweepMeetingCap,
   titlesAlreadyTaughtThisWeek,
 } from "./generation-ops";
@@ -79,6 +81,30 @@ describe("orderPlansForSweep", () => {
       "repair-sibling",
       "new",
     ]);
+  });
+});
+
+describe("no class waits behind finished ones", () => {
+  it("serves waiting plans before prepared ones, whatever their last turn", () => {
+    const ordered = orderPlansForSweep([
+      { id: "done", releaseId: "python", lastRunAt: 0, calendarReady: true, idle: true },
+      { id: "waiting", releaseId: "scratch", lastRunAt: 50, calendarReady: true },
+    ]);
+    expect(ordered.map((plan) => plan.id)).toEqual(["waiting", "done"]);
+  });
+
+  it("lets a repair that keeps failing rest between tries", () => {
+    const now = Date.UTC(2026, 11, 23);
+    expect(repairMayJumpQueue(now - 3_600_000, now)).toBe(false);
+    expect(repairMayJumpQueue(now - 7 * 3_600_000, now)).toBe(true);
+  });
+
+  it("stops for closed classes and finished terms", () => {
+    const today = "2026-12-23";
+    expect(teachingIsOver({ classStatus: "completed", today })).toBe(true);
+    expect(teachingIsOver({ classStatus: "active", termEnd: "2026-12-20", today })).toBe(true);
+    expect(teachingIsOver({ classStatus: "active", termEnd: "2026-12-23", today })).toBe(false);
+    expect(teachingIsOver({ classStatus: "active", today })).toBe(false);
   });
 });
 

@@ -25,8 +25,8 @@ import {
   schoolWeekRange,
 } from "@/lib/timetable/sessions-from-slots";
 import {
-  defaultCompulsoryTermActivities,
   expandPlanWeeksForMeetings,
+  hostCalendarForClass,
   policyFromClassSchool,
 } from "@/lib/academic/school-programme-standing";
 import { fallbackScheduleRow, readDeliveryPosition } from "@/lib/academic/entry-point";
@@ -397,12 +397,7 @@ export async function GET(
     klass.schools,
     plan?.sessions_per_week
   );
-  const termActivities = schoolPolicy.usesHostEvaluation
-    ? defaultCompulsoryTermActivities(
-        klass.academic_terms?.start_date,
-        klass.academic_terms?.end_date
-      )
-    : [];
+  const host = hostCalendarForClass(klass, plan);
   const weekRows = plan
     ? buildTeachingWeekRows({
         planWeeks: expandPlanWeeksForMeetings(
@@ -420,8 +415,8 @@ export async function GET(
         usesHostEvaluation: schoolPolicy.usesHostEvaluation,
         examCapture: schoolPolicy.examCapture,
         testCapture: schoolPolicy.testCapture,
-        termStart: klass.academic_terms?.start_date ?? null,
-        activities: termActivities,
+        termStart: host.termStart,
+        activities: host.activities,
       })
     : [];
   const coverage = classCoverageFromRows(
@@ -535,7 +530,7 @@ export async function GET(
       coverage,
       timetable_sessions: timetableSessions ?? [],
       programme_policy: schoolPolicy,
-      term_activities: termActivities,
+      term_activities: host.activities,
       auto_generate: autoGenerate,
       prep_policy: describeAutoGenerateSettings(autoGenerate),
       preparation_status: summarizeTeachingGenerationRuns(

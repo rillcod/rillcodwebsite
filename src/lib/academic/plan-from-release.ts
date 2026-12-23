@@ -234,6 +234,30 @@ export function mergePlanWithRelease(input: {
   };
 }
 
+/** True when this class teaches its own version of the week, so it must not share lessons. */
+export function weekIsCustomised(planData: unknown, week: unknown): boolean {
+  const weeks = (planData as { weeks?: unknown } | null | undefined)?.weeks;
+  return Array.isArray(weeks)
+    && weeks.some((row) => Number(row?.week) === Number(week) && row?.is_customized === true);
+}
+
+/**
+ * A teacher who rewrites a week's topic now owns that week: a curriculum update leaves it
+ * alone, and lessons for the old topic are not copied into it.
+ */
+export function markChangedTopics<T extends Record<string, unknown>>(before: readonly T[], after: readonly T[]): T[] {
+  const words = (value: unknown) => String(value ?? '').replace(/\s+/g, ' ').trim().toLowerCase();
+  return after.map((row) => {
+    const old = before.find((item) => Number(item.week) === Number(row.week)
+      && Number(item.session ?? item.session_number ?? 1) === Number(row.session ?? row.session_number ?? 1));
+    if (!old || !words(old.topic) || !words(row.topic) || words(old.topic) === words(row.topic)) return row;
+    return {
+      ...row, is_customized: true, customized_at: new Date().toISOString(),
+      original_topic: old.original_topic ?? old.topic,
+    };
+  });
+}
+
 /**
  * Mark and update a specific week in a plan as fine-tuned by a teacher/school.
  */

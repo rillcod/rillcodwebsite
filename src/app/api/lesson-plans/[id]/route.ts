@@ -6,6 +6,9 @@ import { getTeacherSchoolIds } from "@/lib/auth-utils";
 import { canonicalPlanCurriculum } from "@/lib/curriculum/official-direction";
 import { parseAutoGenerateSettings } from "@/lib/academic/auto-generate-settings";
 import { hasLearnerAssignmentEvidence } from "@/lib/academic/record-retention";
+import { parseTermActivities } from "@/lib/academic/school-programme-standing";
+import { carriedWeeks } from "@/lib/academic/term-scheme";
+import { markChangedTopics } from "@/lib/academic/plan-from-release";
 import { logAudit } from "@/lib/audit/log";
 import { requireSupabaseWrite } from "@/lib/supabase/require-result";
 import {
@@ -167,7 +170,7 @@ export async function PATCH(
   const { data: existingPlan, error: existingErr } = await db
     .from("lesson_plans")
     .select(
-      "id, school_id, class_id, created_by, plan_data, metadata, classes!lesson_plans_class_id_fkey(teacher_id), lessons!lessons_lesson_plan_id_fkey(school_id, created_by)"
+      "id, school_id, class_id, created_by, term_start, plan_data, metadata, classes!lesson_plans_class_id_fkey(teacher_id), lessons!lessons_lesson_plan_id_fkey(school_id, created_by)"
     )
     .eq("id", id)
     .maybeSingle();
@@ -220,6 +223,24 @@ export async function PATCH(
   ]) {
     if (key in body) patchBody[key] = body[key];
   }
+
+  // The office fixes when a class starts and when its tests are; a teacher works to them.
+  const incomingPlanData = asObject(patchBody.plan_data);
+  const newStart = "term_start" in patchBody ? String(patchBody.term_start ?? "").slice(0, 10) : null;
+  const startMoves = newStart !== null && newStart !== String(existingPlanRow.term_start ?? "").slice(0, 10);
+  if ((startMoves || "term_activities" in incomingPlanData) && user.role !== "admin") {
+    return NextResponse.json(
+      { error: "Start and test dates are set by the Academic Office. Please ask an administrator." },
+      { status: 403 }
+    );
+  }
+  if (startMoves && newStart && !/^\d{4}-\d{2}-\d{2}$/.test(newStart)) {
+    return NextResponse.json({ error: "Choose a correct start date." }, { status: 400 });
+  }
+  if ("term_activities" in incomingPlanData) {
+    incomingPlanData.term_activities = parseTermActivities(incomingPlanData.term_activities);
+  }
+  if ("carried_weeks" in incomingPlanData) incomingPlanData.carried_weeks = carriedWeeks(incomingPlanData);
 
   // `metadata` was absent from that list, so the plan page's automation panel
   // PATCHed its settings, got a 200, showed "saved" — and nothing was written.
@@ -321,7 +342,7 @@ export async function PATCH(
       ? (existingPlanData.weeks as Array<Record<string, unknown>>)
       : [];
     const nextWeeks = Array.isArray(proposedPlanData.weeks)
-      ? (proposedPlanData.weeks as Array<Record<string, unknown>>)
+      ? markChangedTopics(existingWeeks, proposedPlanData.weeks as Array<Record<string, unknown>>)
       : existingWeeks;
     let lockViolation: { week: number; year: number; term: number } | null =
       null;
