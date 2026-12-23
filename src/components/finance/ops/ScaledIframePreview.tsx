@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 
 /**
  * ScaledIframePreview
@@ -9,7 +9,8 @@ import { useEffect, useRef, useState } from 'react';
  * of the printable document while the user edits the form.
  *
  * - Mobile-friendly: scales to any container width.
- * - Auto-heights the iframe based on the document's actual body height.
+ * - Follows the document's real size (never its own frame), so there is no empty
+ *   gap underneath and wide tables are scaled to fit instead of being cut off.
  * - Document background stays white so the preview looks like real paper even
  *   on a dark theme.
  */
@@ -32,33 +33,54 @@ export function ScaledIframePreview({
   const [zoomMode, setZoomMode] = useState<'fit' | 'custom'>('fit');
   const [customScale, setCustomScale] = useState(0.85);
   const [height, setHeight] = useState(minHeight);
+  const [docWidth, setDocWidth] = useState(baseWidth);
+  const observerRef = useRef<ResizeObserver | null>(null);
 
-  const measureIframeHeight = () => {
+  const measureDocument = useCallback(() => {
     try {
       const doc = iframeElRef.current?.contentDocument;
-      if (!doc) return;
-      const h = Math.max(
-        doc.body?.scrollHeight || 0,
-        doc.body?.offsetHeight || 0,
-        doc.documentElement?.scrollHeight || 0,
-        doc.documentElement?.offsetHeight || 0,
-      );
-      if (h > 100) setHeight(h + 48);
+      const body = doc?.body;
+      if (!doc || !body) return;
+      // documentElement.scrollHeight is never smaller than the frame itself, so measuring
+      // it makes the preview grow on every pass. Measure where the content really ends.
+      const style = doc.defaultView?.getComputedStyle(body);
+      let bottom = 0;
+      for (const child of Array.from(body.children)) {
+        const rect = child.getBoundingClientRect();
+        if (rect.height > 0) {
+          const margin = parseFloat(doc.defaultView?.getComputedStyle(child).marginBottom || '0') || 0;
+          bottom = Math.max(bottom, rect.bottom + margin);
+        }
+      }
+      const h = Math.ceil(bottom + (parseFloat(style?.paddingBottom || '0') || 0));
+      if (h > 100) setHeight((prev) => (Math.abs(prev - h) < 2 ? prev : h));
+      const w = Math.max(baseWidth, doc.documentElement.scrollWidth);
+      setDocWidth((prev) => (w > prev + 1 ? w : prev));
     } catch {
-      /* cross-origin — keep current height */
+      /* cross-origin — keep current size */
+    }
+  }, [baseWidth]);
+
+  /** Re-measure whenever the document changes size: late images, fonts, live edits. */
+  const watchDocument = () => {
+    observerRef.current?.disconnect();
+    measureDocument();
+    try {
+      const doc = iframeElRef.current?.contentDocument;
+      if (!doc?.body) return;
+      const ro = new ResizeObserver(() => requestAnimationFrame(measureDocument));
+      ro.observe(doc.body);
+      Array.from(doc.body.children).forEach((c) => ro.observe(c));
+      observerRef.current = ro;
+      void doc.fonts?.ready.then(measureDocument);
+    } catch {
+      /* cross-origin */
     }
   };
+  useEffect(() => () => observerRef.current?.disconnect(), []);
 
-  // Keep the last measured height while HTML refreshes (no collapse-to-minHeight flicker on live edits)
-  useEffect(() => {
-    const t1 = setTimeout(measureIframeHeight, 120);
-    const t2 = setTimeout(measureIframeHeight, 450);
-    return () => {
-      clearTimeout(t1);
-      clearTimeout(t2);
-    };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [html, srcUrl]);
+  // A different document may be narrower than the last one.
+  useEffect(() => { setDocWidth(baseWidth); }, [html, srcUrl, baseWidth]);
 
   useEffect(() => {
     const el = containerRef.current;
@@ -67,17 +89,17 @@ export function ScaledIframePreview({
       // offsetWidth is unaffected by the inner scrollbar appearing/disappearing, so the scale can't oscillate (44% glitch)
       const w = el.offsetWidth;
       if (w <= 0) return;
-      const next = Math.round(Math.min(1, Math.max(0.28, (w - 8) / baseWidth)) * 100) / 100;
+      const next = Math.round(Math.min(1, Math.max(0.2, (w - 8) / docWidth)) * 100) / 100;
       setFitScale((prev) => (Math.abs(prev - next) < 0.015 ? prev : next));
     };
     update();
     const ro = new ResizeObserver(() => requestAnimationFrame(update));
     ro.observe(el);
     return () => ro.disconnect();
-  }, [baseWidth]);
+  }, [docWidth]);
 
   const activeScale = zoomMode === 'fit' ? fitScale : customScale;
-  const scaledW = Math.round(baseWidth * activeScale);
+  const scaledW = Math.round(docWidth * activeScale);
   const scaledH = Math.max(240, Math.round(height * activeScale));
 
   const stepZoom = (delta: number) => {
@@ -135,7 +157,7 @@ export function ScaledIframePreview({
         <div style={{ width: scaledW, height: scaledH, position: 'relative', margin: zoomMode === 'fit' ? '0 auto' : undefined }}>
           <div
             style={{
-              width: baseWidth,
+              width: docWidth,
               height,
               transformOrigin: 'top left',
               transform: `scale(${activeScale})`,
@@ -145,12 +167,10 @@ export function ScaledIframePreview({
               ref={iframeElRef}
               {...(srcUrl ? { src: srcUrl } : { srcDoc: html || '' })}
               title={label}
-              style={{ width: baseWidth, height, border: 'none', display: 'block', background: '#ffffff' }}
-              onLoad={() => {
-                measureIframeHeight();
-                setTimeout(measureIframeHeight, 150);
-                setTimeout(measureIframeHeight, 500);
-              }}
+              style={{ width: docWidth, height, border: 'none', display: 'block', background: '#ffffff' }}
+              // Same-origin documents are shown at full size, so an inner scrollbar would only squeeze them.
+              scrolling={srcUrl ? undefined : 'no'}
+              onLoad={watchDocument}
             />
           </div>
         </div>

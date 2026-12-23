@@ -2,6 +2,8 @@ import { NextRequest, NextResponse } from 'next/server';
 import { billingDocsDb, requireBillingDocsCaller } from '@/lib/billing/docs-auth';
 import { getCallerSchoolIds } from '@/lib/auth/school-scope';
 import { logAudit } from '@/lib/audit/log';
+import { deriveDocCoverage } from '@/lib/billing/doc-coverage';
+import { archiveDuplicateDocs, type ArchivedDuplicate } from '@/lib/billing/archive-dedupe';
 
 /**
  * GET /api/billing/docs/archive
@@ -31,6 +33,31 @@ function normalizeDocTypeForDb(rawType: string): { dbType: string; variant: stri
   }
   return null;
 }
+/** Record what the document covers (section + terms) so duplicates can be found reliably. */
+function withCoverage(docRef: string, termLabel: unknown, meta: Record<string, unknown>): Record<string, unknown> {
+  const coverage = deriveDocCoverage({
+    doc_ref: docRef,
+    term_label: typeof termLabel === 'string' ? termLabel : null,
+    metadata: { ...meta, coverage: undefined },
+  });
+  return coverage ? { ...meta, coverage } : meta;
+}
+
+/** After a save: archive older copies this document replaces. Never fails the save itself. */
+async function archiveReplaced(
+  db: ReturnType<typeof billingDocsDb>,
+  schoolId: unknown,
+  ref: string,
+  actorId: string,
+): Promise<ArchivedDuplicate[]> {
+  if (typeof schoolId !== 'string' || !schoolId) return [];
+  try {
+    return await archiveDuplicateDocs(db, { schoolId, causedByRef: ref, actorId });
+  } catch {
+    return [];
+  }
+}
+
 export async function GET(req: NextRequest) {
   const caller = await requireBillingDocsCaller();
   if (!caller) return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
@@ -82,9 +109,10 @@ export async function GET(req: NextRequest) {
   if (!scope.unrestricted) {
     if (scope.schoolIds.length === 0) return NextResponse.json({ data: [] });
     q = q.in('school_id', scope.schoolIds);
-  } else if (schoolIdParam) {
-    q = q.eq('school_id', schoolIdParam);
   }
+  if (schoolIdParam) q = q.eq('school_id', schoolIdParam);
+  // Filter here, not after the limit: archived copies must not push current documents off the list.
+  if (!includeArchived) q = q.or('metadata->>archived.is.null,metadata->>archived.neq.true');
 
   const { data, error } = await q;
   if (error) {
@@ -93,10 +121,7 @@ export async function GET(req: NextRequest) {
     }
     return NextResponse.json({ error: error.message }, { status: 500 });
   }
-  const visible = includeArchived
-    ? (data ?? [])
-    : (data ?? []).filter((row: any) => row.metadata?.archived !== true);
-  return NextResponse.json({ data: visible });
+  return NextResponse.json({ data: data ?? [] });
 }
 
 export async function POST(req: NextRequest) {
@@ -133,11 +158,13 @@ export async function POST(req: NextRequest) {
     student_count: body.student_count != null ? Number(body.student_count) : null,
     period_label: body.period_label || body.period || null,
     due_date: body.due_date || body.dueDate || null,
-    metadata: {
+    metadata: withCoverage(docRef, body.term_label || body.term || null, {
       ...baseMeta,
       variant: typeof baseMeta.variant === 'string' && baseMeta.variant ? baseMeta.variant : normalized.variant,
       has_html: Boolean(htmlBody),
-    },
+      // Saving again under an archived ref brings it back as the current copy.
+      archived: false,
+    }),
     created_by: caller.id,
   };
   if (htmlBody != null) row.html_body = htmlBody;
@@ -174,7 +201,8 @@ export async function POST(req: NextRequest) {
     }
     return NextResponse.json({ error: error.message }, { status: 500 });
   }
-  return NextResponse.json({ data });
+  const replaced = await archiveReplaced(db, row.school_id, docRef, caller.id);
+  return NextResponse.json({ data, replaced });
 }
 
 export async function PATCH(req: NextRequest) {
@@ -282,7 +310,8 @@ export async function PATCH(req: NextRequest) {
     nextMeta.archived_at = updatedAt;
     nextMeta.archived_by = caller.id;
   }
-  patchRow.metadata = nextMeta;
+  const finalRef = (patchRow.doc_ref as string) || existing.doc_ref;
+  patchRow.metadata = withCoverage(finalRef, patchRow.term_label ?? null, nextMeta);
 
   let { data, error } = await db
     .from('billing_document_archive')
@@ -329,7 +358,10 @@ export async function PATCH(req: NextRequest) {
     },
   });
 
-  return NextResponse.json({ data });
+  const replaced = body.archived === true
+    ? []
+    : await archiveReplaced(db, (data as { school_id?: string | null } | null)?.school_id, finalRef, caller.id);
+  return NextResponse.json({ data, replaced });
 }
 
 export async function DELETE(req: NextRequest) {

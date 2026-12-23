@@ -2,6 +2,7 @@
 
 import React, { useMemo, useState } from 'react';
 import { ShieldCheckIcon } from '@/lib/icons';
+import { coverageSlot, findDuplicateDocs, periodLabel, type DocCoverage } from '@/lib/billing/doc-coverage';
 
 export interface BillingArchiveDocMeta {
   title: string;
@@ -24,6 +25,12 @@ export interface BillingArchiveDocItem<TDocType extends string = string> {
   hasHtml?: boolean;
   hasSnapshot?: boolean;
   archived?: boolean;
+  archiveId?: string;
+  schoolId?: string;
+  academicYear?: string;
+  termNumber?: string;
+  coverage?: DocCoverage | null;
+  replacedBy?: string[];
 }
 
 export interface BillingArchiveListProps<TDocType extends string> {
@@ -44,6 +51,10 @@ export interface BillingArchiveListProps<TDocType extends string> {
   onRestore?: (doc: BillingArchiveDocItem<TDocType>) => void;
   onDeletePermanent?: (doc: BillingArchiveDocItem<TDocType>) => void;
   onArchiveAll: () => void;
+  /** Show several term documents as one printable view (nothing is saved). */
+  onViewAsOne?: (docs: BillingArchiveDocItem<TDocType>[], title: string) => void;
+  onTidyDuplicates?: () => void;
+  schoolFilter?: { name: string; showAll: boolean; onChange: (showAll: boolean) => void };
 }
 
 function fmtVaultDate(iso?: string): string {
@@ -51,6 +62,33 @@ function fmtVaultDate(iso?: string): string {
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return '';
   return `${d.getDate()}/${d.getMonth() + 1}/${d.getFullYear()}`;
+}
+
+const SECTION_NAMES: Record<string, string> = {
+  primary: 'Primary',
+  secondary: 'Secondary',
+  junior_secondary: 'Junior Secondary',
+  senior_secondary: 'Senior Secondary',
+};
+
+const docKey = (d: BillingArchiveDocItem) => d.archiveId || d.ref;
+
+/** Sessions a document belongs to: its real coverage first, then the saved year. */
+function sessionOf(d: BillingArchiveDocItem): string {
+  const y = d.coverage?.periods[0]?.slice(0, 4) || d.academicYear?.match(/\d{4}/)?.[0];
+  return y ? `${y}/${Number(y) + 1} session` : 'Other documents';
+}
+
+/** Term numbers a document covers; a multi-term document answers to each of its terms. */
+function termsOf(d: BillingArchiveDocItem): string[] {
+  if (d.coverage?.periods.length) return d.coverage.periods.map((p) => p.slice(-1));
+  // A master register covers several terms that were not recorded: show it under every term.
+  if (d.coverage) return ['1', '2', '3'];
+  return d.termNumber ? [String(d.termNumber)] : [];
+}
+
+function sortKey(d: BillingArchiveDocItem): string {
+  return `${d.type}|${d.coverage?.section ?? ''}|${d.coverage?.periods.join(',') || d.termNumber || '9'}|${d.ref}`;
 }
 
 /**
@@ -74,19 +112,34 @@ export function BillingArchiveList<TDocType extends string>({
   onRestore,
   onDeletePermanent,
   onArchiveAll,
+  onViewAsOne,
+  onTidyDuplicates,
+  schoolFilter,
 }: BillingArchiveListProps<TDocType>) {
   const [termFilter, setTermFilter] = useState<string>('all');
-  const uniqueTerms = useMemo(
-    () => Array.from(new Set(docs.map((d) => d.term).filter(Boolean))),
+  const [sessionFilter, setSessionFilter] = useState<string>('all');
+  const sessions = useMemo(() => Array.from(new Set(docs.map(sessionOf))).sort().reverse(), [docs]);
+  // A session that is not in this school's list any more must not hide everything.
+  const activeSession = sessions.includes(sessionFilter) ? sessionFilter : 'all';
+  const duplicates = useMemo(
+    () => findDuplicateDocs(docs.map((d) => ({
+      id: docKey(d),
+      ref: d.ref,
+      schoolId: d.schoolId ?? null,
+      savedAt: d.updatedAt || d.date,
+      archived: Boolean(d.archived),
+      coverage: d.coverage ?? null,
+    }))),
     [docs],
   );
-  if (docs.length === 0 && !showArchived) return null;
+  if (docs.length === 0 && !showArchived && !schoolFilter) return null;
 
   const docTypes = Object.keys(docMeta) as TDocType[];
   const q = archiveQuery.trim().toLowerCase();
   const filteredDocs = docs.filter((doc) => {
     const matchType = archiveTypeFilter === 'all' || doc.type === archiveTypeFilter;
-    const matchTerm = termFilter === 'all' || doc.term === termFilter;
+    const matchTerm = (activeSession === 'all' || sessionOf(doc) === activeSession)
+      && (termFilter === 'all' || termsOf(doc).includes(termFilter));
     const matchQuery =
       !q ||
       doc.school.toLowerCase().includes(q) ||
@@ -97,15 +150,42 @@ export function BillingArchiveList<TDocType extends string>({
     return matchType && matchTerm && matchQuery;
   });
 
+  // School → session → documents in section and term order.
+  const groups = new Map<string, { school: string; session: string; docs: BillingArchiveDocItem<TDocType>[] }>();
+  for (const d of filteredDocs) {
+    const session = sessionOf(d);
+    const key = `${d.schoolId || d.school}|${session}`;
+    const g = groups.get(key);
+    if (g) g.docs.push(d);
+    else groups.set(key, { school: d.school, session, docs: [d] });
+  }
+  const orderedGroups = Array.from(groups.entries())
+    .sort(([, a], [, b]) => a.school.localeCompare(b.school) || b.session.localeCompare(a.session))
+    .map(([key, g]) => {
+      const sorted = [...g.docs].sort((a, b) => sortKey(a).localeCompare(sortKey(b)));
+      // Same kind + section with its own document for two or more terms: can be viewed as one.
+      const sets = new Map<string, BillingArchiveDocItem<TDocType>[]>();
+      for (const d of docs) {
+        if (`${d.schoolId || d.school}|${sessionOf(d)}` !== key) continue;
+        if (d.archived || !d.hasHtml || !d.coverage?.periods.length || duplicates.has(docKey(d))) continue;
+        const slot = coverageSlot(d.schoolId ?? null, d.coverage);
+        sets.set(slot, [...(sets.get(slot) ?? []), d]);
+      }
+      const viewable = Array.from(sets.values())
+        .filter((s) => s.length > 1)
+        .map((s) => [...s].sort((a, b) => sortKey(a).localeCompare(sortKey(b))));
+      return { key, ...g, docs: sorted, viewable };
+    });
+
   return (
     <div className="pt-2 space-y-3 rounded-2xl border border-border bg-muted/20 p-3.5 sm:p-4">
       <div className="flex flex-wrap items-center gap-2">
         <ShieldCheckIcon className="w-4 h-4 text-primary" />
         <p className="text-[10px] font-black uppercase tracking-widest text-foreground">
-          Preserved Document Vault ({filteredDocs.length} of {docs.length})
+          Saved documents ({filteredDocs.length === docs.length ? docs.length : `${filteredDocs.length} of ${docs.length}`})
         </p>
         <span className="text-[10px] text-muted-foreground hidden sm:inline">
-          · Every generated document is held here by school, year &amp; term for instant recall
+          · One document for each term, grouped by school and session
         </span>
         <div className="ml-auto flex items-center gap-3">
           {onToggleShowArchived && (
@@ -133,6 +213,21 @@ export function BillingArchiveList<TDocType extends string>({
         </div>
       </div>
 
+      {duplicates.size > 0 && onTidyDuplicates && (
+        <div className="flex flex-wrap items-center gap-2 rounded-xl border border-amber-500/40 bg-amber-500/10 px-3 py-2">
+          <p className="flex-1 min-w-[12rem] text-xs font-semibold text-amber-900 dark:text-amber-200">
+            {duplicates.size === 1 ? '1 document repeats' : `${duplicates.size} documents repeat`} what other saved documents already cover.
+          </p>
+          <button
+            type="button"
+            onClick={onTidyDuplicates}
+            className="min-h-10 sm:min-h-8 px-3 rounded-lg border border-amber-600/40 bg-card text-[11px] font-black text-amber-900 dark:text-amber-200 hover:bg-amber-500/15"
+          >
+            Tidy up duplicates
+          </button>
+        </div>
+      )}
+
       {/* Search, Year/Term & Document Type filters */}
       <div className="flex flex-col sm:flex-row gap-2">
         <input
@@ -140,24 +235,42 @@ export function BillingArchiveList<TDocType extends string>({
           aria-label="Search saved finance documents"
           value={archiveQuery}
           onChange={(e) => onChangeQuery(e.target.value)}
-          placeholder="Retrieve by school, ref number, invoice #, or term…"
+          placeholder="Search by school, term, document or invoice number"
           className="flex-1 min-h-11 rounded-xl border border-border bg-card px-3 py-2 text-base sm:text-xs text-foreground placeholder:text-muted-foreground outline-none focus:border-primary"
         />
-        {uniqueTerms.length > 1 && (
+        {schoolFilter && (
           <select
-            aria-label="Filter saved documents by term and session"
-            value={termFilter}
-            onChange={(e) => setTermFilter(e.target.value)}
-            className="min-h-11 rounded-xl border border-border bg-card px-3 py-2 text-base sm:text-xs font-bold text-foreground outline-none focus:border-primary"
+            aria-label="Which school's documents to show"
+            value={schoolFilter.showAll ? 'all' : 'one'}
+            onChange={(e) => schoolFilter.onChange(e.target.value === 'all')}
+            className="min-h-11 sm:max-w-[14rem] rounded-xl border border-border bg-card px-3 py-2 text-base sm:text-xs font-bold text-foreground outline-none focus:border-primary"
           >
-            <option value="all">All Years &amp; Terms</option>
-            {uniqueTerms.map((t) => (
-              <option key={`arch-term-${t}`} value={t}>
-                {t}
-              </option>
-            ))}
+            <option value="one">{schoolFilter.name}</option>
+            <option value="all">All schools</option>
           </select>
         )}
+        {sessions.length > 1 && (
+          <select
+            aria-label="Filter saved documents by session"
+            value={activeSession}
+            onChange={(e) => setSessionFilter(e.target.value)}
+            className="min-h-11 rounded-xl border border-border bg-card px-3 py-2 text-base sm:text-xs font-bold text-foreground outline-none focus:border-primary"
+          >
+            <option value="all">All sessions</option>
+            {sessions.map((s) => <option key={s} value={s}>{s}</option>)}
+          </select>
+        )}
+        <select
+          aria-label="Filter saved documents by term"
+          value={termFilter}
+          onChange={(e) => setTermFilter(e.target.value)}
+          className="min-h-11 rounded-xl border border-border bg-card px-3 py-2 text-base sm:text-xs font-bold text-foreground outline-none focus:border-primary"
+        >
+          <option value="all">All terms</option>
+          <option value="1">First Term</option>
+          <option value="2">Second Term</option>
+          <option value="3">Third Term</option>
+        </select>
         <select
           aria-label="Filter saved documents by type"
           value={archiveTypeFilter}
@@ -175,14 +288,40 @@ export function BillingArchiveList<TDocType extends string>({
 
       {filteredDocs.length === 0 ? (
         <p className="py-4 text-center text-xs text-muted-foreground border border-dashed border-border rounded-xl">
-          No saved documents match your filter.
+          {docs.length === 0 ? 'No saved documents here yet. They appear as soon as you print or save one.' : 'Nothing matches these filters.'}
         </p>
       ) : (
-        <div className="space-y-2">
-          {filteredDocs.map((doc) => {
+        <div className="space-y-4">
+        {orderedGroups.map((group) => (
+        <section key={group.key} className="space-y-2" aria-label={`${group.school}, ${group.session}`}>
+          <div className="flex flex-wrap items-center gap-2 border-b border-border pb-1.5">
+            <p className="flex-1 min-w-[12rem] text-xs font-black text-foreground">
+              {group.school || 'School not recorded'} <span className="font-semibold text-muted-foreground">· {group.session}</span>
+            </p>
+            {onViewAsOne && group.viewable.map((set) => {
+              const name = [SECTION_NAMES[set[0].coverage!.section], docMeta[set[0].type]?.short].filter(Boolean).join(' ');
+              return (
+                <button
+                  key={`${group.key}-${set[0].ref}`}
+                  type="button"
+                  onClick={() => onViewAsOne(set, `${group.school} · ${name} · ${group.session} (all terms)`)}
+                  title={`Opens ${set.map((d) => d.ref).join(', ')} together, ready to print`}
+                  className="min-h-10 sm:min-h-8 px-2.5 rounded-lg border border-primary/30 bg-primary/10 text-[11px] font-black text-primary hover:bg-primary/20"
+                >
+                  View all as one · {name} ({set.length})
+                </button>
+              );
+            })}
+          </div>
+          {group.docs.map((doc) => {
             const meta = docMeta[doc.type] ?? Object.values(docMeta)[0];
             const isEditingThis = editingRef === doc.ref;
             const isRecallingThis = recallingRef === doc.ref;
+            const replacedBy = duplicates.get(docKey(doc)) ?? (doc.archived ? doc.replacedBy : undefined);
+            const periods = doc.coverage?.periods ?? [];
+            const coverageText = periods.length > 0
+              ? [SECTION_NAMES[doc.coverage!.section], periods.map((p) => periodLabel(p).split(' · ')[0]).join(' + ')].filter(Boolean).join(' · ')
+              : doc.term;
             const tone =
               doc.type === 'payment_register'
                 ? 'bg-emerald-500/10 text-emerald-600 dark:text-emerald-400'
@@ -221,6 +360,15 @@ export function BillingArchiveList<TDocType extends string>({
                           → {doc.invoiceNumber}
                         </span>
                       )}
+                      {replacedBy && replacedBy.length > 0 ? (
+                        <span className="text-[10px] font-bold text-amber-800 dark:text-amber-300 bg-amber-500/15 border border-amber-500/30 px-1.5 py-0.5 rounded-full">
+                          Replaced by {replacedBy.join(' and ')}
+                        </span>
+                      ) : periods.length > 1 && !doc.archived && (
+                        <span className="text-[10px] font-bold text-muted-foreground border border-border px-1.5 py-0.5 rounded-full">
+                          Several terms in one
+                        </span>
+                      )}
                       {doc.archived && (
                         <span className="text-[9px] font-black text-amber-800 dark:text-amber-300 bg-amber-500/15 border border-amber-500/30 px-1.5 py-0.5 rounded-full uppercase tracking-wider">
                           Archived
@@ -233,7 +381,7 @@ export function BillingArchiveList<TDocType extends string>({
                       )}
                     </div>
                     <p className="text-[10px] text-muted-foreground truncate">
-                      {doc.school} · {doc.term}
+                      {coverageText}
                       {doc.studentCount ? ` · ${doc.studentCount} students` : ''}
                       {doc.amount && doc.currency
                         ? ` · ${doc.currency === 'USD' ? '$' : '₦'}${doc.amount.toLocaleString('en-NG')}`
@@ -292,10 +440,12 @@ export function BillingArchiveList<TDocType extends string>({
               </div>
             );
           })}
+        </section>
+        ))}
         </div>
       )}
       <p className="text-[10px] text-muted-foreground">
-        <strong>View</strong> opens the printable copy with zoom &amp; pan · <strong>Edit</strong> reloads the saved document right into its editor for updates.
+        <strong>View</strong> opens the document ready to print · <strong>Edit</strong> opens it for changes · <strong>Archive</strong> puts it away; you can bring it back.
       </p>
     </div>
   );

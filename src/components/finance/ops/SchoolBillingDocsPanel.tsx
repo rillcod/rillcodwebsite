@@ -21,6 +21,7 @@
 import { useEffect, useState, useCallback, useRef, useMemo } from 'react';
 import { createPortal } from 'react-dom';
 import { toast } from 'sonner';
+import { financeStore } from '@/lib/finance/workspace-sync';
 import { useAuth } from '@/contexts/auth-context';
 import { brandContact } from '@/config/brand';
 import {
@@ -39,6 +40,9 @@ import {
   normalizeCollectionClass,
 } from '@/lib/billing/class-grouping';
 import { ManualCollectionSheetPanel, type ManualSheetEntry } from './ManualCollectionSheetPanel';
+import { FinanceWorkspaceSyncBar } from './FinanceWorkspaceSyncBar';
+import { deriveDocCoverage, type DocCoverage } from '@/lib/billing/doc-coverage';
+import { joinPrintableDocuments, prepareSavedDocument } from '@/lib/billing/join-documents';
 import { SpecialSettlementSheetPanel, type SettlementConfig, type SettlementSourceAudit } from './SpecialSettlementSheetPanel';
 import { ScaledIframePreview } from './ScaledIframePreview';
 import { AiFinanceBatchImportModal, type AiPreloadRow } from './AiFinanceBatchImportModal';
@@ -404,6 +408,10 @@ interface RecentDoc {
   /** True when full form inputs + receipts are saved for 1-click recall. */
   hasSnapshot?: boolean;
   archived?: boolean;
+  /** Section + terms this document covers (settlement packs and SBS sheets). */
+  coverage?: DocCoverage | null;
+  /** Refs of the documents that replaced this archived copy. */
+  replacedBy?: string[];
   entrySnapshot?: BillingEntrySnapshot;
 }
 
@@ -418,6 +426,39 @@ function parseSessionFromTermLabel(label?: string | null): { academicYear?: stri
   return {
     academicYear: yearMatch?.[1],
     termNumber,
+  };
+}
+
+/** One saved document as the archive API returns it. */
+function toRecentDoc(d: any): RecentDoc {
+  const variant = d.metadata?.variant;
+  const type = (variant === 'fee_slips' || variant === 'manual_sheet' || variant === 'settlement_pack' ? variant : d.doc_type) as DocType;
+  const termText = d.term_label ?? d.period_label ?? '';
+  const parsed = parseSessionFromTermLabel(termText);
+  const snap = d.metadata?.entry_snapshot && typeof d.metadata.entry_snapshot === 'object'
+    ? (d.metadata.entry_snapshot as BillingEntrySnapshot)
+    : undefined;
+  return {
+    ref: d.doc_ref,
+    type,
+    school: d.school_name ?? '',
+    schoolId: d.school_id ?? undefined,
+    term: termText,
+    academicYear: d.metadata?.academic_year || snap?.academicYear || parsed.academicYear,
+    termNumber: d.metadata?.term_number || snap?.termNumber || parsed.termNumber,
+    amount: d.amount != null ? Number(d.amount) : undefined,
+    currency: d.currency ?? 'NGN',
+    invoiceNumber: d.invoice_number ?? undefined,
+    studentCount: d.student_count != null ? Number(d.student_count) : undefined,
+    date: d.created_at,
+    updatedAt: typeof d.metadata?.updated_at === 'string' ? d.metadata.updated_at : undefined,
+    archiveId: d.id,
+    hasHtml: Boolean(d.metadata?.has_html) || Boolean(d.html_body) || Boolean(d.metadata?.html),
+    hasSnapshot: Boolean(snap),
+    archived: d.metadata?.archived === true,
+    coverage: deriveDocCoverage(d),
+    replacedBy: Array.isArray(d.metadata?.replaced_by) ? d.metadata.replaced_by : undefined,
+    entrySnapshot: snap,
   };
 }
 
@@ -514,10 +555,13 @@ export function SchoolBillingDocsPanel() {
   const [manualSheetCount, setManualSheetCount] = useState(0);
   const [recentDocs, setRecentDocs] = useState<RecentDoc[]>([]);
   const [editingDoc, setEditingDoc] = useState<RecentDoc | null>(null);
-  const [viewerDoc, setViewerDoc] = useState<{ doc: RecentDoc; title: string; html: string } | null>(null);
+  const [viewerDoc, setViewerDoc] = useState<{ doc: RecentDoc; title: string; html: string; combined?: boolean } | null>(null);
   const [aiBatchOpen, setAiBatchOpen] = useState(false);
   const [aiPreload, setAiPreload] = useState<{ rows: AiPreloadRow[]; nonce: number } | null>(null);
+  const [showAllSchoolDocs, setShowAllSchoolDocs] = useState(false);
   const [aiSyncVersion, setAiSyncVersion] = useState(0);
+  // Bumped when the database copy of this school's registers / receipts replaced the device copy.
+  const [workspaceVersion, setWorkspaceVersion] = useState(0);
   const [preferAllTerms, setPreferAllTerms] = useState(false);
   const [autoPreviewSbs, setAutoPreviewSbs] = useState(false);
   const viewerPrintFrameRef = useRef<HTMLIFrameElement | null>(null);
@@ -646,7 +690,7 @@ export function SchoolBillingDocsPanel() {
     } catch { /* ignore */ }
 
     setManualReceipts(merged);
-  }, [manualReceiptStorageKey, recentDocs, schoolId, academicYear, termNumber, loadManualSheetLookup]);
+  }, [manualReceiptStorageKey, recentDocs, schoolId, academicYear, termNumber, loadManualSheetLookup, workspaceVersion]);
 
   const updateManualReceipt = useCallback(
     (studentId: string, patch: { receiptNo?: string; datePaid?: string; amount?: string }) => {
@@ -660,7 +704,7 @@ export function SchoolBillingDocsPanel() {
           next[studentId] = merged;
         }
         if (manualReceiptStorageKey && typeof window !== 'undefined') {
-          try { localStorage.setItem(manualReceiptStorageKey, JSON.stringify(next)); } catch { /* ignore */ }
+          try { financeStore.setItem(manualReceiptStorageKey, JSON.stringify(next)); } catch { /* ignore */ }
         }
         return next;
       });
@@ -797,7 +841,7 @@ export function SchoolBillingDocsPanel() {
     }
     setManualReceipts(next);
     if (manualReceiptStorageKey && typeof window !== 'undefined') {
-      try { localStorage.setItem(manualReceiptStorageKey, JSON.stringify(next)); } catch { /* ignore */ }
+      try { financeStore.setItem(manualReceiptStorageKey, JSON.stringify(next)); } catch { /* ignore */ }
     }
     setPasteReceiptsText('');
     setShowPasteReceipts(false);
@@ -841,48 +885,6 @@ export function SchoolBillingDocsPanel() {
         }
       } catch { /* ignore */ }
 
-      try {
-        const r = await fetch('/api/billing/docs/archive?limit=40', { cache: 'no-store' });
-        const j = r.ok ? await r.json() : { data: [] };
-        const rows = (j.data ?? []).map((d: any) => {
-          const variant = d.metadata?.variant;
-          const type = (variant === 'fee_slips' || variant === 'manual_sheet' || variant === 'settlement_pack' ? variant : d.doc_type) as DocType;
-          const termText = d.term_label ?? d.period_label ?? '';
-          const parsed = parseSessionFromTermLabel(termText);
-          const snap = d.metadata?.entry_snapshot && typeof d.metadata.entry_snapshot === 'object'
-            ? (d.metadata.entry_snapshot as BillingEntrySnapshot)
-            : undefined;
-          return {
-            ref: d.doc_ref,
-            type,
-            school: d.school_name ?? '',
-            schoolId: d.school_id ?? undefined,
-            term: termText,
-            academicYear: d.metadata?.academic_year || snap?.academicYear || parsed.academicYear,
-            termNumber: d.metadata?.term_number || snap?.termNumber || parsed.termNumber,
-            amount: d.amount != null ? Number(d.amount) : undefined,
-            currency: d.currency ?? 'NGN',
-            invoiceNumber: d.invoice_number ?? undefined,
-            studentCount: d.student_count != null ? Number(d.student_count) : undefined,
-            date: d.created_at,
-            updatedAt: typeof d.metadata?.updated_at === 'string' ? d.metadata.updated_at : undefined,
-            archiveId: d.id,
-            hasHtml: Boolean(d.metadata?.has_html) || Boolean(d.html_body) || Boolean(d.metadata?.html),
-            hasSnapshot: Boolean(snap),
-            archived: d.metadata?.archived === true,
-            entrySnapshot: snap,
-          };
-        });
-        if (rows.length) {
-          setRecentDocs(rows);
-          return;
-        }
-      } catch { /* fall through to localStorage */ }
-
-      try {
-        const saved = JSON.parse(localStorage.getItem(DOCS_STORAGE_KEY) ?? '[]');
-        if (Array.isArray(saved)) setRecentDocs(saved);
-      } catch { /* ignore */ }
     };
     init();
   }, []); // eslint-disable-line
@@ -927,7 +929,7 @@ export function SchoolBillingDocsPanel() {
     }
     setManualReceipts(next);
     if (manualReceiptStorageKey && typeof window !== 'undefined') {
-      try { localStorage.setItem(manualReceiptStorageKey, JSON.stringify(next)); } catch { /* ignore */ }
+      try { financeStore.setItem(manualReceiptStorageKey, JSON.stringify(next)); } catch { /* ignore */ }
     }
     setSeqReceiptStart(current);
     toast.success(`Filled ${filled} sequential receipt number${filled === 1 ? '' : 's'}.`);
@@ -1000,6 +1002,36 @@ export function SchoolBillingDocsPanel() {
     toast.info('Switched to new document mode.');
   }, []);
 
+  // The list follows the selected school; "All schools" is one tap away.
+  const listSchoolId = showAllSchoolDocs ? '' : schoolId;
+  const listRequestRef = useRef(0);
+  const fetchArchiveList = useCallback(async (includeArchived: boolean) => {
+    const request = ++listRequestRef.current;
+    try {
+      const qs = new URLSearchParams({ limit: '100' });
+      if (listSchoolId) qs.set('schoolId', listSchoolId);
+      if (includeArchived) qs.set('includeArchived', '1');
+      const r = await fetch(`/api/billing/docs/archive?${qs}`, { cache: 'no-store' });
+      if (!r.ok) throw new Error('refresh failed');
+      const j = await r.json();
+      // A slower answer for the previous school must never replace this one.
+      if (request === listRequestRef.current) setRecentDocs((j.data ?? []).map(toRecentDoc));
+    } catch {
+      if (request !== listRequestRef.current) return;
+      toast.error('Could not load saved documents. Showing the last list from this device.');
+      setRecentDocs((prev) => {
+        if (prev.length > 0) return prev.filter((d) => !listSchoolId || d.schoolId === listSchoolId);
+        try {
+          const saved = JSON.parse(localStorage.getItem(DOCS_STORAGE_KEY) ?? '[]') as RecentDoc[];
+          return Array.isArray(saved) ? saved.filter((d) => !listSchoolId || d.schoolId === listSchoolId) : [];
+        } catch { return []; }
+      });
+    }
+  }, [listSchoolId]);
+  const showArchivedRef = useRef(false);
+  useEffect(() => { showArchivedRef.current = showArchivedDocs; }, [showArchivedDocs]);
+  useEffect(() => { void fetchArchiveList(showArchivedRef.current); }, [fetchArchiveList]);
+
   const saveRecentDoc = useCallback((entry: RecentDoc & { schoolId?: string; studentCount?: number; dueDate?: string; period?: string; html?: string; settlementConfig?: SettlementConfig; manualSheetEntries?: ManualSheetEntry[] }) => {
     const isUpdatingExisting = Boolean(editingDoc) && !saveAsNewCopyRef.current;
     saveAsNewCopyRef.current = false;
@@ -1042,7 +1074,7 @@ export function SchoolBillingDocsPanel() {
       const updated = [localEntry, ...filtered].slice(0, 40);
       try {
         // Keep local list light — full HTML & snapshots live in the server archive.
-        localStorage.setItem(
+        financeStore.setItem(
           DOCS_STORAGE_KEY,
           JSON.stringify(updated.map(({ hasHtml, archiveId, entrySnapshot, ...rest }) => rest)),
         );
@@ -1095,20 +1127,27 @@ export function SchoolBillingDocsPanel() {
       body: JSON.stringify(payload),
     })
       .then(async (r) => {
-        if (!r.ok) return;
         const j = await r.json().catch(() => ({}));
+        if (!r.ok) throw new Error(j?.error || 'the server did not accept it');
         const id = j?.data?.id;
-        if (isUpdatingExisting) {
-          toast.success(`Updated ${entry.ref} as ${DOC_META[entry.type]?.short || entry.type}.`);
-        }
-        if (!id) return;
-        setRecentDocs(prev => prev.map(d => d.ref === entry.ref ? { ...d, archiveId: id, hasHtml: Boolean(entry.html), hasSnapshot: true } : d));
-        if (isUpdatingExisting) {
+        const replaced = ((j?.replaced ?? []) as Array<{ ref: string }>).map((d) => d.ref);
+        toast.success(`${entry.ref} ${isUpdatingExisting ? 'updated' : 'saved'}.`, replaced.length > 0
+          ? { description: `Replaces the older copy ${replaced.join(', ')} (moved to Archived).` }
+          : undefined);
+        if (isUpdatingExisting && id) {
           setEditingDoc(prev => prev ? { ...prev, archiveId: id } : prev);
         }
+        void fetchArchiveList(showArchivedDocs);
       })
-      .catch(() => { /* archive is best-effort until migration applied */ });
-  }, [schoolId, academicYear, termNumber, editingDoc, buildEntrySnapshot]);
+      .catch((e: any) => {
+        // Never leave a document looking saved when it is not.
+        toast.error(`${entry.ref} was not saved: ${e?.message || 'no connection'}.`, {
+          description: 'Your entries are still here. Check your connection and save or print it again.',
+          duration: 12_000,
+        });
+        void fetchArchiveList(showArchivedDocs);
+      });
+  }, [schoolId, academicYear, termNumber, editingDoc, buildEntrySnapshot, fetchArchiveList, showArchivedDocs]);
 
   /**
    * Recall a saved/published document's FULL entry back into the generator
@@ -1352,52 +1391,12 @@ export function SchoolBillingDocsPanel() {
       setViewerDoc({
         doc,
         title: `${doc.school} · ${metaLabel} (${doc.ref})`,
-        html,
+        html: prepareSavedDocument(html),
       });
     } catch (e: any) {
       toast.error(e.message ?? 'Failed to open document');
     }
   }, [recallArchivedDoc]);
-
-  const fetchArchiveList = useCallback(async (includeArchived: boolean) => {
-    try {
-      const url = `/api/billing/docs/archive?limit=60${includeArchived ? '&includeArchived=1' : ''}`;
-      const r = await fetch(url, { cache: 'no-store' });
-      const j = r.ok ? await r.json() : { data: [] };
-      const rows: RecentDoc[] = (j.data ?? []).map((d: any) => {
-        const variant = d.metadata?.variant;
-        const type = (variant === 'fee_slips' || variant === 'manual_sheet' || variant === 'settlement_pack' ? variant : d.doc_type) as DocType;
-        const termText = d.term_label ?? d.period_label ?? '';
-        const parsed = parseSessionFromTermLabel(termText);
-        const snap = d.metadata?.entry_snapshot && typeof d.metadata.entry_snapshot === 'object'
-          ? (d.metadata.entry_snapshot as BillingEntrySnapshot)
-          : undefined;
-        return {
-          ref: d.doc_ref,
-          type,
-          school: d.school_name ?? '',
-          schoolId: d.school_id ?? undefined,
-          term: termText,
-          academicYear: d.metadata?.academic_year || snap?.academicYear || parsed.academicYear,
-          termNumber: d.metadata?.term_number || snap?.termNumber || parsed.termNumber,
-          amount: d.amount != null ? Number(d.amount) : undefined,
-          currency: d.currency ?? 'NGN',
-          invoiceNumber: d.invoice_number ?? undefined,
-          studentCount: d.student_count != null ? Number(d.student_count) : undefined,
-          date: d.created_at,
-          updatedAt: typeof d.metadata?.updated_at === 'string' ? d.metadata.updated_at : undefined,
-          archiveId: d.id,
-          hasHtml: Boolean(d.metadata?.has_html) || Boolean(d.html_body) || Boolean(d.metadata?.html),
-          hasSnapshot: Boolean(snap),
-          archived: d.metadata?.archived === true,
-          entrySnapshot: snap,
-        };
-      });
-      setRecentDocs(rows);
-    } catch {
-      toast.error('Could not refresh saved documents.');
-    }
-  }, []);
 
   const toggleShowArchivedDocs = useCallback(() => {
     setShowArchivedDocs((prev) => {
@@ -1420,7 +1419,7 @@ export function SchoolBillingDocsPanel() {
         const updated = showArchivedDocs
           ? prev.map(d => (d.ref === doc.ref ? { ...d, archived: true } : d))
           : prev.filter(d => d.ref !== doc.ref);
-        try { localStorage.setItem(DOCS_STORAGE_KEY, JSON.stringify(updated.filter(d => !d.archived).map(({ hasHtml, archiveId, entrySnapshot, ...rest }) => rest))); } catch { /* ignore */ }
+        try { financeStore.setItem(DOCS_STORAGE_KEY, JSON.stringify(updated.filter(d => !d.archived).map(({ hasHtml, archiveId, entrySnapshot, ...rest }) => rest))); } catch { /* ignore */ }
         return updated;
       });
       if (editingDoc?.ref === doc.ref) {
@@ -1446,8 +1445,11 @@ export function SchoolBillingDocsPanel() {
       });
       const j = await r.json().catch(() => ({}));
       if (!r.ok) throw new Error(j.error || 'Restore failed');
-      setRecentDocs(prev => prev.map(d => (d.ref === doc.ref ? { ...d, archived: false } : d)));
-      toast.success(`Restored ${doc.ref} to active vault.`);
+      const replaced = ((j?.replaced ?? []) as Array<{ ref: string }>).map((d) => d.ref);
+      toast.success(`${doc.ref} is back.`, replaced.length > 0
+        ? { description: `It is now the current copy; ${replaced.join(', ')} moved to Archived.` }
+        : undefined);
+      void fetchArchiveList(true);
     } catch (e: any) {
       toast.error(e.message ?? 'Failed to restore document');
     }
@@ -1464,7 +1466,7 @@ export function SchoolBillingDocsPanel() {
       if (!r.ok) throw new Error(j.error || 'Permanent delete failed');
       setRecentDocs(prev => {
         const updated = prev.filter(d => d.ref !== doc.ref);
-        try { localStorage.setItem(DOCS_STORAGE_KEY, JSON.stringify(updated.filter(d => !d.archived).map(({ hasHtml, archiveId, entrySnapshot, ...rest }) => rest))); } catch { /* ignore */ }
+        try { financeStore.setItem(DOCS_STORAGE_KEY, JSON.stringify(updated.filter(d => !d.archived).map(({ hasHtml, archiveId, entrySnapshot, ...rest }) => rest))); } catch { /* ignore */ }
         return updated;
       });
       if (editingDoc?.ref === doc.ref) {
@@ -1479,21 +1481,70 @@ export function SchoolBillingDocsPanel() {
 
   const clearRecentDocs = useCallback(async () => {
     if (recentDocs.length === 0) return;
-    if (!confirm(`Archive all ${recentDocs.length} saved billing document(s)? Their history will be preserved.`)) return;
-    await Promise.allSettled(
-      recentDocs.map((doc) => {
+    const active = recentDocs.filter((d) => !d.archived);
+    if (active.length === 0) return;
+    if (!confirm(`Archive all ${active.length} saved document(s)? You can bring them back from Show Archived.`)) return;
+    const results = await Promise.all(
+      active.map((doc) => {
         const qs = doc.archiveId
           ? `id=${encodeURIComponent(doc.archiveId)}`
           : `ref=${encodeURIComponent(doc.ref)}`;
-        return fetch(`/api/billing/docs/archive?${qs}`, { method: 'DELETE' });
+        return fetch(`/api/billing/docs/archive?${qs}`, { method: 'DELETE' }).then((r) => r.ok, () => false);
       }),
     );
-    setRecentDocs([]);
+    const failed = results.filter((ok) => !ok).length;
     setEditingDoc(null);
     setManualDocRef('');
-    try { localStorage.removeItem(DOCS_STORAGE_KEY); } catch { /* ignore */ }
-    toast.success('All saved billing documents archived.');
-  }, [recentDocs]);
+    try { financeStore.removeItem(DOCS_STORAGE_KEY); } catch { /* ignore */ }
+    if (failed > 0) toast.error(`${failed} of ${active.length} documents could not be archived. Please try again.`);
+    else toast.success('All saved documents archived.');
+    void fetchArchiveList(showArchivedDocs);
+  }, [recentDocs, fetchArchiveList, showArchivedDocs]);
+
+  /** Archive copies that newer term documents already replace, after showing exactly which. */
+  const tidyDuplicates = useCallback(async () => {
+    const call = async (dryRun: boolean) => {
+      const r = await fetch('/api/billing/docs/archive/dedupe', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ dryRun, schoolId: listSchoolId || undefined }),
+      });
+      const j = await r.json().catch(() => ({}));
+      if (!r.ok) throw new Error(j?.error || 'Could not tidy up');
+      return (j?.data?.archived ?? []) as Array<{ ref: string; replacedBy: string[] }>;
+    };
+    try {
+      const found = await call(true);
+      if (found.length === 0) { toast.info('No duplicates found.'); return; }
+      const lines = found.map((d) => `• ${d.ref} — already covered by ${d.replacedBy.join(' and ')}`).join('\n');
+      if (!confirm(`Move ${found.length} duplicate document(s) to Archived?\n\n${lines}\n\nNothing is deleted. You can bring them back any time.`)) return;
+      const done = await call(false);
+      toast.success(`${done.length} duplicate${done.length === 1 ? '' : 's'} moved to Archived.`);
+      void fetchArchiveList(showArchivedDocs);
+    } catch (e: any) {
+      toast.error(e?.message ?? 'Could not tidy up duplicates');
+    }
+  }, [fetchArchiveList, showArchivedDocs, listSchoolId]);
+
+  /** Join a session's term documents into one printable view. Built on demand, never saved. */
+  const viewDocsAsOne = useCallback(async (docs: RecentDoc[], title: string) => {
+    const busy = toast.loading('Putting the documents together…');
+    try {
+      const htmls = await Promise.all(docs.map(async (doc) => {
+        const r = await fetch(`/api/billing/docs/archive?ref=${encodeURIComponent(doc.ref)}`, { cache: 'no-store' });
+        const j = await r.json().catch(() => ({}));
+        const html = j?.data?.html_body || j?.data?.metadata?.html;
+        // Fail instead of quietly leaving a term out of a money document.
+        if (!r.ok || typeof html !== 'string' || !html) throw new Error(`${doc.ref} could not be opened, so the combined view was not made.`);
+        return html;
+      }));
+      setViewerDoc({ doc: docs[0], title, html: joinPrintableDocuments(title, htmls), combined: true });
+    } catch (e: any) {
+      toast.error(e?.message ?? 'Could not build the combined view');
+    } finally {
+      toast.dismiss(busy);
+    }
+  }, []);
 
   const fmt = (n: number, cur = 'NGN') =>
     cur === 'USD'
@@ -1637,7 +1688,7 @@ export function SchoolBillingDocsPanel() {
         const updated = prev.map(d =>
           d.ref === rosterResult.docRef ? { ...d, invoiceNumber: data.invoice_number } : d
         );
-        try { localStorage.setItem(DOCS_STORAGE_KEY, JSON.stringify(updated)); } catch { /* ignore */ }
+        try { financeStore.setItem(DOCS_STORAGE_KEY, JSON.stringify(updated)); } catch { /* ignore */ }
         return updated;
       });
     } catch (e: any) {
@@ -3142,7 +3193,7 @@ body{background:#fff;color:#111;-webkit-print-color-adjust:exact;print-color-adj
                 setRecalledSettlementConfig(null);
                 setRecalledManualEntries(null);
                 if (typeof window !== 'undefined' && nextId) {
-                  try { localStorage.setItem('rillcod_finance_last_school_id', nextId); } catch { /* ignore */ }
+                  try { financeStore.setItem('rillcod_finance_last_school_id', nextId); } catch { /* ignore */ }
                 }
               }}
             >
@@ -3536,7 +3587,7 @@ body{background:#fff;color:#111;-webkit-print-color-adjust:exact;print-color-adj
                     onClick={() => {
                       setManualReceipts({});
                       if (manualReceiptStorageKey && typeof window !== 'undefined') {
-                        try { localStorage.removeItem(manualReceiptStorageKey); } catch { /* ignore */ }
+                        try { financeStore.removeItem(manualReceiptStorageKey); } catch { /* ignore */ }
                       }
                       toast.success('Cleared manual receipt numbers for this school & term.');
                     }}
@@ -3757,6 +3808,18 @@ body{background:#fff;color:#111;-webkit-print-color-adjust:exact;print-color-adj
         </div>
       )}
 
+      {/* Database status for this school's registers, settlement figures & receipts */}
+      {schoolId && (
+        <FinanceWorkspaceSyncBar
+          schoolId={schoolId}
+          schoolName={school?.name}
+          onRecordsChanged={() => {
+            setWorkspaceVersion((v) => v + 1);
+            setAiSyncVersion((v) => v + 1);
+          }}
+        />
+      )}
+
       {/* Step 3 — Generate (or Phone-First Manual Sheet / 2-Doc Settlement Pack) */}
       <div ref={workspaceRef} />
       {docType === 'settlement_pack' ? (
@@ -3855,7 +3918,7 @@ body{background:#fff;color:#111;-webkit-print-color-adjust:exact;print-color-adj
                   }
                 }
                 if (changed && manualReceiptStorageKey && typeof window !== 'undefined') {
-                  try { localStorage.setItem(manualReceiptStorageKey, JSON.stringify(next)); } catch { /* ignore */ }
+                  try { financeStore.setItem(manualReceiptStorageKey, JSON.stringify(next)); } catch { /* ignore */ }
                 }
                 return changed ? next : prev;
               });
@@ -4158,7 +4221,14 @@ body{background:#fff;color:#111;-webkit-print-color-adjust:exact;print-color-adj
         onArchive={(doc) => void deleteArchivedDoc(doc as RecentDoc)}
         onRestore={isAdmin ? (doc) => void restoreArchivedDoc(doc as RecentDoc) : undefined}
         onDeletePermanent={isAdmin ? (doc) => void permanentlyDeleteArchivedDoc(doc as RecentDoc) : undefined}
+        schoolFilter={schoolId && schools.length > 1 ? {
+          name: school?.name || 'This school',
+          showAll: showAllSchoolDocs,
+          onChange: setShowAllSchoolDocs,
+        } : undefined}
         onArchiveAll={() => void clearRecentDocs()}
+        onViewAsOne={(docs, title) => void viewDocsAsOne(docs as RecentDoc[], title)}
+        onTidyDuplicates={isAdmin ? () => void tidyDuplicates() : undefined}
       />
 
       {/* ── AI Multi-File Smart Sorter Modal ── */}
@@ -4171,7 +4241,7 @@ body{background:#fff;color:#111;-webkit-print-color-adjust:exact;print-color-adj
         onSelectSchool={(nextId) => {
           setSchoolId(nextId);
           if (typeof window !== 'undefined' && nextId) {
-            try { localStorage.setItem('rillcod_finance_last_school_id', nextId); } catch { /* ignore */ }
+            try { financeStore.setItem('rillcod_finance_last_school_id', nextId); } catch { /* ignore */ }
           }
         }}
         academicYear={academicYear}
@@ -4246,7 +4316,7 @@ body{background:#fff;color:#111;-webkit-print-color-adjust:exact;print-color-adj
               <div className="min-w-0">
                 <p className="text-xs sm:text-sm font-black text-foreground truncate">{viewerDoc.title}</p>
                 <p className="text-[10px] text-muted-foreground hidden sm:block">
-                  Saved Vault Document · Tap Print or Edit to modify
+                  {viewerDoc.combined ? 'All terms together · each term is still its own saved document' : 'Saved document · print it, or edit it to make changes'}
                 </p>
               </div>
               <button
@@ -4259,7 +4329,7 @@ body{background:#fff;color:#111;-webkit-print-color-adjust:exact;print-color-adj
               </button>
             </div>
             <div className="grid grid-cols-2 sm:flex sm:flex-wrap items-center gap-1.5 shrink-0">
-              <button
+              {!viewerDoc.combined && <button
                 type="button"
                 onClick={() => {
                   const targetDoc = viewerDoc.doc;
@@ -4269,7 +4339,7 @@ body{background:#fff;color:#111;-webkit-print-color-adjust:exact;print-color-adj
                 className="inline-flex min-h-10 items-center justify-center gap-1 rounded-lg border border-primary/40 bg-primary/10 hover:bg-primary/20 px-3 py-1.5 text-xs font-black text-primary transition-colors"
               >
                 Edit Document
-              </button>
+              </button>}
               <button
                 type="button"
                 onClick={() => {

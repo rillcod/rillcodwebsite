@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { toast } from 'sonner';
+import { financeStore } from '@/lib/finance/workspace-sync';
 import { SparklesIcon, TrashIcon, XMarkIcon, CheckCircleIcon, ArrowPathIcon } from '@/lib/icons';
 import { extractDocumentText, prepareFinanceFilePayload } from '@/lib/files/extract-document-text';
 import {
@@ -225,7 +226,7 @@ export function AiFinanceBatchImportModal({
   }, []);
   useEffect(() => {
     if (!aiPrefsReady || typeof window === 'undefined') return;
-    try { localStorage.setItem('rillcod_ai_import_prefs', JSON.stringify({ groupMode, sortMode })); } catch { /* ignore */ }
+    try { financeStore.setItem('rillcod_ai_import_prefs', JSON.stringify({ groupMode, sortMode })); } catch { /* ignore */ }
   }, [aiPrefsReady, groupMode, sortMode]);
   const draftKey = schoolId ? `rillcod_ai_import_draft_${schoolId}` : '';
 
@@ -279,7 +280,7 @@ export function AiFinanceBatchImportModal({
     if (!draftKey || typeof window === 'undefined' || rows.length === 0) return;
     const t = setTimeout(() => {
       try {
-        localStorage.setItem(draftKey, JSON.stringify({ rows, scope: loadedScopeKeys, savedAt: new Date().toISOString() }));
+        financeStore.setItem(draftKey, JSON.stringify({ rows, scope: loadedScopeKeys, savedAt: new Date().toISOString() }));
       } catch { /* ignore */ }
     }, 500);
     return () => clearTimeout(t);
@@ -298,7 +299,7 @@ export function AiFinanceBatchImportModal({
     } catch { /* ignore */ }
   };
   const discardDraft = () => {
-    if (draftKey) { try { localStorage.removeItem(draftKey); } catch { /* ignore */ } }
+    if (draftKey) { try { financeStore.removeItem(draftKey); } catch { /* ignore */ } }
     setDraftInfo(null);
   };
 
@@ -696,8 +697,8 @@ export function AiFinanceBatchImportModal({
         scope.forEach((k) => {
           const [yr, tm] = k.split('|');
           if (!yr || !tm) return;
-          localStorage.removeItem(`rillcod_manual_collection_sheet_${schoolId}_${yr}_T${tm}`);
-          localStorage.removeItem(`rillcod_manual_sheet_v1_${schoolId}_${yr}_${tm}`);
+          financeStore.removeItem(`rillcod_manual_collection_sheet_${schoolId}_${yr}_T${tm}`);
+          financeStore.removeItem(`rillcod_manual_sheet_v1_${schoolId}_${yr}_${tm}`);
         });
       } catch { /* ignore */ }
     }
@@ -770,7 +771,7 @@ export function AiFinanceBatchImportModal({
         return a.full_name.localeCompare(b.full_name, undefined, { sensitivity: 'base' });
       });
       try {
-        localStorage.setItem(storageKey, JSON.stringify(merged));
+        financeStore.setItem(storageKey, JSON.stringify(merged));
       } catch { /* ignore */ }
       mergedByYearTerm.set(`${year}|${term}`, merged);
     }
@@ -843,7 +844,7 @@ export function AiFinanceBatchImportModal({
             // Nothing left for this section: clear stale counts instead of leaving old numbers behind
             if (hadPrev) {
               try {
-                localStorage.setItem(key, JSON.stringify({ ...prev, pupils, sssPupils, sourceAudits: {} }));
+                financeStore.setItem(key, JSON.stringify({ ...prev, pupils, sssPupils, sourceAudits: {} }));
               } catch { /* ignore */ }
             }
             return;
@@ -860,7 +861,7 @@ export function AiFinanceBatchImportModal({
             sourceAudits,
           };
           try {
-            localStorage.setItem(key, JSON.stringify(nextCfg));
+            financeStore.setItem(key, JSON.stringify(nextCfg));
           } catch { /* ignore */ }
         };
 

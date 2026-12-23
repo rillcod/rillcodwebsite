@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { toast } from 'sonner';
+import { financeStore } from '@/lib/finance/workspace-sync';
 import { PrinterIcon, EyeIcon, XMarkIcon, ArrowPathIcon, PlusIcon, TrashIcon, ArrowDownTrayIcon } from '@/lib/icons';
 import { classifyBillingSection } from '@/lib/billing/class-grouping';
 import {
@@ -343,7 +344,7 @@ export function SpecialSettlementSheetPanel({
       approvedBy: cfg.approvedBy,
     };
     try {
-      localStorage.setItem(templateStorageKey, JSON.stringify(tpl));
+      financeStore.setItem(templateStorageKey, JSON.stringify(tpl));
       toast.success(`Saved settlement structure as default template for ${schoolName || 'this school'} (reused across all future sessions).`);
     } catch {
       toast.error('Could not save school template.');
@@ -700,7 +701,7 @@ export function SpecialSettlementSheetPanel({
     if (typeof window === 'undefined') return;
     if (loadedKeyRef.current !== storageKey) return;
     try {
-      localStorage.setItem(storageKey, JSON.stringify(cfg));
+      financeStore.setItem(storageKey, JSON.stringify(cfg));
     } catch { /* ignore */ }
   }, [storageKey, cfg]);
 
@@ -908,7 +909,7 @@ export function SpecialSettlementSheetPanel({
           toRemove.push(k);
         }
       }
-      toRemove.forEach((k) => localStorage.removeItem(k));
+      toRemove.forEach((k) => financeStore.removeItem(k));
     } catch { /* ignore */ }
 
     const nextWof = /word\s+of\s+faith/i.test(schoolName || '') || !schoolName;
@@ -1724,7 +1725,7 @@ export function SpecialSettlementSheetPanel({
   @media print {
     body { background: #fff; padding: 0; }
     .toolbar { display: none !important; }
-    .doc-page { max-width: none; margin: 0; padding: 0; box-shadow: none; border-radius: 0; break-after: auto; page-break-after: auto; }
+    .doc-page { max-width: none; margin: 0; padding: 0 1px; box-shadow: none; border-radius: 0; break-after: auto; page-break-after: auto; }
     .page-break { break-before: page; page-break-before: always; }
     thead th { background: #f1f5f9 !important; color: #0f172a !important; border: 1.25px solid #0f172a !important; }
     tr.highlight-row td { background: #f8fafc !important; color: #0f172a !important; border-top: 2px solid #0f172a !important; border-bottom: 2px solid #0f172a !important; }
@@ -1769,6 +1770,7 @@ ${autoPrint ? '<script>window.onload = () => { setTimeout(() => window.print(), 
 
   const saveToVaultOnly = () => {
     const { docRef, titleLabel, html } = buildSheetHtml('both', false);
+    // The parent confirms the save (or says why it failed) once the database answers.
     onDocumentPrinted?.({
       ref: docRef,
       title: titleLabel,
@@ -1777,7 +1779,6 @@ ${autoPrint ? '<script>window.onload = () => { setTimeout(() => window.print(), 
       html,
       config: cfg,
     });
-    toast.success(`Saved ${docRef} to the Preserved Document Vault.`);
   };
 
   const fileSlug = `${(cfg.documentTitle || 'settlement').toLowerCase().replace(/[^a-z0-9]+/g, '-').slice(0, 48)}-${startYr}`;

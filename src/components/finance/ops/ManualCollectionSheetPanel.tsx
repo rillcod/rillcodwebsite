@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { toast } from 'sonner';
+import { financeStore } from '@/lib/finance/workspace-sync';
 import { brandContact } from '@/config/brand';
 import {
   CheckCircleIcon,
@@ -383,7 +384,7 @@ export function ManualCollectionSheetPanel({
   ) => {
     if (!pricingStorageKey || typeof window === 'undefined') return;
     try {
-      localStorage.setItem(
+      financeStore.setItem(
         pricingStorageKey,
         JSON.stringify({
           unitPrice: nextPrice,
@@ -432,7 +433,7 @@ export function ManualCollectionSheetPanel({
       setEntries(next);
       if (storageKey && typeof window !== 'undefined') {
         try {
-          localStorage.setItem(storageKey, JSON.stringify(next));
+          financeStore.setItem(storageKey, JSON.stringify(next));
           setLastSavedAt(new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }));
           window.dispatchEvent(new Event('rillcod-manual-sheet-updated'));
         } catch { /* ignore */ }
@@ -700,7 +701,7 @@ export function ManualCollectionSheetPanel({
     };
     const nextList = [...existing, nextRow];
     try {
-      localStorage.setItem(key, JSON.stringify(nextList));
+      financeStore.setItem(key, JSON.stringify(nextList));
       if (year === academicYear && term === termNumber) {
         setEntries(nextList);
       }
@@ -738,7 +739,7 @@ export function ManualCollectionSheetPanel({
           }
           : r,
       );
-      localStorage.setItem(key, JSON.stringify(nextList));
+      financeStore.setItem(key, JSON.stringify(nextList));
       if (year === academicYear && term === termNumber) setEntries(nextList);
       setAllTermsVersion((v) => v + 1);
       window.dispatchEvent(new Event('rillcod-manual-sheet-updated'));
@@ -749,7 +750,7 @@ export function ManualCollectionSheetPanel({
 
   const handleClearAllSavedRegisters = () => {
     if (!schoolId || typeof window === 'undefined') return;
-    if (!window.confirm('Clear all saved SBS registers and stale settlement cache for this school?')) return;
+    if (!window.confirm('Clear ALL saved payment registers and settlement figures for this school, on every device?\n\nYou can bring them back from "Saved records & history".')) return;
     try {
       const toRemove: string[] = [];
       const p1 = `rillcod_manual_collection_sheet_${schoolId}_`;
@@ -762,14 +763,14 @@ export function ManualCollectionSheetPanel({
           toRemove.push(k);
         }
       }
-      toRemove.forEach((k) => localStorage.removeItem(k));
+      toRemove.forEach((k) => financeStore.removeItem(k));
     } catch { /* ignore */ }
     setEntries([]);
     setExcludedTermKeys([]);
     setPreviewDoc(null);
     setAllTermsVersion((v) => v + 1);
     window.dispatchEvent(new Event('rillcod-manual-sheet-updated'));
-    toast.success('Cleared all saved registers & stale settlement cache for this school.');
+    toast.success('All registers and settlement figures cleared. Bring them back any time from Saved records & history.');
   };
 
   const handleRemoveRowFromTermBucket = (year: string, term: '1' | '2' | '3', rowUid: string, studentName: string) => {
@@ -779,7 +780,7 @@ export function ManualCollectionSheetPanel({
       const raw = localStorage.getItem(key);
       const existing: ManualSheetEntry[] = raw ? JSON.parse(raw) : [];
       const nextList = existing.filter((r) => r.uid !== rowUid);
-      localStorage.setItem(key, JSON.stringify(nextList));
+      financeStore.setItem(key, JSON.stringify(nextList));
       if (year === academicYear && term === termNumber) setEntries(nextList);
       setAllTermsVersion((v) => v + 1);
       window.dispatchEvent(new Event('rillcod-manual-sheet-updated'));
@@ -788,7 +789,7 @@ export function ManualCollectionSheetPanel({
           label: 'Undo',
           onClick: () => {
             try {
-              localStorage.setItem(key, JSON.stringify(existing));
+              financeStore.setItem(key, JSON.stringify(existing));
               if (year === academicYear && term === termNumber) setEntries(existing);
               setAllTermsVersion((v) => v + 1);
               window.dispatchEvent(new Event('rillcod-manual-sheet-updated'));
@@ -1390,7 +1391,7 @@ export function ManualCollectionSheetPanel({
   useEffect(() => {
     if (!viewPrefsKey || prefsReadyKey !== viewPrefsKey || typeof window === 'undefined') return;
     try {
-      localStorage.setItem(viewPrefsKey, JSON.stringify({
+      financeStore.setItem(viewPrefsKey, JSON.stringify({
         yearFilter,
         sectionScope,
         segregateByTerm,
@@ -1466,7 +1467,7 @@ export function ManualCollectionSheetPanel({
     const bucketKey = `${year}|${term}`;
     const backup = localStorage.getItem(key);
     try {
-      localStorage.removeItem(key);
+      financeStore.removeItem(key);
       const remaining = allSavedTermBuckets.filter((b) => b.key !== bucketKey);
       setExcludedTermKeys((prev) => {
         const cleaned = prev.filter((k) => k !== bucketKey);
@@ -1489,7 +1490,7 @@ export function ManualCollectionSheetPanel({
             label: 'Undo',
             onClick: () => {
               try {
-                localStorage.setItem(key, backup);
+                financeStore.setItem(key, backup);
                 if (year === academicYear && term === termNumber) {
                   setEntries(JSON.parse(backup) as ManualSheetEntry[]);
                 }
@@ -1600,7 +1601,7 @@ export function ManualCollectionSheetPanel({
       const positiveAmts = secAllRows.map((r) => Number(r.amount) || 0).filter((a) => a > 0);
       const modalAmt = positiveAmts.length > 0 ? positiveAmts[0] : (parseFloat(unitPrice) || 0);
       try {
-        localStorage.setItem(key, JSON.stringify({
+        financeStore.setItem(key, JSON.stringify({
           ...prev,
           section: sec,
           pupils,
