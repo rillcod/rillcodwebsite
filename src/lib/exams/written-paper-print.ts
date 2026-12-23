@@ -1,3 +1,4 @@
+import { printHtml } from '@/lib/print/print-document';
 import {
   analyzeExamPaperLayout,
   buildSmartAdvisoryBarHtml,
@@ -203,13 +204,6 @@ export function buildWrittenPaperHtml({
 }
 
 export function openWrittenPaperPrint(html: string): boolean {
-  const popup = window.open('', '_blank');
-  if (!popup) return false;
-  popup.opener = null;
-  popup.document.open();
-  popup.document.write(html);
-  popup.document.close();
-  popup.focus();
-  window.setTimeout(() => popup.print(), 350);
+  printHtml(html);
   return true;
 }

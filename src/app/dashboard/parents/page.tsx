@@ -1,5 +1,6 @@
 'use client';
 
+import { printHtml } from '@/lib/print/print-document';
 import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import Link from 'next/link';
 import { useAuth } from '@/contexts/auth-context';
@@ -280,12 +281,7 @@ function PrintRegistryModal({ parents, schoolFilter, onClose }: {
 
   const handlePrint = () => {
     const html = buildRegistryHTML(parents, schoolFilter);
-    const w = window.open('', '_blank', 'width=960,height=800');
-    if (!w) return;
-    w.document.write(html);
-    w.document.close();
-    w.focus();
-    setTimeout(() => { w.print(); }, 400);
+    printHtml(html, { features: 'width=960,height=800' });
   };
 
   return (

@@ -43,6 +43,8 @@ const ROMAN_TO_DIGIT: Record<string, string> = {
   vi: '6',
 };
 
+const NUMBER_WORDS: Record<string, string> = { one: '1', two: '2', three: '3', four: '4', five: '5', six: '6' };
+
 function compactGradeKey(value: string): string {
   return value
     .toLowerCase()
@@ -71,6 +73,7 @@ export function normalizeCollectionClass(raw: string | null | undefined): string
   const deDotted = trimmed
     .replace(/\b([a-zA-Z])\.(?=[a-zA-Z]\.?|\s*\d)/g, '$1')
     .replace(/\b(pry|nur|bas|kg|js|jss|ss|sss)\./gi, '$1')
+    .replace(/\b(one|two|three|four|five|six)\b/gi, (w) => NUMBER_WORDS[w.toLowerCase()])
     .replace(/\s+/g, ' ')
     .trim();
 
@@ -78,7 +81,7 @@ export function normalizeCollectionClass(raw: string | null | undefined): string
 
   // Match canonical prefix + digit or Roman numeral + optional arm letter or named arm
   const m = deDotted.match(
-    /^(creche|reception|kg|kindergarten|nursery|nur|basic|bas|primary|pry|grade|year|jss|js|sss|ss)\s*(\d+|vi|iv|iii|ii|i|v)?(?:\s*[-–/()]*\s*([a-zA-Z][a-zA-Z0-9]*)\)?)?$/i,
+    /^(creche|reception|kg|kindergarten|nursery|nur|basic|bas|primary|pry|grade|year|jss|js|sss|ss)[\s-]*(\d+|vi|iv|iii|ii|i|v)?(?:\s*[-–/()]*\s*([a-zA-Z][a-zA-Z0-9]*)\)?)?$/i,
   );
   if (m) {
     const rawPrefix = m[1].toLowerCase();

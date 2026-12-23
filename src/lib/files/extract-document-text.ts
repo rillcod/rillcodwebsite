@@ -8,7 +8,7 @@
  *  - .doc, .ppt (legacy binary Office best-effort UTF-16LE / ASCII text recovery)
  */
 
-import { extractPdfText } from '@/lib/pdf/extract-text';
+import { extractPdfText, renderPdfPages } from '@/lib/pdf/extract-text';
 
 export type SupportedDocumentKind = 'pdf' | 'pptx' | 'docx' | 'xlsx' | 'doc' | 'ppt' | 'txt' | 'image';
 export type DocumentContentRole = 'study_material' | 'question_paper' | 'answer_key';
@@ -371,7 +371,8 @@ async function extractDocxText(file: File, maxChars: number, preserveTables = fa
       let cm: RegExpExecArray | null;
       while ((cm = cellRegex.exec(rowXml)) !== null) {
         const cellText = extractXmlTextRuns(cm[1], 'w:t', 'w:p').replace(/\s+/g, ' ').trim();
-        cells.push(cellText);
+        // Blank cells keep their place, or the values after them slide into the wrong column
+        cells.push(cellText || '—');
       }
       if (cells.length === 0) return '';
       return `<w:p><w:r><w:t>${cells.join('\t').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')}</w:t></w:r></w:p>`;
@@ -398,6 +399,8 @@ async function extractXlsxText(file: File, maxChars: number): Promise<string> {
     (p) =>
       p === 'xl/sharedStrings.xml' ||
       p === 'xl/workbook.xml' ||
+      p === 'xl/_rels/workbook.xml.rels' ||
+      p === 'xl/styles.xml' ||
       /^xl\/worksheets\/sheet\d+\.xml$/i.test(p),
   );
 
@@ -416,43 +419,53 @@ async function extractXlsxText(file: File, maxChars: number): Promise<string> {
     }
   }
 
-  // Parse sheet names from workbook.xml
-  const sheetNames: string[] = [];
+  // Sheets in the order the workbook shows them, each matched to its own file; hidden ones are skipped
+  const attr = (tag: string, name: string) => decodeXmlEntities(tag.match(new RegExp(`\\s${name}="([^"]*)"`, 'i'))?.[1] ?? '');
   const wbXml = entries.get('xl/workbook.xml') ?? '';
-  if (wbXml) {
-    const shRegex = /<sheet\b[^>]*name="([^"]+)"/gi;
-    let sm: RegExpExecArray | null;
-    while ((sm = shRegex.exec(wbXml)) !== null) {
-      sheetNames.push(decodeXmlEntities(sm[1]));
-    }
+  const relTargets = new Map<string, string>();
+  for (const m of (entries.get('xl/_rels/workbook.xml.rels') ?? '').matchAll(/<Relationship\b[^>]*>/gi)) {
+    relTargets.set(attr(m[0], 'Id'), `xl/${attr(m[0], 'Target').replace(/^\/?xl\//, '')}`);
+  }
+  let sheets = Array.from(wbXml.matchAll(/<sheet\b[^>]*>/gi))
+    .map((m) => ({ name: attr(m[0], 'name'), path: relTargets.get(attr(m[0], 'r:id')) ?? '', state: attr(m[0], 'state') }))
+    .filter((s) => entries.has(s.path) && !/hidden/i.test(s.state));
+  if (sheets.length === 0) {
+    sheets = Array.from(entries.keys())
+      .filter((p) => /^xl\/worksheets\/sheet\d+\.xml$/i.test(p))
+      .sort((a, b) => a.localeCompare(b, undefined, { numeric: true }))
+      .map((path, i) => ({ name: `Sheet ${i + 1}`, path, state: '' }));
   }
 
-  const sheetPaths = Array.from(entries.keys())
-    .filter((p) => /^xl\/worksheets\/sheet\d+\.xml$/i.test(p))
-    .sort((a, b) => {
-      const na = parseInt(a.match(/sheet(\d+)\.xml/i)?.[1] || '0', 10);
-      const nb = parseInt(b.match(/sheet(\d+)\.xml/i)?.[1] || '0', 10);
-      return na - nb;
-    });
+  // Excel keeps a date as a day count; the cell's style is what says it is a date
+  const stylesXml = entries.get('xl/styles.xml') ?? '';
+  const dateFormats = new Set(['14', '15', '16', '17', '22']);
+  for (const m of stylesXml.matchAll(/<numFmt\b[^>]*>/gi)) {
+    const code = attr(m[0], 'formatCode').replace(/"[^"]*"|\[[^\]]*\]|\\./g, '');
+    if (/[dy]/i.test(code)) dateFormats.add(attr(m[0], 'numFmtId'));
+  }
+  const cellXfs = stylesXml.match(/<cellXfs\b[^>]*>([\s\S]*?)<\/cellXfs>/i)?.[1] ?? '';
+  const isDateStyle = Array.from(cellXfs.matchAll(/<xf\b[^>]*>/gi)).map((m) => dateFormats.has(attr(m[0], 'numFmtId')));
+  const uses1904 = /<workbookPr\b[^>]*date1904="(?:1|true)"/i.test(wbXml);
 
   const sections: string[] = [];
   let totalLen = 0;
 
-  for (let sIdx = 0; sIdx < sheetPaths.length; sIdx++) {
+  for (const sheet of sheets) {
     if (totalLen >= maxChars) break;
-    const xml = entries.get(sheetPaths[sIdx]) ?? '';
-    const sheetTitle = sheetNames[sIdx] || `Sheet ${sIdx + 1}`;
+    const xml = entries.get(sheet.path) ?? '';
+    const sheetTitle = sheet.name;
     const rowLines: string[] = [];
 
-    const rowRegex = /<row\b[^>]*>([\s\S]*?)<\/row>/gi;
+    // An empty row or cell closes itself (<c r="B2"/>) and must not swallow the one after it
+    const rowRegex = /<row\b[^>]*?(?:\/>|>([\s\S]*?)<\/row>)/gi;
     let rm: RegExpExecArray | null;
     while ((rm = rowRegex.exec(xml)) !== null) {
       const cellsMap: string[] = [];
-      const cellRegex = /<c\b([^>]*)>([\s\S]*?)<\/c>/gi;
+      const cellRegex = /<c\b([^>]*?)(?:\/>|>([\s\S]*?)<\/c>)/gi;
       let cm: RegExpExecArray | null;
-      while ((cm = cellRegex.exec(rm[1])) !== null) {
+      while ((cm = cellRegex.exec(rm[1] ?? '')) !== null) {
         const attrs = cm[1];
-        const inner = cm[2];
+        const inner = cm[2] ?? '';
         const refMatch = attrs.match(/\br="([A-Z]+\d+)"/i);
         const typeMatch = attrs.match(/\bt="([^"]+)"/i);
         const colIdx = refMatch ? colRefToIndex(refMatch[1]) : cellsMap.length;
@@ -471,6 +484,10 @@ async function extractXlsxText(file: File, maxChars: number): Promise<string> {
         } else {
           const vMatch = inner.match(/<v>([\s\S]*?)<\/v>/i);
           val = vMatch ? decodeXmlEntities(vMatch[1].trim()) : '';
+          const day = Number(val);
+          if (!cType && val && isDateStyle[Number(attrs.match(/\bs="(\d+)"/)?.[1] ?? -1)] && day > 20_000 && day < 80_000) {
+            val = new Date((Math.floor(day) + (uses1904 ? 1462 : 0) - 25_569) * 86_400_000).toISOString().slice(0, 10);
+          }
         }
 
         while (cellsMap.length < colIdx) cellsMap.push('');
@@ -786,7 +803,7 @@ async function compressImageToDataUrl(file: File, maxDim = 1600): Promise<string
 export async function prepareFinanceFilePayload(
   file: File,
   onProgress?: (msg: string) => void,
-): Promise<{ name: string; text: string; imageDataUrl?: string }> {
+): Promise<{ name: string; text: string; imageDataUrl?: string; pageImages?: string[] }> {
   const kind = detectDocumentKind(file);
   const lower = file.name.toLowerCase();
 
@@ -796,13 +813,37 @@ export async function prepareFinanceFilePayload(
     return { name: file.name, text: '', imageDataUrl: imageDataUrl || undefined };
   }
 
+  const LIMIT = 200_000; // several thousand rows; the lists are read directly, not by AI
+
   if (lower.endsWith('.csv') || lower.endsWith('.tsv') || lower.endsWith('.txt')) {
     onProgress?.(`Reading ${file.name}…`);
-    const text = (await file.text()).replace(/\r\n/g, '\n').replace(/\r/g, '\n').trim();
-    return { name: file.name, text: text.slice(0, 32_000) };
+    return { name: file.name, text: (await file.text()).trim().slice(0, LIMIT) };
   }
 
-  const extracted = await extractDocumentText(file, 32_000, onProgress, { preserveLines: true });
+  if (lower.endsWith('.xls')) {
+    onProgress?.(`Reading ${file.name}…`);
+    const head = new Uint8Array(await file.slice(0, 4).arrayBuffer());
+    if (head[0] === 0x50 && head[1] === 0x4b) {
+      // A new-style workbook with an old name
+      return { name: file.name, text: await extractXlsxText(file, LIMIT) };
+    }
+    if (head[0] === 0xd0 && head[1] === 0xcf) {
+      throw new Error('This is the old Excel format. Open it in Excel, choose Save As, pick .xlsx, and upload that.');
+    }
+    // Many school systems export a web table and call it .xls
+    return { name: file.name, text: (await file.text()).trim().slice(0, LIMIT) };
+  }
+
+  if (kind === 'pdf') {
+    onProgress?.(`Reading ${file.name}…`);
+    const text = await extractPdfText(file, LIMIT, onProgress, { ocr: false });
+    if (text.length >= 80) return { name: file.name, text };
+    // Scanned: send each page as a picture, so rows stay rows
+    const pageImages = await renderPdfPages(file, 12, onProgress);
+    return { name: file.name, text: '', pageImages };
+  }
+
+  const extracted = await extractDocumentText(file, LIMIT, onProgress, { preserveLines: true });
   return { name: file.name, text: (extracted.text || '').trim() };
 }
 

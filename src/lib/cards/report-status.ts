@@ -9,5 +9,7 @@ export function reportBucket(report: ReportStatusInput): 'published' | 'draft' |
 
 export function matchesReportFilter(report: ReportStatusInput, filter: ReportFilter): boolean {
   if (filter === 'all') return true;
+  // A learner can have one course published and another still in draft.
+  if (filter === 'draft') return !!report.has_draft_report;
   return reportBucket(report) === (filter === 'no_report' ? 'none' : filter);
 }

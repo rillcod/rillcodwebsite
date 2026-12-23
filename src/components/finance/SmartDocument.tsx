@@ -1,6 +1,7 @@
 // @refresh reset
 'use client';
 
+import { printHtml } from '@/lib/print/print-document';
 import React, { useState, useRef } from 'react';
 import {
   PrinterIcon,
@@ -67,9 +68,6 @@ export default function SmartDocument({ type, data, defaultTemplate = 'classic' 
 
   const handlePrint = () => {
     const docEl = contentRef.current;
-    const w = window.open('', '_blank', 'width=960,height=900');
-    if (!w) { window.print(); return; }
-
     const origin = window.location.origin;
 
     // Use .href (absolute URL) not outerHTML .getAttribute('href') (relative) for link tags
@@ -87,7 +85,7 @@ export default function SmartDocument({ type, data, defaultTemplate = 'classic' 
       .replace(/\bsrc="(\/[^"]+)"/g, `src="${origin}$1"`)
       .replace(/\bhref="(\/[^"]+)"/g, `href="${origin}$1"`);
 
-    w.document.write(`<!DOCTYPE html><html><head>
+    printHtml(`<!DOCTYPE html><html><head>
       <meta charset="UTF-8"/>
       <title>${isReceipt ? 'Receipt' : 'Invoice'} — ${data.number}</title>
       ${styleHtml}
@@ -97,10 +95,7 @@ export default function SmartDocument({ type, data, defaultTemplate = 'classic' 
         @page { size: A4; margin: 8mm; }
         .print\\:hidden { display: none !important; }
       </style>
-    </head><body>${bodyHtml}</body></html>`);
-    w.document.close();
-    w.focus();
-    setTimeout(() => w.print(), 600);
+    </head><body>${bodyHtml}</body></html>`, { features: 'width=960,height=900' });
   };
 
   const copyRef = () => {

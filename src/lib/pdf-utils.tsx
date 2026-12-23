@@ -1,5 +1,6 @@
 'use client';
 
+import { printHtml } from '@/lib/print/print-document';
 import { useEffect, useRef, useState } from 'react';
 // NOTE: html-to-image and jspdf are browser-only. Do NOT import them here at the
 // module level — that causes a 56 s SSR hang + 404. They are loaded lazily inside
@@ -628,10 +629,7 @@ export function printElement(el: HTMLElement) {
         .map(l => l.outerHTML)
         .join('\n');
 
-    const w = window.open('', '_blank', 'width=900,height=1200,toolbar=0,menubar=0,scrollbars=1');
-    if (!w) return;
-
-    w.document.write(`<!DOCTYPE html>
+    printHtml(`<!DOCTYPE html>
 <html>
 <head>
 <meta charset="utf-8">
@@ -648,12 +646,5 @@ ${styleSheets}
 <body style="margin:0;background:white">
 ${el.outerHTML}
 </body>
-</html>`);
-    w.document.close();
-    // Wait for stylesheets to load before printing
-    setTimeout(() => {
-        w.focus();
-        w.print();
-        setTimeout(() => w.close(), 1000);
-    }, 700);
+</html>`, { features: 'width=900,height=1200' });
 }

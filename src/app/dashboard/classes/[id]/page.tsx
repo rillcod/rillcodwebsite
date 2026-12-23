@@ -1,6 +1,7 @@
 // @refresh reset
 'use client';
 
+import { printHtml } from '@/lib/print/print-document';
 import { useState, useEffect, useRef } from 'react';
 import { useParams, useRouter, useSearchParams } from 'next/navigation';
 import Link from 'next/link';
@@ -1487,8 +1488,6 @@ export default function ClassDetailPage() {
     creds = issuedCredentials,
   ) => {
     if (!creds.length) return;
-    const win = window.open('', '_blank');
-    if (!win) return;
     const cards = creds
       .map(
         (c, i) => `
@@ -1506,15 +1505,13 @@ export default function ClassDetailPage() {
       </div>`,
       )
       .join('');
-    win.document.write(`<!doctype html><html><head><title>Login Slips — ${cls?.name || 'Class'}</title></head><body style="font-family:system-ui,-apple-system,sans-serif;padding:20px;background:#f8fafc;">
+    printHtml(`<!doctype html><html><head><title>Login Slips — ${cls?.name || 'Class'}</title></head><body style="font-family:system-ui,-apple-system,sans-serif;padding:20px;background:#f8fafc;">
       <div style="max-width:860px;margin:0 auto;">
         <h2 style="margin:0 0 4px;font-size:18px;color:#0f172a;">Student Login Slips — ${cls?.name || ''}</h2>
         <p style="margin:0 0 16px;font-size:12px;color:#64748b;">Generated ${new Date().toLocaleDateString('en-GB')} · ${creds.length} account(s)</p>
         <div style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;">${cards}</div>
       </div>
-      <script>window.onload=function(){window.print();}</script>
     </body></html>`);
-    win.document.close();
   };
 
   const resetPasteClaimState = () => {

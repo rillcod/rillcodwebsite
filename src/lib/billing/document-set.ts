@@ -1,0 +1,156 @@
+import { classifyBillingSection } from '@/lib/billing/class-grouping';
+import { joinPrintableDocuments } from '@/lib/billing/join-documents';
+import {
+  buildStatementHtml,
+  type ManualSheetEntry,
+  type SheetBankAccount,
+  type StatementInput,
+  type StatementSection,
+  type StatementTerm,
+  type StatementTermBucket,
+} from '@/lib/billing/statement-html';
+
+/**
+ * The three papers a school gets for a term, made from the same register rows:
+ *   SBS — account statement, CS — collection schedule (learner list), SET — settlement.
+ * They are shown, printed and saved together; each is still saved as its own document.
+ */
+
+export type SetRole = 'statement' | 'schedule';
+
+export interface SetSource {
+  schoolId: string;
+  schoolName: string;
+  academicYear: string;
+  terms: StatementTerm[];
+  section: StatementSection;
+  currency: string;
+  preparedBy: string;
+  logoSrc: string;
+  bankAccounts: SheetBankAccount[];
+}
+
+const TERM_WORDS: Record<StatementTerm, string> = { '1': 'First Term', '2': 'Second Term', '3': 'Third Term' };
+const registerKey = (schoolId: string, year: string, term: string) => `rillcod_manual_collection_sheet_${schoolId}_${year}_T${term}`;
+const sum = (rows: ManualSheetEntry[]) => rows.reduce((s, r) => s + (Number(r.amount) || 0), 0);
+
+export function inSection(classLabel: string, section: StatementSection): boolean {
+  if (section === 'all') return true;
+  const own = classifyBillingSection(classLabel || '');
+  return section === 'secondary' ? own !== 'primary' : own === section;
+}
+
+/** Every saved register row of one term, all sections. */
+export function readRegister(schoolId: string, year: string, term: string): ManualSheetEntry[] {
+  try {
+    const rows = JSON.parse(localStorage.getItem(registerKey(schoolId, year, term)) || '[]');
+    return Array.isArray(rows) ? rows : [];
+  } catch {
+    return [];
+  }
+}
+
+export function readTermBuckets(src: Pick<SetSource, 'schoolId' | 'academicYear' | 'terms' | 'section'>): StatementTermBucket[] {
+  const y = Number(src.academicYear);
+  return src.terms
+    .map((term) => {
+      const rows = readRegister(src.schoolId, src.academicYear, term).filter((r) => inSection(r.class_label, src.section));
+      return { key: `${src.academicYear}|${term}`, year: src.academicYear, term, label: `${y}/${y + 1} · ${TERM_WORDS[term]}`, rows, totalAmount: sum(rows) };
+    })
+    .filter((b) => b.rows.length > 0);
+}
+
+function readPrices(schoolId: string): { unitPrice?: string; rillcodPct?: string; showSplit?: boolean } {
+  try {
+    return JSON.parse(localStorage.getItem(`rillcod_manual_sheet_pricing_${schoolId}`) || '{}') ?? {};
+  } catch {
+    return {};
+  }
+}
+
+/** One SBS or CS covering the given terms. `short` leaves the learner list out. */
+export function buildSetStatement(src: SetSource, buckets: StatementTermBucket[], role: SetRole, short: boolean) {
+  const several = buckets.length > 1;
+  const first = buckets[0];
+  const prices = readPrices(src.schoolId);
+  const input: StatementInput = {
+    schoolName: src.schoolName,
+    academicYear: src.academicYear,
+    termNumber: first.term,
+    termLabel: first.label,
+    currency: src.currency,
+    preparedBy: src.preparedBy,
+    logoSrc: src.logoSrc,
+    // Where to pay belongs on the statement; the schedule is only the list.
+    bankAccounts: role === 'statement' ? src.bankAccounts : [],
+    entries: first.rows,
+    visibleEntries: first.rows,
+    allTermsMode: several,
+    selectedTermBuckets: several ? buckets : [],
+    sectionScope: src.section,
+    activeClassFilter: '',
+    docRole: role === 'statement' ? 'billing_statement' : 'collection_schedule',
+    docRefInput: '',
+    sheetNote: '',
+    unitPrice: String(prices.unitPrice ?? ''),
+    classInput: '',
+    resolveFeeForClass: () => 0,
+    showSplit: role === 'statement' && prices.showSplit === true,
+    rillcodPct: String(prices.rillcodPct ?? '70'),
+    pdfDisplayMode: short ? 'executive' : 'detailed',
+    sortBy: 'class_name',
+    groupByClass: false,
+    segregateByTerm: true,
+    segregateByYear: true,
+    segregateBySection: true,
+    groupOrder: 'term_section',
+    splitTermsByPage: false,
+    summaryPlacement: role === 'statement' ? 'embedded' : 'none',
+    effectiveShowBottomSummary: true,
+    blankRowCount: 0,
+  };
+  return buildStatementHtml(input, 'filled', false, false);
+}
+
+export interface SetSelection { statement: boolean; schedule: boolean }
+
+/** SBS, CS, then the settlement pages, as one printable document. */
+export function buildDocumentSet(title: string, src: SetSource, buckets: StatementTermBucket[], pick: SetSelection, settlementHtml: string | null): string {
+  const htmls: string[] = [];
+  if (buckets.length > 0 && pick.statement) htmls.push(buildSetStatement(src, buckets, 'statement', pick.schedule).html);
+  if (buckets.length > 0 && pick.schedule) htmls.push(buildSetStatement(src, buckets, 'schedule', false).html);
+  if (settlementHtml) htmls.push(settlementHtml);
+  return htmls.length === 1 ? htmls[0] : joinPrintableDocuments(title, htmls);
+}
+
+export interface SetSaveItem {
+  ref: string;
+  role: SetRole;
+  academicYear: string;
+  termNumber: StatementTerm;
+  termLabel: string;
+  amount: number;
+  studentCount: number;
+  html: string;
+  /** The whole term register, so reopening the saved paper never drops another section. */
+  entries: ManualSheetEntry[];
+}
+
+/** What to save: one SBS and one CS for each term, always complete, never a combined copy. */
+export function setDocumentsToSave(src: SetSource, buckets: StatementTermBucket[], pick: SetSelection): SetSaveItem[] {
+  const roles: SetRole[] = [...(pick.statement ? ['statement' as const] : []), ...(pick.schedule ? ['schedule' as const] : [])];
+  return buckets.flatMap((b) => roles.map((role) => {
+    const built = buildSetStatement(src, [b], role, false);
+    return {
+      ref: built.docRef,
+      role,
+      academicYear: b.year,
+      termNumber: b.term,
+      termLabel: b.label,
+      amount: built.amount,
+      studentCount: built.studentCount,
+      html: built.html,
+      entries: readRegister(src.schoolId, b.year, b.term),
+    };
+  }));
+}

@@ -4,15 +4,46 @@ export interface ParsedPaymentUploadRow {
   amount: number;
   receipt_no: string;
   payment_date: string;
+  /** Term written on the row, or in the heading above it. */
+  term_hint?: '1' | '2' | '3';
+  /** First year of the session written on the row or in the heading above it, e.g. "2025" for 2025/2026. */
+  session_hint?: string;
 }
 
-const CLASS_REGEX = /\b(?:jss|js|sss|ss|basic|pry|primary|grade|nursery|nur|kg|kindergarten|creche|year)\s*\d+[a-z]?\b/i;
+export interface ParsedPaymentUpload {
+  rows: ParsedPaymentUploadRow[];
+  /** Lines that look like a learner's payment but could not be read. Never dropped silently. */
+  unread: string[];
+}
+
+const CLASS_NUMBER = '(?:\\d+[a-z]?|(?:iii|ii|iv|vi|i|v)|one|two|three|four|five|six)';
+const CLASS_REGEX = new RegExp(
+  `\\b(?:(?:j\\.s\\.s\\.?|jss|js|s\\.s\\.s\\.?|sss|s\\.s\\.?|ss|basic|pry\\.?|primary|grade|pre[\\s-]?nursery|nursery|nur\\.?|kg|kindergarten|creche|reception|year)[\\s-]*${CLASS_NUMBER}\\b|creche\\b|reception\\b|pre[\\s-]?nursery\\b)`,
+  'i',
+);
+/** A line that only names a class ("JSS 1", "Class: Basic 4") and so applies to the rows under it. */
+const CLASS_HEADING_REGEX = new RegExp(
+  `^(?:class\\s*[:\\-–]?\\s*)?(${CLASS_REGEX.source})\\s*(?:class|pupils?|students?|learners?|list|register)?\\s*[:\\-–]?$`,
+  'i',
+);
+const TERM_WORD = '(?:1st|2nd|3rd|first|second|third)';
+const TERM_REGEX = new RegExp(`\\b(${TERM_WORD})\\s+term\\b|\\bterm\\s*[:·-]?\\s*(1st|2nd|3rd|first|second|third|[123]|iii|ii|i)\\b`, 'gi');
+const TERM_PAIR_REGEX = new RegExp(`\\b${TERM_WORD}\\s*(?:&|and|,|/|to|-|–)\\s*${TERM_WORD}\\s+terms?\\b`, 'i');
+const NOT_A_NAME_REGEX = /\b(?:total|balance|amount|bank|account|fees?|share|sum|cash\s+at|school|remit\w*|net|gross|expected|outstanding|rate|term|session|date|receipts?|teller|entries|students?|pupils?|learners?|class(?:es)?|schedule|register|page|ltd|limited|technologies)\b/i;
 const SUMMARY_ROW_REGEX = /^(?:total|grand\s*total|sub\s*total|subtotal|summary|prepared\s*by|verified\s*by|approved\s*by|bursar|principal|remittance|net\s*to|school\s*share|rillcod\s*share|page\s*\d+|word\s+of\s+faith|rillcod\s+technologies|www\.|organization:|currency|session\s*\/|fee\s+collection|master\s+student|school:|term:|sorted:|ref:)/i;
-const CSS_OR_CODE_NOISE_REGEX = /[{};<>]|@(?:page|media|import|keyframes)|(?:font-family|font-size|font-weight|background(?:-color)?|border(?:-[a-z]+)?|padding(?:-[a-z]+)?|margin(?:-[a-z]+)?|display|text-align|line-height|box-sizing|border-collapse|flex-direction|justify-content|align-items|grid-template|color|width|height)\s*:|!important|\b\d+(?:\.\d+)?(?:px|mm|cm|pt|rem|em)\b/i;
+const CSS_OR_CODE_NOISE_REGEX = /[{}<>]|@(?:page|media|import|keyframes)|(?:font-family|font-size|font-weight|background(?:-color)?|border(?:-[a-z]+)?|padding(?:-[a-z]+)?|margin(?:-[a-z]+)?|display|text-align|line-height|box-sizing|border-collapse|flex-direction|justify-content|align-items|grid-template|color|width|height)\s*:|!important|\b\d+(?:\.\d+)?(?:px|mm|cm|pt|rem|em)\b/i;
 const STOP_SECTION_REGEX = /^(?:class-by-class\s+summary|register\s+notes|remittance\s+account|summary\s+breakdown)/i;
 const CLASS_BAND_REGEX = /^(?:(?:jss|js|sss|ss|basic|pry|primary|grade|nursery|nur|kg|kindergarten|creche|year)\s*\d+[a-z]?|unassigned)\s+\d+\s+students?\b/i;
-const DATE_TOKEN_REGEX = /\b(?:\d{4}[-/]\d{1,2}[-/]\d{1,2}|\d{1,2}[-/]\d{1,2}[-/]\d{2,4}|\d{1,2}\s+(?:jan|feb|mar|apr|may|jun|jul|aug|sep|sept|oct|nov|dec)[a-z]*,?\s+\d{3,4}|(?:jan|feb|mar|apr|may|jun|jul|aug|sep|sept|oct|nov|dec)[a-z]*\s+\d{1,2},?\s+\d{3,4})\b/i;
-const STANDALONE_DATE_LINE_REGEX = /^(?:\d{4}[-/]\d{1,2}[-/]\d{1,2}|\d{1,2}[-/]\d{1,2}[-/]\d{2,4}|\d{1,2}\s+(?:jan|feb|mar|apr|may|jun|jul|aug|sep|sept|oct|nov|dec)[a-z]*,?\s+\d{3,4}|(?:jan|feb|mar|apr|may|jun|jul|aug|sep|sept|oct|nov|dec)[a-z]*\s+\d{1,2},?\s+\d{3,4})$/i;
+const MONTH_WORD = '(?:jan|feb|mar|apr|may|jun|jul|aug|sept|sep|oct|nov|dec)[a-z]*\\.?';
+const YEAR_PART = '(?:\\d{3,4}|\\d{2}(?![\\d,]))';
+const DATE_SOURCE = [
+  '\\d{4}[-/.]\\d{1,2}[-/.]\\d{1,2}',
+  '\\d{1,2}[-/.]\\d{1,2}[-/.]\\d{2,4}',
+  `\\d{1,2}(?:st|nd|rd|th)?[\\s-]+${MONTH_WORD},?[\\s-]+${YEAR_PART}`,
+  `${MONTH_WORD}\\s+\\d{1,2}(?:st|nd|rd|th)?,?\\s+\\d{3,4}`,
+].join('|');
+const DATE_TOKEN_REGEX = new RegExp(`\\b(?:${DATE_SOURCE})\\b`, 'i');
+const STANDALONE_DATE_LINE_REGEX = new RegExp(`^(?:${DATE_SOURCE})$`, 'i');
 
 const MONTH_MAP: Record<string, string> = {
   jan: '01', january: '01',
@@ -29,75 +60,115 @@ const MONTH_MAP: Record<string, string> = {
   dec: '12', december: '12',
 };
 
-/** Infer a fallback 4-digit year from document header text (handles PDF font-subset "202 /2027" -> "2026"). */
-function inferContextYear(lines: string[]): string {
-  const headerText = lines.slice(0, 12).join(' ');
-  const brokenSession = headerText.match(/202\s*\/\s*(202\d)/);
-  if (brokenSession) {
-    const endYr = parseInt(brokenSession[1], 10);
-    if (endYr >= 2020 && endYr <= 2035) return String(endYr - 1);
-  }
-  const fullSession = headerText.match(/\b(202\d)\s*\/\s*(202\d)\b/);
-  if (fullSession) return fullSession[1];
-  const anyYear = headerText.match(/\b(202\d)\b/);
-  if (anyYear) return anyYear[1];
-  return String(new Date().getFullYear());
+const TERM_NUMBER: Record<string, '1' | '2' | '3'> = {
+  '1st': '1', first: '1', '1': '1', i: '1',
+  '2nd': '2', second: '2', '2': '2', ii: '2',
+  '3rd': '3', third: '3', '3': '3', iii: '3',
+};
+
+/** The one term a heading, sheet name or file name talks about; null when it names none or several. */
+export function readTermFromText(raw: string): '1' | '2' | '3' | null {
+  const text = String(raw || '').replace(/_/g, ' ');
+  if (TERM_PAIR_REGEX.test(text)) return null;
+  const found = new Set<'1' | '2' | '3'>();
+  for (const m of text.matchAll(TERM_REGEX)) found.add(TERM_NUMBER[(m[1] || m[2]).toLowerCase()]);
+  return found.size === 1 ? [...found][0] : null;
 }
 
-/** Normalize common date formats (YYYY-MM-DD, DD/MM/YYYY, 5 Dec 2026, or PDF-truncated "23 Sept 202") to YYYY-MM-DD. */
-export function normalizePaymentDate(raw: string, fallbackYear?: string): string {
-  const s = String(raw || '').replace(/\s+/g, ' ').trim();
+/** First year of a session written as 2025/2026, 2025-26 or a PDF-damaged "202 /2027". */
+export function readSessionFromText(raw: string): string | null {
+  const text = String(raw || '').replace(/_/g, ' ');
+  for (const m of text.matchAll(/\b(20\d{2})\s*[/\-–]\s*((?:20)?\d{2})(?![\d/-])/g)) {
+    if ((Number(m[1]) + 1) % 100 === Number(m[2].slice(-2))) return m[1];
+  }
+  const broken = text.match(/202\s*\/\s*(202\d)/);
+  return broken ? String(Number(broken[1]) - 1) : null;
+}
+
+/** Year used for dates that lost theirs. In a session, January to July fall in its second year. */
+function inferContextYear(lines: string[]): { year: string; isSession: boolean } {
+  const headerText = lines.slice(0, 12).join(' ');
+  const session = readSessionFromText(headerText);
+  if (session) return { year: session, isSession: true };
+  const anyYear = headerText.match(/\b(202\d)\b/);
+  return { year: anyYear ? anyYear[1] : String(new Date().getFullYear()), isSession: false };
+}
+
+function isoDate(y: string, month: number, day: number): string {
+  const yr = Number(y);
+  if (!(yr >= 2015 && yr <= 2045) || month < 1 || month > 12 || day < 1) return '';
+  if (day > new Date(Date.UTC(yr, month, 0)).getUTCDate()) return '';
+  return `${yr}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
+}
+
+/** Normalize common date formats (YYYY-MM-DD, DD/MM/YYYY, 5th Dec 2026, 5-Dec-26, or PDF-cut "23 Sept 202") to YYYY-MM-DD. */
+export function normalizePaymentDate(raw: string, fallbackYear?: string, fallbackIsSession = false): string {
+  const s = String(raw || '')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .replace(/^(?:mon|tue|tues|wed|thu|thur|thurs|fri|sat|sun)[a-z]*[,.]?\s+/i, '')
+    .replace(/[T\s]\d{1,2}:\d{2}.*$/i, '')
+    .replace(/(\d)(?:st|nd|rd|th)\b/gi, '$1')
+    .trim();
   if (!s) return '';
 
-  // ISO YYYY-MM-DD or YYYY/MM/DD
-  const iso = s.match(/^(\d{4})[-/](\d{1,2})[-/](\d{1,2})$/);
-  if (iso) {
-    const [, y, m, d] = iso;
-    return `${y}-${m.padStart(2, '0')}-${d.padStart(2, '0')}`;
-  }
+  const lostYear = (month: number, cut: string) => {
+    if (!fallbackYear) return `${cut}6`;
+    return fallbackIsSession && month <= 7 ? String(Number(fallbackYear) + 1) : fallbackYear;
+  };
+  const fullYear = (yRaw: string, month: number) =>
+    yRaw.length === 4 ? yRaw : yRaw.length === 2 ? `20${yRaw}` : lostYear(month, yRaw);
 
-  // DD/MM/YYYY or DD-MM-YYYY (Nigerian / UK standard)
-  const dmy = s.match(/^(\d{1,2})[-/](\d{1,2})[-/](\d{2,4})$/);
+  const iso = s.match(/^(\d{4})[-/.](\d{1,2})[-/.](\d{1,2})$/);
+  if (iso) return isoDate(iso[1], Number(iso[2]), Number(iso[3]));
+
+  // DD/MM/YYYY is the Nigerian standard; only swap when the "month" cannot be one.
+  const dmy = s.match(/^(\d{1,2})[-/.](\d{1,2})[-/.](\d{2,4})$/);
   if (dmy) {
-    const [, d, m, yRaw] = dmy;
-    const y = yRaw.length === 2 ? `20${yRaw}` : yRaw.length === 3 ? (fallbackYear || `${yRaw}6`) : yRaw;
-    const monthNum = Number(m);
-    const dayNum = Number(d);
-    if (monthNum >= 1 && monthNum <= 12 && dayNum >= 1 && dayNum <= 31) {
-      return `${y}-${String(monthNum).padStart(2, '0')}-${String(dayNum).padStart(2, '0')}`;
-    }
+    let day = Number(dmy[1]);
+    let month = Number(dmy[2]);
+    if (month > 12 && day <= 12) [day, month] = [month, day];
+    return isoDate(fullYear(dmy[3], month), month, day);
   }
 
-  // "5 Dec 2026", "05 December, 2026", or PDF font-subset "23 Sept 202" / "0 Oct 202"
-  const dMonY = s.match(/^(\d{1,2})\s+([A-Za-z]{3,9}),?\s+(\d{3,4})$/);
-  if (dMonY) {
-    const [, dRaw, mon, yRaw] = dMonY;
-    const m = MONTH_MAP[mon.toLowerCase()];
-    const dayNum = Math.max(1, Math.min(31, Number(dRaw) || 1));
-    const y = yRaw.length === 4 ? yRaw : (fallbackYear || `${yRaw}6`);
-    if (m) return `${y}-${m}-${String(dayNum).padStart(2, '0')}`;
-  }
-
-  // "Dec 5, 2026" or "Dec 5, 202"
-  const monDY = s.match(/^([A-Za-z]{3,9})\s+(\d{1,2}),?\s+(\d{3,4})$/);
-  if (monDY) {
-    const [, mon, dRaw, yRaw] = monDY;
-    const m = MONTH_MAP[mon.toLowerCase()];
-    const dayNum = Math.max(1, Math.min(31, Number(dRaw) || 1));
-    const y = yRaw.length === 4 ? yRaw : (fallbackYear || `${yRaw}6`);
-    if (m) return `${y}-${m}-${String(dayNum).padStart(2, '0')}`;
-  }
-
+  const named = (dRaw: string, mon: string, yRaw: string) => {
+    const m = Number(MONTH_MAP[mon.toLowerCase()] || 0);
+    // A PDF can lose the digits of a day; keep the month rather than losing the date.
+    return m ? isoDate(fullYear(yRaw, m), m, Math.max(1, Math.min(31, Number(dRaw) || 1))) : '';
+  };
+  const dMonY = s.match(/^(\d{1,2})[\s-]+([A-Za-z]{3,9})\.?,?[\s-]+(\d{2,4})$/);
+  if (dMonY) return named(dMonY[1], dMonY[2], dMonY[3]);
+  const monDY = s.match(/^([A-Za-z]{3,9})\.?\s+(\d{1,2}),?\s+(\d{3,4})$/);
+  if (monDY) return named(monDY[2], monDY[1], monDY[3]);
   return '';
 }
 
-/** Parse currency/amount strings like "₦15,000.00", "NGN 15000", "15,000" -> 15000. */
+/** A cell known to be a date: also understands Excel day numbers and dates with no year. */
+function readDateCell(raw: string, ctx: { year: string; isSession: boolean }): string {
+  const s = String(raw || '').trim();
+  const direct = normalizePaymentDate(s, ctx.year, ctx.isSession);
+  if (direct) return direct;
+  if (/^\d{5}(?:\.\d+)?$/.test(s) && Number(s) >= 42000 && Number(s) < 53000) {
+    return new Date(Math.round((Math.floor(Number(s)) - 25569) * 86_400_000)).toISOString().slice(0, 10);
+  }
+  const noYear = s.match(/^(\d{1,2})[-/.](\d{1,2})$/);
+  if (noYear) return normalizePaymentDate(`${noYear[1]}/${noYear[2]}/202`, ctx.year, ctx.isSession);
+  const noYearNamed = s.match(/^(\d{1,2})(?:st|nd|rd|th)?[\s-]+([A-Za-z]{3,9})\.?$/);
+  if (noYearNamed) return normalizePaymentDate(`${noYearNamed[1]} ${noYearNamed[2]} 202`, ctx.year, ctx.isSession);
+  return '';
+}
+
+/** Parse money such as "₦15,000.00", "NGN 15000", "N15,000", "15k", "15,000/=" -> 15000. */
 export function parseMoneyCell(raw: string): number | null {
   const s = String(raw || '').trim();
   if (!s) return null;
-  // Reject strings that look like dates or receipt codes with letters (other than NGN/USD/N/₦/$)
   if (/^\d{1,4}[-/]\d{1,2}[-/]\d{1,4}$/.test(s)) return null;
-  const stripped = s.replace(/^(?:ngn|usd|naira)\s*/i, '').replace(/[₦$,\s]/g, '');
+  const stripped = s
+    .replace(/^(?:ngn|usd|naira|=n=|n(?=\s*\d)|#)\s*/i, '')
+    .replace(/\s*(?:naira|ngn|only|\/[-=]|=)$/i, '')
+    .replace(/[₦$,\s]/g, '');
+  const thousands = stripped.match(/^(\d{1,3}(?:\.\d)?)k$/i);
+  if (thousands) return Math.round(Number(thousands[1]) * 1000);
   if (!/^\d+(?:\.\d{1,2})?$/.test(stripped)) return null;
   const num = Number(stripped);
   return Number.isFinite(num) && num >= 0 ? num : null;
@@ -151,41 +222,68 @@ function detectDelimiter(lines: string[]): string {
 
 interface ColumnMap {
   name?: number;
+  /** Surname / First name / Other names kept in separate columns, in the order they should be read. */
+  nameParts?: number[];
   classCol?: number;
+  armCol?: number;
   amount?: number;
+  /** The amount column also holds teller numbers, so bare odd numbers are not money. */
+  amountIsMixed?: boolean;
   receipt?: number;
   date?: number;
+  term?: number;
+  session?: number;
 }
 
 function detectHeaderMap(cells: string[]): ColumnMap | null {
-  const map: ColumnMap = {};
-  let hits = 0;
+  const best: Record<string, { idx: number; score: number }> = {};
+  const parts: Array<{ idx: number; order: number }> = [];
+  let mixed = false;
+  const offer = (role: string, idx: number, score: number) => {
+    if (!best[role] || score > best[role].score) best[role] = { idx, score };
+  };
   cells.forEach((raw, idx) => {
     const h = raw.toLowerCase().replace(/[^a-z0-9\s]/g, ' ').replace(/\s+/g, ' ').trim();
-    if (!h) return;
-    if (/(?:student|full\s*name|learner|pupil|^name$)/.test(h) && map.name === undefined) {
-      map.name = idx;
-      hits++;
-    } else if (/(?:^class$|class\s*level|grade|arm|level|section)/.test(h) && map.classCol === undefined) {
-      map.classCol = idx;
-      hits++;
-    } else if (/(?:amount|fee|paid|payment\s*amount|total|price|sum)/.test(h) && !/date/.test(h) && map.amount === undefined) {
-      map.amount = idx;
-      hits++;
-    } else if (/(?:receipt|ref|reference|teller|voucher|invoice)/.test(h) && map.receipt === undefined) {
-      map.receipt = idx;
-      hits++;
-    } else if (/(?:date|paid\s*on|payment\s*date)/.test(h) && map.date === undefined) {
-      map.date = idx;
-      hits++;
-    }
+    if (!h || h.length > 40) return;
+    if (/\b(?:parents?|guardian|phone|address|gender|sex|signature|remarks?|status|email|teacher|balance|outstanding|owing|debt|discount|expected|verified)\b/.test(h)) return;
+    if (/^(?:s n|sn|serial|no|student id|(?:admission|adm|reg|registration|student|pupil) (?:no|number|id))$/.test(h)) return;
+    if (/^(?:surname|last ?name|family name)$/.test(h)) parts.push({ idx, order: 0 });
+    else if (/^(?:first ?name|given name)$/.test(h)) parts.push({ idx, order: 1 });
+    else if (/^(?:other ?names?|middle ?names?)$/.test(h)) parts.push({ idx, order: 2 });
+    else if (/\bdate\b|paid on/.test(h)) offer('date', idx, /pa(?:id|y)/.test(h) ? 2 : 1);
+    else if (/amount|\bamt\b/.test(h)) {
+      offer('amount', idx, /paid|received/.test(h) ? 5 : 4);
+      if (/teller|receipt|ref/.test(h)) mixed = true;
+    } else if (/receipt|rcpt|teller|voucher|\bref\b|reference|invoice|slip|transaction/.test(h)) offer('receipt', idx, /receipt|rcpt/.test(h) ? 3 : 1);
+    else if (/^(?:term|school term)$/.test(h)) offer('term', idx, 1);
+    else if (/^(?:session|academic (?:year|session))$/.test(h)) offer('session', idx, 1);
+    else if (/\bclass\b|^(?:grade|level|form|class level)$/.test(h)) offer('class', idx, 3);
+    else if (/^arm$/.test(h)) offer('arm', idx, 1);
+    else if (/^section$/.test(h)) offer('class', idx, 1);
+    else if (/\bnames?\b|fullname|^(?:students?|pupils?|learners?|child|children|candidates?)$/.test(h)) offer('name', idx, /student|pupil|learner|full|child/.test(h) ? 2 : 1);
+    else if (/\bpaid\b|\bfees?\b|payment|deposit|total|price|\bsum\b/.test(h)) offer('amount', idx, /paid/.test(h) ? 3 : /fee|payment/.test(h) ? 2 : 1);
   });
-  return hits >= 2 && map.name !== undefined ? map : null;
+  const hasName = Boolean(best.name) || parts.length > 0;
+  const hits = Object.keys(best).length + (best.name ? 0 : parts.length > 0 ? 1 : 0);
+  if (!hasName || hits < 2) return null;
+  return {
+    name: best.name?.idx,
+    nameParts: parts.length > 0 ? parts.sort((a, b) => a.order - b.order).map((p) => p.idx) : undefined,
+    classCol: best.class?.idx,
+    armCol: best.arm?.idx,
+    amount: best.amount?.idx,
+    amountIsMixed: mixed,
+    receipt: best.receipt?.idx,
+    date: best.date?.idx,
+    term: best.term?.idx,
+    session: best.session?.idx,
+  };
 }
 
 function isLikelyFeeAmount(token: string, parsedNum: number): boolean {
   // Explicit currency symbol or comma formatting (e.g. ₦20,000 or 20,000) is always a fee
-  if (/[₦$,]/.test(token)) return parsedNum >= 500;
+  if (/[₦$,]|^(?:ngn|=n=|n\s*\d)|\dk$/i.test(token)) return parsedNum >= 500;
+  if (/^#/.test(token)) return false; // "#2500" is a receipt number
   // Bare integer without commas: must be a plausible round Nigerian school fee (multiple of 500, 1,000–500,000)
   // so 4–6 digit Teller/Receipt numbers like 81667, 7206, 29923, 0029930 are NOT mistaken for fees!
   if (/^0\d+/.test(token)) return false;
@@ -196,7 +294,8 @@ function stitchWrappedPdfLines(rawLines: string[]): string[] {
   const stitched: string[] = [];
   for (let i = 0; i < rawLines.length; i++) {
     let cur = rawLines[i];
-    if (STOP_SECTION_REGEX.test(cur)) {
+    // Rows that already come in columns (Excel, Word, CSV with tabs or bars) are never wrapped.
+    if (STOP_SECTION_REGEX.test(cur) || /\t|\s\|\s/.test(cur)) {
       stitched.push(cur);
       continue;
     }
@@ -249,7 +348,8 @@ function stitchWrappedPdfLines(rawLines: string[]): string[] {
 
     // Case 3: Serial line (e.g. "4 09/01/26") whose name/class wrapped onto the following lines
     const startsWithSerial = /^\d{1,3}\.?\s+/.test(cur) || /^\d{1,3}$/.test(cur);
-    if (startsWithSerial && !CLASS_REGEX.test(cur) && !/[₦$]/.test(cur) && !SUMMARY_ROW_REGEX.test(cur)) {
+    const hasFee = /[₦$]|\b\d{1,3},\d{3}\b/.test(cur);
+    if (startsWithSerial && !CLASS_REGEX.test(cur) && !hasFee && !SUMMARY_ROW_REGEX.test(cur)) {
       let j = i + 1;
       while (j < rawLines.length && j <= i + 4) {
         const nxt = rawLines[j];
@@ -259,7 +359,10 @@ function stitchWrappedPdfLines(rawLines: string[]): string[] {
           STOP_SECTION_REGEX.test(nxt) ||
           CLASS_BAND_REGEX.test(nxt) ||
           /^(?:1ST|2ND|3RD|FIRST|SECOND|THIRD)\s+TERM\b/i.test(nxt) ||
-          /^S\/?N\b/i.test(nxt)
+          /^S\/?N\b/i.test(nxt) ||
+          SUMMARY_ROW_REGEX.test(nxt) ||
+          // "JSS 2" on its own, with a new list starting under it, is a heading and not this learner's class
+          (CLASS_HEADING_REGEX.test(nxt) && /^1[.)\s]/.test(rawLines[j + 1] ?? ''))
         ) {
           break;
         }
@@ -278,7 +381,8 @@ function parseSingleSpacePdfRow(
   line: string,
   defaultAmount: number,
   defaultDate: string,
-  contextYear?: string,
+  contextYear: { year: string; isSession: boolean },
+  headingClass = '',
 ): ParsedPaymentUploadRow | null {
   if (CLASS_BAND_REGEX.test(line) || SUMMARY_ROW_REGEX.test(line) || CSS_OR_CODE_NOISE_REGEX.test(line)) return null;
   if (/^(?:s\/?n|#|student(?:\s+full)?\s+name|amount|verifi|receipt|date\b)/i.test(line)) return null;
@@ -286,17 +390,20 @@ function parseSingleSpacePdfRow(
   // Must either start with a serial number OR contain a class/currency marker
   const hasSerial = /^\d{1,3}\.?\s+/.test(line);
   const classMatch = line.match(CLASS_REGEX);
-  const hasMoneyMarker = /[₦$]\s*\d/.test(line);
+  const hasMoneyMarker = /(?:[₦$]|\bN(?:GN)?)\s*[1-9]|\b\d{1,3},\d{3}\b|\b\d{1,3}k\b/i.test(line);
   if (!hasSerial && !classMatch && !hasMoneyMarker) return null;
 
-  let rest = line.replace(/^\d{1,3}\.?\s+/, '').trim();
+  let rest = line
+    .replace(/^\d{1,3}[.)]?\s+/, '')
+    .replace(/(?:\bNGN|=N=|\bN)\s*(?=[1-9]\d{0,2}(?:,\d{3}|\d{2,3})\b)/gi, '₦')
+    .trim();
   if (!rest || rest.length < 3) return null;
 
   // 1. Extract payment date anywhere in the line (supports truncated PDF years like "23 Sept 202")
   let paymentDate = '';
   const dateMatch = rest.match(DATE_TOKEN_REGEX);
   if (dateMatch) {
-    const norm = normalizePaymentDate(dateMatch[0], contextYear);
+    const norm = normalizePaymentDate(dateMatch[0], contextYear.year, contextYear.isSession);
     if (norm) {
       paymentDate = norm;
       rest = `${rest.slice(0, dateMatch.index)} ${rest.slice((dateMatch.index ?? 0) + dateMatch[0].length)}`.replace(/\s+/g, ' ').trim();
@@ -320,11 +427,19 @@ function parseSingleSpacePdfRow(
       className = '';
       tail = rest.slice(dashMoney.index + dashMoney[0].length).trim();
     } else {
-      return null;
+      // No class on the line: "3. John Doe 20,000 00142" or "John Doe - 20k"
+      const plain = rest.match(/^([A-Za-z][A-Za-z'’.\-\s]*?)[\s\-–—:|,]*(?=[₦$#]?\s?\d|$)/);
+      if (!plain) return null;
+      studentName = plain[1].replace(/[\s-]+(?:has\s+)?(?:paid|cash|transfer|pos)\s*$/i, '');
+      tail = rest.slice(plain[0].length).trim();
+      if (NOT_A_NAME_REGEX.test(studentName)) return null;
+      const words = studentName.split(/\s+/).filter((w) => w.length > 1).length;
+      const believable = hasSerial ? Boolean(tail || paymentDate || headingClass) : hasMoneyMarker && words >= 2;
+      if (words === 0 || !believable) return null;
     }
   }
 
-  studentName = studentName.replace(/\s+/g, ' ').replace(/^[\-—–\s]+|[\-—–\s]+$/g, '').trim();
+  studentName = studentName.replace(/\s+/g, ' ').replace(/^[\-—–|:,\s]+|[\-—–|:,\s(]+$/g, '').trim();
   if (!studentName || studentName.length < 2) return null;
   if (CSS_OR_CODE_NOISE_REGEX.test(studentName)) return null;
   if (SUMMARY_ROW_REGEX.test(studentName) || /^(?:s\/?n|#|name|student|class|amount|receipt|date|verified|teller)/i.test(studentName)) {
@@ -345,7 +460,7 @@ function parseSingleSpacePdfRow(
   for (let tIdx = 0; tIdx < tailTokens.length; tIdx++) {
     const tok = tailTokens[tIdx];
     const money = parseMoneyCell(tok);
-    const hasCurrencyOrComma = /[₦$,]/.test(tok);
+    const hasCurrencyOrComma = /[₦$,]|\dk$/i.test(tok);
     const isOnlyToken = tailTokens.length === 1;
     // Never let a lone bare receipt number (e.g. "2500", "6653", "0029930") jump into Amount!
     const safeAsAmount =
@@ -367,6 +482,7 @@ function parseSingleSpacePdfRow(
     (t) =>
       !/^(?:jan|feb|mar|apr|may|jun|jul|aug|sep|sept|oct|nov|dec)[a-z]*$/i.test(t) &&
       !/^202$/.test(t) &&
+      /\d/.test(t) && // words such as "Paid" or "Gold" are never receipt numbers
       t.length >= 3,
   );
   const receiptNo = cleanReceiptTokens.length > 0 ? cleanReceiptTokens[cleanReceiptTokens.length - 1] : '';
@@ -380,84 +496,162 @@ function parseSingleSpacePdfRow(
   };
 }
 
+const clean = (cell: string | undefined) => {
+  const v = String(cell ?? '').trim();
+  return /^[—–-]+$/.test(v) ? '' : v;
+};
+
+/** Keep "20,000" together when a CSV was saved without quotes round the money. */
+const protectThousands = (line: string) => line.replace(/(?<!\d)(\d{1,3}),(?=\d00(?!\d))/g, '$1\u0001');
+
 /**
- * Intelligently parses uploaded CSV, TSV, PDF-extracted text, or Word table text
- * into structured payment collection rows.
+ * Reads CSV, TSV, spreadsheet, PDF or Word table text into payment rows. Headings are followed as the
+ * list goes down (sheet, term, session, class), so rows under them get the right place.
  */
-export function parsePaymentUploadText(
+export function parsePaymentUpload(
   rawText: string,
   options?: { defaultAmount?: number; defaultDate?: string },
-): ParsedPaymentUploadRow[] {
+): ParsedPaymentUpload {
   const defaultAmount = Number.isFinite(options?.defaultAmount) ? Math.max(0, Number(options?.defaultAmount)) : 0;
   const defaultDate = options?.defaultDate || '';
 
-  // Strip any raw HTML/CSS blocks first so uploaded HTML-based .doc or web exports never leak CSS rules into rows
-  const sanitizedInput = /<(?:style|script|html|table|tr|td|div|body)\b/i.test(String(rawText || ''))
-    ? String(rawText || '')
+  // Strip any raw HTML/CSS blocks first so HTML-based .doc or web exports never leak CSS rules into rows
+  const input = String(rawText || '').replace(/^\uFEFF/, '').replace(/\u00a0/g, ' ');
+  const sanitizedInput = /<(?:style|script|html|table|tr|td|div|body)\b/i.test(input)
+    ? input
       .replace(/<!--[\s\S]*?-->/g, ' ')
       .replace(/<style\b[^>]*>[\s\S]*?<\/style>/gi, ' ')
       .replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi, ' ')
       .replace(/<head\b[^>]*>[\s\S]*?<\/head>/gi, ' ')
-      .replace(/<\/(?:td|th)>/gi, '\t')
+      .replace(/<\/(?:td|th)>\s*/gi, '\t')
       .replace(/<\/(?:tr|p|div|li|h[1-6])>/gi, '\n')
       .replace(/<br\s*\/?>/gi, '\n')
       .replace(/<[^>]+>/g, ' ')
-    : String(rawText || '');
+      .replace(/&nbsp;/gi, ' ')
+      .replace(/&amp;/gi, '&')
+      .replace(/&#8358;/g, '₦')
+    : input;
 
   const rawLines = sanitizedInput
-    .replace(/\r\n/g, '\n')
-    .replace(/\r/g, '\n')
+    .replace(/\r\n?/g, '\n')
     .split('\n')
-    .map((l) => l.trim())
-    .filter((l) => l.length > 0 && !/^\[(?:Page|Slide)\s+\d+\]$/i.test(l) && !CSS_OR_CODE_NOISE_REGEX.test(l));
+    // A leading tab is an empty first column: keep it, or every value moves one column to the left
+    .map((l) => l.replace(/^ +/, '').replace(/\s+$/, ''))
+    .filter((l) => l.trim().length > 0 && !/^\[(?:Page|Slide)\s+\d+\]$/i.test(l.trim()) && !CSS_OR_CODE_NOISE_REGEX.test(l));
 
-  if (rawLines.length === 0) return [];
+  if (rawLines.length === 0) return { rows: [], unread: [] };
 
   const contextYear = inferContextYear(rawLines);
   const lines = stitchWrappedPdfLines(rawLines);
-  const delimiter = detectDelimiter(lines);
+  let delimiter = detectDelimiter(lines);
   let headerMap: ColumnMap | null = null;
-  let startIdx = 0;
-
-  for (let i = 0; i < Math.min(10, lines.length); i++) {
-    if (delimiter === '  ') break;
-    const cells = splitCsvLine(lines[i], delimiter);
-    const detected = detectHeaderMap(cells);
-    if (detected) {
-      headerMap = detected;
-      startIdx = i + 1;
-      break;
-    }
-  }
-
+  let headerWidth = 0;
+  let skipping = false;
+  let headingClass = '';
+  let term: '1' | '2' | '3' | undefined;
+  let session: string | undefined;
   const rows: ParsedPaymentUploadRow[] = [];
+  const unread: string[] = [];
 
-  for (let i = startIdx; i < lines.length; i++) {
-    const line = lines[i];
-    if (STOP_SECTION_REGEX.test(line)) break;
-    if (CLASS_BAND_REGEX.test(line) || SUMMARY_ROW_REGEX.test(line)) continue;
+  const place = () => ({ ...(term ? { term_hint: term } : {}), ...(session ? { session_hint: session } : {}) });
+  const noteUnread = (line: string) => {
+    if (unread.length >= 200 || NOT_A_NAME_REGEX.test(line) || !/[A-Za-z]{2,}/.test(line)) return;
+    if (/^\d{1,3}[.)]?\s+[A-Za-z]/.test(line) || CLASS_REGEX.test(line) || /[₦$]\s*\d|\b\d{1,3},\d{3}\b/.test(line)) {
+      unread.push(line.replace(/\s+/g, ' '));
+    }
+  };
 
-    // Support both delimited lines and multi-space aligned PDF table lines
-    const cells =
-      delimiter === '  '
-        ? line.split(/\s{2,}/).map((c) => c.trim()).filter(Boolean)
-        : line.includes(delimiter)
-          ? splitCsvLine(line, delimiter)
-          : line.split(/\s{2,}/).map((c) => c.trim()).filter(Boolean);
+  for (const line of lines) {
+    const text = line.trim();
 
-    if (cells.length === 0) continue;
-
-    // Single-space PDF text fallback (very common from pdf-parse / pdfjs!)
-    if (!headerMap && (cells.length <= 2 || (delimiter === '  ' && (CLASS_REGEX.test(cells[0]) || /[₦$]/.test(cells[0]))))) {
-      const pdfRow = parseSingleSpacePdfRow(line, defaultAmount, defaultDate, contextYear);
-      if (pdfRow) rows.push(pdfRow);
+    const sheet = text.match(/^\[Sheet:\s*([^\]]+)\]$/i);
+    if (sheet) {
+      headerMap = null;
+      skipping = false;
+      headingClass = sheet[1].match(CLASS_REGEX)?.[0] ?? '';
+      term = readTermFromText(sheet[1]) ?? undefined;
+      session = readSessionFromText(sheet[1]) ?? session;
       continue;
     }
 
-    // Strip leading serial number column like "1" or "1." when headerless
-    const workingCells = [...cells];
-    if (!headerMap && workingCells.length >= 2 && /^\d{1,4}\.?$/.test(workingCells[0])) {
-      workingCells.shift();
+    // A header row can appear again on a new page or under a new heading
+    let foundHeader = false;
+    for (const d of ['\t', '|', ',', ';']) {
+      if (!line.includes(d)) continue;
+      const cells = splitCsvLine(line, d);
+      const detected = cells.length >= 2 ? detectHeaderMap(cells) : null;
+      if (detected) {
+        headerMap = detected;
+        headerWidth = cells.length;
+        delimiter = d;
+        foundHeader = true;
+        break;
+      }
+    }
+    if (foundHeader) {
+      skipping = false;
+      continue;
+    }
+
+    const filled = line.split(/\t|\||;/).filter((c) => clean(c)).length;
+    const isHeading = filled <= 2
+      && !/^\d{1,3}[.)]?\s/.test(text)
+      && !/[₦$]\s*\d|\b\d{1,3},\d{3}\b/.test(text)
+      && !(delimiter === ',' && splitCsvLine(line, ',').length >= 3)
+      && !DATE_TOKEN_REGEX.test(text);
+    if (isHeading) {
+      const headingTerm = readTermFromText(text);
+      const headingSession = readSessionFromText(text);
+      if (headingSession) session = headingSession;
+      if (headingTerm) {
+        if (headingTerm !== term) headingClass = '';
+        term = headingTerm;
+        skipping = false;
+      } else if (TERM_PAIR_REGEX.test(text)) {
+        term = undefined;
+      }
+      const onlyClass = text.replace(/[\t|]+/g, ' ').trim().match(CLASS_HEADING_REGEX);
+      if (onlyClass) {
+        headingClass = onlyClass[1];
+        continue;
+      }
+      if (headingTerm || headingSession) continue;
+    }
+
+    if (STOP_SECTION_REGEX.test(text)) {
+      skipping = true;
+      continue;
+    }
+    if (skipping) continue;
+    if (CLASS_BAND_REGEX.test(text)) {
+      headingClass = text.match(CLASS_REGEX)?.[0] ?? '';
+      continue;
+    }
+    if (SUMMARY_ROW_REGEX.test(text)) continue;
+
+    const addPdfRow = () => {
+      const pdfRow = parseSingleSpacePdfRow(text, defaultAmount, defaultDate, contextYear, headingClass);
+      if (pdfRow) rows.push({ ...pdfRow, class_name: pdfRow.class_name || headingClass, ...place() });
+      else noteUnread(text);
+    };
+
+    let cells: string[];
+    if (delimiter === '  ' || !line.includes(delimiter)) {
+      cells = text.split(/\s{2,}/).map((c) => c.trim()).filter(Boolean);
+    } else {
+      cells = splitCsvLine(line, delimiter);
+      if (delimiter === ',' && (!headerMap || cells.length > headerWidth)) cells = splitCsvLine(protectThousands(line), ',');
+      cells = cells.map((c) => c.replace(/(\d)\u0001(\d)/g, '$1,$2'));
+    }
+    if (cells.every((c) => !clean(c))) continue;
+
+    // Single-space PDF text (very common from pdf.js)
+    if (
+      (!headerMap && (cells.length <= 2 || (delimiter === '  ' && (CLASS_REGEX.test(cells[0]) || /[₦$]/.test(cells[0])))))
+      || (headerMap && cells.length === 1)
+    ) {
+      addPdfRow();
+      continue;
     }
 
     let studentName = '';
@@ -465,56 +659,96 @@ export function parsePaymentUploadText(
     let amount: number | null = null;
     let receiptNo = '';
     let paymentDate = '';
+    let rowTerm = term;
+    let rowSession = session;
 
     if (headerMap) {
-      studentName = (cells[headerMap.name!] ?? '').trim();
-      className = headerMap.classCol !== undefined ? (cells[headerMap.classCol] ?? '').trim() : '';
-      const rawAmt = headerMap.amount !== undefined ? (cells[headerMap.amount] ?? '').trim() : '';
+      const at = (idx: number | undefined) => (idx === undefined ? '' : clean(cells[idx]));
+      studentName = at(headerMap.name);
+      if (headerMap.nameParts) {
+        studentName = [studentName, ...headerMap.nameParts.map(at)].filter(Boolean).join(' ');
+      }
+      className = at(headerMap.classCol);
+      const arm = at(headerMap.armCol);
+      if (className && /^[a-z]$/i.test(arm) && /\d$/.test(className)) className = `${className}${arm}`;
+      const rawAmt = at(headerMap.amount);
       const parsedAmt = parseMoneyCell(rawAmt);
-      amount = parsedAmt !== null && isLikelyFeeAmount(rawAmt, parsedAmt) ? parsedAmt : null;
-      receiptNo = headerMap.receipt !== undefined ? (cells[headerMap.receipt] ?? '').trim() : '';
-      paymentDate = headerMap.date !== undefined ? normalizePaymentDate(cells[headerMap.date] ?? '', contextYear) : '';
+      if (parsedAmt !== null) {
+        amount = headerMap.amountIsMixed
+          ? (isLikelyFeeAmount(rawAmt, parsedAmt) ? parsedAmt : null)
+          : (parsedAmt >= 100 && !/^0\d/.test(rawAmt) ? parsedAmt : null);
+      }
+      receiptNo = at(headerMap.receipt);
+      paymentDate = readDateCell(at(headerMap.date), contextYear);
+      const termCell = at(headerMap.term);
+      rowTerm = (termCell && (readTermFromText(termCell) ?? readTermFromText(`term ${termCell}`))) || term;
+      rowSession = readSessionFromText(at(headerMap.session)) ?? session;
     } else {
-      // Headerless smart inference across cells
-      studentName = (workingCells[0] ?? '').replace(/^\d+[\.)]\s*/, '').trim();
-      for (let c = 1; c < workingCells.length; c++) {
-        const val = workingCells[c];
-        if (!val || val === '—' || /^[✓✔]$/.test(val) || /^pos$/i.test(val)) continue;
-        const asDate = normalizePaymentDate(val, contextYear);
-        if (asDate && !paymentDate) {
-          paymentDate = asDate;
-          continue;
+      const looksLikeName = (c: string) =>
+        /[A-Za-z]{2,}/.test(c) && !new RegExp(`^(?:${CLASS_REGEX.source})`, 'i').test(c)
+        && !DATE_TOKEN_REGEX.test(c) && !/\d/.test(c.replace(/^\d+[.)\s]+/, '')) && !/^(?:pos|cash|paid|transfer|bank)$/i.test(c);
+      const nameIdx = cells.findIndex(looksLikeName);
+      if (nameIdx < 0) {
+        noteUnread(text);
+        continue;
+      }
+      studentName = cells[nameIdx].replace(/^\d+[.)\s]+/, '').trim();
+      cells.forEach((rawCell, c) => {
+        const val = clean(rawCell);
+        if (c === nameIdx || !val || /^[✓✔]$/.test(val) || /^pos$/i.test(val)) return;
+        if (c === 0 && /^\d{1,3}\.?$/.test(val)) return; // serial number
+        const asDate = normalizePaymentDate(val, contextYear.year, contextYear.isSession);
+        if (asDate) {
+          if (!paymentDate) paymentDate = asDate;
+          return;
+        }
+        const asTerm = readTermFromText(val);
+        if (asTerm) {
+          rowTerm = asTerm;
+          return;
         }
         const asMoney = parseMoneyCell(val);
         if (asMoney !== null && amount === null && isLikelyFeeAmount(val, asMoney)) {
           amount = asMoney;
-          continue;
-        }
-        if (CLASS_REGEX.test(val) && !className) {
-          className = val;
-          continue;
-        }
-        if (!receiptNo) {
+        } else if (CLASS_REGEX.test(val)) {
+          if (!className) className = val;
+        } else if (!receiptNo && /\d/.test(val)) {
           receiptNo = val;
-        } else if (!className) {
-          className = val;
         }
-      }
+      });
     }
 
-    if (!studentName || studentName.length < 2) continue;
+    studentName = studentName.replace(/^\d+[.)]\s*/, '').replace(/\s+/g, ' ').trim();
+    if (studentName.length < 2 || !/[A-Za-z]/.test(studentName)) {
+      if (amount !== null || receiptNo) unread.push(cells.map(clean).filter(Boolean).join(' · '));
+      continue;
+    }
     if (SUMMARY_ROW_REGEX.test(studentName) || CSS_OR_CODE_NOISE_REGEX.test(studentName)) continue;
     // Skip repeated header rows inside multi-page PDFs
     if (/^(?:s\/?n|#|student(?:\s+full)?\s+name|full\s+name|learner)$/i.test(studentName)) continue;
+    // A class name in the name column with nothing else beside it is a heading
+    if (CLASS_HEADING_REGEX.test(studentName) && amount === null && !receiptNo) {
+      headingClass = studentName.match(CLASS_REGEX)?.[0] ?? headingClass;
+      continue;
+    }
 
     rows.push({
       student_name: studentName,
-      class_name: className,
+      class_name: className || headingClass,
       amount: amount !== null ? amount : defaultAmount,
       receipt_no: receiptNo,
       payment_date: paymentDate || defaultDate,
+      ...(rowTerm ? { term_hint: rowTerm } : {}),
+      ...(rowSession ? { session_hint: rowSession } : {}),
     });
   }
 
-  return rows;
+  return { rows, unread };
+}
+
+export function parsePaymentUploadText(
+  rawText: string,
+  options?: { defaultAmount?: number; defaultDate?: string },
+): ParsedPaymentUploadRow[] {
+  return parsePaymentUpload(rawText, options).rows;
 }

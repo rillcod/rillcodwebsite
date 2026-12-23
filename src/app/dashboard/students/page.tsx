@@ -1,6 +1,7 @@
 // @refresh reset
 'use client';
 
+import { printHtml } from '@/lib/print/print-document';
 import { useState, useEffect, useCallback } from 'react';
 import Link from 'next/link';
 import { toast } from 'sonner';
@@ -23,6 +24,8 @@ import { buildStudentRosterRows, buildRosterPdfGroups, downloadStudentRosterPdf,
 import { brandContact } from '@/config/brand';
 import { isSpecialEnrollment } from '@/lib/registration/enrollment-types';
 import { getSessionBoundary, isStudentInCurrentSession } from '@/lib/academic/session-scope';
+import { ResultTermPicker, type ResultTerm } from '@/components/reports/ResultTermPicker';
+import { fetchTermStudents, reportFlags, type TermStudent } from '@/lib/reports/term-students';
 
 // ─── Status badge ─────────────────────────────────────────────
 function StatusBadge({ status }: { status: string }) {
@@ -378,6 +381,34 @@ export default function StudentsPage() {
   const [error, setError] = useState<string | null>(null);
   const [search, setSearch] = useState('');
   const [currentSessionOnly, setCurrentSessionOnly] = useState(true);
+  /** When set, the list is "everyone who had a result in this term", in the class they were in then. */
+  const [resultTerm, setResultTerm] = useState<ResultTerm | null>(null);
+  const [resultKind, setResultKind] = useState<'all' | 'published' | 'draft'>('all');
+  const [termStudents, setTermStudents] = useState<TermStudent[]>([]);
+  const [termBusy, setTermBusy] = useState(false);
+  const [termError, setTermError] = useState<string | null>(null);
+  const [termTick, setTermTick] = useState(0);
+  useEffect(() => {
+    setTermStudents([]);
+    setTermError(null);
+    if (!resultTerm) { setTermBusy(false); return; }
+    const controller = new AbortController();
+    setTermBusy(true);
+    fetchTermStudents(resultTerm, { signal: controller.signal })
+      .then((rows) => { if (!controller.signal.aborted) setTermStudents(rows.filter((s) => s.reports.length > 0)); })
+      .catch((cause) => { if (!controller.signal.aborted) setTermError(cause?.message || 'Results for this term could not be loaded.'); })
+      .finally(() => { if (!controller.signal.aborted) setTermBusy(false); });
+    return () => controller.abort();
+  }, [resultTerm, termTick]);
+  const chooseResultTerm = (next: ResultTerm | null) => {
+    setResultTerm(next);
+    setResultKind('all');
+    // Class and grade names differ from term to term, so old choices would hide everyone.
+    setFilterClassReg('');
+    setFilterGradeReg('');
+    setFilterSchoolReg('');
+    setSelectedForEnrol(new Set());
+  };
   const sessionBoundary = getSessionBoundary();
   const [filter, setFilter] = useState('all');
   const [acting, setActing] = useState<string | null>(null);
@@ -963,14 +994,14 @@ export default function StudentsPage() {
         id: s.id,
         name: s.full_name || 'Student',
         gradeLevel: s.grade_level || s.grade || null,
-        sectionClass: s.section_class || (s.class_id && classMap[s.class_id]) || null,
+        sectionClass: classNameOf(s) || null,
       })),
       typeof window !== 'undefined' ? window.location.origin : 'https://rillcod.com',
     );
     const cardConfig = await fetchCardConfig('student');
     const groups = buildRosterPdfGroups(rows, 'class');
     await downloadStudentRosterPdf(rows, {
-      title: filterSchoolReg ? `RC Roster — ${filterSchoolReg}` : 'Official Student RC Roster',
+      title: [filterSchoolReg ? `RC Roster — ${filterSchoolReg}` : 'Official Student RC Roster', resultTerm && `${resultTerm.term} ${resultTerm.period}`].filter(Boolean).join(' — '),
       orgName: cardConfig.orgName,
       orgWebsite: cardConfig.orgWebsite,
       accentColor: cardConfig.accentColor,
@@ -990,6 +1021,7 @@ export default function StudentsPage() {
 
     // Build document title from active filters
     const parts: string[] = [];
+    if (resultTerm) parts.push(`Results in ${resultTerm.term} ${resultTerm.period}`);
     if (filterSchoolReg) parts.push(filterSchoolReg);
     if (filterGradeReg) parts.push(`Grade: ${filterGradeReg}`);
     if (filterClassReg) parts.push(`Class: ${filterClassReg}`);
@@ -1145,12 +1177,7 @@ export default function StudentsPage() {
 
     </body></html>`;
 
-    const win = window.open('', '_blank');
-    if (!win) { alert('Pop-up blocked. Please allow pop-ups for this site.'); return; }
-    win.document.write(html);
-    win.document.close();
-    win.focus();
-    setTimeout(() => win.print(), 600);
+    printHtml(html);
   };
 
   const handlePrintLoginSlip = async (s: any) => {
@@ -1205,17 +1232,37 @@ export default function StudentsPage() {
   const normalizedApplications = students
     .filter((s: any) => !s.user_id || !enrolledPortalIds.has(s.user_id))
     .map(s => ({ ...s, _source: 'application' as const }));
-  const normalizedEnrolled = portalStudents.map(s => ({
+  const portalById = new Map(portalStudents.map((s: any) => [s.id, s]));
+  // Only what is shown changes; class_id stays today's because enrol and unenrol use it.
+  const enrolledBase: any[] = !resultTerm ? portalStudents : termStudents
+    .filter((s) => resultKind === 'all' || reportFlags(s.reports)[resultKind === 'draft' ? 'drafts' : 'published'] > 0)
+    .map((s) => {
+      const flags = reportFlags(s.reports);
+      return {
+        ...s,
+        ...(portalById.get(s.id) ?? {}),
+        section_class: s.placement.class_name || null,
+        grade: s.placement.grade || s.grade,
+        school_name: s.placement.school_name || s.school_name,
+        has_published_report: flags.published > 0,
+        has_draft_report: flags.drafts > 0,
+        _term: { ...flags, moved_to: s.moved_to },
+      };
+    });
+  const classNameOf = (s: any): string => s._term
+    ? s.section_class || ''
+    : s.section_class || (s.class_id && classMap[s.class_id]) || '';
+  const normalizedEnrolled = enrolledBase.map(s => ({
     ...s, _source: 'enrolled' as const,
     status: s.is_active ? 'active' : 'inactive',
     // portal_users.grade is canonical; expose as grade_level for shared filters/UI.
     grade_level: s.grade || s.grade_level || null,
   }));
-  const combined = [...normalizedApplications, ...normalizedEnrolled];
+  const combined = resultTerm ? normalizedEnrolled as any[] : [...normalizedApplications, ...normalizedEnrolled];
 
   const filtered = combined.filter(s => {
     const q = search.toLowerCase();
-    if (currentSessionOnly && q.length < 2 && !isStudentInCurrentSession(s as any, sessionBoundary)) {
+    if (currentSessionOnly && !resultTerm && q.length < 2 && !isStudentInCurrentSession(s as any, sessionBoundary)) {
       return false;
     }
     const ms = (s.full_name ?? '').toLowerCase().includes(q) ||
@@ -1233,7 +1280,7 @@ export default function StudentsPage() {
       (sourceFilter === 'special' && isSpecialEnrollment(s.enrollment_type));
     const matchStatus = filter === 'all' || s.status === filter;
     const matchSchoolReg = !filterSchoolReg || (s.school_name ?? '') === filterSchoolReg;
-    const studentClass = s.section_class || (s.class_id && classMap[s.class_id]) || '';
+    const studentClass = classNameOf(s);
     const hasAssignedClass = Boolean(s.class_id || s.section_class);
     const matchClassReg = !filterClassReg ||
       (filterClassReg === '__unassigned__' ? (s._source === 'enrolled' && !hasAssignedClass) :
@@ -1260,13 +1307,13 @@ export default function StudentsPage() {
   const schoolScopedCombined = filterSchoolReg ? combined.filter(s => (s.school_name ?? '') === filterSchoolReg) : combined;
   const distinctClassesReg = [...new Set([
     ...schoolScopedCombined.map(s => s.section_class).filter(Boolean),
-    ...schoolScopedCombined.filter(s => s.class_id && classMap[s.class_id]).map(s => classMap[s.class_id]),
+    ...schoolScopedCombined.filter(s => !s._term && s.class_id && classMap[s.class_id]).map(s => classMap[s.class_id]),
   ])].sort(compareClassNames) as string[];
   const distinctGradesReg = [...new Set(combined.map(s => s.grade_level).filter(Boolean))].sort(sortByGrade) as string[];
-  const scopedEnrolled = currentSessionOnly
+  const scopedEnrolled = currentSessionOnly && !resultTerm
     ? normalizedEnrolled.filter(s => isStudentInCurrentSession(s as any, sessionBoundary))
     : normalizedEnrolled;
-  const scopedApplications = currentSessionOnly
+  const scopedApplications = resultTerm ? [] : currentSessionOnly
     ? normalizedApplications.filter(s => isStudentInCurrentSession(s as any, sessionBoundary))
     : normalizedApplications;
   const scopedCombined = [...scopedApplications, ...scopedEnrolled];
@@ -1591,9 +1638,7 @@ export default function StudentsPage() {
                               <script>window.onload = () => { window.print(); }</script>
                               </body></html>
                             `;
-                            const win = window.open('', '_blank');
-                            win?.document.write(html);
-                            win?.document.close();
+                            printHtml(html);
                           }}
                           className="flex items-center gap-2 px-3 py-1 bg-emerald-500/10 border border-emerald-500/20 text-emerald-600 dark:text-emerald-400 text-[10px] font-black uppercase tracking-widest rounded-xl hover:bg-emerald-500/20 transition-all"
                         >
@@ -1970,8 +2015,9 @@ export default function StudentsPage() {
                   <div className="flex items-center gap-2">
                     <button
                       type="button"
+                      disabled={!!resultTerm}
                       onClick={() => setCurrentSessionOnly(v => !v)}
-                      className={`flex-1 sm:flex-none px-3.5 py-2.5 rounded-xl border text-xs font-bold whitespace-nowrap transition-colors min-h-[42px] ${
+                      className={`flex-1 sm:flex-none px-3.5 py-2.5 rounded-xl border text-xs font-bold whitespace-nowrap transition-colors min-h-[42px] disabled:hidden ${
                         currentSessionOnly
                           ? 'border-emerald-600/40 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300'
                           : 'border-border bg-background text-muted-foreground hover:text-foreground'
@@ -2015,6 +2061,39 @@ export default function StudentsPage() {
                     )}
                   </div>
                 </div>
+
+                <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
+                  <ResultTermPicker
+                    value={resultTerm}
+                    onChange={chooseResultTerm}
+                    busy={termBusy}
+                    emptyLabel="Students: today's classes"
+                    className="min-h-[44px] w-full rounded-xl border border-border bg-background px-3 text-sm font-semibold text-foreground sm:w-auto"
+                  />
+                  {resultTerm && (
+                    <select
+                      aria-label="Published or draft results"
+                      value={resultKind}
+                      onChange={(e) => setResultKind(e.target.value as typeof resultKind)}
+                      className="min-h-[44px] w-full rounded-xl border border-border bg-background px-3 text-sm text-foreground sm:w-auto"
+                    >
+                      <option value="all">Published and draft</option>
+                      <option value="published">Has a published result</option>
+                      <option value="draft">Has a draft</option>
+                    </select>
+                  )}
+                  {resultTerm && !termError && (
+                    <p className="text-xs text-muted-foreground" aria-live="polite">
+                      {termBusy ? 'Loading that term…' : `${termStudents.length} students, shown in the class they were in that term.`}
+                    </p>
+                  )}
+                </div>
+                {termError && (
+                  <div role="alert" className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-rose-500/30 bg-rose-500/10 p-3 text-sm">
+                    <span>{termError}</span>
+                    <button type="button" onClick={() => setTermTick(n => n + 1)} className="min-h-10 rounded-lg border border-border bg-card px-3 text-xs font-bold">Try again</button>
+                  </div>
+                )}
 
                 {/* Collapsible Filter Drawer */}
                 {showFilters && (
@@ -2164,7 +2243,7 @@ export default function StudentsPage() {
                               </span>
                               {(s as any).has_published_report !== undefined && (
                                 <span
-                                  title={(s as any).has_published_report ? 'Progress report published this term' : 'No published progress report this term'}
+                                  title={`${(s as any).has_published_report ? 'Progress report published' : 'No published progress report'} ${resultTerm ? `in ${resultTerm.term}` : 'this term'}`}
                                   className={`w-2 h-2 rounded-full flex-shrink-0 ${(s as any).has_published_report ? 'bg-emerald-500' : 'bg-amber-400'}`}
                                 />
                               )}
@@ -2172,6 +2251,16 @@ export default function StudentsPage() {
                                 {isEnrolled ? 'Enrolled' : 'Application'}
                               </span>
                               <StatusBadge status={s.status} />
+                              {s._term?.drafts > 0 && (
+                                <span className="text-[10px] font-bold px-2 py-0.5 rounded-full border bg-amber-500/15 text-amber-800 dark:text-amber-300 border-amber-500/30">
+                                  {s._term.drafts === 1 ? 'Draft result' : `${s._term.drafts} draft results`}
+                                </span>
+                              )}
+                              {s._term?.moved_to && (
+                                <span className="text-[10px] font-bold px-2 py-0.5 rounded-full border bg-sky-500/10 text-sky-800 dark:text-sky-300 border-sky-500/30">
+                                  Now in {s._term.moved_to}
+                                </span>
+                              )}
                               {isSpecialEnrollment(s.enrollment_type) && (
                                 <span className="text-[10px] font-bold px-2 py-0.5 rounded-full border bg-amber-500/15 text-amber-700 dark:text-amber-300 border-amber-500/30">
                                   Special
@@ -2190,7 +2279,7 @@ export default function StudentsPage() {
                               {isEnrolled ? (
                                 <>
                                   <Chip icon={AcademicCapIcon} text={s.grade_level || s.grade} />
-                                  {s.class_id ? (
+                                  {s.class_id && !s._term ? (
                                     <Link
                                       href={`/dashboard/classes/${s.class_id}?operation=roster`}
                                       className="inline-flex items-center gap-1 rounded-lg border border-primary/25 bg-primary/10 px-2 py-0.5 text-xs font-bold text-primary hover:bg-primary/20 transition-colors"

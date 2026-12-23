@@ -3,8 +3,10 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { toast } from 'sonner';
-import { financeStore } from '@/lib/finance/workspace-sync';
+import { financeStore, flushFinanceWorkspace } from '@/lib/finance/workspace-sync';
 import { PrinterIcon, EyeIcon, XMarkIcon, ArrowPathIcon, PlusIcon, TrashIcon, ArrowDownTrayIcon } from '@/lib/icons';
+import { printHtml } from '@/lib/print/print-document';
+import { buildDocumentSet, readTermBuckets, setDocumentsToSave, type SetSaveItem, type SetSource } from '@/lib/billing/document-set';
 import { classifyBillingSection } from '@/lib/billing/class-grouping';
 import {
   downloadStructuredDocx,
@@ -98,9 +100,19 @@ interface SpecialSettlementSheetPanelProps {
     studentCount: number;
     html: string;
     config: SettlementConfig;
+    /** Set when several terms are saved at once, one document each. */
+    ownTerm?: { academicYear: string; termNumber: string };
   }) => void;
+  /** Saved documents of this school, to show what is already saved. */
+  savedDocs?: Array<{ ref: string; amount?: number; studentCount?: number; archived?: boolean }>;
+  /** Saves the SBS and CS that go with this settlement, each as its own document. */
+  onSaveStatements?: (docs: SetSaveItem[]) => void;
+  preparedBy?: string;
+  logoSrc?: string;
   onBackToSbs?: () => void;
   onChangeYear?: (year: string) => void;
+  /** Open on this section and these terms, e.g. what an import has just saved. */
+  openOn?: { section: SettlementSection; terms: SettlementTermKey[] } | null;
 }
 
 const STANDARD_DEFAULT_RECIPIENTS: SchoolShareRecipient[] = [
@@ -232,9 +244,16 @@ export function SpecialSettlementSheetPanel({
   bankAccounts = [],
   recalledConfig,
   onDocumentPrinted,
+  onSaveStatements,
+  savedDocs = [],
+  preparedBy = 'Finance Officer',
+  logoSrc = '/logo.png',
   onBackToSbs,
   onChangeYear,
+  openOn = null,
 }: SpecialSettlementSheetPanelProps) {
+  // Only for the school and session it was opened with; changing either goes back to the usual choice
+  const openOnRef = useRef({ target: openOn, place: `${schoolId}|${academicYear}` });
   const startYr = parseInt(academicYear, 10) || new Date().getFullYear();
   const defaultSessionLabel = `${startYr}/${startYr + 1} ACADEMIC SESSION`;
   const isWof = /word\s+of\s+faith/i.test(schoolName || '') || !schoolName;
@@ -275,7 +294,9 @@ export function SpecialSettlementSheetPanel({
 
   const [pullingCount, setPullingCount] = useState(false);
   const [canvasOpen, setCanvasOpen] = useState(true);
-  const [canvasTab, setCanvasTab] = useState<'account' | 'admin' | 'both'>('both');
+  // Which papers of the term set are shown and printed together.
+  const [registerVersion, setRegisterVersion] = useState(0);
+  const [parts, setParts] = useState({ statement: true, schedule: true, account: true, admin: true });
   const [exportFormat, setExportFormat] = useState<'pdf' | 'docx' | 'xlsx'>('pdf');
   const [previewZoomMode, setPreviewZoomMode] = useState<'fit' | 'custom'>('fit');
   const [previewCustomZoom, setPreviewCustomZoom] = useState(0.85);
@@ -394,37 +415,8 @@ export function SpecialSettlementSheetPanel({
       return Number.isNaN(d.getTime()) ? iso : `${d.getDate()}/${d.getMonth() + 1}/${d.getFullYear()}`;
     };
 
-    // Check ONLY the selected academic year first.
-    // Only if ALL 3 terms of startYr are completely empty, fall back to the SINGLE latest saved year (never mix years!).
-    let targetYear = String(startYr);
-    const hasStartYrData = (['1', '2', '3'] as const).some((t) => {
-      try {
-        const raw = localStorage.getItem(`${prefix}${startYr}_T${t}`);
-        if (!raw || raw === '[]') return false;
-        const parsed = JSON.parse(raw);
-        return Array.isArray(parsed) && parsed.length > 0;
-      } catch {
-        return false;
-      }
-    });
-
-    if (!hasStartYrData) {
-      let bestYear = '';
-      try {
-        for (let i = 0; i < localStorage.length; i++) {
-          const k = localStorage.key(i);
-          if (!k || !k.startsWith(prefix)) continue;
-          const m = k.slice(prefix.length).match(/^(\d{4})_T([123])$/);
-          if (!m) continue;
-          const raw = localStorage.getItem(k);
-          if (!raw || raw === '[]') continue;
-          const parsed = JSON.parse(raw);
-          if (!Array.isArray(parsed) || parsed.length === 0) continue;
-          if (!bestYear || m[1] > bestYear) bestYear = m[1];
-        }
-      } catch { /* ignore */ }
-      if (bestYear) targetYear = bestYear;
-    }
+    // Only the chosen session: figures from another session must never appear under this one's title.
+    const targetYear = String(startYr);
 
     const mainFees: number[] = [];
     const sssFees: number[] = [];
@@ -545,6 +537,7 @@ export function SpecialSettlementSheetPanel({
             documentTitle: parsed.documentTitle || buildOfficialHeading(schoolName, nextSec),
             ...(useReg && reg.inferredGross > 0 ? { grossPerPupil: String(reg.inferredGross) } : {}),
             ...(useReg && reg.inferredSssGross > 0 ? { sssGrossPerPupil: String(reg.inferredSssGross) } : {}),
+            termGross: useReg ? reg.termGross : (parsed.termGross ?? {}),
             pupils: useReg ? reg.pupils : savedPupils,
             sssPupils: useReg ? reg.sssPupils : savedSss,
             sourceAudits: useReg ? reg.audits : {},
@@ -568,6 +561,7 @@ export function SpecialSettlementSheetPanel({
       activeTerm: useReg ? reg.foundTerms[0] : prev.activeTerm,
       ...(useReg && reg.inferredGross > 0 ? { grossPerPupil: String(reg.inferredGross) } : {}),
       ...(useReg && reg.inferredSssGross > 0 ? { sssGrossPerPupil: String(reg.inferredSssGross) } : {}),
+      termGross: useReg ? reg.termGross : {},
       pupils: useReg ? reg.pupils : { t1: '', t2: '', t3: '' },
       sssPupils: useReg ? reg.sssPupils : { t1: '', t2: '', t3: '' },
       sourceAudits: useReg ? reg.audits : {},
@@ -607,9 +601,10 @@ export function SpecialSettlementSheetPanel({
       return;
     }
     const nextWof = /word\s+of\s+faith/i.test(schoolName || '') || !schoolName;
-    const guessedSection: SettlementSection = /secondary|college|high\s+school|jss|sss/i.test(schoolName || '')
+    const wanted = openOnRef.current.place === `${schoolId}|${academicYear}` ? openOnRef.current.target : null;
+    const guessedSection: SettlementSection = wanted?.section ?? (/secondary|college|high\s+school|jss|sss/i.test(schoolName || '')
       ? 'secondary'
-      : 'primary';
+      : 'primary');
     // Smart section detection: prefer the section that actually has live register rows
     const guessedReg = readRegistersForSection(guessedSection);
     const altSection: SettlementSection = guessedSection === 'primary' ? 'secondary' : 'primary';
@@ -617,6 +612,10 @@ export function SpecialSettlementSheetPanel({
     const resolvedSection: SettlementSection =
       altReg && altReg.foundTerms.length > 0 ? altSection : guessedSection;
     const liveReg = resolvedSection === altSection && altReg ? altReg : guessedReg;
+    if (wanted) {
+      const asked = liveReg.foundTerms.filter((t) => wanted.terms.includes(t));
+      if (asked.length > 0) liveReg.foundTerms = asked;
+    }
     const hasLiveReg = liveReg.foundTerms.length > 0;
 
     const nextSession = `${startYr}/${startYr + 1} ACADEMIC SESSION`;
@@ -709,6 +708,7 @@ export function SpecialSettlementSheetPanel({
   useEffect(() => {
     if (!schoolId || typeof window === 'undefined') return;
     const handleSheetUpdated = () => {
+      setRegisterVersion((v) => v + 1);
       setCfg((prev) => {
         const reg = readRegistersForSection(prev.section);
         if (reg.foundTerms.length === 0) {
@@ -739,7 +739,7 @@ export function SpecialSettlementSheetPanel({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [schoolId, startYr]);
 
-  const calc = useMemo(() => {
+  const settle = (cfg: SettlementConfig) => {
     const isSec = cfg.section === 'secondary';
     const hasDed = cfg.enableDeduction !== false;
     const gross = Math.max(0, parseFloat(cfg.grossPerPupil) || 0);
@@ -874,7 +874,9 @@ export function SpecialSettlementSheetPanel({
       recipients,
       recipientPctTotal,
     };
-  }, [cfg]);
+  };
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  const calc = useMemo(() => settle(cfg), [cfg]);
 
   const toggleTerm = (term: SettlementTermKey) => {
     setCfg((prev) => {
@@ -982,6 +984,7 @@ export function SpecialSettlementSheetPanel({
       sssPupils: reg.sssPupils,
       ...(reg.inferredGross > 0 ? { grossPerPupil: String(reg.inferredGross) } : {}),
       ...(reg.inferredSssGross > 0 ? { sssGrossPerPupil: String(reg.inferredSssGross) } : {}),
+      termGross: reg.termGross,
       includedTerms: reg.foundTerms,
       scopeMode: reg.foundTerms.length === 1 ? 'single_term' : 'full_session',
       activeTerm: reg.foundTerms[0],
@@ -1133,7 +1136,17 @@ export function SpecialSettlementSheetPanel({
     }
   };
 
-  const buildSheetHtml = (kind: 'account' | 'admin' | 'both', autoPrint: boolean, embeddedPreview = false) => {
+  const buildSheetHtml = (kind: 'account' | 'admin' | 'both', autoPrint: boolean, embeddedPreview = false) =>
+    buildSettlementHtml(cfg, calc, editingRef, kind, autoPrint, embeddedPreview);
+
+  const buildSettlementHtml = (
+    cfg: SettlementConfig,
+    calc: ReturnType<typeof settle>,
+    editingRef: string | null | undefined,
+    kind: 'account' | 'admin' | 'both',
+    autoPrint: boolean,
+    embeddedPreview: boolean,
+  ) => {
     const activeTerms = calc.activeTerms;
     const isSingle = activeTerms.length === 1;
     const periodHeading = buildPeriodHeading(activeTerms, cfg.sessionLabel);
@@ -1745,40 +1758,121 @@ ${autoPrint ? '<script>window.onload = () => { setTimeout(() => window.print(), 
     return { html, docRef, titleLabel };
   };
 
-  const openPrint = (kind: 'account' | 'admin' | 'both') => {
-    const { html, docRef, titleLabel } = buildSheetHtml(kind, true);
-    const cleanHtml = buildSheetHtml(kind, false).html;
-    const w = window.open('', '_blank', 'width=1100,height=780');
-    if (w) {
-      w.document.open();
-      w.document.write(html);
-      w.document.close();
-    } else {
-      setCanvasTab(kind);
-      setCanvasOpen(true);
-      toast.info('Pop-up blocked — use the Print button on the Live Document Canvas below.');
-    }
-    onDocumentPrinted?.({
-      ref: docRef,
-      title: titleLabel,
-      amount: kind === 'admin' ? calc.grand.schoolOthers : calc.grand.rillcod,
-      studentCount: calc.grand.count,
-      html: cleanHtml,
-      config: cfg,
-    });
+  // ── The term set: SBS + CS from the register, SET (Doc 1 + Doc 2) from this sheet ──
+  const setSource: SetSource = {
+    schoolId,
+    schoolName,
+    academicYear: String(startYr),
+    terms: calc.activeTerms,
+    section: cfg.section,
+    currency,
+    preparedBy,
+    logoSrc,
+    bankAccounts: bankAccounts.map((b) => ({ ...b })),
+  };
+  const termsKey = calc.activeTerms.join(',');
+  const registerBuckets = useMemo(
+    () => readTermBuckets({ schoolId, academicYear: String(startYr), terms: termsKey.split(',') as SettlementTermKey[], section: cfg.section }),
+    // registerVersion: rebuild when an import or an edit changes the learner list.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [schoolId, startYr, termsKey, cfg.section, registerVersion],
+  );
+  const hasRegister = registerBuckets.length > 0;
+  const hasDoc2 = cfg.includeSchoolShareDoc !== false;
+  const picked = {
+    statement: parts.statement && hasRegister,
+    schedule: parts.schedule && hasRegister,
+    account: parts.account,
+    admin: parts.admin && hasDoc2,
+  };
+  const pickedCount = Object.values(picked).filter(Boolean).length;
+  const settlementKind = picked.account && picked.admin ? 'both' : picked.account ? 'account' : picked.admin ? 'admin' : null;
+  const registerCount = registerBuckets.reduce((s, b) => s + b.rows.length, 0);
+  const registerAmount = registerBuckets.reduce((s, b) => s + b.totalAmount, 0);
+  const figuresAgree = registerCount === calc.grand.count && registerAmount === calc.grand.amountPaid;
+
+  // Learners who paid different amounts cannot be shown as one fee per pupil.
+  const listFeeUneven = registerBuckets.some((b) => new Set(b.rows.map((x) => Number(x.amount) || 0)).size > 1);
+
+  const buildSet = (embeddedPreview: boolean) => buildDocumentSet(
+    `${schoolName || cfg.documentTitle} · ${buildTermsSummary(calc.activeTerms)}`,
+    setSource,
+    registerBuckets,
+    picked,
+    settlementKind ? buildSheetHtml(settlementKind, false, embeddedPreview).html : null,
+  );
+
+  // One settlement for each term, always with both pages: printing one page must not
+  // replace the saved pair with it.
+  const settlementPapers = useMemo(
+    () => calc.activeTerms.map((term) => {
+      const one: SettlementConfig = { ...cfg, includedTerms: [term], scopeMode: 'single_term', activeTerm: term };
+      const figures = settle(one);
+      const ref = calc.activeTerms.length === 1 ? editingRef : null;
+      const built = buildSettlementHtml(one, figures, ref, hasDoc2 ? 'both' : 'account', false, false);
+      return {
+        term,
+        ref: built.docRef,
+        title: built.titleLabel,
+        html: built.html,
+        amount: figures.grand.rillcod,
+        studentCount: figures.grand.count,
+        config: one,
+      };
+    }),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [cfg, calc, hasDoc2, editingRef, schoolName, bankAccounts, currency, startYr, pageOrientation],
+  );
+  const registerPapers = useMemo(
+    () => setDocumentsToSave(setSource, registerBuckets, { statement: true, schedule: true }),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [registerBuckets, bankAccounts, currency, schoolName, preparedBy, logoSrc],
+  );
+  /** Is the copy in Saved documents the same as what is on screen? */
+  const savedState = (papers: Array<{ ref: string; amount: number; studentCount: number }>): 'saved' | 'changed' | 'none' => {
+    if (papers.length === 0) return 'none';
+    const copies = papers.map((p) => savedDocs.find((d) => d.ref === p.ref && !d.archived));
+    if (copies.some((c) => !c)) return 'none';
+    return papers.every((p, i) => copies[i]!.studentCount === p.studentCount && Math.round(copies[i]!.amount ?? 0) === Math.round(p.amount))
+      ? 'saved'
+      : 'changed';
+  };
+  const settlementSaved = savedState(settlementPapers);
+  const savedByPart = {
+    statement: savedState(registerPapers.filter((p) => p.role === 'statement')),
+    schedule: savedState(registerPapers.filter((p) => p.role === 'schedule')),
+    account: settlementSaved,
+    admin: settlementSaved,
   };
 
-  const saveToVaultOnly = () => {
-    const { docRef, titleLabel, html } = buildSheetHtml('both', false);
-    // The parent confirms the save (or says why it failed) once the database answers.
-    onDocumentPrinted?.({
-      ref: docRef,
-      title: titleLabel,
-      amount: calc.grand.rillcod,
-      studentCount: calc.grand.count,
-      html,
-      config: cfg,
-    });
+  const saveSet = () => {
+    if (settlementKind) {
+      for (const paper of settlementPapers) {
+        // The parent confirms the save (or says why it failed) once the database answers.
+        onDocumentPrinted?.({
+          ref: paper.ref,
+          title: paper.title,
+          amount: paper.amount,
+          studentCount: paper.studentCount,
+          html: paper.html,
+          config: paper.config,
+          ownTerm: settlementPapers.length > 1 ? { academicYear: String(startYr), termNumber: paper.term } : undefined,
+        });
+      }
+    }
+    // The learner list goes to the database with the papers made from it.
+    void flushFinanceWorkspace();
+    const papers = registerPapers.filter((p) => picked[p.role]);
+    if (papers.length > 0) onSaveStatements?.(papers);
+  };
+
+  const printSet = () => {
+    if (pickedCount === 0) {
+      toast.error('Tick at least one document to print.');
+      return;
+    }
+    printHtml(buildSet(false), { features: 'width=1100,height=780' });
+    saveSet();
   };
 
   const fileSlug = `${(cfg.documentTitle || 'settlement').toLowerCase().replace(/[^a-z0-9]+/g, '-').slice(0, 48)}-${startYr}`;
@@ -2055,10 +2149,10 @@ ${autoPrint ? '<script>window.onload = () => { setTimeout(() => window.print(), 
     toast.success(`Downloaded ${pages.length}-page PDF (.pdf · ${pageOrientation}).`);
   };
 
-  const liveCanvasDoc = useMemo(
-    () => buildSheetHtml(canvasTab, false, true),
+  const liveCanvasHtml = useMemo(
+    () => (pickedCount > 0 ? buildSet(true) : ''),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [cfg, calc, canvasTab, currency, startYr, pageOrientation],
+    [cfg, calc, picked.statement, picked.schedule, picked.account, picked.admin, registerBuckets, bankAccounts, currency, startYr, pageOrientation],
   );
 
   // Responsive A4 preview scaling (Portrait 800px / Landscape 1080px → fits any phone or desktop cleanly)
@@ -2066,7 +2160,7 @@ ${autoPrint ? '<script>window.onload = () => { setTimeout(() => window.print(), 
   const doc2PageCount = cfg.includeSchoolShareDoc === false
     ? 0
     : (cfg.doc2PerTerm !== false && calc.activeTerms.length > 1 ? calc.activeTerms.length : 1);
-  const pageCount = canvasTab === 'account' ? 1 : canvasTab === 'admin' ? Math.max(1, doc2PageCount) : 1 + doc2PageCount;
+  const pageCount = Math.max(1, (picked.statement ? 1 : 0) + (picked.schedule ? 1 : 0) + (picked.account ? 1 : 0) + (picked.admin ? doc2PageCount : 0));
   const defaultSheetH = pageOrientation === 'portrait'
     ? pageCount * 1060
     : pageCount * 760;
@@ -2082,7 +2176,7 @@ ${autoPrint ? '<script>window.onload = () => { setTimeout(() => window.print(), 
       <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border pb-3">
         <div>
           <h3 className="text-sm sm:text-base font-black text-foreground">
-            Split &amp; Settlement ({calc.rPct}% / {calc.sPct}%)
+            Term documents: SBS, CS and Settlement ({calc.rPct}% / {calc.sPct}%)
           </h3>
           <p className="text-[11px] text-muted-foreground">
             {cfg.documentTitle} · {cfg.sessionLabel}
@@ -2095,7 +2189,7 @@ ${autoPrint ? '<script>window.onload = () => { setTimeout(() => window.print(), 
               onClick={onBackToSbs}
               className="rounded-lg border border-primary/40 bg-primary/10 hover:bg-primary/15 px-2.5 py-1.5 text-[11px] font-black text-primary transition-colors"
             >
-              ← SBS Register
+              ← Edit learners
             </button>
           )}
           <button
@@ -2826,21 +2920,22 @@ ${autoPrint ? '<script>window.onload = () => { setTimeout(() => window.print(), 
               setTimeout(() => previewCardRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 60);
               return;
             }
-            openPrint(cfg.includeSchoolShareDoc !== false ? 'both' : 'account');
+            printSet();
           }}
           className="w-full sm:w-auto inline-flex min-h-11 items-center justify-center gap-1.5 rounded-xl bg-slate-900 hover:bg-slate-800 dark:bg-primary dark:text-primary-foreground px-4 py-2.5 text-xs font-black text-white shadow-sm transition-colors"
         >
           <PrinterIcon className="h-4 w-4" />
-          <span>{cfg.includeSchoolShareDoc !== false ? `Print Pack (${1 + doc2PageCount} Pages)` : 'Print Settlement'}</span>
+          <span>Print and save all ({pickedCount})</span>
         </button>
         <div className="grid grid-cols-2 sm:flex items-center gap-2">
           {onDocumentPrinted && (
             <button
               type="button"
-              onClick={saveToVaultOnly}
+              onClick={saveSet}
+              disabled={pickedCount === 0}
               className="inline-flex min-h-11 items-center justify-center gap-1.5 rounded-xl border border-emerald-600/35 bg-emerald-500/10 hover:bg-emerald-500/20 px-3.5 py-2 text-xs font-black text-emerald-800 dark:text-emerald-300 transition-colors"
             >
-              <span>Save Vault</span>
+              <span>Save all</span>
             </button>
           )}
           <button
@@ -2903,27 +2998,45 @@ ${autoPrint ? '<script>window.onload = () => { setTimeout(() => window.print(), 
               <span className="text-[10px] font-black uppercase tracking-wider text-primary mr-1">
                 Live Preview
               </span>
-              {(cfg.includeSchoolShareDoc !== false
-                ? [
-                  { id: 'both' as const, label: 'Both Pages' },
-                  { id: 'account' as const, label: `Doc 1 · Account` },
-                  { id: 'admin' as const, label: `Doc 2 · ${calc.sPct}% Admin` },
-                ]
-                : [
-                  { id: 'account' as const, label: `Account (${calc.rPct}%/${calc.sPct}%)` },
-                ]
-              ).map((tab) => (
-                <button
-                  key={tab.id}
-                  type="button"
-                  onClick={() => setCanvasTab(tab.id)}
-                  className={`px-2.5 py-1.5 rounded-lg text-[11px] font-black transition-colors ${canvasTab === tab.id
-                    ? 'bg-slate-900 text-white dark:bg-primary dark:text-primary-foreground'
-                    : 'border border-border bg-background text-muted-foreground hover:text-foreground'
+              {([
+                { id: 'statement' as const, label: 'SBS · Statement', off: !hasRegister },
+                { id: 'schedule' as const, label: 'CS · Learner list', off: !hasRegister },
+                { id: 'account' as const, label: 'SET · Doc 1', off: false },
+                { id: 'admin' as const, label: `SET · Doc 2 (${calc.sPct}%)`, off: !hasDoc2 },
+              ]).map((part) => (
+                <label
+                  key={part.id}
+                  className={`inline-flex min-h-10 sm:min-h-9 items-center gap-1.5 rounded-lg border px-2.5 text-[11px] font-black transition-colors ${part.off
+                    ? 'cursor-not-allowed border-dashed border-border text-muted-foreground opacity-60'
+                    : picked[part.id]
+                      ? 'cursor-pointer border-primary/50 bg-primary/10 text-primary'
+                      : 'cursor-pointer border-border bg-background text-muted-foreground hover:text-foreground'
                     }`}
                 >
-                  {tab.label}
-                </button>
+                  <input
+                    type="checkbox"
+                    checked={picked[part.id]}
+                    disabled={part.off}
+                    onChange={(e) => {
+                      const on = e.target.checked;
+                      setMeasuredSheetHeight(null);
+                      setParts((p) => ({ ...p, [part.id]: on }));
+                    }}
+                    className="h-4 w-4 accent-primary"
+                  />
+                  {part.label}
+                  {!part.off && onDocumentPrinted && (
+                    <span className={`text-[10px] font-bold ${savedByPart[part.id] === 'saved'
+                      ? 'text-emerald-700 dark:text-emerald-300'
+                      : savedByPart[part.id] === 'changed'
+                        ? 'text-amber-800 dark:text-amber-300'
+                        : 'text-muted-foreground'
+                      }`}
+                    >
+                      {savedByPart[part.id] === 'saved' ? 'Saved' : savedByPart[part.id] === 'changed' ? 'Changed since saved' : 'Not saved'}
+                    </span>
+                  )}
+                </label>
               ))}
             </div>
             <div className="flex flex-wrap items-center gap-1.5 shrink-0">
@@ -2984,10 +3097,11 @@ ${autoPrint ? '<script>window.onload = () => { setTimeout(() => window.print(), 
               </button>
               <button
                 type="button"
-                onClick={() => openPrint(canvasTab)}
+                onClick={printSet}
+                disabled={pickedCount === 0}
                 className="inline-flex min-h-9 items-center gap-1 rounded-lg bg-primary hover:bg-primary/90 px-3 py-1.5 text-[11px] font-black text-primary-foreground transition-colors"
               >
-                <PrinterIcon className="h-3.5 w-3.5" /> Print {canvasTab === 'both' ? 'Both' : canvasTab === 'account' ? 'Doc 1' : 'Doc 2'}
+                <PrinterIcon className="h-3.5 w-3.5" /> Print {pickedCount > 1 ? `all ${pickedCount}` : ''}
               </button>
               <button
                 type="button"
@@ -3007,6 +3121,33 @@ ${autoPrint ? '<script>window.onload = () => { setTimeout(() => window.print(), 
             </div>
           </div>
 
+          {(!hasRegister || !figuresAgree) && (
+            <div className="flex flex-wrap items-center gap-2 border-b border-amber-500/40 bg-amber-500/10 px-3 py-2">
+              <p className="min-w-[14rem] flex-1 text-xs font-semibold text-amber-900 dark:text-amber-200">
+                {!hasRegister
+                  ? 'No learners are entered for this section and term, so SBS and CS are left out.'
+                  : `These do not match: the learner list has ${registerCount} learners and ${fmtNaira(registerAmount, currency)}, the settlement has ${calc.grand.count} and ${fmtNaira(calc.grand.amountPaid, currency)}.`}
+              </p>
+              {hasRegister && registerCount === calc.grand.count && listFeeUneven ? null : hasRegister ? (
+                <button
+                  type="button"
+                  onClick={syncAllTermsFromRegisters}
+                  className="min-h-10 sm:min-h-8 rounded-lg border border-amber-600/40 bg-card px-3 text-[11px] font-black text-amber-900 dark:text-amber-200 hover:bg-amber-500/15"
+                >
+                  Use the learner list
+                </button>
+              ) : onBackToSbs && (
+                <button
+                  type="button"
+                  onClick={onBackToSbs}
+                  className="min-h-10 sm:min-h-8 rounded-lg border border-amber-600/40 bg-card px-3 text-[11px] font-black text-amber-900 dark:text-amber-200 hover:bg-amber-500/15"
+                >
+                  Add learners
+                </button>
+              )}
+            </div>
+          )}
+
           <div
             ref={previewWrapRef}
             className={`w-full overflow-auto bg-slate-200/90 dark:bg-slate-950/80 p-2.5 sm:p-4 ${previewFullscreen ? 'flex-1 rounded-b-xl' : 'max-h-[75vh]'}`}
@@ -3020,8 +3161,8 @@ ${autoPrint ? '<script>window.onload = () => { setTimeout(() => window.print(), 
             >
               <iframe
                 ref={iframeRef}
-                srcDoc={liveCanvasDoc.html}
-                title={liveCanvasDoc.titleLabel}
+                srcDoc={liveCanvasHtml}
+                title="Preview of the ticked documents"
                 scrolling="no"
                 onLoad={(e) => {
                   try {

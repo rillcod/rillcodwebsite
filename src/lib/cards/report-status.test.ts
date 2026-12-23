@@ -7,11 +7,11 @@ describe('Card Studio report filters', () => {
     expect(matchesReportFilter({ has_draft_report: true }, 'no_report')).toBe(false);
     expect(matchesReportFilter({ has_published_report: true }, 'no_report')).toBe(false);
   });
-  it('prioritizes published reports over drafts consistently', () => {
+  it('labels a mixed learner as published but still finds their draft', () => {
     const report = { has_published_report: true, has_draft_report: true };
     expect(reportBucket(report)).toBe('published');
     expect(matchesReportFilter(report, 'published')).toBe(true);
-    expect(matchesReportFilter(report, 'draft')).toBe(false);
+    expect(matchesReportFilter(report, 'draft')).toBe(true);
   });
   it('includes all states in All and drafts in Draft', () => {
     for (const report of [{}, { has_draft_report: true }, { has_published_report: true }]) {

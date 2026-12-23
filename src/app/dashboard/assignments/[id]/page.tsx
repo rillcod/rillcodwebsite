@@ -1,6 +1,7 @@
 // @refresh reset
 'use client';
 
+import { printHtml } from '@/lib/print/print-document';
 import { useState, useEffect } from 'react';
 import { useParams, useSearchParams } from 'next/navigation';
 import Link from 'next/link';
@@ -1489,9 +1490,7 @@ export default function AssignmentDetailPage() {
     const handlePrintAssignment = () => {
         const html = buildAssignmentHtml();
         if (!html) return;
-        const win = window.open('', '_blank');
-        win?.document.write(html);
-        win?.document.close();
+        printHtml(html);
     };
 
     const sendAssignmentByEmail = async () => {

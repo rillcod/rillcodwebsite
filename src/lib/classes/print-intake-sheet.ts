@@ -1,3 +1,4 @@
+import { printInFrame } from '@/lib/print/print-document';
 import { accessCardCodeForStudent, formatAccessCardCodeDisplay } from '@/lib/access-card-code';
 
 export interface PrintIntakeStudent {
@@ -351,31 +352,8 @@ export function openClassIntakeLetterheadPdf(opts: {
     return true;
   }
 
-  // Fallback when mobile/browser blocks popups: render into a hidden iframe & print directly
-  try {
-    const iframe = document.createElement('iframe');
-    iframe.style.position = 'fixed';
-    iframe.style.right = '0';
-    iframe.style.bottom = '0';
-    iframe.style.width = '0';
-    iframe.style.height = '0';
-    iframe.style.border = '0';
-    iframe.src = blobUrl;
-    document.body.appendChild(iframe);
-    iframe.onload = () => {
-      try {
-        iframe.contentWindow?.focus();
-        iframe.contentWindow?.print();
-      } finally {
-        setTimeout(() => {
-          iframe.remove();
-          URL.revokeObjectURL(blobUrl);
-        }, 15_000);
-      }
-    };
-    return true;
-  } catch {
-    URL.revokeObjectURL(blobUrl);
-    return false;
-  }
+  // Tabs are blocked: print it in place.
+  URL.revokeObjectURL(blobUrl);
+  printInFrame(html);
+  return true;
 }

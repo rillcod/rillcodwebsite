@@ -37,6 +37,7 @@ export function joinPrintableDocuments(title: string, htmls: string[]): string {
   const safeTitle = title.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
   return `<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${safeTitle}</title><style>
 html,body{margin:0;padding:0;background:#fff}
+@media screen{[class^="joined-doc-"]+[class^="joined-doc-"]{border-top:14px solid #cbd5e1}}
 ${styles.join('\n')}
 ${SAVED_VIEW_CSS}
 </style></head><body>${bodies.join('\n')}</body></html>`;

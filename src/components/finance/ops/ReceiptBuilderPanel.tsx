@@ -1,5 +1,6 @@
 'use client';
 
+import { printHtml } from '@/lib/print/print-document';
 import { useEffect, useMemo, useState } from 'react';
 import { toast } from 'sonner';
 import { useAuth } from '@/contexts/auth-context';
@@ -229,10 +230,7 @@ export function ReceiptBuilderPanel() {
     const savedNo = await handleSave({ silent: true });
     const finalRef = savedNo || form.reference.trim() || `RCPT-${Date.now().toString(36).toUpperCase()}`;
     const finalHtml = previewHtml.replaceAll('AUTO-GENERATED', finalRef);
-    w.document.write(finalHtml);
-    w.document.close();
-    w.focus();
-    setTimeout(() => w.print(), 650);
+    printHtml(finalHtml, { win: w });
     if (savedNo) toast.success(`Receipt ${savedNo} saved & opened for printing.`);
   };
 

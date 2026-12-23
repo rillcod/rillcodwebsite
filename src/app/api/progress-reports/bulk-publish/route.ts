@@ -5,9 +5,18 @@ import { createClient as createServerClient } from '@/lib/supabase/server';
 import { publishProgressReport } from '@/lib/reports/publish-service';
 import { queueProgressReportPublicationDelivery } from '@/lib/reports/publication-delivery';
 import { getTeacherClassScope } from '@/lib/server/teacher-class-scope';
+import { isStaleAcademicSession } from '@/lib/reports/academic-period';
 import { fetchAllReportRows } from '@/lib/school-reports/paginated-query';
 
 export const dynamic = 'force-dynamic';
+
+/** Long id lists make the request address too long for the database API. */
+const ID_BATCH = 150;
+const inBatches = <T,>(items: T[]): T[][] => {
+  const out: T[][] = [];
+  for (let i = 0; i < items.length; i += ID_BATCH) out.push(items.slice(i, i + ID_BATCH));
+  return out;
+};
 
 function adminClient() {
   return createClient(process.env.NEXT_PUBLIC_SUPABASE_URL!, process.env.SUPABASE_SERVICE_ROLE_KEY!);
@@ -33,28 +42,9 @@ export async function POST(request: NextRequest) {
         : typeof body.report_period === 'string' && body.report_period.trim()
           ? body.report_period.trim()
           : null;
-    const reportIds = Array.isArray(body.reportIds) ? body.reportIds.filter((value: unknown) => typeof value === 'string') : null;
-
-    let teacherStudentIds: string[] | null = null;
-    if (caller.role === 'teacher') {
-      // Class-owned students, not only reports this teacher authored — so handoffs
-      // still get bulk-published after term/class transfer.
-      const classScope = await getTeacherClassScope(admin as any, caller.id, caller.school_id ?? null);
-      if (classScope.classIds.length === 0) {
-        return NextResponse.json({ published: 0, skipped: 0, failures: [], message: 'No owned classes to publish for.' });
-      }
-      const { data: students, error: studentsError } = await admin
-        .from('portal_users')
-        .select('id')
-        .eq('role', 'student')
-        .in('class_id', classScope.classIds);
-      if (studentsError) throw studentsError;
-      const studentIds = (students ?? []).map((s: any) => s.id).filter(Boolean);
-      if (studentIds.length === 0) {
-        return NextResponse.json({ published: 0, skipped: 0, failures: [], message: 'No students in your classes.' });
-      }
-      teacherStudentIds = studentIds;
-    }
+    const reportIds: string[] | null = Array.isArray(body.reportIds)
+      ? [...new Set(body.reportIds.filter((value: unknown): value is string => typeof value === 'string'))] as string[]
+      : null;
     // Require both term + period when filtering by label so years never collide.
     // Without reportIds, refuse unscoped "publish everything" across sessions.
     if (term && !period) {
@@ -66,18 +56,37 @@ export async function POST(request: NextRequest) {
         error: 'Provide reportIds or both term + report_period (academic year) so sessions stay isolated.',
       }, { status: 400 });
     }
-    const { data: drafts, error: findError } = await fetchAllReportRows<any>((from, to) => {
-      let query = admin
-        .from('student_progress_reports')
-        .select('*')
-        .or('is_published.eq.false,is_published.is.null');
-      if (teacherStudentIds) query = query.in('student_id', teacherStudentIds);
-      if (term && period) query = query.eq('report_term', term).eq('report_period', period);
-      if (reportIds?.length) query = query.in('id', reportIds);
-      return query.order('id', { ascending: true }).range(from, to);
-    });
-    if (findError) throw findError;
-    if (!drafts?.length) return NextResponse.json({ published: 0, skipped: 0, failures: [], message: 'No matching drafts to publish.' });
+    let drafts: any[] = [];
+    for (const idBatch of reportIds?.length ? inBatches(reportIds) : [null]) {
+      const { data, error: findError } = await fetchAllReportRows<any>((from, to) => {
+        let query = admin
+          .from('student_progress_reports')
+          .select('*')
+          .or('is_published.eq.false,is_published.is.null');
+        if (term && period) query = query.eq('report_term', term).eq('report_period', period);
+        if (idBatch) query = query.in('id', idBatch);
+        return query.order('id', { ascending: true }).range(from, to);
+      });
+      if (findError) throw findError;
+      drafts.push(...(data ?? []));
+    }
+
+    if (caller.role === 'teacher' && drafts.length > 0) {
+      // Same rule as opening one report (canAccessProgressReport): written by this
+      // teacher, written for their class, or the learner is in their class now.
+      // Judging only by today's class silently dropped drafts of learners who moved.
+      const classScope = await getTeacherClassScope(admin as any, caller.id, caller.school_id ?? null);
+      const myClasses = new Set(classScope.classIds);
+      const undecided = drafts.filter((d) => d.teacher_id !== caller.id && !myClasses.has(d.class_id) && d.student_id);
+      const nowInMyClass = new Set<string>();
+      for (const batch of inBatches([...new Set(undecided.map((d) => String(d.student_id)))])) {
+        const { data: learners, error: learnersError } = await admin.from('portal_users').select('id, class_id').in('id', batch);
+        if (learnersError) throw learnersError;
+        for (const s of (learners ?? []) as any[]) if (s.class_id && myClasses.has(s.class_id)) nowInMyClass.add(s.id);
+      }
+      drafts = drafts.filter((d) => d.teacher_id === caller.id || myClasses.has(d.class_id) || nowInMyClass.has(d.student_id));
+    }
+    if (!drafts.length) return NextResponse.json({ published: 0, skipped: 0, failures: [], message: 'No matching drafts to publish.' });
 
     const failures: Array<{ id: string; student_name: string | null; issues: string[] }> = [];
     const deliveryWarnings: Array<{ id: string; student_name: string | null; status: string; failures: string[] }> = [];
@@ -86,7 +95,9 @@ export async function POST(request: NextRequest) {
     for (const draft of drafts as any[]) {
       // A class handoff and the publish transition are one guarded write. A
       // stale draft can therefore never change owner without being published.
-      const ownershipChanges = caller.role === 'teacher' && draft.teacher_id !== caller.id
+      // A finished term keeps the name of the teacher who taught it.
+      const isPastTerm = Boolean(draft.report_period) && isStaleAcademicSession(draft.report_term, draft.report_period);
+      const ownershipChanges = caller.role === 'teacher' && draft.teacher_id !== caller.id && !isPastTerm
         ? { teacher_id: caller.id, instructor_name: caller.full_name || draft.instructor_name || null }
         : {};
       const result = await publishProgressReport(

@@ -20,6 +20,8 @@ export type CoverageSection = 'all' | 'primary' | 'secondary' | 'junior_secondar
 export interface DocCoverage {
   variant: 'settlement_pack' | 'manual_sheet';
   section: CoverageSection;
+  /** Register papers only: the account statement (SBS) or the collection schedule (CS). */
+  role?: 'statement' | 'schedule';
   /** Sorted 'YYYY-T#' periods, e.g. ['2025-T2', '2025-T3']. Empty = unknown (never deduplicated). */
   periods: string[];
 }
@@ -54,10 +56,15 @@ export function periodLabel(period: string): string {
 function sectionFromRef(ref: string): CoverageSection {
   const r = `-${ref.toUpperCase()}-`;
   if (/-PRI-/.test(r)) return 'primary';
-  if (/-JSS-/.test(r)) return 'junior_secondary';
-  if (/-SSS-/.test(r)) return 'senior_secondary';
+  if (/-(JSS|JNR)-/.test(r)) return 'junior_secondary';
+  if (/-(SSS|SNR)-/.test(r)) return 'senior_secondary';
   if (/-SEC-/.test(r)) return 'secondary';
   return 'all';
+}
+
+/** An SBS and a CS for one term are two different papers, not copies of each other. */
+export function registerRole(ref: string): 'statement' | 'schedule' {
+  return /-COLL$/i.test(ref.trim()) ? 'schedule' : 'statement';
 }
 
 function asSection(v: unknown): CoverageSection | null {
@@ -77,11 +84,14 @@ export function deriveDocCoverage(row: {
   const meta = row.metadata ?? {};
   const variant = meta.variant;
   if (variant !== 'settlement_pack' && variant !== 'manual_sheet') return null;
+  const role = variant === 'manual_sheet' ? { role: registerRole(row.doc_ref) } : {};
 
   const explicit = meta.coverage;
   if (explicit && typeof explicit === 'object' && Array.isArray(explicit.periods)) {
     const periods = (explicit.periods as unknown[]).filter((p): p is string => typeof p === 'string' && /^\d{4}-T[123]$/.test(p));
-    return { variant, section: asSection(explicit.section) ?? 'all', periods: Array.from(new Set(periods)).sort() };
+    // Older saves recorded "all" for Junior and Senior sheets; the reference is right.
+    const recorded = asSection(explicit.section) ?? 'all';
+    return { variant, ...role, section: recorded === 'all' && variant === 'manual_sheet' ? sectionFromRef(row.doc_ref) : recorded, periods: Array.from(new Set(periods)).sort() };
   }
 
   const snap = meta.entry_snapshot && typeof meta.entry_snapshot === 'object' ? meta.entry_snapshot : {};
@@ -99,14 +109,14 @@ export function deriveDocCoverage(row: {
 
   // manual_sheet: a "Master Register" spans several terms whose split was never recorded.
   if (/master\s+register/i.test(row.term_label || '') || /-ALL-/i.test(`-${row.doc_ref}-`)) {
-    return { variant, section: 'all', periods: [] };
+    return { variant, ...role, section: 'all', periods: [] };
   }
   const period = makePeriod(year, snap.termNumber ?? meta.term_number);
-  return { variant, section: sectionFromRef(row.doc_ref), periods: period ? [period] : [] };
+  return { variant, ...role, section: sectionFromRef(row.doc_ref), periods: period ? [period] : [] };
 }
 
 export function coverageSlot(schoolId: string | null, c: DocCoverage): string {
-  return `${schoolId ?? '-'}|${c.variant}|${c.section}`;
+  return `${schoolId ?? '-'}|${c.variant}|${c.role ?? ''}|${c.section}`;
 }
 
 /**

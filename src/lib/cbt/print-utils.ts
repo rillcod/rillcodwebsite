@@ -1,5 +1,6 @@
 /** Shared helpers for CBT exam print sheets (create page + exam detail). */
 
+import { printHtml } from '@/lib/print/print-document';
 import {
   analyzeExamPaperLayout,
   buildSmartAdvisoryBarHtml,
@@ -796,23 +797,5 @@ ${staffPage}
 }
 
 export function openCbtPrintWindow(html: string): void {
-  const w = window.open('', '_blank', 'width=900,height=750');
-  if (!w) { alert('Pop-up blocked. Please allow pop-ups to print.'); return; }
-  w.document.write(html);
-  w.document.close();
-  w.focus();
-  let printed = false;
-  const printWhenReady = () => {
-    if (printed) return;
-    printed = true;
-    const doPrint = () => setTimeout(() => w.print(), 250);
-    if (w.requestAnimationFrame) w.requestAnimationFrame(doPrint);
-    else doPrint();
-  };
-  if (w.document.readyState === 'complete') {
-    printWhenReady();
-  } else {
-    w.addEventListener('load', printWhenReady, { once: true });
-    setTimeout(printWhenReady, 900);
-  }
+  printHtml(html, { features: 'width=900,height=750' });
 }

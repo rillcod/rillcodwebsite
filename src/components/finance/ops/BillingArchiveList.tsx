@@ -2,7 +2,7 @@
 
 import React, { useMemo, useState } from 'react';
 import { ShieldCheckIcon } from '@/lib/icons';
-import { coverageSlot, findDuplicateDocs, periodLabel, type DocCoverage } from '@/lib/billing/doc-coverage';
+import { coverageSlot, findDuplicateDocs, periodLabel, registerRole, type DocCoverage } from '@/lib/billing/doc-coverage';
 
 export interface BillingArchiveDocMeta {
   title: string;
@@ -71,6 +71,14 @@ const SECTION_NAMES: Record<string, string> = {
   senior_secondary: 'Senior Secondary',
 };
 
+/** An SBS made from the learner list is shown as SBS, not under the list's own name (CS). */
+function shownType<T extends string>(d: BillingArchiveDocItem<T>): T {
+  return (d.type === 'manual_sheet' && registerRole(d.ref) === 'statement' ? 'billing_statement' : d.type) as T;
+}
+
+/** Print order inside a term set: SBS, CS, Settlement. */
+const SET_ORDER = ['billing_statement', 'manual_sheet', 'settlement_pack'];
+
 const docKey = (d: BillingArchiveDocItem) => d.archiveId || d.ref;
 
 /** Sessions a document belongs to: its real coverage first, then the saved year. */
@@ -88,7 +96,7 @@ function termsOf(d: BillingArchiveDocItem): string[] {
 }
 
 function sortKey(d: BillingArchiveDocItem): string {
-  return `${d.type}|${d.coverage?.section ?? ''}|${d.coverage?.periods.join(',') || d.termNumber || '9'}|${d.ref}`;
+  return `${shownType(d)}|${d.coverage?.section ?? ''}|${d.coverage?.periods.join(',') || d.termNumber || '9'}|${d.ref}`;
 }
 
 /**
@@ -137,7 +145,7 @@ export function BillingArchiveList<TDocType extends string>({
   const docTypes = Object.keys(docMeta) as TDocType[];
   const q = archiveQuery.trim().toLowerCase();
   const filteredDocs = docs.filter((doc) => {
-    const matchType = archiveTypeFilter === 'all' || doc.type === archiveTypeFilter;
+    const matchType = archiveTypeFilter === 'all' || shownType(doc) === archiveTypeFilter;
     const matchTerm = (activeSession === 'all' || sessionOf(doc) === activeSession)
       && (termFilter === 'all' || termsOf(doc).includes(termFilter));
     const matchQuery =
@@ -146,7 +154,7 @@ export function BillingArchiveList<TDocType extends string>({
       doc.ref.toLowerCase().includes(q) ||
       doc.term.toLowerCase().includes(q) ||
       (doc.invoiceNumber || '').toLowerCase().includes(q) ||
-      (docMeta[doc.type]?.title || '').toLowerCase().includes(q);
+      (docMeta[shownType(doc)]?.title || '').toLowerCase().includes(q);
     return matchType && matchTerm && matchQuery;
   });
 
@@ -174,7 +182,20 @@ export function BillingArchiveList<TDocType extends string>({
       const viewable = Array.from(sets.values())
         .filter((s) => s.length > 1)
         .map((s) => [...s].sort((a, b) => sortKey(a).localeCompare(sortKey(b))));
-      return { key, ...g, docs: sorted, viewable };
+      // Different papers of one section and term: SBS, CS and Settlement opened together.
+      const termSets = new Map<string, BillingArchiveDocItem<TDocType>[]>();
+      for (const slot of sets.values()) {
+        for (const d of slot) {
+          if (d.coverage!.periods.length !== 1) continue;
+          const k = `${d.coverage!.periods[0]}|${d.coverage!.section}`;
+          termSets.set(k, [...(termSets.get(k) ?? []), d]);
+        }
+      }
+      const together = Array.from(termSets.entries())
+        .filter(([, s]) => s.length > 1)
+        .sort(([a], [b]) => a.localeCompare(b))
+        .map(([, s]) => [...s].sort((a, b) => SET_ORDER.indexOf(shownType(a)) - SET_ORDER.indexOf(shownType(b))));
+      return { key, ...g, docs: sorted, viewable, together };
     });
 
   return (
@@ -298,8 +319,23 @@ export function BillingArchiveList<TDocType extends string>({
             <p className="flex-1 min-w-[12rem] text-xs font-black text-foreground">
               {group.school || 'School not recorded'} <span className="font-semibold text-muted-foreground">· {group.session}</span>
             </p>
+            {onViewAsOne && group.together.map((set) => {
+              const what = [SECTION_NAMES[set[0].coverage!.section], periodLabel(set[0].coverage!.periods[0]).split(' · ')[0]].filter(Boolean).join(' ');
+              const codes = set.map((d) => docMeta[shownType(d)]?.code).join(' + ');
+              return (
+                <button
+                  key={`${group.key}-set-${set[0].ref}`}
+                  type="button"
+                  onClick={() => onViewAsOne(set, `${group.school} · ${what} · ${group.session}`)}
+                  title={`Opens ${set.map((d) => d.ref).join(', ')} together, ready to print`}
+                  className="min-h-10 sm:min-h-8 px-2.5 rounded-lg bg-primary text-[11px] font-black text-primary-foreground hover:bg-primary/90"
+                >
+                  Print set · {what} ({codes})
+                </button>
+              );
+            })}
             {onViewAsOne && group.viewable.map((set) => {
-              const name = [SECTION_NAMES[set[0].coverage!.section], docMeta[set[0].type]?.short].filter(Boolean).join(' ');
+              const name = [SECTION_NAMES[set[0].coverage!.section], docMeta[shownType(set[0])]?.short].filter(Boolean).join(' ');
               return (
                 <button
                   key={`${group.key}-${set[0].ref}`}
@@ -314,7 +350,7 @@ export function BillingArchiveList<TDocType extends string>({
             })}
           </div>
           {group.docs.map((doc) => {
-            const meta = docMeta[doc.type] ?? Object.values(docMeta)[0];
+            const meta = docMeta[shownType(doc)] ?? Object.values(docMeta)[0];
             const isEditingThis = editingRef === doc.ref;
             const isRecallingThis = recallingRef === doc.ref;
             const replacedBy = duplicates.get(docKey(doc)) ?? (doc.archived ? doc.replacedBy : undefined);
@@ -329,7 +365,7 @@ export function BillingArchiveList<TDocType extends string>({
                   ? 'bg-sky-500/10 text-sky-600 dark:text-sky-400'
                   : doc.type === 'fee_slips'
                     ? 'bg-fuchsia-500/10 text-fuchsia-600 dark:text-fuchsia-400'
-                    : doc.type === 'manual_sheet'
+                    : shownType(doc) === 'manual_sheet'
                       ? 'bg-amber-500/10 text-amber-700 dark:text-amber-300'
                       : doc.type === 'settlement_pack'
                         ? 'bg-indigo-500/10 text-indigo-700 dark:text-indigo-300'

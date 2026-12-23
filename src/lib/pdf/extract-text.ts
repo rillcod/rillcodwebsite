@@ -17,6 +17,7 @@ export async function extractPdfText(
   file: File,
   maxChars = 28_000,
   onProgress?: (msg: string) => void,
+  options?: { ocr?: boolean },
 ): Promise<string> {
   const buf = await file.arrayBuffer();
   const pdfjs: any = await import('pdfjs-dist/legacy/build/pdf.mjs');
@@ -95,7 +96,7 @@ export async function extractPdfText(
   const text = pagesOut.join('\n\n').trim();
 
   // Enough embedded text? Done — no OCR needed.
-  if (text.length >= 80) {
+  if (text.length >= 80 || options?.ocr === false) {
     try { doc.destroy?.(); } catch { /* ignore */ }
     return text.slice(0, maxChars).trim();
   }
@@ -133,4 +134,38 @@ export async function extractPdfText(
   }
 
   return `${text}${ocr}`.slice(0, maxChars).trim();
+}
+
+/** Pages of a scanned PDF as pictures, for a reader that can see rows and columns. */
+export async function renderPdfPages(
+  file: File,
+  maxPages = 12,
+  onProgress?: (msg: string) => void,
+): Promise<string[]> {
+  const pdfjs: any = await import('pdfjs-dist/legacy/build/pdf.mjs');
+  pdfjs.GlobalWorkerOptions.workerSrc = '/pdfjs/pdf.worker.min.mjs';
+  const doc = await pdfjs.getDocument({ data: await file.arrayBuffer() }).promise;
+  const pages: string[] = [];
+  try {
+    const count = Math.min(doc.numPages, maxPages);
+    if (doc.numPages > maxPages) onProgress?.(`Only the first ${maxPages} of ${doc.numPages} pages will be read.`);
+    for (let p = 1; p <= count; p++) {
+      onProgress?.(`Preparing page ${p} of ${count}…`);
+      const page = await doc.getPage(p);
+      const base = page.getViewport({ scale: 1 });
+      const viewport = page.getViewport({ scale: 1700 / Math.max(base.width, base.height) });
+      const canvas = document.createElement('canvas');
+      canvas.width = Math.round(viewport.width);
+      canvas.height = Math.round(viewport.height);
+      const ctx = canvas.getContext('2d');
+      if (!ctx) continue;
+      ctx.fillStyle = '#ffffff';
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+      await page.render({ canvasContext: ctx, viewport }).promise;
+      pages.push(canvas.toDataURL('image/jpeg', 0.85));
+    }
+  } finally {
+    try { doc.destroy?.(); } catch { /* ignore */ }
+  }
+  return pages;
 }

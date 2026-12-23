@@ -5,7 +5,7 @@ import { permanentWipePortalUsers } from '@/lib/students/permanent-wipe';
 import { isTeacherIsolationOn } from '@/lib/server/teacher-scope';
 import { getTeacherClassScope } from '@/lib/server/teacher-class-scope';
 import { SELECT } from '@/lib/supabase/embed-hints';
-import { fetchAllSupabaseRows } from '@/lib/supabase/fetch-all-rows';
+import { fetchAllSupabaseRows, fetchRowsByIds } from '@/lib/supabase/fetch-all-rows';
 import { preparePortalStructure } from '@/lib/portal/ensure-structure';
 import { getProtectedAcademicEvidence, protectedAcademicEvidenceMessage } from '@/lib/students/protected-academic-evidence';
 import { logAudit } from '@/lib/audit/log';
@@ -84,6 +84,7 @@ export async function GET(request: NextRequest) {
     // Teachers and school managers are always campus-scoped. Only admins see the global list.
     // (`scoped=true` remains accepted for backwards-compatible clients.)
     const applySchoolScope = caller.role === 'school' || caller.role === 'teacher';
+    let scopedIds: string[] | null = null;
     if (caller.role === 'school' && !caller.school_id) {
       return NextResponse.json({ data: [], total: 0 });
     }
@@ -135,7 +136,9 @@ export async function GET(request: NextRequest) {
 
           const studentIds = Array.from(studentIdSet);
           if (studentIds.length > 0) {
-            query = query.in('id', studentIds) as any;
+            // Applied in parts when the rows are read: a teacher with several
+            // hundred past and present learners overflows a single request.
+            scopedIds = studentIds;
           } else if (!isolated) {
             // Classes exist but no students yet — scope to school so teacher can see all
             query = query.in('school_id', assignedIds) as any;
@@ -147,7 +150,7 @@ export async function GET(request: NextRequest) {
           // Isolation on with no personal classes → only students this teacher authored
           // reports for; otherwise nothing (never the whole school).
           const ids = Array.from(reportedStudentIds);
-          query = query.in('id', ids.length ? ids : [NO_MATCH_UUID]) as any;
+          scopedIds = ids.length ? ids : [NO_MATCH_UUID];
         } else {
           // No personal classes set up — fall back to school-level scoping.
           // Also include any report-authored students not captured by school scope.
@@ -182,12 +185,24 @@ export async function GET(request: NextRequest) {
       }
     }
 
-    if (limit) query = query.limit(limit) as any;
+    if (limit && !scopedIds) query = query.limit(limit) as any;
 
     let rows: any[] = [];
     let loadError: { message: string } | null = null;
 
-    if (limit) {
+    if (scopedIds) {
+      const inScope = await fetchRowsByIds<any>(scopedIds, (ids) => {
+        let part = admin.from('portal_users').select(SELECT.portalUsersListWithClass).in('id', ids);
+        if (deletedOnly) part = part.eq('is_deleted', true) as typeof part;
+        else if (!includeDeleted) part = part.eq('is_deleted', false) as typeof part;
+        if (roleFilter) part = part.eq('role', roleFilter) as typeof part;
+        if (classFilter) part = part.eq('class_id', classFilter) as typeof part;
+        return part;
+      });
+      rows = inScope.data.sort((a, b) => String(a.full_name ?? '').localeCompare(String(b.full_name ?? '')));
+      if (limit) rows = rows.slice(0, limit);
+      loadError = inScope.error;
+    } else if (limit) {
       const { data, error } = await query;
       rows = data ?? [];
       loadError = error;

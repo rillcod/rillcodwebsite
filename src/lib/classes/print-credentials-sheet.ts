@@ -208,39 +208,8 @@ export function openClassCredentialsPrintSheet(input: {
   includeRc?: boolean;
 }): boolean {
   if (!input.students.length || typeof window === 'undefined') return false;
-  const html = buildCredentialsHtml({ ...input, autoPrint: true });
-  const win = window.open('', '_blank');
-  if (win) {
-    openPrintWindow(html, win);
-    return true;
-  }
-
-  try {
-    const iframe = document.createElement('iframe');
-    iframe.style.position = 'fixed';
-    iframe.style.right = '0';
-    iframe.style.bottom = '0';
-    iframe.style.width = '0';
-    iframe.style.height = '0';
-    iframe.style.border = '0';
-    document.body.appendChild(iframe);
-    const doc = iframe.contentWindow?.document;
-    if (!doc) {
-      iframe.remove();
-      return false;
-    }
-    doc.open();
-    doc.write(buildCredentialsHtml({ ...input, autoPrint: false }));
-    doc.close();
-    setTimeout(() => {
-      iframe.contentWindow?.focus();
-      iframe.contentWindow?.print();
-      setTimeout(() => iframe.remove(), 1500);
-    }, 250);
-    return true;
-  } catch {
-    return false;
-  }
+  openPrintWindow(buildCredentialsHtml({ ...input, autoPrint: true }));
+  return true;
 }
 
 /**

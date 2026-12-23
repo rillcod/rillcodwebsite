@@ -1,5 +1,6 @@
 'use client';
 
+import { printCertificate } from '@/lib/print/print-document';
 import React, { useRef, useState, useEffect } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { 
@@ -84,16 +85,7 @@ export function CertificateCard({ cert }: CertificateProps) {
     };
 
     const handlePrint = () => {
-        const style = document.createElement('style');
-        style.id = '__cert-landscape-print';
-        style.textContent = '@page { size: A4 landscape; margin: 0; }';
-        document.head.appendChild(style);
-        document.body.setAttribute('data-printing', 'certificate');
-        window.print();
-        setTimeout(() => {
-            document.getElementById('__cert-landscape-print')?.remove();
-            document.body.removeAttribute('data-printing');
-        }, 500);
+        printCertificate();
     };
 
     const handleCopyCertNumber = async () => {

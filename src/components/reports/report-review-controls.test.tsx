@@ -29,7 +29,8 @@ describe('report review controls', () => {
     expect(list).toContain("unloadedGradeIds.has(s.id) ? 'Grade unavailable' : 'No report'");
     expect(list).toContain('Retry grades');
     expect(list).not.toContain("r.overall_grade ?? '?'");
-    expect(page).toContain("{ data: [], error: { message: 'Grades could not be loaded' } }");
-    expect(page).toContain('chunk.forEach(id => failedGradeIds.add(id))');
+    // A failed read marks the affected students; it is never shown as "No report".
+    expect(page).toContain('setTermLoadError(termResult.error)');
+    expect(page).toContain('setUnloadedGradeIds(new Set(termResult.error ? studs.map((s) => s.id) : cohortFailed ? cohortIds : []))');
   });
 });

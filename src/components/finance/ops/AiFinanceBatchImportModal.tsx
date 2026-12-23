@@ -3,7 +3,9 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { toast } from 'sonner';
-import { financeStore } from '@/lib/finance/workspace-sync';
+import { financeStore, flushFinanceWorkspace } from '@/lib/finance/workspace-sync';
+import { nameTokenKey, termOfDate, type FinanceRowFlag } from '@/lib/finance/extract-finance-rows';
+import { mergeRegisterRows } from '@/lib/finance/merge-register';
 import { SparklesIcon, TrashIcon, XMarkIcon, CheckCircleIcon, ArrowPathIcon } from '@/lib/icons';
 import { extractDocumentText, prepareFinanceFilePayload } from '@/lib/files/extract-document-text';
 import {
@@ -29,6 +31,8 @@ interface ReviewRow {
   receipt_no: string;
   payment_date: string;
   source_file: string;
+  /** Why this row should be looked at before saving */
+  flags?: FinanceRowFlag[];
   /** Preserved when a saved register is re-opened for review so the system-student link is never lost on save */
   orig_uid?: string;
   student_id?: string | null;
@@ -87,20 +91,25 @@ const AI_GRADE_GROUPS = [
   { label: 'Nursery (Primary Section)', classes: ['Creche', 'Nursery 1', 'Nursery 2', 'Nursery 3', 'Reception'] },
   { label: 'Primary (Basic 1–6)', classes: ['Basic 1', 'Basic 2', 'Basic 3', 'Basic 4', 'Basic 5', 'Basic 6'] },
   { label: 'Junior Secondary (JSS 1–3)', classes: ['JSS 1', 'JSS 2', 'JSS 3'] },
-  { label: 'Senior Secondary (SSS 1–3)', classes: ['SSS 1', 'SSS 2', 'SSS 3'] },
+  { label: 'Senior Secondary (SS 1–3)', classes: ['SS 1', 'SS 2', 'SS 3'] },
 ];
 
 function inferSectionFromClass(cls: string): ExtractedSection {
   return classifyBillingSection(cls);
 }
 
-function decipherTermAndYearFromDate(iso: string): { term: SettlementTermKey; year: string } | null {
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(iso)) return null;
-  const yr = parseInt(iso.slice(0, 4), 10);
-  const mo = parseInt(iso.slice(5, 7), 10);
-  const term: SettlementTermKey = mo >= 9 ? '1' : mo <= 4 ? '2' : '3';
-  const year = String(mo <= 8 ? yr - 1 : yr);
-  return { term, year };
+const decipherTermAndYearFromDate = termOfDate;
+
+/** What to check on this row, in plain words. Empty when nothing is wrong. */
+function rowWarnings(r: ReviewRow): string[] {
+  const out: string[] = [];
+  if (!r.student_name.trim()) out.push('No name');
+  if (!r.class_label.trim()) out.push('No class');
+  if (!r.amount || r.amount <= 0) out.push('No fee');
+  else if (r.flags?.includes('fee_guessed')) out.push('Fee was blank, usual fee filled in');
+  if (!r.receipt_no.trim()) out.push('No receipt number');
+  if (r.flags?.includes('date_other_term')) out.push('Date is not in this term');
+  return out;
 }
 
 function fmtDmy(iso?: string): string {
@@ -123,16 +132,6 @@ const SESSION_YEAR_OPTIONS = ['2023', '2024', '2025', '2026', '2027', '2028'];
 
 function termLabel(t: SettlementTermKey): string {
   return t === '1' ? '1st Term' : t === '2' ? '2nd Term' : '3rd Term';
-}
-
-function nameTokenKey(name: string): string {
-  return name
-    .toLowerCase()
-    .replace(/[^a-z0-9\s]/g, ' ')
-    .split(/\s+/)
-    .filter((t) => t.length > 1)
-    .sort()
-    .join(' ');
 }
 
 function computeAuditChecksum(schoolId: string, year: string, term: SettlementTermKey, rows: ManualSheetEntry[]): string {
@@ -193,7 +192,10 @@ export function AiFinanceBatchImportModal({
   const [extracting, setExtracting] = useState(false);
   const [statusText, setStatusText] = useState('');
   const [rows, setRows] = useState<ReviewRow[]>([]);
-  const [mergeMode, setMergeMode] = useState<'append' | 'replace'>('replace');
+  // New files are added to what is saved. Only a saved list re-opened here replaces itself.
+  const [mergeMode, setMergeMode] = useState<'append' | 'replace'>('append');
+  const [unreadLines, setUnreadLines] = useState<Array<{ file: string; line: string }>>([]);
+  const [failedFiles, setFailedFiles] = useState<Array<{ name: string; reason: string }>>([]);
   const [syncSettlement, setSyncSettlement] = useState(true);
   const [aiUsed, setAiUsed] = useState(false);
   const [showPasteBox, setShowPasteBox] = useState(false);
@@ -292,6 +294,7 @@ export function AiFinanceBatchImportModal({
       if (Array.isArray(d.rows) && d.rows.length > 0) {
         setRows(d.rows);
         setLoadedScopeKeys(Array.isArray(d.scope) ? d.scope : []);
+        setMergeMode(Array.isArray(d.scope) && d.scope.length > 0 ? 'replace' : 'append');
         setDraftInfo(null);
         setWizardStep(2);
         toast.success(`Resumed your unsaved Review (${d.rows.length} rows).`);
@@ -385,17 +388,20 @@ export function AiFinanceBatchImportModal({
     return dups;
   }, [rows]);
 
-  const issueStats = useMemo(() => {
-    let missingClass = 0;
-    let missingReceipt = 0;
-    let missingFee = 0;
-    for (const r of rows) {
-      if (!r.class_label.trim()) missingClass++;
-      if (!r.receipt_no.trim()) missingReceipt++;
-      if (!r.amount || r.amount <= 0) missingFee++;
+  const needsCheck = useMemo(() => rows.filter((r) => rowWarnings(r).length > 0).length, [rows]);
+
+  // How many learners each of these terms already has saved, so adding or replacing is a clear choice
+  const savedCounts = useMemo(() => {
+    const out = new Map<string, number>();
+    if (!open || !schoolId || typeof window === 'undefined') return out;
+    for (const t of termYearTabs) {
+      try {
+        const list = JSON.parse(localStorage.getItem(`rillcod_manual_collection_sheet_${schoolId}_${t.year}_T${t.term}`) || '[]');
+        if (Array.isArray(list) && list.length > 0) out.set(t.key, list.length);
+      } catch { /* ignore */ }
     }
-    return { missingClass, missingReceipt, missingFee, total: missingClass + missingReceipt + missingFee };
-  }, [rows]);
+    return out;
+  }, [open, schoolId, termYearTabs]);
 
   const buckets = useMemo(() => {
     const sortRows = (list: ReviewRow[]) => {
@@ -446,7 +452,7 @@ export function AiFinanceBatchImportModal({
     const filteredRows = rows.filter((r) => {
       if (activeFileFilter !== 'all' && (r.source_file || 'Upload') !== activeFileFilter) return false;
       if (activeTermYearFilter !== 'all' && `${r.academic_year}|${r.term_number}` !== activeTermYearFilter) return false;
-      if (onlyIssues && r.class_label.trim() && r.receipt_no.trim() && r.amount > 0) return false;
+      if (onlyIssues && rowWarnings(r).length === 0) return false;
       if (q) {
         const hay = `${r.student_name} ${r.class_label} ${r.receipt_no} ${r.payment_date}`.toLowerCase();
         if (!hay.includes(q)) return false;
@@ -480,6 +486,47 @@ export function AiFinanceBatchImportModal({
 
   if (!open || typeof document === 'undefined') return null;
 
+  /** One request to the reader. Files, scanned pages, photos and pasted text all come through here. */
+  const readPayload = async (payload: { name: string; text: string; imageDataUrl?: string }) => {
+    const res = await fetch('/api/ai/finance-extract', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        schoolName,
+        defaultAcademicYear: academicYear,
+        defaultTerm: termNumber,
+        forcedTerm: forcedTermMode === 'auto' ? '' : forcedTermMode,
+        defaultRate: parseFloat(defaultRate) || 0,
+        files: [payload],
+      }),
+    });
+    const json = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(json.error || 'The reader did not answer. Please try again.');
+    if (json.aiUsed) setAiUsed(true);
+    if (json.cutShort) toast.warning(`${payload.name} is long and the answer was cut short. Check that the last learners are here.`);
+    const found: ReviewRow[] = (Array.isArray(json.rows) ? json.rows : []).map((r: any, idx: number) => {
+      const cls = normalizeCollectionClass(String(r.class_label || ''));
+      return {
+        uid: `ai-${Date.now()}-${idx}-${Math.random().toString(36).slice(2, 8)}`,
+        student_name: smartTitleCaseName(String(r.student_name || '')),
+        class_label: cls,
+        section: cls
+          ? classifyBillingSection(cls)
+          : (r.section === 'junior_secondary' || r.section === 'senior_secondary' ? r.section : 'primary'),
+        term_number: r.term_number === '2' || r.term_number === '3' ? r.term_number : '1',
+        academic_year: String(r.academic_year || academicYear),
+        amount: Number(r.amount) || 0,
+        receipt_no: String(r.receipt_no || '').trim(),
+        payment_date: String(r.payment_date || '').trim(),
+        source_file: payload.name,
+        ...(Array.isArray(r.flags) && r.flags.length > 0 ? { flags: r.flags } : {}),
+      };
+    });
+    const missed: string[] = Array.isArray(json.unread) ? json.unread.map(String) : [];
+    if (missed.length > 0) setUnreadLines((prev) => [...prev, ...missed.map((line) => ({ file: payload.name, line }))]);
+    return found;
+  };
+
   const handleFilesSelected = async (fileList: FileList | null) => {
     if (!fileList || fileList.length === 0) return;
     if (!schoolId) {
@@ -487,103 +534,64 @@ export function AiFinanceBatchImportModal({
       return;
     }
     const files = Array.from(fileList).slice(0, 12);
+    if (fileList.length > files.length) toast.info('Reading the first 12 files. Add the rest after.');
     setExtracting(true);
-    setStatusText(`Reading ${files.length} file${files.length === 1 ? '' : 's'}…`);
+    setFailedFiles([]);
 
-    let totalExtracted = 0;
-    let succeededFiles = 0;
-    const failedNames: string[] = [];
+    let total = 0;
+    let readFiles = 0;
+    const failed: Array<{ name: string; reason: string }> = [];
 
     try {
-      // Process each file sequentially so multi-document uploads are isolated, reliable, and never time out together
+      // One file at a time, so a bad file never affects the others
       for (let i = 0; i < files.length; i++) {
         const f = files[i];
-        setStatusText(`File ${i + 1}/${files.length}: Reading ${f.name}…`);
+        const say = (msg: string) => setStatusText(`File ${i + 1} of ${files.length}: ${msg}`);
+        say(`Opening ${f.name}…`);
         try {
-          const prepared = await prepareFinanceFilePayload(f, (msg) => setStatusText(`File ${i + 1}/${files.length}: ${msg}`));
-          if (prepared.text.length < 5 && !prepared.imageDataUrl) {
-            failedNames.push(f.name);
-            continue;
-          }
-
-          setStatusText(`File ${i + 1}/${files.length}: Extracting rows from ${f.name}…`);
-          const res = await fetch('/api/ai/finance-extract', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({
-              schoolName,
-              defaultAcademicYear: academicYear,
-              defaultTerm: termNumber,
-              forcedTerm: forcedTermMode === 'auto' ? '' : forcedTermMode,
-              defaultRate: parseFloat(defaultRate) || 0,
-              files: [prepared],
-            }),
-          });
-          let json = await res.json().catch(() => ({}));
-          if (!res.ok) throw new Error(json.error || `Failed on ${f.name}`);
-
-          // 2nd-pass OCR safety net if Vision AI returned 0 rows on an uploaded photo
-          if ((!Array.isArray(json.rows) || json.rows.length === 0) && prepared.imageDataUrl) {
-            setStatusText(`File ${i + 1}/${files.length}: Running backup OCR on ${f.name}…`);
-            const ocr = await extractDocumentText(f, 32_000, (m) => setStatusText(m), { preserveLines: true });
-            if (ocr.text.trim().length >= 5) {
-              const retryRes = await fetch('/api/ai/finance-extract', {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({
-                  schoolName,
-                  defaultAcademicYear: academicYear,
-                  defaultTerm: termNumber,
-                  forcedTerm: forcedTermMode === 'auto' ? '' : forcedTermMode,
-                  defaultRate: parseFloat(defaultRate) || 0,
-                  files: [{ name: f.name, text: ocr.text }],
-                }),
-              });
-              if (retryRes.ok) json = await retryRes.json().catch(() => json);
+          const prepared = await prepareFinanceFilePayload(f, say);
+          const found: ReviewRow[] = [];
+          if (prepared.pageImages) {
+            const badPages: number[] = [];
+            for (let p = 0; p < prepared.pageImages.length; p++) {
+              say(`Reading page ${p + 1} of ${prepared.pageImages.length}…`);
+              try {
+                found.push(...await readPayload({ name: f.name, text: '', imageDataUrl: prepared.pageImages[p] }));
+              } catch {
+                badPages.push(p + 1);
+              }
             }
-          }
-
-          const incoming: ReviewRow[] = (Array.isArray(json.rows) ? json.rows : []).map((r: any, idx: number) => {
-            const normClass = normalizeCollectionClass(String(r.class_label || ''));
-            return {
-              uid: `ai-${Date.now()}-${i}-${idx}-${Math.random().toString(36).slice(2, 6)}`,
-              student_name: smartTitleCaseName(String(r.student_name || '')),
-              class_label: normClass,
-              section: normClass
-                ? classifyBillingSection(normClass)
-                : (r.section === 'junior_secondary' || r.section === 'senior_secondary' ? r.section : 'primary'),
-              term_number: r.term_number === '2' || r.term_number === '3' ? r.term_number : '1',
-              academic_year: String(r.academic_year || academicYear),
-              amount: Number(r.amount) || 0,
-              receipt_no: String(r.receipt_no || '').trim(),
-              payment_date: String(r.payment_date || '').trim(),
-              source_file: f.name,
-            };
-          });
-
-          if (incoming.length > 0) {
-            if (json.aiUsed) setAiUsed(true);
-            setRows((prev) => [...prev, ...incoming]);
-            totalExtracted += incoming.length;
-            succeededFiles++;
+            if (badPages.length > 0 && found.length > 0) {
+              failed.push({ name: f.name, reason: `Page ${badPages.join(', ')} could not be read. The other pages are here.` });
+            }
           } else {
-            failedNames.push(f.name);
+            if (prepared.text.length < 5 && !prepared.imageDataUrl) throw new Error('The file looks empty.');
+            say(`Reading learners in ${f.name}…`);
+            found.push(...await readPayload(prepared));
           }
-        } catch {
-          failedNames.push(f.name);
+
+          // A photo the picture reader could not make out: try plain text reading once
+          if (found.length === 0 && prepared.imageDataUrl) {
+            say(`Trying another way to read ${f.name}…`);
+            const ocr = await extractDocumentText(f, 32_000, say, { preserveLines: true });
+            if (ocr.text.trim().length >= 5) found.push(...await readPayload({ name: f.name, text: ocr.text }));
+          }
+
+          if (found.length === 0) throw new Error('No learners were found in it. Try a clearer copy.');
+          setRows((prev) => [...prev, ...found]);
+          total += found.length;
+          readFiles++;
+        } catch (err) {
+          failed.push({ name: f.name, reason: err instanceof Error ? err.message : 'It could not be read.' });
         }
       }
 
-      if (totalExtracted === 0) {
-        toast.error('No student rows could be extracted. Try a clearer PDF, Excel, Word, CSV, or photo.');
+      setFailedFiles(failed);
+      if (total === 0) {
+        toast.error(failed[0]?.reason || 'No learners could be read.');
         return;
       }
-
-      if (failedNames.length > 0) {
-        toast.warning(`Extracted ${totalExtracted} rows from ${succeededFiles} file(s). Could not read: ${failedNames.join(', ')}.`);
-      } else {
-        toast.success(`Extracted ${totalExtracted} student row${totalExtracted === 1 ? '' : 's'} from ${succeededFiles} file${succeededFiles === 1 ? '' : 's'}.`);
-      }
+      toast.success(`Read ${total} learner${total === 1 ? '' : 's'} from ${readFiles} file${readFiles === 1 ? '' : 's'}. Check them, then save.`);
       setActiveFileFilter('all');
       setActiveTermYearFilter('all');
       setWizardStep(2);
@@ -597,7 +605,7 @@ export function AiFinanceBatchImportModal({
   const handleExtractPastedText = async () => {
     const cleaned = pasteText.trim();
     if (cleaned.length < 5) {
-      toast.error('Paste some student names, amounts, or receipt rows first.');
+      toast.error('Paste some names, amounts or receipts first.');
       return;
     }
     if (!schoolId) {
@@ -605,46 +613,20 @@ export function AiFinanceBatchImportModal({
       return;
     }
     setExtracting(true);
-    setStatusText('AI is extracting names, classes, amounts, receipts & dates from pasted text…');
+    setStatusText('Reading the pasted list…');
     try {
-      const res = await fetch('/api/ai/finance-extract', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          schoolName,
-          defaultAcademicYear: academicYear,
-          defaultTerm: termNumber,
-          forcedTerm: forcedTermMode === 'auto' ? '' : forcedTermMode,
-          defaultRate: parseFloat(defaultRate) || 0,
-          files: [{ name: 'Pasted List', text: cleaned }],
-        }),
-      });
-      const json = await res.json().catch(() => ({}));
-      if (!res.ok) throw new Error(json.error || 'AI extraction failed');
-      const incoming: ReviewRow[] = (Array.isArray(json.rows) ? json.rows : []).map((r: any, idx: number) => ({
-        uid: `ai-paste-${Date.now()}-${idx}-${Math.random().toString(36).slice(2, 6)}`,
-        student_name: String(r.student_name || ''),
-        class_label: String(r.class_label || ''),
-        section: r.section === 'junior_secondary' || r.section === 'senior_secondary' ? r.section : 'primary',
-        term_number: r.term_number === '2' || r.term_number === '3' ? r.term_number : '1',
-        academic_year: String(r.academic_year || academicYear),
-        amount: Number(r.amount) || 0,
-        receipt_no: String(r.receipt_no || ''),
-        payment_date: String(r.payment_date || ''),
-        source_file: 'Pasted List',
-      }));
-      if (incoming.length === 0) {
-        toast.info('No student rows could be detected in that pasted text.');
+      const found = await readPayload({ name: 'Pasted list', text: cleaned });
+      if (found.length === 0) {
+        toast.info('No learners were found in that text.');
         return;
       }
-      setAiUsed(Boolean(json.aiUsed));
-      setRows((prev) => [...prev, ...incoming]);
+      setRows((prev) => [...prev, ...found]);
       setPasteText('');
       setShowPasteBox(false);
       setWizardStep(2);
-      toast.success(`Extracted ${incoming.length} student row${incoming.length === 1 ? '' : 's'} from pasted text.`);
+      toast.success(`Read ${found.length} learner${found.length === 1 ? '' : 's'}. Check them, then save.`);
     } catch (err: any) {
-      toast.error(err?.message || 'Could not extract pasted text.');
+      toast.error(err?.message || 'Could not read the pasted text.');
     } finally {
       setExtracting(false);
       setStatusText('');
@@ -668,7 +650,7 @@ export function AiFinanceBatchImportModal({
     );
   };
 
-  const handleRouteAndApply = (destination: 'register' | 'settlement' = 'register') => {
+  const handleRouteAndApply = (destination: 'register' | 'settlement' = 'settlement') => {
     if (selectedRowsToSave.length === 0 || !schoolId || typeof window === 'undefined') {
       toast.error('Select at least one term to save.');
       return;
@@ -678,10 +660,16 @@ export function AiFinanceBatchImportModal({
     // 1. Group selected rows by Year + Term for Fee Collection Register storage
     const byYearTerm = new Map<string, { year: string; term: SettlementTermKey; incoming: ReviewRow[] }>();
     for (const r of selectedRowsToSave) {
+      if (!r.student_name.trim()) continue;
       const k = `${r.academic_year}|${r.term_number}`;
       const slot = byYearTerm.get(k);
       if (slot) slot.incoming.push(r);
       else byYearTerm.set(k, { year: r.academic_year, term: r.term_number, incoming: [r] });
+    }
+
+    if (byYearTerm.size === 0) {
+      toast.error('Give the learners their names first.');
+      return;
     }
 
     let totalAdded = 0;
@@ -689,94 +677,38 @@ export function AiFinanceBatchImportModal({
     const affectedSections = new Set<ExtractedSection>();
     const mergedByYearTerm = new Map<string, ManualSheetEntry[]>();
 
-    // Replace mode only rewrites the Year · Term buckets this Review covers (loaded from SBS or being saved).
-    // Other saved terms/years are NEVER touched, so importing one term can't erase another.
-    if (mergeMode === 'replace' && typeof window !== 'undefined') {
-      try {
-        const scope = new Set<string>([...loadedScopeKeys, ...Array.from(byYearTerm.keys())]);
-        scope.forEach((k) => {
-          const [yr, tm] = k.split('|');
-          if (!yr || !tm) return;
-          financeStore.removeItem(`rillcod_manual_collection_sheet_${schoolId}_${yr}_T${tm}`);
-          financeStore.removeItem(`rillcod_manual_sheet_v1_${schoolId}_${yr}_${tm}`);
-        });
-      } catch { /* ignore */ }
+    // A re-opened list whose learners were all moved to another term leaves its old term empty.
+    // Terms the user unticked, and terms not opened here, are never touched.
+    if (mergeMode === 'replace') {
+      for (const k of loadedScopeKeys) {
+        if (byYearTerm.has(k) || excludedTermYearKeys.includes(k)) continue;
+        const [yr, tm] = k.split('|');
+        if (!yr || !tm) continue;
+        financeStore.removeItem(`rillcod_manual_collection_sheet_${schoolId}_${yr}_T${tm}`);
+        financeStore.removeItem(`rillcod_manual_sheet_v1_${schoolId}_${yr}_${tm}`);
+      }
     }
 
+    let repeated = 0;
     for (const { year, term, incoming } of byYearTerm.values()) {
       affectedTerms.add(term);
       const storageKey = `rillcod_manual_collection_sheet_${schoolId}_${year}_T${term}`;
       let existing: ManualSheetEntry[] = [];
       if (mergeMode === 'append') {
         try {
-          const raw = localStorage.getItem(storageKey);
-          if (raw) existing = JSON.parse(raw) as ManualSheetEntry[];
+          const saved = JSON.parse(localStorage.getItem(storageKey) || '[]');
+          if (Array.isArray(saved)) existing = saved as ManualSheetEntry[];
         } catch { /* ignore */ }
       }
-      // Smart Upsert: enrich existing student rows in-place (fixing blank receipts/dates/classes) instead of creating duplicates
-      const existingByName = new Map<string, number>();
-      const working: ManualSheetEntry[] = existing.map((e, idx) => {
-        existingByName.set(nameTokenKey(e.full_name), idx);
-        return { ...e };
-      });
-      const incomingSeen = new Set<string>();
-      for (const r of incoming) {
-        if (!r.student_name.trim()) continue;
-        affectedSections.add(r.section);
-        const tk = nameTokenKey(r.student_name);
-        const normCls = normalizeCollectionClass(r.class_label) || r.class_label.trim() || (r.section === 'junior_secondary' ? 'JSS 1' : r.section === 'senior_secondary' ? 'SS 1' : 'Basic 1');
-        const cleanRcpt = r.receipt_no.trim();
-        const cleanDate = r.payment_date.trim();
-        const dedupKey = `${tk}|${cleanRcpt.toLowerCase()}`;
-        if (incomingSeen.has(dedupKey)) continue;
-        incomingSeen.add(dedupKey);
-
-        const existingIdx = existingByName.get(tk);
-        if (existingIdx !== undefined) {
-          const prevRow = working[existingIdx];
-          working[existingIdx] = {
-            ...prevRow,
-            full_name: smartTitleCaseName(r.student_name) || prevRow.full_name,
-            class_label: normCls || prevRow.class_label,
-            amount: r.amount > 0 ? r.amount : prevRow.amount,
-            receipt_no: cleanRcpt || prevRow.receipt_no,
-            payment_date: cleanDate || prevRow.payment_date,
-          };
-          totalAdded++;
-        } else {
-          existingByName.set(tk, working.length);
-          working.push({
-            uid: r.orig_uid || `ai-routed-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
-            student_id: r.student_id ?? null,
-            full_name: smartTitleCaseName(r.student_name) || r.student_name.trim(),
-            class_label: normCls,
-            amount: r.amount,
-            receipt_no: cleanRcpt,
-            payment_date: cleanDate,
-            on_system: Boolean(r.on_system),
-          });
-          totalAdded++;
-        }
-      }
-      const merged = working.sort((a, b) => {
-        const ra = collectionGradeRank(a.class_label);
-        const rb = collectionGradeRank(b.class_label);
-        if (ra !== rb) return ra - rb;
-        const clsCmp = normalizeCollectionClass(a.class_label).localeCompare(
-          normalizeCollectionClass(b.class_label),
-          undefined,
-          { numeric: true, sensitivity: 'base' },
-        );
-        if (clsCmp !== 0) return clsCmp;
-        return a.full_name.localeCompare(b.full_name, undefined, { sensitivity: 'base' });
-      });
-      try {
-        financeStore.setItem(storageKey, JSON.stringify(merged));
-      } catch { /* ignore */ }
-      mergedByYearTerm.set(`${year}|${term}`, merged);
+      const merged = mergeRegisterRows(existing, incoming, () => `ai-routed-${Date.now()}-${Math.random().toString(36).slice(2, 9)}`);
+      totalAdded += merged.added + merged.updated;
+      repeated += merged.repeated;
+      for (const r of incoming) affectedSections.add(classifyBillingSection(r.class_label));
+      financeStore.setItem(storageKey, JSON.stringify(merged.rows));
+      mergedByYearTerm.set(`${year}|${term}`, merged.rows);
     }
 
-    // 2. Automatically sync Split & Settlement counts + activeTerms + Verified Source Audits per section
+    // 2. Update settlement counts + activeTerms + Verified Source Audits per section
     if (shouldSyncSettlement) {
       const years = Array.from(new Set([
         ...selectedRowsToSave.map((r) => r.academic_year),
@@ -886,13 +818,20 @@ export function AiFinanceBatchImportModal({
       }
     }
 
-    // Notify every mounted Finance panel (Manual Entry, Statement, Split & Settlement) immediately
+    // Notify every mounted Finance panel (learner list, statement, settlement) immediately
     window.dispatchEvent(new CustomEvent('rillcod-manual-sheet-updated', {
       detail: { openAllTerms: byYearTerm.size > 1 },
     }));
 
+    // Send it to the database now instead of waiting for the next quiet moment
+    void flushFinanceWorkspace();
+
+    const noClass = selectedRowsToSave.filter((r) => r.student_name.trim() && !r.class_label.trim()).length;
+    if (noClass > 0) {
+      toast.warning(`${noClass} learner${noClass === 1 ? ' has' : 's have'} no class yet and will count as Primary until you choose one.`);
+    }
     toast.success(
-      `Saved ${totalAdded} student${totalAdded === 1 ? '' : 's'} across ${byYearTerm.size} term${byYearTerm.size === 1 ? '' : 's'}${shouldSyncSettlement ? ' · Settlement synced' : ''}.`,
+      `Saved ${totalAdded} student${totalAdded === 1 ? '' : 's'} across ${byYearTerm.size} term${byYearTerm.size === 1 ? '' : 's'}${shouldSyncSettlement ? ' · Settlement updated' : ''}${repeated > 0 ? ` · ${repeated} repeated row${repeated === 1 ? '' : 's'} joined` : ''}.`,
     );
     const snapshotRows = selectedRowsToSave.map((r) => ({
       student_name: r.student_name.trim(),
@@ -903,6 +842,9 @@ export function AiFinanceBatchImportModal({
       payment_date: r.payment_date.trim(),
     }));
     setRows([]);
+    setUnreadLines([]);
+    setFailedFiles([]);
+    setMergeMode('append');
     setExcludedTermYearKeys([]);
     setActiveTermYearFilter('all');
     setActiveFileFilter('all');
@@ -918,7 +860,8 @@ export function AiFinanceBatchImportModal({
       savedTermCount: byYearTerm.size,
       inferredRate,
       openDestination: destination,
-      affectedTerms: sortedTerms,
+      // Only the terms of the session being opened
+      affectedTerms: sortedTerms.filter((t) => byYearTerm.has(`${targetYear}|${t}`)),
       affectedSections: Array.from(affectedSections),
       importedRows: snapshotRows,
     });
@@ -998,6 +941,51 @@ export function AiFinanceBatchImportModal({
 
         {/* Body */}
         <div className="flex-1 overflow-y-auto p-4 space-y-4">
+          {failedFiles.length > 0 && (
+            <div role="alert" className="rounded-xl border border-rose-500/40 bg-rose-500/10 px-3.5 py-3 text-sm text-foreground space-y-1">
+              {failedFiles.map((f) => (
+                <p key={`${f.name}-${f.reason}`}><strong>{f.name}:</strong> {f.reason}</p>
+              ))}
+            </div>
+          )}
+          {unreadLines.length > 0 && (
+            <details className="rounded-xl border border-amber-500/40 bg-amber-500/10 px-3.5 py-3 text-sm text-foreground">
+              <summary className="cursor-pointer font-black">
+                {unreadLines.length} line{unreadLines.length === 1 ? '' : 's'} could not be read. Tap to see and add them.
+              </summary>
+              <ul className="mt-2 space-y-1.5 max-h-56 overflow-y-auto">
+                {unreadLines.map((u, i) => (
+                  <li key={`${u.file}-${i}`} className="flex items-start justify-between gap-2">
+                    <span className="min-w-0 break-words">{u.line}</span>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const near = rows.find((r) => r.source_file === u.file);
+                        setRows((prev) => [...prev, {
+                          uid: `ai-unread-${Date.now()}-${i}`,
+                          student_name: u.line.replace(/[^A-Za-z'’.\-\s]/g, ' ').replace(/\s+/g, ' ').trim(),
+                          class_label: '',
+                          section: 'primary',
+                          term_number: near?.term_number ?? (termNumber === '2' || termNumber === '3' ? termNumber : '1'),
+                          academic_year: near?.academic_year ?? academicYear,
+                          amount: 0,
+                          receipt_no: '',
+                          payment_date: '',
+                          source_file: u.file,
+                        }]);
+                        setUnreadLines((prev) => prev.filter((_, x) => x !== i));
+                        setWizardStep(2);
+                      }}
+                      className="shrink-0 min-h-9 rounded-lg border border-border bg-card px-2.5 py-1 text-xs font-black text-foreground hover:bg-muted"
+                    >
+                      Add as row
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            </details>
+          )}
+
           {/* STEP 1: Upload Files (Multi-Document Safe!) */}
           {wizardStep === 1 && (
             <div className="space-y-3">
@@ -1111,7 +1099,7 @@ export function AiFinanceBatchImportModal({
                 <p className="text-[11px] text-muted-foreground">
                   {extracting
                     ? statusText
-                    : 'Select 1 or multiple PDFs, Excel, Word, CSV, or photos — each file is processed individually so nothing gets cut off.'}
+                    : 'PDF, scanned PDF, Excel, Word, CSV or photos. You can choose several at once.'}
                 </p>
               </div>
 
@@ -1123,7 +1111,7 @@ export function AiFinanceBatchImportModal({
                     </span>
                     <button
                       type="button"
-                      onClick={() => setRows([])}
+                      onClick={() => { setRows([]); setUnreadLines([]); setFailedFiles([]); setLoadedScopeKeys([]); setMergeMode('append'); }}
                       className="text-[11px] font-black text-rose-600 dark:text-rose-400 hover:underline"
                     >
                       Clear All
@@ -1263,7 +1251,7 @@ export function AiFinanceBatchImportModal({
                     placeholder="Filter name, class, receipt…"
                     className="w-40 sm:w-48 rounded-lg border border-border bg-card px-2.5 py-1.5 text-xs font-medium text-foreground placeholder:text-muted-foreground focus:border-emerald-600 focus:outline-none"
                   />
-                  {issueStats.total > 0 && (
+                  {(needsCheck > 0 || onlyIssues) && (
                     <button
                       type="button"
                       onClick={() => setOnlyIssues((v) => !v)}
@@ -1271,9 +1259,9 @@ export function AiFinanceBatchImportModal({
                         ? 'border-amber-600 bg-amber-600 text-white'
                         : 'border-amber-500/40 bg-amber-500/10 text-amber-900 dark:text-amber-200 hover:bg-amber-500/20'
                         }`}
-                      title="Show only rows missing class, receipt, or fee"
+                      title="Show only rows with something missing or doubtful"
                     >
-                      {onlyIssues ? 'Showing Needs Review' : `Needs Review (${issueStats.missingClass + issueStats.missingReceipt + issueStats.missingFee})`}
+                      {onlyIssues ? 'Show all rows' : `To check (${needsCheck})`}
                     </button>
                   )}
                   <button
@@ -1316,7 +1304,7 @@ export function AiFinanceBatchImportModal({
                   )}
                   {aiUsed && (
                     <span className="inline-flex items-center rounded-full bg-emerald-500/15 px-2 py-0.5 text-[10px] font-black text-emerald-800 dark:text-emerald-300">
-                      AI Verified
+                      Read with AI, please check
                     </span>
                   )}
                 </div>
@@ -1350,6 +1338,11 @@ export function AiFinanceBatchImportModal({
                         ) : (
                           <span className="text-[11px] font-bold text-muted-foreground">
                             {[priCount > 0 ? `Primary: ${priCount}` : '', jssCount > 0 ? `JSS: ${jssCount}` : '', sssCount > 0 ? `SSS: ${sssCount}` : ''].filter(Boolean).join(' · ')}
+                          </span>
+                        )}
+                        {(savedCounts.get(bucketTermKey) ?? 0) > 0 && (
+                          <span className="text-[11px] font-bold text-amber-800 dark:text-amber-300">
+                            {savedCounts.get(bucketTermKey)} already saved, {mergeMode === 'append' ? 'these will be added' : 'these will replace them'}
                           </span>
                         )}
                         <span className="text-xs font-bold text-muted-foreground">
@@ -1483,7 +1476,10 @@ export function AiFinanceBatchImportModal({
                     {/* Mobile-First Thumb-Friendly Editable Cards */}
                     <div className="sm:hidden divide-y divide-border/70">
                       {bucket.rows.map((r, i) => (
-                        <div key={r.uid} className="p-2.5 space-y-2">
+                        <div key={r.uid} className={`p-2.5 space-y-2 ${rowWarnings(r).length > 0 ? 'bg-amber-500/5' : ''}`}>
+                          {rowWarnings(r).length > 0 && (
+                            <p className="text-[11px] font-bold text-amber-800 dark:text-amber-300">{rowWarnings(r).join(' · ')}</p>
+                          )}
                           <div className="flex items-center gap-2">
                             <span className="text-[10px] font-mono font-black text-muted-foreground w-5 shrink-0">#{i + 1}</span>
                             <input
@@ -1556,7 +1552,7 @@ export function AiFinanceBatchImportModal({
                               value={r.amount || ''}
                               onChange={(e) =>
                                 setRows((prev) =>
-                                  prev.map((x) => (x.uid === r.uid ? { ...x, amount: Number(e.target.value) || 0 } : x)),
+                                  prev.map((x) => (x.uid === r.uid ? { ...x, amount: Number(e.target.value) || 0, flags: x.flags?.filter((f) => f !== 'fee_guessed') } : x)),
                                 )
                               }
                               placeholder="Amount"
@@ -1628,10 +1624,16 @@ export function AiFinanceBatchImportModal({
                                       prev.map((x) => (x.uid === r.uid ? { ...x, student_name: e.target.value } : x)),
                                     )
                                   }
+                                  title={rowWarnings(r).join(' · ') || undefined}
                                   className="w-full min-w-[140px] rounded border border-transparent hover:border-border focus:border-emerald-600 bg-transparent px-1.5 py-0.5 text-xs font-bold text-foreground focus:outline-none"
                                 />
                               </td>
                               <td className="px-2 py-1">
+                                {rowWarnings(r).some((w) => w !== 'No receipt number') && (
+                                  <p className="px-1 text-[10px] font-bold text-amber-800 dark:text-amber-300">
+                                    {rowWarnings(r).filter((w) => w !== 'No receipt number').join(' · ')}
+                                  </p>
+                                )}
                                 <select
                                   aria-label={`Edit class for ${r.student_name}`}
                                   value={r.class_label}
@@ -1668,7 +1670,7 @@ export function AiFinanceBatchImportModal({
                                   value={r.amount || ''}
                                   onChange={(e) =>
                                     setRows((prev) =>
-                                      prev.map((x) => (x.uid === r.uid ? { ...x, amount: Number(e.target.value) || 0 } : x)),
+                                      prev.map((x) => (x.uid === r.uid ? { ...x, amount: Number(e.target.value) || 0, flags: x.flags?.filter((f) => f !== 'fee_guessed') } : x)),
                                     )
                                   }
                                   className="w-24 text-right rounded border border-transparent hover:border-border focus:border-emerald-600 bg-transparent px-1.5 py-0.5 text-xs font-bold tabular-nums text-foreground focus:outline-none"
@@ -1787,7 +1789,7 @@ export function AiFinanceBatchImportModal({
                   onChange={(e) => setMergeMode(e.target.checked ? 'append' : 'replace')}
                   className="h-3.5 w-3.5 accent-emerald-700"
                 />
-                <span>Merge with existing saved rows (off = replace only the terms shown here)</span>
+                <span>Add to learners already saved (untick to replace the terms shown here)</span>
               </label>
               <label className="inline-flex items-center gap-1.5 font-bold text-foreground cursor-pointer">
                 <input
@@ -1832,22 +1834,23 @@ export function AiFinanceBatchImportModal({
                   type="button"
                   disabled={selectedRowsToSave.length === 0 || extracting}
                   onClick={() => handleRouteAndApply('register')}
-                  className="flex-1 inline-flex min-h-12 items-center justify-center gap-1.5 rounded-xl bg-primary hover:bg-primary/90 px-3.5 py-2 text-xs font-black text-primary-foreground shadow-sm transition-colors disabled:opacity-40"
+                  className="inline-flex min-h-12 items-center justify-center rounded-xl border border-border bg-background hover:bg-muted px-3 py-2 text-xs font-black text-foreground disabled:opacity-40 shrink-0"
+                  title="Save, then open the learner list to edit it"
                 >
-                  <CheckCircleIcon className="h-4 w-4 shrink-0" />
-                  <span>
-                    Save &amp; Open ({selectedRowsToSave.length}
-                    {selectedTermCount > 1 ? ` · ${selectedTermCount} Terms` : ''})
-                  </span>
+                  Save &amp; edit list
                 </button>
                 <button
                   type="button"
                   disabled={selectedRowsToSave.length === 0 || extracting}
                   onClick={() => handleRouteAndApply('settlement')}
-                  className="inline-flex min-h-12 items-center justify-center gap-1 rounded-xl border border-primary/40 bg-primary/10 hover:bg-primary/15 px-3 py-2 text-xs font-black text-primary transition-colors disabled:opacity-40 shrink-0"
-                  title="Save these terms, sync counts into Split & Settlement, and open Settlement directly"
+                  className="flex-1 inline-flex min-h-12 items-center justify-center gap-1.5 rounded-xl bg-primary hover:bg-primary/90 px-3.5 py-2 text-xs font-black text-primary-foreground shadow-sm transition-colors disabled:opacity-40"
+                  title="Save, then see the account statement, learner list and settlement together"
                 >
-                  <span>→ Settlement</span>
+                  <CheckCircleIcon className="h-4 w-4 shrink-0" />
+                  <span>
+                    Save &amp; see SBS + CS + Settlement ({selectedRowsToSave.length}
+                    {selectedTermCount > 1 ? ` · ${selectedTermCount} terms` : ''})
+                  </span>
                 </button>
               </>
             )}

@@ -1,6 +1,7 @@
 // Shared card print utilities — single source of truth for card config + HTML generation.
 // Used by: students/page, students/bulk-register, students/card-builder, identity-cards.
 
+import { printInFrame } from '@/lib/print/print-document';
 import { accessCardCodeForStudent, formatAccessCardCodeDisplay } from '@/lib/access-card-code';
 import { compareClassNames, compareSectionNames } from '@/lib/cards/exportRoster';
 import { qrDataUrl, qrDataUrls } from '@/lib/cards/qr';
@@ -225,10 +226,10 @@ export async function buildSingleCardHtml(
     : 'Set on first login';
   const infoRows = [
     fv('school') && holder.school_name ? `<div class="field"><div class="lbl">${fl('school','School')}</div><div class="val-a" style="color:${acc}">${holder.school_name}</div></div>` : '',
-    fv('className') && gradeLevel && badgeMode !== 'class' ? `<div class="field"><div class="lbl">${fl('className','Class')}</div><div class="val-pill">${gradeLevel}</div></div>` : '',
-    fv('section') && section ? `<div class="field"><div class="lbl">${fl('section','Section')}</div><div class="val">${section}</div></div>` : '',
+    fv('className') && gradeLevel && badgeMode !== 'class' ? `<div class="field"><div class="lbl">${fl('className','Class')}</div><div class="val-pill">${esc(gradeLevel)}</div></div>` : '',
+    fv('section') && section ? `<div class="field"><div class="lbl">${fl('section','Section')}</div><div class="val">${esc(section)}</div></div>` : '',
     fv('email') && holder.email ? `<div class="field"><div class="lbl">${fl('email','Login Email')}</div><div class="val">${holder.email}</div></div>` : '',
-    fv('password') ? `<div class="field"><div class="lbl">${fl('password','Temp Password')}</div><div class="val-a">${displayPassword}</div></div>` : '',
+    fv('password') ? `<div class="field"><div class="lbl">${fl('password','Temp Password')}</div><div class="val-a">${esc(displayPassword)}</div></div>` : '',
     fv('studentId') ? `<div class="field"><div class="lbl">${fl('studentId','Card No.')}</div><div class="val-a">${code}</div></div>` : '',
     fv('expiry') ? `<div class="field"><div class="lbl">${fl('expiry','Expiry Date')}</div><div class="val-a">${expiryVal}</div></div>` : '',
   ].filter(Boolean).join('');
@@ -323,7 +324,7 @@ export async function buildSingleCardHtml(
       <span class="cftr-id">Issued: ${dateStr}</span>
     </div>
   </div>
-  <script>window.onload = () => { const imgs=[...document.images]; Promise.all(imgs.map(i=>i.complete?Promise.resolve():new Promise(r=>{i.onload=r;i.onerror=r;}))).then(()=>{ setTimeout(()=>{ window.print(); },200); }); }</script>
+  <script>window.onload = () => { const imgs=[...document.images]; Promise.all(imgs.map(i=>i.decode().catch(()=>{}))).then(()=>{ setTimeout(()=>{ window.print(); },200); }); }</script>
   </body></html>`;
 }
 
@@ -384,11 +385,8 @@ function resolvePrintGroups(holders: CardHolder[], opts: BulkPrintOptions): Card
   return groupCardHolders(sorted, mode);
 }
 
-function groupHeaderHtml(label: string, count: number, mode: 'grade' | 'section' | 'none'): string {
-  if (!label) return '';
-  const prefix = mode === 'grade' ? 'Class' : 'Section';
-  return `<div class="group-header"><span class="group-title">${prefix}: ${label}</span><span class="group-count">${count} card${count === 1 ? '' : 's'}</span></div>`;
-}
+const esc = (value: unknown) => String(value ?? '')
+  .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 
 // Builds print HTML for a batch of cards (2-up grid, A4).
 // Async: QR codes are generated locally as data URLs (offline-safe).
@@ -405,9 +403,6 @@ export async function buildBulkPrintHtml(
   const tc = (k: string, fb: string) => typoColor(cfg, k, fb);
   const logoUrl = `${originUrl}/logo.png`;
   const groups = resolvePrintGroups(holders, opts);
-  const groupMode: 'grade' | 'section' | 'none' = opts.groupBy === 'section'
-    ? 'section'
-    : (groups.length > 1 || opts.groupBy === 'grade' ? 'grade' : 'none');
   const docTitle = (opts.title || 'Access Cards').replace(/</g, '');
 
   // RC-XXXXXXXX is the single code we encode/print (per-holder card_code, else the
@@ -430,11 +425,11 @@ export async function buildBulkPrintHtml(
       ? normalizeRillcodTempPassword(h.temp_password)
       : 'Set on first login';
     const rows = [
-      fv('school') && h.school_name ? `<div class="row"><div class="lbl">${fl('school','School')}</div><div class="val-a">${h.school_name}</div></div>` : '',
-      fv('className') && gradeLevel && badgeMode !== 'class' ? `<div class="row"><div class="lbl">${fl('className','Class')}</div><div class="val-pill">${gradeLevel}</div></div>` : '',
-      fv('section') && section ? `<div class="row"><div class="lbl">${fl('section','Section')}</div><div class="val">${section}</div></div>` : '',
-      fv('email') && h.email ? `<div class="row"><div class="lbl">${fl('email','Email')}</div><div class="val">${h.email}</div></div>` : '',
-      fv('password') ? `<div class="row"><div class="lbl">${fl('password','Password')}</div><div class="val-a">${displayPassword}</div></div>` : '',
+      fv('school') && h.school_name ? `<div class="row"><div class="lbl">${fl('school','School')}</div><div class="val-a">${esc(h.school_name)}</div></div>` : '',
+      fv('className') && gradeLevel && badgeMode !== 'class' ? `<div class="row"><div class="lbl">${fl('className','Class')}</div><div class="val-pill">${esc(gradeLevel)}</div></div>` : '',
+      fv('section') && section ? `<div class="row"><div class="lbl">${fl('section','Section')}</div><div class="val">${esc(section)}</div></div>` : '',
+      fv('email') && h.email ? `<div class="row"><div class="lbl">${fl('email','Email')}</div><div class="val">${esc(h.email)}</div></div>` : '',
+      fv('password') ? `<div class="row"><div class="lbl">${fl('password','Password')}</div><div class="val-a">${esc(displayPassword)}</div></div>` : '',
       fv('studentId') ? `<div class="row"><div class="lbl">${fl('studentId','Card No.')}</div><div class="val-a">${code}</div></div>` : '',
       fv('expiry') && h.expires_at ? `<div class="row"><div class="lbl">${fl('expiry','Expiry')}</div><div class="val-a">${new Date(h.expires_at).toLocaleDateString('en-GB',{day:'2-digit',month:'short',year:'numeric'})}</div></div>` : '',
     ].filter(Boolean).join('');
@@ -449,7 +444,7 @@ export async function buildBulkPrintHtml(
       </div>
       <div class="body">
         <div class="left">
-          <div class="name">${h.full_name}</div>
+          <div class="name">${esc(h.full_name)}</div>
           ${h.role_label ? `<div class="role">${h.role_label}</div>` : ''}
           <div class="sep"></div>
           ${rows}
@@ -489,67 +484,23 @@ export async function buildBulkPrintHtml(
     : `display:grid; grid-template-columns:repeat(2,1fr); gap:${gapMm}mm;`;
   const cardSizeCss = fixed ? `width:${cardW}mm; height:${cardH}mm;` : `min-height:${cardH}mm;`;
 
-  // Deterministic A4 page-packer: packs cards row-by-row into explicit A4 pages so
-  // Chrome/Safari/Mobile Print-to-PDF NEVER scatters 2 cards onto half-empty pages.
-  const pages: string[][] = [[]];
-  let usedH = opts.title ? 9 : 0;
-  const headerH = 9.5;
-  const rowStepH = cardH + gapMm;
-
-  const startNewPage = () => {
-    if (pages[pages.length - 1].length > 0) {
-      pages.push([]);
-      usedH = 0;
-    }
-  };
-
-  groups.forEach((group) => {
-    const hasHeader = Boolean(group.label);
-    const neededForFirstRow = (hasHeader ? headerH : 0) + rowStepH;
-    if (usedH > 0 && usedH + neededForFirstRow > printableH) {
-      startNewPage();
-    }
-
-    let offset = 0;
-    let firstChunkOfGroup = true;
-    while (offset < group.holders.length) {
-      const hdrCost = firstChunkOfGroup && hasHeader ? headerH : 0;
-      const remainingH = Math.max(0, printableH - usedH - hdrCost);
-      let rowsFit = Math.floor((remainingH + gapMm) / rowStepH);
-      if (rowsFit < 1) {
-        startNewPage();
-        const freshRemaining = Math.max(0, printableH - hdrCost);
-        rowsFit = Math.max(1, Math.floor((freshRemaining + gapMm) / rowStepH));
-      }
-
-      const takeCount = rowsFit * cols;
-      const chunk = group.holders.slice(offset, offset + takeCount);
-      const actualRows = Math.ceil(chunk.length / cols);
-      const chunkHeader = hasHeader
-        ? groupHeaderHtml(
-            firstChunkOfGroup ? group.label : `${group.label} (cont.)`,
-            firstChunkOfGroup ? group.holders.length : chunk.length,
-            groupMode,
-          )
-        : '';
-
-      pages[pages.length - 1].push(
-        `<section class="print-group">${chunkHeader}<div class="grid">${chunk.map((h) => cardHtml(h)).join('')}</div></section>`,
-      );
-
-      usedH += (hasHeader ? headerH : 0) + actualRows * rowStepH + 3;
-      offset += chunk.length;
-      firstChunkOfGroup = false;
-    }
-  });
-
-  const nonEmptyPages = pages.filter((p) => p.length > 0);
-  const pageBlocks = nonEmptyPages.map((blocks, idx) => `
+  // Cards are cut out and each one names its class, so they run on without a gap
+  // between classes: every sheet is full except the last. The strip on top says
+  // which classes are on the sheet.
+  const stripH = 5;
+  const rowsPerPage = Math.max(1, Math.floor((printableH - stripH + gapMm) / (cardH + gapMm)));
+  const perPage = rowsPerPage * cols;
+  const flow = groups.flatMap((g) => g.holders.map((holder) => ({ holder, label: g.label })));
+  const sheets: Array<typeof flow> = [];
+  for (let i = 0; i < flow.length; i += perPage) sheets.push(flow.slice(i, i + perPage));
+  const pageBlocks = sheets.map((sheet, idx) => {
+    const labels = [...new Set(sheet.map((s) => s.label).filter(Boolean))].join(', ');
+    return `
     <div class="print-page${idx > 0 ? ' print-page-break' : ''}">
-      ${idx === 0 && opts.title ? `<h1 class="doc-title">${docTitle}</h1>` : ''}
-      ${blocks.join('')}
-    </div>
-  `).join('');
+      <div class="strip"><span>${esc(labels || docTitle)}</span><span>${idx + 1} / ${sheets.length}</span></div>
+      <div class="grid">${sheet.map((s) => cardHtml(s.holder)).join('')}</div>
+    </div>`;
+  }).join('');
 
   return `<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${docTitle}</title>
   <style>
@@ -564,12 +515,7 @@ export async function buildBulkPrintHtml(
     .pt-btn-primary { background:${acc}; border-color:${acc}; color:#fff; }
     .sheet { max-width:210mm; margin:0 auto; display:flex; flex-direction:column; gap:14px; }
     .print-page { background:#fff; padding:6mm; border-radius:10px; box-shadow:0 2px 12px rgba(15,23,42,.06); }
-    .doc-title { font-size:3.8mm; font-weight:900; text-transform:uppercase; letter-spacing:.3mm; color:${acc}; margin:0 0 3mm; }
-    .print-group { margin-bottom:3mm; }
-    .print-group:last-child { margin-bottom:0; }
-    .group-header { display:flex; align-items:baseline; justify-content:space-between; gap:3mm; margin:0 0 2.5mm; padding-bottom:1mm; border-bottom:.4mm solid ${acc}33; }
-    .group-title { font-size:3mm; font-weight:900; text-transform:uppercase; letter-spacing:.2mm; color:#111; }
-    .group-count { font-size:2.3mm; font-weight:700; color:#6b7280; }
+    .strip { display:flex; justify-content:space-between; gap:3mm; height:${stripH}mm; font-size:2.6mm; line-height:3.4mm; font-weight:700; color:#4b5563; overflow:hidden; white-space:nowrap; }
     .grid { ${gridCss} }
     .card { ${cardSizeCss} border:1px solid #cbd5e1; ${hs === 'border' ? `border-left:3.5mm solid ${acc};` : ''} border-radius:${cardRadiusPx(cfg) || 8}px; display:flex; flex-direction:column; overflow:hidden; background:${cfg.bgColor || '#fff'}; break-inside:avoid; page-break-inside:avoid; }
     .hdr-band   { background:linear-gradient(135deg, ${acc}, ${acc}dd); color:#fff; padding:${hdrPadMm}mm 3mm; display:flex; align-items:center; gap:2mm; }
@@ -605,14 +551,14 @@ export async function buildBulkPrintHtml(
       body { background:#fff; padding:0; -webkit-print-color-adjust:exact; print-color-adjust:exact; }
       .print-toolbar { display:none !important; }
       .sheet { max-width:none; gap:0; }
-      .print-page { padding:0; box-shadow:none; border-radius:0; }
+      .print-page { padding:0; box-shadow:none; border-radius:0; break-inside:avoid; }
       .print-page-break { break-before:page; page-break-before:always; }
     }
   </style></head><body>
   <div class="print-toolbar">
     <div>
       <span class="print-toolbar-meta">${docTitle}</span>
-      <span class="print-toolbar-sub">(${allSorted.length} card${allSorted.length === 1 ? '' : 's'} · ${nonEmptyPages.length} A4 page${nonEmptyPages.length === 1 ? '' : 's'})</span>
+      <span class="print-toolbar-sub">(${allSorted.length} card${allSorted.length === 1 ? '' : 's'} · ${sheets.length} A4 page${sheets.length === 1 ? '' : 's'})</span>
     </div>
     <div class="print-toolbar-actions">
       <button type="button" class="pt-btn pt-btn-primary" onclick="window.print()">Print / Save PDF</button>
@@ -622,7 +568,7 @@ export async function buildBulkPrintHtml(
   <div class="sheet">
   ${pageBlocks}
   </div>
-  <script>window.onload=()=>{const imgs=[...document.images];Promise.all(imgs.map(i=>i.complete?Promise.resolve():new Promise(r=>{i.onload=r;i.onerror=r;}))).then(()=>{setTimeout(()=>{window.print();},200);});};</script>
+  <script>window.onload=()=>{Promise.all([...document.images].map(i=>i.decode().catch(()=>{}))).then(()=>{setTimeout(()=>{window.print();},200);});};</script>
   </body></html>`;
 }
 
@@ -634,25 +580,6 @@ export function openPrintWindow(html: string, reservedWindow?: Window): void {
     win.document.close();
     return;
   }
-  // Mobile / PWA / pop-up-blocked fallback: print cleanly via a temporary hidden iframe
-  const iframe = document.createElement('iframe');
-  iframe.setAttribute('aria-hidden', 'true');
-  iframe.style.cssText = 'position:fixed;right:0;bottom:0;width:0;height:0;border:0;opacity:0;pointer-events:none;';
-  document.body.appendChild(iframe);
-  const cleanup = () => {
-    setTimeout(() => {
-      if (iframe.parentNode) iframe.parentNode.removeChild(iframe);
-    }, 1500);
-  };
-  iframe.onload = () => {
-    try {
-      iframe.contentWindow?.focus();
-      iframe.contentWindow?.print();
-    } catch {
-      // ignore
-    } finally {
-      cleanup();
-    }
-  };
-  iframe.srcdoc = html.replace(/<script>[\s\S]*?<\/script>/i, '');
+  printInFrame(html);
 }
+

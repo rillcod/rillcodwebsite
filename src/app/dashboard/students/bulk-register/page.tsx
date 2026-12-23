@@ -1,6 +1,7 @@
 // @refresh reset
 'use client';
 
+import { printHtml } from '@/lib/print/print-document';
 import { useState, useCallback, useEffect, useMemo } from 'react';
 import { useAuth } from '@/contexts/auth-context';
 import { createClient } from '@/lib/supabase/client';
@@ -466,7 +467,9 @@ export default function BulkRegisterPage() {
         .title { text-transform: uppercase; font-weight: 800; font-size: 13px; color: #4b5563; margin-top: 4px; letter-spacing: 0.05em; }
         .meta-box { background: #fafafa; border: 1px solid #e5e7eb; padding: 12px 18px; display: flex; gap: 40px; margin-bottom: 30px; font-size: 11px; font-weight: 700; color: #374151; text-transform: uppercase; }
         .meta-box span { color: #ea580c; }
-        .class-section { margin-bottom: 35px; break-inside: avoid; }
+        .class-section { margin-bottom: 20px; }
+        tr { break-inside: avoid; }
+        .class-title { break-after: avoid; }
         .class-title { font-size: 14px; font-weight: 900; color: #ea580c; border-bottom: 2px solid #e5e7eb; padding-bottom: 6px; margin-bottom: 12px; text-transform: uppercase; letter-spacing: 0.05em; display: flex; justify-content: space-between; }
         .class-count { font-size: 11px; color: #6b7280; font-weight: 700; }
         table { border-collapse: collapse; font-size: 10.5px; text-transform: uppercase; width: 100%; border: 1px solid #e5e7eb; margin-bottom: 10px; }
@@ -540,9 +543,7 @@ export default function BulkRegisterPage() {
       </body></html>
     `;
 
-    const win = window.open('', '_blank');
-    win?.document.write(html);
-    win?.document.close();
+    printHtml(html);
   };
 
   const handlePrintUnifiedSlips = async (resultsToPrint: any[]) => {
@@ -582,9 +583,9 @@ export default function BulkRegisterPage() {
     const html = `
       <!DOCTYPE html><html><head><title>Unified Student Slips — ${schoolNameStr}</title>
       <style>
-        @page { size: A4 portrait; margin: 0; }
+        @page { size: A4 portrait; margin: 10mm; }
         * { box-sizing: border-box; margin: 0; padding: 0; }
-        body { font-family: 'Inter','Segoe UI',system-ui,sans-serif; background:#fff; color:#111827; padding:10mm; }
+        body { font-family: 'Inter','Segoe UI',system-ui,sans-serif; background:#fff; color:#111827; }
         .grid { display:grid; grid-template-columns:80mm 80mm; grid-auto-rows:60mm; gap:8mm; justify-content:center; }
         .card { width:80mm; height:60mm; border:.3mm solid #d1d5db; ${hStyle === 'border' ? `border-left:1.5mm solid ${acc};` : ''} display:flex; flex-direction:column; overflow:hidden; break-inside:avoid; background:#fff; }
         .chdr { background:${acc}; min-height:9mm; padding:0 2.5mm; display:flex; align-items:center; gap:1.5mm; flex-shrink:0; }
@@ -662,9 +663,7 @@ export default function BulkRegisterPage() {
       </body></html>
     `;
 
-    const win = window.open('', '_blank');
-    win?.document.write(html);
-    win?.document.close();
+    printHtml(html);
   };
 
   const handleExportRosterPDF = (resultsToPrint: any[]) => {
@@ -945,9 +944,7 @@ export default function BulkRegisterPage() {
       </body></html>
     `;
 
-    const win = window.open('', '_blank');
-    win?.document.write(html);
-    win?.document.close();
+    printHtml(html);
   };
 
   const handleMassPrint = async (resultsToPrint: any[]) => {
@@ -979,9 +976,9 @@ export default function BulkRegisterPage() {
     const html = `
       <!DOCTYPE html><html><head><title>Access Cards — ${dateStr}</title>
       <style>
-        @page { size: A4 portrait; margin: 0; }
+        @page { size: A4 portrait; margin: 10mm; }
         * { box-sizing: border-box; margin: 0; padding: 0; }
-        body { font-family: 'Inter','Segoe UI',system-ui,sans-serif; background:#fff; color:#111827; padding:10mm; }
+        body { font-family: 'Inter','Segoe UI',system-ui,sans-serif; background:#fff; color:#111827; }
         .grid { display:grid; grid-template-columns:80mm 80mm; grid-auto-rows:60mm; gap:8mm; justify-content:center; }
         .card { width:80mm; height:60mm; border:.3mm solid #d1d5db; ${hStyle === 'border' ? `border-left:1.5mm solid ${acc};` : ''} display:flex; flex-direction:column; overflow:hidden; break-inside:avoid; background:#fff; }
         .chdr { background:${acc}; min-height:9mm; padding:0 2.5mm; display:flex; align-items:center; gap:1.5mm; flex-shrink:0; }
@@ -1060,9 +1057,7 @@ export default function BulkRegisterPage() {
       </body></html>
     `;
 
-    const win = window.open('', '_blank');
-    win?.document.write(html);
-    win?.document.close();
+    printHtml(html);
   };
 
 

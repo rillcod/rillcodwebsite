@@ -15,7 +15,7 @@ describe('RC roster print ordering', () => {
     const rows = buildStudentRosterRows(Array.from({ length: 95 }, (_, i) => ({
       id: `${String(i + 1).padStart(8, '0')}-1111-4111-8111-111111111111`,
       name: `Student ${String(i + 1).padStart(3, '0')} Alexandra Chiamaka Long-Family-Name`,
-      gradeLevel: i < 48 ? 'Primary 2' : 'Primary 3', sectionClass: 'Section 2',
+      gradeLevel: i < 48 ? 'Primary 2' : i < 80 ? 'Primary 3' : 'Primary 4', sectionClass: i < 20 ? 'KTS · Robotics · Section 1' : 'KTS · Robotics · Section 2',
     })));
     expect(await downloadStudentRosterPdf(rows, { title: 'RC roster', filename: 'tmp/pdfs/roster-preview.pdf', orgName: 'Rillcod Technologies', mode: 'save' })).toBe(true);
   });

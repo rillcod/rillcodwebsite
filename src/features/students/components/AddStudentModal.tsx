@@ -1,6 +1,7 @@
 // @refresh reset
 'use client';
 
+import { printHtml } from '@/lib/print/print-document';
 import { useState, useEffect } from 'react';
 import { createClient } from '@/lib/supabase/client';
 import { useAuth } from '@/contexts/auth-context';
@@ -309,12 +310,9 @@ export function AddStudentModal({ isOpen, onClose, onSuccess, initialData, class
                         <span class="cftr-r">Issued ${dateStr}</span>
                     </div>
                 </div>
-                <script>window.onload = () => { window.print(); window.close(); }</script>
                 </body></html>
             `;
-            const win = window.open('', '_blank');
-            win?.document.write(html);
-            win?.document.close();
+            printHtml(html);
         };
 
         return (

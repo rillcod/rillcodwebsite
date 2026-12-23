@@ -1,6 +1,7 @@
 // @refresh reset
 'use client';
 
+import { printHtml } from '@/lib/print/print-document';
 import { useState, useEffect, useRef } from 'react';
 import Link from 'next/link';
 import { useAuth } from '@/contexts/auth-context';
@@ -686,21 +687,11 @@ export default function TimetablePage() {
         academic_year: (teacherSlots[0]?.timetable as any)?.academic_year ?? null,
         schools: { name: 'All Assigned Schools' },
       };
-      const win = window.open('', '_blank');
-      if (!win) { alert('Pop-up blocked.'); return; }
-      win.document.write(buildTimetablePrint(ttMeta, teacherSlots as Slot[], profile?.full_name ?? 'Teacher'));
-      win.document.close();
-      win.focus();
-      setTimeout(() => win.print(), 600);
+      printHtml(buildTimetablePrint(ttMeta, teacherSlots as Slot[], profile?.full_name ?? 'Teacher'));
       return;
     }
     if (!active) { alert('No timetable selected.'); return; }
-    const win = window.open('', '_blank');
-    if (!win) { alert('Pop-up blocked.'); return; }
-    win.document.write(buildTimetablePrint(active, visibleSlots));
-    win.document.close();
-    win.focus();
-    setTimeout(() => win.print(), 600);
+    printHtml(buildTimetablePrint(active, visibleSlots));
   };
 
   // Admin: print ALL timetables in one document
@@ -733,12 +724,7 @@ export default function TimetablePage() {
       <button onclick="window.print()" style="padding:8px 20px;background:#7c3aed;color:#fff;border:none;border-radius:8px;font-weight:700;cursor:pointer;">🖨 Print All</button>
       </div>${combined}</body></html>`;
 
-    const win = window.open('', '_blank');
-    if (!win) { alert('Pop-up blocked.'); return; }
-    win.document.write(full);
-    win.document.close();
-    win.focus();
-    setTimeout(() => win.print(), 800);
+    printHtml(full);
   };
 
   // ── Derived ───────────────────────────────────────────────────────────────

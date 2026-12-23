@@ -145,7 +145,7 @@ export function describeWorkspaceKey(key: string): string {
     case 'sbs_register': return `Payment register · ${period}`;
     case 'sbs_register_legacy': return `Older payment register · ${period}`;
     case 'sbs_pricing': return 'Fees & pricing';
-    case 'settlement_config': return `Split & Settlement · ${section} · ${session}`;
+    case 'settlement_config': return `Settlement · ${section} · ${session}`;
     case 'settlement_template': return 'Settlement template';
     case 'manual_receipts': return `Receipt numbers · ${period}`;
     default: return 'Record';

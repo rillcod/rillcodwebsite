@@ -1,5 +1,6 @@
 'use client';
 
+import { printHtml } from '@/lib/print/print-document';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { toast } from 'sonner';
 import { useAuth } from '@/contexts/auth-context';
@@ -535,15 +536,7 @@ export function SchoolInvoiceBuilderPanel({
     }
     const docRef = `SINV-${Date.now().toString(36).toUpperCase()}`;
     const finalHtml = previewHtml.replace('PREVIEW', docRef);
-    const w = window.open('', '_blank', 'width=900,height=800');
-    if (!w) {
-      toast.error('Pop-up blocked \u2014 please allow pop-ups to print.');
-      return;
-    }
-    w.document.write(finalHtml);
-    w.document.close();
-    w.focus();
-    setTimeout(() => w.print(), 700);
+    printHtml(finalHtml, { features: 'width=900,height=800' });
     void handleSave({ silent: true, docRef });
   };
 

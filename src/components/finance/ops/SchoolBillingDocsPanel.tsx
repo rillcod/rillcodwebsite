@@ -18,6 +18,7 @@
  * Recent documents are archived server-side (localStorage is offline fallback).
  */
 
+import { printHtml } from '@/lib/print/print-document';
 import { useEffect, useState, useCallback, useRef, useMemo } from 'react';
 import { createPortal } from 'react-dom';
 import { toast } from 'sonner';
@@ -32,7 +33,7 @@ import { deriveSchoolPricingFromInvoice } from '@/lib/billing/derive-school-pric
 import { liveSchoolTermRef, buildSchoolTermMetadata, schoolSessionDisplay } from '@/lib/finance/school-term';
 import { academicYearOptions, periodStartYear } from '@/lib/reports/academic-period';
 import { resolveReportClassIdentity } from '@/lib/reports/class-identity';
-import {
+import { classifyBillingSection,
   buildClassSummaryTableHtml,
   groupBillingRowsByClass,
   matchesClassFilter,
@@ -41,7 +42,7 @@ import {
 } from '@/lib/billing/class-grouping';
 import { ManualCollectionSheetPanel, type ManualSheetEntry } from './ManualCollectionSheetPanel';
 import { FinanceWorkspaceSyncBar } from './FinanceWorkspaceSyncBar';
-import { deriveDocCoverage, type DocCoverage } from '@/lib/billing/doc-coverage';
+import { registerRole, deriveDocCoverage, type DocCoverage } from '@/lib/billing/doc-coverage';
 import { joinPrintableDocuments, prepareSavedDocument } from '@/lib/billing/join-documents';
 import { SpecialSettlementSheetPanel, type SettlementConfig, type SettlementSourceAudit } from './SpecialSettlementSheetPanel';
 import { ScaledIframePreview } from './ScaledIframePreview';
@@ -106,8 +107,8 @@ const DOC_META: Record<DocType, {
   },
   settlement_pack: {
     code: 'SET',
-    title: 'Termly Split & Settlement',
-    short: 'Split & Settlement',
+    title: 'Term Settlement',
+    short: 'Settlement',
     subtitle: 'Term 1–3 partner split, optional facilities deduction & school share',
     emoji: '🏛️',
     uiTone: 'indigo',
@@ -564,6 +565,7 @@ export function SchoolBillingDocsPanel() {
   const [workspaceVersion, setWorkspaceVersion] = useState(0);
   const [preferAllTerms, setPreferAllTerms] = useState(false);
   const [autoPreviewSbs, setAutoPreviewSbs] = useState(false);
+  const [openSetOn, setOpenSetOn] = useState<{ section: 'primary' | 'secondary'; terms: Array<'1' | '2' | '3'> } | null>(null);
   const viewerPrintFrameRef = useRef<HTMLIFrameElement | null>(null);
   const workspaceRef = useRef<HTMLDivElement | null>(null);
   const [recallingRef, setRecallingRef] = useState<string | null>(null);
@@ -688,6 +690,11 @@ export function SchoolBillingDocsPanel() {
         }
       }
     } catch { /* ignore */ }
+
+    // The learner list is the record: where it has a receipt, that is the one used.
+    sheetLookup.byId.forEach((val, sid) => {
+      if (val.receiptNo) merged[sid] = { ...merged[sid], ...val };
+    });
 
     setManualReceipts(merged);
   }, [manualReceiptStorageKey, recentDocs, schoolId, academicYear, termNumber, loadManualSheetLookup, workspaceVersion]);
@@ -1032,12 +1039,17 @@ export function SchoolBillingDocsPanel() {
   useEffect(() => { showArchivedRef.current = showArchivedDocs; }, [showArchivedDocs]);
   useEffect(() => { void fetchArchiveList(showArchivedRef.current); }, [fetchArchiveList]);
 
-  const saveRecentDoc = useCallback((entry: RecentDoc & { schoolId?: string; studentCount?: number; dueDate?: string; period?: string; html?: string; settlementConfig?: SettlementConfig; manualSheetEntries?: ManualSheetEntry[] }) => {
-    const isUpdatingExisting = Boolean(editingDoc) && !saveAsNewCopyRef.current;
-    saveAsNewCopyRef.current = false;
+  const saveRecentDoc = useCallback((entry: RecentDoc & { schoolId?: string; studentCount?: number; dueDate?: string; period?: string; html?: string; settlementConfig?: SettlementConfig; manualSheetEntries?: ManualSheetEntry[]; ownTerm?: { academicYear: string; termNumber: string } }) => {
+    // A paper with its own term belongs to a set: it never overwrites the document being edited.
+    const isUpdatingExisting = !entry.ownTerm && Boolean(editingDoc) && !saveAsNewCopyRef.current;
+    if (!entry.ownTerm) saveAsNewCopyRef.current = false;
+    const docYear = entry.ownTerm?.academicYear ?? academicYear;
+    const docTerm = entry.ownTerm?.termNumber ?? termNumber;
     const baseSnapshot = buildEntrySnapshot(entry.type, entry.school);
     const snapshot: BillingEntrySnapshot = {
       ...baseSnapshot,
+      academicYear: docYear,
+      termNumber: docTerm,
       ...(entry.settlementConfig ? { settlementConfig: entry.settlementConfig } : {}),
       ...(entry.manualSheetEntries ? { manualSheetEntries: entry.manualSheetEntries } : {}),
     };
@@ -1049,8 +1061,8 @@ export function SchoolBillingDocsPanel() {
       school: entry.school,
       schoolId: entry.schoolId || schoolId || undefined,
       term: entry.term,
-      academicYear,
-      termNumber,
+      academicYear: docYear,
+      termNumber: docTerm,
       amount: entry.amount,
       currency: entry.currency,
       invoiceNumber: entry.invoiceNumber,
@@ -1092,6 +1104,7 @@ export function SchoolBillingDocsPanel() {
         ? 'payment_register'
         : entry.type;
 
+    const shownType: DocType = entry.type === 'manual_sheet' && registerRole(entry.ref) === 'statement' ? 'billing_statement' : entry.type;
     const payload = {
       ...(isUpdatingExisting && editingDoc ? {
         id: editingDoc.archiveId || undefined,
@@ -1113,10 +1126,10 @@ export function SchoolBillingDocsPanel() {
       html: entry.html || null,
       metadata: {
         variant: entry.type,
-        document_title: DOC_META[entry.type].title,
-        document_code: DOC_META[entry.type].code,
-        academic_year: academicYear,
-        term_number: termNumber,
+        document_title: DOC_META[shownType].title,
+        document_code: DOC_META[shownType].code,
+        academic_year: docYear,
+        term_number: docTerm,
         entry_snapshot: snapshot,
       },
     };
@@ -2563,8 +2576,7 @@ ${autoprint ? '<script>window.onload = () => { setTimeout(() => window.print(), 
           ? `https://api.qrserver.com/v1/create-qr-code/?data=${encodeURIComponent(paymentLink)}&size=512x512&ecc=H&margin=4`
           : null;
         const slips = students.map((s, i) => {
-          const isLast = i === students.length - 1;
-          return `<div class="slip" style="break-after:${isLast ? 'auto' : 'page'};page-break-after:${isLast ? 'auto' : 'always'};break-inside:avoid;page-break-inside:avoid;padding:10mm 8mm;font-family:'Segoe UI',Arial,sans-serif;">
+          return `<div class="slip" style="break-inside:avoid;page-break-inside:avoid;padding:4mm 8mm;font-family:'Segoe UI',Arial,sans-serif;">
   <div style="border:2px solid #4c1d95;border-radius:10px;padding:16px 18px;max-width:560px;margin:0 auto;break-inside:avoid;page-break-inside:avoid;">
     <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:12px;border-bottom:4px solid #4c1d95;padding-bottom:10px;margin-bottom:12px">
       <div style="display:flex;align-items:center;gap:10px;min-width:0">
@@ -2629,8 +2641,7 @@ body{background:#fff;color:#111;-webkit-print-color-adjust:exact;print-color-adj
 @page{size:A4 portrait;margin:8mm}
 @media print{
   body{padding:0}
-  .slip{break-inside:avoid !important;page-break-inside:avoid !important;break-after:page;page-break-after:always}
-  .slip:last-child{break-after:auto;page-break-after:auto}
+  .slip{break-inside:avoid !important;page-break-inside:avoid !important}
 }
 </style></head>
 <body>${slips}<script>window.onload = () => { setTimeout(() => window.print(), 500); }</script></body></html>`;
@@ -3023,7 +3034,7 @@ body{background:#fff;color:#111;-webkit-print-color-adjust:exact;print-color-adj
               },
               {
                 id: 'manual_sbs' as const,
-                label: 'Manual Entry & SBS',
+                label: 'Learners & Receipts',
                 active: docType === 'manual_sheet',
                 onPick: () => {
                   setDocType('manual_sheet');
@@ -3035,7 +3046,7 @@ body{background:#fff;color:#111;-webkit-print-color-adjust:exact;print-color-adj
               },
               {
                 id: 'settlement' as const,
-                label: 'Split & Settlement',
+                label: 'SBS + CS + Settlement',
                 active: docType === 'settlement_pack',
                 onPick: () => {
                   if (editingDoc?.type !== 'settlement_pack') {
@@ -3149,7 +3160,7 @@ body{background:#fff;color:#111;-webkit-print-color-adjust:exact;print-color-adj
               >
                 {(['billing_statement', 'attendance_roster', 'manual_sheet', 'settlement_pack'] as DocType[]).map((k) => (
                   <option key={`edit-type-${k}`} value={k}>
-                    Type: {k === 'billing_statement' ? '1. Payment & Fee Account' : k === 'attendance_roster' ? '2. Attendance Register' : k === 'manual_sheet' ? 'Manual Entry Add-On' : 'Split & Settlement'}
+                    Type: {k === 'billing_statement' ? '1. Payment & Fee Account' : k === 'attendance_roster' ? '2. Attendance Register' : k === 'manual_sheet' ? 'Learner List' : 'Settlement'}
                   </option>
                 ))}
               </select>
@@ -3838,6 +3849,29 @@ body{background:#fff;color:#111;-webkit-print-color-adjust:exact;print-color-adj
             editingRef={editingDoc?.ref ?? null}
             bankAccounts={bankAccounts}
             recalledConfig={recalledSettlementConfig}
+            openOn={openSetOn}
+            preparedBy={profile?.full_name || 'Finance Officer'}
+            logoSrc={logoSrc}
+            savedDocs={recentDocs.filter((d) => !d.schoolId || d.schoolId === schoolId)}
+            onSaveStatements={(papers) => {
+              if (!isAdmin) return;
+              for (const p of papers) {
+                saveRecentDoc({
+                  ref: p.ref,
+                  type: 'manual_sheet',
+                  school: school?.name ?? (schoolId || 'Partner School'),
+                  schoolId: schoolId || undefined,
+                  term: p.termLabel,
+                  amount: p.amount,
+                  currency,
+                  date: new Date().toISOString(),
+                  studentCount: p.studentCount,
+                  html: p.html,
+                  manualSheetEntries: p.entries,
+                  ownTerm: { academicYear: p.academicYear, termNumber: p.termNumber },
+                });
+              }
+            }}
             onBackToSbs={() => {
               setDocType('manual_sheet');
               setPreviewHtml(null);
@@ -3846,7 +3880,8 @@ body{background:#fff;color:#111;-webkit-print-color-adjust:exact;print-color-adj
             onDocumentPrinted={(info) => {
               if (!isAdmin) return;
               saveRecentDoc({
-                ref: (!saveAsNewCopyRef.current && editingDoc?.ref) || info.ref,
+                ref: info.ownTerm ? info.ref : (!saveAsNewCopyRef.current && editingDoc?.ref) || info.ref,
+                ownTerm: info.ownTerm,
                 type: 'settlement_pack',
                 school: school?.name || info.config.documentTitle || 'Word of Faith Primary School',
                 schoolId: schoolId || undefined,
@@ -3893,6 +3928,7 @@ body{background:#fff;color:#111;-webkit-print-color-adjust:exact;print-color-adj
             onChangeTerm={(t) => { setPreferAllTerms(false); setAutoPreviewSbs(false); setTermNumber(t); }}
             onChangeYear={(y) => setAcademicYear(y)}
             onOpenSettlement={(yr) => {
+              setOpenSetOn(null);
               setRecalledSettlementConfig(null);
               if (yr) setAcademicYear(yr);
               setDocType('settlement_pack');
@@ -3910,16 +3946,15 @@ body{background:#fff;color:#111;-webkit-print-color-adjust:exact;print-color-adj
                   const rec = row.receipt_no?.trim() || '';
                   const dt = row.payment_date?.trim() || undefined;
                   const amt = row.amount > 0 ? String(row.amount) : undefined;
-                  if (!rec && !dt && !amt) continue;
+                  // A default fee with no receipt or date is not a payment.
+                  if (!rec && !dt) continue;
                   const cur = next[row.student_id];
                   if (!cur || cur.receiptNo !== rec || cur.datePaid !== dt || cur.amount !== amt) {
                     next[row.student_id] = { receiptNo: rec, datePaid: dt, amount: amt };
                     changed = true;
                   }
                 }
-                if (changed && manualReceiptStorageKey && typeof window !== 'undefined') {
-                  try { financeStore.setItem(manualReceiptStorageKey, JSON.stringify(next)); } catch { /* ignore */ }
-                }
+                // Shown here, but not stored again: the learner list is the saved copy.
                 return changed ? next : prev;
               });
             }}
@@ -4096,15 +4131,7 @@ body{background:#fff;color:#111;-webkit-print-color-adjust:exact;print-color-adj
                       return;
                     }
                   } catch { /* fall through */ }
-                  const w = window.open('', '_blank', 'width=960,height=820');
-                  if (w) {
-                    w.document.open();
-                    w.document.write(previewHtml);
-                    w.document.close();
-                    setTimeout(() => w.print(), 350);
-                  } else {
-                    toast.info('Use browser Share → Print / Save as PDF.');
-                  }
+                  printHtml(previewHtml, { features: 'width=960,height=820' });
                 }}
                 className="inline-flex min-h-10 sm:min-h-8 items-center gap-1.5 px-3 py-1.5 bg-primary hover:bg-primary/90 text-primary-foreground rounded-lg text-xs font-black transition-colors shadow-sm"
               >
@@ -4263,6 +4290,15 @@ body{background:#fff;color:#111;-webkit-print-color-adjust:exact;print-color-adj
           const multiTerm = (savedTermCount ?? affectedTerms.length) > 1;
           setPreferAllTerms(multiTerm);
           setAutoPreviewSbs(openDestination !== 'settlement');
+          // Open the papers on the section and terms that were just imported
+          const primary = importedRows.filter((r) => classifyBillingSection(r.class_label) === 'primary').length;
+          setOpenSetOn({
+            section: primary * 2 >= importedRows.length ? 'primary' : 'secondary',
+            terms: affectedTerms,
+          });
+          if (openDestination === 'settlement' && primary > 0 && primary < importedRows.length) {
+            toast.info('This import has Primary and Secondary learners. Use the section buttons to see each set.');
+          }
           setAiSyncVersion((v) => v + 1);
           setManualSheetCount((c) => c + 1);
           // Also mirror matching student receipts straight into Receipts & Ref so every view stays in sync
@@ -4351,15 +4387,7 @@ body{background:#fff;color:#111;-webkit-print-color-adjust:exact;print-color-adj
                       return;
                     }
                   } catch { /* fall through */ }
-                  const w = window.open('', '_blank', 'width=1024,height=800');
-                  if (w) {
-                    w.document.open();
-                    w.document.write(viewerDoc.html);
-                    w.document.close();
-                    setTimeout(() => w.print(), 350);
-                  } else {
-                    toast.info('Tap browser Share → Print / Save as PDF.');
-                  }
+                  printHtml(viewerDoc.html, { features: 'width=1024,height=800' });
                 }}
                 className="inline-flex min-h-10 items-center justify-center gap-1 rounded-lg bg-primary hover:bg-primary/90 px-3 py-1.5 text-xs font-black text-primary-foreground transition-colors"
               >

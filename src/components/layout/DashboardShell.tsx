@@ -59,7 +59,7 @@ function ShellInner({ children }: { children: React.ReactNode }) {
 
   if (isMinimal) {
     return (
-      <div className="flex-1 flex flex-col w-full min-w-0 relative h-screen overflow-y-auto overflow-x-clip">
+      <div className="flex-1 flex flex-col w-full min-w-0 relative h-screen overflow-y-auto overflow-x-clip print:block print:h-auto print:overflow-visible">
         <main className="flex-1 w-full min-w-0 mx-auto p-0">{children}</main>
       </div>
     );
@@ -69,7 +69,7 @@ function ShellInner({ children }: { children: React.ReactNode }) {
     return (
       <>
         {profile && <NewsletterPopup userId={profile.id} />}
-        <main className="app-page-main fixed top-[var(--app-header-height)] bottom-[var(--app-bottom-nav-height)] left-0 right-0 min-w-0 overflow-hidden flex flex-col md:static md:inset-auto md:flex-1 md:flex md:flex-col md:w-full md:overflow-hidden">
+        <main className="app-page-main fixed top-[var(--app-header-height)] bottom-[var(--app-bottom-nav-height)] left-0 right-0 min-w-0 overflow-hidden flex flex-col md:static md:inset-auto md:flex-1 md:flex md:flex-col md:w-full md:overflow-hidden print:static print:block print:overflow-visible">
           {children}
         </main>
       </>
@@ -80,7 +80,7 @@ function ShellInner({ children }: { children: React.ReactNode }) {
     return (
       <>
         {profile && <NewsletterPopup userId={profile.id} />}
-        <main className="fixed top-[var(--app-header-height)] bottom-0 left-0 right-0 min-w-0 overflow-hidden flex flex-col md:static md:flex-1 md:overflow-hidden md:bottom-auto">
+        <main className="fixed top-[var(--app-header-height)] bottom-0 left-0 right-0 min-w-0 overflow-hidden flex flex-col md:static md:flex-1 md:overflow-hidden md:bottom-auto print:static print:block print:overflow-visible">
           {children}
         </main>
       </>

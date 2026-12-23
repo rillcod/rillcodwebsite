@@ -1,5 +1,6 @@
 'use client';
 
+import { printWhenReady } from '@/lib/print/print-document';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
@@ -1224,7 +1225,7 @@ export function InvoicesPanel({ editInvoiceId }: { editInvoiceId?: string | null
                       onClick={() => {
                         const w = window.open(`/api/invoices/${inv.id}/pdf`, '_blank', 'width=960,height=860');
                         if (w) {
-                          w.onload = () => setTimeout(() => w.print(), 500);
+                          w.addEventListener('load', () => void printWhenReady(w), { once: true });
                         }
                       }}
                       className="inline-flex items-center gap-1 px-2.5 py-1.5 border border-border text-[10px] font-black uppercase tracking-widest rounded-md hover:border-primary"

@@ -1,6 +1,16 @@
 @import "tailwindcss";
 @config "../../tailwind.config.js";
 
+/* "dark:" styles follow the app's own light/dark switch, not the phone's setting,
+   and never apply on paper. */
+@custom-variant dark {
+  @media not print {
+    &:where(.dark, .dark *) {
+      @slot;
+    }
+  }
+}
+
 @theme {
   --color-scheme-dark: class;
 
@@ -466,6 +476,8 @@
   --github-dark: #24292e;
 }
 
+/* Screen only: on paper these near-white text colours print as a blank sheet. */
+@media not print {
 .dark {
   --sidebar: #090E1A;
   --sidebar-foreground: #F8FAFC;
@@ -500,6 +512,7 @@
   /* Dark mode brand colors */
   --brand-blue: #4F7DF3;
   --brand-red: #E8334A;
+}
 }
 
 /* Modern crisp text rendering & subtle elevated card polish */
@@ -711,6 +724,7 @@ img[alt="Official Signature"] {
     left: 0 !important;
   }
 
+  html { color-scheme: light !important; }
   html, body {
     background-color: #ffffff !important;
     -webkit-print-color-adjust: exact !important;

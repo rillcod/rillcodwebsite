@@ -1,5 +1,6 @@
 'use client';
 
+import { printCertificate } from '@/lib/print/print-document';
 import React, { useEffect, useState, useMemo, useRef } from 'react';
 import { generateReportPDF } from '@/lib/pdf-utils';
 import { useRouter } from 'next/navigation';
@@ -748,16 +749,7 @@ export default function CertificateManagement() {
                                     <div className="flex gap-2">
                                         <button
                                             onClick={() => {
-                                                const style = document.createElement('style');
-                                                style.id = '__cert-landscape-print';
-                                                style.textContent = '@page { size: A4 landscape; margin: 0; }';
-                                                document.head.appendChild(style);
-                                                document.body.setAttribute('data-printing', 'certificate');
-                                                window.print();
-                                                setTimeout(() => {
-                                                    document.getElementById('__cert-landscape-print')?.remove();
-                                                    document.body.removeAttribute('data-printing');
-                                                }, 500); 
+                                                printCertificate();
                                             }}
                                             className="flex-1 bg-muted text-foreground py-3 sm:py-4 text-[11px] font-black uppercase tracking-[0.3em] flex items-center justify-center gap-2 hover:bg-muted/80 transition-all border border-border"
                                         >

@@ -7,6 +7,8 @@ import { useAuth } from '@/contexts/auth-context';
 import { createClient } from '@/lib/supabase/client';
 import { compareReportsByPeriodDesc, liveAcademicSession, isStaleAcademicSession, academicYearOptions, ACADEMIC_TERM_OPTIONS, recentSelectableSessions } from '@/lib/reports/academic-period';
 import { fetchJsonWithTimeout, withTimeout } from '@/lib/async-timeout';
+import { fetchRowsByIds } from '@/lib/supabase/fetch-all-rows';
+import { distinctClassNames, fetchTermStudents, reportFlags, sameClassName, sortTermReports, type TermStudent } from '@/lib/reports/term-students';
 import { requiredReportRead } from '@/lib/reports/required-report-read';
 import { selectSavedReport } from '@/lib/reports/select-saved-report';
 import { useSearchParams, useRouter } from 'next/navigation';
@@ -49,7 +51,6 @@ import { getSessionBoundary, isStudentInCurrentSession } from '@/lib/academic/se
 import { isTermlySchoolCalendar, canonicalizeEnrollmentType } from '@/lib/academic/enrollment-type';
 import {
   rollRosterSessionIfStale,
-  rosterSessionQueryFilters,
 } from '@/lib/reports/session-workflows';
 import { automaticResultHasNoEvidence } from '@/lib/reports/score';
 import { formatHostMark, formatHostTotalWithPercent, hostLearningEvidence, hostSchoolScoreboard } from '@/lib/academic/host-marks';
@@ -187,6 +188,10 @@ function ResultsPageInner() {
     // ── Core data ──────────────────────────────────────────────────────────────
     const [students, setStudents] = useState<PortalUser[]>([]);
     const [reportsMap, setReportsMap] = useState<Record<string, any>>({});
+    /** Every report each learner has in the chosen term. reportsMap holds only the main one. */
+    const [termReportsMap, setTermReportsMap] = useState<Record<string, any[]>>({});
+    const [termLoadError, setTermLoadError] = useState<string | null>(null);
+    const [filterNotice, setFilterNotice] = useState<string | null>(null);
     const [unloadedGradeIds, setUnloadedGradeIds] = useState<Set<string>>(new Set());
     const [orgSettings, setOrgSettings] = useState<OrgSettings | null>(null);
     const [loading, setLoading] = useState(true);
@@ -397,10 +402,13 @@ function ResultsPageInner() {
         if (!isSilentRefresh) {
             setStudents([]);
             setReportsMap({});
+            setTermReportsMap({});
             setSelectedStudent(null);
             setSelectedReport(null);
+            setFilterNotice(null);
             setLoading(true);
         }
+        setTermLoadError(null);
         setUnloadedGradeIds(new Set());
 
         let aborted = false;
@@ -481,12 +489,24 @@ function ResultsPageInner() {
                 }
             }
 
+            // Everyone with a result in the chosen term, wherever they sit today.
+            // Asked for first and separately: a learner who changed class must not
+            // disappear from the term they were graded in.
+            const termStudentsPromise: Promise<{ rows: TermStudent[]; error: string | null }> = confirmedPeriod
+                ? fetchTermStudents({ term: confirmedPeriod.term, period: confirmedPeriod.year })
+                    .then((rows) => ({ rows, error: null }))
+                    .catch((e: any) => ({ rows: [], error: e?.message || 'The results for this term could not be loaded.' }))
+                : Promise.resolve({ rows: [], error: null });
+
             // 2. Build student query — join classes + schools for proper display names
             // Page past PostgREST’s default 1000-row cap (and the old admin 10k / staff 400 caps).
-            let finalQuery = db.from('portal_users')
+            const studentQuery = () => db.from('portal_users')
                 .select('id, full_name, email, school_name, section_class, school_id, profile_image_url, class_id, gender, grade, enrollment_type, is_active, created_at, metadata, classes:class_id(id, name, teacher_id, academic_offerings:academic_offering_id(enrollment_type), teacher:teacher_id(id, full_name)), schools:school_id(id, name)')
                 .eq('role', 'student')
                 .neq('is_deleted', true);
+            let finalQuery = studentQuery();
+            /** Read separately, in parts: a long id list is refused as one request. */
+            let extraStudentIds: string[] = [];
 
             if (!isAdmin) {
                 const parts: string[] = [];
@@ -525,14 +545,9 @@ function ResultsPageInner() {
                             if (batch.length < pageSize) break;
                         }
                     }
-                    const reportedStudentIds = [...new Set(ownedIds)];
-
-                    const orParts: string[] = [];
-                    if (teacherClassIds.length > 0) orParts.push(`class_id.in.(${teacherClassIds.join(',')})`);
-                    if (reportedStudentIds.length > 0) orParts.push(`id.in.(${reportedStudentIds.join(',')})`);
-
-                    if (orParts.length > 0) {
-                        finalQuery = finalQuery.or(orParts.join(','));
+                    extraStudentIds = [...new Set(ownedIds)];
+                    if (teacherClassIds.length > 0) {
+                        finalQuery = finalQuery.in('class_id', teacherClassIds);
                     } else {
                         finalQuery = finalQuery.eq('id', '00000000-0000-0000-0000-000000000000');
                     }
@@ -579,9 +594,19 @@ function ResultsPageInner() {
             );
 
             if (sResError) throw sResError;
+            const termResult = await termStudentsPromise;
             if (aborted) return;
 
             const studs = allStudRows;
+            const loadedIds = new Set(studs.map((s) => s.id));
+            const missingIds = [...new Set([...extraStudentIds, ...termResult.rows.map((t) => t.id)])].filter((id) => !loadedIds.has(id));
+            if (missingIds.length > 0) {
+                const extra = await fetchRowsByIds<PortalUser>(missingIds, (ids) => studentQuery().in('id', ids));
+                if (extra.error) throw extra.error;
+                if (aborted) return;
+                studs.push(...extra.data);
+                studs.sort((a, b) => (a.full_name ?? '').localeCompare(b.full_name ?? ''));
+            }
 
             // Enrich with grade_level + parent_email from the students shadow table
             // AND active class_term_rosters so returning confirmed students & withdrawn learners
@@ -639,6 +664,7 @@ function ResultsPageInner() {
                     });
                 }));
             }
+            const viewingLive = !confirmedPeriod || sessionsMatch({ term: confirmedPeriod.term, period: confirmedPeriod.year }, liveSessionLike());
             const { classifyStudentSessionStatus } = await import('@/lib/academic/session-scope');
             const cohortStudentIds = new Set<string>();
             const studsWithGrade = studs.map((s: any) => {
@@ -665,75 +691,43 @@ function ResultsPageInner() {
             setStudents(studsWithGrade as unknown as PortalUser[]);
             setOrgSettings(orgRes.data);
 
-            const studentIds = studs.map(s => s.id);
-            const rMap: Record<string, any> = {};
-            if (studentIds.length > 0) {
-                // Batch report queries to prevent URL length limits (HTTP 400 Bad Request)
-                const chunkSize = 100;
-                const chunks: string[][] = [];
-                for (let i = 0; i < studentIds.length; i += chunkSize) {
-                    chunks.push(studentIds.slice(i, i + chunkSize));
-                }
-
-                const allReports: any[] = [];
-                const failedGradeIds = new Set<string>();
-                const rosterFilters = rosterSessionQueryFilters(
-                    confirmedPeriod ? { term: confirmedPeriod.term, period: confirmedPeriod.year } : null,
-                );
-                await Promise.all(chunks.map(async (chunk) => {
-                    let reportsQuery = db.from('student_progress_reports')
-                        .select('id, student_id, student_name, course_id, course_name, overall_grade, is_published, updated_at, report_date, report_term, report_period, school_section')
-                        .in('student_id', chunk);
-
-                    if (prefCourseId) {
-                        reportsQuery = reportsQuery.eq('course_id', prefCourseId) as typeof reportsQuery;
-                    }
-
-                    // Do not filter by teacher_id — class-scoped students already limit the
-                    // list; hiding prior-teacher authorship made handoffs look empty.
-
-                    const { data, error } = await withTimeout(
-                        reportsQuery,
-                        { data: [], error: { message: 'Grades could not be loaded' } },
-                        'results report map chunk',
-                    );
-                    if (!error && data) {
-                        const scoped = rosterFilters
-                            ? data.filter((r: any) => {
-                                if (r.report_term === rosterFilters.report_term && r.report_period === rosterFilters.report_period) {
-                                    return true;
-                                }
-                                // Non-termly cohort learners (special / in_person) use duration-based reports
-                                if (r.student_id && cohortStudentIds.has(r.student_id)) {
-                                    const sec = String(r.school_section ?? '').toLowerCase();
-                                    return !r.report_period || (sec !== '' && !['basic', 'secondary', 'unified', 'school'].includes(sec));
-                                }
-                                return false;
-                            })
-                            : data;
-                        allReports.push(...scoped);
-                    } else {
-                        chunk.forEach(id => failedGradeIds.add(id));
-                    }
-                }));
-
-                if (aborted) return;
-                setUnloadedGradeIds(failedGradeIds);
-
-                // Sort allReports by is_published desc, updated_at desc to make sure latest is prioritized
-                allReports.sort((a, b) => {
-                    if (a.is_published !== b.is_published) {
-                        return a.is_published ? -1 : 1;
-                    }
-                    return new Date(b.updated_at).getTime() - new Date(a.updated_at).getTime();
-                });
-
-                allReports.forEach(r => {
-                    // Latest report for each student (since they are sorted)
-                    if (r.student_id && !rMap[r.student_id]) rMap[r.student_id] = r;
-                });
+            const byStudent: Record<string, any[]> = {};
+            for (const learner of termResult.rows) {
+                const own = prefCourseId ? learner.reports.filter((r) => r.course_id === prefCourseId) : learner.reports;
+                if (own.length > 0) byStudent[learner.id] = own;
             }
+            // Special / cohort learners are reported by programme length, not by term.
+            // Those reports carry no academic year, so the term lookup cannot see them.
+            const cohortIds = [...cohortStudentIds].filter((id) => !byStudent[id]);
+            let cohortFailed = false;
+            if (cohortIds.length > 0) {
+                const cohort = await fetchRowsByIds<any>(cohortIds, (ids) => {
+                    let q = db.from('student_progress_reports')
+                        .select('id, student_id, student_name, course_id, course_name, class_id, section_class, student_grade, school_id, school_name, teacher_id, instructor_name, overall_score, overall_grade, engagement_metrics, is_published, updated_at, report_date, report_term, report_period, school_section')
+                        .in('student_id', ids);
+                    if (prefCourseId) q = q.eq('course_id', prefCourseId) as typeof q;
+                    // Only the live view borrows a cohort report from another term; a past
+                    // term shows what was recorded for it and nothing else.
+                    if (!viewingLive) q = q.is('report_period', null) as typeof q;
+                    return q;
+                });
+                cohortFailed = Boolean(cohort.error);
+                for (const r of cohort.data) {
+                    const sec = String(r.school_section ?? '').toLowerCase();
+                    if (r.report_period && (sec === '' || ['basic', 'secondary', 'unified', 'school'].includes(sec))) continue;
+                    byStudent[r.student_id] = [...(byStudent[r.student_id] ?? []), r];
+                }
+            }
+            if (aborted) return;
+            const rMap: Record<string, any> = {};
+            for (const [id, list] of Object.entries(byStudent)) {
+                byStudent[id] = sortTermReports(list);
+                rMap[id] = byStudent[id][0];
+            }
+            setTermLoadError(termResult.error);
+            setUnloadedGradeIds(new Set(termResult.error ? studs.map((s) => s.id) : cohortFailed ? cohortIds : []));
 
+            setTermReportsMap(byStudent);
             setReportsMap(rMap);
 
             let openStudent = prefStudentId
@@ -774,7 +768,12 @@ function ResultsPageInner() {
             if (!aborted) setLoading(false);
         }
 
-        loadStaffData().catch(() => { if (!aborted) setLoading(false); });
+        loadStaffData().catch((cause) => {
+            console.error('[results] student list failed to load', cause);
+            if (aborted) return;
+            setTermLoadError('The student list could not be loaded. Please try again.');
+            setLoading(false);
+        });
         return () => { aborted = true; };
     }, [profile?.id, authLoading, confirmedPeriod?.year, confirmedPeriod?.term, prefCourseId, refreshTick]); // eslint-disable-line
 
@@ -791,7 +790,7 @@ function ResultsPageInner() {
     }, [selectedReport, loadingReport]); // eslint-disable-line
 
     // ── Load single student report ─────────────────────────────────────────────
-    async function loadStudentReport(s: PortalUser) {
+    async function loadStudentReport(s: PortalUser, wantedReportId?: string | null) {
         const request = ++reportRequestVersion.current;
         setReportLoadError(null);
         setSelectedStudent(s);
@@ -822,7 +821,7 @@ function ResultsPageInner() {
         const history = ((data ?? []) as StudentReport[]).slice().sort(compareReportsByPeriodDesc);
         setReportHistory(history);
         const data0 = selectSavedReport(history, {
-            reportId: (!searchParams.get('student') || searchParams.get('student') === s.id || history.some(r => r.id === prefReportId)) ? prefReportId : null,
+            reportId: wantedReportId || ((!searchParams.get('student') || searchParams.get('student') === s.id || history.some(r => r.id === prefReportId)) ? prefReportId : null),
             courseId: prefCourseId,
             session: confirmedPeriod ? { term: confirmedPeriod.term, period: confirmedPeriod.year } : null,
         });
@@ -912,18 +911,51 @@ function ResultsPageInner() {
             }
         }
         if (filterClass) {
-            const byUuid = students.find(s => s.class_id === filterClass);
+            // In a past term the class link belongs to the report, not to today's roster.
+            const byUuid = isViewingLiveSession
+                ? students.find(s => s.class_id === filterClass)
+                : students.find(s => reportsMap[s.id]?.class_id === filterClass)
+                    ?? students.find(s => s.class_id === filterClass && reportsMap[s.id]);
             const resolvedClass = byUuid ? studentClassName(byUuid) : '';
             if (resolvedClass && resolvedClass !== filterClass) {
                 setFilterClass(resolvedClass);
             }
         }
-    }, [students, prefSchoolId, prefSchoolName, filterClass]); // eslint-disable-line react-hooks/exhaustive-deps
+    }, [students, reportsMap, prefSchoolId, prefSchoolName, filterClass]); // eslint-disable-line react-hooks/exhaustive-deps
+
+    // Learners who belong in the chosen term. A past term lists only those who had a result in it.
+    const termList = isViewingLiveSession ? students : students.filter(s => reportsMap[s.id]);
+    /** Today's class, when it is not the one shown for a past term. */
+    const movedTo = (s: any): string | null => {
+        if (isViewingLiveSession) return null;
+        const today = s?.classes?.name ?? s?.section_class ?? '';
+        const then = studentClassName(s);
+        return today && then && !sameClassName(today, then) ? today : null;
+    };
+    const draftsOf = (id: string) => (termReportsMap[id] ?? []).filter((r) => r.is_published !== true);
+
+    // Classes are renamed and regrouped between terms. A class picked for one term
+    // may not exist in another; an empty list there looks like lost records.
+    useEffect(() => {
+        if (loading || termLoadError || termList.length === 0) return;
+        const dropped: string[] = [];
+        const isId = /^[0-9a-f-]{36}$/i.test(filterClass);
+        if (filterSchool && !termList.some(s => studentSchoolName(s) === filterSchool || s.school_id === filterSchool)) {
+            dropped.push(filterSchool); setFilterSchool('');
+        }
+        if (filterClass && !termList.some(s => sameClassName(studentClassName(s), filterClass) || s.class_id === filterClass || reportsMap[s.id]?.class_id === filterClass)) {
+            dropped.push(isId ? 'that class' : filterClass); setFilterClass('');
+        }
+        if (filterGrade && !termList.some(s => studentEffectiveGrade(s) === filterGrade)) {
+            dropped.push(filterGrade); setFilterGrade('');
+        }
+        if (dropped.length > 0) setFilterNotice(`${dropped.join(', ')} had no students in this term, so everyone is shown.`);
+    }, [loading, students, reportsMap]); // eslint-disable-line react-hooks/exhaustive-deps
 
     const activeFilterClassId = (() => {
         if (!filterClass) return prefClassParam || null;
-        const match = students.find(s => studentClassName(s) === filterClass || s.class_id === filterClass);
-        return match?.class_id ?? (prefClassParam || filterClass);
+        const match = termList.find(s => sameClassName(studentClassName(s), filterClass) || s.class_id === filterClass);
+        return (match && !isViewingLiveSession ? reportsMap[match.id]?.class_id : null) ?? match?.class_id ?? (prefClassParam || filterClass);
     })();
     const activeFilterSchoolId = (() => {
         if (!filterSchool) return prefSchoolId || null;
@@ -932,13 +964,18 @@ function ResultsPageInner() {
     })();
 
     const distinctSchools = [...new Set(
-        students.map(s => studentSchoolName(s)).filter(Boolean)
+        termList.map(s => studentSchoolName(s)).filter(Boolean)
     )].sort() as string[];
 
     // Teachers (class owners) present in the current scope — for the admin teacher filter.
     const distinctTeachers = (() => {
         const m = new Map<string, string>();
-        for (const s of students) {
+        for (const s of termList) {
+            if (!isViewingLiveSession) {
+                const r = reportsMap[s.id];
+                if (r?.teacher_id) m.set(r.teacher_id, r.instructor_name || 'Teacher');
+                continue;
+            }
             const t = (s as any).classes?.teacher;
             if (t?.id) m.set(t.id, t.full_name || 'Teacher');
         }
@@ -947,11 +984,9 @@ function ResultsPageInner() {
 
     // Cascading options: Section/Grade lists narrow to the chosen school so you only ever see
     // relevant choices (but always keep the currently-selected value so it can't vanish).
-    const schoolScoped = filterSchool ? students.filter(s => studentSchoolName(s) === filterSchool) : students;
+    const schoolScoped = filterSchool ? termList.filter(s => studentSchoolName(s) === filterSchool) : termList;
 
-    const distinctClasses = [...new Set(
-        [...schoolScoped.map(s => studentClassName(s)), filterClass].filter(Boolean)
-    )].sort() as string[];
+    const distinctClasses = distinctClassNames([filterClass, ...schoolScoped.map(s => studentClassName(s))]);
 
     const distinctGrades = [...new Set(
         [...schoolScoped.map(s => studentEffectiveGrade(s)), filterGrade].filter(Boolean)
@@ -965,7 +1000,8 @@ function ResultsPageInner() {
             student: s,
             report: r,
             isLiveSession: isViewingLiveSession,
-            showAllSessionsRoster,
+            // The switch only exists on the live term, so it must not leak into a past one.
+            showAllSessionsRoster: showAllSessionsRoster && isViewingLiveSession,
             viewerRole: profile?.role,
             viewerId: profile?.id,
             isConfirmedInCurrentSession: confirmedNow,
@@ -977,21 +1013,22 @@ function ResultsPageInner() {
             || (s.email ?? '').toLowerCase().includes(search.toLowerCase());
         const matchSchool = !filterSchool || studentSchoolName(s) === filterSchool || s.school_id === filterSchool || r?.school_id === filterSchool;
         const matchClass = !filterClass
-            || studentClassName(s) === filterClass
+            || sameClassName(studentClassName(s), filterClass)
             || (isViewingLiveSession ? s.class_id === filterClass : (r?.class_id === filterClass || s.class_id === filterClass));
         const matchGrade = !filterGrade || studentEffectiveGrade(s) === filterGrade;
         const matchStatus =
             filterStatus === 'all' ? true :
                 filterStatus === 'has' ? !!r :
                 filterStatus === 'published' ? r?.is_published === true :
-                    filterStatus === 'draft' ? (r && r.is_published === false) :
+                    filterStatus === 'draft' ? draftsOf(s.id).length > 0 :
             /* none */ !r;
         const hasParentEmail = !!(s as any).parent_email;
         const matchParentEmail =
             filterParentEmail === 'all' ? true :
                 filterParentEmail === 'has' ? hasParentEmail :
             /* missing */ !hasParentEmail;
-        const matchTeacher = !filterTeacher || (s as any).classes?.teacher_id === filterTeacher;
+        const matchTeacher = !filterTeacher
+            || (isViewingLiveSession ? (s as any).classes?.teacher_id : r?.teacher_id) === filterTeacher;
         // Date range — either the teacher-assigned Report Date or the system timestamp. To-date inclusive (end of day).
         const reportDateVal = dateBasis === 'system' ? r?.updated_at : ((r as any)?.report_date || r?.updated_at);
         const reportTime = reportDateVal ? new Date(reportDateVal).getTime() : NaN;
@@ -1033,7 +1070,8 @@ function ResultsPageInner() {
     const stats = {
         total: filtered.length,
         published: filtered.filter(s => reportsMap[s.id]?.is_published === true).length,
-        draft: filtered.filter(s => reportsMap[s.id] && reportsMap[s.id].is_published === false).length,
+        draft: filtered.filter(s => draftsOf(s.id).length > 0).length,
+        draftReports: filtered.reduce((n, s) => n + draftsOf(s.id).length, 0),
         none: filtered.filter(s => !reportsMap[s.id]).length,
     };
 
@@ -1088,8 +1126,8 @@ function ResultsPageInner() {
             ? filtered.filter(s => selectedIds.has(s.id))
             : filtered;
         const draftReportIds = targetStudents
-            .map(s => reportsMap[s.id])
-            .filter(r => r && r.is_published === false && r.id)
+            .flatMap(s => draftsOf(s.id))
+            .filter(r => r.id)
             .map(r => String(r.id));
         if (draftReportIds.length === 0) {
             alert('No unpublished draft reports in the current view to publish.');
@@ -1580,22 +1618,23 @@ function ResultsPageInner() {
         const studentsToSheet = filtered.length > 0 ? filtered : students;
         if (studentsToSheet.length === 0) { alert('No students to print.'); return; }
 
-        const ids = studentsToSheet.map(s => s.id);
-        let sheetQuery = db2
+        // The sheet prints the same report each row shows, so a learner who changed
+        // class (or whose session label was typed differently) is not left blank.
+        const shownReportIds = studentsToSheet
+            .map(s => (termReportsMap[s.id]?.[0] ?? null)?.id as string | undefined)
+            .filter((id): id is string => !!id);
+        const byReport = !!confirmedPeriod;
+        const sheetQuery = (batch: string[]) => db2
             .from('student_progress_reports')
             .select('student_id, course_name, report_term, theory_score, practical_score, attendance_score, participation_score, overall_score, overall_grade, engagement_metrics, is_published, instructor_name, updated_at')
-            .in('student_id', ids)
+            .in(byReport ? 'id' : 'student_id', batch)
             .order('is_published', { ascending: false })
             .order('updated_at', { ascending: false });
-        const rosterFilters = rosterSessionQueryFilters(
-            confirmedPeriod ? { term: confirmedPeriod.term, period: confirmedPeriod.year } : null,
+        const { data: allReports, error: sheetError } = await fetchRowsByIds<any>(
+            byReport ? shownReportIds : studentsToSheet.map(s => s.id),
+            sheetQuery,
         );
-        if (rosterFilters) {
-            sheetQuery = sheetQuery
-                .eq('report_term', rosterFilters.report_term)
-                .eq('report_period', rosterFilters.report_period) as typeof sheetQuery;
-        }
-        const { data: allReports } = await sheetQuery;
+        if (sheetError) { alert('The results could not be loaded for printing. Please try again.'); return; }
 
         const fullRMap: Record<string, any> = {};
         (allReports ?? []).forEach(r => { if (!fullRMap[r.student_id]) fullRMap[r.student_id] = r; });
@@ -1837,7 +1876,7 @@ function ResultsPageInner() {
                                     className="inline-flex min-h-10 shrink-0 items-center gap-1.5 rounded-xl bg-emerald-700 px-3.5 py-2 text-xs font-black text-white shadow-sm transition-all hover:bg-emerald-800 disabled:opacity-50"
                                 >
                                     <CheckIcon className="h-4 w-4" />
-                                    <span className="whitespace-nowrap">{bulkPublishing ? 'Publishing…' : `Publish Drafts (${stats.draft})`}</span>
+                                    <span className="whitespace-nowrap">{bulkPublishing ? 'Publishing…' : `Publish Drafts (${selectedIds.size > 0 ? filtered.filter(s => selectedIds.has(s.id)).reduce((n, s) => n + draftsOf(s.id).length, 0) : stats.draftReports})`}</span>
                                 </button>
                             )}
                             {isStaff && selectedIds.size > 0 && (
@@ -2288,7 +2327,7 @@ function ResultsPageInner() {
                                     filters did, and is useless hidden behind them. */}
                                 {anyFilterActive && (
                                     <p className="px-1 text-[11px] text-muted-foreground">
-                                        {filtered.length} of {students.length} students match
+                                        {filtered.length} of {termList.length} students match
                                     </p>
                                 )}
                             </div>
@@ -2321,15 +2360,33 @@ function ResultsPageInner() {
                             </div>
 
                             {/* Student list */}
-                            {unloadedGradeIds.size > 0 && (
+                            {termLoadError && (
+                                <div role="alert" className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-rose-500/30 bg-rose-500/10 p-3 text-sm">
+                                    <p>{termLoadError} Saved results have not changed.</p>
+                                    <button type="button" onClick={() => setRefreshTick(n => n + 1)} className="min-h-11 rounded-md border border-border bg-card px-3 font-medium">Try again</button>
+                                </div>
+                            )}
+                            {filterNotice && (
+                                <div role="status" className="flex items-start justify-between gap-2 rounded-lg border border-sky-500/30 bg-sky-500/10 p-2.5 text-xs text-foreground">
+                                    <p>{filterNotice}</p>
+                                    <button type="button" onClick={() => setFilterNotice(null)} className="shrink-0 font-bold underline">OK</button>
+                                </div>
+                            )}
+                            {!termLoadError && unloadedGradeIds.size > 0 && (
                                 <div role="alert" className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-amber-500/30 bg-amber-500/10 p-3 text-sm">
                                     <p>Some grades could not be loaded. Saved results have not changed.</p>
                                     <button type="button" onClick={() => setRefreshTick(n => n + 1)} className="min-h-11 rounded-md border border-border bg-card px-3 font-medium">Retry grades</button>
                                 </div>
                             )}
                             <div className="space-y-1.5 lg:max-h-[calc(100vh-280px)] lg:overflow-y-auto lg:pr-0.5">
-                                {filtered.length === 0 && (
-                                    <p className="py-8 text-center text-sm text-muted-foreground">No students found</p>
+                                {filtered.length === 0 && !termLoadError && (
+                                    <p className="py-8 text-center text-sm text-muted-foreground">
+                                        {anyFilterActive
+                                            ? 'No student matches these filters.'
+                                            : isViewingLiveSession
+                                                ? 'No students found.'
+                                                : `No results were recorded for ${confirmedPeriod?.term ?? 'this term'} ${confirmedPeriod?.year ?? ''}.`}
+                                    </p>
                                 )}
                                 {filtered.map(s => {
                                     const r = reportsMap[s.id];
@@ -2342,7 +2399,7 @@ function ResultsPageInner() {
                                     return (
                                         <div
                                             key={s.id}
-                                            onClick={() => loadStudentReport(s)}
+                                            onClick={() => loadStudentReport(s, filterStatus === 'draft' ? draftsOf(s.id)[0]?.id : null)}
                                             className={`flex cursor-pointer items-center gap-2.5 rounded-xl border p-3 lg:p-2 transition-all ${isActive ? 'border-primary/40 bg-primary/20' : 'border-border bg-card shadow-sm hover:bg-muted'}`}
                                         >
                                             <button
@@ -2372,12 +2429,25 @@ function ResultsPageInner() {
                                                 <p className="truncate text-[11px] text-muted-foreground mt-0.5">
                                                     {[cls, sch].filter(Boolean).join(' · ') || s.email}
                                                 </p>
+                                                {movedTo(s) && (
+                                                    <p className="truncate text-[11px] font-medium text-sky-700 dark:text-sky-300">Now in {movedTo(s)}</p>
+                                                )}
                                             </div>
 
                                             <div className="flex flex-shrink-0 flex-col items-end gap-0.5">
                                                 {r ? (
                                                     <>
                                                         <ResultStatusBadges report={r} />
+                                                        {r.is_published === true && reportFlags(termReportsMap[s.id] ?? []).drafts > 0 && (
+                                                            <button
+                                                                type="button"
+                                                                onClick={(e) => { e.stopPropagation(); void loadStudentReport(s, draftsOf(s.id)[0]?.id); }}
+                                                                title={`Open draft: ${draftsOf(s.id).map((d) => d.course_name).filter(Boolean).join(', ')}`}
+                                                                className="rounded border border-amber-500/40 bg-amber-500/15 px-1.5 py-0.5 text-[10px] font-black text-amber-800 dark:text-amber-300"
+                                                            >
+                                                                + {draftsOf(s.id).length} draft
+                                                            </button>
+                                                        )}
                                                     </>
                                                 ) : (
                                                     <span className="rounded border border-border bg-muted/40 px-1.5 py-0.5 text-[10px] font-black uppercase text-muted-foreground">

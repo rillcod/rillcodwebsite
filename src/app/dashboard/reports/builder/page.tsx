@@ -75,6 +75,8 @@ import { BuilderField as Field, BuilderSection as Section, EvidenceEditorPanel, 
 import { AutoFillEditConfirmDialog } from '@/components/reports/ResultStatusBadges';
 import { formatClassRowOptionLabel, ReportSessionContextBanner } from '@/components/reports/ReportSessionContextBanner';
 import { resolveSmartWorkingSession, classSessionFromTerms, sessionFromReport, liveSessionLike } from '@/lib/reports/session-scope';
+import { fetchTermStudents, reportFlags, sameClassName, type TermStudent } from '@/lib/reports/term-students';
+import { PastTermClassPicker, type PastTermClass } from '@/components/reports/PastTermClassPicker';
 import { resolveWriteHydrateSession } from '@/lib/reports/session-workflows';
 import {
     canPersistWriterSession,
@@ -571,7 +573,12 @@ function ReportBuilderInner() {
     const canWipeStudents = isStaff;
 
     // ── Data ──────────────────────────────────────────────────────────────────
-    const [students, setStudents] = useState<PortalUser[]>([]);
+    const [loadedStudents, setStudents] = useState<PortalUser[]>([]);
+    /** Filled only while working on a finished term: who was in which class THEN. */
+    const [termStudents, setTermStudents] = useState<TermStudent[]>([]);
+    const [termListLoading, setTermListLoading] = useState(false);
+    const [termListError, setTermListError] = useState<string | null>(null);
+    const [termListTick, setTermListTick] = useState(0);
     const [courses, setCourses] = useState<Course[]>([]);
     const [programs, setPrograms] = useState<{ id: string; name: string }[]>([]);
     const [schools, setSchools] = useState<{ id: string; name: string; programme_standing?: string }[]>([]);
@@ -584,7 +591,7 @@ function ReportBuilderInner() {
     const [gradeFilter, setGradeFilter] = useState('');
     const [overrideFilters, setOverrideFilters] = useState(false);
     // Report-coverage filter for the picker: who already has a report for THIS period vs who doesn't.
-    const [pickReportFilter, setPickReportFilter] = useState<'all' | 'has' | 'none'>('all');
+    const [pickReportFilter, setPickReportFilter] = useState<'all' | 'has' | 'draft' | 'none'>('all');
     const [reportedIds, setReportedIds] = useState<Set<string>>(new Set());
     const [draftedIds, setDraftedIds] = useState<Set<string>>(new Set());
     const [enrolledClassStudentIds, setEnrolledClassStudentIds] = useState<Set<string>>(new Set());
@@ -1113,11 +1120,62 @@ function ReportBuilderInner() {
     useEffect(() => {
         if (!sessionDone || !sessionConfig.class_id || teacherClasses.length === 0) return;
         if (teacherClasses.some((row) => row.id === sessionConfig.class_id)) return;
+        // A finished term may point at a class that has since been closed or handed over.
+        if (isStaleAcademicSession(sessionConfig.report_term, sessionConfig.report_period)) return;
         setSessionDone(false);
         setStep('session');
         setSelectedStudent(null);
         setExistingReport(null);
-    }, [sessionDone, sessionConfig.class_id, teacherClasses]);
+    }, [sessionDone, sessionConfig.class_id, sessionConfig.report_term, sessionConfig.report_period, teacherClasses]);
+
+    const isPastBuilderSession = isStaleAcademicSession(
+        sessionConfig.report_term,
+        sessionConfig.report_period,
+    );
+    useEffect(() => {
+        setTermListError(null);
+        if (!isPastBuilderSession || !profile?.id || !sessionConfig.report_term || !sessionConfig.report_period) {
+            setTermStudents([]);
+            setTermListLoading(false);
+            return;
+        }
+        const controller = new AbortController();
+        setTermStudents([]);
+        setTermListLoading(true);
+        fetchTermStudents(
+            { term: sessionConfig.report_term, period: sessionConfig.report_period },
+            { includeRoster: true, signal: controller.signal },
+        )
+            .then((rows) => { if (!controller.signal.aborted) setTermStudents(rows); })
+            .catch((cause) => { if (!controller.signal.aborted) setTermListError(cause?.message || 'The class list for this term could not be loaded.'); })
+            .finally(() => { if (!controller.signal.aborted) setTermListLoading(false); });
+        return () => controller.abort();
+    }, [isPastBuilderSession, profile?.id, sessionConfig.report_term, sessionConfig.report_period, termListTick]);
+
+    /**
+     * In a finished term every learner is shown with the class, grade and school
+     * they had then. Today's class is kept beside it so they can be found by either.
+     */
+    const students = useMemo<PortalUser[]>(() => {
+        if (termStudents.length === 0) return loadedStudents;
+        const byId = new Map(termStudents.map((s) => [s.id, s]));
+        const place = (row: any, then: TermStudent) => ({
+            ...row,
+            class_id: then.placement.class_id,
+            section_class: then.placement.class_name,
+            grade: then.placement.grade || row.grade,
+            grade_level: then.placement.grade || row.grade_level,
+            school_id: then.placement.school_id ?? row.school_id,
+            school_name: then.placement.school_name || row.school_name,
+            _now_class_id: then.class_id,
+            _moved_to: then.moved_to,
+            _term_drafts: reportFlags(then.reports).drafts,
+        });
+        const known = new Set(loadedStudents.map((s) => s.id));
+        const rows = loadedStudents.map((s) => { const then = byId.get(s.id); return then ? place(s, then) : s; });
+        for (const s of termStudents) if (!known.has(s.id)) rows.push(place({ ...s, _source: 'portal' }, s));
+        return rows as PortalUser[];
+    }, [loadedStudents, termStudents]);
 
     const hasBootstrappedRef = useRef(false);
 
@@ -1484,58 +1542,27 @@ function ReportBuilderInner() {
         return () => { cancelled = true; };
     }, [sessionConfig.class_id, sessionConfig.term_id, sessionConfig.report_term, sessionConfig.report_period]);
 
-    // Sync class term rosters (`class_term_rosters`) + historical report placements so My Classes
-    // and Result Builder always recognize the exact same students across both live and past terms.
-    useEffect(() => {
-        const cid = sessionConfig.class_id;
-        if (!cid) {
-            setEnrolledClassStudentIds(new Set());
-            return;
-        }
-        let cancelled = false;
-        const db = createClient();
-        const pastSession = isStaleAcademicSession(sessionConfig.report_term, sessionConfig.report_period);
-        let rosterQ = db.from('class_term_rosters').select('student_id').eq('class_id', cid);
-        if (pastSession && sessionConfig.term_id) {
-            rosterQ = rosterQ.eq('term_id', sessionConfig.term_id);
-        } else if (!pastSession) {
-            rosterQ = rosterQ.eq('status', 'active');
-        }
-
-        const reportQ = pastSession
-            ? (() => {
-                let rq = db
-                    .from('student_progress_reports')
-                    .select('student_id')
-                    .eq('class_id', cid)
-                    .not('student_id', 'is', null);
-                if (sessionConfig.report_term) rq = rq.eq('report_term', sessionConfig.report_term);
-                if (sessionConfig.report_period) rq = rq.eq('report_period', sessionConfig.report_period);
-                return withTimeout(rq, { data: [], error: null }, 'historical class reports sync');
-            })()
-            : Promise.resolve({ data: [] as Array<{ student_id: string | null }> });
-
-        void Promise.all([
-            withTimeout(rosterQ, { data: [], error: null }, 'class term roster sync'),
-            reportQ,
-        ]).then(([rosterRes, histRepRes]) => {
-            if (cancelled) return;
-            const merged = new Set<string>();
-            for (const row of (rosterRes.data ?? []) as Array<{ student_id?: string | null }>) {
-                if (row?.student_id) merged.add(String(row.student_id));
-            }
-            for (const row of (histRepRes.data ?? []) as Array<{ student_id?: string | null }>) {
-                if (row?.student_id) merged.add(String(row.student_id));
-            }
-            setEnrolledClassStudentIds(merged);
-        });
-        return () => { cancelled = true; };
-    }, [sessionConfig.class_id, sessionConfig.term_id, sessionConfig.report_term, sessionConfig.report_period]);
+    const activeSessionClass = teacherClasses.find(c => c.id === sessionConfig.class_id);
+    /** A finished term can be worked on by class name alone: that class may be gone today. */
+    const hasChosenClass = Boolean(sessionConfig.class_id || (isPastBuilderSession && sessionConfig.section_class));
+    const hasDraft = (s: any): boolean => draftedIds.has(s.id) || Number(s._term_drafts ?? 0) > 0;
+    const inChosenClass = (s: any): boolean => {
+        if (sessionConfig.class_id && (
+            s.class_id === sessionConfig.class_id
+            || s._now_class_id === sessionConfig.class_id
+            || enrolledClassStudentIds.has(s.id)
+        )) return true;
+        const schoolId = activeSessionClass?.school_id || (isPastBuilderSession ? sessionConfig.school_id : '');
+        return [activeSessionClass?.name, isPastBuilderSession ? sessionConfig.section_class : null]
+            .some((name) => sameClassName(s.section_class, name))
+            && (!schoolId || s.school_id === schoolId);
+    };
 
     const filteredStudents = students.filter(s => {
         const matchesReport = pickReportFilter === 'all' ? true
             : pickReportFilter === 'has' ? reportedIds.has(s.id)
-                : !reportedIds.has(s.id);
+                : pickReportFilter === 'draft' ? hasDraft(s)
+                    : !reportedIds.has(s.id) && !hasDraft(s);
         if (!matchesReport) return false;
         const matchesSearch = !search
             || s.full_name?.toLowerCase().includes(search.toLowerCase())
@@ -1549,11 +1576,7 @@ function ReportBuilderInner() {
         // Current Session Only guard (default ON for the live session): hide unconfirmed
         // prior-session students unless they belong to the current session, already have a
         // report for this term, OR the teacher is deliberately retrieving/grading a past term.
-        const isPastWorkingSession = isStaleAcademicSession(
-            sessionConfig.report_term,
-            sessionConfig.report_period,
-        );
-        if (currentSessionOnly && !isPastWorkingSession) {
+        if (currentSessionOnly && !isPastBuilderSession) {
             const studentClass = teacherClasses.find(c => c.id === (s as any).class_id);
             const classEnrollmentType = (studentClass as any)?.academic_offerings?.enrollment_type ?? null;
             const inCurrentSession =
@@ -1569,16 +1592,11 @@ function ReportBuilderInner() {
             || (!!sessionConfig.school_id && s.school_id === sessionConfig.school_id);
 
         // Class filter: match by class_id, active class enrollment (My Classes), OR section_class string
-        const activeClass = teacherClasses.find(c => c.id === sessionConfig.class_id) || teacherClasses.find(c => c.name === classFilter);
-        const isInActiveClass = Boolean(
-            activeClass && (
-                (s as any).class_id === activeClass.id ||
-                (activeClass.id === sessionConfig.class_id && enrolledClassStudentIds.has(s.id))
-            )
-        );
+        const namedClass = activeSessionClass ? null : teacherClasses.find(c => c.name === classFilter);
+        const isInActiveClass = inChosenClass(s) || Boolean(namedClass && (s as any).class_id === namedClass.id);
         const matchesClass = !classFilter
             || isInActiveClass
-            || (s as any).section_class === classFilter;
+            || sameClassName((s as any).section_class, classFilter);
 
         // Grade filter: match by canonical grade / grade_level when explicitly chosen
         const studentCanonicalGrade = String((s as any).grade ?? (s as any).grade_level ?? '');
@@ -1588,25 +1606,14 @@ function ReportBuilderInner() {
     });
     filteredStudentsRef.current = filteredStudents;
 
-    const activeSessionClass = teacherClasses.find(c => c.id === sessionConfig.class_id);
     const selectedSchoolStanding = schools.find((school) =>
         school.id === (sessionConfig.school_id || (selectedStudent as any)?.school_id),
     )?.programme_standing;
     const reportPathwayLabel = selectedSchoolStanding === 'compulsory'
         ? 'School Format · 1st Test, 2nd Test & Exam'
         : 'Standard Format · Classwork, Tests & Exam';
-    const allClassRoster = students.filter((student: any) => {
-        if (!activeSessionClass) return false;
-        return student.class_id === activeSessionClass.id
-            || enrolledClassStudentIds.has(student.id)
-            || (student.section_class === activeSessionClass.name
-                && (!activeSessionClass.school_id || student.school_id === activeSessionClass.school_id));
-    });
+    const allClassRoster = hasChosenClass ? students.filter(inChosenClass) : [];
     const activeClassEnrollmentType = (activeSessionClass as any)?.academic_offerings?.enrollment_type ?? null;
-    const isPastBuilderSession = isStaleAcademicSession(
-        sessionConfig.report_term,
-        sessionConfig.report_period,
-    );
     const classCarryoverRoster = allClassRoster.filter(
         (student: any) =>
             !isStudentInCurrentSession(student, sessionBoundary, { classEnrollmentType: activeClassEnrollmentType }) &&
@@ -1624,6 +1631,19 @@ function ReportBuilderInner() {
     const classPublishedCount = classRoster.filter(student => reportedIds.has(student.id)).length;
     const classDraftCount = classRoster.filter(student => draftedIds.has(student.id)).length;
     const classRemainingCount = Math.max(0, classRoster.length - classPublishedCount - classDraftCount);
+
+    const pastTermClassPicker = (
+        <PastTermClassPicker
+            students={termStudents}
+            sessionLabel={`${sessionConfig.report_term} ${sessionConfig.report_period}`}
+            selectedName={sessionConfig.section_class}
+            selectedSchoolId={sessionConfig.school_id || ''}
+            loading={termListLoading}
+            error={termListError}
+            onRetry={() => setTermListTick((n) => n + 1)}
+            onPick={(cls) => void openPastTermClass(cls)}
+        />
+    );
 
     const [showMoveTermModal, setShowMoveTermModal] = useState(false);
     const [hostPaperScope, setHostPaperScope] = useState<'auto' | 'three_papers' | 'one_test_exam' | 'exam_only' | 'one_test_only'>('auto');
@@ -1801,7 +1821,8 @@ function ReportBuilderInner() {
         const fallbackCourse = linkedCourse || courses.find((c) => c.program_id === resolvedProgramId) || courses[0] || null;
         if (resolvedProgramId) setSessionProgramId(resolvedProgramId);
 
-        const nextSection = matchedClass?.name || sAny.section_class || sessionConfig.section_class || '';
+        const nextSection = (isPastBuilderSession ? sAny.section_class || matchedClass?.name : matchedClass?.name || sAny.section_class)
+            || sessionConfig.section_class || '';
         const nextSchoolId = matchedClass?.school_id || sAny.school_id || sessionConfig.school_id || '';
         const nextSchoolName =
             schools.find((sch) => sch.id === nextSchoolId)?.name || sAny.school_name || sessionConfig.school_name || '';
@@ -2087,6 +2108,49 @@ function ReportBuilderInner() {
         } else {
             setCourseConfirmationKey('');
         }
+    }
+
+    /** Open a class exactly as it stood in a finished term, even if it no longer exists. */
+    async function openPastTermClass(cls: PastTermClass) {
+        if (openingReport.current || saving || publishing) return;
+        if (isDirty) {
+            const saved = await handleSave(false);
+            if (!saved) return;
+        }
+        if (autoSaveTimer.current) clearTimeout(autoSaveTimer.current);
+        ++selectionVersion.current;
+        const today = teacherClasses.find((c) => c.id === cls.class_id)
+            || teacherClasses.find((c) => sameClassName(c.name, cls.name) && (!cls.school_id || c.school_id === cls.school_id));
+        const course = courses.find((c) => c.id === cls.course_id)
+            || courses.find((c) => !!cls.course_name && c.title === cls.course_name)
+            || (today ? resolveClassCourseInherited(today, courses) : null);
+        if (course?.program_id) setSessionProgramId(course.program_id);
+        setPeriodUnlocked(true);
+        setGradeFilter('');
+        setSearch('');
+        setOverrideFilters(false);
+        setClassFilter(cls.name);
+        setSessionConfig((current) => ({
+            ...current,
+            school_id: cls.school_id || current.school_id,
+            school_name: cls.school_name || current.school_name,
+            class_id: cls.class_id || today?.id || '',
+            section_class: cls.name,
+            course_id: course?.id || cls.course_id || '',
+            course_name: course?.title || cls.course_name || '',
+            school_section: current.school_section || 'school',
+            instructor_name: current.instructor_name || profile?.full_name || '',
+        }));
+        sessionStudents.current = [];
+        skipAutoPickRef.current = true;
+        setSelectedStudent(null);
+        setExistingReport(null);
+        setCurrentStudentIdx(-1);
+        setIsDirty(false);
+        setCourseSyncNotice(null);
+        setSessionDone(true);
+        setSessionExpanded(false);
+        setStep('pick');
     }
 
     async function switchClassSmart(nextClassId: string) {
@@ -2425,6 +2489,19 @@ function ReportBuilderInner() {
                 scopedReport = (onlySessionReport as StudentReport | null) ?? null;
             }
 
+            // In a finished term the saved result is what the teacher came for. If it was
+            // filed under another course, open it instead of showing a blank form.
+            if (!scopedReport && isStaleAcademicSession(lookupTerm, lookupPeriod)) {
+                const { data: saved } = await requiredReportRead(
+                    sessionQuery().order('updated_at', { ascending: false }).limit(5),
+                );
+                const rows = (saved ?? []) as StudentReport[];
+                scopedReport = rows.find((r) => !r.is_published) ?? rows[0] ?? null;
+                if (scopedReport) {
+                    setCourseSyncNotice(`Opened the saved ${scopedReport.course_name || ''} report for ${lookupTerm} ${lookupPeriod}.`.replace(/\s+/g, ' '));
+                }
+            }
+
             const explicitReportId = opts?.reportId || (opts?.forceHydrate ? prefReportId : null);
             let explicitReport: StudentReport | null = null;
             if (explicitReportId) {
@@ -2457,7 +2534,9 @@ function ReportBuilderInner() {
             if (hydratedReport && reconciledCourse) {
                 const courseDrift = (reconciledCourse.course_id && hydratedReport.course_id !== reconciledCourse.course_id)
                     || (reconciledCourse.course_name && hydratedReport.course_name !== reconciledCourse.course_name);
-                if (courseDrift && hydratedReport.id && !hydratedReport.is_published && !isPrePortal && !keepRequestedSession) {
+                if (courseDrift && hydratedReport.id && !hydratedReport.is_published && !isPrePortal && !keepRequestedSession
+                    // Never re-align a finished term's report to the class of today.
+                    && !isStaleAcademicSession(hydratedReport.report_term, hydratedReport.report_period)) {
                     try {
                         const syncRes = await apiFetch(`/api/progress-reports/${hydratedReport.id}`, {
                             method: 'PATCH',
@@ -3284,7 +3363,7 @@ function ReportBuilderInner() {
         }
         const isManual = selectedStudent?.id?.startsWith('manual-') || selectedStudent?.id?.startsWith('students-');
         const hasSchoolPeriod = isSchoolSection(sessionConfig.school_section)
-            ? !!(sessionConfig.report_term && sessionConfig.report_period && sessionConfig.class_id && sessionConfig.course_id)
+            ? !!(sessionConfig.report_term && sessionConfig.report_period && hasChosenClass && sessionConfig.course_id)
             : !!sessionConfig.course_duration;
 
         if (!selectedStudent) issues.push('Select a portal student.');
@@ -3294,7 +3373,7 @@ function ReportBuilderInner() {
         if (!sessionConfig.school_section) issues.push('Choose a report context.');
         if (!hasSchoolPeriod && isSchoolSection(sessionConfig.school_section)) {
             if (!sessionConfig.report_term || !sessionConfig.report_period) issues.push('Term and academic year are required.');
-            if (!sessionConfig.class_id) issues.push('Section/class is required.');
+            if (!hasChosenClass) issues.push('Section/class is required.');
             if (!sessionConfig.course_id) issues.push('Course is required.');
         }
         if (!hasSchoolPeriod && !isSchoolSection(sessionConfig.school_section)) issues.push('Cohort duration is required.');
@@ -4302,7 +4381,31 @@ function ReportBuilderInner() {
                                 ) : null}
                             </div>
 
-                            {teacherClasses.length > 0 && (
+                            <div className="flex flex-wrap items-center gap-2">
+                                <label htmlFor="setup-term" className="text-xs font-bold text-muted-foreground">Results for</label>
+                                <select
+                                    id="setup-term"
+                                    value={`${sessionConfig.report_term}|${sessionConfig.report_period}`}
+                                    onChange={(e) => {
+                                        const [term, period] = e.target.value.split('|');
+                                        if (term && period) void switchWorkingSessionInline(term, period);
+                                    }}
+                                    className="min-h-10 rounded-xl border border-border bg-background px-3 text-xs font-bold text-foreground"
+                                >
+                                    {!builderQuickSessions.some((q) => q.termLabel === sessionConfig.report_term && q.periodLabel === sessionConfig.report_period) && (
+                                        <option value={`${sessionConfig.report_term}|${sessionConfig.report_period}`}>{sessionConfig.report_term} {sessionConfig.report_period}</option>
+                                    )}
+                                    {builderQuickSessions.map((q) => (
+                                        <option key={q.label} value={`${q.termLabel}|${q.periodLabel}`}>
+                                            {q.termLabel} {q.periodLabel}{q.isLive ? ' (this term)' : ''}
+                                        </option>
+                                    ))}
+                                </select>
+                            </div>
+
+                            {isPastBuilderSession && pastTermClassPicker}
+
+                            {teacherClasses.length > 0 && !isPastBuilderSession && (
                                 <div className="flex flex-wrap gap-2">
                                     {teacherClasses.slice(0, 14).map((c: any) => {
                                         const active = sessionConfig.class_id === c.id;
@@ -4788,13 +4891,13 @@ function ReportBuilderInner() {
                         {(() => {
                             const ctx = sessionConfig.school_section;
                             const periodReady = !!ctx && (isSchoolSection(ctx)
-                                ? !!(sessionConfig.report_term && sessionConfig.report_period && sessionConfig.class_id && sessionProgramId && sessionConfig.course_id)
+                                ? !!(sessionConfig.report_term && sessionConfig.report_period && hasChosenClass && sessionProgramId && sessionConfig.course_id)
                                 : !!(sessionConfig.course_duration && sessionProgramId && sessionConfig.course_id));
                             const missing = !ctx
                                 ? 'Choose report timing above'
-                                : !sessionConfig.school_name && !sessionConfig.class_id
+                                : !sessionConfig.school_name && !hasChosenClass
                                     ? 'Select school and class / section above'
-                                    : !sessionConfig.class_id
+                                    : !hasChosenClass
                                         ? 'Select a class / section from the dropdown'
                                         : !sessionProgramId
                                             ? 'Pick a programme first, then the course'
@@ -4965,8 +5068,10 @@ function ReportBuilderInner() {
                                 );
                             })()}
 
+                            {isPastBuilderSession && <div className="mt-3">{pastTermClassPicker}</div>}
+
                             {/* Keep student term confirmation strictly in My Classes — only show a quiet roster link if this class currently has 0 students */}
-                            {classRoster.length === 0 && sessionConfig.class_id && (
+                            {classRoster.length === 0 && sessionConfig.class_id && !isPastBuilderSession && (
                                 <div className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-border bg-muted/20 px-3.5 py-2.5 text-xs">
                                     <span className="font-semibold text-muted-foreground">
                                         No active students in this class for {sessionBoundary.periodLabel} yet.
@@ -5113,7 +5218,7 @@ function ReportBuilderInner() {
 
                         {/* Student grid — clean, focused, no duplicate bars */}
                         <div className="rounded-xl border border-border bg-card p-3 shadow-sm sm:p-5">
-                            {sessionConfig.class_id && !overrideFilters && classRoster.length > 0 && (
+                            {hasChosenClass && !overrideFilters && classRoster.length > 0 && (
                                 <div className="mb-3 rounded-xl border border-primary/20 bg-primary/5 p-3">
                                     <div className="flex flex-wrap items-center justify-between gap-2">
                                         <div>
@@ -5230,7 +5335,7 @@ function ReportBuilderInner() {
                                 </div>
                             )}
 
-                            {sessionConfig.class_id && !overrideFilters && quickTableOpen && classRoster.length > 0 && (
+                            {hasChosenClass && !overrideFilters && quickTableOpen && classRoster.length > 0 && (
                                 <QuickClassScoreTable
                                     students={classRoster as any}
                                     scoreAuthority={reportScoreAuthority}
@@ -5284,7 +5389,7 @@ function ReportBuilderInner() {
                                     }}
                                 />
                             )}
-                            {!(sessionConfig.class_id && !overrideFilters && quickTableOpen && classRoster.length > 0) && (
+                            {!(hasChosenClass && !overrideFilters && quickTableOpen && classRoster.length > 0) && (
                             <>
                             <div className="mb-3 flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center justify-between">
                                 <div className="flex items-center gap-2">
@@ -5296,7 +5401,8 @@ function ReportBuilderInner() {
                                     <div className="flex rounded-xl border border-border bg-muted/40 p-0.5">
                                         {([
                                             { id: 'all', label: 'All' },
-                                            { id: 'none', label: 'Pending' },
+                                            { id: 'none', label: 'Not started' },
+                                            { id: 'draft', label: 'Drafts' },
                                             { id: 'has', label: 'Published' },
                                         ] as const).map(tab => (
                                             <button
@@ -5348,7 +5454,7 @@ function ReportBuilderInner() {
                                 }
                                 let globalIdx = 0;
                                 const withIdx = schoolScopedFiltered.map(s => ({ s, idx: globalIdx++ }));
-                                const hasSelectedClass = Boolean(sessionConfig.class_id && !overrideFilters);
+                                const hasSelectedClass = hasChosenClass && !overrideFilters;
                                 const sortedGroups: Array<[string, Array<{ s: any; idx: number }>]> = hasSelectedClass
                                     ? [[sessionConfig.section_class || 'Class Roster', withIdx as any]]
                                     : (() => {
@@ -5397,10 +5503,18 @@ function ReportBuilderInner() {
                                                                             ) : draftedIds.has(s.id) ? (
                                                                                 <span className="shrink-0 rounded border border-amber-500/30 bg-amber-500/15 px-1.5 py-0.5 text-[10px] font-black uppercase text-amber-800 dark:text-amber-400">Draft</span>
                                                                             ) : (
-                                                                                <span className="shrink-0 rounded border border-border bg-muted/40 px-1.5 py-0.5 text-[10px] font-bold uppercase text-muted-foreground">Pending</span>
+                                                                                <span className="shrink-0 rounded border border-border bg-muted/40 px-1.5 py-0.5 text-[10px] font-bold uppercase text-muted-foreground">Not started</span>
+                                                                            )}
+                                                                            {reportedIds.has(s.id) && Number((s as any)._term_drafts ?? 0) > 0 && (
+                                                                                <span className="shrink-0 rounded border border-amber-500/30 bg-amber-500/15 px-1.5 py-0.5 text-[10px] font-black uppercase text-amber-800 dark:text-amber-400">+ {(s as any)._term_drafts} draft</span>
                                                                             )}
                                                                         </div>
                                                                         <p className="truncate text-xs text-muted-foreground">{s.email || s.school_name}</p>
+                                                                        {(s as any)._moved_to && (
+                                                                            <p className="truncate text-[11px] font-medium text-sky-700 dark:text-sky-300">
+                                                                                Was in {(s as any).section_class} · now {(s as any)._moved_to}
+                                                                            </p>
+                                                                        )}
                                                                     </div>
                                                                     <span className="ml-auto flex-shrink-0 font-mono text-[10px] text-muted-foreground">#{idx + 1}</span>
                                                                 </div>

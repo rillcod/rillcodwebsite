@@ -5,7 +5,9 @@ import type { Database, TablesInsert, TablesUpdate } from '@/types/supabase';
 import { getTeacherClassScope } from '@/lib/server/teacher-class-scope';
 import { generateProgressReportVerificationCode, publishedProgressReportEditIssue } from '@/lib/reports/publication';
 import { assertTeacherReportCourseScope } from '@/lib/reports/scope';
+import { classDuringTerm } from '@/lib/server/class-during-term';
 import {
+  isStaleAcademicSession,
   resolveSessionForWrite,
   sessionsEqual,
   wouldRewriteSessionIdentity,
@@ -154,11 +156,12 @@ export async function POST(request: NextRequest) {
     instructor_name?: string | null;
     is_published?: boolean | null;
     updated_at?: string | null;
+    school_name?: string | null;
   } | null = null;
   if (targetId) {
     const { data: pointed } = await admin
       .from('student_progress_reports')
-      .select('id, student_id, class_id, course_id, course_name, report_term, report_period, teacher_id, school_id, instructor_name, is_published, updated_at')
+      .select('id, student_id, class_id, course_id, course_name, report_term, report_period, teacher_id, school_id, school_name, instructor_name, is_published, updated_at')
       .eq('id', targetId)
       .maybeSingle();
     if (!pointed) return NextResponse.json({ error: 'Report not found' }, { status: 404 });
@@ -241,11 +244,36 @@ export async function POST(request: NextRequest) {
     && existingRow
     && sessionsEqual({ termLabel, periodLabel }, existingRow),
   );
+  // A finished term keeps the class and school it was recorded in. Learners move
+  // on, and stamping today's class onto last term's report hides it from the
+  // class that actually earned it.
+  const isPastTermSave = allowBackfill && !isCohortDurationReport && isStaleAcademicSession(termLabel, periodLabel);
   if (keepHistoricalPlacement && existingRow?.class_id) {
     updatePayload.class_id = existingRow.class_id;
+  } else if (isPastTermSave) {
+    if (!keepHistoricalPlacement) {
+      const past = await classDuringTerm(admin, {
+        studentId: String(updatePayload.student_id ?? existingRow?.student_id ?? ''),
+        termId: String(updatePayload.term_id ?? ''),
+        sectionClass: String(updatePayload.section_class ?? ''),
+        currentClassId: studentClassId,
+      });
+      if (past.error) {
+        return NextResponse.json({ error: 'The class list for that term could not be checked. Please try again.' }, { status: 503 });
+      }
+      if (past.classId) {
+        updatePayload.class_id = past.classId;
+        insertPayload.class_id = past.classId;
+      }
+    }
   } else if (studentClassId) {
     updatePayload.class_id = studentClassId;
     insertPayload.class_id = studentClassId;
+  }
+
+  if (isPastTermSave && keepHistoricalPlacement && existingRow?.school_id) {
+    updatePayload.school_id = existingRow.school_id;
+    if (existingRow.school_name) updatePayload.school_name = existingRow.school_name;
   }
 
   if (keepHistoricalPlacement && (existingRow?.course_id || existingRow?.course_name)) {
@@ -397,7 +425,7 @@ export async function POST(request: NextRequest) {
   if (targetId) {
     const { data: existingReport } = await admin
       .from('student_progress_reports')
-      .select('teacher_id, instructor_name, student_id, school_id, is_published, updated_at, engagement_metrics')
+      .select('teacher_id, instructor_name, student_id, school_id, school_name, class_id, is_published, updated_at, engagement_metrics')
       .eq('id', targetId)
       .maybeSingle();
     if (!existingReport) return NextResponse.json({ error: 'Report not found' }, { status: 404 });
@@ -465,7 +493,16 @@ export async function POST(request: NextRequest) {
       if (scopeStudent?.school_name) {
         updatePayload.school_name = scopeStudent.school_name;
       }
-      if (keepHistoricalPlacement && existingRow?.class_id) {
+      if (isPastTermSave) {
+        // Same term by now (a different term was retargeted above): the stored
+        // class and school stand, even when that class was never linked by id.
+        delete updatePayload.class_id;
+        if (existingReport.school_id) {
+          updatePayload.school_id = existingReport.school_id;
+          if (existingReport.school_name) updatePayload.school_name = existingReport.school_name;
+          else delete updatePayload.school_name;
+        }
+      } else if (keepHistoricalPlacement && existingRow?.class_id) {
         updatePayload.class_id = existingRow.class_id;
       } else if ((scopeStudent as any)?.class_id) {
         updatePayload.class_id = (scopeStudent as any).class_id;
