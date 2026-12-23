@@ -27,6 +27,7 @@ export const PATH_LABELS: Record<string, string> = {
   '/dashboard/grading': 'Grading Queue',
   '/dashboard/grades': 'Mark work',
   '/dashboard/timetable': 'Timetable',
+  '/dashboard/scheme-of-work': 'Scheme of Work',
   '/dashboard/finance': 'Finance & Billing',
   '/dashboard/my-card': 'Digital Access Card',
   '/dashboard/card-studio': 'Card Studio',

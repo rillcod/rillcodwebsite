@@ -448,6 +448,11 @@ export default function DashboardNavigation() {
             icon: CalendarDaysIcon,
           },
           {
+            name: "Scheme of Work",
+            href: "/dashboard/scheme-of-work",
+            icon: CalendarDaysIcon,
+          },
+          {
             name: "Live Sessions",
             href: "/dashboard/live-sessions",
             icon: VideoCameraIcon,
@@ -672,6 +677,11 @@ export default function DashboardNavigation() {
             icon: CalendarDaysIcon,
           },
           {
+            name: "Scheme of Work",
+            href: "/dashboard/scheme-of-work",
+            icon: CalendarDaysIcon,
+          },
+          {
             name: "Attendance",
             href: "/dashboard/attendance",
             icon: ClipboardDocumentCheckIcon,
@@ -769,6 +779,11 @@ export default function DashboardNavigation() {
             icon: CalendarDaysIcon,
           },
           {
+            name: "Scheme of Work",
+            href: "/dashboard/scheme-of-work",
+            icon: CalendarDaysIcon,
+          },
+          {
             name: "Attendance",
             href: "/dashboard/attendance",
             icon: ClipboardDocumentCheckIcon,
@@ -841,6 +856,11 @@ export default function DashboardNavigation() {
           {
             name: "Timetable",
             href: "/dashboard/timetable",
+            icon: CalendarDaysIcon,
+          },
+          {
+            name: "Scheme of Work",
+            href: "/dashboard/scheme-of-work",
             icon: CalendarDaysIcon,
           },
           {
@@ -965,9 +985,9 @@ export default function DashboardNavigation() {
             icon: DocumentChartBarIcon,
           },
           {
-            name: "Path Progress",
-            href: "/dashboard/parent-path-progress",
-            icon: BookOpenIcon,
+            name: "Scheme of Work",
+            href: "/dashboard/scheme-of-work",
+            icon: CalendarDaysIcon,
           },
           {
             name: "Grades",

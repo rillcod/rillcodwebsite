@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { isDashboardPathBlockedForSchool, isDashboardPathBlockedForParent } from './route-access';
+import { isDashboardPathBlockedForRole, isDashboardPathBlockedForSchool, isDashboardPathBlockedForParent } from './route-access';
 
 /**
  * Partner schools are governed by an allow-list, the same default as students
@@ -120,6 +120,12 @@ describe('partner school scope', () => {
     for (const route of ['/dashboard/users', '/dashboard/schools', '/dashboard/settings', '/dashboard/crm']) {
       expect(isDashboardPathBlockedForParent(route)).toBe(true);
       expect(isDashboardPathBlockedForSchool(route)).toBe(true);
+    }
+  });
+
+  it('opens the scheme of work to every kind of login', () => {
+    for (const role of ['admin', 'teacher', 'school', 'student', 'parent']) {
+      expect(isDashboardPathBlockedForRole('/dashboard/scheme-of-work', role), role).toBe(false);
     }
   });
 });

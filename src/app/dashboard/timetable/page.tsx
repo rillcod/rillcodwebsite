@@ -8,6 +8,7 @@ import { useAuth } from '@/contexts/auth-context';
 import { useSearchParams } from 'next/navigation';
 import { createClient } from '@/lib/supabase/client';
 import { brandContact } from '@/config/brand';
+import { ThisWeekInScheme } from '@/components/curriculum/TermSchemeView';
 import {
   CalendarDaysIcon, PlusIcon, PencilIcon, TrashIcon,
   ClockIcon, BuildingOfficeIcon, XMarkIcon, CheckIcon,
@@ -822,6 +823,10 @@ export default function TimetablePage() {
             <span className="flex items-center gap-2 px-4 py-2 rounded-lg bg-primary text-white text-sm font-black">
               <CalendarDaysIcon className="w-4 h-4" /> Timetable
             </span>
+            <Link href="/dashboard/scheme-of-work"
+              className="flex items-center gap-2 px-4 py-2 rounded-lg text-muted-foreground hover:text-foreground hover:bg-muted/50 text-sm font-bold transition-all">
+              <CalendarDaysIcon className="w-4 h-4" /> Scheme of Work
+            </Link>
             <Link href="/dashboard/attendance"
               className="flex items-center gap-2 px-4 py-2 rounded-lg text-muted-foreground hover:text-foreground hover:bg-muted/50 text-sm font-bold transition-all">
               <ClipboardDocumentCheckIcon className="w-4 h-4" /> Attendance
@@ -833,12 +838,18 @@ export default function TimetablePage() {
             <span className="flex items-center gap-2 px-4 py-2 rounded-lg bg-primary text-white text-sm font-black">
               <CalendarDaysIcon className="w-4 h-4" /> Timetable
             </span>
+            <Link href="/dashboard/scheme-of-work"
+              className="flex items-center gap-2 px-4 py-2 rounded-lg text-muted-foreground hover:text-foreground hover:bg-muted/50 text-sm font-bold transition-all">
+              <CalendarDaysIcon className="w-4 h-4" /> Scheme of Work
+            </Link>
             <Link href="/dashboard/attendance"
               className="flex items-center gap-2 px-4 py-2 rounded-lg text-muted-foreground hover:text-foreground hover:bg-muted/50 text-sm font-bold transition-all">
               <ClipboardDocumentCheckIcon className="w-4 h-4" /> Attendance
             </Link>
           </div>
         )}
+
+        <ThisWeekInScheme schoolId={isAdmin ? scope.school_id : ''} />
 
         {/* Header */}
         <div className="bg-card/90 backdrop-blur-2xl border border-border/80 rounded-3xl p-6 sm:p-8 shadow-xl relative overflow-hidden flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">

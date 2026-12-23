@@ -107,6 +107,7 @@ const SCHOOL_ALLOWED_PREFIXES: string[] = [
   "/dashboard/classes",
   "/dashboard/card-studio",
   "/dashboard/timetable",
+  "/dashboard/scheme-of-work",
   "/dashboard/attendance",
   "/dashboard/live-sessions",
   "/dashboard/academic/guide",
@@ -181,6 +182,7 @@ const STUDENT_ALLOWED_PREFIXES: string[] = [
   "/dashboard/study-groups",
   "/dashboard/showcase",
   "/dashboard/timetable",
+  "/dashboard/scheme-of-work",
   "/dashboard/attendance",
   "/dashboard/grades",
   "/dashboard/path-progress",
@@ -282,6 +284,7 @@ const PARENT_ALLOWED_PREFIXES: string[] = [
   "/dashboard/parent-attendance",
   "/dashboard/parent-certificates",
   "/dashboard/parent-path-progress",
+  "/dashboard/scheme-of-work",
   // Reached from the report card ("What do these grades mean?"), not the sidebar —
   // a reference page does not belong beside the screens a parent visits daily.
   "/dashboard/grades/waec",
@@ -364,6 +367,7 @@ const TEACHER_ALLOWED_PREFIXES: string[] = [
   "/dashboard/academic",
   "/dashboard/library",
   "/dashboard/timetable",
+  "/dashboard/scheme-of-work",
   "/dashboard/attendance",
   "/dashboard/live-sessions",
   "/dashboard/grades",
