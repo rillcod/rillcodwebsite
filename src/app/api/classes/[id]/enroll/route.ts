@@ -15,6 +15,7 @@ import {
   canonicalGrade,
   cleanGrade,
   parseBandLabel,
+  joiningRange,
   SINGLE_GRADES,
   type CanonicalBand,
 } from '@/lib/classes/naming';
@@ -106,7 +107,7 @@ function resolveGradeForAction(
 
   // Joining a class is not a promotion: a Basic 2 learner added to Basic 1-3 stays in Basic 2.
   if (action === 'fit') {
-    return gradeThatFits(currentGrade, band) ?? entryGrade ?? null;
+    return gradeThatFits(currentGrade, joiningRange(clsObj));
   }
   if (action === 'retain') {
     return canonCurrent ?? entryGrade ?? null;
@@ -1565,7 +1566,11 @@ export async function PATCH(
         portalPatch.class_arm = updateStudent.class_arm ? updateStudent.class_arm.trim().toUpperCase() : null;
       }
 
-      await admin.from('portal_users').update(portalPatch).eq('id', sid);
+      const { error: saveError } = await admin.from('portal_users').update(portalPatch).eq('id', sid);
+      if (saveError) {
+        console.error('[classes/enroll] learner update', saveError);
+        return NextResponse.json({ error: 'That change was not saved. Please try again.' }, { status: 500 });
+      }
       await admin
         .from('students')
         .update({

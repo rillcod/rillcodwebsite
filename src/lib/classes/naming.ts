@@ -345,6 +345,16 @@ export function classGradeRange(cls: {
   return parseBandLabel(cls.qa_grade_band);
 }
 
+/**
+ * The grades a learner may join in, or null when the class mixes levels. Only the name is
+ * trusted: "Quincy · Teen Dev · Ai / Web Apps" holds JSS 1 to SS 3 but its stored range says
+ * JSS 1, and "JSS 1 - SS 3" is stored as JSS 1-3. Trusting those would regrade older learners.
+ */
+export function joiningRange(cls: { name?: string | null } | null | undefined): CanonicalBand | null {
+  const named = parseBandLabel((cls?.name ?? '').split('·').pop()!.replace(/\s+/g, ' ').trim());
+  return named && ['Nursery', 'Basic', 'JSS', 'SS'].includes(named.lvl) ? named : null;
+}
+
 // ── Fixed option lists for the class-name pickers — the ONLY grades/bands a class may use,
 //    so free-typed names are impossible and every class follows one convention. ──────────
 export const FIXED_BANDS = ['Nursery 1-3', 'Basic 1-3', 'Basic 4-6', 'Basic 1-5', 'Basic 1-6', 'JSS 1-3', 'SS 1-3'] as const;

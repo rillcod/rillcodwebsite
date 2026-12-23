@@ -5,7 +5,8 @@ import Link from 'next/link';
 import { toast } from 'sonner';
 import { ArrowPathIcon, CheckCircleIcon, ChevronDownIcon, XMarkIcon } from '@/lib/icons';
 import { bandCoversGrade, canonicalGrade, SINGLE_GRADES, type CanonicalBand } from '@/lib/classes/naming';
-import { gradeThatFits, looksUntidy, NEW_LEARNER, planAdditions, type AddRow, type ClassLearner } from '@/lib/classes/add-learners';
+import { gradeThatFits, looksUntidy, NEW_LEARNER, planAdditions, readTypedLine, suggestLearners, type AddRow, type ClassLearner } from '@/lib/classes/add-learners';
+import { GradeSelect } from '@/components/classes/GradeSelect';
 import { extractDocumentText } from '@/lib/files/extract-document-text';
 
 export type SchoolLearner = ClassLearner & {
@@ -29,10 +30,12 @@ async function send(url: string, method: string, body: object) {
   return json;
 }
 
-export function AddLearners({ classId, className, band, school: everyone, roster: inClass, seatsLeft, mayTake, carry, otherClasses, onOpenClass, loading, onClose, onChanged }: {
+export function AddLearners({ classId, className, band, keyboardOpen = false, school: everyone, roster: inClass, seatsLeft, mayTake, carry, otherClasses, onOpenClass, loading, onClose, onChanged }: {
   classId: string;
   className: string;
   band: CanonicalBand | null;
+  /** The phone keyboard is up, so only the box and its answers are shown. */
+  keyboardOpen?: boolean;
   school: SchoolLearner[];
   roster: ClassLearner[];
   seatsLeft: number;
@@ -49,6 +52,10 @@ onChanged: () => Promise<void>;
   const [answers, setAnswers] = useState<Record<string, string>>({});
   const [hints, setHints] = useState<Record<string, string[]>>({});
   const [ticked, setTicked] = useState<Set<string>>(new Set());
+  /** Chosen from the suggestions, so shown at the top of the list. */
+  const [picked, setPicked] = useState<string[]>([]);
+  /** The line being typed now. Its suggestions show under the box until the teacher moves on. */
+  const [draft, setDraft] = useState<number | null>(null);
   const [opened, setOpened] = useState<Record<string, boolean>>({});
   /** Grades the teacher changed by hand, by learner id or typed name. */
   const [grades, setGrades] = useState<Record<string, string>>({});
@@ -79,6 +86,17 @@ onChanged: () => Promise<void>;
   /** A new learner has no old grade to go by, so a class with several grades asks. */
   const newGrade = (row: AddRow) => grades[row.key] ?? row.grade ?? (band && band.low === band.high ? gradeThatFits(null, band) ?? '' : '');
 
+  // ── Suggestions while a name is being typed ──────────────────────────────
+  const draftLine = draft === null ? '' : (text.split('\n')[draft] ?? '').trim();
+  const draftName = draftLine && !draftLine.includes(',') ? readTypedLine(draftLine).name : '';
+  const searching = draftName.length >= 2;
+  const rosterIds = useMemo(() => new Set(roster.map((r) => r.id)), [roster]);
+  const suggestions = useMemo(
+    () => (searching ? suggestLearners<SchoolLearner>(draftName, [...school, ...roster.filter((r) => !school.some((s) => s.id === r.id))], band, rosterIds) : []),
+    [searching, draftName, school, roster, band, rosterIds],
+  );
+  const draftRow = searching ? rows.find((r) => r.name.toLowerCase() === draftName.toLowerCase()) : undefined;
+
   // ── People worth suggesting before anything is typed ─────────────────────
   const groups = useMemo(() => {
     const byName = (list: SchoolLearner[]) => [...list].sort((a, b) => a.full_name.localeCompare(b.full_name));
@@ -89,15 +107,17 @@ onChanged: () => Promise<void>;
       row.people.push(s);
       classes.set(s.class_id, row);
     }
+    const rightGrade = (s: SchoolLearner) => Boolean(band && s.grade && bandCoversGrade(band, s.grade));
     const first = [
       { id: 'up', label: 'Coming up from the class below', people: byName(school.filter((s) => s.is_feeder_promotion)) },
-      { id: 'none', label: 'Not in any class', people: byName(school.filter((s) => !s.class_id && !s.is_feeder_promotion)) },
+      { id: 'fit', label: 'Right grade, not in a class yet', people: byName(school.filter((s) => !s.class_id && !s.is_feeder_promotion && rightGrade(s))) },
+      { id: 'none', label: 'Not in any class', people: byName(school.filter((s) => !s.class_id && !s.is_feeder_promotion && !rightGrade(s))) },
     ].filter((g) => g.people.length > 0);
     const others = [...classes.values()]
       .map((g) => ({ ...g, people: byName(g.people) }))
       .sort((a, b) => a.label.localeCompare(b.label, undefined, { numeric: true }));
     return { first, others };
-  }, [school]);
+  }, [school, band]);
   type Group = (typeof groups.first)[number];
   const isOpen = (id: string) => opened[id] ?? id === groups.first[0]?.id;
 
@@ -120,7 +140,7 @@ onChanged: () => Promise<void>;
   const asking = rows.filter((r) => r.status === 'ask').length;
   const total = moving.size + creating.length;
   const tooMany = total > seatsLeft;
-  const noGrade = band ? creating.filter((r) => !newGrade(r)).length : 0;
+  const noGrade = creating.filter((r) => !newGrade(r)).length;
   const untold = creating.filter((r) => !r.grade);
 
   const answer = (key: string, value: string | null) => setAnswers((prev) => {
@@ -139,6 +159,38 @@ onChanged: () => Promise<void>;
     if (next.has(id)) next.delete(id); else next.add(id);
     return next;
   });
+  /** Take one suggestion, clear what was typed, and leave the box ready for the next name. */
+  const pick = (s: SchoolLearner) => {
+    const typed = readTypedLine(draftLine).grade;
+    if (!rosterIds.has(s.id)) {
+      setTicked((prev) => new Set(prev).add(s.id));
+      setPicked((prev) => [s.id, ...prev.filter((id) => id !== s.id)]);
+      if (typed) setGrades((prev) => ({ ...prev, [s.id]: typed }));
+    }
+    setText(text.split('\n').filter((_, i) => i !== draft).join('\n'));
+    setDraft(null);
+    boxRef.current?.focus({ preventScroll: true });
+  };
+  const pickNew = () => {
+    if (draftRow && draftRow.options.length) answer(draftRow.key, NEW_LEARNER);
+    setText(`${text.split('\n').filter((l) => l.trim()).join('\n')}\n`);
+    setDraft(null);
+    boxRef.current?.focus({ preventScroll: true });
+  };
+  /** A learner already in this class: the new grade is saved at once. */
+  const [saved, setSaved] = useState<Record<string, string>>({});
+  const saveGrade = async (s: ClassLearner, grade: string) => {
+    const before = saved[s.id];
+    setSaved((prev) => ({ ...prev, [s.id]: grade }));
+    try {
+      await send(`/api/classes/${classId}/enroll`, 'PATCH', { updateStudent: { studentId: s.id, grade } });
+      carry.changed = true;
+      toast.success(`${s.full_name} is now in ${grade}.`);
+    } catch (e: any) {
+      setSaved((prev) => ({ ...prev, [s.id]: before ?? s.grade ?? '' }));
+      toast.error(e?.message || 'The grade was not saved. Please try again.');
+    }
+  };
 
   const readList = async (source: string) => {
     if (source.trim().length < 2) return;
@@ -279,6 +331,8 @@ studentActions: Object.fromEntries([...moving].map(([id, g]) => [id, g || 'fit']
     setText(rows.filter((r) => keep.has(r.key)).map((r) => r.line).join('\n'));
     setHints(nextHints);
     setTicked(new Set());
+    setPicked([]);
+    setDraft(null);
     setGrades({});
     setResult(done);
     setLogins((prev) => [...prev, ...done.added.filter((a) => a.isNew && a.password)]);
@@ -342,39 +396,13 @@ if (!failed.length) setLogins((prev) => prev.filter((a) => !gone.has(a.id)));
     </button>
   );
 
-  const choices = band ? SINGLE_GRADES.filter((g) => bandCoversGrade(band, g)) : [];
-  const gradePick = (key: string, name: string, value: string, pick = (g: string) => setGrades((prev) => ({ ...prev, [key]: g }))) => {
-    if (choices.length === 1 && value === choices[0]) return <span className="shrink-0 text-sm font-semibold text-foreground">{value}</span>;
-    if (choices.length > 0 && choices.length <= 3) {
-      return (
-        <span role="group" aria-label={`Grade for ${name}`} className={`inline-flex shrink-0 overflow-hidden rounded-lg border ${value ? 'border-border' : 'border-amber-500'}`}>
-          {choices.map((g) => (
-            <button
-              key={g}
-              type="button"
-              aria-label={g}
-              aria-pressed={value === g}
-              onClick={() => pick(g)}
-              className={`min-h-10 min-w-10 border-l border-border px-2 text-sm font-bold first:border-l-0 ${value === g ? 'bg-primary text-primary-foreground' : 'bg-background text-foreground hover:bg-muted'}`}
-            >
-              {g.replace(/\D+/g, '')}
-            </button>
-          ))}
-        </span>
-      );
-    }
-    return (
-      <select
-        aria-label={`Grade for ${name}`}
-        value={value}
-        onChange={(e) => pick(e.target.value)}
-        className={`min-h-10 shrink-0 rounded-lg border bg-background px-2 text-sm font-semibold text-foreground ${value ? 'border-border' : 'border-amber-500'}`}
-      >
-        {!value && <option value="">Grade</option>}
-        {SINGLE_GRADES.map((g) => <option key={g} value={g}>{g}</option>)}
-      </select>
-    );
-  };
+  /** This class's grades come first: from its name, or from who is in it when the class mixes levels. */
+  const taken = new Set(roster.map((r) => saved[r.id] ?? canonicalGrade(r.grade)));
+  const choices: readonly string[] = SINGLE_GRADES.filter((g) => (band ? bandCoversGrade(band, g) : taken.has(g)));
+  const gradePick = (key: string, name: string, value: string, change = (g: string) => setGrades((prev) => ({ ...prev, [key]: g }))) => (
+    <GradeSelect name={name} value={value} first={choices} disabled={!!busy} onChange={change} />
+  );
+  const hereGrade = (s: ClassLearner) => gradePick(s.id, s.full_name, saved[s.id] ?? canonicalGrade(s.grade) ?? s.grade ?? '', (g) => void saveGrade(s, g));
 
 const person = (s: SchoolLearner) => (
     <li key={s.id} className="flex min-h-14 items-center gap-3 px-4 py-2">
@@ -389,7 +417,7 @@ const person = (s: SchoolLearner) => (
             <input type="checkbox" checked={ticked.has(s.id)} onChange={() => toggle(s.id)} className="h-5 w-5 shrink-0 accent-primary" />
             <Words name={s.full_name} note={from(s)} />
           </label>
-          {ticked.has(s.id) && gradePick(s.id, s.full_name, joinGrade(s.id, s.grade))}
+          {gradePick(s.id, s.full_name, joinGrade(s.id, s.grade), (g) => { setGrades((prev) => ({ ...prev, [s.id]: g })); setTicked((prev) => new Set(prev).add(s.id)); })}
         </>
       )}
     </li>
@@ -448,6 +476,7 @@ const person = (s: SchoolLearner) => (
               </button>
             )}
           </Words>
+          {row.status === 'here' && who && hereGrade(who)}
           {row.status === 'move' && who && gradePick(who.id, who.full_name, joinGrade(who.id, who.grade, row.grade))}
           {row.status === 'new' && gradePick(row.key, row.name, newGrade(row))}
           {row.status === 'locked' && who && askButton(who)}
@@ -473,10 +502,47 @@ const person = (s: SchoolLearner) => (
     );
   };
 
+  const shownRows = rows.filter((r) => r !== draftRow);
   const typing = rows.length > 0;
-  const alsoTicked = typing ? school.filter((s) => ticked.has(s.id) && !rows.some((r) => r.person?.id === s.id)) : [];
+  /** People already chosen stay in view: all of them beside typed names, otherwise those taken from the search. */
+  const chosen = [...new Set([...picked, ...(typing ? ticked : [])])].flatMap((id) => school.find((s) => s.id === id && ticked.has(id) && !shownRows.some((r) => r.person?.id === id)) ?? []);
+  const tickedCount = [...ticked].filter((id) => moving.has(id)).length;
+  /** Beside the Add button, so it is in reach however long the list is. */
+  const sameGrade = tickedCount > 1 && (
+    <div className="flex shrink-0 items-center justify-between gap-3 text-sm font-semibold text-foreground">
+      Grade for the {tickedCount} ticked
+      {gradePick('all-ticked', 'everyone ticked', new Set([...ticked].map((id) => moving.get(id)).filter(Boolean)).size === 1 ? moving.get([...ticked].find((id) => moving.has(id))!) ?? '' : '',
+        (g) => setGrades((prev) => ({ ...prev, ...Object.fromEntries([...ticked].map((id) => [id, g])) })))}
+    </div>
+  );
+  const suggestionList = searching && !loading && (
+    <section aria-label="Suggestions" className="border-t border-border bg-primary/5 lg:first:border-t-0">
+      <ul className="divide-y divide-border/60">
+        {suggestions.map((s) => (
+          <li key={s.id} className="flex min-h-14 items-center gap-3 px-4">
+            {rosterIds.has(s.id) ? <><Words name={s.full_name} note="Already in this class" />{hereGrade(s)}</>
+              : locked(s) ? <><Words name={s.full_name} note={`${from(s)}. With ${s.current_teacher_name || 'another teacher'}`} />{askButton(s)}</>
+                : (
+                  // Keeping the cursor in the box keeps the phone keyboard up for the next name.
+                  <button type="button" onMouseDown={(e) => e.preventDefault()} onClick={() => pick(s)} className="flex min-h-14 min-w-0 flex-1 items-center gap-3 py-1 text-left">
+                    <Words name={s.full_name} note={s.is_feeder_promotion ? `${from(s)}. Coming up` : from(s)} />
+                    <span className="shrink-0 text-sm font-bold text-primary">{ticked.has(s.id) ? 'Chosen' : 'Choose'}</span>
+                  </button>
+                )}
+          </li>
+        ))}
+        {draftRow && draftRow.canBeNew && draftName.length >= 3 && (
+          <li>
+            <button type="button" onMouseDown={(e) => e.preventDefault()} onClick={pickNew} className="min-h-12 w-full px-4 py-2 text-left text-sm font-bold text-primary">
+              {suggestions.length ? 'None of these. ' : 'Nobody here has this name. '}Add “{draftName}” as a new learner
+            </button>
+          </li>
+        )}
+      </ul>
+    </section>
+  );
   const othersCount = groups.others.length;
-  const help = tooMany ? `This class has only ${seatsLeft} place${seatsLeft === 1 ? '' : 's'} left.`
+  const help = searching ? '' : tooMany ? `This class has only ${seatsLeft} place${seatsLeft === 1 ? '' : 's'} left.`
     : noGrade ? (noGrade === 1 ? 'Choose a grade for the new learner.' : `Choose a grade for the ${noGrade} new learners.`)
       : asking ? (asking === 1 ? 'One name still needs your answer.' : `${asking} names still need your answer.`)
         : elsewhere.length ? `${elsewhere.length === 1 ? 'One name is' : `${elsewhere.length} names are`} for another class.${total ? ' Add these first.' : nextClasses.length ? ' Open it to add them:' : ' Choose that class at the top.'}`
@@ -484,9 +550,9 @@ const person = (s: SchoolLearner) => (
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
-      <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain lg:grid lg:grid-cols-[minmax(20rem,2fr)_3fr] lg:overflow-hidden">
-      <div ref={topRef} className="flex flex-col lg:min-h-0 lg:overflow-y-auto lg:border-r lg:border-border">
-      {result && (
+      <div className="flex min-h-0 flex-1 flex-col lg:grid lg:grid-cols-[minmax(20rem,2fr)_3fr] lg:overflow-hidden">
+      <div ref={topRef} className="flex max-h-[55%] shrink-0 flex-col overflow-y-auto lg:max-h-none lg:min-h-0 lg:border-r lg:border-border">
+      {result && !keyboardOpen && (
         <div role="status" className="border-b border-border px-4 py-3 text-sm">
           <div className="flex items-center justify-between gap-3">
             <p className="font-bold text-foreground">{result.added.length ? `${count(result.added.length)} added` : result.problems.length ? 'Please check these' : ''}</p>
@@ -497,8 +563,8 @@ const person = (s: SchoolLearner) => (
           {result.problems.map((p) => <p key={p} className="mt-1 text-amber-800 dark:text-amber-300">{p}</p>)}
         </div>
       )}
-      {logins.length > 0 && (
-        <div className="border-b border-border px-4 py-3 text-sm">
+      {logins.length > 0 && !keyboardOpen && (
+        <div className="max-h-36 shrink-0 overflow-y-auto border-b border-border px-4 py-3 text-sm">
           <div className="flex flex-wrap items-center justify-between gap-x-4">
             <p className="font-bold text-foreground">New logins</p>
             <span className="flex gap-4">
@@ -510,18 +576,28 @@ const person = (s: SchoolLearner) => (
         </div>
       )}
 
-      <div className="flex flex-col p-4 pb-2 lg:min-h-64 lg:flex-1">
+      <div className={`flex shrink-0 flex-col px-4 lg:min-h-64 lg:flex-1 lg:pt-4 lg:pb-2 ${keyboardOpen ? 'py-2' : 'pt-3 pb-1'}`}>
         <label htmlFor="learner-names" className="sr-only">Names to add, one on each line</label>
         <textarea
           ref={boxRef}
           id="learner-names"
-          rows={Math.min(8, Math.max(2, text.split('\n').length))}
+          rows={Math.min(3, Math.max(keyboardOpen ? 1 : 2, text.split('\n').length))}
           value={text}
-          onChange={(e) => setText(e.target.value)}
-          placeholder="Type or paste names, one on each line"
+          onChange={(e) => {
+            const { value, selectionStart } = e.target;
+            const how = (e.nativeEvent as InputEvent).inputType ?? '';
+            setText(value);
+            setDraft(/paste|drop/i.test(how) ? null : value.slice(0, selectionStart).split('\n').length - 1);
+          }}
+          onBlur={() => setDraft(null)}
+          autoComplete="off"
+          autoCorrect="off"
+          autoCapitalize="words"
+          spellCheck={false}
+          placeholder="Search a name, or paste a list"
           className="block w-full resize-none lg:min-h-0 lg:flex-1 rounded-xl border border-border bg-background p-3 text-base text-foreground placeholder:text-muted-foreground focus:border-primary focus:outline-none"
         />
-        <div className="flex items-center justify-between gap-4">
+        <div className={`flex items-center justify-between gap-4 ${keyboardOpen && !looksUntidy(text) ? 'hidden' : ''}`}>
           <input ref={fileRef} type="file" accept=".pdf,.docx,.doc,.pptx,.ppt,.csv,.txt" onChange={(e) => void readFile(e)} className="hidden" aria-label="Upload a class list" />
           {busy === 'reading' ? <span role="status" className={link}>Reading the list…</span>
             : looksUntidy(text) ? <button type="button" disabled={!!busy} onClick={() => void readList(text)} className={link}>Pick out the names for me</button>
@@ -531,10 +607,11 @@ const person = (s: SchoolLearner) => (
       </div>
       </div>
 
-      <div className="min-w-0 lg:min-h-0 lg:overflow-y-auto lg:overscroll-contain">
+      <div className="min-h-0 min-w-0 flex-1 overflow-y-auto overscroll-contain">
+      {suggestionList}
       {loading ? (
         <p role="status" className="border-t border-border px-4 py-6 text-sm text-muted-foreground lg:border-t-0">Getting this school’s learners…</p>
-      ) : typing ? (
+      ) : typing || searching ? (
         <ul className="divide-y divide-border border-t border-border lg:border-t-0" aria-label="Names to add">
           {untold.length > 1 && (
             <li className="flex min-h-14 items-center justify-between gap-3 px-4 py-2 text-sm font-semibold text-foreground">
@@ -542,11 +619,12 @@ const person = (s: SchoolLearner) => (
               {gradePick('all-new', 'all new learners', untold.every((r) => newGrade(r) === newGrade(untold[0])) ? newGrade(untold[0]) : '', (g) => setGrades((prev) => ({ ...prev, ...Object.fromEntries(untold.map((r) => [r.key, g])) })))}
             </li>
           )}
-          {rows.map(typedRow)}
-          {alsoTicked.map(person)}
+          {chosen.map(person)}
+          {shownRows.map(typedRow)}
         </ul>
       ) : (
         <>
+          {chosen.length > 0 && <ul className="divide-y divide-border border-t border-border lg:border-t-0" aria-label="Chosen">{chosen.map(person)}</ul>}
           {groups.first.map(groupBlock)}
           {othersCount > 0 && (
             <section className="border-t border-border lg:first:border-t-0">
@@ -559,21 +637,39 @@ const person = (s: SchoolLearner) => (
               {isOpen('others') && groups.others.map(groupBlock)}
             </section>
           )}
+          {roster.length > 0 && (
+            <section className="border-t border-border lg:first:border-t-0">
+              <div className="px-4">
+                <button type="button" aria-expanded={isOpen('here')} onClick={() => setOpened((prev) => ({ ...prev, here: !isOpen('here') }))} className={heading}>
+                  <ChevronDownIcon className={`h-4 w-4 shrink-0 transition-transform ${isOpen('here') ? '' : '-rotate-90'}`} />
+                  Already in this class: change a grade ({roster.length})
+                </button>
+              </div>
+              {isOpen('here') && (
+                <ul className="divide-y divide-border/60 border-t border-border/60">
+                  {[...roster].sort((a, b) => a.full_name.localeCompare(b.full_name)).map((s) => (
+                    <li key={s.id} className="flex min-h-14 items-center gap-3 px-4 py-2"><Words name={s.full_name} note="" />{hereGrade(s)}</li>
+                  ))}
+                </ul>
+              )}
+            </section>
+          )}
         </>
       )}
       </div>
 
       </div>
 
-      <div className="flex shrink-0 flex-col gap-2 border-t border-border px-4 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:flex-row sm:items-center sm:justify-between sm:gap-4">
-        <div aria-live="polite" className="min-w-0 text-sm font-semibold text-amber-800 dark:text-amber-300">
+      <div className={`${keyboardOpen && !total ? 'hidden' : 'flex'} shrink-0 flex-col gap-2 border-t border-border px-4 ${keyboardOpen ? 'py-2' : 'py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]'} sm:flex-row sm:items-center sm:justify-between sm:gap-4`}>
+        {!loading && !searching && sameGrade}
+        <div aria-live="polite" className="min-w-0 empty:hidden sm:flex-1 text-sm font-semibold text-amber-800 dark:text-amber-300">
           {!loading && help && <p>{help}</p>}
           {!loading && !total && !asking && nextClasses.slice(0, 4).map((c) => (
             <button key={c.id} type="button" disabled={!!busy} onClick={() => onOpenClass(c.id)} className={`${link} mr-4 text-left`}>{c.name}</button>
           ))}
         </div>
         <div className="flex shrink-0 gap-2 sm:justify-end">
-          <button type="button" disabled={busy === 'adding' || busy === 'undo'} onClick={onClose} className="min-h-11 flex-1 rounded-xl border border-border px-5 text-sm font-bold text-foreground hover:bg-muted disabled:opacity-50 sm:flex-none">
+          <button type="button" disabled={busy === 'adding' || busy === 'undo'} onClick={onClose} className="min-h-11 flex-1 rounded-xl border border-border px-5 group-data-[keyboard=open]/window:hidden text-sm font-bold text-foreground hover:bg-muted disabled:opacity-50 sm:flex-none">
             {result?.added.length ? 'Done' : 'Close'}
           </button>
           {total > 0 && !loading && (

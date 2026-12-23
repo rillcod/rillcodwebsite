@@ -3,11 +3,11 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { XMarkIcon } from '@/lib/icons';
-import { parseBandLabel, type CanonicalBand } from '@/lib/classes/naming';
+import { joiningRange, type CanonicalBand } from '@/lib/classes/naming';
 import type { ClassLearner } from '@/lib/classes/add-learners';
 import { AddLearners, type CarryOver, type SchoolLearner } from '@/components/classes/AddLearners';
 
-type ClassRow = { name?: string | null; qa_grade_band?: string | null; qa_grade_key?: string | null };
+type ClassRow = { name?: string | null };
 type Loaded = {
   name: string;
   places: number | null;
@@ -18,7 +18,7 @@ type Loaded = {
   mayTake: boolean;
 };
 
-const bandOf = (c: ClassRow) => parseBandLabel(c.qa_grade_band || c.qa_grade_key || c.name?.split('·').pop()?.trim());
+const bandOf = joiningRange;
 
 /** Opens over the class page, so nothing is reloaded and the class is still there on closing. */
 export function AddLearnersWindow({ classId: firstClass, className, carry, onClose }: {
@@ -72,6 +72,18 @@ export function AddLearnersWindow({ classId: firstClass, className, carry, onClo
     };
   }, []);
 
+  // A phone keyboard covers the bottom of the page. Fit the window to what can still be seen.
+  const [seen, setSeen] = useState<{ height: number; top: number } | null>(null);
+  useEffect(() => {
+    const view = window.visualViewport;
+    if (!view) return;
+    const fit = () => setSeen(window.innerWidth < 1024 && view.scale < 1.05 && window.innerHeight - view.height > 120 ? { height: view.height, top: view.offsetTop } : null);
+    fit();
+    view.addEventListener('resize', fit);
+    view.addEventListener('scroll', fit);
+    return () => { view.removeEventListener('resize', fit); view.removeEventListener('scroll', fit); };
+  }, []);
+
   const onKeyDown = (e: React.KeyboardEvent) => {
     if (e.key === 'Escape') { e.stopPropagation(); close(); }
     if (e.key !== 'Tab' || !panelRef.current) return;
@@ -86,7 +98,7 @@ export function AddLearnersWindow({ classId: firstClass, className, carry, onClo
   const name = data?.name ?? className;
   const inClass = data?.roster.length ?? 0;
   return createPortal(
-    <div className="fixed inset-0 z-[230] flex bg-black/50 sm:p-6" onMouseDown={(e) => { if (e.target === e.currentTarget) close(); }}>
+    <div className={`fixed inset-0 z-[230] flex bg-black/50 ${seen ? '' : 'sm:p-6'}`} onMouseDown={(e) => { if (e.target === e.currentTarget) close(); }}>
       <div
         ref={panelRef}
         role="dialog"
@@ -94,18 +106,20 @@ export function AddLearnersWindow({ classId: firstClass, className, carry, onClo
         aria-labelledby="add-learners-title"
         tabIndex={-1}
         onKeyDown={onKeyDown}
-        className="m-auto flex h-dvh w-full flex-col overflow-hidden bg-card text-foreground outline-none sm:h-[min(44rem,100%)] sm:max-w-5xl sm:rounded-2xl sm:border sm:border-border"
+        data-keyboard={seen ? 'open' : undefined}
+        style={seen ? { height: seen.height, marginTop: seen.top, marginBottom: 0 } : undefined}
+        className="group/window m-auto flex h-dvh w-full flex-col overflow-hidden bg-card text-foreground outline-none sm:h-[min(44rem,100%)] sm:max-w-5xl sm:rounded-2xl sm:border sm:border-border"
       >
         <header className="flex shrink-0 items-center gap-3 border-b border-border px-4 py-2 pt-[max(0.5rem,env(safe-area-inset-top))]">
           <div className="min-w-0 flex-1 sm:flex sm:items-center sm:gap-4">
-            <h2 id="add-learners-title" className="shrink-0 text-base font-black sm:text-lg">Add learners</h2>
+            <h2 id="add-learners-title" className="shrink-0 group-data-[keyboard=open]/window:sr-only text-base font-black sm:text-lg">Add learners</h2>
             <div className="flex min-w-0 items-center gap-3 text-sm text-muted-foreground">
               {data && data.classes.length > 1 ? (
                 <select
                   aria-label="Class to add to"
                   value={classId}
                   onChange={(e) => setClassId(e.target.value)}
-                  className="min-h-10 min-w-0 max-w-md truncate rounded-lg border border-border bg-background px-2 font-bold text-foreground"
+                  className="min-h-10 min-w-0 flex-1 max-w-md truncate rounded-lg border border-border bg-background px-2 font-bold text-foreground"
                 >
                   {!data.classes.some((c) => c.id === classId) && <option value={classId}>{name}</option>}
                   {data.classes.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
@@ -129,6 +143,7 @@ export function AddLearnersWindow({ classId: firstClass, className, carry, onClo
           classId={classId}
           className={name}
           band={data?.band ?? null}
+          keyboardOpen={Boolean(seen)}
           school={data?.school ?? NONE}
           roster={data?.roster ?? NONE}
           seatsLeft={data?.places ? Math.max(0, data.places - inClass) : Infinity}

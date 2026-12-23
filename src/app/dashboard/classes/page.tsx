@@ -24,6 +24,8 @@ const STATUS_BADGE: Record<string, string> = {
   completed: 'bg-primary/20 text-primary border-primary/30',
 };
 
+const isPutAway = (c: { status?: string | null }) => c.status === 'completed' || c.status === 'cancelled';
+
 export default function ClassesPage() {
   const { profile, loading: authLoading } = useAuth();
   const [classes, setClasses] = useState<any[]>([]);
@@ -33,6 +35,8 @@ export default function ClassesPage() {
   const [filterStatus, setFilterStatus] = useState('all');
   const [filterTerm, setFilterTerm] = useState('all');
   const [filterSchool, setFilterSchool] = useState('all');
+  const [pastTerms, setPastTerms] = useState<Array<{ id: string; label: string }>>([]);
+  const pastTerm = pastTerms.find((t) => t.id === filterTerm) ?? null;
 
   useEffect(() => {
     if (typeof window === 'undefined') return;
@@ -42,6 +46,9 @@ export default function ClassesPage() {
   }, []);
   const [deleting, setDeleting] = useState<string | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<{ id: string; name: string } | null>(null);
+  /** Learners still in the class being put away, and the classes they could go to. */
+  const [away, setAway] = useState<{ learners: string[]; to: string; likely: string | null } | null>(null);
+  const [awayError, setAwayError] = useState('');
   const [showMoreMenu, setShowMoreMenu] = useState(false);
   const [listMakerOpen, setListMakerOpen] = useState(false);
   const [graduationModalOpen, setGraduationModalOpen] = useState(false);
@@ -78,10 +85,49 @@ export default function ClassesPage() {
     setDeleting(null);
   };
 
+  const openPutAway = async (cls: { id: string; name: string }) => {
+    setDeleteTarget({ id: cls.id, name: cls.name });
+    setAway(null);
+    setAwayError('');
+    const res = await fetch(`/api/classes/${cls.id}/term-history?next=1`, { cache: 'no-store' }).catch(() => null);
+    const json = await res?.json().catch(() => null);
+    if (!res?.ok || !json) { setAwayError(json?.error || 'The learners in this class could not be checked. Close this and try again.'); return; }
+    const open = new Set(classes.filter((c) => c.id !== cls.id && !isPutAway(c)).map((c) => c.id));
+    const likely = (json.moved_on ?? []).find((m: { class_id: string }) => open.has(m.class_id))?.class_id ?? null;
+    setAway({ learners: json.learners ?? [], to: likely ?? '', likely });
+  };
+
+  const bringBack = async (cls: { id: string; name: string }) => {
+    setDeleting(cls.id);
+    const res = await fetch(`/api/classes/${cls.id}`, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ status: 'active' }) }).catch(() => null);
+    const json = await res?.json().catch(() => ({}));
+    if (res?.ok) setClasses(prev => prev.map(c => (c.id === cls.id ? { ...c, status: 'active' } : c)));
+    else setError(json?.error || 'The class could not be brought back. Please try again.');
+    setDeleting(null);
+  };
+
   const handleArchiveClass = async () => {
-    if (!deleteTarget) return;
+    if (!deleteTarget || !away) return;
     const targetId = deleteTarget.id;
     setDeleting(targetId);
+    setAwayError('');
+    // Nobody is left behind in a class that is put away: they join the class that replaced it first.
+    if (away.learners.length > 0) {
+      const res = await fetch(`/api/classes/${away.to}/enroll`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ studentIds: away.learners, gradeAction: 'fit' }),
+      }).catch(() => null);
+      const json = await res?.json().catch(() => ({}));
+      const moved = new Set<string>(json?.enrolledIds ?? []);
+      const left = away.learners.filter((id) => !moved.has(id));
+      if (!res?.ok || left.length > 0) {
+        setAway({ ...away, learners: left });
+        setAwayError(`${moved.size ? `${moved.size} moved. ` : ''}${left.length} could not be moved${json?.notAdded?.[0]?.error ? `: ${String(json.notAdded[0].error).replace(/\.$/, '')}` : json?.error ? `: ${String(json.error).replace(/\.$/, '')}` : ''}. The class was not put away.`);
+        setDeleting(null);
+        return;
+      }
+    }
     setDeleteTarget(null);
     const res = await fetch(`/api/classes/${targetId}`, {
       method: 'PATCH',
@@ -90,9 +136,10 @@ export default function ClassesPage() {
     });
     if (!res.ok) {
       const j = await res.json().catch(() => ({}));
-      setError(j.error || 'Could not archive class');
+      setError(j.error || 'The class could not be put away. Please try again.');
     } else {
       setClasses(prev => prev.map(c => (c.id === targetId ? { ...c, status: 'completed' } : c)));
+      if (away.learners.length > 0) void reloadClasses();
     }
     setDeleting(null);
   };
@@ -108,8 +155,9 @@ export default function ClassesPage() {
       try {
         const res = await fetch('/api/classes', { cache: 'no-store' });
         if (!res.ok) { const j = await res.json(); throw new Error(j.error || 'Failed to load classes'); }
-        const { data } = await res.json();
+        const { data, past_terms } = await res.json();
         if (!cancelled) {
+          setPastTerms(past_terms ?? []);
           setClasses(data ?? []);
           hasLoadedClassesRef.current = true;
         }
@@ -139,14 +187,16 @@ export default function ClassesPage() {
     const matchName = (c.name ?? '').toLowerCase().includes(q)
       || (c.programs?.name ?? '').toLowerCase().includes(q)
       || (c.schools?.name ?? '').toLowerCase().includes(q);
-    const matchStatus = filterStatus === 'all'
-      || (filterStatus === 'needs_clean_slate'
+    // A class put away stays out of the daily list, but an earlier term shows every class that ran then.
+    const matchStatus = filterStatus === 'all' ? Boolean(pastTerm) || !isPutAway(c)
+      : filterStatus === 'completed' ? isPutAway(c)
+      : (filterStatus === 'needs_clean_slate'
         ? (c.unconfirmed_students ?? 0) > 0
         : c.status === filterStatus);
     const classTermKey = c.academic_terms
       ? `${c.academic_terms.term_label} ${c.academic_terms.academic_year}`
       : 'No term';
-    const matchTerm = filterTerm === 'all' || classTermKey === filterTerm;
+    const matchTerm = pastTerm ? (c.term_counts?.[pastTerm.id] ?? 0) > 0 : filterTerm === 'all' || classTermKey === filterTerm;
     const matchSchool = filterSchool === 'all' || (c.schools?.name ?? 'Direct / Unassigned') === filterSchool;
     return matchName && matchStatus && matchTerm && matchSchool;
   });
@@ -162,9 +212,11 @@ export default function ClassesPage() {
     0,
   );
   const needsCleanSlateCount = classes.filter(c => (c.unconfirmed_students ?? 0) > 0).length;
+  const termTotal = pastTerm ? filtered.reduce((sum, c) => sum + (c.term_counts?.[pastTerm.id] ?? 0), 0) : 0;
+  const openCount = classes.filter(c => !isPutAway(c)).length;
   const activeCount = classes.filter(c => c.status === 'active').length;
   const scheduledCount = classes.filter(c => c.status === 'scheduled').length;
-  const completedCount = classes.filter(c => c.status === 'completed').length;
+  const completedCount = classes.filter(isPutAway).length;
   const programCount = new Set(classes.map(c => c.program_id).filter(Boolean)).size;
   const termOptions = Array.from(new Set(classes.map(c =>
     c.academic_terms ? `${c.academic_terms.term_label} ${c.academic_terms.academic_year}` : 'No term'
@@ -199,10 +251,10 @@ export default function ClassesPage() {
         <div className="min-w-0">
           <h1 className="text-xl sm:text-2xl font-black text-foreground tracking-tight">My Classes</h1>
           <div className="mt-1 flex flex-wrap items-center gap-x-2.5 gap-y-1 text-xs font-bold text-muted-foreground">
-            <span>{classes.length} {classes.length === 1 ? 'class' : 'classes'}</span>
+            <span>{pastTerm ? filtered.length : openCount} {(pastTerm ? filtered.length : openCount) === 1 ? 'class' : 'classes'}</span>
             <span className="text-border">·</span>
-            <span className="text-emerald-700 dark:text-emerald-400">{totalConfirmedStudents} confirmed</span>
-            {totalUnconfirmedStudents > 0 && (
+            <span className="text-emerald-700 dark:text-emerald-400">{pastTerm ? `${termTotal} learners in ${pastTerm.label}` : `${totalConfirmedStudents} confirmed`}</span>
+            {!pastTerm && totalUnconfirmedStudents > 0 && (
               <>
                 <span className="text-border">·</span>
                 <span className="text-amber-800 dark:text-amber-300">{totalUnconfirmedStudents} from last term</span>
@@ -443,13 +495,13 @@ export default function ClassesPage() {
         )}
         <div className="flex flex-wrap items-center gap-1.5">
           {[
-            { key: 'all', label: 'All Classes', count: classes.length },
+            { key: 'all', label: pastTerm ? 'All Classes' : 'Open classes', count: pastTerm ? classes.length : openCount },
             { key: 'active', label: 'Active', count: activeCount },
             ...(needsCleanSlateCount > 0
               ? [{ key: 'needs_clean_slate', label: 'Needs Confirmation', count: needsCleanSlateCount }]
               : []),
             { key: 'scheduled', label: 'Scheduled', count: scheduledCount },
-            { key: 'completed', label: 'Completed', count: completedCount },
+            { key: 'completed', label: 'Put away', count: completedCount },
           ].map(pill => (
             <button
               key={pill.key}
@@ -491,6 +543,9 @@ export default function ClassesPage() {
             {termOptions.map(term => (
               <option key={term} value={term}>{term}</option>
             ))}
+            {pastTerms.filter((t) => !termOptions.includes(t.label)).map((t) => (
+              <option key={t.id} value={t.id}>{t.label}</option>
+            ))}
           </select>
           <button
             type="button"
@@ -529,6 +584,8 @@ export default function ClassesPage() {
       ) : (
         <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
           {filtered.map(cls => {
+            const thenCount = pastTerm ? cls.term_counts?.[pastTerm.id] ?? 0 : null;
+            const rosterHref = `/dashboard/classes/${cls.id}?operation=roster${pastTerm ? `&term=${pastTerm.id}` : ''}`;
             const activeHeadcount = typeof cls.confirmed_students === 'number'
               ? cls.confirmed_students
               : (cls.current_students ?? 0);
@@ -549,20 +606,20 @@ export default function ClassesPage() {
 
                   {/* Title row */}
                   <div className="flex items-start justify-between gap-3">
-                    <Link href={`/dashboard/classes/${cls.id}`} className="min-w-0 flex-1 group/title">
+                    <Link href={pastTerm ? rosterHref : `/dashboard/classes/${cls.id}`} className="min-w-0 flex-1 group/title">
                       <h3 className="break-words text-base font-black text-foreground group-hover/title:text-primary transition-colors">{cls.name}</h3>
                       {cls.programs?.name && (
                         <p className="mt-0.5 break-words text-xs font-medium text-muted-foreground">{cls.programs.name}</p>
                       )}
                       <p className="mt-1 text-[10px] font-black uppercase tracking-widest text-primary">
-                        {cls.academic_terms
+                        {pastTerm ? pastTerm.label : cls.academic_terms
                           ? `${cls.academic_terms.term_label} ${cls.academic_terms.academic_year}`
                           : 'No term assigned'}
                       </p>
                     </Link>
                     <span className={`flex-shrink-0 rounded-full border px-2.5 py-0.5 text-[10px] font-black uppercase tracking-wider capitalize ${STATUS_BADGE[cls.status] ?? 'bg-muted text-muted-foreground border-border'
                       }`}>
-                      {cls.status}
+                      {isPutAway(cls) ? 'Put away' : cls.status}
                     </span>
                   </div>
 
@@ -570,17 +627,17 @@ export default function ClassesPage() {
                   <div className="space-y-1.5 rounded-xl border border-border/60 bg-muted/25 px-3 py-2.5 text-xs">
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <Link
-                        href={`/dashboard/classes/${cls.id}?operation=roster`}
+                        href={rosterHref}
                         title="Open class student roster"
                         className="inline-flex flex-wrap items-center gap-1.5 font-bold text-foreground hover:text-primary transition-colors"
                       >
                         <UserGroupIcon className={`w-3.5 h-3.5 flex-shrink-0 ${isFull ? 'text-rose-600 dark:text-rose-400' : 'text-primary'}`} />
                         <span className={isFull ? 'text-rose-600 dark:text-rose-400' : ''}>
-                          {typeof cls.confirmed_students === 'number'
+                          {thenCount !== null ? `${thenCount} learner${thenCount === 1 ? '' : 's'} that term` : typeof cls.confirmed_students === 'number'
                             ? `${cls.confirmed_students} confirmed`
                             : `${cls.current_students ?? 0}${cls.max_students ? ` / ${cls.max_students}` : ''} students`}
                         </span>
-                        {typeof cls.unconfirmed_students === 'number' && cls.unconfirmed_students > 0 && (
+                        {thenCount === null && typeof cls.unconfirmed_students === 'number' && cls.unconfirmed_students > 0 && (
                           <span className="rounded-full bg-amber-500/15 border border-amber-500/35 px-1.5 py-0.5 text-[9px] font-black text-amber-800 dark:text-amber-300">
                             {cls.unconfirmed_students} from last term
                           </span>
@@ -621,7 +678,7 @@ export default function ClassesPage() {
                   {/* Primary 2x2 Action Grid — clean, spacious, high-contrast */}
                   <div className="grid grid-cols-2 gap-2 pt-0.5">
                     <Link
-                      href={`/dashboard/classes/${cls.id}?operation=roster`}
+                      href={rosterHref}
                       className={`flex items-center justify-between gap-1.5 rounded-xl border px-3 py-2.5 text-xs font-bold transition-colors ${Number(cls.unconfirmed_students ?? 0) > 0
                         ? 'border-amber-500/40 bg-amber-500/10 text-amber-900 dark:text-amber-200 hover:bg-amber-500/15'
                         : 'border-border bg-background text-foreground hover:border-primary/50 hover:bg-primary/5'
@@ -677,7 +734,7 @@ export default function ClassesPage() {
                 {/* Clean Card Footer */}
                 <div className="flex items-center gap-2 border-t border-border bg-muted/20 px-4 py-2.5">
                   <Link
-                    href={`/dashboard/classes/${cls.id}`}
+                    href={pastTerm ? rosterHref : `/dashboard/classes/${cls.id}`}
                     className="inline-flex flex-1 min-h-9 items-center justify-center gap-1.5 rounded-xl bg-primary px-3.5 py-1.5 text-xs font-black text-primary-foreground hover:opacity-90 transition-opacity shadow-sm"
                   >
                     Open Class →
@@ -692,12 +749,17 @@ export default function ClassesPage() {
                       >
                         <PencilIcon className="h-4 w-4" />
                       </Link>
+                      {isPutAway(cls) && (
+                        <button type="button" disabled={deleting === cls.id} onClick={() => void bringBack(cls)} className="inline-flex min-h-9 items-center rounded-xl border border-border bg-background px-3 text-xs font-bold text-foreground hover:bg-muted disabled:opacity-40">
+                          Bring back
+                        </button>
+                      )}
                       <button
                         type="button"
-                        onClick={() => setDeleteTarget({ id: cls.id, name: cls.name })}
+                        onClick={() => openPutAway(cls)}
                         disabled={deleting === cls.id}
-                        title="Delete class"
-                        aria-label={`Delete ${cls.name}`}
+                        title="Put away or delete"
+                        aria-label={`Put away or delete ${cls.name}`}
                         className="inline-flex h-9 w-9 items-center justify-center rounded-xl border border-border bg-background text-muted-foreground hover:border-rose-500/40 hover:bg-rose-500/10 hover:text-rose-600 dark:hover:text-rose-400 transition-colors disabled:opacity-40"
                       >
                         {deleting === cls.id
@@ -741,25 +803,32 @@ export default function ClassesPage() {
                   <ExclamationTriangleIcon className="w-5 h-5 text-amber-700 dark:text-amber-300" />
                 </div>
                 <div>
-                  <p className="text-sm font-black text-foreground">Archive or Delete Class</p>
+                  <p className="text-sm font-black text-foreground">Put this class away</p>
                   <p className="text-xs text-muted-foreground mt-1">
-                    What would you like to do with <span className="text-foreground font-bold">&ldquo;{deleteTarget.name}&rdquo;</span>?
+                    <span className="text-foreground font-bold">{deleteTarget.name}</span> leaves your daily list. Its earlier terms, lists and reports stay, and you can bring it back at any time.
                   </p>
                 </div>
               </div>
-              <div className="rounded-xl border border-emerald-500/30 bg-emerald-500/[0.06] p-3 text-[11px] text-emerald-900 dark:text-emerald-200 space-y-1">
-                <p className="font-black">Your student records are safe:</p>
-                <p>
-                  Student accounts and past reports are <strong>never deleted</strong>. Classes with reports, grades, or submissions are automatically protected from hard deletion.
-                </p>
-              </div>
+              {awayError && <p role="alert" className="text-sm font-semibold text-rose-700 dark:text-rose-300">{awayError}</p>}
+              {!away && !awayError && <p role="status" className="text-sm text-muted-foreground">Checking who is in it…</p>}
+              {away && away.learners.length > 0 && (
+                <label className="block space-y-1 text-sm font-semibold text-foreground">
+                  {away.learners.length} {away.learners.length === 1 ? 'learner is' : 'learners are'} still in it. Which class replaces it?
+                  <select value={away.to} onChange={(e) => setAway({ ...away, to: e.target.value })} className="min-h-11 w-full rounded-xl border border-border bg-background px-3 text-base text-foreground sm:text-sm">
+                    <option value="">Choose a class</option>
+                    {classes.filter((c) => c.id !== deleteTarget.id && !isPutAway(c) && c.school_id === classes.find((x) => x.id === deleteTarget.id)?.school_id)
+                      .map((c) => <option key={c.id} value={c.id}>{c.name}{c.id === away.likely ? ' (most of its learners are here)' : ''}</option>)}
+                  </select>
+                </label>
+              )}
               <div className="flex flex-col gap-2 pt-1">
                 <button
                   type="button"
                   onClick={handleArchiveClass}
-                  className="w-full min-h-11 rounded-xl bg-emerald-700 hover:bg-emerald-800 px-4 py-2.5 text-xs font-black text-white shadow-sm transition-colors"
+                  disabled={!away || deleting === deleteTarget.id || (away.learners.length > 0 && !away.to)}
+                  className="w-full disabled:opacity-50 min-h-11 rounded-xl bg-emerald-700 hover:bg-emerald-800 px-4 py-2.5 text-xs font-black text-white shadow-sm transition-colors"
                 >
-                  Archive / Mark Completed (Recommended)
+                  {deleting === deleteTarget.id ? 'Working…' : away?.learners.length ? `Move ${away.learners.length} and put it away` : 'Put it away'}
                 </button>
                 <div className="flex gap-2">
                   <button
@@ -769,13 +838,13 @@ export default function ClassesPage() {
                   >
                     Cancel
                   </button>
-                  <button
+                  {away?.learners.length === 0 && <button
                     type="button"
                     onClick={handleDelete}
                     className="flex-1 min-h-10 rounded-xl border border-rose-500/35 bg-rose-500/10 px-3 py-2 text-xs font-black text-rose-700 dark:text-rose-300 hover:bg-rose-500/20 transition-colors"
                   >
                     Delete Empty Class
-                  </button>
+                  </button>}
                 </div>
               </div>
             </div>

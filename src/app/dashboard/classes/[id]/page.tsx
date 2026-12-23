@@ -49,6 +49,8 @@ import { PastListCorrection, correctPastList } from '@/components/classes/PastLi
 import { resultWord } from '@/lib/classes/class-list';
 import { ClassIntakeAndSessionPanel } from '@/components/classes/ClassIntakeAndSessionPanel';
 import { ClassTeachingWorkspace } from '@/components/classes/ClassTeachingWorkspace';
+import { toast } from 'sonner';
+import { GradeSelect } from '@/components/classes/GradeSelect';
 import { matchesStudentQuery } from '@/lib/students/smart-name-match';
 import { AddStudentModal } from '@/features/students/components/AddStudentModal';
 import { printBlankClassMarkSheet } from '@/lib/reports/office-printables';
@@ -183,6 +185,7 @@ export default function ClassDetailPage() {
     ambiguous?: Array<{ input: string; candidates: Array<{ id: string; full_name: string; grade: string | null; current_class_name: string | null }> }>;
     errors: Array<{ input: string; error: string }>;
   } | null>(null);
+  const [savingGradeId, setSavingGradeId] = useState<string | null>(null);
   const [rosterSearch, setRosterSearch] = useState(''); // Search/filter on the class roster itself
   const rosterSearchInputRef = useRef<HTMLInputElement | null>(null);
   const [rosterFilter, setRosterFilter] = useState<'active' | 'current_session' | 'prior_session' | 'off_band' | 'needs_report' | 'withdrawn' | 'all'>('current_session');
@@ -211,15 +214,20 @@ export default function ClassDetailPage() {
     academic_year: string;
     is_current: boolean;
     student_count: number;
+    elsewhere_count?: number;
   }>>([]);
   const [selectedHistoryTermId, setSelectedHistoryTermId] = useState<string>('');
   const [loadingTermSnapshot, setLoadingTermSnapshot] = useState(false);
   const [termSnapshot, setTermSnapshot] = useState<{
     term: { id: string; term_label: string; academic_year: string; is_current: boolean };
     locked: boolean;
+    /** The class has no list for that term; these learners were in other classes. */
+    elsewhere?: boolean;
     counts: { total: number; active: number; withdrawn: number; withReports: number };
     students: Array<{
       id: string;
+      class_then?: string | null;
+      class_then_id?: string | null;
       full_name: string;
       email: string | null;
       grade: string | null;
@@ -599,6 +607,7 @@ export default function ClassDetailPage() {
         setTermSnapshot({
           term: json.term,
           locked: Boolean(json.locked),
+          elsewhere: Boolean(json.elsewhere),
           counts: json.counts ?? { total: 0, active: 0, withdrawn: 0, withReports: 0 },
           students: Array.isArray(json.students) ? json.students : [],
         });
@@ -609,6 +618,17 @@ export default function ClassDetailPage() {
       setLoadingTermSnapshot(false);
     }
   };
+
+  // Opened from the class list on an earlier term: ?term=…
+  const askedTerm = searchParams.get('term');
+  const askedTermKey = askedTerm && termHistoryList.some((t) => t.id === askedTerm && !t.is_current) ? `${id}:${askedTerm}` : null;
+  const openedTerm = useRef<string | null>(null);
+  useEffect(() => {
+    if (!askedTermKey || openedTerm.current === askedTermKey) return;
+    openedTerm.current = askedTermKey;
+    void handleSelectHistoryTerm(askedTermKey.split(':')[1]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [askedTermKey]);
 
   // Keep the realtime matcher in step with this class's loaded work.
   // Must stay above early returns — conditional hooks crash the page after load.
@@ -1312,27 +1332,36 @@ export default function ClassDetailPage() {
     }
   };
   const bulkSetSelectedGrade = async (targetGrade: string) => {
-    if (!targetGrade || checkedEnrollIds.size === 0) return;
-    const ids = [...checkedEnrollIds];
-    if (!window.confirm(`Set grade to "${targetGrade}" for ${ids.length} selected student${ids.length !== 1 ? 's' : ''}?`)) return;
-    setBulkSettingGrade(true);
-    try {
-      const res = await fetch(`/api/classes/${id}/enroll`, {
-        method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          confirmUpdates: ids.map((studentId) => ({ studentId, grade: targetGrade })),
-        }),
-      });
-      const json = await res.json().catch(() => ({}));
-      if (!res.ok) throw new Error(json.error || 'Failed to update grades');
-      setCheckedEnrollIds(new Set());
-      await fetchData();
-    } catch (error: any) {
-      alert(error.message || 'Failed to update grades for selected students.');
-    } finally {
-      setBulkSettingGrade(false);
-    }
+    const chosen = enrollments.filter((s: any) => checkedEnrollIds.has(s.id));
+    if (!targetGrade || chosen.length === 0) return;
+    const save = async (list: Array<{ studentId: string; grade: string }>) => {
+      const byId = new Map(list.map((u) => [u.studentId, u.grade]));
+      setBulkSettingGrade(true);
+      setEnrollments((prev) => prev.map((s: any) => (byId.has(s.id) ? { ...s, grade: byId.get(s.id) } : s)));
+      try {
+        const res = await fetch(`/api/classes/${id}/enroll`, {
+          method: 'PATCH',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ confirmUpdates: list }),
+        });
+        const json = await res.json().catch(() => ({}));
+        if (!res.ok) throw new Error(json.error || 'The grades were not saved. Please try again.');
+        return true;
+      } catch (error: any) {
+        toast.error(error.message || 'The grades were not saved. Please try again.');
+        return false;
+      } finally {
+        setBulkSettingGrade(false);
+        void fetchData({ silent: true });
+      }
+    };
+    if (!(await save(chosen.map((s: any) => ({ studentId: s.id, grade: targetGrade }))))) return;
+    setCheckedEnrollIds(new Set());
+    const before = chosen.filter((s: any) => s.grade).map((s: any) => ({ studentId: s.id, grade: s.grade as string }));
+    toast.success(`${chosen.length} learner${chosen.length === 1 ? ' is' : 's are'} now in ${targetGrade}.`, {
+      duration: 10_000,
+      action: before.length === chosen.length ? { label: 'Undo', onClick: () => void save(before) } : undefined,
+    });
   };
   const removeStudent = async (studentId: string) => {
     if (!confirm(
@@ -1799,6 +1828,31 @@ export default function ClassDetailPage() {
     if (!parseGrade(g)) return false; // unknown grade — don't flag
     return !bandCoversGrade(classBand, g);
   };
+  /** This class's grades: from its name, or from who is in it when the class mixes levels. */
+  const classGrades = SINGLE_GRADES.filter((g) => (classBand ? bandCoversGrade(classBand, g) : currentTermStudents.some((s: any) => canonicalGrade(s.grade) === g)));
+  const changeGrade = async (student: any, grade: string) => {
+    const show = (g: string | null) => setEnrollments((prev) => prev.map((s: any) => (s.id === student.id ? { ...s, grade: g } : s)));
+    setSavingGradeId(student.id);
+    show(grade);
+    try {
+      const res = await fetch(`/api/classes/${id}/enroll`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ updateStudent: { studentId: student.id, grade } }),
+      });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(json.error);
+      toast.success(`${student.full_name} is now in ${grade}.`);
+    } catch (e: any) {
+      show(student.grade ?? null);
+      toast.error(e?.message || 'The grade was not saved. Please try again.');
+    } finally {
+      setSavingGradeId(null);
+    }
+  };
+  /** Shown when everyone ticked has the same grade. */
+  const tickedGrades = new Set(enrollments.filter((s: any) => checkedEnrollIds.has(s.id)).map((s: any) => s.grade || ''));
+  const tickedGrade: string = tickedGrades.size === 1 ? [...tickedGrades][0] : '';
   const offBandCount = confirmedCurrentStudents.filter(isOffBand).length;
   // Progress-report coverage — how many confirmed current-session students have a PUBLISHED report.
   const reportedCount = confirmedCurrentStudents.filter((s: any) => s.has_published_report).length;
@@ -1825,8 +1879,8 @@ export default function ClassDetailPage() {
   const matchesRoster = (student: any) =>
     matchesRosterText(student) &&
     (!showNeedsReportOnly || !student.has_published_report) &&
-    (rosterFilter !== 'current_session' || student.session_status !== 'carryover_unconfirmed') &&
-    (rosterFilter !== 'prior_session' || student.session_status === 'carryover_unconfirmed') &&
+    (Boolean(rosterQ) || rosterFilter !== 'current_session' || student.session_status !== 'carryover_unconfirmed') &&
+    (Boolean(rosterQ) || rosterFilter !== 'prior_session' || student.session_status === 'carryover_unconfirmed') &&
     (rosterFilter !== 'off_band' || (student.session_status !== 'carryover_unconfirmed' && isOffBand(student))) &&
     (rosterFilter !== 'needs_report' || !student.has_published_report);
   // Sort active roster by teacher's chosen sort order (default: needs-report attention first, then A-Z).
@@ -2244,7 +2298,7 @@ export default function ClassDetailPage() {
                                 <option value="">Current Term (Live)</option>
                                 {pastTerms.map((t) => (
                                   <option key={t.id} value={t.id}>
-                                    {t.term_label} {t.academic_year} ({t.student_count})
+                                    {t.term_label} {t.academic_year} ({t.student_count || (t.elsewhere_count ? `${t.elsewhere_count} in other classes` : 0)})
                                   </option>
                                 ))}
                               </select>
@@ -2692,7 +2746,7 @@ export default function ClassDetailPage() {
                             classId={id}
                             termId={termSnapshot.term.id}
                             termName={`${termSnapshot.term.term_label} ${termSnapshot.term.academic_year}`}
-                            onList={new Set(termSnapshot.students.map((s) => s.id))}
+                            onList={new Set(termSnapshot.elsewhere ? [] : termSnapshot.students.map((s) => s.id))}
                             onChanged={() => void handleSelectHistoryTerm(termSnapshot.term.id)}
                           />
                         )}
@@ -2708,6 +2762,19 @@ export default function ClassDetailPage() {
                           </p>
                         ) : (
                           <>
+                            {termSnapshot.elsewhere && (
+                              <div className="space-y-2 rounded-xl border border-border bg-muted/30 p-3 text-sm text-foreground">
+                                <p>This class has no list of its own for {termSnapshot.term.term_label}. Its learners were in these classes then:</p>
+                                <div className="flex flex-wrap gap-2">
+                                  {[...new Map(termSnapshot.students.map((s) => [s.class_then_id ?? s.class_then, s])).values()].map((first) => {
+                                    const n = termSnapshot.students.filter((s) => s.class_then_id === first.class_then_id && s.class_then === first.class_then).length;
+                                    return first.class_then_id ? (
+                                      <Link key={first.class_then_id} href={`/dashboard/classes/${first.class_then_id}?operation=roster&term=${termSnapshot.term.id}`} className="inline-flex min-h-11 items-center rounded-xl border border-border bg-card px-3 font-bold text-primary hover:border-primary/50">{first.class_then} ({n})</Link>
+                                    ) : <span key={first.class_then ?? 'other'} className="inline-flex min-h-11 items-center px-3 font-bold">{first.class_then} ({n})</span>;
+                                  })}
+                                </div>
+                              </div>
+                            )}
                             <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
                               <div className="rounded-xl border border-border bg-muted/30 px-3 py-2">
                                 <p className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground">Total in Term</p>
@@ -2734,7 +2801,7 @@ export default function ClassDetailPage() {
                                     <div className="min-w-0">
                                       <p className="font-bold text-foreground truncate">{s.full_name}</p>
                                       <p className="text-[10px] text-muted-foreground">
-                                        {s.grade || cls?.name || 'Learner'}
+                                        {s.class_then || s.grade || cls?.name || 'Learner'}
                                         {s.overall_score != null ? ` · Score: ${s.overall_score}%${s.overall_grade ? ` (${s.overall_grade})` : ''}` : ''}
                                       </p>
                                     </div>
@@ -2747,7 +2814,7 @@ export default function ClassDetailPage() {
                                     }`}>
                                       {s.status === 'withdrawn' ? 'Left during term' : 'In class'}
                                     </span>
-                                    {correctingPast && (
+                                    {correctingPast && !termSnapshot.elsewhere && (
                                       <button type="button" onClick={() => void takeOffPastList(s)}
                                         className="min-h-11 rounded-lg border border-border bg-card px-3 text-xs font-bold text-foreground hover:border-rose-500/50">
                                         Take off
@@ -3048,20 +3115,9 @@ export default function ClassDetailPage() {
                                   </select>
                                 )}
                                 {isStaff && checkedEnrollIds.size > 0 && (
-                                  <select
-                                    aria-label="Set grade for selected students"
-                                    value=""
-                                    disabled={bulkSettingGrade}
-                                    onChange={(e) => {
-                                      if (e.target.value) void bulkSetSelectedGrade(e.target.value);
-                                    }}
-                                    className="rounded-lg border border-emerald-500/40 bg-emerald-500/10 px-2.5 py-1.5 text-[10px] font-black uppercase tracking-wider text-emerald-700 dark:text-emerald-300 outline-none transition-colors hover:border-emerald-500 disabled:opacity-50"
-                                  >
-                                    <option value="">{bulkSettingGrade ? 'Updating…' : `Set Grade (${checkedEnrollIds.size})…`}</option>
-                                    {SINGLE_GRADES.map((g) => (
-                                      <option key={`bg-${g}`} value={g}>{g}</option>
-                                    ))}
-                                  </select>
+                                  <span className="hidden items-center gap-2 text-sm font-semibold text-foreground sm:inline-flex">
+                                    Grade <GradeSelect name="everyone ticked" value={tickedGrade} first={classGrades} disabled={bulkSettingGrade} onChange={(g) => void bulkSetSelectedGrade(g)} />
+                                  </span>
                                 )}
                                 {isStaff && checkedEnrollIds.size > 0 && (
                                   <button
@@ -3095,6 +3151,14 @@ export default function ClassDetailPage() {
                                   </>
                                 )}
                               </div>
+                            </div>
+                          )}
+                          {isStaff && checkedEnrollIds.size > 0 && (
+                            // On a phone the ticked learners' grade stays in reach at the bottom, however far down the list is.
+                            <div className="fixed inset-x-3 bottom-[calc(var(--app-bottom-nav-height,64px)+0.5rem)] z-[60] flex items-center gap-3 rounded-2xl border border-border bg-card p-2 pl-4 text-sm font-bold text-foreground shadow-xl sm:hidden">
+                              <span className="min-w-0 flex-1">{checkedEnrollIds.size} ticked</span>
+                              <GradeSelect name="everyone ticked" value={tickedGrade} first={classGrades} disabled={bulkSettingGrade} onChange={(g) => void bulkSetSelectedGrade(g)} />
+                              <button type="button" onClick={() => setCheckedEnrollIds(new Set())} className="min-h-11 px-3 text-sm font-bold text-primary">Clear</button>
                             </div>
                           )}
                           <div className="grid gap-2 md:max-h-[min(70vh,40rem)] md:overflow-y-auto md:overflow-x-hidden md:overscroll-contain md:pr-1">
@@ -3209,30 +3273,7 @@ export default function ClassDetailPage() {
                                       <div className="flex flex-wrap items-center gap-1.5">
                                         <span className="break-words text-sm font-bold text-foreground">{student.full_name}</span>
                                         {isStaff ? (
-                                          <select
-                                            aria-label={`Quick grade for ${student.full_name}`}
-                                            value={student.grade || ''}
-                                            onClick={(e) => e.stopPropagation()}
-                                            onChange={async (e) => {
-                                              const nextG = e.target.value;
-                                              if (!nextG) return;
-                                              await fetch(`/api/classes/${id}/enroll`, {
-                                                method: 'PATCH',
-                                                headers: { 'Content-Type': 'application/json' },
-                                                body: JSON.stringify({ updates: [{ studentId: student.id, grade: nextG }] }),
-                                              });
-                                              await fetchData();
-                                            }}
-                                            className={`rounded-md border px-1.5 py-0.5 text-[10px] font-black uppercase tracking-wide outline-none cursor-pointer ${offBand
-                                              ? 'border-primary/40 bg-primary/10 text-primary'
-                                              : 'border-border bg-muted/40 text-muted-foreground hover:text-foreground'
-                                              }`}
-                                          >
-                                            <option value="">No grade</option>
-                                            {SINGLE_GRADES.map((g) => (
-                                              <option key={g} value={g}>{g}</option>
-                                            ))}
-                                          </select>
+                                          <GradeSelect name={student.full_name} value={student.grade || ''} first={classGrades} disabled={savingGradeId === student.id} onChange={(g) => void changeGrade(student, g)} />
                                         ) : student.grade ? (
                                           <span className="text-[10px] font-black uppercase tracking-wide text-muted-foreground">{student.grade}</span>
                                         ) : null}

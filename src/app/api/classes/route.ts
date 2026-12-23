@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { classifyStudentSessionStatus, getSessionBoundary, shouldReplaceRosterRow } from '@/lib/academic/session-scope';
 import { fetchAllSupabaseRows } from '@/lib/supabase/fetch-all-rows';
 import { logAudit } from '@/lib/audit/log';
+import { takenOffRegister } from '@/lib/reports/term-students';
 import { createClient } from '@supabase/supabase-js';
 import { createClient as createServerClient } from '@/lib/supabase/server';
 import { buildClassName, parseGrades, formatGradeRange, gradeBand, bandForGrade, parseBandLabel, canonicalTier, cleanClassName, isClosedClass, isSameClassName } from '@/lib/classes/naming';
@@ -227,6 +228,20 @@ export async function GET(request: NextRequest) {
       });
     }
 
+    // Each term's own register, so an earlier term shows who was there then and not zero.
+    const termPeople = new Map<string, Map<string, Set<string>>>();
+    for (const r of allRostersRes.data ?? []) {
+      if (!r.term_id || !r.student_id || takenOffRegister(r)) continue;
+      const byTerm = termPeople.get(r.class_id) ?? new Map<string, Set<string>>();
+      byTerm.set(r.term_id, (byTerm.get(r.term_id) ?? new Set<string>()).add(r.student_id));
+      termPeople.set(r.class_id, byTerm);
+    }
+    const { data: termRows } = await admin.from('academic_terms')
+      .select('id, academic_year, term_label, term_number, is_current, start_date')
+      .lte('start_date', new Date().toISOString().slice(0, 10)).order('start_date', { ascending: false });
+    const pastTerms = ((termRows ?? []) as any[]).filter((t) => !t.is_current && [...termPeople.values()].some((m) => m.has(t.id)))
+      .map((t) => ({ id: t.id, label: `${t.term_label} ${t.academic_year}` }));
+
     const directStudents = directStudentsRes.data ?? [];
     const allRosters = allRostersRes.data ?? [];
     const canonicalTermId = (canonicalTerm as { id?: string } | null)?.id ?? null;
@@ -298,10 +313,11 @@ export async function GET(request: NextRequest) {
         total_active_students: countMap[c.id] ?? 0,
         confirmed_students: confirmedMap[c.id] ?? 0,
         unconfirmed_students: unconfirmedMap[c.id] ?? 0,
+        term_counts: Object.fromEntries([...(termPeople.get(c.id) ?? [])].map(([term, people]) => [term, people.size])),
       };
     });
 
-    return NextResponse.json({ data: enriched });
+    return NextResponse.json({ data: enriched, past_terms: pastTerms });
   } catch (err: any) {
     return NextResponse.json({ error: err.message || 'Unexpected error' }, { status: 500 });
   }

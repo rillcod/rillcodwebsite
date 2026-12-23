@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { gradeThatFits, looksUntidy, NEW_LEARNER, planAdditions, readTypedLine, splitTypedNames, type ClassLearner } from './add-learners';
-import { parseBandLabel } from './naming';
+import { gradeThatFits, looksUntidy, NEW_LEARNER, planAdditions, readTypedLine, splitTypedNames, suggestLearners, type ClassLearner } from './add-learners';
+import { joiningRange, parseBandLabel } from './naming';
 
 const person = (id: string, full_name: string, extra: Partial<ClassLearner> = {}): ClassLearner => ({ id, full_name, grade: 'Basic 2', class_id: 'c2', ...extra });
 const school = [
@@ -22,6 +22,31 @@ describe('grade when joining a class', () => {
     expect(gradeThatFits('Basic 5', band('Basic 1-3'))).toBe('Basic 3');
     expect(gradeThatFits(null, band('JSS 1-3'))).toBe('JSS 1');
   });
+});
+
+describe('a class that mixes levels', () => {
+  it('never regrades a learner because of a stored range', () => {
+    for (const name of ['Quincy · Teen Dev · Ai / Web Apps', 'Abundant Grace · Teen Dev · JSS 1 - SS 3', 'Abundant Grace · Young Innov · KG 3 & Basic 1 - 3']) {
+      expect(joiningRange({ name })).toBeNull();
+      expect(gradeThatFits('SS 2', joiningRange({ name }))).toBe('SS 2');
+    }
+    expect(joiningRange({ name: 'Key To Success · Young Innov · Basic 1 - 6' })).toMatchObject({ low: 1, high: 6 });
+  });
+});
+
+describe('suggestions while typing', () => {
+  const people = [
+    person('1', 'Chinedu Eze', { grade: 'SS 1' }), person('2', 'Chidi Obi', { grade: 'Basic 3', is_feeder_promotion: true }),
+    person('3', 'Bola Chima', { class_id: null, grade: 'Basic 4' }), person('4', 'A Musa'),
+  ];
+  const ids = (typed: string) => suggestLearners(typed, people, parseBandLabel('Basic 4-6')).map((p) => p.id);
+  it('puts the likeliest to join first', () => expect(ids('chi')).toEqual(['2', '1', '3']));
+  it('forgives a wrong letter and finds a grade', () => {
+    expect(ids('Chinedo')).toEqual(['1']);
+    expect(ids('Basic 3')).toEqual(['2']);
+  });
+  it('does not match a lone initial', () => expect(ids('zainab')).toEqual([]));
+  it('asks before making an account for a misspelt name', () => expect(plan('Chinedo')[0]).toMatchObject({ status: 'ask' }));
 });
 
 describe('typed names', () => {

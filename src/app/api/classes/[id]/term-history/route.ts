@@ -1,4 +1,4 @@
-import { allRows } from '@/lib/supabase/fetch-all-rows';
+import { allRows, fetchRowsByIds } from '@/lib/supabase/fetch-all-rows';
 import { NextRequest, NextResponse } from 'next/server';
 import { createClient as createServerClient } from '@/lib/supabase/server';
 import { createAdminClient } from '@/lib/supabase/admin';
@@ -16,6 +16,8 @@ type TermSummary = {
   academic_year: string;
   is_current: boolean;
   student_count: number;
+  /** The class has no list for that term, but this many of its learners were in other classes then. */
+  elsewhere_count?: number;
 };
 
 /**
@@ -125,6 +127,41 @@ export async function GET(
       }));
     }
 
+    // A newer class has no list of its own for an earlier term. Its learners were in other classes
+    // then, and those registers still say so. They are shown, never copied.
+    const empty = terms.filter((t) => !t.is_current && t.student_count === 0 && (!requestedTermId || t.id === requestedTermId));
+    const elsewhere = new Map<string, typeof termRows>();
+    if (empty.length > 0) {
+      const { data: members, error: membersError } = await allRows(admin.from('portal_users').select('id')
+        .eq('role', 'student').eq('class_id', classId).neq('is_deleted', true));
+      if (membersError) return NextResponse.json({ error: 'The earlier lists could not be loaded. Please try again.' }, { status: 500 });
+      const { data: placed, error: placedError } = await fetchRowsByIds<any>(((members ?? []) as any[]).map((m) => m.id), (ids) => allRows(admin.from('class_term_rosters')
+        .select('student_id, class_id, class_name, school_id, term_id, status, started_at, ended_at, reinstated_at, updated_at')
+        .in('student_id', ids).in('term_id', empty.map((t) => t.id))));
+      if (placedError) return NextResponse.json({ error: 'The earlier lists could not be loaded. Please try again.' }, { status: 500 });
+      for (const row of placed) {
+        if (takenOffRegister(row) || isSpecializedProgramRecord(null, row.class_name)) continue;
+        elsewhere.set(row.term_id, [...(elsewhere.get(row.term_id) ?? []), row]);
+      }
+      for (const t of empty) t.elsewhere_count = new Set((elsewhere.get(t.id) ?? []).map((r) => r.student_id)).size;
+    }
+
+    // Where this class's learners are today: the class that most likely replaced it.
+    if (new URL(request.url).searchParams.get('next') === '1') {
+      const ids = [...new Set(termRows.map((r) => r.student_id))];
+      const { data: now, error: nowError } = await fetchRowsByIds<any>(ids, (batch) => admin.from('portal_users').select('id, class_id').in('id', batch));
+      if (nowError) return NextResponse.json({ error: 'The learners could not be checked. Please try again.' }, { status: 500 });
+      const counts = new Map<string, number>();
+      for (const p of now) if (p.class_id && p.class_id !== classId) counts.set(p.class_id, (counts.get(p.class_id) ?? 0) + 1);
+      const { data: inNow, error: inNowError } = await allRows(admin.from('portal_users').select('id, full_name')
+        .eq('role', 'student').eq('class_id', classId).eq('is_active', true).neq('is_deleted', true));
+      if (inNowError) return NextResponse.json({ error: 'The learners could not be checked. Please try again.' }, { status: 500 });
+      return NextResponse.json({
+        moved_on: [...counts].map(([class_id, n]) => ({ class_id, count: n })).sort((a, b) => b.count - a.count),
+        learners: ((inNow ?? []) as any[]).map((p) => p.id),
+      }, { headers: { 'Cache-Control': 'no-store' } });
+    }
+
     if (!requestedTermId) {
       return NextResponse.json({ terms });
     }
@@ -156,7 +193,8 @@ export async function GET(
 
     // Deduplicate latest row per student for this term
     const latestByStudent = new Map<string, typeof termRows[number]>();
-    for (const r of termRows) {
+    const fromElsewhere = elsewhere.get(requestedTermId) ?? [];
+    for (const r of fromElsewhere.length > 0 ? fromElsewhere : termRows) {
       if (r.term_id !== requestedTermId || !r.student_id || takenOffRegister(r)) continue;
       const prev = latestByStudent.get(r.student_id);
       const rMs = Date.parse(r.updated_at || r.reinstated_at || r.started_at || '') || 0;
@@ -212,6 +250,8 @@ export async function GET(
           : leftBeforeTermEnd(row, termEnds.get(requestedTermId));
         return {
           id: sid,
+          class_then: fromElsewhere.length > 0 ? row.class_name ?? 'Another class' : null,
+          class_then_id: fromElsewhere.length > 0 ? row.class_id : null,
           full_name: prof?.full_name || 'Student',
           email: prof?.email || null,
           grade: prof?.grade || prof?.section_class || null,
@@ -235,6 +275,7 @@ export async function GET(
       terms,
       term: selectedTerm,
       locked: !selectedTerm.is_current,
+      elsewhere: fromElsewhere.length > 0,
       counts: {
         total: students.length,
         active: activeCount,

@@ -1,6 +1,7 @@
 import { bandCoversGrade, canonicalGrade, SINGLE_GRADES, type CanonicalBand } from '@/lib/classes/naming';
 import { gradeLast, parseBulkGrade, readGradeHeading } from '@/lib/students/bulk-grade';
 import { rankLearners } from '@/lib/students/learner-match';
+import { matchesStudentQuery } from '@/lib/students/smart-name-match';
 
 /**
  * What happens to each name a teacher types or ticks when adding learners to a class.
@@ -17,6 +18,7 @@ export type ClassLearner = {
   sister_school_name?: string | null;
   requires_transfer_request?: boolean;
   pending_transfer_request_id?: string | null;
+  is_feeder_promotion?: boolean;
 };
 
 export type AddRow = {
@@ -103,6 +105,29 @@ export function readTypedLine(line: string): { name: string; grade: string | nul
   return name.length >= 2 ? { name, grade: canonicalGrade(found[1]) } : { name: text, grade: null };
 }
 
+/**
+ * Who the teacher probably means while still typing. Part of a name, a small misspelling, a grade
+ * or a class name all find people. Those most likely to join this class come first.
+ */
+export function suggestLearners<T extends ClassLearner>(typed: string, people: readonly T[], band: CanonicalBand | null | undefined, inClass: ReadonlySet<string> = new Set(), limit = 6): T[] {
+  const query = typed.trim().toLowerCase();
+  if (query.length < 2) return [];
+  const score = (p: T) => {
+    const name = p.full_name.toLowerCase();
+    const starts = query.split(/\s+/).every((q) => name.split(/[\s-]+/).some((w) => w.startsWith(q)));
+    return (name.startsWith(query) ? 30 : starts ? 20 : name.includes(query) ? 10 : 0)
+      + (inClass.has(p.id) ? -5 : p.is_feeder_promotion ? 6 : !p.class_id ? 4 : 0)
+      + (band && p.grade && bandCoversGrade(band, p.grade) ? 3 : 0)
+      - (p.requires_transfer_request ? 2 : 0);
+  };
+  return people
+    // An initial on its own would match nearly anything typed.
+    .filter((p) => matchesStudentQuery({ full_name: p.full_name.replace(/(^|\s)\S(?=\s|$)/g, ' '), grade: p.grade, current_class_name: p.current_class_name }, query))
+    .map((p) => ({ p, n: score(p) }))
+    .sort((a, b) => b.n - a.n || a.p.full_name.localeCompare(b.p.full_name))
+    .slice(0, limit).map((x) => x.p);
+}
+
 export function planAdditions(input: {
   text: string;
   school: readonly ClassLearner[];
@@ -151,6 +176,8 @@ export function planAdditions(input: {
         return typed.every((t) => words.some((w) => w.startsWith(t)));
       }).slice(0, 8);
     }
+    // One wrong letter in a single name, such as "Chinedo", is asked about rather than made a new account.
+    if (!found.length && name.length >= 4 && !/\s/.test(name)) found = suggestLearners(name, everyone.map((p) => ({ ...p, grade: null, current_class_name: null })), null).map((p) => byId.get(p.id)!);
     const options = [...new Map([...hinted, ...found].map((p) => [p.id, p])).values()];
     return { ...base, status: options.length ? 'ask' : 'new', person: null, options };
   });
