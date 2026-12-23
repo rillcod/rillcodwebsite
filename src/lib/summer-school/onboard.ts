@@ -6,7 +6,7 @@ import { findOrCreateParentPortal } from '@/lib/parents/provision';
 import { generateUniqueStudentLoginEmail } from '@/lib/students/generate-login-email';
 import { findOrCreateStudentPortal } from '@/lib/students/provision';
 import { archivePortalCredential } from '@/lib/credentials/archive-registration-result';
-import { buildClassName, gradeBand, bandForGrade, bandCoversGrade, canonicalTier, type BandGranularity } from '@/lib/classes/naming';
+import { buildClassName, gradeBand, bandForGrade, bandCoversGrade, canonicalTier, classGradeRange, type BandGranularity } from '@/lib/classes/naming';
 import { SPECIAL_SOURCE } from '@/lib/registration/enrollment-types';
 import { LEGACY_SUMMER_CLASS_NAME } from '@/lib/registration/programme-label';
 
@@ -191,7 +191,8 @@ export async function ensureClassWithTutor(
   const { data: schoolClasses } = await admin
     .from('classes')
     .select('id, teacher_id, name, qa_grade_band, tier, band_lvl, band_low, band_high, term_id')
-    .eq('school_id', schoolId);
+    .eq('school_id', schoolId)
+    .not('status', 'in', '("completed","cancelled")');
   const classes = ((schoolClasses ?? []) as Array<{
     id: string; teacher_id: string | null; name: string; qa_grade_band?: string | null;
     tier?: string | null; band_lvl?: string | null; band_low?: number | null; band_high?: number | null;
@@ -217,12 +218,13 @@ export async function ensureClassWithTutor(
   // Within each pool: 1) a class of the SAME tier whose band covers this grade (most
   // specific wins) — this is what lets a single-grade child land in a fixed band, or vice
   // versa; 2) else the exact canonical name, or a legacy class with the same band label.
+  const bandWidth = (c: (typeof classes)[number]) => { const range = classGradeRange(c); return range ? range.high - range.low : 9; };
   const matchIn = (pool: typeof classes) => {
     const covering = band
       ? pool
           .filter((c) => c.tier && canonicalTier(c.tier) === tier
-            && bandCoversGrade({ lvl: c.band_lvl ?? '', low: c.band_low ?? 0, high: c.band_high ?? 0 }, gradeRange))
-          .sort((a, b) => ((a.band_high ?? 0) - (a.band_low ?? 0)) - ((b.band_high ?? 0) - (b.band_low ?? 0)))
+            && bandCoversGrade(classGradeRange(c), gradeRange))
+          .sort((a, b) => bandWidth(a) - bandWidth(b))
       : [];
     return covering[0]
       ?? pool.find((c) => c.name === standardName || (c.name === className && (!normalizedBand || c.qa_grade_band === normalizedBand)));

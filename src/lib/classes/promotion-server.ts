@@ -26,7 +26,8 @@ import {
   ensureTeenProgrammeEnrollment,
   suspendProgrammeEnrollment,
 } from '@/lib/progression/enroll-teen-entry';
-import { resolveSchoolSessionPromotionPolicy } from '@/lib/classes/session-promotion-policy';
+import { promotionSession, resolveSchoolSessionPromotionPolicy, settledForPromotion } from '@/lib/classes/session-promotion-policy';
+import { shouldReplaceRosterRow } from '@/lib/academic/session-scope';
 
 export type PromotionContext = {
   sourceClass: PromotionClassRow;
@@ -60,6 +61,7 @@ export function parseSmartPromotionOptions(input: {
     smart_mode: sp?.get('smart_mode') !== '0' && b.smart_mode !== false,
     strict_class_gate: sp?.get('strict_class_gate') === '1' || b.strict_class_gate === true,
     advance_curriculum,
+    include_settled: sp?.get('include_settled') === '1' || b.include_settled === true,
   };
 }
 
@@ -92,7 +94,7 @@ export async function loadPromotionContext(
 ): Promise<PromotionContext | { error: string }> {
   const { data: sourceClass, error: clsErr } = await admin
     .from('classes')
-    .select('id, name, school_id, program_id, term_id, teacher_id, qa_grade_key, qa_grade_band, programs:program_id(name)')
+    .select('id, name, school_id, program_id, term_id, teacher_id, qa_grade_key, qa_grade_band, band_lvl, band_low, band_high, programs:program_id(name)')
     .eq('id', classId)
     .maybeSingle();
   if (clsErr || !sourceClass) return { error: 'Class not found' };
@@ -103,15 +105,21 @@ export async function loadPromotionContext(
 
   const { data: rosterRows } = await allRows((admin as any)
     .from('class_term_rosters')
-    .select('class_id, student_id, term_id, status')
+    .select('class_id, student_id, term_id, status, started_at, reinstated_at, ended_at')
     .eq('class_id', classId));
 
+  // A learner whose "deleted" mark was never filled in is still a learner.
   const { data: learners } = await admin
     .from('portal_users')
-    .select('id, full_name, email, grade, class_id, is_deleted, is_active')
+    .select('id, full_name, email, grade, class_id, is_deleted, is_active, created_at, enrollment_type, metadata')
     .eq('class_id', classId)
     .eq('role', 'student')
-    .eq('is_deleted', false);
+    .not('is_deleted', 'is', true);
+
+  const latestRoster = new Map<string, any>();
+  for (const row of (rosterRows ?? []) as any[]) {
+    if (shouldReplaceRosterRow(latestRoster.get(row.student_id), row, classId)) latestRoster.set(row.student_id, row);
+  }
 
   const memberIds = classMemberIds({
     classId,
@@ -125,13 +133,14 @@ export async function loadPromotionContext(
     })),
   });
 
-  let students: PromotionStudentRow[] = (learners ?? [])
-    .filter((l: { id: string }) => memberIds.has(l.id))
-    .map((l: { id: string; full_name: string | null; email: string | null; grade: string | null }) => ({
+  let students: PromotionStudentRow[] = ((learners ?? []) as any[])
+    .filter((l) => memberIds.has(l.id))
+    .map((l) => ({
       id: l.id,
       full_name: l.full_name,
       email: l.email,
       grade: l.grade,
+      settled: settledForPromotion(l, latestRoster.get(l.id) ?? null),
     }));
 
   if (studentIds?.length) {
@@ -141,9 +150,9 @@ export async function loadPromotionContext(
 
   const { data: schoolClasses } = await admin
     .from('classes')
-    .select('id, name, school_id, program_id, term_id, teacher_id, qa_grade_key, qa_grade_band, band_lvl, band_low, band_high, status')
+    .select('id, name, school_id, program_id, term_id, teacher_id, qa_grade_key, qa_grade_band, band_lvl, band_low, band_high, status, max_students')
     .eq('school_id', sourceClass.school_id)
-    .neq('status', 'archived');
+    .not('status', 'in', '("completed","cancelled")');
 
   const programs = await loadProgramCatalog(
     admin,
@@ -185,6 +194,7 @@ export async function buildSmartPromotionPlan(
     programName: ctx.programName,
     programs: ctx.programs,
     youngToTeenExitGrade: ctx.sessionPolicy.young_to_teen_exit_grade,
+    includeSettled: smartOpts.include_settled,
   });
   const ids = ctx.students.map((s) => s.id);
   const evidence = await loadPromotionEvidenceByStudent(
@@ -192,7 +202,29 @@ export async function buildSmartPromotionPlan(
     ids,
     ctx.sourceClass.term_id ?? null,
   );
-  return enrichPromotionPlanWithIntelligence(base, evidence, ctx.promotionSettings, smartOpts);
+  const plan = enrichPromotionPlanWithIntelligence(base, evidence, ctx.promotionSettings, smartOpts);
+  return { ...plan, warnings: await fullClassWarnings(admin, ctx, plan) };
+}
+
+/** Says beforehand which class has no room, instead of failing learner by learner. */
+async function fullClassWarnings(admin: SupabaseClient, ctx: PromotionContext, plan: IntelligentClassPromotionPlan): Promise<string[]> {
+  const coming = new Map<string, number>();
+  for (const move of plan.moves) {
+    if (!move.skipped && move.destination_class_id !== ctx.sourceClass.id) {
+      coming.set(move.destination_class_id, (coming.get(move.destination_class_id) ?? 0) + 1);
+    }
+  }
+  const lines = await Promise.all([...coming].map(async ([id, count]) => {
+    const dest = ctx.schoolClasses.find((c) => c.id === id);
+    if (!dest?.max_students) return null;
+    const { data } = await (admin as any).rpc('active_class_student_count', { p_class_id: id });
+    const there = Number(data ?? 0);
+    const room = Math.max(0, dest.max_students - there);
+    return count > room
+      ? `${dest.name} holds ${dest.max_students} and has ${there}, so only ${room} of these ${count} would fit. Move its own learners up first, or raise its limit.`
+      : null;
+  }));
+  return lines.filter((line): line is string => line !== null);
 }
 
 export async function applyIntelligentPromotionPlan(
@@ -226,6 +258,7 @@ export async function applyIntelligentPromotionPlan(
       classId: move.destination_class_id,
       actor: { id: caller.id, role: caller.role },
       grade: move.to_grade,
+      promotion: { session: promotionSession(), fromGrade: move.from_grade },
       forceCrossTeacher,
     });
 

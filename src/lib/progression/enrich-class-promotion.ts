@@ -24,6 +24,7 @@ export type SmartPromotionOptions = {
   smart_mode?: boolean;
   advance_curriculum?: 'auto' | 'always' | 'never';
   strict_class_gate?: boolean;
+  include_settled?: boolean;
 };
 
 /** Apply platform gates to a mechanical class promotion plan. */

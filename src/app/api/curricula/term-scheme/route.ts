@@ -4,6 +4,7 @@ import { createAdminClient } from '@/lib/supabase/admin';
 import { getTeacherSchoolIds } from '@/lib/auth-utils';
 import { getParentLinkScope } from '@/lib/parents/links';
 import { allRows, fetchRowsByIds } from '@/lib/supabase/fetch-all-rows';
+import { isClosedClass } from '@/lib/classes/naming';
 import { schemePosition, schemeWeeks, type TermScheme } from '@/lib/academic/term-scheme';
 
 export const dynamic = 'force-dynamic';
@@ -93,7 +94,7 @@ export async function GET(req: NextRequest) {
     const wanted = plans.filter((plan) => keyOf(plan) === term);
     const [bodies, taught] = await Promise.all([
       fetchRowsByIds<any>(wanted.map((plan) => plan.id), (ids) => admin.from('lesson_plans')
-        .select('id, plan_data, classes!lesson_plans_class_id_fkey(name), courses!lesson_plans_course_id_fkey(title), schools!lesson_plans_school_id_fkey(name)').in('id', ids), 20),
+        .select('id, plan_data, classes!lesson_plans_class_id_fkey(name, status), courses!lesson_plans_course_id_fkey(title), schools!lesson_plans_school_id_fkey(name)').in('id', ids), 20),
       fetchRowsByIds<any>(wanted.map((plan) => plan.id), (ids) => admin.from('curriculum_week_tracking')
         .select('lesson_plan_id, week_number').eq('status', 'completed').in('lesson_plan_id', ids)),
     ]);
@@ -103,7 +104,9 @@ export async function GET(req: NextRequest) {
     for (const row of taught.data) done.set(row.lesson_plan_id, [...(done.get(row.lesson_plan_id) ?? []), row.week_number]);
     const meta = new Map(wanted.map((plan) => [plan.id, plan]));
 
-    const schemes = bodies.data.map((row): TermScheme & { learners: string[] } => {
+    // A closed class is in the past: its scheme stays under old terms, not beside today's classes.
+    const liveTerm = known.get(term ?? '')?.is_current === true;
+    const schemes = bodies.data.filter((row) => !(liveTerm && isClosedClass(row.classes))).map((row): TermScheme & { learners: string[] } => {
       const plan = meta.get(row.id)!;
       const start = plan.term_start ?? known.get(plan.term_id ?? '')?.start_date ?? null;
       const weeks = schemeWeeks(row.plan_data, start, done.get(row.id));

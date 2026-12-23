@@ -4,7 +4,7 @@ import { fetchAllSupabaseRows } from '@/lib/supabase/fetch-all-rows';
 import { logAudit } from '@/lib/audit/log';
 import { createClient } from '@supabase/supabase-js';
 import { createClient as createServerClient } from '@/lib/supabase/server';
-import { buildClassName, parseGrades, formatGradeRange, gradeBand, bandForGrade, parseBandLabel, canonicalTier, cleanClassName, isSameClassName } from '@/lib/classes/naming';
+import { buildClassName, parseGrades, formatGradeRange, gradeBand, bandForGrade, parseBandLabel, canonicalTier, cleanClassName, isClosedClass, isSameClassName } from '@/lib/classes/naming';
 import { isTeacherIsolationOn } from '@/lib/server/teacher-scope';
 import { getTeacherClassScope } from '@/lib/server/teacher-class-scope';
 import { selectAutomaticClassTeacher } from '@/lib/classes/teacher-allocation';
@@ -272,7 +272,7 @@ export async function GET(request: NextRequest) {
       const isTermly = !enrType || enrType === 'school' || enrType === 'online';
       const staleTerm = Boolean(
         isTermly
-        && c.status !== 'completed'
+        && !isClosedClass(c)
         && canonicalTermObj?.id
         && (
           !c.academic_terms
@@ -554,7 +554,7 @@ export async function POST(request: NextRequest) {
     }
     // Compare the way people read names: an extra space once made a second copy of a class.
     const { data: sameTermClasses } = await existingQuery;
-    const existingClass = (sameTermClasses ?? []).find((row: any) => isSameClassName(row.name, String(insertRow.name))) ?? null;
+    const existingClass = (sameTermClasses ?? []).find((row: any) => !isClosedClass(row) && isSameClassName(row.name, String(insertRow.name))) ?? null;
     if (existingClass) {
       if ((existingClass as any).teacher_id && (existingClass as any).teacher_id !== insertRow.teacher_id) {
         const { data: owner } = await admin

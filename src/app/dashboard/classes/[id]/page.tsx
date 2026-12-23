@@ -25,7 +25,7 @@ import {
 } from '@/lib/classes/print-credentials-sheet';
 import { learnerReportHref } from '@/components/reports/LearnerReportFlowStrip';
 import { getWAECGrade } from '@/lib/grading';
-import { parseBandLabel, bandCoversGrade, parseGrade, canonicalGrade, SINGLE_GRADES } from '@/lib/classes/naming';
+import { parseBandLabel, bandCoversGrade, parseGrade, canonicalGrade, isClosedClass, SINGLE_GRADES } from '@/lib/classes/naming';
 import { getSessionBoundary } from '@/lib/academic/session-scope';
 import { IssuedCredentialsCard } from '@/components/classes/IssuedCredentialsCard';
 import { ClassCredentialsSheetCard } from '@/components/classes/ClassCredentialsSheetCard';
@@ -478,7 +478,7 @@ export default function ClassDetailPage() {
           if (destinationResult.response.ok) {
             const currentEnrollmentType = clsData.academic_offerings?.enrollment_type ?? null;
             setDestinationClasses((destinationResult.data.data ?? []).filter((candidate: any) => {
-              if (candidate.id === id || candidate.status === 'archived') return false;
+              if (candidate.id === id || isClosedClass(candidate)) return false;
               if (!currentEnrollmentType) return true;
               return candidate.academic_offerings?.enrollment_type === currentEnrollmentType;
             }));
@@ -2393,7 +2393,7 @@ export default function ClassDetailPage() {
     (!showNeedsReportOnly || !student.has_published_report) &&
     (rosterFilter !== 'current_session' || student.session_status !== 'carryover_unconfirmed') &&
     (rosterFilter !== 'prior_session' || student.session_status === 'carryover_unconfirmed') &&
-    (rosterFilter !== 'off_band' || isOffBand(student)) &&
+    (rosterFilter !== 'off_band' || (student.session_status !== 'carryover_unconfirmed' && isOffBand(student))) &&
     (rosterFilter !== 'needs_report' || !student.has_published_report);
   // Sort active roster by teacher's chosen sort order (default: needs-report attention first, then A-Z).
   const sortRosterStudents = (a: any, b: any) => {
@@ -2638,7 +2638,13 @@ export default function ClassDetailPage() {
                 </div>
               </div>
 
-              {canView && isStaff && (() => {
+              {isClosedClass(cls) && (
+                <p className="rounded-xl border border-border bg-muted px-3 py-2 text-sm">
+                  This class is closed. Its past lists are kept: open Student list and choose the term.
+                </p>
+              )}
+
+              {canView && isStaff && !isClosedClass(cls) && (() => {
                 const unconfirmedCnt = studentRecordsLoaded
                   ? currentTermStudents.filter((s: any) => s.session_status === 'carryover_unconfirmed').length
                   : (typeof cls?.unconfirmed_students === 'number' ? cls.unconfirmed_students : 0);
@@ -3658,21 +3664,16 @@ export default function ClassDetailPage() {
                                   },
                                 ]
                                 : []),
+                              ...(offBandCount > 0 ? [{ id: 'off_band' as typeof rosterFilter, label: `Different grade (${offBandCount})` }] : []),
                               { id: 'active', label: `All Active (${currentTermStudents.length})` },
                               ...(reportIndicatorEnabled && needsReportCount > 0
                                 ? [{ id: 'needs_report' as typeof rosterFilter, label: `Needs Report (${needsReportCount})` }]
                                 : []),
                               ...(inactiveTermStudents.length > 0 ? [{ id: 'withdrawn' as typeof rosterFilter, label: `Past / Archived (${inactiveTermStudents.length})` }] : []),
                             ];
-                            const extraChips: Array<{ id: typeof rosterFilter; label: string }> = [
-                              ...(offBandCount > 0 ? [{ id: 'off_band' as typeof rosterFilter, label: `Grade mismatch (${offBandCount})` }] : []),
-                            ];
-                            const activeIsExtra = extraChips.some((c) => c.id === rosterFilter);
-                            const showExtra = activeIsExtra || showMoreStudents;
-                            const visibleChips = showExtra ? [...basicChips, ...extraChips] : basicChips;
                             return (
                               <div className="flex items-center gap-1.5 flex-wrap">
-                                {visibleChips.map((chip) => (
+                                {basicChips.map((chip) => (
                                   <button
                                     key={chip.id}
                                     type="button"
@@ -3688,14 +3689,10 @@ export default function ClassDetailPage() {
                                     {chip.label}
                                   </button>
                                 ))}
-                                {extraChips.length > 0 && (
-                                  <button
-                                    type="button"
-                                    onClick={() => setShowMoreStudents((v) => !v)}
-                                    className="shrink-0 rounded-full border border-dashed border-border px-3 py-1.5 text-[11px] font-bold text-muted-foreground transition-colors hover:border-primary/50 hover:text-foreground"
-                                  >
-                                    {showExtra ? '← Less' : `More filters (${extraChips.length})`}
-                                  </button>
+                                {rosterFilter === 'off_band' && (
+                                  <p className="w-full text-xs text-muted-foreground">
+                                    This class takes {classBand?.label}. Correct a learner&apos;s grade if it is wrong, or move them to the class for their grade.
+                                  </p>
                                 )}
                               </div>
                             );

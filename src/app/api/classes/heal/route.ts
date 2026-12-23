@@ -2,7 +2,7 @@ import { allRows } from '@/lib/supabase/fetch-all-rows';
 import { NextRequest, NextResponse } from 'next/server';
 import { createClient } from '@supabase/supabase-js';
 import { createClient as createServerClient } from '@/lib/supabase/server';
-import { fixedBand, parseBandLabel, canonicalTier, inferProgramme, buildClassName, bandForGrade, type BandGranularity } from '@/lib/classes/naming';
+import { fixedBand, parseBandLabel, canonicalTier, inferProgramme, buildClassName, bandForGrade, classGradeRange, isClosedClass, type BandGranularity } from '@/lib/classes/naming';
 import { cleanStudentName, nameNeedsCleaning, duplicateNameKey, namesAreNearDuplicate, nameLooksIncomplete } from '@/lib/students/clean-name';
 import { wipePortalUserCascade } from '@/lib/students/permanent-wipe';
 import { deleteRebuildableClass } from '@/lib/operations/delete-rebuildable-class';
@@ -117,7 +117,7 @@ export async function GET(req: NextRequest) {
 
     // For misplaced students: find their signal teacher's class at the same school
     const { data: schoolClasses } = cls.school_id
-      ? await db.from('classes').select('id, name, teacher_id').eq('school_id', cls.school_id)
+      ? await db.from('classes').select('id, name, teacher_id').eq('school_id', cls.school_id).not('status', 'in', '("completed","cancelled")')
       : { data: [] };
     const teacherClassAtSchool: Record<string, { id: string; name: string }> = {};
     (schoolClasses ?? []).forEach((c: any) => {
@@ -1108,12 +1108,12 @@ export async function POST(req: NextRequest) {
     // a class name at their school — uses the student's own registration data as the signal.
     // Does NOT touch section_class text; class names are program-based and may differ from
     // a student's grade/section label (e.g. "Python SS2" class with SS1+SS2 students is valid).
-    const { data: allClasses } = await db.from('classes').select('id, name, school_id, teacher_id');
+    const { data: allClasses } = await db.from('classes').select('id, name, school_id, teacher_id, status');
     const classNameMap: Record<string, string> = {};
     const sectionToClass: Record<string, { id: string; teacher_id: string | null }> = {};
     (allClasses ?? []).forEach((c: any) => {
       classNameMap[c.id] = c.name;
-      if (c.school_id && c.name) sectionToClass[`${c.school_id}::${c.name}`] = { id: c.id, teacher_id: c.teacher_id ?? null };
+      if (c.school_id && c.name && !isClosedClass(c)) sectionToClass[`${c.school_id}::${c.name}`] = { id: c.id, teacher_id: c.teacher_id ?? null };
     });
 
     const { data: noClassStudents } = await allRows(db
@@ -1436,6 +1436,8 @@ export async function POST(req: NextRequest) {
     const allow = (id: string) => !onlyIds || onlyIds.has(id);
 
     let q = db.from('classes').select('id, name, school_id, tier, band_lvl, band_low, band_high, qa_grade_band, program_id, teacher_id, term_id');
+    // Closed classes keep the name and lists they closed with: never renamed or merged.
+    q = q.not('status', 'in', '("completed","cancelled")') as any;
     if (onlySchoolId) q = q.eq('school_id', onlySchoolId) as any;
     const { data: classes } = await q;
 
@@ -1473,9 +1475,7 @@ export async function POST(req: NextRequest) {
     const computed = (classes ?? []).map((c: any) => {
       const schoolName = schoolMap[c.school_id] || '';
       const tier = canonicalTier(c.tier) || canonicalTier(progMap[c.program_id]) || inferProgramme(c.name);
-      const band = (c.band_low != null)
-        ? { lvl: c.band_lvl, low: c.band_low, high: c.band_high, label: c.qa_grade_band || (c.band_low === c.band_high ? `${c.band_lvl} ${c.band_low}` : `${c.band_lvl} ${c.band_low}-${c.band_high}`) }
-        : (parseBandLabel(c.qa_grade_band) || fixedBand(c.name));
+      const band = classGradeRange(c) || fixedBand(c.name);
       const canonical = buildClassName({ schoolName, programme: tier, range: band?.label ?? null, online: /online/i.test(schoolName) });
       return { c, tier, band, canonical, count: countMap[c.id] || 0 };
     });
@@ -1503,7 +1503,7 @@ export async function POST(req: NextRequest) {
         const c = g.c;
         if (c.id === survivor.c.id) {
           const needsRename = c.name !== canonical;
-          const needsBand = c.band_low == null && !!g.band;
+          const needsBand = !!g.band && (c.band_lvl !== g.band.lvl || c.band_low !== g.band.low || c.band_high !== g.band.high);
           const needsTier = !c.tier && !!g.tier;
           const needsTerm = !!currentTermId && !c.term_id;
           if (needsRename || needsBand || needsTier || needsTerm) {
@@ -1682,13 +1682,13 @@ export async function POST(req: NextRequest) {
     const cids = [...new Set((students ?? []).map((s: any) => s.class_id).filter(Boolean))];
     const cMap: Record<string, { teacher_id: string | null; school_id: string | null; name: string }> = {};
 
-    const { data: allCls } = await db.from('classes').select('id, teacher_id, school_id, name');
+    const { data: allCls } = await db.from('classes').select('id, teacher_id, school_id, name, status');
     (allCls ?? []).forEach((c: any) => { cMap[c.id] = { teacher_id: c.teacher_id, school_id: c.school_id, name: c.name }; });
 
     // Build teacher→school→classId index
     const teacherSchoolClass: Record<string, string> = {}; // `${teacherId}::${schoolId}` => first classId
     (allCls ?? []).forEach((c: any) => {
-      if (!c.teacher_id || !c.school_id) return;
+      if (!c.teacher_id || !c.school_id || isClosedClass(c)) return;
       const key = `${c.teacher_id}::${c.school_id}`;
       if (!teacherSchoolClass[key]) teacherSchoolClass[key] = c.id;
     });
@@ -1823,7 +1823,7 @@ export async function POST(req: NextRequest) {
     const { data: histResults } = await db.from('registration_results').select('email, batch_id').in('email', emails);
     const batchIds = [...new Set((histResults ?? []).map((r: any) => r.batch_id))];
     const { data: batches } = await db.from('registration_batches').select('*').in('id', batchIds);
-    const { data: allClasses } = await db.from('classes').select('id, name, school_id, teacher_id');
+    const { data: allClasses } = await db.from('classes').select('id, name, school_id, teacher_id').not('status', 'in', '("completed","cancelled")');
     const { data: allReports } = await db.from('student_progress_reports').select('student_id, teacher_id').in('student_id', studentIds).not('teacher_id', 'is', null);
     // students.created_by — who individually registered each student (fallback when no reports)
     const { data: studentRegistry } = await db.from('students').select('user_id, created_by').in('user_id', studentIds).not('created_by', 'is', null);
@@ -2100,7 +2100,7 @@ export async function POST(req: NextRequest) {
 
     // All classes at this school for destination lookup
     const { data: drainSchoolClasses } = cls.school_id
-      ? await db.from('classes').select('id, name, teacher_id').eq('school_id', cls.school_id)
+      ? await db.from('classes').select('id, name, teacher_id').eq('school_id', cls.school_id).not('status', 'in', '("completed","cancelled")')
       : { data: [] };
     const drainTeacherClassAtSchool: Record<string, { id: string; name: string }> = {};
     (drainSchoolClasses ?? []).forEach((c: any) => {

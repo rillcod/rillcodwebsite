@@ -1,5 +1,5 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
-import { cleanClassName } from '@/lib/classes/naming';
+import { canonicalGrade, cleanClassName, inferProgramme, parseGrades } from '@/lib/classes/naming';
 
 type AnySupabase = SupabaseClient<any>;
 
@@ -46,6 +46,7 @@ export async function resolveClassForStudent(
     .select('id, name')
     .eq('school_id', schoolId)
     .in('name', names)
+    .not('status', 'in', '("completed","cancelled")')
     .limit(1)
     .maybeSingle();
 
@@ -54,6 +55,22 @@ export async function resolveClassForStudent(
   }
 
   const className = names[0];
+
+  // "Basic 3" is a learner's grade, not the name of a class. Creating a class with
+  // that name left learners outside their school's real class, with no term, no
+  // programme and no scheme of work. Find the class that takes the grade instead.
+  if (!className.includes('·') && canonicalGrade(className)?.toLowerCase() === className.toLowerCase()) {
+    const { data: school } = await admin.from('schools').select('name').eq('id', schoolId).maybeSingle();
+    const { ensureClassWithTutor } = await import('@/lib/summer-school/onboard');
+    const id = await ensureClassWithTutor(
+      admin, schoolId, school?.name ?? '', inferProgramme(className, parseGrades(className)), undefined, className,
+    );
+    if (id) {
+      const { data: placed } = await admin.from('classes').select('name').eq('id', id).maybeSingle();
+      return { id, name: placed?.name ?? className };
+    }
+  }
+
   let tutorId: string | null = null;
 
   const { data: globalClass } = await admin

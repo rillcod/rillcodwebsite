@@ -1,4 +1,4 @@
-import { bandCoversGrade, canonicalGrade, fixedBand } from '@/lib/classes/naming';
+import { bandCoversGrade, canonicalGrade, classGradeRange, fixedBand, isClosedClass } from '@/lib/classes/naming';
 
 export type BulkPlacementClass = {
   id?: string;
@@ -11,6 +11,7 @@ export type BulkPlacementClass = {
   band_lvl?: string | null;
   band_low?: number | null;
   band_high?: number | null;
+  status?: string | null;
 };
 
 export function bulkGradeBand(grade: string | null | undefined): string | null {
@@ -18,9 +19,8 @@ export function bulkGradeBand(grade: string | null | undefined): string | null {
 }
 
 export function bulkClassCoversGrade(cls: BulkPlacementClass, grade: string): boolean {
-  if (cls.band_lvl && cls.band_low != null && cls.band_high != null) {
-    return bandCoversGrade({ lvl: cls.band_lvl, low: cls.band_low, high: cls.band_high }, grade);
-  }
+  const range = classGradeRange({ ...cls, qa_grade_band: null });
+  if (range) return bandCoversGrade(range, grade);
   const band = bulkGradeBand(grade);
   if (cls.qa_grade_band === band) return true;
   if (cls.qa_grade_key && canonicalGrade(cls.qa_grade_key) === canonicalGrade(grade)) return true;
@@ -65,9 +65,9 @@ export function buildBulkPlacementPool<T extends BulkPlacementClass & { id: stri
     termId?: string | null;
   },
 ): { pool: T[]; preferredIds: Set<string>; usingProgrammeFallback: boolean } {
-  // Section picker always lists every class at the school. Programme/term only rank.
+  // Section picker always lists every open class at the school. Programme/term only rank.
   const schoolClasses = classes.filter(
-    (c) => !opts.schoolId || !c.school_id || c.school_id === opts.schoolId,
+    (c) => !isClosedClass(c) && (!opts.schoolId || !c.school_id || c.school_id === opts.schoolId),
   );
 
   const preferredIds = new Set(

@@ -44,6 +44,7 @@ export function ClassPromotionPanel({
   const [smartMode, setSmartMode] = useState(true);
   const [strictGate, setStrictGate] = useState(false);
   const [advanceCurriculum, setAdvanceCurriculum] = useState<'auto' | 'always' | 'never'>('auto');
+  const [includeSettled, setIncludeSettled] = useState(false);
   const [programmeBridgeConfirmed, setProgrammeBridgeConfirmed] = useState(false);
 
   const targetCount = selectedStudentIds?.length ?? activeStudentCount;
@@ -56,9 +57,10 @@ export function ClassPromotionPanel({
       if (!smartMode) params.set('smart_mode', '0');
       if (strictGate) params.set('strict_class_gate', '1');
       if (advanceCurriculum !== 'auto') params.set('advance_curriculum', advanceCurriculum);
+      if (includeSettled) params.set('include_settled', '1');
       return params.toString() ? `?${params.toString()}` : '';
     },
-    [selectedStudentIds, smartMode, strictGate, advanceCurriculum],
+    [selectedStudentIds, smartMode, strictGate, advanceCurriculum, includeSettled],
   );
 
   const loadPreview = useCallback(
@@ -87,7 +89,7 @@ export function ClassPromotionPanel({
 
   useEffect(() => {
     if (open) void loadPreview(destinationId || undefined);
-  }, [open, smartMode, strictGate, advanceCurriculum, loadPreview]);
+  }, [open, smartMode, strictGate, advanceCurriculum, includeSettled, loadPreview]);
 
   const onDestinationChange = (nextId: string) => {
     setDestinationId(nextId);
@@ -136,6 +138,7 @@ export function ClassPromotionPanel({
           smart_mode: smartMode,
           strict_class_gate: strictGate,
           advance_curriculum: advanceCurriculum,
+          include_settled: includeSettled,
         }),
       });
       const data = await res.json();
@@ -171,8 +174,8 @@ export function ClassPromotionPanel({
         <div className="min-w-0 flex-1">
           <p className="text-sm font-black text-foreground">Smart promote — new session</p>
           <p className="mt-0.5 text-xs leading-relaxed text-muted-foreground">
-            Moves the class &amp; grade for the new session. Optional curriculum step when evidence passes —
-            for moving faster in the program at the same level, use Learner Progress.
+            Moves learners up one grade, into the right class. Anyone already moved up or placed this
+            session is left where they are.
           </p>
         </div>
         <ChevronDownIcon className={`h-4 w-4 shrink-0 text-muted-foreground transition-transform ${open ? 'rotate-180' : ''}`} />
@@ -200,6 +203,11 @@ export function ClassPromotionPanel({
               <option value="never">Curriculum: never</option>
             </select>
           </div>
+
+          <label className="flex min-h-10 items-center gap-2 text-xs">
+            <input type="checkbox" checked={includeSettled} onChange={(e) => setIncludeSettled(e.target.checked)} />
+            Also move learners who are already placed this session
+          </label>
 
           {loading && !plan ? (
             <div className="flex items-center gap-2 text-xs text-muted-foreground">
@@ -295,10 +303,35 @@ export function ClassPromotionPanel({
                 </p>
               ))}
 
+              {(plan.warnings ?? []).map((line) => (
+                <p key={line} className="flex items-start gap-2 rounded-xl border border-amber-500/40 bg-amber-500/10 p-3 text-xs text-amber-950 dark:text-amber-100">
+                  <ExclamationTriangleIcon className="mt-0.5 h-4 w-4 shrink-0" />
+                  {line}
+                </p>
+              ))}
+
+              {plan.promotable_count > 0 && (
+                <details className="text-xs text-muted-foreground">
+                  <summary className="flex min-h-10 cursor-pointer items-center font-bold text-foreground">
+                    See the {plan.promotable_count} who will move
+                  </summary>
+                  <ul className="mt-1 max-h-60 divide-y divide-border overflow-y-auto">
+                    {plan.moves.filter((m) => !m.skipped).map((m) => (
+                      <li key={m.student_id} className="py-2">
+                        <span className="font-semibold text-foreground">{m.student_name}</span> · {m.from_grade} to {m.to_grade}
+                        <span className="block break-words">
+                          {m.destination_class_id === plan.source_class_id ? 'Stays in this class' : m.destination_class_name}
+                        </span>
+                      </li>
+                    ))}
+                  </ul>
+                </details>
+              )}
+
               {plan.skipped_count > 0 && (
                 <details className="text-xs text-muted-foreground">
                   <summary className="cursor-pointer font-bold text-foreground">
-                    {plan.skipped_count} learner{plan.skipped_count === 1 ? '' : 's'} skipped / held
+                    {plan.skipped_count} learner{plan.skipped_count === 1 ? '' : 's'} staying, and why
                   </summary>
                   <ul className="mt-2 max-h-40 space-y-1 overflow-y-auto pl-4 list-disc">
                     {plan.moves.filter((m) => m.skipped).map((m) => (

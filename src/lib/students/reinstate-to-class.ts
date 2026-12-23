@@ -1,5 +1,6 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { defaultRosterBillingPayload } from '@/lib/rosters/billing-sync';
+import { isClosedClass } from '@/lib/classes/naming';
 import { areSisterSchools, isSisterSchoolTransitionGrade } from '@/lib/schools/sister-school';
 import { classifyStudentSessionStatus, getSessionBoundary } from '@/lib/academic/session-scope';
 import { inferCanonicalEnrollmentTypeForClass } from '@/lib/academic/enrollment-type';
@@ -36,6 +37,8 @@ export type ReinstateToClassOptions = {
   /** Optional grade to stamp on the student (bulk-register row grade). */
   grade?: string | null;
   classArm?: string | null;
+  /** Set when this move is a promotion, so the learner is not moved up twice in one session. */
+  promotion?: { session: string; fromGrade: string };
   /**
    * When true, take the student immediately -- no transfer request, no destination-owner
    * check, with no active-under-another-teacher block. Used by paste-name claim (and admins).
@@ -135,7 +138,7 @@ export async function reinstateStudentToClass(
       .maybeSingle(),
     admin
       .from('classes')
-      .select('id, name, school_id, program_id, current_course_id, term_id, teacher_id, max_students, qa_grade_key, qa_grade_band, academic_offerings(enrollment_type)')
+      .select('id, name, status, school_id, program_id, current_course_id, term_id, teacher_id, max_students, qa_grade_key, qa_grade_band, academic_offerings(enrollment_type)')
       .eq('id', classId)
       .maybeSingle(),
   ]);
@@ -145,6 +148,9 @@ export async function reinstateStudentToClass(
   }
   if (!cls) {
     return { ok: false, code: 'NOT_FOUND', error: 'Destination class not found.' };
+  }
+  if (isClosedClass(cls as { status?: string | null })) {
+    return { ok: false, code: 'NOT_FOUND', error: `"${cls.name}" is closed. Choose an open class.` };
   }
 
   const destEnrollmentType = Array.isArray((cls as any).academic_offerings)
@@ -347,6 +353,13 @@ export async function reinstateStudentToClass(
       ...existingMeta,
       confirmed_session: getSessionBoundary().periodLabel,
       confirmed_at: nowIso,
+      ...(opts.promotion ? {
+        promoted_session: opts.promotion.session,
+        promoted_from_grade: opts.promotion.fromGrade,
+        promoted_at: nowIso,
+        // Read by every "is this learner in the new session" check.
+        rollover_session: opts.promotion.session,
+      } : {}),
     },
     updated_at: nowIso,
     is_active: true,

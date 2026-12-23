@@ -9,6 +9,7 @@
 import {
   canonicalGrade,
   canonicalTier,
+  classGradeRange,
   inferProgramme,
   parseBandLabel,
   parseGrades,
@@ -37,6 +38,7 @@ export type PromotionClassRow = BulkPlacementClass & {
   program_id?: string | null;
   teacher_id?: string | null;
   term_id?: string | null;
+  max_students?: number | null;
   qa_grade_key?: string | null;
   qa_grade_band?: string | null;
 };
@@ -46,6 +48,8 @@ export type PromotionStudentRow = {
   full_name?: string | null;
   email?: string | null;
   grade?: string | null;
+  /** Why this learner needs no promotion now, such as already being moved up this session. */
+  settled?: string | null;
 };
 
 export type PromotionMovePlan = {
@@ -75,6 +79,8 @@ export type ClassPromotionPlan = {
   blocked: string[];
   programme_transition_count: number;
   has_programme_bridge: boolean;
+  /** Things to know before moving, such as a class that would be over-full. */
+  warnings?: string[];
 };
 
 /** Next step on the school grade ladder (Nursery 1 … SS 3). */
@@ -108,7 +114,7 @@ export function inferClassGradeAnchor(cls: {
   const key = canonicalGrade(cls.qa_grade_key);
   if (key) return key;
   const band: CanonicalBand | null =
-    parseBandLabel(cls.qa_grade_band) ?? parseBandLabel(cls.qa_grade_key);
+    classGradeRange(cls) ?? parseBandLabel(cls.qa_grade_key);
   if (band) return band.low === band.high ? `${band.lvl} ${band.low}` : `${band.lvl} ${band.low}`;
   return canonicalGrade(cls.name);
 }
@@ -140,11 +146,18 @@ export function pickDestinationClass(
     termId: opts.termId,
   });
 
+  // "Basic 5" is a closer match than "Basic 1-6".
+  const width = (c: PromotionClassRow) => { const range = classGradeRange(c); return range ? range.high - range.low : 9; };
+  // When the learner's own class already covers the next grade, only a more exact class
+  // is a reason to leave it. Another JSS 1-3 class may be a different programme.
+  const own = pool.find((c) => c.id === opts.excludeClassId && bulkClassCoversGrade(c, opts.targetGrade));
   const otherMatches = pool.filter(
     (c) =>
       c.id !== opts.excludeClassId &&
-      bulkClassCoversGrade(c, opts.targetGrade),
+      bulkClassCoversGrade(c, opts.targetGrade) &&
+      (!own || width(c) < width(own)),
   );
+  otherMatches.sort((a, b) => width(a) - width(b));
   if (otherMatches.length > 0) {
     if (opts.preferTeacherId) {
       const owned = otherMatches.find((c) => c.teacher_id === opts.preferTeacherId);
@@ -208,6 +221,8 @@ export function buildClassPromotionPlan(input: {
   programName?: string | null;
   programs?: ProgrammeCatalogRow[];
   youngToTeenExitGrade?: YoungToTeenExitGrade;
+  /** Move learners up even when they are already settled for the session. */
+  includeSettled?: boolean;
 }): ClassPromotionPlan {
   const blocked: string[] = [];
   const anchor = inferClassGradeAnchor(input.sourceClass);
@@ -266,6 +281,20 @@ export function buildClassPromotionPlan(input: {
       ? nextPromotionGrade(fromGrade, youngExitGrade)
       : null;
     const name = student.full_name ?? student.email ?? student.id;
+
+    if (student.settled && !input.includeSettled) {
+      moves.push({
+        student_id: student.id,
+        student_name: name,
+        from_grade: fromGrade ?? 'Unknown',
+        to_grade: fromGrade ?? '—',
+        destination_class_id: '',
+        destination_class_name: '',
+        skipped: true,
+        skip_reason: student.settled,
+      });
+      continue;
+    }
 
     if (!fromGrade) {
       moves.push({

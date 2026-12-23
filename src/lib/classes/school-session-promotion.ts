@@ -75,7 +75,7 @@ async function loadSchoolClasses(admin: SupabaseClient, schoolId: string): Promi
       'id, name, school_id, program_id, term_id, teacher_id, qa_grade_key, qa_grade_band, current_students, status, programs:program_id(name)',
     )
     .eq('school_id', schoolId)
-    .not('status', 'in', '("archived","completed","cancelled")');
+    .not('status', 'in', '("completed","cancelled")');
 
   return (rows ?? []).map((row) => {
     const prog = (row as { programs?: { name?: string | null } | null }).programs;
@@ -225,7 +225,7 @@ export async function buildSchoolSessionPromotionPlan(
 
     const filteredCtx = { ...ctx, students: dueStudents };
     const plan = await buildSmartPromotionPlan(admin, filteredCtx, null, smartOpts);
-    for (const reason of plan.blocked) blocked.add(reason);
+    for (const reason of [...plan.blocked, ...(plan.warnings ?? [])]) blocked.add(reason);
     if (plan.promotable_count === 0) continue;
 
     slices.push({

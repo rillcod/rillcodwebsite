@@ -16,6 +16,7 @@ import {
   inferProgramme,
   parseBandLabel,
   parseGrades,
+  classGradeRange,
   type CanonicalBand,
 } from '@/lib/classes/naming';
 import {
@@ -140,11 +141,12 @@ function isYoungBasic56Class(cls: {
   if (classProgramme(cls) !== YOUNG_PROGRAMME) return false;
   const anchor = canonicalGrade(inferClassGradeAnchor(cls));
   if (anchor === 'Basic 5' || anchor === 'Basic 6') return true;
-  const band =
-    parseBandLabel(cls.qa_grade_band)
-    ?? parseBandLabel(cls.qa_grade_key)
-    ?? parseBandLabel(cls.name);
-  return isBasic5Or6SectionBand(band);
+  return gradeRanges(cls).some(isBasic5Or6SectionBand);
+}
+
+/** Every range a class claims. Only used to decide where to look: the learner's own grade decides who is due. */
+function gradeRanges(cls: { qa_grade_key?: string | null; qa_grade_band?: string | null; name?: string | null }) {
+  return [classGradeRange(cls), parseBandLabel(cls.qa_grade_band), parseBandLabel(cls.qa_grade_key)];
 }
 
 /** JSS 3 or JSS 1–3 / JSS 2–3 — top of junior secondary. */
@@ -174,10 +176,6 @@ export function classEligibleForSessionTrack(
 ): boolean {
   const programme = classProgramme(cls);
   const anchor = canonicalGrade(inferClassGradeAnchor(cls));
-  const band =
-    parseBandLabel(cls.qa_grade_band)
-    ?? parseBandLabel(cls.qa_grade_key)
-    ?? parseBandLabel(cls.name);
 
   if (trackId === 'basic5_to_6' || trackId === 'young_to_teen') {
     return isYoungBasic56Class(cls);
@@ -186,7 +184,7 @@ export function classEligibleForSessionTrack(
   if (trackId === 'jss_to_ss') {
     if (programme !== TEEN_PROGRAMME) return false;
     if (anchor === 'JSS 3') return true;
-    return isJssExitSectionBand(band);
+    return gradeRanges(cls).some(isJssExitSectionBand);
   }
 
   return false;
@@ -195,11 +193,12 @@ export function classEligibleForSessionTrack(
 /** Learner at the exit grade for this session track (grade on file wins over class label). */
 export function studentDueForSessionTrack(
   trackId: SessionPromotionTrackId,
-  student: { grade?: string | null },
+  student: { grade?: string | null; settled?: string | null },
   classAnchor: string | null,
   policy: SchoolSessionPromotionPolicy = DEFAULT_SCHOOL_SESSION_PROMOTION_POLICY,
 ): boolean {
   if (trackId === 'basic5_to_6' && policy.young_to_teen_exit_grade !== 'Basic 6') return false;
+  if (student.settled) return false;
   const track = resolveSessionTrack(trackId, policy);
   const grade = resolveStudentPromotionGrade(student, classAnchor);
   if (grade !== track.exit_grade) return false;

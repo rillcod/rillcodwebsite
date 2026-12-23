@@ -324,6 +324,27 @@ export function parseBandLabel(label: string | null | undefined): CanonicalBand 
   return { lvl, low: Math.min(low, high), high: Math.max(low, high), label: bandLabel(lvl, Math.min(low, high), Math.max(low, high)) };
 }
 
+/** A closed class keeps its records but takes no new learners. */
+export function isClosedClass(cls: { status?: string | null } | null | undefined): boolean {
+  return cls?.status === 'completed' || cls?.status === 'cancelled';
+}
+
+/**
+ * The grades a class takes. The name is what people read and correct, so it wins;
+ * the stored range is only used when the name does not end in a grade. A class
+ * renamed to "Basic 4" once kept a stored range of Basic 5, and its learners
+ * could not be promoted.
+ */
+export function classGradeRange(cls: {
+  name?: string | null; band_lvl?: string | null; band_low?: number | null; band_high?: number | null; qa_grade_band?: string | null;
+}): CanonicalBand | null {
+  const last = (cls.name ?? '').split('·').pop()!.replace(/\s+/g, ' ').trim();
+  const named = parseBandLabel(last);
+  if (named && ['Nursery', 'Basic', 'JSS', 'SS'].includes(named.lvl)) return named;
+  if (cls.band_lvl && cls.band_low != null && cls.band_high != null) return rangeBand(cls.band_lvl, cls.band_low, cls.band_high);
+  return parseBandLabel(cls.qa_grade_band);
+}
+
 // ── Fixed option lists for the class-name pickers — the ONLY grades/bands a class may use,
 //    so free-typed names are impossible and every class follows one convention. ──────────
 export const FIXED_BANDS = ['Nursery 1-3', 'Basic 1-3', 'Basic 4-6', 'Basic 1-5', 'Basic 1-6', 'JSS 1-3', 'SS 1-3'] as const;
