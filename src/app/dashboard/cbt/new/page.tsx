@@ -6,6 +6,7 @@ import { useRouter } from 'next/navigation';
 import Link from 'next/link';
 import { useAuth } from '@/contexts/auth-context';
 import { createClient } from '@/lib/supabase/client';
+import { isClosedClass } from '@/lib/classes/naming';
 import { toast } from 'sonner';
 import {
   ArrowLeftIcon, AcademicCapIcon, PlusIcon, TrashIcon,
@@ -516,7 +517,7 @@ export default function NewExamPage() {
       .order('name');
     if (profile.role === 'teacher') classQuery = classQuery.eq('teacher_id', profile.id);
     classQuery.then(({ data }) => {
-      const activeClasses = ((data ?? []) as AssessmentClassOption[]).filter(item => item.status !== 'archived');
+      const activeClasses = ((data ?? []) as AssessmentClassOption[]).filter(item => !isClosedClass(item));
       setAvailableClasses(activeClasses);
       // Time-saver for teachers: if they teach 1 active class and no class was pre-selected, select it automatically!
       if (!preClassId && activeClasses.length === 1) {

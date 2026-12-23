@@ -19,6 +19,7 @@ import {
   type SessionPromotionTrackId,
 } from '@/lib/classes/promotion-due-intelligence';
 import { inferClassGradeAnchor } from '@/lib/classes/class-promotion';
+import { mixesLevels } from '@/lib/classes/naming';
 import type { IntelligentClassPromotionPlan, SmartPromotionOptions } from '@/lib/progression/enrich-class-promotion';
 import type { PromotionContext } from '@/lib/classes/promotion-server';
 import {
@@ -127,7 +128,7 @@ export async function scanSchoolPromotionDue(
       if ((candidate.current_students ?? 0) <= 0) continue;
       const ctx = await loadPromotionContext(admin, candidate.id, undefined, settings);
       if ('error' in ctx) continue;
-      const anchor = inferClassGradeAnchor(ctx.sourceClass);
+      const anchor = mixesLevels(ctx.sourceClass, ctx.classGrades) ? null : inferClassGradeAnchor(ctx.sourceClass);
       const due = ctx.students.filter((s) => studentDueForSessionTrack(trackId, s, anchor, policy));
       if (due.length > 0) {
         due_count += due.length;
@@ -217,7 +218,7 @@ export async function buildSchoolSessionPromotionPlan(
     const ctx = await loadPromotionContext(admin, candidate.id, undefined, settings);
     if ('error' in ctx) continue;
 
-    const classAnchor = inferClassGradeAnchor(ctx.sourceClass);
+    const classAnchor = mixesLevels(ctx.sourceClass, ctx.classGrades) ? null : inferClassGradeAnchor(ctx.sourceClass);
     const dueStudents = ctx.students.filter((s) =>
       studentDueForSessionTrack(trackId, s, classAnchor, policy),
     );

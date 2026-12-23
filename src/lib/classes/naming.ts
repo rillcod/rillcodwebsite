@@ -355,6 +355,46 @@ export function joiningRange(cls: { name?: string | null } | null | undefined): 
   return named && ['Nursery', 'Basic', 'JSS', 'SS'].includes(named.lvl) ? named : null;
 }
 
+/**
+ * Every grade named by a class that spans levels ("JSS 1 - SS 3", "KG 3 & Basic 1 - 3"), or
+ * null when the name gives one plain range or no grade at all.
+ */
+export function mixedGrades(name: string | null | undefined): string[] | null {
+  const last = (name ?? '').split('·').pop()!;
+  if (joiningRange({ name })) return null;
+  const ladder = SINGLE_GRADES as readonly string[];
+  const parts = [...last.matchAll(/\b(SSS|SS|JSS|JS|BASIC|PRIMARY|PRY|NURSERY|KG)\s*0*(\d+)(?:\s*[-–]\s*0*(\d+))?/gi)]
+    .map((m) => {
+      const lvl = LVL[m[1].toLowerCase()];
+      return { from: ladder.indexOf(`${lvl} ${+m[2]}`), to: ladder.indexOf(`${lvl} ${+(m[3] ?? m[2])}`), start: m.index!, end: m.index! + m[0].length };
+    })
+    .filter((p) => p.from >= 0 && p.to >= p.from);
+  if (parts.length < 2) return null;
+  const found = new Set<number>();
+  parts.forEach((p, i) => {
+    const next = parts[i + 1];
+    // "JSS 1 - SS 3" runs through every grade between the two.
+    const to = next && /^\s*(?:[-–]|to)\s*$/i.test(last.slice(p.end, next.start)) ? Math.max(p.to, next.to) : p.to;
+    for (let g = p.from; g <= to; g++) found.add(g);
+  });
+  return [...found].sort((a, b) => a - b).map((g) => ladder[g]);
+}
+
+/**
+ * True when a class holds more than one level, so its stored range must not decide anyone's
+ * grade. Either its name says so, or its name gives no grade and its learners do not fit the
+ * stored range ("Quincy · Teen Dev · Ai / Web Apps" is stored as JSS 1 but holds JSS 1 to SS 3).
+ */
+export function mixesLevels(
+  cls: Parameters<typeof classGradeRange>[0],
+  learnerGrades: Array<string | null | undefined> = [],
+): boolean {
+  if (joiningRange(cls)) return false;
+  if (mixedGrades(cls.name)) return true;
+  const stored = classGradeRange(cls);
+  return Boolean(stored) && learnerGrades.some((g) => canonicalGrade(g) !== null && !bandCoversGrade(stored, canonicalGrade(g)));
+}
+
 // ── Fixed option lists for the class-name pickers — the ONLY grades/bands a class may use,
 //    so free-typed names are impossible and every class follows one convention. ──────────
 export const FIXED_BANDS = ['Nursery 1-3', 'Basic 1-3', 'Basic 4-6', 'Basic 1-5', 'Basic 1-6', 'JSS 1-3', 'SS 1-3'] as const;

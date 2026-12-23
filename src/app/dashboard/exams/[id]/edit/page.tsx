@@ -8,6 +8,7 @@ import { useAuth } from '@/contexts/auth-context';
 import { AcademicCapIcon, ArrowLeftIcon, CheckCircleIcon } from '@/lib/icons';
 import { toast } from 'sonner';
 import { createClient } from '@/lib/supabase/client';
+import { isClosedClass } from '@/lib/classes/naming';
 
 interface ExamClassOption {
   id: string;
@@ -86,7 +87,7 @@ export default function EditExamPage() {
         toast.error('Classes could not be loaded. Refresh and try again.');
         return;
       }
-      setAvailableClasses(((data ?? []) as ExamClassOption[]).filter(item => item.status !== 'archived'));
+      setAvailableClasses((data ?? []) as ExamClassOption[]);
     };
     void loadClasses();
   }, [profile]);
@@ -180,7 +181,7 @@ export default function EditExamPage() {
             <select value={classId} onChange={event => setClassId(event.target.value)} disabled={classLinkLocked}
               className="w-full px-4 py-2.5 bg-white/5 border border-white/10 rounded-xl text-sm text-card-foreground focus:outline-none focus:border-primary/50 disabled:cursor-not-allowed disabled:opacity-60">
               <option value="">{assessmentScope === 'class_result' ? 'Choose the class receiving this exam…' : 'Programme-wide practice'}</option>
-              {availableClasses.map(item => (
+              {availableClasses.filter(item => !isClosedClass(item) || item.id === originalClassId).map(item => (
                 <option key={item.id} value={item.id}>
                   {item.name}{item.academic_offering_id && item.offering_period_id ? '' : ' — setup required'}
                 </option>

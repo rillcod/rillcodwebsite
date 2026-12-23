@@ -14,6 +14,7 @@ import {
 } from '@/lib/icons';
 import { MOBILE_PAGE_BOTTOM } from '@/components/mobile/mobile-styles';
 import { ClassListMaker } from '@/components/classes/ClassListMaker';
+import { isClosedClass as isPutAway } from '@/lib/classes/naming';
 import { getSessionBoundary } from '@/lib/academic/session-scope';
 import { SessionPromotionModal } from '@/components/classes/SessionPromotionModal';
 import { SessionRolloverModal } from '@/components/classes/SessionRolloverModal';
@@ -24,7 +25,7 @@ const STATUS_BADGE: Record<string, string> = {
   completed: 'bg-primary/20 text-primary border-primary/30',
 };
 
-const isPutAway = (c: { status?: string | null }) => c.status === 'completed' || c.status === 'cancelled';
+const NEW_CLASS_DAYS = 14;
 
 export default function ClassesPage() {
   const { profile, loading: authLoading } = useAuth();
@@ -35,6 +36,8 @@ export default function ClassesPage() {
   const [filterStatus, setFilterStatus] = useState('all');
   const [filterTerm, setFilterTerm] = useState('all');
   const [filterSchool, setFilterSchool] = useState('all');
+  /** A teacher starts with the classes they teach; the rest of the school is one tap away. */
+  const [whose, setWhose] = useState<'mine' | 'others' | 'all'>('all');
   const [pastTerms, setPastTerms] = useState<Array<{ id: string; label: string }>>([]);
   const pastTerm = pastTerms.find((t) => t.id === filterTerm) ?? null;
 
@@ -49,6 +52,7 @@ export default function ClassesPage() {
   /** Learners still in the class being put away, and the classes they could go to. */
   const [away, setAway] = useState<{ learners: string[]; to: string; likely: string | null } | null>(null);
   const [awayError, setAwayError] = useState('');
+  const [tidying, setTidying] = useState(false);
   const [showMoreMenu, setShowMoreMenu] = useState(false);
   const [listMakerOpen, setListMakerOpen] = useState(false);
   const [graduationModalOpen, setGraduationModalOpen] = useState(false);
@@ -95,6 +99,32 @@ export default function ClassesPage() {
     const open = new Set(classes.filter((c) => c.id !== cls.id && !isPutAway(c)).map((c) => c.id));
     const likely = (json.moved_on ?? []).find((m: { class_id: string }) => open.has(m.class_id))?.class_id ?? null;
     setAway({ learners: json.learners ?? [], to: likely ?? '', likely });
+  };
+
+  /** Only changes the list of the person who taps it. */
+  const setHidden = async (id: string, hidden: boolean) => {
+    setDeleting(id);
+    const res = await fetch('/api/classes', { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ class_id: id, hidden }) }).catch(() => null);
+    const json = await res?.json().catch(() => ({}));
+    if (res?.ok) { setClasses(prev => prev.map(c => (c.id === id ? { ...c, hidden } : c))); setDeleteTarget(null); }
+    else { const message = json?.error || 'Your list could not be changed. Please try again.'; if (deleteTarget) setAwayError(message); else setError(message); }
+    setDeleting(null);
+  };
+
+  /** Classes nobody is in any more. Each is checked again before it is put away. */
+  const putEmptyAway = async (ids: string[]) => {
+    setTidying(true);
+    const failed: string[] = [];
+    for (const id of ids) {
+      const check = await fetch(`/api/classes/${id}/term-history?next=1`, { cache: 'no-store' }).catch(() => null);
+      const inside = await check?.json().catch(() => null);
+      const empty = check?.ok && Array.isArray(inside?.learners) && inside.learners.length === 0;
+      const res = empty ? await fetch(`/api/classes/${id}`, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ status: 'completed' }) }).catch(() => null) : null;
+      if (res?.ok) setClasses(prev => prev.map(c => (c.id === id ? { ...c, status: 'completed' } : c)));
+      else failed.push(classes.find(c => c.id === id)?.name ?? 'A class');
+    }
+    if (failed.length) setError(`Not put away: ${failed.join(', ')}. Open ${failed.length === 1 ? 'it' : 'each one'} to see who is still in it.`);
+    setTidying(false);
   };
 
   const bringBack = async (cls: { id: string; name: string }) => {
@@ -153,12 +183,13 @@ export default function ClassesPage() {
       if (!hasLoadedClassesRef.current) setLoading(true);
       setError(null);
       try {
-        const res = await fetch('/api/classes', { cache: 'no-store' });
+        const res = await fetch('/api/classes?put_away=include', { cache: 'no-store' });
         if (!res.ok) { const j = await res.json(); throw new Error(j.error || 'Failed to load classes'); }
         const { data, past_terms } = await res.json();
         if (!cancelled) {
           setPastTerms(past_terms ?? []);
           setClasses(data ?? []);
+          if (!hasLoadedClassesRef.current && profile?.role === 'teacher' && !new URLSearchParams(window.location.search).get('school') && (data ?? []).some((c: any) => c.teacher_id === profile.id && !isPutAway(c) && !c.hidden)) setWhose('mine');
           hasLoadedClassesRef.current = true;
         }
       } catch (e: any) {
@@ -182,17 +213,23 @@ export default function ClassesPage() {
     return () => { cancelled = true; };
   }, [profile?.id, profile?.role, authLoading, classes.length]);
 
-  const filtered = classes.filter(c => {
+  const isMine = (c: any) => c.teacher_id === profile?.id;
+  // Everything on the page counts the same classes, so a number never includes one that is out of sight.
+  const listed = classes.filter(c => whose === 'all' || (whose === 'mine') === isMine(c));
+  const inUse = listed.filter(c => !isPutAway(c) && !c.hidden);
+
+  const filtered = listed.filter(c => {
     const q = searchTerm.toLowerCase();
     const matchName = (c.name ?? '').toLowerCase().includes(q)
       || (c.programs?.name ?? '').toLowerCase().includes(q)
       || (c.schools?.name ?? '').toLowerCase().includes(q);
     // A class put away stays out of the daily list, but an earlier term shows every class that ran then.
-    const matchStatus = filterStatus === 'all' ? Boolean(pastTerm) || !isPutAway(c)
+    const matchStatus = filterStatus === 'all' ? Boolean(pastTerm) || (!isPutAway(c) && !c.hidden)
+      : filterStatus === 'hidden' ? Boolean(c.hidden) && !isPutAway(c)
       : filterStatus === 'completed' ? isPutAway(c)
       : (filterStatus === 'needs_clean_slate'
-        ? (c.unconfirmed_students ?? 0) > 0
-        : c.status === filterStatus);
+        ? (c.unconfirmed_students ?? 0) > 0 && !isPutAway(c)
+        : c.status === filterStatus && !c.hidden);
     const classTermKey = c.academic_terms
       ? `${c.academic_terms.term_label} ${c.academic_terms.academic_year}`
       : 'No term';
@@ -211,22 +248,30 @@ export default function ClassesPage() {
     (sum, c) => sum + (typeof c.unconfirmed_students === 'number' ? c.unconfirmed_students : 0),
     0,
   );
-  const needsCleanSlateCount = classes.filter(c => (c.unconfirmed_students ?? 0) > 0).length;
+  const needsCleanSlateCount = listed.filter(c => !isPutAway(c) && (c.unconfirmed_students ?? 0) > 0).length;
   const termTotal = pastTerm ? filtered.reduce((sum, c) => sum + (c.term_counts?.[pastTerm.id] ?? 0), 0) : 0;
-  const openCount = classes.filter(c => !isPutAway(c)).length;
-  const activeCount = classes.filter(c => c.status === 'active').length;
-  const scheduledCount = classes.filter(c => c.status === 'scheduled').length;
-  const completedCount = classes.filter(isPutAway).length;
-  const programCount = new Set(classes.map(c => c.program_id).filter(Boolean)).size;
-  const termOptions = Array.from(new Set(classes.map(c =>
+  const openCount = inUse.length;
+  const hiddenCount = listed.filter(c => c.hidden && !isPutAway(c)).length;
+  const othersCount = profile?.role === 'teacher' ? classes.filter(c => !isMine(c) && !isPutAway(c)).length : 0;
+  const mineCount = classes.filter(c => isMine(c) && !isPutAway(c) && !c.hidden).length;
+  const emptyIds: string[] = profile?.role === 'school' ? [] : inUse
+    .filter(c => (profile?.role === 'admin' || isMine(c)) && Number(c.total_active_students ?? 1) === 0
+      && c.created_at && Date.now() - new Date(c.created_at).getTime() > NEW_CLASS_DAYS * 86_400_000)
+    .map(c => c.id);
+  const activeCount = inUse.filter(c => c.status === 'active').length;
+  const scheduledCount = inUse.filter(c => c.status === 'scheduled').length;
+  const completedCount = listed.filter(isPutAway).length;
+  const programCount = new Set(inUse.map(c => c.program_id).filter(Boolean)).size;
+  const shown = filterStatus === 'completed' || filterStatus === 'hidden' || pastTerm ? listed : inUse;
+  const termOptions = Array.from(new Set(shown.map(c =>
     c.academic_terms ? `${c.academic_terms.term_label} ${c.academic_terms.academic_year}` : 'No term'
   ))).sort();
-  const schoolOptions = Array.from(new Set(classes.map(c => c.schools?.name ?? 'Direct / Unassigned'))).sort();
+  const schoolOptions = Array.from(new Set(shown.map(c => c.schools?.name ?? 'Direct / Unassigned'))).sort();
 
   const showGraduationTool = promotionDue?.show_menu === true;
 
   const reloadClasses = async () => {
-    const res = await fetch('/api/classes', { cache: 'no-store' });
+    const res = await fetch('/api/classes?put_away=include', { cache: 'no-store' });
     if (res.ok) {
       const { data } = await res.json();
       setClasses(data ?? []);
@@ -291,7 +336,7 @@ export default function ClassesPage() {
           )}
           {listMakerOpen && (
             <ClassListMaker
-              classes={classes.map((c) => ({ id: c.id, name: c.name, schoolName: c.schools?.name || c.school_name || '' }))}
+              classes={(pastTerm ? listed : inUse).map((c) => ({ id: c.id, name: c.name, schoolName: c.schools?.name || c.school_name || '' }))}
               initialIds={[]}
               session={getSessionBoundary().periodLabel}
               onClose={() => setListMakerOpen(false)}
@@ -456,8 +501,30 @@ export default function ClassesPage() {
         </div>
       )}
 
+      {emptyIds.length > 0 && filterStatus === 'all' && !pastTerm && (
+        <div role="status" className="flex flex-col gap-3 rounded-2xl border border-border bg-card p-4 sm:flex-row sm:items-center sm:justify-between">
+          <p className="min-w-0 text-sm text-foreground">
+            <span className="font-bold">{emptyIds.length === 1 ? '1 class has no learners.' : `${emptyIds.length} classes have no learners.`}</span>{' '}
+            {classes.filter(c => emptyIds.includes(c.id)).map(c => c.name).join(', ')}
+          </p>
+          <button type="button" disabled={tidying} onClick={() => void putEmptyAway(emptyIds)} className="min-h-11 shrink-0 rounded-xl border border-border bg-background px-4 text-sm font-bold text-foreground hover:bg-muted disabled:opacity-50">
+            {tidying ? 'Putting away…' : emptyIds.length === 1 ? 'Put it away' : 'Put them away'}
+          </button>
+        </div>
+      )}
+
       {/* Search & Filter */}
       <div className="space-y-3">
+        {othersCount > 0 && (
+          <div role="group" aria-label="Whose classes" className="grid grid-cols-3 gap-1 rounded-xl border border-border bg-muted/40 p-1 sm:inline-grid sm:min-w-96">
+            {([['mine', 'I teach', mineCount], ['others', 'Other teachers', othersCount], ['all', 'Everyone', mineCount + othersCount]] as const).map(([key, label, count]) => (
+              <button key={key} type="button" aria-pressed={whose === key} onClick={() => { setWhose(key); setFilterSchool('all'); setFilterStatus('all'); }}
+                className={`min-h-10 rounded-lg px-2 text-xs font-bold ${whose === key ? 'bg-card text-foreground shadow-sm' : 'text-muted-foreground hover:text-foreground'}`}>
+                {label} ({count})
+              </button>
+            ))}
+          </div>
+        )}
         {schoolOptions.length > 1 && (
           <div className="flex items-center gap-1.5 overflow-x-auto pb-1">
             <button
@@ -469,10 +536,10 @@ export default function ClassesPage() {
                 }`}
             >
               <BuildingOfficeIcon className="h-3.5 w-3.5" />
-              All Schools ({classes.length})
+              All Schools ({shown.length})
             </button>
             {schoolOptions.map((s) => {
-              const count = classes.filter(c => (c.schools?.name ?? 'Direct / Unassigned') === s).length;
+              const count = shown.filter(c => (c.schools?.name ?? 'Direct / Unassigned') === s).length;
               const active = filterSchool === s;
               return (
                 <button
@@ -495,13 +562,14 @@ export default function ClassesPage() {
         )}
         <div className="flex flex-wrap items-center gap-1.5">
           {[
-            { key: 'all', label: pastTerm ? 'All Classes' : 'Open classes', count: pastTerm ? classes.length : openCount },
-            { key: 'active', label: 'Active', count: activeCount },
+            { key: 'all', label: pastTerm ? 'All Classes' : 'Open classes', count: pastTerm ? listed.length : openCount },
+            ...(scheduledCount > 0 ? [{ key: 'active', label: 'Active', count: activeCount }] : []),
             ...(needsCleanSlateCount > 0
               ? [{ key: 'needs_clean_slate', label: 'Needs Confirmation', count: needsCleanSlateCount }]
               : []),
-            { key: 'scheduled', label: 'Scheduled', count: scheduledCount },
-            { key: 'completed', label: 'Put away', count: completedCount },
+            ...(scheduledCount > 0 ? [{ key: 'scheduled', label: 'Scheduled', count: scheduledCount }] : []),
+            ...(hiddenCount > 0 || filterStatus === 'hidden' ? [{ key: 'hidden', label: 'Hidden by me', count: hiddenCount }] : []),
+            ...(completedCount > 0 || filterStatus === 'completed' ? [{ key: 'completed', label: 'Put away', count: completedCount }] : []),
           ].map(pill => (
             <button
               key={pill.key}
@@ -749,6 +817,11 @@ export default function ClassesPage() {
                       >
                         <PencilIcon className="h-4 w-4" />
                       </Link>
+                      {cls.hidden && !isPutAway(cls) && (
+                        <button type="button" disabled={deleting === cls.id} onClick={() => void setHidden(cls.id, false)} className="inline-flex min-h-9 items-center rounded-xl border border-border bg-background px-3 text-xs font-bold text-foreground hover:bg-muted disabled:opacity-40">
+                          Show again
+                        </button>
+                      )}
                       {isPutAway(cls) && (
                         <button type="button" disabled={deleting === cls.id} onClick={() => void bringBack(cls)} className="inline-flex min-h-9 items-center rounded-xl border border-border bg-background px-3 text-xs font-bold text-foreground hover:bg-muted disabled:opacity-40">
                           Bring back
@@ -779,8 +852,8 @@ export default function ClassesPage() {
       <SessionRolloverModal
         open={rolloverModalOpen}
         initialMode={rolloverInitialMode}
-        classes={classes
-          .filter((c) => (c.unconfirmed_students ?? 0) > 0)
+        classes={listed
+          .filter((c) => !isPutAway(c) && (c.unconfirmed_students ?? 0) > 0)
           .map((c) => ({
             id: c.id,
             name: c.name || 'Class',
@@ -830,6 +903,15 @@ export default function ClassesPage() {
                 >
                   {deleting === deleteTarget.id ? 'Working…' : away?.learners.length ? `Move ${away.learners.length} and put it away` : 'Put it away'}
                 </button>
+                {(() => {
+                  const target = classes.find((c) => c.id === deleteTarget.id);
+                  return target && !target.hidden && !isPutAway(target) ? (
+                    <button type="button" disabled={deleting === target.id} onClick={() => void setHidden(target.id, true)} className="w-full min-h-11 rounded-xl border border-border bg-background px-4 py-2 text-xs font-bold text-foreground hover:bg-muted disabled:opacity-50">
+                      Only hide it from my list
+                      <span className="block font-medium text-muted-foreground">The class and its learners stay as they are. Other people still see it.</span>
+                    </button>
+                  ) : null;
+                })()}
                 <div className="flex gap-2">
                   <button
                     type="button"

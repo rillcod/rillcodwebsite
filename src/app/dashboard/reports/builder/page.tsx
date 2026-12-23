@@ -1257,7 +1257,7 @@ function ReportBuilderInner() {
                     // Restricting this lookup to published courses made a class's saved
                     // course disappear and left the selector disabled.
                     fetchJsonWithTimeout('/api/courses?limit=1000', { data: [] }, 'courses'),
-                    fetchJsonWithTimeout(isTeacher ? '/api/classes?mine=true' : '/api/classes', { data: [] }, 'classes'),
+                    fetchJsonWithTimeout(isTeacher ? '/api/classes?mine=true&put_away=include' : '/api/classes?put_away=include', { data: [] }, 'classes'),
                     fetchJsonWithTimeout('/api/academic-spine/schemes', { data: [] }, 'result weighting'),
                     withTimeout(db.from('report_settings').select('*').limit(1).maybeSingle(), { data: null, error: null }, 'report settings'),
                 ]);

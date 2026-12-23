@@ -17,6 +17,7 @@ import {
   parseBandLabel,
   parseGrades,
   classGradeRange,
+  joiningRange,
   type CanonicalBand,
 } from '@/lib/classes/naming';
 import {
@@ -141,7 +142,12 @@ function isYoungBasic56Class(cls: {
   if (classProgramme(cls) !== YOUNG_PROGRAMME) return false;
   const anchor = canonicalGrade(inferClassGradeAnchor(cls));
   if (anchor === 'Basic 5' || anchor === 'Basic 6') return true;
-  return gradeRanges(cls).some(isBasic5Or6SectionBand);
+  return namesNoRange(cls) || gradeRanges(cls).some(isBasic5Or6SectionBand);
+}
+
+/** A class named without one plain range may hold any level (an AI class, "JSS 1 - SS 3"), so its learners are always checked. */
+function namesNoRange(cls: { name?: string | null }): boolean {
+  return Boolean(cls.name) && !joiningRange(cls);
 }
 
 /** Every range a class claims. Only used to decide where to look: the learner's own grade decides who is due. */
@@ -184,7 +190,7 @@ export function classEligibleForSessionTrack(
   if (trackId === 'jss_to_ss') {
     if (programme !== TEEN_PROGRAMME) return false;
     if (anchor === 'JSS 3') return true;
-    return gradeRanges(cls).some(isJssExitSectionBand);
+    return namesNoRange(cls) || gradeRanges(cls).some(isJssExitSectionBand);
   }
 
   return false;

@@ -2,7 +2,7 @@ import { allRows } from '@/lib/supabase/fetch-all-rows';
 import { NextRequest, NextResponse } from 'next/server';
 import { createClient } from '@supabase/supabase-js';
 import { createClient as createServerClient } from '@/lib/supabase/server';
-import { fixedBand, parseBandLabel, canonicalTier, inferProgramme, buildClassName, bandForGrade, classGradeRange, isClosedClass, type BandGranularity } from '@/lib/classes/naming';
+import { fixedBand, parseBandLabel, canonicalTier, inferProgramme, buildClassName, bandForGrade, classGradeRange, isClosedClass, mixedGrades, mixesLevels, type BandGranularity } from '@/lib/classes/naming';
 import { cleanStudentName, nameNeedsCleaning, duplicateNameKey, namesAreNearDuplicate, nameLooksIncomplete } from '@/lib/students/clean-name';
 import { wipePortalUserCascade } from '@/lib/students/permanent-wipe';
 import { deleteRebuildableClass } from '@/lib/operations/delete-rebuildable-class';
@@ -1398,7 +1398,7 @@ export async function POST(req: NextRequest) {
     for (const c of (classes ?? [])) {
       const patch: Record<string, unknown> = {};
       // Band from the stored label, else parsed from the class name.
-      const band = parseBandLabel(c.qa_grade_band) || fixedBand(c.name);
+      const band = parseBandLabel(c.qa_grade_band) || (mixedGrades(c.name) ? null : fixedBand(c.name));
       if (band && c.band_low == null) {
         patch.band_lvl = band.lvl; patch.band_low = band.low; patch.band_high = band.high;
         if (!c.qa_grade_band) patch.qa_grade_band = band.label;
@@ -1468,9 +1468,10 @@ export async function POST(req: NextRequest) {
     if (schoolIds.length) { const { data } = await db.from('schools').select('id, name').in('id', schoolIds); (data ?? []).forEach((s: any) => { schoolMap[s.id] = s.name; }); }
 
     // Student counts — used to keep the fullest class as the survivor when merging.
-    const { data: countRows } = await allRows(db.from('portal_users').select('class_id').eq('role', 'student').not('class_id', 'is', null));
+    const { data: countRows } = await allRows(db.from('portal_users').select('class_id, grade').eq('role', 'student').not('class_id', 'is', null));
     const countMap: Record<string, number> = {};
-    (countRows ?? []).forEach((r: any) => { countMap[r.class_id] = (countMap[r.class_id] || 0) + 1; });
+    const gradesIn: Record<string, Array<string | null>> = {};
+    (countRows ?? []).forEach((r: any) => { countMap[r.class_id] = (countMap[r.class_id] || 0) + 1; (gradesIn[r.class_id] ??= []).push(r.grade); });
 
     const computed = (classes ?? []).map((c: any) => {
       const schoolName = schoolMap[c.school_id] || '';
@@ -1483,7 +1484,8 @@ export async function POST(req: NextRequest) {
     const groups = new Map<string, typeof computed>();
     const needsReview: Array<{ id: string; name: string }> = [];
     for (const x of computed) {
-      if (!x.canonical) { needsReview.push({ id: x.c.id, name: x.c.name }); continue; }
+      // A class that spans levels has no single range to be named after, so a person decides.
+      if (!x.canonical || mixesLevels(x.c, gradesIn[x.c.id])) { needsReview.push({ id: x.c.id, name: x.c.name }); continue; }
       const key = `${x.c.school_id}::${x.canonical}::${x.c.term_id || 'no-term'}`;
       let arr = groups.get(key); if (!arr) { arr = []; groups.set(key, arr); }
       arr.push(x);

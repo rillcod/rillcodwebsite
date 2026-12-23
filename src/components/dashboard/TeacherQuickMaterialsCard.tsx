@@ -107,7 +107,7 @@ export default function TeacherQuickMaterialsCard({
       db
         .from('classes')
         .select('id, name, current_course_id, program_id, schools(name)')
-        .eq('status', 'active')
+        .not('status', 'in', '(completed,cancelled)')
         .order('name', { ascending: true })
         .limit(150),
     ])

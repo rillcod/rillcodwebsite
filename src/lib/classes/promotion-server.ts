@@ -33,6 +33,8 @@ export type PromotionContext = {
   sourceClass: PromotionClassRow;
   programName: string | null;
   students: PromotionStudentRow[];
+  /** Grades of everyone in the class, even when `students` is only some of them. */
+  classGrades: Array<string | null | undefined>;
   schoolClasses: PromotionClassRow[];
   programs: ProgrammeCatalogRow[];
   promotionSettings: PromotionSettings;
@@ -143,6 +145,7 @@ export async function loadPromotionContext(
       settled: settledForPromotion(l, latestRoster.get(l.id) ?? null),
     }));
 
+  const classGrades = students.map((s) => s.grade);
   if (studentIds?.length) {
     const allow = new Set(studentIds);
     students = students.filter((s) => allow.has(s.id));
@@ -173,6 +176,7 @@ export async function loadPromotionContext(
     sourceClass: sourceClass as PromotionClassRow,
     programName,
     students,
+    classGrades,
     schoolClasses: (schoolClasses ?? []) as PromotionClassRow[],
     programs,
     promotionSettings,
@@ -195,6 +199,7 @@ export async function buildSmartPromotionPlan(
     programs: ctx.programs,
     youngToTeenExitGrade: ctx.sessionPolicy.young_to_teen_exit_grade,
     includeSettled: smartOpts.include_settled,
+    classGrades: ctx.classGrades,
   });
   const ids = ctx.students.map((s) => s.id);
   const evidence = await loadPromotionEvidenceByStudent(

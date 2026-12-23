@@ -7,6 +7,7 @@ import Link from 'next/link';
 import { useAuth } from '@/contexts/auth-context';
 import { useSearchParams } from 'next/navigation';
 import { createClient } from '@/lib/supabase/client';
+import { isClosedClass } from '@/lib/classes/naming';
 import { brandContact } from '@/config/brand';
 import { ThisWeekInScheme } from '@/components/curriculum/TermSchemeView';
 import {
@@ -1495,7 +1496,7 @@ export default function TimetablePage() {
                 >
                   <option value="">— Not set: this slot stays a printed line only —</option>
                   {classes
-                    .filter(c => c.status !== 'archived')
+                    .filter(c => !isClosedClass(c) || c.id === slotForm.class_id)
                     .filter(c => {
                       // Only this school's classes. Attaching another school's class
                       // would put its register on the wrong school's timetable.

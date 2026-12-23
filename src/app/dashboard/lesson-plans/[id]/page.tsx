@@ -1697,7 +1697,7 @@ export default function LessonPlanDetailPage() {
     // from doing work for a specialist page it cannot use.
     if (plan?.class_id) return;
     const url =
-      profile.role === "teacher" ? "/api/classes?mine=true" : "/api/classes";
+      profile.role === "teacher" ? "/api/classes?mine=true&put_away=include" : "/api/classes?put_away=include";
     setClassLoadError(null);
     setClassesLoading(true);
     try {

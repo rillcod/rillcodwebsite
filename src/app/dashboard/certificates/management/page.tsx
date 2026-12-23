@@ -174,7 +174,7 @@ export default function CertificateManagement() {
         if (!sid) return;
         setLoadingDropdowns(prev => ({ ...prev, classes: true }));
         try {
-            const res = await fetch(`/api/classes?school_id=${sid}`);
+            const res = await fetch(`/api/classes?put_away=include&school_id=${sid}`);
             if (res.ok) {
                 const json = await res.json();
                 const fetchedClasses = json.data || [];

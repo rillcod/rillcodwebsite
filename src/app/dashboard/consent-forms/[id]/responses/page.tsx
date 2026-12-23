@@ -7,6 +7,7 @@ import { HD_QR_DISPLAY_PX, HD_QR_PRINT_LARGE_PX, HD_QR_PRINT_PX } from '@/lib/qr
 import { useParams, useRouter } from 'next/navigation';
 import { useAuth } from '@/contexts/auth-context';
 import { createClient } from '@/lib/supabase/client';
+import { isClosedClass } from '@/lib/classes/naming';
 import { toast } from 'sonner';
 import { brandContact } from '@/config/brand';
 import { consentAccessUrl } from '@/lib/consent/access-code';
@@ -794,11 +795,12 @@ export default function ResponsesPage() {
     try {
       const db = createClient();
       const formSchoolId = (form as any)?.school_id as string | undefined;
-      let q = db.from('classes').select('id, name, school_id, academic_offering_id').order('name');
+      let q = db.from('classes').select('id, name, school_id, academic_offering_id, status').order('name');
       if (formSchoolId) q = q.eq('school_id', formSchoolId) as typeof q;
       const { data } = await q;
       const exactOfferingId = form?.academic_offering_id;
       setSchoolClasses((data ?? [])
+        .filter((c: any) => !isClosedClass(c))
         .filter((c: any) => !exactOfferingId || c.academic_offering_id === exactOfferingId)
         .map((c: any) => ({ id: c.id, name: c.name })));
     } catch {

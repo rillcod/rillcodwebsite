@@ -6,6 +6,7 @@ import { useParams, useRouter } from 'next/navigation';
 import Link from 'next/link';
 import { useAuth } from '@/contexts/auth-context';
 import { createClient } from '@/lib/supabase/client';
+import { isClosedClass } from '@/lib/classes/naming';
 import {
     ArrowLeftIcon, ClipboardDocumentListIcon, CalendarIcon,
     CheckIcon, ExclamationTriangleIcon, ArrowPathIcon, TrashIcon,
@@ -130,7 +131,7 @@ export default function EditAssignmentPage() {
             setCourses(courseList);
             setPrograms(pRes.data ?? []);
             setAvailableClasses(((classRes.data ?? []) as AssignmentClassOption[])
-                .filter(item => item.status !== 'archived'));
+                .filter(item => !isClosedClass(item) || item.id === a?.class_id));
             setLoading(false);
         }).catch((cause) => {
             setError(cause instanceof Error ? cause.message : 'Assignment could not be loaded.');

@@ -99,7 +99,8 @@ function resolveGradeForAction(
   }
 
   const clsObj = typeof clsOrGrade === 'string' ? { qa_grade_key: clsOrGrade } : clsOrGrade;
-  const band = resolveClassBand(clsObj);
+  // A class whose name gives no single range may hold several levels; its stored range is only a guess.
+  const band = clsObj?.name && !joiningRange(clsObj) ? null : resolveClassBand(clsObj);
   const entryGrade = band
     ? `${band.lvl} ${band.low}`
     : canonicalGrade(clsObj?.qa_grade_key) ?? canonicalGrade(clsObj?.name);

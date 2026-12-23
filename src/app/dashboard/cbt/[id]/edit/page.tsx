@@ -6,6 +6,7 @@ import { useParams, useRouter } from 'next/navigation';
 import Link from 'next/link';
 import { useAuth } from '@/contexts/auth-context';
 import { createClient } from '@/lib/supabase/client';
+import { isClosedClass } from '@/lib/classes/naming';
 import { toast } from 'sonner';
 import {
     ArrowLeftIcon, PlusIcon, TrashIcon,
@@ -157,7 +158,7 @@ export default function EditExamPage() {
             .order('name');
         if (profile.role === 'teacher') classQuery = classQuery.eq('teacher_id', profile.id);
         classQuery.then(({ data }) => setAvailableClasses(
-            ((data ?? []) as AssessmentClassOption[]).filter(item => item.status !== 'archived'),
+            (data ?? []) as AssessmentClassOption[],
         ));
     }, [profile?.id, authLoading, id]);
 
@@ -590,7 +591,7 @@ export default function EditExamPage() {
                                 className="sm:col-span-2 rounded-xl border border-border bg-card px-3.5 py-2.5 text-sm text-foreground focus:outline-none focus:border-emerald-500"
                             >
                                 <option value="">Choose class…</option>
-                                {availableClasses
+                                {availableClasses.filter(c => !isClosedClass(c) || c.id === originalClassId)
                                     .filter(item => (!examSchoolId || item.school_id === examSchoolId)
                                         && (!form.program_id || !item.program_id || item.program_id === form.program_id))
                                     .map(item => (
@@ -733,7 +734,7 @@ export default function EditExamPage() {
                                                     className="w-full px-3 py-2.5 bg-background border border-border rounded-xl text-sm text-foreground focus:outline-none focus:border-emerald-500"
                                                 >
                                                     <option value="">Choose class…</option>
-                                                    {availableClasses
+                                                    {availableClasses.filter(c => !isClosedClass(c) || c.id === originalClassId)
                                                         .filter(item => (!examSchoolId || item.school_id === examSchoolId)
                                                             && (!form.program_id || !item.program_id || item.program_id === form.program_id))
                                                         .map(item => (

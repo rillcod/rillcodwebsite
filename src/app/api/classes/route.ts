@@ -63,6 +63,13 @@ async function teacherCanOwnSchool(admin: ReturnType<typeof adminClient>, teache
     .eq('teacher_id', teacherId).eq('school_id', schoolId).maybeSingle();
   return !!assignment;
 }
+/** Classes this person chose to keep off their own list. */
+async function hiddenClassIds(admin: ReturnType<typeof adminClient>, userId: string): Promise<Set<string>> {
+  const { data } = await admin.from('portal_users').select('metadata').eq('id', userId).maybeSingle();
+  const ids = (data?.metadata as { hidden_classes?: unknown } | null)?.hidden_classes;
+  return new Set(Array.isArray(ids) ? ids as string[] : []);
+}
+
 // ─────────────────────────────────────────────────────────────────────────────
 // GET /api/classes
 // Returns classes visible to the current user with accurate student counts.
@@ -78,6 +85,8 @@ export async function GET(request: NextRequest) {
     const admin = adminClient();
     const { searchParams } = new URL(request.url);
     const schoolFilter = searchParams.get('school_id');
+    // A class put away stays out of every list and dropdown; only screens about past work ask for it.
+    const withPutAway = searchParams.get('put_away') === 'include';
     // ?mine=true: for teacher role, return only classes they personally teach
     const mineOnly = searchParams.get('mine') === 'true';
 
@@ -133,6 +142,8 @@ export async function GET(request: NextRequest) {
         }
       }
     }
+
+    if (!withPutAway) query = query.or('status.is.null,status.not.in.(completed,cancelled)') as any;
 
     const termFilter = searchParams.get('term_id');
     if (termFilter) {
@@ -282,6 +293,7 @@ export async function GET(request: NextRequest) {
     });
 
     const canonicalTermObj = canonicalTerm as { id?: string; academic_year?: string; term_label?: string; term_number?: number } | null;
+    const hiddenIds = await hiddenClassIds(admin, caller.id);
     const enriched = classData.map((c: any) => {
       const enrType = c.academic_offerings?.enrollment_type ?? null;
       const isTermly = !enrType || enrType === 'school' || enrType === 'online';
@@ -304,6 +316,7 @@ export async function GET(request: NextRequest) {
           : null);
       return {
         ...c,
+        hidden: hiddenIds.has(c.id),
         current_course_id: resolvedCourseId,
         current_course: resolvedCourse,
         program_id: c.program_id || resolvedCourse?.program_id || planCourse?.program_id || c.academic_offerings?.programme_id || null,
@@ -321,6 +334,25 @@ export async function GET(request: NextRequest) {
   } catch (err: any) {
     return NextResponse.json({ error: err.message || 'Unexpected error' }, { status: 500 });
   }
+}
+
+// PATCH /api/classes — hide a class from my own list, or show it again. Nobody else's list changes.
+export async function PATCH(request: NextRequest) {
+  const caller = await getCaller();
+  if (!caller) return NextResponse.json({ error: 'Staff access required' }, { status: 403 });
+  const body = await request.json().catch(() => ({}));
+  if (typeof body.class_id !== 'string' || typeof body.hidden !== 'boolean') {
+    return NextResponse.json({ error: 'Choose a class to hide or show.' }, { status: 400 });
+  }
+  const admin = adminClient();
+  const { data: me, error: readError } = await admin.from('portal_users').select('metadata').eq('id', caller.id).maybeSingle();
+  if (readError || !me) return NextResponse.json({ error: 'Your list could not be read. Please try again.' }, { status: 500 });
+  const metadata = me.metadata && typeof me.metadata === 'object' && !Array.isArray(me.metadata) ? me.metadata as Record<string, any> : {};
+  const hidden = new Set<string>(Array.isArray(metadata.hidden_classes) ? metadata.hidden_classes : []);
+  if (body.hidden) hidden.add(body.class_id); else hidden.delete(body.class_id);
+  const { error } = await admin.from('portal_users').update({ metadata: { ...metadata, hidden_classes: [...hidden] } }).eq('id', caller.id);
+  if (error) return NextResponse.json({ error: 'Your list could not be saved. Please try again.' }, { status: 500 });
+  return NextResponse.json({ success: true });
 }
 
 // ─────────────────────────────────────────────────────────────────────────────

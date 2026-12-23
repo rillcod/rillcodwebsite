@@ -466,7 +466,7 @@ function ResultsPageInner() {
                     // Teacher: fetch assigned schools + accessible classes via API & direct teacher_id lookup
                     const [schRes, apiClassesRes, classRes] = await Promise.all([
                         fetchJsonWithTimeout('/api/schools', { data: [] }, 'results assigned schools'),
-                        fetchJsonWithTimeout('/api/classes', { data: [] }, 'results accessible classes'),
+                        fetchJsonWithTimeout('/api/classes?put_away=include', { data: [] }, 'results accessible classes'),
                         withTimeout(
                             db.from('classes').select('id, school_id').eq('teacher_id', profile!.id),
                             { data: [], error: null },

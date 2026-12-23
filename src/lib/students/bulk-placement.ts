@@ -1,4 +1,4 @@
-import { bandCoversGrade, canonicalGrade, classGradeRange, fixedBand, isClosedClass } from '@/lib/classes/naming';
+import { bandCoversGrade, canonicalGrade, classGradeRange, fixedBand, isClosedClass, mixedGrades } from '@/lib/classes/naming';
 
 export type BulkPlacementClass = {
   id?: string;
@@ -19,6 +19,8 @@ export function bulkGradeBand(grade: string | null | undefined): string | null {
 }
 
 export function bulkClassCoversGrade(cls: BulkPlacementClass, grade: string): boolean {
+  const mixed = mixedGrades(cls.name);
+  if (mixed) return mixed.includes(canonicalGrade(grade) ?? '');
   const range = classGradeRange({ ...cls, qa_grade_band: null });
   if (range) return bandCoversGrade(range, grade);
   const band = bulkGradeBand(grade);

@@ -6,6 +6,7 @@ import { useRouter } from 'next/navigation';
 import Link from 'next/link';
 import { useAuth } from '@/contexts/auth-context';
 import { createClient } from '@/lib/supabase/client';
+import { isClosedClass } from '@/lib/classes/naming';
 import {
   ArrowLeftIcon, ClipboardDocumentListIcon, CalendarIcon,
   CheckIcon, ExclamationTriangleIcon, ArrowPathIcon, PlusIcon, TrashIcon,
@@ -277,7 +278,7 @@ export default function NewAssignmentPage() {
       const { data: classData, error: classError } = await classQuery;
       if (classError) throw classError;
       setAvailableClasses(((classData ?? []) as AssignmentClassOption[])
-        .filter(item => item.status !== 'archived'));
+        .filter(item => !isClosedClass(item)));
 
       let query = db
         .from('courses')

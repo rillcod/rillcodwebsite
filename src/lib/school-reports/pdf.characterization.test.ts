@@ -204,4 +204,13 @@ describe('buildSchoolReportPdfDefinition', () => {
     expect(text).not.toContain('Learner roster is not included');
     expect(text).not.toContain('No learner records are included');
   });
+
+  it('says nothing about an invoice when billing is left out of the report', () => {
+    const report = fixtureReport();
+    const text = (excludeBilling: boolean) => collectText(buildSchoolReportPdfDefinition({
+      ...report, design: { ...(report.design as object), excludeBilling },
+    } as SchoolPerformanceReportRow)).join(' | ');
+    expect(/outstanding balance/i.test(text(false))).toBe(true);
+    expect(/outstanding balance/i.test(text(true))).toBe(false);
+  });
 });

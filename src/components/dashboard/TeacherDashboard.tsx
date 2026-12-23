@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import { createClient } from '@/lib/supabase/client';
+import { isClosedClass } from '@/lib/classes/naming';
 import { useAuth } from '@/contexts/auth-context';
 import {
   AcademicCapIcon,
@@ -113,7 +114,7 @@ export default function TeacherDashboard({
         if (cancelled) return;
         const rawClasses = Array.isArray(classesRes?.data) ? classesRes.data : [];
         const list: TeacherClassCard[] = rawClasses
-          .filter((c: any) => !c.status || c.status === 'active')
+          .filter((c: any) => !isClosedClass(c) && !c.hidden)
           .map((c: any) => ({
             id: c.id,
             name: c.name,

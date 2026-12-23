@@ -55,7 +55,7 @@ export default function QuickClassPlacementModal({
     const db = createClient();
     db.from('classes')
       .select('id, name, school_id, qa_grade_key, current_students, max_students, schools(name)')
-      .eq('status', 'active')
+      .not('status', 'in', '(completed,cancelled)')
       .order('name', { ascending: true })
       .limit(250)
       .then(({ data, error: dbErr }) => {

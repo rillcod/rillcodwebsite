@@ -3,7 +3,8 @@ import { logAudit } from '@/lib/audit/log';
 import { createEngagementAdminClient } from '@/lib/supabase/admin';
 import { createClient as createServerClient } from '@/lib/supabase/server';
 import { ensureStudentCardIssued } from '@/lib/cards/auto-issue';
-import { cleanGrade } from '@/lib/classes/naming';
+import { cleanGrade, joiningRange } from '@/lib/classes/naming';
+import { gradeThatFits } from '@/lib/classes/add-learners';
 import {
   BulkClassResolverError,
   createBulkClassResolver,
@@ -1009,16 +1010,16 @@ export async function PATCH(request: Request) {
 
       const { data: users } = await supabaseAdmin
         .from('portal_users')
-        .select('id, primary_teacher_id, school_id')
+        .select('id, primary_teacher_id, school_id, grade')
         .in('email', emails)
         .eq('role', 'student')
         .eq('is_deleted', false);
 
       // Skip students protected by a different teacher
-      const allowedIds = (users ?? [])
+      const allowed = (users ?? [])
         .filter((u: any) => canAccessSchool(patchCaller, assignedSchoolIds, u.school_id))
-        .filter((u: any) => !u.primary_teacher_id || u.primary_teacher_id === cls.teacher_id)
-        .map((u: any) => u.id);
+        .filter((u: any) => !u.primary_teacher_id || u.primary_teacher_id === cls.teacher_id);
+      const allowedIds = allowed.map((u: any) => u.id);
       const protectedCount = (users ?? []).length - allowedIds.length;
 
       if (allowedIds.length === 0) {
@@ -1033,7 +1034,6 @@ export async function PATCH(request: Request) {
         class_id: classId,
         school_id: cls.school_id,
         section_class: cls.name,
-        grade: cleanGrade(cls.qa_grade_key || cls.qa_grade_band) || null,
         primary_teacher_id: cls.teacher_id ?? null,
         updated_at: new Date().toISOString(),
       }).in('id', allowedIds).eq('role', 'student');
@@ -1042,11 +1042,22 @@ export async function PATCH(request: Request) {
       // Keep students shadow table in sync
       await supabaseAdmin.from('students').update({
         current_class: cls.name,
-        grade: cleanGrade(cls.qa_grade_key || cls.qa_grade_band) || null,
-        grade_level: cleanGrade(cls.qa_grade_key || cls.qa_grade_band) || null,
         section: cls.name,
         school_id: cls.school_id,
       }).in('user_id', allowedIds);
+
+      // Joining a class keeps each learner's own grade; only a grade outside the class moves to the nearest one it has.
+      const byGrade = new Map<string, string[]>();
+      for (const u of allowed as any[]) {
+        const fits = gradeThatFits(u.grade, joiningRange(cls));
+        if (fits && fits !== u.grade) byGrade.set(fits, [...(byGrade.get(fits) ?? []), u.id]);
+      }
+      const gradeSaves = await Promise.all([...byGrade].flatMap(([grade, ids]) => [
+        supabaseAdmin.from('portal_users').update({ grade }).in('id', ids).eq('role', 'student'),
+        supabaseAdmin.from('students').update({ grade, grade_level: grade }).in('user_id', ids),
+      ]));
+      const gradeError = gradeSaves.find((r) => r.error)?.error;
+      if (gradeError) throw gradeError;
 
       // Keep identity_cards class_id in sync so card studio shows correct class grouping
       await supabaseAdmin.from('identity_cards').update({

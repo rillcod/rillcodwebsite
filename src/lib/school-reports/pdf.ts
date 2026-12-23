@@ -449,7 +449,8 @@ export function buildSchoolReportPdfDefinition(
           // used to read "Term invoice: N0 - 1 invoice(s) on file" and could
           // reasonably conclude they had been billed nothing. The invoiced total
           // now rides along in the note so both figures are present and named.
-          compactMetric(
+          // A school whose report leaves billing out is not told about a missing invoice.
+          ...(design.excludeBilling ? [] : [compactMetric(
             'Outstanding balance',
             snapshot.finance.attached
               ? formatMoney(snapshot.finance.totalOutstanding, snapshot.finance.currency, reportPolicy.finance.locale)
@@ -458,7 +459,7 @@ export function buildSchoolReportPdfDefinition(
               ? `${countNoun(snapshot.finance.invoiceCount, 'invoice')} · ${formatMoney(snapshot.finance.totalInvoiced, snapshot.finance.currency, reportPolicy.finance.locale)} invoiced`
               : 'Pending invoice',
             snapshot.finance.attached ? '#2563eb' : '#b42318',
-          ),
+          )]),
         ],
         columnGap: 8,
         margin: [0, 0, 0, 6],

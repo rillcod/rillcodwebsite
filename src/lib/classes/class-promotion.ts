@@ -11,6 +11,9 @@ import {
   canonicalTier,
   classGradeRange,
   inferProgramme,
+  joiningRange,
+  mixedGrades,
+  mixesLevels,
   parseBandLabel,
   parseGrades,
   SINGLE_GRADES,
@@ -113,6 +116,8 @@ export function inferClassGradeAnchor(cls: {
 }): string | null {
   const key = canonicalGrade(cls.qa_grade_key);
   if (key) return key;
+  // No single grade speaks for a class that spans levels.
+  if (mixedGrades(cls.name)) return null;
   const band: CanonicalBand | null =
     classGradeRange(cls) ?? parseBandLabel(cls.qa_grade_key);
   if (band) return band.low === band.high ? `${band.lvl} ${band.low}` : `${band.lvl} ${band.low}`;
@@ -137,6 +142,8 @@ export function pickDestinationClass(
     targetGrade: string;
     preferTeacherId?: string | null;
     excludeClassId?: string | null;
+    /** The learner's own class holds several levels, so moving up a grade does not mean leaving it. */
+    ownMixesLevels?: boolean;
   },
 ): PromotionClassRow | null {
   const { pool } = buildBulkPlacementPool(candidates, {
@@ -145,6 +152,12 @@ export function pickDestinationClass(
     programName: opts.programName,
     termId: opts.termId,
   });
+
+  if (opts.ownMixesLevels) {
+    const own = pool.find((c) => c.id === opts.excludeClassId);
+    const named = mixedGrades(own?.name);
+    if (own && (!named || named.includes(opts.targetGrade))) return own as PromotionClassRow;
+  }
 
   // "Basic 5" is a closer match than "Basic 1-6".
   const width = (c: PromotionClassRow) => { const range = classGradeRange(c); return range ? range.high - range.low : 9; };
@@ -158,6 +171,9 @@ export function pickDestinationClass(
       (!own || width(c) < width(own)),
   );
   otherMatches.sort((a, b) => width(a) - width(b));
+  // A class whose name gives no grade, such as an AI class, is only used when no other class fits.
+  const byName = otherMatches.filter((c) => !c.name || joiningRange(c) || mixedGrades(c.name));
+  if (byName.length > 0) otherMatches.splice(0, otherMatches.length, ...byName);
   if (otherMatches.length > 0) {
     if (opts.preferTeacherId) {
       const owned = otherMatches.find((c) => c.teacher_id === opts.preferTeacherId);
@@ -187,6 +203,7 @@ function pickPromotionDestination(
   programName: string | null | undefined,
   programs: ProgrammeCatalogRow[] | undefined,
   overrideDest: PromotionClassRow | null,
+  ownMixesLevels: boolean,
 ): { dest: PromotionClassRow | null; programme: ReturnType<typeof resolveDestinationProgrammeForPromotion> } {
   const programme = resolveDestinationProgrammeForPromotion({
     fromGrade,
@@ -208,6 +225,7 @@ function pickPromotionDestination(
     targetGrade: toGrade,
     preferTeacherId: sourceClass.teacher_id,
     excludeClassId: sourceClass.id,
+    ownMixesLevels: ownMixesLevels && !programme.programme_transition,
   });
 
   return { dest, programme };
@@ -223,9 +241,13 @@ export function buildClassPromotionPlan(input: {
   youngToTeenExitGrade?: YoungToTeenExitGrade;
   /** Move learners up even when they are already settled for the session. */
   includeSettled?: boolean;
+  /** Grades of everyone in the class, when `students` is only some of them. */
+  classGrades?: Array<string | null | undefined>;
 }): ClassPromotionPlan {
   const blocked: string[] = [];
-  const anchor = inferClassGradeAnchor(input.sourceClass);
+  // In a class that spans levels only each learner's own grade counts.
+  const mixed = mixesLevels(input.sourceClass, input.classGrades ?? input.students.map((s) => s.grade));
+  const anchor = mixed ? null : inferClassGradeAnchor(input.sourceClass);
   const sourceProgramme =
     canonicalTier(input.programName)
     ?? inferProgramme(input.sourceClass.name, parseGrades(input.sourceClass.name));
@@ -233,7 +255,7 @@ export function buildClassPromotionPlan(input: {
     sourceProgramme === YOUNG_PROGRAMME
       ? input.youngToTeenExitGrade ?? DEFAULT_YOUNG_TO_TEEN_EXIT_GRADE
       : null;
-  if (!anchor) {
+  if (!anchor && !mixed) {
     blocked.push('Could not read a grade level for this class. Set the class grade band first.');
   }
 
@@ -332,6 +354,7 @@ export function buildClassPromotionPlan(input: {
       input.programName,
       input.programs,
       overrideDest,
+      mixed,
     );
 
     if (!dest) {
