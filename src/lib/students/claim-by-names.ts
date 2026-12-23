@@ -1,3 +1,4 @@
+import { readGradeHeading } from '@/lib/students/bulk-grade';
 import { allRows } from '@/lib/supabase/fetch-all-rows';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { cleanStudentName, duplicateNameKey } from '@/lib/students/clean-name';
@@ -32,6 +33,7 @@ export function parsePastedStudentNames(raw: string | string[]): string[] {
   const seen = new Set<string>();
   const out: string[] = [];
   for (const line of lines) {
+    if (readGradeHeading(line)) continue;
     const cleaned = cleanStudentName(line);
     if (!cleaned) continue;
     const key = normalizeDisplayName(cleaned);

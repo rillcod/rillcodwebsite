@@ -14,7 +14,7 @@ import {
   canonicalGrade,
   composeClassName,
 } from '@/lib/classes/naming';
-import { isBulkGradeHeader, parseBulkGrade, stripBulkGrade } from '@/lib/students/bulk-grade';
+import { gradeLast, parseBulkGrade, readGradeHeading, stripBulkGrade } from '@/lib/students/bulk-grade';
 import { bulkClassCoversGrade, bulkGradeBand, buildBulkPlacementPool } from '@/lib/students/bulk-placement';
 import { duplicateNameKey } from '@/lib/students/clean-name';
 import {
@@ -152,28 +152,31 @@ function buildStudentList(rawLines: string[], fallbackClass?: string): Generated
   let contextClass: string | null = null;
   let contextArm: string | null = null;
 
+  const lines: Array<{ text: string; grade: string | null; arm: string | null }> = [];
   for (const raw of rawLines) {
-    const line = raw.trim();
+    const heading = readGradeHeading(raw, contextClass);
+    if (heading) {
+      contextClass = heading.grade;
+      contextArm = heading.arm;
+    }
+    // Names may sit on the heading line itself: "JSS 2: Ada Obi, Sam Agha".
+    for (const text of heading ? heading.names.split(',') : [raw]) lines.push({ text: gradeLast(text.trim()), grade: contextClass, arm: contextArm });
+  }
+
+  for (const { text: line, grade: headingGrade, arm: headingArm } of lines) {
     if (!line) continue;
 
-    if (isBulkGradeHeader(line)) {
-      const parsed = parseBulkGrade(line);
-      contextClass = parsed?.grade ?? null;
-      contextArm = parsed?.arm ?? null;
-      continue;
-    }
-
     const inline = parseBulkGrade(line);
-    const namePart = inline ? stripBulkGrade(line) : line;
+    const namePart = inline ? stripBulkGrade(line).replace(/[\s,\-–—(]+\)?$/, '') : line;
     if (!namePart) continue;
 
     // Priority: inline class > header context > fallback default class
-    const resolvedClass = inline?.grade ?? contextClass ?? canonicalGrade(fallbackClass) ?? undefined;
+    const resolvedClass = inline?.grade ?? headingGrade ?? canonicalGrade(fallbackClass) ?? undefined;
     const first = extractFirstName(namePart);
     const email = makeEmail(first, usedEmails);
     usedEmails.add(email);
 
-    students.push({ id: nextId(), full_name: namePart, email, password: generatePassword(), class_name: resolvedClass || undefined, class_arm: inline?.arm || contextArm || undefined });
+    students.push({ id: nextId(), full_name: namePart, email, password: generatePassword(), class_name: resolvedClass || undefined, class_arm: inline?.arm || (inline ? null : headingArm) || undefined });
   }
   return students;
 }

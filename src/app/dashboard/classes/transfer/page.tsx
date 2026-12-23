@@ -48,6 +48,8 @@ export default function ClassTransferPage() {
   // pre-tick that student once the source roster loads — so the teacher lands ready to pick a
   // destination and move, no hunting required.
   const preselectStudent = searchParams.get('student');
+  // Opened from a class, so the way back is that class.
+  const cameFrom = searchParams.get('from');
   const preselectApplied = useRef(false);
 
   const [students, setStudents] = useState<StudentRow[]>([]);
@@ -291,12 +293,12 @@ export default function ClassTransferPage() {
           </p>
         </div>
         <div className="flex w-full flex-wrap items-center gap-2 sm:w-auto">
-          <Link href="/dashboard/classes/transfer-requests" className="inline-flex items-center gap-2 self-start rounded-xl border border-amber-500/30 bg-amber-500/10 px-4 py-2.5 text-sm font-bold text-amber-600 dark:text-amber-400 transition-colors">
+          <Link href={`/dashboard/classes/transfer-requests${cameFrom ? `?class=${cameFrom}` : ''}`} className="inline-flex items-center gap-2 self-start rounded-xl border border-amber-500/30 bg-amber-500/10 px-4 py-2.5 text-sm font-bold text-amber-600 dark:text-amber-400 transition-colors">
             <ArrowsRightLeftIcon className="h-4 w-4" /> Ownership Requests
           </Link>
-          <Link href="/dashboard/classes"
+          <Link href={cameFrom ? `/dashboard/classes/${cameFrom}?operation=roster` : '/dashboard/classes'}
             className="inline-flex items-center gap-2 self-start rounded-xl border border-border bg-card px-4 py-2.5 text-sm font-bold text-foreground transition-colors hover:border-primary/50">
-            <ArrowLeftIcon className="h-4 w-4" /> Back to Classes
+            <ArrowLeftIcon className="h-4 w-4" /> {cameFrom ? 'Back to class' : 'Back to Classes'}
           </Link>
         </div>
       </div>

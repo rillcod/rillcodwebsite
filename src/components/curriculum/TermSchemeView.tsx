@@ -1,12 +1,14 @@
 'use client';
 
 import Link from 'next/link';
+import { useSearchParams } from 'next/navigation';
 import { useCallback, useEffect, useState } from 'react';
 import { SchemeDatesForm } from '@/components/curriculum/SchemeDatesForm';
 import {
-  schemeHtml, schemeMessage, schemeRows, schemeSummary, WEEK_KIND_LABELS, weeksToConfirm,
-  type CarriedTopic, type SchemeDate, type SchemeWeek, type TermScheme,
+  byNeed, NEEDS_ATTENTION, schemeCoverage, schemeHtml, schemeMessage, schemeRows, schemeSummary, WEEK_KIND_LABELS, weeksToConfirm,
+  type CarriedTopic, type CoverageRow, type SchemeDate, type SchemeWeek, type TermScheme,
 } from '@/lib/academic/term-scheme';
+import { buildClassTeachingHref, buildCurriculumHref, buildSchemeHref } from '@/lib/curriculum/href';
 import { printHtml } from '@/lib/print/print-document';
 
 /** Present only for an administrator or the class's own teacher. */
@@ -17,6 +19,9 @@ export interface SchemeStaff {
   termStart: string | null;
   termEnd: string | null;
   hasNextTerm: boolean;
+  lastTerm?: string | null;
+  courseId?: string | null;
+  programId?: string | null;
   notes: string[];
 }
 export type Scheme = TermScheme & { learners: string[]; staff?: SchemeStaff };
@@ -45,6 +50,9 @@ interface Payload {
   term: string | null;
   schemes: Scheme[];
   wholeSchool: boolean;
+  office?: boolean;
+  /** Every class in every school; only for an administrator who has not chosen a school. */
+  overview?: { termLabel: string; rows: CoverageRow[] } | null;
 }
 
 const BUTTON = 'inline-flex min-h-11 touch-manipulation items-center justify-center rounded-xl border border-border bg-card px-4 text-sm font-semibold text-foreground hover:bg-muted';
@@ -141,20 +149,81 @@ function Week({ week, now, staff, busy, onTaught, onCarry }: {
   );
 }
 
+/** Which classes will miss something, most urgent first. A tap opens the class. */
+function CoverageList({ rows, title, chosen, showSchool, waiting, onOpen }: {
+  rows: CoverageRow[]; title: string; chosen?: string; showSchool: boolean; waiting: boolean; onOpen: (row: CoverageRow) => void;
+}) {
+  const [all, setAll] = useState(false);
+  const need = rows.filter((row) => NEEDS_ATTENTION.includes(row.coverage.level));
+  const shown = all ? rows : need.slice(0, 8);
+  return (
+    <section aria-busy={waiting} className={`overflow-hidden rounded-2xl border border-border bg-card ${waiting ? 'pointer-events-none opacity-60' : ''}`}>
+      <div className="p-4 sm:px-6">
+        <h2 className="font-bold">{title}</h2>
+        <p className="text-sm text-muted-foreground">{need.length ? `${need.length} of ${rows.length} classes need attention.` : `All ${rows.length} classes are on track.`}</p>
+      </div>
+      {shown.length > 0 && (
+        <ul className="divide-y divide-border border-t border-border">
+          {shown.map((row) => (
+            <li key={row.id ?? row.classId}>
+              <button type="button" onClick={() => onOpen(row)} aria-current={row.id === chosen ? 'true' : undefined}
+                className={`grid min-h-14 w-full gap-x-6 px-4 py-2.5 text-left text-sm hover:bg-muted sm:grid-cols-2 sm:items-center sm:px-6 ${row.id === chosen ? 'bg-primary/10' : ''}`}>
+                <span className="min-w-0">
+                  <span className="block break-words font-semibold">{row.className}</span>
+                  {(showSchool || row.teacher) && <span className="block break-words text-xs text-muted-foreground">{[showSchool && row.schoolName, row.teacher].filter(Boolean).join(' · ')}</span>}
+                </span>
+                <span className={NEEDS_ATTENTION.includes(row.coverage.level) ? 'font-semibold text-amber-800 dark:text-amber-300' : 'text-muted-foreground'}>{row.coverage.words}</span>
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+      {rows.length > shown.length || all ? (
+        <button type="button" onClick={() => setAll((on) => !on)} className="flex min-h-11 w-full items-center border-t border-border px-4 text-sm font-semibold text-primary hover:bg-muted sm:px-6">{all ? 'Show fewer' : `Show all ${rows.length}`}</button>
+      ) : null}
+    </section>
+  );
+}
+
 /** What each class learns this term, for every kind of login. */
 export function TermSchemeView() {
-  // The dashboard opens this page on one class: ?school=…&class=…
-  const [asked] = useState(() => new URLSearchParams(typeof window === 'undefined' ? '' : window.location.search));
+  // Other pages open this one on a class: ?school=…&term=…&class=…&plan=…
+  const params = useSearchParams();
+  const [asked] = useState(() => new URLSearchParams(params.toString()));
   const [schoolId, setSchoolId] = useState(asked.get('school') ?? '');
-  const [term, setTerm] = useState('');
-  const [picked, setPicked] = useState('');
+  const [term, setTerm] = useState(asked.get('term') ?? '');
+  const [picked, setPicked] = useState(asked.get('plan') ?? '');
+  const [cameFrom, setCameFrom] = useState<{ key: string; label: string } | null>(null);
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState<string | null>(null);
+  // Moving to another term keeps the same class open.
+  const [follow, setFollow] = useState(asked.get('class') ?? '');
   const [settingDates, setSettingDates] = useState(false);
   const { data, problem, loading, retry } = useTermScheme(schoolId, term);
   const schemes = data?.schemes ?? [];
-  const scheme = schemes.find((item) => (picked ? item.id === picked : item.classId === asked.get('class'))) ?? schemes[0];
+  const scheme = schemes.find((item) => item.id === picked) ?? schemes.find((item) => item.classId === follow) ?? schemes[0];
+  const missing = !loading && schemes.length > 0 && !!follow && !schemes.some((item) => item.classId === follow || item.id === picked);
+  const shownPlan = scheme?.id ?? '';
+  const shownClass = scheme?.classId ?? '';
+  // The address always names what is on screen, so Back, refresh and a copied link return to it.
+  useEffect(() => {
+    if (!data || loading) return;
+    const here = buildSchemeHref({ schoolId: data.office ? schoolId : data.schoolId, term, classId: shownClass, planId: shownPlan });
+    if (window.location.pathname + window.location.search !== here) window.history.replaceState(window.history.state, '', here);
+  }, [data, loading, schoolId, term, shownClass, shownPlan]);
   const behind = scheme?.staff ? weeksToConfirm(scheme) : [];
+  const cover = scheme?.staff ? schemeCoverage(scheme) : null;
+  const termOver = cover?.level === 'unfinished' || (cover?.level === 'silent' && scheme?.weeksLeft === 0);
+  const mine = schemes.filter((item) => item.staff).map((item): CoverageRow => ({
+    id: item.id, classId: item.classId, className: item.className, courseTitle: item.courseTitle, schoolId: data?.schoolId ?? '', schoolName: item.schoolName, teacher: '', coverage: schemeCoverage(item),
+  })).sort(byNeed);
+  const openClass = (row: CoverageRow) => {
+    if (!row.id) { window.location.assign(buildClassTeachingHref({ classId: row.classId })); return; }
+    if (row.schoolId) setSchoolId(row.schoolId);
+    setPicked(row.id);
+    setFollow(row.classId);
+    document.getElementById('class-scheme')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  };
   const print = (list: Scheme[]) => void printHtml(schemeHtml(list, window.location.origin));
 
   const change = async (job: Promise<string | null>) => {
@@ -168,6 +237,11 @@ export function TermSchemeView() {
     if (!scheme) return;
     const kept = scheme.weeks.filter((item) => item.carried && item.week !== week).map((item) => item.week);
     void change(savePlan(scheme.id, { plan_data: { carried_weeks: on ? [...kept, week] : kept } }));
+  };
+  const passOnRest = () => {
+    if (!scheme || !cover) return;
+    const kept = scheme.weeks.filter((item) => item.carried).map((item) => item.week);
+    void change(savePlan(scheme.id, { plan_data: { carried_weeks: [...kept, ...cover.open] } }));
   };
   const finishCarried = (item: CarriedTopic) => {
     if (scheme) void change(saveTaught(scheme.classId, item.planId, [item.week], scheme.staff?.sessions ?? 1, !item.taught));
@@ -190,22 +264,22 @@ export function TermSchemeView() {
         <div className="grid gap-3 sm:grid-cols-3">
           {data.schools.length > 1 && (
             <label className="space-y-1 text-sm font-medium">School
-              <select value={schoolId || data.schoolId || ''} onChange={(e) => { setSchoolId(e.target.value); setTerm(''); setPicked(''); }} className={FIELD}>
-                {!data.schoolId && <option value="">Choose a school</option>}
+              <select value={data.office ? schoolId : schoolId || data.schoolId || ''} onChange={(e) => { setSchoolId(e.target.value); setTerm(''); setPicked(''); setFollow(''); setCameFrom(null); }} className={FIELD}>
+                {(data.office || !data.schoolId) && <option value="">{data.office ? 'All schools' : 'Choose a school'}</option>}
                 {data.schools.map((school) => <option key={school.id} value={school.id}>{school.name}</option>)}
               </select>
             </label>
           )}
           {data.terms.length > 1 && (
             <label className="space-y-1 text-sm font-medium">Term
-              <select value={data.term ?? ''} onChange={(e) => { setTerm(e.target.value); setPicked(''); }} className={FIELD}>
+              <select value={data.term ?? ''} onChange={(e) => { setTerm(e.target.value); setCameFrom(null); setFollow(scheme?.classId ?? ''); setPicked(''); }} className={FIELD}>
                 {data.terms.map((item) => <option key={item.key} value={item.key}>{item.label}</option>)}
               </select>
             </label>
           )}
           {schemes.length > 1 && (
             <label className="space-y-1 text-sm font-medium">Class
-              <select value={scheme?.id ?? ''} onChange={(e) => setPicked(e.target.value)} className={FIELD}>
+              <select value={scheme?.id ?? ''} onChange={(e) => { setPicked(e.target.value); setFollow(schemes.find((item) => item.id === e.target.value)?.classId ?? ''); }} className={FIELD}>
                 {schemes.map((item) => (
                   <option key={item.id} value={item.id}>{item.learners.length ? `${item.learners.join(', ')} · ` : ''}{item.className} · {item.courseTitle}</option>
                 ))}
@@ -215,6 +289,12 @@ export function TermSchemeView() {
         </div>
       )}
 
+      {missing && <p role="status" className="rounded-2xl border border-amber-500/40 bg-amber-500/10 p-4 text-sm">The class you opened has no scheme of work for this term. Showing {scheme?.className} instead.</p>}
+      {cameFrom && !loading && (
+        <button type="button" className={BUTTON} onClick={() => { setTerm(cameFrom.key); setPicked(''); setFollow(scheme?.classId ?? follow); setCameFrom(null); }}>Back to {cameFrom.label}</button>
+      )}
+      {!problem && mine.length > 1 && <CoverageList title="Which classes to look at first" rows={mine} chosen={scheme?.id} showSchool={false} waiting={loading} onOpen={openClass} />}
+
       {problem ? (
         <div role="alert" className="rounded-2xl border border-rose-500/40 bg-rose-500/10 p-5 text-sm text-rose-900 dark:text-rose-100">
           <p className="font-semibold">{problem}</p>
@@ -222,13 +302,15 @@ export function TermSchemeView() {
         </div>
       ) : loading && !data ? (
         <div role="status" aria-label="Loading the scheme of work" className="h-72 animate-pulse rounded-2xl border border-border bg-card" />
+      ) : !scheme && data?.overview ? (
+        <CoverageList title={`What has been taught, ${data.overview.termLabel}`} rows={data.overview.rows} showSchool waiting={loading} onOpen={openClass} />
       ) : !scheme ? (
         <div className="rounded-2xl border border-dashed border-border px-5 py-12 text-center">
           <p className="font-semibold">{data?.schools.length && !data.schoolId ? 'Choose a school to see its classes' : 'No scheme of work has been released yet'}</p>
           {!(data?.schools.length && !data.schoolId) && <p className="mt-1 text-sm text-muted-foreground">It shows here as soon as the class plan is published.</p>}
         </div>
       ) : (
-        <section className="overflow-hidden rounded-2xl border border-border bg-card">
+        <section id="class-scheme" className="scroll-mt-20 overflow-hidden rounded-2xl border border-border bg-card">
           <div className="flex flex-col gap-4 border-b border-border p-4 sm:flex-row sm:items-start sm:justify-between sm:p-6">
             <div className="min-w-0">
               <h2 className="break-words text-xl font-bold leading-tight">{scheme.courseTitle}</h2>
@@ -248,8 +330,9 @@ export function TermSchemeView() {
               {scheme.staff.notes.map((note) => <p key={note} className="leading-6">{note}</p>)}
               <div className="flex flex-wrap gap-2">
                 {scheme.staff.office && scheme.staff.termStart && <button type="button" aria-expanded={settingDates} onClick={() => setSettingDates((open) => !open)} className={BUTTON}>Start and test dates</button>}
+                <Link href={buildClassTeachingHref({ classId: scheme.classId, courseId: scheme.staff.courseId })} className={BUTTON}>Open class</Link>
                 <Link href={`/dashboard/lesson-plans/${scheme.id}`} className={BUTTON}>Change topics</Link>
-                {scheme.staff.office && <Link href="/dashboard/academic/build" className={BUTTON}>Main curriculum</Link>}
+                {scheme.staff.office && <Link href={buildCurriculumHref({ courseId: scheme.staff.courseId, programId: scheme.staff.programId })} className={BUTTON}>Main curriculum</Link>}
               </div>
               {settingDates && scheme.staff.office && (
                 <SchemeDatesForm key={scheme.id} scheme={scheme} others={schemes.filter((item) => item.id !== scheme.id && item.staff?.termStart)}
@@ -257,13 +340,34 @@ export function TermSchemeView() {
               )}
             </div>
           )}
-          {behind.length > 1 && (
-            <div className="flex flex-col gap-3 border-b border-border bg-emerald-500/10 p-4 text-sm sm:flex-row sm:items-center sm:justify-between sm:px-6">
-              <p className="leading-6">{behind.length} weeks have passed and are not marked as taught. If the class covered them all, mark them together. If not, tick each week below.</p>
-              <button type="button" disabled={busy || loading} className={`${BUTTON} shrink-0 disabled:opacity-50`}
-                onClick={() => void change(saveTaught(scheme.classId, scheme.id, behind, scheme.staff?.sessions ?? 1, true))}>
-                {busy ? 'Saving…' : `Mark all ${behind.length} as taught`}
-              </button>
+          {cover && cover.level !== 'done' && cover.level !== 'none' && (
+            <div className={`space-y-2 border-b border-border p-4 text-sm sm:px-6 ${NEEDS_ATTENTION.includes(cover.level) ? 'bg-amber-500/10' : 'bg-emerald-500/10'}`}>
+              <p className="font-semibold">{cover.words}</p>
+              {cover.next && !termOver && <p className="break-words leading-6">Teach next: <strong>{cover.next.topic}</strong> ({cover.next.from ? `from ${cover.next.from}` : `week ${cover.next.week}`})</p>}
+              {cover.level === 'tight' && scheme.staff?.hasNextTerm && <p className="leading-6">Join two short topics in one lesson, or move one to next term below.</p>}
+              {termOver && !scheme.staff?.hasNextTerm && <p className="leading-6">This was the last term of the session. Go over these topics before starting new ones.</p>}
+              {(behind.length > 0 || (termOver && scheme.staff?.hasNextTerm && cover.open.length > 0)) && (
+                <div className="flex flex-wrap gap-2">
+                  {behind.length > 0 && (
+                    <button type="button" disabled={busy || loading} className={`${BUTTON} disabled:opacity-50`}
+                      onClick={() => void change(saveTaught(scheme.classId, scheme.id, behind, scheme.staff?.sessions ?? 1, true))}>
+                      {busy ? 'Saving…' : behind.length === 1 ? `Week ${behind[0]} was taught` : behind.length === 2 ? 'Both past weeks were taught' : `All ${behind.length} past weeks were taught`}
+                    </button>
+                  )}
+                  {termOver && scheme.staff?.hasNextTerm && cover.open.length > 0 && (
+                    <button type="button" disabled={busy || loading} onClick={passOnRest} className={`${BUTTON} disabled:opacity-50`}>
+                      Move {cover.open.length === 1 ? 'this topic' : `these ${cover.open.length} topics`} to next term
+                    </button>
+                  )}
+                </div>
+              )}
+              {scheme.unsettled && scheme.staff?.lastTerm && (
+                <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+                  {cover.level !== 'unsettled' && <p className="leading-6">{scheme.unsettled.topics} from {scheme.unsettled.from} still to decide on.</p>}
+                  <button type="button" className={BUTTON} onClick={() => { const old = scheme.staff!.lastTerm!; setSchoolId(data?.schoolId ?? ''); setCameFrom({ key: data?.term ?? '', label: scheme.termLabel }); setTerm(old); setPicked(''); setFollow(scheme.classId); }}>Go to {scheme.unsettled.from}</button>
+                </div>
+              )}
+              {(behind.length > 1) && <p className="leading-6 text-muted-foreground">If only some were taught, tick those weeks below first.</p>}
             </div>
           )}
           {failed && <p role="alert" className="border-b border-border bg-rose-500/10 p-4 text-sm font-semibold text-rose-900 dark:text-rose-100 sm:px-6">{failed}</p>}
@@ -297,17 +401,20 @@ export function TermSchemeView() {
 export function ThisWeekInScheme({ schoolId = '' }: { schoolId?: string }) {
   const { data } = useTermScheme(schoolId, '');
   const running = (data?.schemes ?? []).filter((scheme) => scheme.state === 'running');
+  const need = (data?.overview?.rows ?? (data?.schemes ?? []).filter((scheme) => scheme.staff).map((scheme) => ({ coverage: schemeCoverage(scheme) })))
+    .filter((row) => NEEDS_ATTENTION.includes(row.coverage.level)).length;
   const rows = running.slice(0, 6).map((scheme) => ({ scheme, week: scheme.weeks.find((week) => week.week === scheme.currentWeek) })).filter((row) => row.week);
   return (
     <section className="rounded-2xl border border-border bg-card p-4 sm:p-5">
       <div className="flex items-center justify-between gap-3">
         <h2 className="font-bold">{rows.length ? 'What we are learning this week' : 'What we will learn this term'}</h2>
-        <Link href="/dashboard/scheme-of-work" className={`${BUTTON} shrink-0`}>See and print</Link>
+        <Link href={buildSchemeHref({ schoolId })} className={`${BUTTON} shrink-0`}>See and print</Link>
       </div>
+      {need > 0 && <p className="mt-2 text-sm font-semibold text-amber-800 dark:text-amber-300">{need} {need === 1 ? 'class has' : 'classes have'} topics to sort out so that nothing is missed.</p>}
       {rows.length > 0 && (
         <ul className="mt-3 space-y-2 text-sm">
           {rows.map(({ scheme, week }) => (
-            <li key={scheme.id} className="break-words"><span className="font-semibold">{week!.topic}</span> <span className="text-muted-foreground">· {scheme.className}, week {week!.week}</span></li>
+            <li key={scheme.id}><Link href={buildSchemeHref({ schoolId: schoolId || data?.schoolId, classId: scheme.classId, planId: scheme.id })} className="flex min-h-11 flex-wrap items-center gap-x-1 break-words hover:underline"><span className="font-semibold">{week!.topic}</span> <span className="text-muted-foreground">· {scheme.className}, week {week!.week}</span></Link></li>
           ))}
           {running.length > rows.length && <li className="text-muted-foreground">and {running.length - rows.length} more classes</li>}
         </ul>

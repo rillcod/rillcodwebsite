@@ -7,7 +7,7 @@ import { queueService } from '@/services/queue.service';
 import { buildRillcodTransactionalEmailHtml, escapeHtml } from '@/lib/email/rillcod-transactional-email';
 import { defaultRosterBillingPayload } from '@/lib/rosters/billing-sync';
 import { requiresTeacherTransferRequest } from '@/lib/students/transfer-policy';
-import { isSpecializedProgramRecord, reinstateStudentToClass } from '@/lib/students/reinstate-to-class';
+import { isSpecializedProgramRecord, reinstateStudentToClass, resyncClassCount } from '@/lib/students/reinstate-to-class';
 import { areSisterSchools, isSisterSchoolTransitionGrade } from '@/lib/schools/sister-school';
 import { isPasteClaimEnabled } from '@/lib/server/app-settings';
 import {
@@ -31,6 +31,7 @@ import { ensureStudentCardIssued } from '@/lib/cards/auto-issue';
 import { generateTempPassword } from '@/lib/utils/password';
 import { archivePortalCredential } from '@/lib/credentials/archive-registration-result';
 import { inferCanonicalEnrollmentTypeForClass } from '@/lib/academic/enrollment-type';
+import { gradeThatFits } from '@/lib/classes/add-learners';
 
 function previousFeederGrade(gradeKey?: string | null): string | null {
   const canon = canonicalGrade(gradeKey);
@@ -103,6 +104,10 @@ function resolveGradeForAction(
     : canonicalGrade(clsObj?.qa_grade_key) ?? canonicalGrade(clsObj?.name);
   const canonCurrent = canonicalGrade(currentGrade);
 
+  // Joining a class is not a promotion: a Basic 2 learner added to Basic 1-3 stays in Basic 2.
+  if (action === 'fit') {
+    return gradeThatFits(currentGrade, band) ?? entryGrade ?? null;
+  }
   if (action === 'retain') {
     return canonCurrent ?? entryGrade ?? null;
   }
@@ -335,9 +340,9 @@ export async function GET(
   let sisterSchoolMap = new Map<string, string>();
   let clsSchoolNameForGet: string | null = null;
 
-  if (caller.role === 'admin') {
-    // Admin sees every student — no school filter
-  } else if (cls?.school_id) {
+  // Everyone, admins included, adds from the class's own school. Offering every school
+  // was slow and could match a child with the same name somewhere else.
+  if (cls?.school_id) {
     // Scope to this class's school + sister schools (e.g. "Quincy Academy" <-> "Quincy Secondary")
     // where ONLY Basic 5 and Basic 6 transition students are surfaced below.
     const { data: allSchools } = await admin.from('schools').select('id, name');
@@ -454,7 +459,7 @@ export async function GET(
       const isFeederPromotion = isSisterSchoolFeeder || Boolean(studentGrade && feederSet.has(studentGrade.toLowerCase()));
       const isInClassBand = Boolean(classBand && studentGrade && bandCoversGrade(classBand, studentGrade));
       const isCrossGradePromotion = Boolean(classGrade && studentGrade && studentGrade.toLowerCase() !== classGrade.toLowerCase());
-      const suggestedGrade = resolveGradeForAction('promote', studentGrade, cls as any);
+      const suggestedGrade = resolveGradeForAction('fit', studentGrade, cls as any);
       // Session handover + specialized program unity: students moving up from feeder grades,
       // prior terms, grade bands, or Summer School / specialized programs can be unified directly.
       const requiresTransfer = (fromPriorTerm || isFeederPromotion || isInClassBand || isCrossGradePromotion || isSpecializedStudent || isSpecializedDest)
@@ -484,24 +489,15 @@ export async function GET(
       return 0;
     });
 
-  // Build school_classes summary so teachers can select any class in the same school to promote/demote from
-  const classBuckets = new Map<string, { id: string; name: string; qa_grade_key: string | null; teacher_name: string | null; student_count: number }>();
-  for (const s of students) {
-    if (!s.class_id) continue;
-    const existing = classBuckets.get(s.class_id);
-    if (existing) {
-      existing.student_count += 1;
-    } else {
-      classBuckets.set(s.class_id, {
-        id: s.class_id,
-        name: s.current_class_name || s.section_class || 'Class',
-        qa_grade_key: s.classes?.qa_grade_key ?? s.grade ?? null,
-        teacher_name: s.current_teacher_name ?? null,
-        student_count: 1,
-      });
-    }
-  }
-  const schoolClasses = Array.from(classBuckets.values()).sort((a, b) => a.name.localeCompare(b.name));
+  // Every open class in this school, empty ones too, since those are the ones waiting to be filled.
+  const { data: schoolClasses } = cls?.school_id
+    ? await allRows((admin as any)
+      .from('classes')
+      .select('id, name, qa_grade_key, qa_grade_band, status')
+      .eq('school_id', cls.school_id)
+      .or('status.is.null,status.not.in.(completed,archived,cancelled,inactive)')
+      .order('name'))
+    : { data: [] as any[] };
 
   // Include current class roster from the same single DB pull, excluding soft-withdrawn class_term_rosters
   const { data: classRosterRows } = await allRows((admin as any)
@@ -554,7 +550,8 @@ export async function GET(
       class_grade: classGrade,
       feeder_grade: feederGrade,
       feeder_grades: feederGrades,
-      school_classes: schoolClasses,
+      school_classes: schoolClasses ?? [],
+      may_take: claimMode,
     },
     { headers: { 'Cache-Control': 'no-store' } },
   );
@@ -822,33 +819,56 @@ export async function PUT(
   }
 
   const { data: currentStuRows } = allowedIds.length > 0
-    ? await admin.from('portal_users').select('id, grade').in('id', allowedIds)
+    ? await admin.from('portal_users').select('id, grade, class_arm, class_id').in('id', allowedIds)
     : { data: [] as any[] };
   const currentGradeById = new Map((currentStuRows ?? []).map((r: any) => [r.id, r.grade]));
+  const currentClassById = new Map<string, string | null>((currentStuRows ?? []).map((r: any) => [r.id, r.class_id ?? null]));
   const perStudentActions: Record<string, string> =
     body?.studentActions && typeof body.studentActions === 'object' ? body.studentActions : {};
 
+  const studentArms: Record<string, string> =
+    body?.studentArms && typeof body.studentArms === 'object' ? body.studentArms : {};
+  const armFor = (sid: string) => (/^[A-D]$/i.test(String(studentArms[sid] ?? '')) ? String(studentArms[sid]) : null);
+
   const enrolledIds: string[] = [];
+  const notAdded: Array<{ id: string; error: string }> = [];
   let reportsTransferred = 0;
-  for (const sid of allowedIds) {
+
+  // Places are shared out once, before several learners are moved at the same time.
+  let moving = allowedIds;
+  if (cls.max_students != null && cls.max_students > 0) {
+    const { data: taken } = await (admin as any).rpc('active_class_student_count', { p_class_id: classId });
+    let left = Math.max(0, cls.max_students - Number(taken ?? 0));
+    moving = allowedIds.filter((sid) => {
+      if (currentClassById.get(sid) === classId) return true;
+      if (left > 0) { left -= 1; return true; }
+      notAdded.push({ id: sid, error: `Class "${cls.name}" is full (${cls.max_students} places).` });
+      return false;
+    });
+  }
+
+  const moveOne = async (sid: string) => {
     const rowAction = perStudentActions[sid] || putGradeAction || (body?.promoteToClassGrade === false ? 'retain' : 'promote');
-    const resolvedGrade = resolveGradeForAction(
-      rowAction,
-      currentGradeById.get(sid),
-      cls as any,
-      putTargetGrade,
-    );
     const result = await reinstateStudentToClass(admin as any, {
       studentId: sid,
       classId,
       actor: { id: caller.id, role: caller.role },
-      grade: resolvedGrade,
+      grade: resolveGradeForAction(rowAction, currentGradeById.get(sid), cls as any, putTargetGrade),
+      classArm: armFor(sid),
       forceCrossTeacher: directClaim || cls.teacher_id === caller.id,
     });
     if (result.ok) {
       enrolledIds.push(sid);
       reportsTransferred += result.reportsTransferred;
+    } else {
+      notAdded.push({ id: sid, error: result.error });
     }
+  };
+  for (let i = 0; i < moving.length; i += 5) await Promise.all(moving.slice(i, i + 5).map(moveOne));
+  // Learners moved side by side each count the class; count once more when all are in.
+  if (moving.length > 1) {
+    const left = [...new Set(moving.map((sid) => currentClassById.get(sid)).filter((c): c is string => Boolean(c)))];
+    await Promise.all([...new Set([classId, ...left])].map((c) => resyncClassCount(admin as any, c)));
   }
 
   const { data: activeTotal } = await (admin as any).rpc('active_class_student_count', { p_class_id: classId });
@@ -898,6 +918,9 @@ export async function PUT(
     enrolled: enrolledIds.length,
     enrolledIds,
     skipped: studentIds.length - enrolledIds.length,
+    notAdded,
+    // So an Undo can put the old arm back.
+    previousArms: Object.fromEntries((currentStuRows ?? []).filter((r: any) => armFor(r.id)).map((r: any) => [r.id, r.class_arm ?? null])),
     rejectedSchoolBoundary: rejectedNames,
     rejectedOtherTeacher,
     reportsTransferred,
@@ -1325,7 +1348,7 @@ export async function PATCH(
         const targetG =
           parsedInline?.grade
           ?? cleanGrade(body?.defaultGrade)
-          ?? resolveGradeForAction('promote', currentG, cls as any)
+          ?? resolveGradeForAction('fit', currentG, cls as any)
           ?? defaultFallbackGrade;
 
         const reinstate = await reinstateStudentToClass(admin as any, {

@@ -97,6 +97,16 @@ export function buildClassTeachingHref(args: {
   });
 }
 
+/** Open the scheme of work on one class, so Back and shared links return to the same place. */
+export function buildSchemeHref(args: { schoolId?: string | null; classId?: string | null; planId?: string | null; term?: string | null } = {}): string {
+  return withQuery("/dashboard/scheme-of-work", {
+    school: args.schoolId,
+    term: args.term,
+    class: args.classId,
+    plan: args.planId,
+  });
+}
+
 /** Open a class on the assessment desk. */
 export function buildClassAssessmentHref(args: {
   classId: string;

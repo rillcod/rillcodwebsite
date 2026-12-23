@@ -4,6 +4,8 @@
  * The School Performance Report is only as good as these three records. A class with
  * good teaching and no records looks, to a principal, the same as a class not taught.
  */
+import { buildSchemeHref } from '@/lib/curriculum/href';
+
 export interface ClassEvidence {
   classId: string;
   className: string;
@@ -19,7 +21,7 @@ export interface ClassEvidence {
 type Counted = Omit<ClassEvidence, 'next'>;
 
 export function nextStep(row: Counted): ClassEvidence['next'] {
-  if (!row.weeksTaught) return { text: 'Tick the weeks taught', href: `/dashboard/scheme-of-work?${row.schoolId ? `school=${row.schoolId}&` : ''}class=${row.classId}` };
+  if (!row.weeksTaught) return { text: 'Tick the weeks taught', href: buildSchemeHref({ schoolId: row.schoolId, classId: row.classId }) };
   if (!row.registers) return { text: 'Take attendance', href: `/dashboard/attendance?class_id=${row.classId}` };
   const left = row.learners - row.reports;
   if (left > 0) return { text: `Publish ${left} ${left === 1 ? 'report' : 'reports'}`, href: `/dashboard/reports/builder?class_id=${row.classId}` };

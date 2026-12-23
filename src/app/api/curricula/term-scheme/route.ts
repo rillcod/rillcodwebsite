@@ -4,10 +4,11 @@ import { createAdminClient } from '@/lib/supabase/admin';
 import { getTeacherSchoolIds } from '@/lib/auth-utils';
 import { getParentLinkScope } from '@/lib/parents/links';
 import { allRows, fetchRowsByIds } from '@/lib/supabase/fetch-all-rows';
+import { schemeOverview } from '@/lib/server/scheme-overview';
 import { isClosedClass } from '@/lib/classes/naming';
 import {
-  carriedWeeks, schemeDates, schemeNotes, schemePosition, schemeWeeks,
-  type CarriedTopic, type TermScheme,
+  fromLastTerm, taughtWeeks, weeksLeftInTerm, schemeDates, schemeNotes, schemePosition, schemeWeeks,
+  type TermScheme,
 } from '@/lib/academic/term-scheme';
 
 export const dynamic = 'force-dynamic';
@@ -65,7 +66,11 @@ export async function GET(req: NextRequest) {
       schools = data ?? [];
       const chosen = schools.find((school) => school.id === askedSchool) ?? (me.role === 'teacher' || schools.length === 1 ? schools[0] : undefined);
       schoolIds = chosen ? [chosen.id] : [];
-      if (!chosen) return reply({ data: { schools, schoolId: null, terms: [], term: null, schemes: [], wholeSchool: false } });
+      if (!chosen) {
+        // An administrator who has not chosen a school sees every class, those needing help first.
+        const overview = me.role === 'admin' ? await schemeOverview(admin) : null;
+        return reply({ data: { schools, schoolId: null, terms: [], term: null, schemes: [], wholeSchool: false, office: me.role === 'admin', overview } });
+      }
     }
 
     const plansFor = async (column: 'class_id' | 'school_id', ids: string[]) => {
@@ -103,15 +108,16 @@ export async function GET(req: NextRequest) {
     const before = last ? plans.filter((plan) => plan.term_id === last.id && classes.has(plan.class_id)) : [];
     const [bodies, taught] = await Promise.all([
       fetchRowsByIds<any>([...wanted, ...before].map((plan) => plan.id), (ids) => admin.from('lesson_plans')
-        .select('id, school_id, course_id, curriculum_release_id, sessions_per_week, plan_data, classes!lesson_plans_class_id_fkey(name, status, teacher_id), courses!lesson_plans_course_id_fkey(title), schools!lesson_plans_school_id_fkey(name)').in('id', ids), 20),
+        .select('id, school_id, course_id, curriculum_release_id, sessions_per_week, plan_data, classes!lesson_plans_class_id_fkey(name, status, teacher_id), courses!lesson_plans_course_id_fkey(title, program_id), schools!lesson_plans_school_id_fkey(name)').in('id', ids), 20),
       fetchRowsByIds<any>([...wanted, ...before].map((plan) => plan.id), (ids) => admin.from('class_lesson_delivery')
-        .select('lesson_plan_id, week_number').eq('status', 'delivered').in('lesson_plan_id', ids)),
+        .select('lesson_plan_id, week_number, session_number').eq('status', 'delivered').in('lesson_plan_id', ids)),
     ]);
     if (bodies.error) throw bodies.error;
     // Without the register of taught weeks the scheme is still right; only the ticks are missing.
-    const done = new Map<string, number[]>();
-    for (const row of taught.data) done.set(row.lesson_plan_id, [...(done.get(row.lesson_plan_id) ?? []), row.week_number]);
-    const meta = new Map(wanted.map((plan) => [plan.id, plan]));
+    const lessons = new Map<string, any[]>();
+    for (const row of taught.data) lessons.set(row.lesson_plan_id, [...(lessons.get(row.lesson_plan_id) ?? []), row]);
+    const done = (plan: any) => taughtWeeks(lessons.get(plan.id) ?? [], plan.sessions_per_week);
+const meta = new Map(wanted.map((plan) => [plan.id, plan]));
     const earlier = new Set(before.map((plan) => plan.id));
 
     // The curriculum editions behind these plans. Staff also see how each class compares with the main one.
@@ -135,26 +141,25 @@ export async function GET(req: NextRequest) {
       const start = plan.term_start ?? known.get(plan.term_id ?? '')?.start_date ?? null;
       const edition = editions.get(row.curriculum_release_id);
       const released = (Array.isArray(edition?.content?.terms) ? edition.content.terms : []).flatMap((item: any) => item?.weeks ?? []);
-      const weeks = schemeWeeks(row.plan_data, start, done.get(row.id), released);
-      const carriedIn = bodies.data.filter((old) => earlier.has(old.id) && old.course_id === row.course_id
-        && before.find((item) => item.id === old.id)?.class_id === plan.class_id).flatMap((old): CarriedTopic[] => {
-        const passed = new Set(carriedWeeks(old.plan_data));
-        return schemeWeeks(old.plan_data, null, done.get(old.id)).filter((week) => passed.has(week.week))
-          .map((week) => ({ planId: old.id, week: week.week, topic: week.topic, from: last!.term_label, taught: week.taught }));
-      });
-      const teaches = me.role === 'admin' || (me.role === 'teacher' && row.classes?.teacher_id === me.id);
+      const weeks = schemeWeeks(row.plan_data, start, done(row), released);
+      const left = fromLastTerm(bodies.data.filter((old) => earlier.has(old.id) && old.course_id === row.course_id
+        && before.find((item) => item.id === old.id)?.class_id === plan.class_id)
+        .map((old) => ({ id: old.id, planData: old.plan_data, taught: done(old) })), last?.term_label ?? '');
+const teaches = me.role === 'admin' || (me.role === 'teacher' && row.classes?.teacher_id === me.id);
       const adopted = editions.get(adoptions.find((item: any) => item.course_id === row.course_id)?.release_id);
       const scheme: TermScheme & Record<string, unknown> = {
         id: row.id, classId: plan.class_id, className: row.classes?.name ?? 'Class', schoolName: row.schools?.name ?? '',
         courseTitle: row.courses?.title ?? '', termLabel: labelOf(keyOf(plan)), weeks,
-        ...schemePosition(weeks, start), learners: learners.get(plan.class_id) ?? [],
-        dates: schemeDates(row.plan_data, weeks), carriedIn,
-      };
+        ...schemePosition(weeks, start), weeksLeft: weeksLeftInTerm(start, now?.end_date ?? null), learners: learners.get(plan.class_id) ?? [],
+        dates: schemeDates(row.plan_data, weeks), carriedIn: left.carriedIn,
+};
       if (!teaches) return scheme;
       const number = Number(now?.term_number) || 0;
       return {
         ...scheme,
+        unsettled: left.unsettled,
         staff: {
+          lastTerm: last?.id ?? null, courseId: row.course_id ?? null, programId: row.courses?.program_id ?? null,
           office: me.role === 'admin', start: start?.slice(0, 10) ?? null, sessions: Number(row.sessions_per_week) || 1,
           termStart: now?.start_date ?? null, termEnd: now?.end_date ?? null,
           hasNextTerm: number > 0 && number < 3,
@@ -171,8 +176,8 @@ export async function GET(req: NextRequest) {
     return reply({
       data: {
         schools, schoolId: schools.length ? schoolIds[0] ?? null : null,
-        terms: keys.map((key) => ({ key, label: labelOf(key) })), term, schemes, wholeSchool,
-      },
+        terms: keys.map((key) => ({ key, label: labelOf(key) })), term, schemes, wholeSchool, office: me.role === 'admin',
+},
     });
   } catch (error) {
     console.error('[term-scheme]', error);

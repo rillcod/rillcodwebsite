@@ -57,8 +57,12 @@ export interface TermScheme {
   currentWeek: number | null;
   state: 'not_started' | 'running' | 'finished' | 'undated';
   weeks: SchemeWeek[];
+  /** Weeks of the term still to come, this one included. Null when the term has no end date. */
+  weeksLeft?: number | null;
   dates?: SchemeDate[];
   carriedIn?: CarriedTopic[];
+  /** Last term's topics nobody marked as taught or passed on. */
+  unsettled?: { topics: number; from: string } | null;
 }
 
 export const WEEK_KIND_LABELS: Record<SchemeWeekKind, string> = {
@@ -249,6 +253,107 @@ export function weeksToConfirm(scheme: Pick<TermScheme, 'weeks' | 'currentWeek' 
   const before = scheme.state === 'finished' ? Infinity : scheme.currentWeek ?? 0;
   return scheme.weeks.filter((item) => item.week < before && !item.taught && !item.carried).map((item) => item.week);
 }
+
+/**
+ * none        the class has no topics at all
+ * silent      weeks have gone by and nothing was ever recorded
+ * unfinished  the term is over with topics neither taught nor passed on
+ * gaps        a topic was jumped over: a later one is taught, this one is not
+ * behind      more than one week has gone by unrecorded
+ * tight       more topics are left than weeks to teach them in
+ * unsettled   this term is fine, but last term left topics nobody decided on
+ */
+export type CoverageLevel = 'none' | 'silent' | 'unfinished' | 'gaps' | 'behind' | 'tight' | 'unsettled' | 'ok' | 'waiting' | 'done';
+export interface SchemeCoverage {
+  level: CoverageLevel;
+  /** What to tell a teacher or the office, in one plain line. */
+  words: string;
+  /** The earliest topic not covered yet, last term's first. */
+  next: { week: number; topic: string; from?: string } | null;
+  /** Topics of this term, by week, that are neither taught nor passed on. Test weeks are not topics. */
+  open: number[];
+  skipped: number[];
+}
+
+export const NEEDS_ATTENTION: readonly CoverageLevel[] = ['none', 'silent', 'unfinished', 'gaps', 'behind', 'tight', 'unsettled'];
+const weekList = (weeks: readonly number[]) => (weeks.length === 1 ? `week ${weeks[0]}` : `weeks ${weeks.slice(0, -1).join(', ')} and ${weeks.at(-1)}`);
+const topics = (n: number) => `${n} ${n === 1 ? 'topic' : 'topics'}`;
+
+const isTopic = (week: SchemeWeek) => week.kind === 'lesson' || week.kind === 'project';
+
+/** A week is taught when every lesson it has was taught, not just the first. */
+export function taughtWeeks(rows: readonly { week_number: number; session_number?: number | null }[], sessions: unknown): number[] {
+  const held = new Map<number, Set<number>>();
+  for (const row of rows) held.set(row.week_number, (held.get(row.week_number) ?? new Set()).add(Number(row.session_number) || 1));
+  const each = Math.max(1, Number(sessions) || 1);
+  return [...held].filter(([, lessons]) => lessons.size >= each).map(([week]) => week);
+}
+
+/** What last term's plan leaves for this one: topics passed on, and topics nobody decided about. */
+export function fromLastTerm(plans: readonly { id: string; planData: unknown; taught: readonly number[] }[], from: string): Pick<TermScheme, 'carriedIn' | 'unsettled'> {
+  const all = plans.flatMap((plan) => schemeWeeks(plan.planData, null, plan.taught).map((week) => ({ ...week, planId: plan.id })));
+  const undecided = all.filter((week) => isTopic(week) && !week.taught && !week.carried).length;
+  return {
+    carriedIn: all.filter((week) => week.carried).map((week) => ({ planId: week.planId, week: week.week, topic: week.topic, from, taught: week.taught })),
+    unsettled: undecided ? { topics: undecided, from } : null,
+  };
+}
+
+/** Whether everything on the scheme will be covered, and what to teach next so that nothing is missed. */
+export function schemeCoverage(scheme: Pick<TermScheme, 'weeks' | 'currentWeek' | 'state' | 'weeksLeft' | 'carriedIn' | 'unsettled'>): SchemeCoverage {
+  const openWeeks = scheme.weeks.filter((week) => isTopic(week) && !week.taught && !week.carried);
+  const open = openWeeks.map((week) => week.week);
+  const lastTaught = Math.max(0, ...scheme.weeks.filter((week) => week.taught).map((week) => week.week));
+  const skipped = open.filter((week) => week < lastTaught);
+  const owed = (scheme.carriedIn ?? []).filter((item) => !item.taught);
+  const next = owed.length ? { week: owed[0].week, topic: owed[0].topic, from: owed[0].from }
+    : openWeeks.length ? { week: openWeeks[0].week, topic: openWeeks[0].topic } : null;
+  const left = open.length + owed.length;
+  const passed = weeksToConfirm(scheme).filter((week) => open.includes(week));
+  // Tests still to come take up weeks of their own.
+  const tests = scheme.weeks.filter((week) => !isTopic(week) && !week.taught && !week.carried && week.week >= (scheme.currentWeek ?? Infinity)).length;
+const say = (level: CoverageLevel, words: string): SchemeCoverage => ({ level, words, next, open, skipped });
+
+  if (!scheme.weeks.length) return say('none', 'No topics yet.');
+  const settled = (level: CoverageLevel, words: string) => (scheme.unsettled
+    ? say('unsettled', `${topics(scheme.unsettled.topics)} from ${scheme.unsettled.from} neither marked as taught nor moved.`) : say(level, words));
+  if (!left) return settled('done', 'Every topic is covered.');
+  if (scheme.state === 'not_started') return settled('waiting', 'The term has not started.');
+  const over = scheme.weeksLeft === 0 || (scheme.weeksLeft == null && scheme.state === 'finished');
+  if (!lastTaught && (passed.length > 0 || over)) return say('silent', 'Nothing has been marked as taught.');
+  if (over) return say('unfinished', `${topics(left)} not covered this term.`);
+  if (skipped.length) return say('gaps', `Skipped ${weekList(skipped)}.`);
+  if (passed.length > 1) return say('behind', `${weekList(passed).replace(/^w/, 'W')} not marked as taught.`);
+  if (scheme.weeksLeft != null && left + tests > scheme.weeksLeft) {
+    return say('tight', `Not enough weeks: ${topics(left)} left, ${Math.max(0, scheme.weeksLeft - tests)} teaching ${scheme.weeksLeft - tests === 1 ? 'week' : 'weeks'}.`);
+  }
+  return settled('ok', 'On track.');
+}
+
+/** Weeks from today, or from the first day if that is later, to the end of the term. */
+export function weeksLeftInTerm(start: string | null, end: string | null, now = new Date()): number | null {
+  if (!end) return null;
+  const day = (iso: string) => Date.parse(`${iso.slice(0, 10)}T00:00:00Z`);
+  const today = Math.floor(now.getTime() / 86400000) * 86400000;
+  const from = start ? Math.max(today, day(start)) : today;
+  return Math.max(0, Math.ceil((day(end) + 86400000 - from) / (7 * 86400000)));
+}
+
+/** One class in the office's list of who needs attention. */
+export interface CoverageRow {
+  /** The class plan. Null when the class has none. */
+  id: string | null;
+  classId: string;
+  className: string;
+  courseTitle: string;
+  schoolId: string;
+  schoolName: string;
+  teacher: string;
+  coverage: SchemeCoverage;
+}
+const ORDER: CoverageLevel[] = [...NEEDS_ATTENTION, 'ok', 'waiting', 'done'];
+export const byNeed = (a: CoverageRow, b: CoverageRow) => ORDER.indexOf(a.coverage.level) - ORDER.indexOf(b.coverage.level)
+  || a.schoolName.localeCompare(b.schoolName) || a.className.localeCompare(b.className, 'en', { numeric: true });
 
 export function schemePosition(weeks: readonly SchemeWeek[], termStart: string | null, now = new Date()): Pick<TermScheme, 'currentWeek' | 'state'> {
   if (!termStart) return { currentWeek: null, state: 'undated' };

@@ -31,7 +31,7 @@ import { IssuedCredentialsCard } from '@/components/classes/IssuedCredentialsCar
 import { ClassCredentialsSheetCard } from '@/components/classes/ClassCredentialsSheetCard';
 import { ClassAssessmentResultsHub } from '@/components/classes/ClassAssessmentResultsHub';
 import { ClassBroadcastModal } from '@/components/classes/ClassBroadcastModal';
-import { fetchActionJson, fetchJsonWithTimeout, withTimeout } from '@/lib/async-timeout';
+import { fetchActionJson, withTimeout } from '@/lib/async-timeout';
 import {
   buildAssignmentNewHref,
   buildCbtNewHref,
@@ -42,12 +42,13 @@ import { assessmentExperience, type AssessmentExperience } from '@/lib/academic/
 import { resolveSchoolProgrammePolicy, type SchoolProgrammePolicy } from '@/lib/academic/school-programme-standing';
 
 import { ClassPromotionPanel } from '@/components/classes/ClassPromotionPanel';
+import { AddLearnersWindow } from '@/components/classes/AddLearnersWindow';
+import type { CarryOver } from '@/components/classes/AddLearners';
 import { ClassListMaker } from '@/components/classes/ClassListMaker';
 import { PastListCorrection, correctPastList } from '@/components/classes/PastListCorrection';
 import { resultWord } from '@/lib/classes/class-list';
 import { ClassIntakeAndSessionPanel } from '@/components/classes/ClassIntakeAndSessionPanel';
 import { ClassTeachingWorkspace } from '@/components/classes/ClassTeachingWorkspace';
-import { ClassSmartStudentLookup } from '@/components/classes/ClassSmartStudentLookup';
 import { matchesStudentQuery } from '@/lib/students/smart-name-match';
 import { AddStudentModal } from '@/features/students/components/AddStudentModal';
 import { printBlankClassMarkSheet } from '@/lib/reports/office-printables';
@@ -65,6 +66,8 @@ function enrollSkipMessage(json: any, requested: number): string | null {
   if (totalSkipped > accounted) lines.push(`• ${totalSkipped - accounted} skipped (already enrolled or ineligible).`);
   return lines.join('\n');
 }
+
+const ROSTER_MENU_ITEM = 'flex min-h-11 w-full items-center gap-2.5 rounded-lg px-3 py-2.5 text-left text-sm font-bold text-foreground transition-colors hover:bg-muted/60 disabled:opacity-50';
 
 export default function ClassDetailPage() {
   const params = useParams();
@@ -102,6 +105,14 @@ export default function ClassDetailPage() {
     missingContent: 0,
     readyToShare: 0,
   });
+  // Adding learners opens over this page. Names typed but not added stay for next time.
+  const wantsAdd = searchParams.get('add') === '1';
+  const [addOpen, setAddOpen] = useState(wantsAdd);
+  const addCarry = useRef<CarryOver>({ text: searchParams.get('name') ?? '', logins: [], busy: false, changed: false });
+  const openAdd = (name?: string) => {
+    if (name) addCarry.current.text = [addCarry.current.text.trim(), name].filter(Boolean).join('\n');
+    setAddOpen(true);
+  };
   const requestedOperation = searchParams.get('operation');
   const requestedCourseId = searchParams.get('course_id');
 
@@ -150,20 +161,8 @@ export default function ClassDetailPage() {
   const [matrixError, setMatrixError] = useState<string | null>(null);
 
   // Student Management State
-  const [showStudentModal, setShowStudentModal] = useState(false);
-  const [enrolMode, setEnrolMode] = useState<'current' | 'create' | 'paste'>('current');
-  const [availableStudents, setAvailableStudents] = useState<any[]>([]);
-  const [selectedStudentIds, setSelectedStudentIds] = useState<Set<string>>(new Set());
   const [processingStudent, setProcessingStudent] = useState<string | null>(null);
   const [showRegisterModal, setShowRegisterModal] = useState(false);
-  const [studentSearch, setStudentSearch] = useState(''); // Search/filter in enrollment modal
-  const [modalPlacementFilter, setModalPlacementFilter] = useState<'all' | 'unassigned' | 'other' | 'feeder'>('all');
-  const [modalGradeFilter, setModalGradeFilter] = useState('');
-  const [modalClassFilter, setModalClassFilter] = useState('');
-  const [modalGradeAction, setModalGradeAction] = useState<'promote' | 'demote' | 'retain'>('promote');
-  const [modalTargetGrade, setModalTargetGrade] = useState('');
-  const [modalStudentActions, setModalStudentActions] = useState<Record<string, 'promote' | 'demote' | 'retain'>>({});
-  const [modalSchoolClasses, setModalSchoolClasses] = useState<Array<{ id: string; name: string; qa_grade_key: string | null; teacher_name: string | null; student_count: number }>>([]);
   // Session Roster Confirmation
   const [showSessionConfirm, setShowSessionConfirm] = useState(false);
   const [currentSessionLabel, setCurrentSessionLabel] = useState<string>(() => getSessionBoundary().periodLabel);
@@ -177,8 +176,6 @@ export default function ClassDetailPage() {
   const [confirmGrades, setConfirmGrades] = useState<Record<string, string>>({});
   const [lastSavedGradeSnapshot, setLastSavedGradeSnapshot] = useState<Array<{ studentId: string; grade: string }> | null>(null);
   const [lastClearedReturningIds, setLastClearedReturningIds] = useState<string[]>([]);
-  const [quickAddInput, setQuickAddInput] = useState('');
-  const [quickAddGrade, setQuickAddGrade] = useState('');
   const [savingSessionConfirm, setSavingSessionConfirm] = useState(false);
   const [sessionConfirmNotice, setSessionConfirmNotice] = useState<{
     summary: string;
@@ -186,24 +183,11 @@ export default function ClassDetailPage() {
     ambiguous?: Array<{ input: string; candidates: Array<{ id: string; full_name: string; grade: string | null; current_class_name: string | null }> }>;
     errors: Array<{ input: string; error: string }>;
   } | null>(null);
-  const [showMoreStudents, setShowMoreStudents] = useState(false); // Pagination control
-  const [pasteNamesText, setPasteNamesText] = useState('');
-  const [pastePreview, setPastePreview] = useState<any | null>(null);
-  const [pasteMatching, setPasteMatching] = useState(false);
-  const [pasteClaiming, setPasteClaiming] = useState(false);
-  const [pasteResult, setPasteResult] = useState<any | null>(null);
-  const [pasteStep, setPasteStep] = useState<'paste' | 'review' | 'done'>('paste');
-  const [pasteError, setPasteError] = useState<string | null>(null);
   const [rosterSearch, setRosterSearch] = useState(''); // Search/filter on the class roster itself
   const rosterSearchInputRef = useRef<HTMLInputElement | null>(null);
-  const [bgCreatingCount, setBgCreatingCount] = useState(0);
-  const bgCreateQueueRef = useRef<Promise<void>>(Promise.resolve());
-  const bgCreatePendingRef = useRef(0);
-  const bgCreateInFlightNamesRef = useRef<Set<string>>(new Set());
   const [rosterFilter, setRosterFilter] = useState<'active' | 'current_session' | 'prior_session' | 'off_band' | 'needs_report' | 'withdrawn' | 'all'>('current_session');
   const [showNeedsReportOnly, setShowNeedsReportOnly] = useState(false); // roster: only students needing a report
-  const [schoolSuggestionsPool, setSchoolSuggestionsPool] = useState<any[]>([]);
-  const [loadingSchoolPool, setLoadingSchoolPool] = useState(false);
+  const [comingUp, setComingUp] = useState(0);
   const [reportIndicatorEnabled, setReportIndicatorEnabled] = useState(true); // admin setting: show report status?
   const [pasteClaimEnabled, setPasteClaimEnabled] = useState(false); // admin setting: paste-name claim (sensitive, off by default)
   // Inline identity edit (name + grade) on the roster — source of truth, round-trips everywhere.
@@ -220,12 +204,6 @@ export default function ClassDetailPage() {
 
   // Bulk-action checkboxes + sort for enrolled students list
   const [checkedEnrollIds, setCheckedEnrollIds] = useState<Set<string>>(new Set());
-  const [checkedSchoolAdoptIds, setCheckedSchoolAdoptIds] = useState<Set<string>>(new Set());
-  const [schoolAdoptTargetGrade, setSchoolAdoptTargetGrade] = useState<string>(''); // '' = auto, '__retain__' = keep current, or exact grade
-  const [schoolAdoptDestClassId, setSchoolAdoptDestClassId] = useState<string>(''); // '' = this class
-  const [bulkAdoptingSchool, setBulkAdoptingSchool] = useState(false);
-  const [adoptFeedback, setAdoptFeedback] = useState<{ type: 'success' | 'info' | 'error'; text: string; undoIds?: string[]; destId?: string } | null>(null);
-  const [undoingAdopt, setUndoingAdopt] = useState(false);
   // Per-term roster history & automatic past-term lock
   const [termHistoryList, setTermHistoryList] = useState<Array<{
     id: string;
@@ -281,15 +259,7 @@ export default function ClassDetailPage() {
   const [checkedWithdrawnIds, setCheckedWithdrawnIds] = useState<Set<string>>(new Set());
   const [hardDeleting, setHardDeleting] = useState(false);
 
-  // Create-new-class inside enrol modal
-  const [programsList, setProgramsList] = useState<any[]>([]);
-  const [schoolsList, setSchoolsList] = useState<any[]>([]);
-  const [newClassForm, setNewClassForm] = useState({ name: '', program_id: '', school_id: '', max_students: '' });
-  const [creatingNewClass, setCreatingNewClass] = useState(false);
   const [transferRequests, setTransferRequests] = useState<any[]>([]);
-  const [transferCandidate, setTransferCandidate] = useState<any | null>(null);
-  const [showBulkTransferModal, setShowBulkTransferModal] = useState(false);
-  const [transferReason, setTransferReason] = useState('');
   const [transferBusy, setTransferBusy] = useState<string | null>(null);
   const [declineCandidate, setDeclineCandidate] = useState<any | null>(null);
   const [declineNote, setDeclineNote] = useState('');
@@ -544,47 +514,6 @@ export default function ClassDetailPage() {
     } catch { /* non-blocking panel */ }
   };
 
-  const submitTransferRequest = async () => {
-    if (!transferCandidate || transferReason.trim().length < 10) return;
-    setTransferBusy(transferCandidate.id);
-    try {
-      const res = await fetch('/api/student-transfer-requests', {
-        method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ student_id: transferCandidate.id, to_class_id: id, reason: transferReason.trim() }),
-      });
-      const json = await res.json();
-      if (!res.ok) throw new Error(json.error || 'Failed to request transfer');
-      setTransferCandidate(null); setTransferReason('');
-      await Promise.all([loadTransferRequests(), loadAvailableStudents()]);
-    } catch (e: any) { alert(e.message); }
-    finally { setTransferBusy(null); }
-  };
-
-  const submitAllTransferRequests = async () => {
-    const students = availableStudents.filter((student: any) => student.requires_transfer_request && !student.pending_transfer_request_id);
-    if (students.length === 0 || transferReason.trim().length < 10) return;
-    setTransferBusy('bulk');
-    const failures: string[] = [];
-    let sent = 0;
-    try {
-      for (const student of students) {
-        try {
-          const res = await fetch('/api/student-transfer-requests', {
-            method: 'POST', headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ student_id: student.id, to_class_id: id, reason: transferReason.trim() }),
-          });
-          const json = await res.json();
-          if (!res.ok) throw new Error(json.error || 'Failed to request transfer');
-          sent += 1;
-        } catch (error: any) { failures.push(`${student.full_name}: ${error?.message || 'failed'}`); }
-      }
-      setShowBulkTransferModal(false);
-      setTransferReason('');
-      await Promise.all([loadTransferRequests(), loadAvailableStudents()]);
-      if (failures.length) alert(`${sent} request(s) sent. ${failures.length} failed:\n${failures.join('\n')}`);
-      else alert(`${sent} transfer request${sent === 1 ? '' : 's'} sent successfully.`);
-    } finally { setTransferBusy(null); }
-  };
   const decideTransfer = async (requestId: string, decision: 'approve' | 'decline', note: string | null = null) => {
     setTransferBusy(requestId);
     try {
@@ -608,23 +537,10 @@ export default function ClassDetailPage() {
     else setLoading(false);
   }, [id, profile?.id, authLoading, activeOperation]);
 
-  // Silently prefetch same-school students when viewing the Students tab so Quick-Add
-  // auto-adopt suggestions and smart cross-record search are instant.
+  // Past terms this class has a list for.
   useEffect(() => {
     if (activeOperation !== 'roster' || !id || !profile?.role || !['admin', 'teacher', 'school'].includes(profile.role)) return;
     let cancelled = false;
-    setLoadingSchoolPool(true);
-    fetch(`/api/classes/${id}/enroll`, { cache: 'no-store' })
-      .then((res) => (res.ok ? res.json() : null))
-      .then((json) => {
-        if (!cancelled && json && Array.isArray(json.students)) {
-          setSchoolSuggestionsPool(json.students);
-        }
-      })
-      .catch(() => { })
-      .finally(() => {
-        if (!cancelled) setLoadingSchoolPool(false);
-      });
     fetch(`/api/classes/${id}/term-history`, { cache: 'no-store' })
       .then((res) => (res.ok ? res.json() : null))
       .then((json) => {
@@ -635,6 +551,25 @@ export default function ClassDetailPage() {
       .catch(() => { });
     return () => { cancelled = true; };
   }, [activeOperation, id, profile?.role, enrollments.length]);
+
+  // Only an empty class needs to know who could come up into it.
+  const classIsEmpty = !loading && enrollments.length === 0;
+  useEffect(() => {
+    if (activeOperation !== 'roster' || !id || !classIsEmpty || !['admin', 'teacher', 'school'].includes(profile?.role ?? '')) {
+      setComingUp(0);
+      return;
+    }
+    let cancelled = false;
+    fetch(`/api/classes/${id}/enroll`, { cache: 'no-store' })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((json) => {
+        if (!cancelled && Array.isArray(json?.students)) {
+          setComingUp(json.students.filter((s: any) => s.is_feeder_promotion && !s.requires_transfer_request).length);
+        }
+      })
+      .catch(() => { });
+    return () => { cancelled = true; };
+  }, [activeOperation, id, profile?.role, classIsEmpty]);
 
   const [correctingPast, setCorrectingPast] = useState(false);
   const [pastListNote, setPastListNote] = useState('');
@@ -724,69 +659,29 @@ export default function ClassDetailPage() {
     };
   }, [id, profile?.id]);
 
-  const loadAvailableStudents = async () => {
-    if (!cls) return;
-    setProcessingStudent('loading');
-    try {
-      const [enrollJson, progJson, schJson] = await Promise.all([
-        fetchJsonWithTimeout(`/api/classes/${id}/enroll`, { students: [] as any[], school_classes: [] as any[], error: null }, 'class enrollable students'),
-        programsList.length === 0 ? fetchJsonWithTimeout('/api/programs?is_active=true', { data: [] }, 'class enrol programs') : Promise.resolve(null),
-        schoolsList.length === 0 ? fetchJsonWithTimeout('/api/schools', { data: [] }, 'class enrol schools') : Promise.resolve(null),
-      ]);
-      if (enrollJson.error) throw new Error(String(enrollJson.error));
-      setAvailableStudents(enrollJson.students ?? []);
-      setModalSchoolClasses(enrollJson.school_classes ?? []);
-      setSelectedStudentIds(new Set());
-      setModalStudentActions({});
-      if (progJson) setProgramsList(progJson.data ?? []);
-      if (schJson) setSchoolsList(schJson.data ?? []);
-    } catch (e: any) {
-      console.error(e);
-      setError(e.message ?? 'Failed to load available students for enrollment.');
-    } finally {
-      setProcessingStudent(null);
-    }
-  };
 
-  const openAddAndAdoptModal = (initialMode: 'current' | 'paste' | 'create' = 'current') => {
-    setRosterOpen(true);
-    setShowSessionConfirm(false);
-    setEnrolMode(initialMode);
-    setShowStudentModal(true);
-    void loadAvailableStudents();
-  };
 
   const assignStudent = async (
     studentId: string,
-    actionOverride?: 'promote' | 'demote' | 'retain',
     targetGradeOverride?: string,
   ) => {
     if (!cls) return;
     setProcessingStudent(studentId);
     try {
-      const effectiveAction = actionOverride ?? modalStudentActions[studentId] ?? modalGradeAction ?? 'promote';
-      const effectiveTargetGrade = (targetGradeOverride ?? modalTargetGrade ?? '').trim() || undefined;
+      const effectiveTargetGrade = (targetGradeOverride ?? '').trim() || undefined;
       const res = await fetch(`/api/classes/${id}/enroll`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           studentId,
           forceClaim: pasteClaimEnabled === true,
-          promoteToClassGrade: effectiveAction !== 'retain',
-          gradeAction: effectiveAction,
+          // Joining or coming back is not a promotion: keep the grade if this class covers it.
+          gradeAction: 'fit',
           targetGrade: effectiveTargetGrade,
         }),
       });
       const json = await res.json();
       if (!res.ok) throw new Error(json.error ?? 'Failed to enroll student');
-      // Optimistically remove from the modal pool so rapid 1-tap Adopt never flickers/reloads
-      setAvailableStudents((prev) => prev.filter((s: any) => s.id !== studentId));
-      setSelectedStudentIds((prev) => {
-        if (!prev.has(studentId)) return prev;
-        const next = new Set(prev);
-        next.delete(studentId);
-        return next;
-      });
       void fetchData({ silent: true });
     } catch (e: any) {
       alert(e.message);
@@ -834,7 +729,6 @@ export default function ClassDetailPage() {
     const active = currentTermStudents;
     setConfirmKeepIds(new Set(active.map((s: any) => s.id)));
     setConfirmGrades(buildInitialConfirmGrades(active));
-    setQuickAddGrade(defaultEntryGradeForClass());
     setSessionConfirmNotice(null);
     setShowSessionConfirm(true);
     setShowCredSheet(false);
@@ -1116,6 +1010,30 @@ export default function ClassDetailPage() {
    * class roster (their historical reports & records stay untouched).
    */
   // Lightweight background roster refresh (no full-page reload or input blocking)
+  const closeAdd = () => {
+    const { logins, changed } = addCarry.current;
+    setAddOpen(false);
+    if (logins.length) {
+      // New logins move to the class page's own card, where they can be printed.
+      setIssuedCredentials((prev) => [
+        ...logins.map((a) => ({ studentId: a.id, fullName: a.name, email: a.email ?? '', password: a.password ?? '', grade: a.grade })),
+        ...prev.filter((p) => !logins.some((a) => a.id === p.studentId)),
+      ]);
+    }
+    addCarry.current = { ...addCarry.current, logins: [], changed: false };
+    const url = new URL(window.location.href);
+    if (url.searchParams.has('add')) {
+      url.searchParams.delete('add');
+      url.searchParams.delete('name');
+      window.history.replaceState(null, '', url.toString());
+    }
+    if (changed) {
+      setRosterFilter('current_session');
+      setRosterSearch('');
+      void refreshRosterSilently();
+    }
+  };
+
   const refreshRosterSilently = async () => {
     if (!id) return;
     try {
@@ -1168,7 +1086,7 @@ export default function ClassDetailPage() {
       ]);
       setRosterFilter('current_session');
       setSessionConfirmNotice({
-        summary: `Cleared ${targets.length} returning student${targets.length === 1 ? '' : 's'}. Ready to add or auto-adopt students for ${currentSessionLabel}.`,
+        summary: `Cleared ${targets.length} returning student${targets.length === 1 ? '' : 's'}. Ready to add learners for ${currentSessionLabel}.`,
         added: [],
         errors: [],
       });
@@ -1207,269 +1125,42 @@ export default function ClassDetailPage() {
     }
   };
 
-  /**
-   * True non-blocking background student creation queue:
-   * - 0ms optimistic row insert + instant input clear & refocus so teachers can add 5+ students back-to-back without waiting.
-   * - Serialized queue prevents duplicate/colliding POST/PATCH requests.
-   * - Syncs roster silently in the background once the queue drains (never reloads the entire page).
-   */
-  const queueBackgroundStudentAdd = (rawNames: string, gradeOverride?: string) => {
+  const submitSessionConfirm = async () => {
     if (!id) return;
-    const trimmed = rawNames.trim();
-    if (!trimmed) return;
-    const dedupeKey = trimmed.toLowerCase();
-    if (bgCreateInFlightNamesRef.current.has(dedupeKey)) return;
-    bgCreateInFlightNamesRef.current.add(dedupeKey);
-
-    const chosenGrade =
-      gradeOverride !== undefined
-        ? (gradeOverride && gradeOverride !== '__retain__' ? gradeOverride : '')
-        : quickAddGrade;
-    const effectiveGrade = chosenGrade || defaultEntryGradeForClass() || null;
-
-    // 0ms optimistic placeholder row(s)
-    const splitNames = trimmed.split(/[\r\n,]+/).map((n) => n.trim()).filter(Boolean);
-    const tempIds: string[] = [];
-    const optimisticPlaceholders = splitNames.map((name, idx) => {
-      const tid = `pending-${Date.now()}-${idx}-${Math.random().toString(36).slice(2, 6)}`;
-      tempIds.push(tid);
-      return {
-        id: tid,
-        full_name: name,
-        email: 'Creating login…',
-        grade: effectiveGrade,
-        section_class: cls?.name || null,
-        class_id: id,
-        school_id: cls?.school_id || null,
-        session_status: 'confirmed',
-        roster_status: 'active',
-        has_published_report: false,
-        _saving: true,
-      };
-    });
-
-    setEnrollments((prev) => [...optimisticPlaceholders, ...prev]);
-    setRosterSearch('');
-    setQuickAddInput('');
-    setRosterFilter('current_session');
-    setTimeout(() => rosterSearchInputRef.current?.focus(), 10);
-
-    bgCreatePendingRef.current += 1;
-    setBgCreatingCount(bgCreatePendingRef.current);
-
-    bgCreateQueueRef.current = bgCreateQueueRef.current
-      .then(async () => {
-        try {
-          const res = await fetch(`/api/classes/${id}/enroll`, {
-            method: 'PATCH',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({
-              updates: [],
-              withdrawStudentIds: [],
-              quickAddNames: trimmed,
-              defaultGrade: effectiveGrade || undefined,
-            }),
-          });
-          const json = await res.json().catch(() => ({}));
-          if (!res.ok) throw new Error(json.error || 'Could not add student');
-
-          const added = Array.isArray(json.quickAdded) ? json.quickAdded : [];
-          const ambiguous = Array.isArray(json.quickAmbiguous) ? json.quickAmbiguous : [];
-          const errs = Array.isArray(json.quickErrors) ? json.quickErrors : [];
-          const tempSet = new Set(tempIds);
-
-          // Swap optimistic placeholder(s) with real persisted student record(s)
-          setEnrollments((prev) => {
-            const withoutTemp = prev.filter((p: any) => !tempSet.has(p.id));
-            const existingIds = new Set(withoutTemp.map((p: any) => p.id));
-            const realRows = added
-              .filter((a: any) => a.studentId && !existingIds.has(a.studentId))
-              .map((a: any) => ({
-                id: a.studentId,
-                full_name: a.fullName || trimmed,
-                email: a.email || '',
-                grade: a.grade || effectiveGrade,
-                section_class: cls?.name || null,
-                class_id: id,
-                school_id: cls?.school_id || null,
-                session_status: 'confirmed',
-                roster_status: 'active',
-                has_published_report: false,
-              }));
-            return [...realRows, ...withoutTemp];
-          });
-
-          if (added.length > 0) {
-            const addedIds = new Set(added.map((a: any) => a.studentId).filter(Boolean));
-            setSchoolSuggestionsPool((prev) => prev.filter((s: any) => !addedIds.has(s.id)));
-          }
-
-          const createdWithPwd = added
-            .filter((a: any) => a.password && a.email)
-            .map((a: any) => ({
-              studentId: a.studentId,
-              fullName: a.fullName,
-              email: a.email,
-              password: a.password,
-              grade: a.grade ?? null,
-            }));
-          const resetCreds = Array.isArray(json.resetCredentials) ? json.resetCredentials : [];
-          if (createdWithPwd.length > 0 || resetCreds.length > 0) {
-            setIssuedCredentials((prev) => [
-              ...createdWithPwd,
-              ...resetCreds,
-              ...prev.filter(
-                (p) =>
-                  !createdWithPwd.some((c: any) => c.studentId === p.studentId) &&
-                  !resetCreds.some((r: any) => r.studentId === p.studentId),
-              ),
-            ]);
-          }
-
-          setSessionConfirmNotice({
-            summary: added.length > 0
-              ? `Added ${added.map((a: any) => a.fullName).join(', ')} to ${cls?.name || 'class'}.`
-              : ambiguous.length > 0
-                ? `${ambiguous.length} name(s) matched multiple students — pick below.`
-                : errs.length > 0
-                  ? errs.map((e: any) => `${e.input}: ${e.error}`).join(' · ')
-                  : 'Roster updated.',
-            added,
-            ambiguous,
-            errors: errs,
-          });
-        } catch (e: any) {
-          const tempSet = new Set(tempIds);
-          setEnrollments((prev) => prev.filter((p: any) => !tempSet.has(p.id)));
-          setSessionConfirmNotice({
-            summary: `Could not add “${trimmed}”: ${e?.message || 'Network error'}`,
-            added: [],
-            errors: [{ input: trimmed, error: e?.message || 'Failed' }],
-          });
-        } finally {
-          bgCreateInFlightNamesRef.current.delete(dedupeKey);
-          bgCreatePendingRef.current = Math.max(0, bgCreatePendingRef.current - 1);
-          setBgCreatingCount(bgCreatePendingRef.current);
-          if (bgCreatePendingRef.current === 0) {
-            void refreshRosterSilently();
-          }
-        }
-      });
-  };
-
-  const submitSessionConfirm = async (
-    onlyQuickAdd = false,
-    quickNamesOverride?: string,
-    gradeOverride?: string,
-  ) => {
-    if (!id) return;
+    const leaving = currentTermStudents.filter((s: any) => !confirmKeepIds.has(s.id));
+    if (leaving.length > 0 && !window.confirm(
+      `Take ${leaving.length} learner${leaving.length === 1 ? '' : 's'} off this class?\n\n${leaving.map((s: any) => s.full_name).join(', ')}\n\nTheir results stay safe.`,
+    )) return;
     setSavingSessionConfirm(true);
     setSessionConfirmNotice(null);
     try {
       const updates: Array<{ studentId: string; grade: string }> = [];
       const previousSnapshot: Array<{ studentId: string; grade: string }> = [];
-      const withdrawStudentIds: string[] = [];
-
-      if (!onlyQuickAdd) {
-        for (const s of currentTermStudents) {
-          if (confirmKeepIds.has(s.id)) {
-            const targetG = (confirmGrades[s.id] || s.grade || '').trim();
-            const prevG = (canonicalGrade(s.grade) || s.grade || '').trim();
-            if (targetG) {
-              updates.push({ studentId: s.id, grade: targetG });
-              if (prevG && prevG !== targetG) {
-                previousSnapshot.push({ studentId: s.id, grade: prevG });
-              }
-            }
-          } else {
-            withdrawStudentIds.push(s.id);
-          }
-        }
+      for (const s of currentTermStudents) {
+        if (!confirmKeepIds.has(s.id)) continue;
+        const targetG = (confirmGrades[s.id] || s.grade || '').trim();
+        const prevG = (canonicalGrade(s.grade) || s.grade || '').trim();
+        if (!targetG) continue;
+        updates.push({ studentId: s.id, grade: targetG });
+        if (prevG && prevG !== targetG) previousSnapshot.push({ studentId: s.id, grade: prevG });
       }
-
-      const rawNames = (quickNamesOverride !== undefined ? quickNamesOverride : quickAddInput).trim();
-      const chosenGrade =
-        gradeOverride !== undefined
-          ? (gradeOverride && gradeOverride !== '__retain__' ? gradeOverride : '')
-          : quickAddGrade;
-
       const res = await fetch(`/api/classes/${id}/enroll`, {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          updates,
-          withdrawStudentIds,
-          quickAddNames: rawNames || undefined,
-          defaultGrade: chosenGrade || defaultEntryGradeForClass() || undefined,
-        }),
+        body: JSON.stringify({ updates, withdrawStudentIds: leaving.map((s: any) => s.id) }),
       });
       const json = await res.json();
-      if (!res.ok) throw new Error(json.error || 'Could not save session confirmation');
-
-      if (!onlyQuickAdd && previousSnapshot.length > 0) {
-        setLastSavedGradeSnapshot(previousSnapshot);
-      }
-
-      const added = Array.isArray(json.quickAdded) ? json.quickAdded : [];
-      const ambiguous = Array.isArray(json.quickAmbiguous) ? json.quickAmbiguous : [];
-      const errs = Array.isArray(json.quickErrors) ? json.quickErrors : [];
+      if (!res.ok) throw new Error(json.error || 'Could not save the class list');
+      if (previousSnapshot.length > 0) setLastSavedGradeSnapshot(previousSnapshot);
       const parts: string[] = [];
-      if (json.updatedCount) parts.push(`${json.updatedCount} confirmed`);
-      if (json.withdrawnCount) parts.push(`${json.withdrawnCount} withdrawn`);
-      if (added.length) parts.push(`${added.length} added/adopted`);
-      if (ambiguous.length) parts.push(`${ambiguous.length} need choice`);
-      setSessionConfirmNotice({
-        summary: parts.length ? `Saved: ${parts.join(' · ')}.` : 'Roster is up to date.',
-        added,
-        ambiguous,
-        errors: errs,
-      });
-      if (added.length > 0 && errs.length === 0 && ambiguous.length === 0) {
-        setQuickAddInput('');
-        if (quickNamesOverride !== undefined) setRosterSearch('');
-      }
-      const createdWithPwd = added
-        .filter((a: any) => a.password && a.email)
-        .map((a: any) => ({
-          studentId: a.studentId,
-          fullName: a.fullName,
-          email: a.email,
-          password: a.password,
-          grade: a.grade ?? null,
-        }));
+      if (json.updatedCount) parts.push(`${json.updatedCount} in the class`);
+      if (json.withdrawnCount) parts.push(`${json.withdrawnCount} taken off`);
+      setSessionConfirmNotice({ summary: parts.length ? `Saved: ${parts.join(', ')}.` : 'Nothing needed changing.', added: [], errors: [] });
       const resetCreds = Array.isArray(json.resetCredentials) ? json.resetCredentials : [];
-      if (createdWithPwd.length > 0 || resetCreds.length > 0) {
-        setIssuedCredentials((prev) => [...createdWithPwd, ...resetCreds, ...prev.filter((p) => !createdWithPwd.some((c: any) => c.studentId === p.studentId) && !resetCreds.some((r: any) => r.studentId === p.studentId))]);
+      if (resetCreds.length > 0) {
+        setIssuedCredentials((prev) => [...resetCreds, ...prev.filter((p) => !resetCreds.some((r: any) => r.studentId === p.studentId))]);
       }
-      // Instant optimistic roster update for fast continuous adding (no full-page reload wait!)
-      if (added.length > 0) {
-        const addedIds = new Set(added.map((a: any) => a.studentId).filter(Boolean));
-        setEnrollments((prev) => {
-          const existing = new Set(prev.map((p: any) => p.id));
-          const optimisticRows = added
-            .filter((a: any) => a.studentId && !existing.has(a.studentId))
-            .map((a: any) => ({
-              id: a.studentId,
-              full_name: a.fullName || 'New Student',
-              email: a.email || '',
-              grade: a.grade || chosenGrade || defaultEntryGradeForClass() || null,
-              section_class: cls?.name || null,
-              class_id: id,
-              school_id: cls?.school_id || null,
-              session_status: 'confirmed',
-              roster_status: 'active',
-              has_published_report: false,
-            }));
-          return optimisticRows.length > 0 ? [...optimisticRows, ...prev] : prev;
-        });
-        setSchoolSuggestionsPool((prev) => prev.filter((s: any) => !addedIds.has(s.id)));
-      }
-      if (onlyQuickAdd) {
-        void refreshRosterSilently();
-        setTimeout(() => rosterSearchInputRef.current?.focus(), 40);
-      } else {
-        await refreshRosterSilently();
-      }
+      await refreshRosterSilently();
     } catch (e: any) {
       alert(e.message || 'Could not update roster');
     } finally {
@@ -1532,159 +1223,11 @@ export default function ClassDetailPage() {
     </body></html>`);
   };
 
-  const resetPasteClaimState = () => {
-    setPasteNamesText('');
-    setPastePreview(null);
-    setPasteResult(null);
-    setPasteMatching(false);
-    setPasteClaiming(false);
-    setPasteStep('paste');
-    setPasteError(null);
-  };
 
-  const pasteLineCount = pasteNamesText.split(/\r?\n/).filter((l) => l.trim()).length;
 
-  const matchPastedNames = async () => {
-    if (!id || !pasteNamesText.trim()) {
-      setPasteError('Paste at least one student name (one per line).');
-      return;
-    }
-    setPasteMatching(true);
-    setPasteResult(null);
-    setPasteError(null);
-    try {
-      const res = await fetch(`/api/classes/${id}/enroll/by-names`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ names: pasteNamesText, confirm: false }),
-      });
-      const json = await res.json();
-      if (!res.ok) throw new Error(json.error || 'Failed to match names');
-      setPastePreview(json);
-      setPasteStep('review');
-    } catch (e: any) {
-      setPasteError(e.message || 'Failed to match names');
-      setPastePreview(null);
-      setPasteStep('paste');
-    } finally {
-      setPasteMatching(false);
-    }
-  };
 
-  const claimPastedNames = async () => {
-    if (!id || !pasteNamesText.trim()) return;
-    const claimCount = pastePreview?.claimable?.length ?? 0;
-    if (claimCount === 0) {
-      setPasteError('No exact matches. Choose from the close names below, or register the new ones.');
-      return;
-    }
-    if (!confirm(
-      `Claim ${claimCount} student${claimCount === 1 ? '' : 's'} into “${cls?.name ?? 'this class'}” now?\n\nThey move here with full ownership — wherever they are today (other teacher, withdrawn, or inactive).`,
-    )) return;
 
-    setPasteClaiming(true);
-    setPasteError(null);
-    try {
-      const res = await fetch(`/api/classes/${id}/enroll/by-names`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ names: pasteNamesText, confirm: true }),
-      });
-      const json = await res.json();
-      if (!res.ok) throw new Error(json.error || 'Failed to claim students');
-      setPasteResult(json);
-      setPasteStep('done');
-      await Promise.all([fetchData(), loadAvailableStudents(), loadTransferRequests()]);
-    } catch (e: any) {
-      setPasteError(e.message || 'Failed to claim students');
-    } finally {
-      setPasteClaiming(false);
-    }
-  };
 
-  const syncSelectedStudents = async (idsToEnroll?: string[], actionOverride?: 'promote' | 'demote' | 'retain') => {
-    const ids = idsToEnroll ?? (selectedStudentIds.size > 0
-      ? Array.from(selectedStudentIds)
-      : availableStudents
-        .filter((s: any) => pasteClaimEnabled || !s.requires_transfer_request)
-        .map((s: any) => s.id));
-    if (ids.length === 0) return;
-    setProcessingStudent('loading');
-    try {
-      const effectiveAction = actionOverride ?? modalGradeAction;
-      const res = await fetch(`/api/classes/${id}/enroll`, {
-        method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          studentIds: ids,
-          forceClaim: pasteClaimEnabled === true,
-          promoteToClassGrade: effectiveAction !== 'retain',
-          gradeAction: effectiveAction,
-          targetGrade: modalTargetGrade || undefined,
-          studentActions: modalStudentActions,
-        }),
-      });
-      const json = await res.json();
-      if (!res.ok) throw new Error(json.error ?? 'Sync failed');
-      setShowStudentModal(false);
-      setSelectedStudentIds(new Set());
-      setAvailableStudents([]);
-      await fetchData();
-      const skipMsg = enrollSkipMessage(json, ids.length);
-      if (skipMsg) alert(skipMsg);
-      else if (json.enrolled) alert(`${json.enrolled} student${json.enrolled === 1 ? '' : 's'} added to this class.`);
-    } catch (e: any) {
-      alert(e.message);
-    } finally {
-      setProcessingStudent(null);
-    }
-  };
-
-  const createClassAndEnrol = async () => {
-    if (!newClassForm.name.trim() || !newClassForm.program_id) {
-      alert('Class name and programme are required');
-      return;
-    }
-    if (selectedStudentIds.size === 0) {
-      alert('Select at least one student first');
-      return;
-    }
-    setCreatingNewClass(true);
-    try {
-      const body: any = { name: newClassForm.name.trim(), program_id: newClassForm.program_id, status: 'active', teacher_id: profile?.role === 'teacher' ? profile.id : cls.teacher_id, school_id: newClassForm.school_id || cls.school_id };
-      if (newClassForm.school_id) body.school_id = newClassForm.school_id;
-      if (newClassForm.max_students) body.max_students = parseInt(newClassForm.max_students);
-      const clsRes = await fetch('/api/classes', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(body),
-      });
-      const clsJson = await clsRes.json();
-      if (!clsRes.ok) throw new Error(clsJson.error ?? 'Failed to create class');
-      const newClassId = clsJson.data.id;
-
-      const enrolRes = await fetch(`/api/classes/${newClassId}/enroll`, {
-        method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ studentIds: Array.from(selectedStudentIds) }),
-      });
-      const enrolJson = await enrolRes.json();
-      if (!enrolRes.ok) throw new Error(enrolJson.error ?? 'Failed to enrol students');
-
-      setShowStudentModal(false);
-      setEnrolMode('current');
-      setSelectedStudentIds(new Set());
-      setAvailableStudents([]);
-      setNewClassForm({ name: '', program_id: '', school_id: '', max_students: '' });
-      await fetchData();
-      const skip = enrollSkipMessage(enrolJson, selectedStudentIds.size);
-      alert(`Class "${clsJson.data.name}" created — ${enrolJson.enrolled ?? selectedStudentIds.size} student${(enrolJson.enrolled ?? selectedStudentIds.size) !== 1 ? 's' : ''} enrolled.${skip ? `\n\n${skip}` : ''}`);
-    } catch (e: any) {
-      alert(e.message ?? 'Failed');
-    } finally {
-      setCreatingNewClass(false);
-    }
-  };
 
   const beginEditIdentity = (s: any) => {
     setEditingStudentId(s.id);
@@ -1789,115 +1332,6 @@ export default function ClassDetailPage() {
       alert(error.message || 'Failed to update grades for selected students.');
     } finally {
       setBulkSettingGrade(false);
-    }
-  };
-
-  // Swift single-request bulk adoption from school / sister-school search matches (zero N+1 calls, deduped, with instant Undo)
-  const bulkAdoptFromSchool = async (studentIds: string[], targetGradeOverride?: string, targetClassIdOverride?: string) => {
-    const destId = targetClassIdOverride || schoolAdoptDestClassId || id;
-    if (!destId || studentIds.length === 0) return;
-
-    // Duplicate prevention: skip students already active on this roster when adopting into this class
-    const existingIds = destId === id ? new Set(currentTermStudents.map((s: any) => s.id)) : new Set<string>();
-    const uniqueIds = Array.from(new Set(studentIds)).filter((sid) => !existingIds.has(sid));
-    const skippedCount = Array.from(new Set(studentIds)).length - uniqueIds.length;
-    if (uniqueIds.length === 0) {
-      setAdoptFeedback({
-        type: 'info',
-        text: `Already on ${cls?.name || 'this class'} roster — skipped duplicate enrollment.`,
-      });
-      setCheckedSchoolAdoptIds(new Set());
-      return;
-    }
-
-    setBulkAdoptingSchool(true);
-    setError(null);
-    setAdoptFeedback(null);
-    try {
-      const effectiveGrade = targetGradeOverride !== undefined ? targetGradeOverride : schoolAdoptTargetGrade;
-      const gradeAction = effectiveGrade === '__retain__' ? 'retain' : 'promote';
-      const explicitTarget = effectiveGrade && effectiveGrade !== '__retain__' ? effectiveGrade : undefined;
-      const res = await fetch(`/api/classes/${destId}/enroll`, {
-        method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          studentIds: uniqueIds,
-          grade_action: gradeAction,
-          ...(explicitTarget ? { target_grade: explicitTarget } : {}),
-        }),
-      });
-      const json = await res.json().catch(() => ({}));
-      if (!res.ok) throw new Error(json?.error || 'Could not adopt selected students');
-      const adoptedIds: string[] = Array.isArray(json.enrolledIds) && json.enrolledIds.length > 0 ? json.enrolledIds : uniqueIds;
-      const adoptedSet = new Set<string>(adoptedIds);
-      const adoptedProfiles = schoolSuggestionsPool.filter((s: any) => adoptedSet.has(s.id));
-      setSchoolSuggestionsPool((prev) => prev.filter((s: any) => !adoptedSet.has(s.id)));
-      setCheckedSchoolAdoptIds((prev) => {
-        const next = new Set(prev);
-        adoptedSet.forEach((sid) => next.delete(sid));
-        return next;
-      });
-      // Instant optimistic append into this class roster (zero waiting for full reload!)
-      if (destId === id && adoptedProfiles.length > 0) {
-        setEnrollments((prev) => {
-          const existing = new Set(prev.map((p: any) => p.id));
-          const freshRows = adoptedProfiles
-            .filter((s: any) => !existing.has(s.id))
-            .map((s: any) => ({
-              id: s.id,
-              full_name: s.full_name,
-              email: s.email || '',
-              grade: explicitTarget || (gradeAction === 'retain' ? s.grade : (s.suggested_grade || defaultEntryGradeForClass() || s.grade)),
-              section_class: cls?.name || null,
-              class_id: id,
-              school_id: cls?.school_id || s.school_id || null,
-              session_status: 'confirmed',
-              roster_status: 'active',
-              has_published_report: false,
-            }));
-          return freshRows.length > 0 ? [...freshRows, ...prev] : prev;
-        });
-      }
-      const destName = destId === id
-        ? (cls?.name || 'this class')
-        : (destinationClasses.find((d: any) => d.id === destId)?.name || 'destination class');
-      setAdoptFeedback({
-        type: 'success',
-        text: `Adopted ${adoptedIds.length} student${adoptedIds.length === 1 ? '' : 's'} into ${destName}${skippedCount > 0 ? ` (${skippedCount} already enrolled, skipped)` : ''}.`,
-        undoIds: adoptedIds,
-        destId,
-      });
-      void refreshRosterSilently();
-      setTimeout(() => rosterSearchInputRef.current?.focus(), 40);
-    } catch (e: any) {
-      const msg = e?.message || 'Could not adopt selected students';
-      setError(msg);
-      setAdoptFeedback({ type: 'error', text: msg });
-    } finally {
-      setBulkAdoptingSchool(false);
-    }
-  };
-
-  const handleUndoLastAdopt = async () => {
-    if (!adoptFeedback?.undoIds?.length || !adoptFeedback.destId) return;
-    setUndoingAdopt(true);
-    try {
-      const res = await fetch(`/api/classes/${adoptFeedback.destId}/enroll`, {
-        method: 'DELETE',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ studentIds: adoptFeedback.undoIds }),
-      });
-      const json = await res.json().catch(() => ({}));
-      if (!res.ok) throw new Error(json?.error || 'Could not undo enrollment');
-      setAdoptFeedback({
-        type: 'info',
-        text: `Removed ${adoptFeedback.undoIds.length} student${adoptFeedback.undoIds.length === 1 ? '' : 's'} from enrollment.`,
-      });
-      await refreshRosterSilently();
-    } catch (e: any) {
-      setAdoptFeedback({ type: 'error', text: e?.message || 'Could not undo enrollment' });
-    } finally {
-      setUndoingAdopt(false);
     }
   };
   const removeStudent = async (studentId: string) => {
@@ -2413,27 +1847,9 @@ export default function ClassDetailPage() {
   const visibleInactive = (rosterFilter === 'off_band' || rosterFilter === 'needs_report')
     ? []
     : inactiveTermStudents.filter(matchesRosterText);
+  // The view chosen may be hiding someone who is in the class.
+  const nameIsHere = [...currentTermStudents, ...inactiveTermStudents].some(matchesRosterText);
   const rosterShowSearch = currentTermStudents.length + inactiveTermStudents.length > 0;
-
-  // Unified smart cross-school & sister-school search + fuzzy order-independent matching + feeder priority sort
-  const schoolSearchMatches = (() => {
-    if (rosterQ.length < 2 || schoolSuggestionsPool.length === 0) return [];
-    return schoolSuggestionsPool
-      .filter((s: any) => {
-        if (rosterMultiTerms.length > 0) {
-          return rosterMultiTerms.some((term) => matchesStudentQuery(s, term));
-        }
-        return matchesStudentQuery(s, rosterQ);
-      })
-      .sort((a: any, b: any) => {
-        if (a.is_feeder_promotion && !b.is_feeder_promotion) return -1;
-        if (!a.is_feeder_promotion && b.is_feeder_promotion) return 1;
-        if (!a.class_id && b.class_id) return -1;
-        if (a.class_id && !b.class_id) return 1;
-        return (a.full_name || '').localeCompare(b.full_name || '');
-      })
-      .slice(0, 25);
-  })();
   // Ordered by real daily teacher priority: Students first, then Exams & Reports, Teaching, and Attendance.
   // `attention` is work waiting on a person — it is the only thing that gets a red badge.
   const operationCards = [
@@ -2836,21 +2252,11 @@ export default function ClassDetailPage() {
                             {!viewingLockedTerm && (
                               <button
                                 type="button"
-                                onClick={() => openAddAndAdoptModal('current')}
+                                onClick={() => openAdd()}
                                 className="inline-flex min-h-10 items-center justify-center gap-1.5 rounded-xl bg-emerald-700 hover:bg-emerald-800 px-3.5 py-2 text-xs font-black text-white transition-colors shadow-sm touch-manipulation"
                               >
                                 <UserPlusIcon className="h-3.5 w-3.5 shrink-0" />
-                                <span>+ Add &amp; Adopt Students</span>
-                              </button>
-                            )}
-                            {isStaff && !viewingLockedTerm && (
-                              <button
-                                type="button"
-                                onClick={() => setPassAroundOpen(true)}
-                                className="inline-flex min-h-10 items-center justify-center gap-1.5 rounded-xl border border-border bg-card px-3.5 py-2 text-xs font-bold text-foreground hover:border-primary/50"
-                              >
-                                <UserPlusIcon className="h-3.5 w-3.5 shrink-0 text-primary" />
-                                <span>Pass around</span>
+                                <span>Add learners</span>
                               </button>
                             )}
                             {isStaff && (
@@ -2863,38 +2269,6 @@ export default function ClassDetailPage() {
                                 <span>Print a list</span>
                               </button>
                             )}
-                            {!viewingLockedTerm && currentTermStudents.length > 0 && (
-                              <button
-                                type="button"
-                                disabled={savingSessionConfirm}
-                                onClick={() => void clearReturningStudentsAfresh(unconfirmedCnt > 0 ? 'unconfirmed_only' : 'all')}
-                                className="inline-flex min-h-10 items-center justify-center gap-1.5 rounded-xl border border-amber-500/40 bg-amber-500/10 hover:bg-amber-500/20 px-3 py-2 text-xs font-black text-amber-800 dark:text-amber-300 transition-colors disabled:opacity-50 touch-manipulation"
-                                title="Clear roster for a clean new term (past reports stay safe, instant Undo)"
-                              >
-                                <span>{savingSessionConfirm ? 'Clearing…' : '↺ Start Afresh'}</span>
-                              </button>
-                            )}
-                            <button
-                              type="button"
-                              onClick={() => {
-                                setRosterOpen(true);
-                                if (showCredSheet) setShowCredSheet(false);
-                                else openCredSheet();
-                              }}
-                              className={`inline-flex min-h-10 items-center justify-center gap-1.5 rounded-xl border px-3.5 py-2 text-xs font-black transition-colors touch-manipulation ${showCredSheet
-                                ? 'border-primary/40 bg-primary/10 text-primary'
-                                : 'border-border bg-card text-foreground hover:border-primary/50'
-                                }`}
-                            >
-                              <PrinterIcon className="h-3.5 w-3.5 shrink-0 text-primary" />
-                              <span>{showCredSheet ? 'Hide Logins' : 'Student Logins'}</span>
-                            </button>
-                            <Link
-                              href={`/dashboard/classes/${id}/cards`}
-                              className="inline-flex min-h-10 items-center justify-center gap-1.5 rounded-xl border border-border bg-card px-3 py-2 text-xs font-bold text-foreground transition-colors hover:bg-muted"
-                            >
-                              <span>RC Cards</span>
-                            </Link>
                             <div className="relative">
                               <button
                                 type="button"
@@ -2902,8 +2276,8 @@ export default function ClassDetailPage() {
                                 aria-expanded={showRosterActions}
                                 className="inline-flex min-h-10 items-center justify-center gap-1.5 rounded-xl border border-border bg-card px-3 py-2 text-xs font-bold text-muted-foreground hover:text-foreground transition-colors hover:border-primary/50"
                               >
-                                More Tools
-                                <ChevronDownIcon className={`h-3.5 w-3.5 transition-transform ${showRosterActions ? 'rotate-180' : ''}`} />
+                                More
+                            <ChevronDownIcon className={`h-3.5 w-3.5 transition-transform ${showRosterActions ? 'rotate-180' : ''}`} />
                               </button>
                               {showRosterActions && (
                                 <>
@@ -2913,7 +2287,7 @@ export default function ClassDetailPage() {
                                   />
                                   <div className="fixed inset-x-3 bottom-[calc(var(--app-bottom-nav-height,64px)+0.75rem)] z-[200] max-h-[72dvh] overflow-y-auto overscroll-contain rounded-2xl border border-border bg-card p-2 shadow-2xl space-y-1 sm:absolute sm:inset-auto sm:right-0 sm:top-full sm:mt-1.5 sm:w-64 sm:max-h-[70vh] sm:rounded-xl sm:p-1.5 sm:space-y-0.5">
                                     <div className="flex items-center justify-between border-b border-border px-3 py-2 sm:hidden">
-                                      <span className="text-xs font-black uppercase tracking-wider text-muted-foreground">Class Roster Tools</span>
+                                      <span className="text-xs font-black uppercase tracking-wider text-muted-foreground">More</span>
                                       <button
                                         type="button"
                                         onClick={() => setShowRosterActions(false)}
@@ -2922,47 +2296,75 @@ export default function ClassDetailPage() {
                                         Close
                                       </button>
                                     </div>
-                                    <button
-                                      type="button"
-                                      onClick={() => {
-                                        setShowRosterActions(false);
-                                        if (showSessionConfirm) setShowSessionConfirm(false);
-                                        else openSessionConfirm();
-                                      }}
-                                      className="flex min-h-11 items-center gap-2.5 w-full px-3 py-2.5 text-left text-sm font-bold text-emerald-700 dark:text-emerald-300 rounded-lg hover:bg-emerald-500/10 transition-colors"
-                                    >
-                                      <CheckCircleIcon className="h-4 w-4 shrink-0" />
-                                      {showSessionConfirm ? 'Close Student Checklist' : 'Student Checklist & Grades'}
-                                    </button>
-                                    <button
-                                      type="button"
-                                      onClick={() => { setShowRosterActions(false); setShowRegisterModal(true); }}
-                                      className="flex min-h-11 items-center gap-2.5 w-full px-3 py-2.5 text-left text-sm font-bold text-foreground rounded-lg hover:bg-muted/60 transition-colors"
-                                    >
-                                      <UserPlusIcon className="h-4 w-4 shrink-0 text-primary" />
-                                      Register New Student
-                                    </button>
-                                    <Link
-                                      href={`/dashboard/classes/${id}/enroll`}
-                                      onClick={() => setShowRosterActions(false)}
-                                      className="flex min-h-11 items-center gap-2.5 w-full px-3 py-2.5 text-left text-sm font-bold text-primary rounded-lg hover:bg-primary/10 transition-colors"
-                                    >
-                                      <PlusIcon className="h-4 w-4 shrink-0" />
-                                      Full Enroll / Directory Page
-                                    </Link>
-                                    <button
-                                      type="button"
-                                      onClick={() => { setShowRosterActions(false); handleExportLogins(); }}
-                                      className="flex min-h-11 items-center gap-2.5 w-full px-3 py-2.5 text-left text-sm font-bold text-foreground rounded-lg hover:bg-muted/60 transition-colors"
-                                    >
-                                      <CloudArrowDownIcon className="h-4 w-4 shrink-0 text-emerald-600 dark:text-emerald-400" />
-                                      Export Logins (A4 PDF)
-                                    </button>
-                                    <button
-                                      type="button"
-                                      onClick={() => {
-                                        setShowRosterActions(false);
-                                        printBlankClassMarkSheet({
+                                {!viewingLockedTerm && (
+                                  <>
+                                <p className="px-3 pt-2 text-xs font-bold text-muted-foreground">Class list</p>
+                                <button
+                                  type="button"
+                                  onClick={() => { setShowRosterActions(false); if (showSessionConfirm) setShowSessionConfirm(false); else openSessionConfirm(); }}
+                                  className={ROSTER_MENU_ITEM}
+                                >
+                                  <CheckCircleIcon className="h-4 w-4 shrink-0 text-primary" />
+                                  {showSessionConfirm ? 'Close the class check' : 'Check names and grades'}
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => { setShowRosterActions(false); setRosterOpen(true); document.getElementById('class-promotion-panel')?.scrollIntoView({ behavior: 'smooth', block: 'nearest' }); }}
+                                  className={ROSTER_MENU_ITEM}
+                                >
+                                  <AcademicCapIcon className="h-4 w-4 shrink-0 text-primary" />
+                                  Move up to the next class
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => { setShowRosterActions(false); setPassAroundOpen(true); }}
+                                  className={ROSTER_MENU_ITEM}
+                                >
+                                  <UserPlusIcon className="h-4 w-4 shrink-0 text-primary" />
+                                  Last term, bring back, pass around
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => { setShowRosterActions(false); setShowRegisterModal(true); }}
+                                  className={ROSTER_MENU_ITEM}
+                                >
+                                  <UserPlusIcon className="h-4 w-4 shrink-0 text-primary" />
+                                  Register with full details
+                                </button>
+                                <Link href={`/dashboard/classes/transfer?from=${id}`} onClick={() => setShowRosterActions(false)} className={ROSTER_MENU_ITEM}>
+                                  <ArrowsRightLeftIcon className="h-4 w-4 shrink-0 text-primary" />
+                                  Move to another class
+                                </Link>
+                                <Link href={`/dashboard/classes/transfer-requests?class=${id}`} onClick={() => setShowRosterActions(false)} className={ROSTER_MENU_ITEM}>
+                                  <ArrowsRightLeftIcon className="h-4 w-4 shrink-0 text-primary" />
+                                  Requests between teachers
+                                </Link>
+                                  </>
+                                )}
+                                <p className="px-3 pt-2 text-xs font-bold text-muted-foreground">Logins and printing</p>
+                                <button
+                                  type="button"
+                                  onClick={() => { setShowRosterActions(false); setRosterOpen(true); if (showCredSheet) setShowCredSheet(false); else openCredSheet(); }}
+                                  className={ROSTER_MENU_ITEM}
+                                >
+                                  <PrinterIcon className="h-4 w-4 shrink-0 text-primary" />
+                                  {showCredSheet ? 'Hide logins' : 'See logins'}
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => { setShowRosterActions(false); handleExportLogins(); }}
+                                  className={ROSTER_MENU_ITEM}
+                                >
+                                  <CloudArrowDownIcon className="h-4 w-4 shrink-0 text-primary" />
+                                  Save logins as PDF
+                                </button>
+                                <Link href={`/dashboard/classes/${id}/cards`} onClick={() => setShowRosterActions(false)} className={ROSTER_MENU_ITEM}>
+                                  <PrinterIcon className="h-4 w-4 shrink-0 text-primary" />
+                                  Student cards
+                                </Link>
+                                <button
+                                  type="button"
+                                  onClick={() => { setShowRosterActions(false); printBlankClassMarkSheet({
                                           students: confirmedCurrentStudents.length > 0 ? confirmedCurrentStudents : currentTermStudents,
                                           className: cls?.name,
                                           courseName: cls?.programs?.name,
@@ -2972,41 +2374,26 @@ export default function ClassDetailPage() {
                                           academicYear: cls?.academic_terms?.academic_year,
                                           instructorName: cls?.portal_users?.full_name,
                                           scoringMode: assessmentPolicy?.usesHostEvaluation ? 'host_papers' : 'rillcod_weighted',
-                                        });
-                                      }}
-                                      className="flex min-h-11 items-center gap-2.5 w-full px-3 py-2.5 text-left text-sm font-bold text-foreground rounded-lg hover:bg-muted/60 transition-colors"
-                                    >
-                                      <ClipboardDocumentListIcon className="h-4 w-4 shrink-0 text-indigo-600 dark:text-indigo-400" />
-                                      Blank Mark Sheet (PDF)
-                                    </button>
-                                    <Link
-                                      href={`/dashboard/classes/transfer?from=${id}`}
-                                      onClick={() => setShowRosterActions(false)}
-                                      className="flex min-h-11 items-center gap-2.5 w-full px-3 py-2.5 text-sm font-bold text-foreground rounded-lg hover:bg-muted/60 transition-colors"
-                                    >
-                                      <ArrowsRightLeftIcon className="h-4 w-4 shrink-0 text-primary" />
-                                      Transfer / Move Students
-                                    </Link>
-                                    <button
-                                      type="button"
-                                      onClick={() => {
-                                        setShowRosterActions(false);
-                                        setRosterOpen(true);
-                                        document.getElementById('class-promotion-panel')?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
-                                      }}
-                                      className="flex min-h-11 items-center gap-2.5 w-full px-3 py-2.5 text-left text-sm font-bold text-emerald-700 dark:text-emerald-300 rounded-lg hover:bg-emerald-500/10 transition-colors"
-                                    >
-                                      <AcademicCapIcon className="h-4 w-4 shrink-0" />
-                                      Promote to Next Grade
-                                    </button>
-                                    <Link
-                                      href={`/dashboard/classes/transfer-requests?class=${id}`}
-                                      onClick={() => setShowRosterActions(false)}
-                                      className="flex min-h-11 items-center gap-2.5 w-full px-3 py-2.5 text-sm font-bold text-amber-600 dark:text-amber-400 rounded-lg hover:bg-amber-500/10 transition-colors"
-                                    >
-                                      <ArrowsRightLeftIcon className="h-4 w-4 shrink-0" />
-                                      Ownership Requests
-                                    </Link>
+                                        }); }}
+                                  className={ROSTER_MENU_ITEM}
+                                >
+                                  <ClipboardDocumentListIcon className="h-4 w-4 shrink-0 text-primary" />
+                                  Empty mark sheet
+                                </button>
+                                {!viewingLockedTerm && currentTermStudents.length > 0 && (
+                                  <div className="mt-1 border-t border-border pt-1">
+                                <button
+                                  type="button"
+                                  disabled={savingSessionConfirm}
+                                  onClick={() => { setShowRosterActions(false); void clearReturningStudentsAfresh(unconfirmedCnt > 0 ? 'unconfirmed_only' : 'all'); }}
+                                  className={ROSTER_MENU_ITEM}
+                                >
+                                  <ArrowPathIcon className="h-4 w-4 shrink-0 text-primary" />
+                                  {savingSessionConfirm ? 'Clearing…' : 'Clear the class for a new term'}
+                                </button>
+                                  </div>
+                                )}
+
                                   </div>
                                 </>
                               )}
@@ -3016,6 +2403,9 @@ export default function ClassDetailPage() {
                       })()}
                     </div>
 
+                    {addOpen && (
+                      <AddLearnersWindow classId={String(id)} className={cls?.name || 'This class'} carry={addCarry.current} onClose={closeAdd} />
+                    )}
                     {listMakerOpen && cls && (
                       <ClassListMaker
                         people={selectedHistoryTermId && termSnapshot ? termSnapshot.students.map((s) => ({
@@ -3068,10 +2458,10 @@ export default function ClassDetailPage() {
                         <div className="flex flex-wrap items-start justify-between gap-2">
                           <div>
                             <h3 className="text-sm font-black text-foreground">
-                              Confirm This Term&apos;s Class List &amp; Grades
+                              Who is in this class this term?
                             </h3>
                             <p className="text-xs text-muted-foreground mt-0.5">
-                              Tick students returning to this class, update their new session grade (e.g. JSS 2 → JSS 3), untick anyone who left to withdraw them cleanly, and add new names inline below.
+                              Untick anyone who has left. Correct a grade if it is wrong. Then save.
                             </p>
                           </div>
                           <div className="flex flex-wrap items-center gap-1.5">
@@ -3221,49 +2611,6 @@ export default function ClassDetailPage() {
                                 </button>
                               )}
                             </div>
-                            {sessionConfirmNotice.added.length > 0 && (
-                              <ul className="space-y-1 text-[11px] text-foreground">
-                                {sessionConfirmNotice.added.map((a, idx) => (
-                                  <li key={`${a.fullName}-${idx}`}>
-                                    <span className="font-bold">{a.fullName}</span>
-                                    {a.grade ? ` · ${a.grade}` : ''}
-                                    <span className="ml-1.5 rounded bg-background px-1.5 py-0.5 text-[10px] font-black uppercase text-primary">
-                                      {a.mode === 'adopted' ? 'Adopted (existing record)' : a.mode === 'created' ? 'New account synced' : 'Confirmed'}
-                                    </span>
-                                    {a.password ? (
-                                      <span className="ml-1.5 font-mono text-[10px] text-muted-foreground">
-                                        {a.email} / {a.password}
-                                      </span>
-                                    ) : null}
-                                  </li>
-                                ))}
-                              </ul>
-                            )}
-                            {sessionConfirmNotice.ambiguous && sessionConfirmNotice.ambiguous.length > 0 && (
-                              <div className="rounded-lg border border-amber-500/35 bg-amber-500/10 p-2.5 space-y-2">
-                                <p className="text-[11px] font-black text-amber-800 dark:text-amber-200">
-                                  Existing student(s) found in this school — click to adopt &amp; transfer (prevents duplicates):
-                                </p>
-                                {sessionConfirmNotice.ambiguous.map((row) => (
-                                  <div key={`qa-${row.input}`} className="space-y-1">
-                                    <p className="text-[11px] font-bold text-foreground">{row.input}:</p>
-                                    <div className="flex flex-wrap gap-1.5">
-                                      {row.candidates.map((c) => (
-                                        <button
-                                          key={c.id}
-                                          type="button"
-                                          disabled={!!processingStudent}
-                                          onClick={() => void assignStudent(c.id, 'promote', quickAddGrade || undefined)}
-                                          className="rounded-lg border border-primary/35 bg-card px-2.5 py-1 text-[10px] font-black text-primary hover:bg-primary/10"
-                                        >
-                                          + Adopt &amp; Transfer {c.full_name}{c.grade ? ` (${c.grade})` : ''}{c.current_class_name ? ` · ${c.current_class_name}` : ''}
-                                        </button>
-                                      ))}
-                                    </div>
-                                  </div>
-                                ))}
-                              </div>
-                            )}
                             {sessionConfirmNotice.errors.length > 0 && (
                               <p className="text-[11px] font-bold text-rose-700 dark:text-rose-300">
                                 {sessionConfirmNotice.errors.map((e) => `${e.input}: ${e.error}`).join(' · ')}
@@ -3276,7 +2623,7 @@ export default function ClassDetailPage() {
                           <button
                             type="button"
                             disabled={savingSessionConfirm}
-                            onClick={() => void submitSessionConfirm(false)}
+                            onClick={() => void submitSessionConfirm()}
                             className="inline-flex min-h-11 items-center gap-2 rounded-xl bg-emerald-700 px-5 py-2 text-xs font-black text-white hover:bg-emerald-800 disabled:opacity-50"
                           >
                             {savingSessionConfirm ? (
@@ -3432,18 +2779,10 @@ export default function ClassDetailPage() {
                     {rosterOpen && !selectedHistoryTermId && (isStaff || rosterShowSearch || currentTermStudents.length + inactiveTermStudents.length > 0) && (() => {
                       const unconfirmedReturning = currentTermStudents.filter((s: any) => s.session_status === 'carryover_unconfirmed');
                       const confirmedCount = currentTermStudents.length - unconfirmedReturning.length;
-                      const feederCandidates = schoolSuggestionsPool.filter(
-                        (s: any) => s.is_feeder_promotion && !s.requires_transfer_request,
-                      );
-                      const targetGradeDisplay =
-                        schoolAdoptTargetGrade && schoolAdoptTargetGrade !== '__retain__'
-                          ? schoolAdoptTargetGrade
-                          : (defaultEntryGradeForClass() || 'Auto');
-
                       return (
                         <div className="space-y-2.5">
-                          {/* Single Unified Start Afresh, Confirm, Auto-Adopt & Feedback Bar (zero repetition) */}
-                          {isStaff && (unconfirmedReturning.length > 0 || lastClearedReturningIds.length > 0 || Boolean(sessionConfirmNotice && !showSessionConfirm) || (confirmedCount === 0 && feederCandidates.length > 0)) && (
+                          {/* What the class needs next: returning learners, a fresh start, or who can come up */}
+                          {isStaff && (unconfirmedReturning.length > 0 || lastClearedReturningIds.length > 0 || Boolean(sessionConfirmNotice && !showSessionConfirm) || (confirmedCount === 0 && comingUp > 0)) && (
                             <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-500/35 bg-amber-500/[0.07] px-3 py-2.5">
                               <div className="min-w-0 flex-1">
                                 {sessionConfirmNotice && !showSessionConfirm ? (
@@ -3453,15 +2792,15 @@ export default function ClassDetailPage() {
                                 ) : unconfirmedReturning.length > 0 ? (
                                   <p className="text-xs font-black text-foreground leading-snug">
                                     {unconfirmedReturning.length} returning student{unconfirmedReturning.length === 1 ? '' : 's'} from last term
-                                    <span className="font-semibold text-muted-foreground"> — confirm them or start this class afresh.</span>
+                                    <span className="font-semibold text-muted-foreground"> . Keep them, or start fresh?</span>
                                   </p>
                                 ) : lastClearedReturningIds.length > 0 ? (
                                   <p className="text-xs font-black text-emerald-800 dark:text-emerald-200 leading-snug">
-                                    ✓ Fresh class ready ({currentSessionLabel}) — pick a grade below, auto-adopt feeders, or type names to add instantly.
+                                    ✓ Fresh class ready ({currentSessionLabel}) . Press Add learners to fill it.
                                   </p>
                                 ) : (
                                   <p className="text-xs font-black text-foreground leading-snug">
-                                    ★ {feederCandidates.length} returning feeder student{feederCandidates.length === 1 ? '' : 's'} ready for {cls?.name || 'this class'}.
+                                    {comingUp} learner{comingUp === 1 ? '' : 's'} can come up into {cls?.name || 'this class'}.
                                   </p>
                                 )}
                               </div>
@@ -3474,7 +2813,7 @@ export default function ClassDetailPage() {
                                       onClick={() => void clearReturningStudentsAfresh()}
                                       className="inline-flex min-h-9 items-center gap-1.5 rounded-lg bg-amber-700 hover:bg-amber-800 px-3 py-1.5 text-[11px] font-black text-white shadow-sm transition-colors disabled:opacity-50 touch-manipulation"
                                     >
-                                      <span>{savingSessionConfirm ? 'Clearing…' : '↺ Clear Returning & Start Afresh'}</span>
+                                      <span>{savingSessionConfirm ? 'Clearing…' : 'Clear and start fresh'}</span>
                                     </button>
                                     <button
                                       type="button"
@@ -3482,22 +2821,13 @@ export default function ClassDetailPage() {
                                       onClick={() => void confirmAllReturningNow(false)}
                                       className="inline-flex min-h-9 items-center gap-1 rounded-lg bg-emerald-700 hover:bg-emerald-800 px-3 py-1.5 text-[11px] font-black text-white transition-colors disabled:opacity-50 touch-manipulation"
                                     >
-                                      <span>✓ Confirm All ({unconfirmedReturning.length})</span>
+                                      <span>Keep all ({unconfirmedReturning.length})</span>
                                     </button>
                                   </>
                                 )}
-                                {feederCandidates.length > 0 && (
-                                  <button
-                                    type="button"
-                                    disabled={bulkAdoptingSchool}
-                                    onClick={() => void bulkAdoptFromSchool(feederCandidates.map((s: any) => s.id))}
-                                    className="inline-flex min-h-9 items-center gap-1 rounded-lg bg-emerald-700 hover:bg-emerald-800 px-3 py-1.5 text-[11px] font-black text-white shadow-sm transition-colors disabled:opacity-50 touch-manipulation"
-                                  >
-                                    <span>
-                                      {bulkAdoptingSchool
-                                        ? 'Adopting…'
-                                        : `★ Auto-Adopt ${feederCandidates.length} Feeder${feederCandidates.length === 1 ? '' : 's'} → ${targetGradeDisplay}`}
-                                    </span>
+                                {unconfirmedReturning.length === 0 && confirmedCount === 0 && comingUp > 0 && !sessionConfirmNotice && (
+                                  <button type="button" onClick={() => openAdd()} className="inline-flex min-h-10 items-center text-sm font-bold text-primary hover:underline">
+                                    See who
                                   </button>
                                 )}
                                 {lastClearedReturningIds.length > 0 && (
@@ -3529,7 +2859,7 @@ export default function ClassDetailPage() {
                               <MagnifyingGlassIcon className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
                               <input
                                 ref={rosterSearchInputRef}
-                                aria-label="Search class roster, adopt returning students, or type a new student name"
+                                aria-label="Find a learner in this class"
                                 value={rosterSearch}
                                 onChange={(e) => setRosterSearch(e.target.value)}
                                 onKeyDown={(e) => {
@@ -3537,16 +2867,15 @@ export default function ClassDetailPage() {
                                     e.key === 'Enter' &&
                                     isStaff &&
                                     rosterSearch.trim().length >= 2 &&
-                                    visibleCurrent.length === 0 &&
-                                    schoolSearchMatches.length === 0
+                                    !nameIsHere
                                   ) {
                                     e.preventDefault();
-                                    queueBackgroundStudentAdd(rosterSearch.trim(), schoolAdoptTargetGrade);
+                                    openAdd(rosterSearch.trim());
                                   }
                                 }}
                                 placeholder={
                                   isStaff
-                                    ? 'Type student name to search, adopt from school, or add new…'
+                                    ? 'Find a learner in this class'
                                     : 'Search name, grade, email…'
                                 }
                                 className="min-h-11 w-full rounded-xl border border-border bg-card py-2.5 pl-9 pr-9 text-sm text-foreground outline-none focus:border-primary/50"
@@ -3562,39 +2891,6 @@ export default function ClassDetailPage() {
                                 </button>
                               )}
                             </div>
-                            {isStaff && rosterSearch.trim().length >= 2 && visibleCurrent.length === 0 && schoolSearchMatches.length === 0 && (
-                              <button
-                                type="button"
-                                onClick={() => queueBackgroundStudentAdd(rosterSearch.trim(), schoolAdoptTargetGrade)}
-                                className="inline-flex min-h-11 shrink-0 items-center justify-center gap-1.5 rounded-xl bg-emerald-700 hover:bg-emerald-800 px-4 py-2 text-xs font-black text-white shadow-sm transition-colors touch-manipulation"
-                              >
-                                <UserPlusIcon className="h-4 w-4 shrink-0" />
-                                <span>+ Add “{rosterSearch.trim().slice(0, 18)}{rosterSearch.trim().length > 18 ? '…' : ''}”</span>
-                              </button>
-                            )}
-                            {isStaff && (rosterSearch.trim().length >= 2 || checkedSchoolAdoptIds.size > 0 || confirmedCount === 0 || lastClearedReturningIds.length > 0) && (
-                              <select
-                                aria-label="Target grade for adoption or new registration"
-                                value={schoolAdoptTargetGrade}
-                                onChange={(e) => setSchoolAdoptTargetGrade(e.target.value)}
-                                className="min-h-11 shrink-0 rounded-xl border border-primary/35 bg-primary/5 px-3 text-xs font-bold text-primary outline-none focus:border-primary"
-                              >
-                                <option value="">Grade: Auto ({defaultEntryGradeForClass() || 'Class / +1'})</option>
-                                <option value="__retain__">Grade: Keep Current</option>
-                                <optgroup label="Nursery">
-                                  {SINGLE_GRADES.filter((g) => g.startsWith('Nursery')).map((g) => <option key={`unified-g-${g}`} value={g}>Set Grade: {g}</option>)}
-                                </optgroup>
-                                <optgroup label="Basic (Primary)">
-                                  {SINGLE_GRADES.filter((g) => g.startsWith('Basic')).map((g) => <option key={`unified-g-${g}`} value={g}>Set Grade: {g}</option>)}
-                                </optgroup>
-                                <optgroup label="Junior Secondary (JSS)">
-                                  {SINGLE_GRADES.filter((g) => g.startsWith('JSS')).map((g) => <option key={`unified-g-${g}`} value={g}>Set Grade: {g}</option>)}
-                                </optgroup>
-                                <optgroup label="Senior Secondary (SS)">
-                                  {SINGLE_GRADES.filter((g) => g.startsWith('SS')).map((g) => <option key={`unified-g-${g}`} value={g}>Set Grade: {g}</option>)}
-                                </optgroup>
-                              </select>
-                            )}
                             <select
                               aria-label="Sort class roster"
                               value={rosterSort}
@@ -3607,48 +2903,6 @@ export default function ClassDetailPage() {
                               <option value="grade">Sort: Grade</option>
                             </select>
                           </div>
-                          {bgCreatingCount > 0 && (
-                            <div role="status" className="inline-flex items-center gap-2 rounded-lg border border-sky-500/30 bg-sky-500/10 px-3 py-1.5 text-[11px] font-bold text-sky-800 dark:text-sky-200">
-                              <ArrowPathIcon className="h-3.5 w-3.5 animate-spin shrink-0" />
-                              <span>Saving {bgCreatingCount} new student{bgCreatingCount === 1 ? '' : 's'} in background — keep typing to add more…</span>
-                            </div>
-                          )}
-
-                          {/* Real-Time Smart Fillup & Origin Identification (extracted component) */}
-                          {isStaff && (
-                            <ClassSmartStudentLookup
-                              typed={rosterSearch.trim()}
-                              className={cls?.name || 'This Class'}
-                              loadingSchoolPool={loadingSchoolPool}
-                              visibleCurrent={visibleCurrent}
-                              visibleInactive={visibleInactive}
-                              schoolSearchMatches={schoolSearchMatches}
-                              schoolSuggestionsPool={schoolSuggestionsPool}
-                              destinationClasses={destinationClasses}
-                              checkedSchoolAdoptIds={checkedSchoolAdoptIds}
-                              onToggleChecked={(studentId) =>
-                                setCheckedSchoolAdoptIds((prev) => {
-                                  const next = new Set(prev);
-                                  if (next.has(studentId)) next.delete(studentId);
-                                  else next.add(studentId);
-                                  return next;
-                                })
-                              }
-                              onSetCheckedIds={(ids) => setCheckedSchoolAdoptIds(ids)}
-                              schoolAdoptDestClassId={schoolAdoptDestClassId}
-                              onChangeDestClassId={(cid) => setSchoolAdoptDestClassId(cid)}
-                              schoolAdoptTargetGrade={schoolAdoptTargetGrade}
-                              defaultEntryGrade={defaultEntryGradeForClass()}
-                              processingStudent={processingStudent}
-                              bulkAdoptingSchool={bulkAdoptingSchool}
-                              savingSessionConfirm={false}
-                              onAdoptStudents={bulkAdoptFromSchool}
-                              onRegisterNew={(name) => queueBackgroundStudentAdd(name, schoolAdoptTargetGrade)}
-                              onRequestTransfer={(stu) => setTransferCandidate(stu)}
-                              onClearSearch={() => setRosterSearch('')}
-                            />
-                          )}
-
                           {(() => {
                             const unconfirmedCnt = currentTermStudents.filter((s: any) => s.session_status === 'carryover_unconfirmed').length;
                             const basicChips: Array<{ id: typeof rosterFilter; label: string }> = [
@@ -3704,43 +2958,6 @@ export default function ClassDetailPage() {
 
                   {!rosterOpen ? null : (
                     <div className="space-y-3">
-                      {/* Instant Feedback Banner with 1-Click Undo / Remove */}
-                      {adoptFeedback && (
-                        <div
-                          role="status"
-                          className={`flex flex-wrap items-center justify-between gap-2 rounded-xl border px-3.5 py-2.5 text-xs font-bold ${adoptFeedback.type === 'success'
-                            ? 'border-emerald-500/35 bg-emerald-500/10 text-emerald-800 dark:text-emerald-200'
-                            : adoptFeedback.type === 'error'
-                              ? 'border-rose-500/35 bg-rose-500/10 text-rose-700 dark:text-rose-300'
-                              : 'border-primary/35 bg-primary/10 text-primary'
-                            }`}
-                        >
-                          <span>{adoptFeedback.text}</span>
-                          <div className="flex items-center gap-2 shrink-0">
-                            {adoptFeedback.undoIds && adoptFeedback.undoIds.length > 0 && (
-                              <button
-                                type="button"
-                                disabled={undoingAdopt}
-                                onClick={() => void handleUndoLastAdopt()}
-                                className="rounded-lg border border-rose-500/35 bg-rose-500/10 hover:bg-rose-500/20 px-2.5 py-1 text-[10px] font-black uppercase text-rose-700 dark:text-rose-300 transition-colors disabled:opacity-50"
-                              >
-                                {undoingAdopt ? 'Removing…' : `Undo / Remove (${adoptFeedback.undoIds.length})`}
-                              </button>
-                            )}
-                            <button
-                              type="button"
-                              onClick={() => setAdoptFeedback(null)}
-                              aria-label="Dismiss enrollment notice"
-                              className="px-1 text-base leading-none opacity-70 hover:opacity-100"
-                            >
-                              ×
-                            </button>
-                          </div>
-                        </div>
-                      )}
-
-                      {/* (Smart Search & Adopt Basket moved directly under search bar above for instant zero-scroll origin check) */}
-
                       {visibleCurrent.length === 0 && visibleInactive.length === 0 ? (
                         <div className="rounded-xl border border-dashed border-border p-5 text-center space-y-3">
                           {!rosterSearch.trim() && rosterFilter === 'current_session' && unconfirmedCarryoverStudents.length > 0 ? (
@@ -3757,14 +2974,6 @@ export default function ClassDetailPage() {
                                 <div className="flex flex-wrap items-center justify-center gap-2 pt-1">
                                   <button
                                     type="button"
-                                    onClick={() => openAddAndAdoptModal('current')}
-                                    className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-700 hover:bg-emerald-800 px-4 py-2 text-xs font-black text-white shadow-sm transition-colors"
-                                  >
-                                    <ClipboardDocumentCheckIcon className="h-3.5 w-3.5" />
-                                    Add &amp; Adopt Students
-                                  </button>
-                                  <button
-                                    type="button"
                                     onClick={() => setRosterFilter('prior_session')}
                                     className="inline-flex items-center gap-1.5 rounded-xl border border-border bg-card hover:border-primary/40 px-3.5 py-2 text-xs font-bold text-foreground transition-colors"
                                   >
@@ -3779,33 +2988,18 @@ export default function ClassDetailPage() {
                                 Ready for {currentSessionLabel}
                               </p>
                               <p className="text-xs text-muted-foreground">
-                                Add your students for this term by pulling from a previous class, pasting names, or registering a new student.
+                                Nobody is in this class yet.{isStaff ? ' Press Add learners to start.' : ''}
                               </p>
-                              {isStaff && (
-                                <div className="flex flex-wrap items-center justify-center gap-2 pt-1">
-                                  <button
-                                    type="button"
-                                    onClick={() => openAddAndAdoptModal('current')}
-                                    className="inline-flex min-h-9 items-center gap-1.5 rounded-xl bg-emerald-700 hover:bg-emerald-800 px-3.5 py-1.5 text-xs font-black text-white shadow-sm transition-colors"
-                                  >
-                                    <UserPlusIcon className="h-3.5 w-3.5" />
-                                    Pull from Class / Paste Names
-                                  </button>
-                                  <button
-                                    type="button"
-                                    onClick={() => setShowRegisterModal(true)}
-                                    className="inline-flex min-h-9 items-center gap-1.5 rounded-xl border border-border bg-card px-3.5 py-1.5 text-xs font-bold text-foreground hover:bg-muted transition-colors"
-                                  >
-                                    + Register New Student
-                                  </button>
-                                </div>
-                              )}
                             </div>
                           ) : (
                             <p className="text-sm font-semibold text-muted-foreground">
-                              {rosterSearch.trim()
-                                ? `No students currently on this roster match “${rosterSearch}” — use the smart lookup panel above to adopt or register.`
-                                : 'No students in this view yet.'}
+                              {!rosterSearch.trim() ? 'No students in this view yet.' : nameIsHere ? 'This learner is in the class, but not in this view. ' : `“${rosterSearch.trim()}” is not in this class. `}
+                              {rosterSearch.trim() && nameIsHere && (
+                                <button type="button" onClick={() => { setRosterFilter('all'); setShowWithdrawnList(true); }} className="inline-flex min-h-10 items-center font-bold text-primary hover:underline">Show them</button>
+                              )}
+                              {isStaff && !nameIsHere && rosterSearch.trim().length >= 2 && (
+                                <button type="button" onClick={() => openAdd(rosterSearch.trim())} className="inline-flex min-h-10 items-center font-bold text-primary hover:underline">Add them</button>
+                              )}
                             </p>
                           )}
                         </div>
@@ -4369,7 +3563,7 @@ export default function ClassDetailPage() {
                                           <div className="flex items-center gap-1.5 shrink-0">
                                             <button
                                               type="button"
-                                              onClick={() => void assignStudent(student.id, 'promote')}
+                                              onClick={() => void assignStudent(student.id)}
                                               disabled={processingStudent === student.id}
                                               className="min-h-9 rounded-lg bg-emerald-700 px-3 py-1.5 text-[10px] font-black uppercase tracking-wider text-white hover:bg-emerald-800 disabled:opacity-50"
                                             >
@@ -5159,929 +4353,6 @@ export default function ClassDetailPage() {
         )}
       </div>
 
-      {/* Student Enrol Modal */}
-      {showStudentModal && (() => {
-        const directlyEnrollable = availableStudents.filter((s: any) => pasteClaimEnabled || !s.requires_transfer_request);
-        const requestableTransfers = pasteClaimEnabled
-          ? []
-          : availableStudents.filter((s: any) => s.requires_transfer_request && !s.pending_transfer_request_id);
-        const seatsLeft = cls?.max_students ? Math.max(0, cls.max_students - enrollments.length) : Infinity;
-        const isFull = seatsLeft <= 0;
-        const totalUnassignedCount = availableStudents.filter((s: any) => !s.class_id).length;
-        const totalOtherCount = availableStudents.filter((s: any) => Boolean(s.class_id)).length;
-        const feederStudents = availableStudents.filter((s: any) => s.is_feeder_promotion);
-        const feederGradeName = feederStudents[0]?.grade || null;
-        const distinctGradesInModal = Array.from(
-          new Set(availableStudents.map((s: any) => s.grade || s.section_class).filter(Boolean)),
-        ).sort() as string[];
-        const q = studentSearch.trim().toLowerCase();
-        const filteredModalStudents = availableStudents.filter((s: any) => {
-          const matchesSearch = !q ||
-            (s.full_name ?? '').toLowerCase().includes(q) ||
-            (s.email ?? '').toLowerCase().includes(q) ||
-            (s.school_name ?? '').toLowerCase().includes(q) ||
-            (s.grade ?? '').toLowerCase().includes(q) ||
-            (s.section_class ?? '').toLowerCase().includes(q) ||
-            (s.current_class_name ?? '').toLowerCase().includes(q);
-          const matchesPlacement =
-            modalPlacementFilter === 'all' ||
-            (modalPlacementFilter === 'unassigned' && !s.class_id) ||
-            (modalPlacementFilter === 'other' && Boolean(s.class_id)) ||
-            (modalPlacementFilter === 'feeder' && Boolean(s.is_feeder_promotion));
-          const studentGradeLabel = s.grade || s.section_class || '';
-          const matchesGrade = !modalGradeFilter || studentGradeLabel === modalGradeFilter;
-          const matchesClass = !modalClassFilter || s.class_id === modalClassFilter;
-          return matchesSearch && matchesPlacement && matchesGrade && matchesClass;
-        });
-        const filteredDirectlyEnrollable = filteredModalStudents.filter((s: any) => pasteClaimEnabled || !s.requires_transfer_request);
-        const allFilteredEnrollableSelected =
-          filteredDirectlyEnrollable.length > 0 &&
-          filteredDirectlyEnrollable.every((s: any) => selectedStudentIds.has(s.id));
-        return (
-          <div className="mobile-native-dialog fixed inset-0 z-[10050] flex items-end sm:items-center justify-center p-0 sm:p-6">
-            <div className="absolute inset-0 bg-black/80 backdrop-blur-md" onClick={() => { setShowStudentModal(false); resetPasteClaimState(); }} />
-            <div className={`bg-card border-0 sm:border border-border rounded-none sm:rounded-2xl w-full shadow-2xl overflow-hidden relative z-10 flex flex-col h-[100dvh] sm:h-[88dvh] sm:max-h-[860px] pb-[env(safe-area-inset-bottom)] ${enrolMode === 'paste' ? 'sm:max-w-4xl' : 'sm:max-w-3xl lg:max-w-4xl'}`}>
-
-              {/* Header */}
-              <div className="px-4 sm:px-6 py-3 sm:py-4 border-b border-border flex items-center justify-between flex-shrink-0 gap-3">
-                <div className="min-w-0">
-                  <h3 className="text-sm sm:text-base font-black text-foreground truncate">Add &amp; Adopt · {cls?.name}</h3>
-                  <p className="text-[11px] text-muted-foreground mt-0.5 truncate">
-                    {enrolMode === 'paste'
-                      ? 'Paste names to auto-match & transfer'
-                      : `${totalUnassignedCount} unassigned · ${totalOtherCount} other · ${selectedStudentIds.size} selected`}
-                  </p>
-                </div>
-                <button
-                  type="button"
-                  aria-label="Close Add and Adopt modal"
-                  onClick={() => { setShowStudentModal(false); setEnrolMode('current'); setStudentSearch(''); setModalPlacementFilter('all'); setModalGradeFilter(''); setShowMoreStudents(false); resetPasteClaimState(); }}
-                  className="w-9 h-9 flex-shrink-0 flex items-center justify-center bg-muted/60 hover:bg-muted rounded-xl text-foreground transition-colors text-xl font-bold"
-                >
-                  &times;
-                </button>
-              </div>
-
-              {/* Mode tabs */}
-              <div className="px-4 sm:px-6 pt-2.5 pb-2 flex gap-1.5 flex-shrink-0 border-b border-border/60">
-                <button
-                  type="button"
-                  onClick={() => setEnrolMode('current')}
-                  className={`flex-1 py-2 px-2 rounded-xl text-[11px] font-bold transition-all ${enrolMode === 'current' ? 'bg-primary text-primary-foreground shadow-sm' : 'bg-background text-muted-foreground hover:bg-muted border border-border'}`}
-                >
-                  Pick &amp; Promote
-                </button>
-                {(isStaff || pasteClaimEnabled) && (
-                  <button
-                    type="button"
-                    onClick={() => { setEnrolMode('paste'); setPasteResult(null); setPasteStep('paste'); setPasteError(null); }}
-                    className={`flex-1 py-2 px-2 rounded-xl text-[11px] font-bold transition-all ${enrolMode === 'paste' ? 'bg-amber-500 text-slate-900 shadow-sm' : 'bg-background text-muted-foreground hover:bg-muted border border-border'}`}
-                  >
-                    Paste Names
-                  </button>
-                )}
-                <button
-                  type="button"
-                  onClick={() => setEnrolMode('create')}
-                  className={`flex-1 py-2 px-2 rounded-xl text-[11px] font-bold transition-all ${enrolMode === 'create' ? 'bg-emerald-700 text-white shadow-sm' : 'bg-background text-muted-foreground hover:bg-muted border border-border'}`}
-                >
-                  + New class
-                </button>
-              </div>
-
-              {/* Current-class mode: compact fixed search + full scrollable body so student names are ALWAYS visible on iPhone */}
-              {enrolMode === 'current' && (
-                <>
-                  {availableStudents.length > 0 && (
-                    <div className="px-4 sm:px-6 py-2.5 border-b border-border/60 flex-shrink-0 bg-card space-y-2">
-                      <div className="flex items-center gap-2">
-                        <input
-                          aria-label="Search students"
-                          type="text"
-                          placeholder="Search student name, grade, class…"
-                          value={studentSearch}
-                          onChange={e => { setStudentSearch(e.target.value); setShowMoreStudents(false); }}
-                          className="flex-1 min-w-0 px-3.5 py-2 bg-background border border-border rounded-xl text-sm text-foreground placeholder:text-muted-foreground focus:outline-none focus:border-primary transition-colors"
-                        />
-                        {studentSearch && (
-                          <button
-                            type="button"
-                            onClick={() => setStudentSearch('')}
-                            className="shrink-0 px-2.5 py-2 text-xs font-bold text-muted-foreground hover:text-foreground rounded-xl border border-border bg-background"
-                          >
-                            Clear
-                          </button>
-                        )}
-                      </div>
-                      <div className="flex flex-wrap items-center justify-between gap-2">
-                        <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5 scrollbar-none">
-                          {([
-                            { id: 'all', label: `All (${availableStudents.length})` },
-                            ...(feederStudents.length > 0
-                              ? [{ id: 'feeder' as const, label: `${feederGradeName || 'Prior'} (${feederStudents.length})` }]
-                              : []),
-                            { id: 'unassigned', label: `Unassigned (${totalUnassignedCount})` },
-                            { id: 'other', label: `Other (${totalOtherCount})` },
-                          ] as const).map(tab => (
-                            <button
-                              key={tab.id}
-                              type="button"
-                              onClick={() => { setModalPlacementFilter(tab.id); setShowMoreStudents(false); }}
-                              className={`shrink-0 px-2.5 py-1 rounded-lg border text-[10px] font-black uppercase tracking-wider transition-all ${modalPlacementFilter === tab.id
-                                ? 'border-primary bg-primary/15 text-primary'
-                                : 'border-border bg-background text-muted-foreground hover:text-foreground'
-                                }`}
-                            >
-                              {tab.label}
-                            </button>
-                          ))}
-                        </div>
-                        <div className="inline-flex items-center gap-0.5 rounded-lg border border-border bg-muted/40 p-0.5 text-[10px] font-black shrink-0" role="group" aria-label="Grade action on adopt">
-                          {([
-                            { id: 'promote', label: '⬆ +1' },
-                            { id: 'retain', label: '↔ Keep' },
-                            { id: 'demote', label: '⬇ -1' },
-                          ] as const).map((act) => (
-                            <button
-                              key={act.id}
-                              type="button"
-                              onClick={() => setModalGradeAction(act.id)}
-                              className={`px-2 py-1 rounded-md transition-colors ${modalGradeAction === act.id
-                                ? 'bg-emerald-700 text-white shadow-xs'
-                                : 'text-muted-foreground hover:text-foreground'
-                                }`}
-                            >
-                              {act.label}
-                            </button>
-                          ))}
-                        </div>
-                      </div>
-                    </div>
-                  )}
-
-                  {/* Single smooth scrollable area on iPhone & desktop — names are immediately visible */}
-                  <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain px-4 sm:px-6 py-3 pb-8 custom-scrollbar space-y-3">
-                    {/* Collapsible Team Promotion / Source Class / Target Grade Pitch (keeps iPhone screen clear for names) */}
-                    {availableStudents.length > 0 && (
-                      <details className="rounded-xl border border-emerald-500/35 bg-emerald-500/10 overflow-hidden">
-                        <summary className="cursor-pointer select-none px-3 py-2.5 flex items-center justify-between gap-2 text-xs font-black text-emerald-900 dark:text-emerald-200">
-                          <span className="truncate">
-                            Filter by Class · Action ({modalGradeAction === 'promote' ? '⬆ +1' : modalGradeAction === 'demote' ? '⬇ -1' : '↔ Keep'}{modalTargetGrade ? ` → ${modalTargetGrade}` : ''})
-                          </span>
-                          <span className="text-[10px] font-bold text-emerald-700 dark:text-emerald-300 shrink-0">Options ▾</span>
-                        </summary>
-                        <div className="px-3 pb-3 pt-1 space-y-2.5 border-t border-emerald-500/20">
-                          {feederStudents.length > 0 && (
-                            <button
-                              type="button"
-                              disabled={!!processingStudent}
-                              onClick={() => void syncSelectedStudents(feederStudents.slice(0, seatsLeft).map((s: any) => s.id), 'promote')}
-                              className="w-full sm:w-auto px-3.5 py-2 rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-black disabled:opacity-50"
-                            >
-                              Promote All {feederGradeName} ({feederStudents.length})
-                            </button>
-                          )}
-                          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                            <div>
-                              <label className="block text-[9px] font-black uppercase tracking-wider text-emerald-900/80 dark:text-emerald-200/80 mb-1">
-                                1. Source Class / Grade
-                              </label>
-                              <div className="flex flex-col gap-1.5">
-                                <select
-                                  aria-label="Filter by source class in same school"
-                                  value={modalClassFilter}
-                                  onChange={(e) => {
-                                    const nextClsId = e.target.value;
-                                    setModalClassFilter(nextClsId);
-                                    setShowMoreStudents(false);
-                                    if (nextClsId) {
-                                      const matchingIds = availableStudents
-                                        .filter((s: any) => s.class_id === nextClsId && (pasteClaimEnabled || !s.requires_transfer_request))
-                                        .slice(0, seatsLeft)
-                                        .map((s: any) => s.id);
-                                      setSelectedStudentIds(new Set(matchingIds));
-                                    }
-                                  }}
-                                  className="w-full px-3 py-2 rounded-lg border border-emerald-500/35 bg-background text-xs font-bold text-foreground"
-                                >
-                                  <option value="">All Classes in School ({availableStudents.length})</option>
-                                  {modalSchoolClasses.map((sc) => (
-                                    <option key={sc.id} value={sc.id}>
-                                      {sc.name}{sc.qa_grade_key ? ` (${sc.qa_grade_key})` : ''} · {sc.student_count}
-                                    </option>
-                                  ))}
-                                </select>
-                                {distinctGradesInModal.length > 0 && (
-                                  <select
-                                    aria-label="Filter by grade"
-                                    value={modalGradeFilter}
-                                    onChange={e => { setModalGradeFilter(e.target.value); setShowMoreStudents(false); }}
-                                    className="w-full px-3 py-2 rounded-lg border border-emerald-500/35 bg-background text-xs font-bold text-foreground"
-                                  >
-                                    <option value="">All grades ({availableStudents.length})</option>
-                                    {distinctGradesInModal.map(g => (
-                                      <option key={g} value={g}>{g}</option>
-                                    ))}
-                                  </select>
-                                )}
-                              </div>
-                            </div>
-
-                            <div>
-                              <label className="block text-[9px] font-black uppercase tracking-wider text-emerald-900/80 dark:text-emerald-200/80 mb-1">
-                                2. Action &amp; Target Grade Pitch
-                              </label>
-                              <div className="flex flex-col gap-1.5">
-                                <div className="grid grid-cols-3 gap-1 rounded-lg border border-emerald-500/35 bg-background p-0.5 text-[10px] font-black">
-                                  {([
-                                    { id: 'promote', label: '⬆ +1' },
-                                    { id: 'demote', label: '⬇ -1' },
-                                    { id: 'retain', label: '↔ Keep' },
-                                  ] as const).map((act) => (
-                                    <button
-                                      key={act.id}
-                                      type="button"
-                                      onClick={() => setModalGradeAction(act.id)}
-                                      className={`py-1.5 px-1.5 rounded-md truncate transition-colors ${modalGradeAction === act.id
-                                        ? 'bg-emerald-700 text-white'
-                                        : 'text-muted-foreground hover:text-foreground'
-                                        }`}
-                                    >
-                                      {act.label}
-                                    </button>
-                                  ))}
-                                </div>
-                                <select
-                                  aria-label="Target grade pitch"
-                                  value={modalTargetGrade}
-                                  onChange={(e) => setModalTargetGrade(e.target.value)}
-                                  className="w-full rounded-lg border border-emerald-500/35 bg-background px-2.5 py-2 text-xs font-bold text-foreground focus:outline-none focus:border-primary"
-                                >
-                                  <option value="">Auto (+1 Increment)</option>
-                                  {SINGLE_GRADES.map((g) => (
-                                    <option key={`modal-pitch-${g}`} value={g}>Pitch: {g}</option>
-                                  ))}
-                                </select>
-                              </div>
-                            </div>
-                          </div>
-                        </div>
-                      </details>
-                    )}
-
-                    {/* Quick Select Toolbar */}
-                    {availableStudents.length > 0 && (
-                      <div className="flex flex-wrap items-center gap-2">
-                        <button
-                          type="button"
-                          onClick={() => {
-                            if (allFilteredEnrollableSelected) {
-                              setSelectedStudentIds(prev => {
-                                const next = new Set(prev);
-                                filteredDirectlyEnrollable.forEach((s: any) => next.delete(s.id));
-                                return next;
-                              });
-                            } else {
-                              setSelectedStudentIds(prev => {
-                                const next = new Set(prev);
-                                for (const s of filteredDirectlyEnrollable) {
-                                  if (next.size >= seatsLeft) break;
-                                  next.add(s.id);
-                                }
-                                return next;
-                              });
-                            }
-                          }}
-                          className="px-3 py-1.5 bg-background hover:bg-muted border border-border text-[11px] font-bold text-foreground rounded-xl transition-all"
-                        >
-                          {allFilteredEnrollableSelected
-                            ? `Deselect (${filteredDirectlyEnrollable.length})`
-                            : `Select All (${filteredDirectlyEnrollable.length})`}
-                        </button>
-                        {selectedStudentIds.size > 0 && (
-                          <button
-                            type="button"
-                            onClick={() => setSelectedStudentIds(new Set())}
-                            className="px-2.5 py-1.5 text-[11px] font-bold text-muted-foreground hover:text-foreground underline"
-                          >
-                            Clear ({selectedStudentIds.size})
-                          </button>
-                        )}
-                        {requestableTransfers.length > 0 && (
-                          <button onClick={() => { setTransferReason(''); setShowBulkTransferModal(true); }} className="ml-auto px-3 py-1.5 bg-amber-500 hover:bg-amber-400 text-[11px] font-bold text-slate-900 rounded-xl transition-all">
-                            Request {requestableTransfers.length} transfers
-                          </button>
-                        )}
-                      </div>
-                    )}
-
-                    {/* Student list */}
-                    <div className="space-y-3">
-                      {processingStudent === 'loading' ? (
-                        <div className="py-20 text-center">
-                          <ArrowPathIcon className="w-10 h-10 text-primary animate-spin mx-auto mb-4" />
-                          <p className="text-xs text-muted-foreground">Loading students…</p>
-                        </div>
-                      ) : availableStudents.length === 0 ? (
-                        <div className="py-16 text-center space-y-3">
-                          <UserGroupIcon className="w-12 h-12 mx-auto text-muted-foreground" />
-                          <p className="text-sm font-semibold text-muted-foreground">No eligible students found</p>
-                          <p className="text-xs text-muted-foreground">All students in your school are already enrolled here, or none are registered.</p>
-                          <button onClick={() => setEnrolMode('create')} className="text-xs font-bold text-emerald-600 dark:text-emerald-400 hover:text-emerald-700 dark:hover:text-emerald-300 transition-colors">
-                            Create a new class instead →
-                          </button>
-                        </div>
-                      ) : (() => {
-                        const filtered = filteredModalStudents;
-
-                        // Group: unassigned (no class_id) vs in another class
-                        const filtUnassigned = filtered.filter((s: any) => !s.class_id);
-                        const filtInOther = filtered.filter((s: any) => s.class_id);
-
-                        // Pagination: show first PAGE_SIZE, then offer "Show More"
-                        const PAGE_SIZE = 60;
-                        const visibleUnassigned = showMoreStudents ? filtUnassigned : filtUnassigned.slice(0, PAGE_SIZE);
-                        const visibleInOther = showMoreStudents ? filtInOther : filtInOther.slice(0, Math.max(0, PAGE_SIZE - filtUnassigned.length));
-                        const hasMore = filtUnassigned.length > visibleUnassigned.length || filtInOther.length > visibleInOther.length;
-
-                        const renderStudent = (student: any, color: 'orange' | 'amber') => {
-                          const requiresRequest = Boolean(student.requires_transfer_request) && !pasteClaimEnabled;
-                          const canDirectClaim = pasteClaimEnabled && Boolean(student.requires_transfer_request);
-                          const isChecked = !requiresRequest && selectedStudentIds.has(student.id);
-                          const isBlocked = !requiresRequest && !isChecked && selectedStudentIds.size >= seatsLeft;
-                          const gradeText = student.grade || student.section_class;
-                          return (
-                            <div
-                              key={student.id}
-                              onClick={() => {
-                                if (requiresRequest) return;
-                                if (isBlocked) {
-                                  alert(`Cannot select more students. This class has reached its maximum enrollment capacity (${cls.max_students} students max).`);
-                                  return;
-                                }
-                                setSelectedStudentIds(prev => {
-                                  const n = new Set(prev);
-                                  if (n.has(student.id)) n.delete(student.id); else n.add(student.id);
-                                  return n;
-                                });
-                              }}
-                              className={`flex flex-col sm:flex-row sm:items-center gap-2.5 p-3 border rounded-xl transition-all ${requiresRequest
-                                ? 'bg-amber-500/[0.04] border-amber-500/25'
-                                : isBlocked
-                                  ? 'opacity-40 cursor-not-allowed bg-rose-500/[0.02] border-rose-500/10'
-                                  : isChecked
-                                    ? color === 'orange' ? 'bg-primary/15 border-primary/40 cursor-pointer' : 'bg-amber-500/10 border-amber-500/40 cursor-pointer'
-                                    : color === 'orange' ? 'bg-card shadow-sm border-border hover:border-primary/20 cursor-pointer' : 'bg-card shadow-sm border-amber-500/10 hover:border-amber-500/20 cursor-pointer'
-                                }`}
-                            >
-                              <div className="flex items-start gap-3 min-w-0 flex-1">
-                                <div className={`mt-0.5 flex-shrink-0 w-5 h-5 rounded border-2 flex items-center justify-center transition-all ${isChecked ? 'bg-primary border-primary' : requiresRequest ? 'border-amber-400/60 bg-amber-500/10' : 'border-border'}`}>
-                                  {isChecked ? <CheckIconOutline className="w-3 h-3 text-primary-foreground" /> : requiresRequest ? <ArrowsRightLeftIcon className="w-3 h-3 text-amber-700 dark:text-amber-300" /> : null}
-                                </div>
-                                <div className="min-w-0 flex-1">
-                                  <div className="flex items-center gap-1.5 flex-wrap">
-                                    <p className="text-sm font-bold text-foreground break-words">{student.full_name}</p>
-                                    {gradeText && (
-                                      <span className="rounded-md border border-border bg-muted/50 px-1.5 py-0.5 text-[10px] font-black uppercase tracking-wider text-foreground">
-                                        {gradeText}
-                                        {student.suggested_grade && student.suggested_grade !== gradeText
-                                          ? ` → ${student.suggested_grade}`
-                                          : ''}
-                                      </span>
-                                    )}
-                                    {!student.class_id && (
-                                      <span className="rounded-full border border-emerald-500/30 bg-emerald-500/10 px-1.5 py-0.5 text-[9px] font-black uppercase text-emerald-700 dark:text-emerald-300">
-                                        Unassigned
-                                      </span>
-                                    )}
-                                  </div>
-                                  <div className="flex items-center gap-2 flex-wrap mt-0.5">
-                                    <p className="text-xs text-muted-foreground break-all">{student.email}</p>
-                                    {canDirectClaim && (
-                                      <span className="rounded-full border border-emerald-500/30 bg-emerald-500/10 px-1.5 py-0.5 text-[9px] font-black uppercase text-emerald-700 dark:text-emerald-300">
-                                        Direct claim
-                                      </span>
-                                    )}
-                                  </div>
-                                  {student.class_id && (
-                                    <p className="mt-1 text-[11px] text-amber-800 dark:text-amber-300 break-words">
-                                      <span className="font-bold">From:</span> {student.current_class_name || student.section_class || 'Another class'}
-                                      {student.current_teacher_name ? ` · ${student.current_teacher_name}` : ''}
-                                    </p>
-                                  )}
-                                </div>
-                              </div>
-                              <div className="flex flex-wrap items-center gap-1.5 pl-8 sm:pl-0 sm:shrink-0" onClick={(e) => e.stopPropagation()}>
-                                {!requiresRequest && !isBlocked && (
-                                  <button
-                                    type="button"
-                                    disabled={!!processingStudent}
-                                    onClick={(e) => {
-                                      e.stopPropagation();
-                                      void assignStudent(student.id, modalGradeAction || 'promote');
-                                    }}
-                                    title={`Adopt ${student.full_name} into ${cls?.name ?? 'this class'} immediately`}
-                                    className="shrink-0 rounded-lg bg-emerald-700 px-3 py-1.5 text-[11px] font-black uppercase text-white hover:bg-emerald-800 disabled:opacity-40 ml-auto sm:ml-0"
-                                  >
-                                    {processingStudent === student.id ? 'Adopting…' : 'Adopt'}
-                                  </button>
-                                )}
-                                {requiresRequest ? (
-                                  student.pending_transfer_request_id ? (
-                                    <span className="rounded-full border border-amber-500/30 bg-amber-500/10 px-2 py-1 text-[9px] font-black uppercase text-amber-700 dark:text-amber-300">Request pending</span>
-                                  ) : (
-                                    <button type="button" onClick={(event) => { event.stopPropagation(); setTransferCandidate(student); setTransferReason(''); }} className="rounded-lg bg-amber-500 px-3 py-1.5 text-[10px] font-black text-slate-900 hover:bg-amber-400">
-                                      Request transfer
-                                    </button>
-                                  )
-                                ) : isBlocked ? (
-                                  <span className="text-[8px] font-black uppercase tracking-widest text-rose-600 dark:text-rose-400 bg-rose-500/10 border border-rose-500/20 px-2 py-0.5 rounded-full">Full</span>
-                                ) : null}
-                              </div>
-                            </div>
-                          );
-                        };
-                        if (filtered.length === 0) return (
-                          <div className="py-12 text-center">
-                            <p className="text-sm text-muted-foreground">No students match the current filter</p>
-                          </div>
-                        );
-
-                        const allUnassignedSelected = filtUnassigned.length > 0 && filtUnassigned.every((s: any) => selectedStudentIds.has(s.id));
-
-                        return (
-                          <>
-                            {filtUnassigned.length > 0 && (
-                              <div>
-                                <p className="text-[10px] font-black text-muted-foreground uppercase tracking-widest mb-2">
-                                  Available · Unassigned ({filtUnassigned.length})
-                                  {filtUnassigned.length > visibleUnassigned.length && <span className="text-muted-foreground"> — showing {visibleUnassigned.length}</span>}
-                                </p>
-                                <div className="space-y-1.5">{visibleUnassigned.map(s => renderStudent(s, 'orange'))}</div>
-                              </div>
-                            )}
-                            {filtInOther.length > 0 && (
-                              <div>
-                                <p className="text-[10px] font-black text-amber-600/60 dark:text-amber-400/60 uppercase tracking-widest mb-2">
-                                  In another class — move or request ({filtInOther.length})
-                                  {filtInOther.length > visibleInOther.length && <span className="text-amber-600/30 dark:text-amber-400/30"> — showing {visibleInOther.length}</span>}
-                                </p>
-                                <div className="space-y-1.5">{visibleInOther.map(s => renderStudent(s, 'amber'))}</div>
-                              </div>
-                            )}
-                            {hasMore && (
-                              <button
-                                onClick={() => setShowMoreStudents(true)}
-                                className="w-full py-3 text-xs font-bold text-muted-foreground hover:text-foreground bg-card shadow-sm hover:bg-muted rounded-xl border border-border transition-all"
-                              >
-                                Show all {filtered.length} students
-                              </button>
-                            )}
-                          </>
-                        );
-                      })()}
-                    </div>
-                  </div>
-
-                  <div className="px-4 sm:px-6 py-3 border-t border-border bg-card flex-shrink-0 flex items-center justify-between gap-3">
-                    <span className="text-xs font-bold text-muted-foreground">
-                      {selectedStudentIds.size} selected{seatsLeft < 999 ? ` · ${seatsLeft} seats left` : ''}
-                    </span>
-                    <div className="flex items-center gap-2">
-                      <button onClick={() => { setShowStudentModal(false); setEnrolMode('current'); }} className="px-4 py-2 text-xs font-semibold text-muted-foreground hover:text-foreground bg-card shadow-sm hover:bg-muted border border-border rounded-xl transition-all">
-                        Close
-                      </button>
-                      {selectedStudentIds.size > 0 && (
-                        <button
-                          type="button"
-                          onClick={() => syncSelectedStudents()}
-                          disabled={!!processingStudent}
-                          className="px-4 py-2 bg-emerald-700 hover:bg-emerald-800 text-xs font-black text-white rounded-xl transition-all disabled:opacity-50 flex items-center gap-1.5 shadow-sm"
-                        >
-                          {processingStudent === 'loading'
-                            ? <><ArrowPathIcon className="w-3.5 h-3.5 animate-spin" /> Adopting…</>
-                            : pasteClaimEnabled
-                              ? <>Claim {selectedStudentIds.size} Selected</>
-                              : <>Adopt {selectedStudentIds.size} Selected</>}
-                        </button>
-                      )}
-                    </div>
-                  </div>
-                </>
-              )}
-
-              {/* Paste names → full-ownership claim & smart duplicate-free matcher */}
-              {enrolMode === 'paste' && (isStaff || pasteClaimEnabled) && (() => {
-                const claimable = pastePreview?.claimable ?? [];
-                const alreadyHere = pastePreview?.alreadyHere ?? [];
-                const ambiguous = pastePreview?.ambiguous ?? [];
-                const unmatched = pastePreview?.unmatched ?? [];
-                const claimed = pasteResult?.claimed ?? [];
-                const failed = pasteResult?.failed ?? [];
-                const resultSummary = pasteResult?.summary ?? {};
-                const steps = [
-                  { id: 'paste', label: '1. Paste' },
-                  { id: 'review', label: '2. Review' },
-                  { id: 'done', label: '3. Done' },
-                ] as const;
-                return (
-                  <div className="flex min-h-0 flex-1 flex-col">
-                    <div className="flex-1 space-y-4 overflow-y-auto px-4 pb-4 pt-3 custom-scrollbar sm:px-6">
-                      {/* Step rail */}
-                      <div className="grid grid-cols-3 gap-2">
-                        {steps.map((step) => {
-                          const active = pasteStep === step.id;
-                          const done =
-                            (step.id === 'paste' && (pasteStep === 'review' || pasteStep === 'done'))
-                            || (step.id === 'review' && pasteStep === 'done');
-                          return (
-                            <div
-                              key={step.id}
-                              className={`rounded-xl border px-2.5 py-2 text-center text-[10px] font-black uppercase tracking-widest ${active
-                                ? 'border-amber-500/40 bg-amber-500/15 text-amber-800 dark:text-amber-200'
-                                : done
-                                  ? 'border-emerald-500/30 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300'
-                                  : 'border-border bg-muted/20 text-muted-foreground'
-                                }`}
-                            >
-                              {step.label}
-                            </div>
-                          );
-                        })}
-                      </div>
-
-                      <div className="rounded-2xl border border-amber-500/25 bg-gradient-to-br from-amber-500/15 via-amber-500/5 to-transparent p-4">
-                        <p className="text-sm font-black text-amber-800 dark:text-amber-100">Full ownership claim</p>
-                        <p className="mt-1.5 text-xs leading-relaxed text-amber-800/80 dark:text-amber-100/80">
-                          Wherever they are now — another teacher, withdrawn, inactive, or soft-paused —
-                          matched kids land in <strong className="text-amber-800 dark:text-amber-100">{cls?.name ?? 'this class'}</strong> as
-                          active roster members with ownership, reports authorship, and programme enrollment corrected.
-                        </p>
-                        <div className="mt-3 flex flex-wrap gap-2">
-                          {['Bypass transfer wait', 'Reactivate withdrawn', 'Take ownership', 'Same school only'].map((chip) => (
-                            <span key={chip} className="rounded-full border border-amber-500/25 bg-amber-500/10 px-2.5 py-1 text-[10px] font-bold text-amber-800 dark:text-amber-200">
-                              {chip}
-                            </span>
-                          ))}
-                        </div>
-                      </div>
-
-                      {pasteError && (
-                        <div className="rounded-xl border border-rose-500/30 bg-rose-500/10 px-3 py-2.5 text-xs font-semibold text-rose-700 dark:text-rose-300">
-                          {pasteError}
-                        </div>
-                      )}
-
-                      {(pasteStep === 'paste' || pasteStep === 'review') && (
-                        <div>
-                          <div className="mb-1.5 flex items-end justify-between gap-2">
-                            <label className="block text-[10px] font-black uppercase tracking-widest text-muted-foreground">
-                              Student names (one per line)
-                            </label>
-                            <button
-                              type="button"
-                              onClick={() => { setPasteNamesText(''); setPastePreview(null); setPasteResult(null); setPasteStep('paste'); setPasteError(null); }}
-                              className="text-[10px] font-bold text-muted-foreground hover:text-foreground"
-                            >
-                              Clear
-                            </button>
-                          </div>
-                          <textarea
-                            value={pasteNamesText}
-                            onChange={(e) => {
-                              setPasteNamesText(e.target.value);
-                              setPastePreview(null);
-                              setPasteResult(null);
-                              setPasteStep('paste');
-                              setPasteError(null);
-                            }}
-                            rows={pasteStep === 'review' ? 5 : 11}
-                            placeholder={'Ada Okonkwo\nChinedu Eze\nFatima Abdullahi'}
-                            className="w-full resize-y rounded-2xl border border-border bg-background px-3.5 py-3 font-mono text-sm leading-relaxed text-foreground outline-none focus:border-amber-500/50"
-                          />
-                          <div className="mt-2 flex flex-wrap items-center gap-2 text-[10px] text-muted-foreground">
-                            <span className="rounded-lg border border-border bg-card px-2 py-1 font-bold">{pasteLineCount} name{pasteLineCount !== 1 ? 's' : ''}</span>
-                            {cls?.max_students ? (
-                              <span className="rounded-lg border border-border bg-card px-2 py-1 font-bold">
-                                {seatsLeft} seat{seatsLeft !== 1 ? 's' : ''} left
-                              </span>
-                            ) : null}
-                            {pasteStep === 'review' && (
-                              <button
-                                type="button"
-                                onClick={() => { setPasteStep('paste'); setPastePreview(null); }}
-                                className="font-black text-primary hover:underline"
-                              >
-                                Edit names
-                              </button>
-                            )}
-                          </div>
-                        </div>
-                      )}
-
-                      {pasteStep === 'review' && pastePreview && (
-                        <div className="space-y-3">
-                          <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
-                            {[
-                              { label: 'Claim now', value: claimable.length, tone: 'text-emerald-600 dark:text-emerald-400 border-emerald-500/25 bg-emerald-500/10' },
-                              { label: 'Already here', value: alreadyHere.length, tone: 'text-muted-foreground border-border bg-muted/30' },
-                              { label: 'You choose', value: ambiguous.length, tone: 'text-amber-600 dark:text-amber-400 border-amber-500/25 bg-amber-500/10' },
-                              { label: 'Not found', value: unmatched.length, tone: 'text-rose-700 dark:text-rose-300 border-rose-500/25 bg-rose-500/10' },
-                            ].map((metric) => (
-                              <div key={metric.label} className={`rounded-xl border p-3 ${metric.tone}`}>
-                                <p className="text-xl font-black">{metric.value}</p>
-                                <p className="mt-1 text-[10px] font-black uppercase tracking-widest opacity-80">{metric.label}</p>
-                              </div>
-                            ))}
-                          </div>
-
-                          {claimable.length > 0 && (
-                            <div className="overflow-hidden rounded-2xl border border-emerald-500/25 bg-emerald-500/[0.06]">
-                              <div className="border-b border-emerald-500/20 px-3 py-2.5">
-                                <p className="text-xs font-black text-emerald-600 dark:text-emerald-400">Will claim with full ownership ({claimable.length})</p>
-                                <p className="mt-0.5 text-[10px] text-muted-foreground">Moved into this class · ownership transferred · roster set active</p>
-                              </div>
-                              <ul className="max-h-52 divide-y divide-border/60 overflow-y-auto">
-                                {claimable.map((row: any) => {
-                                  const fromLabel = row.student?.current_class_name || (row.student?.class_id ? 'Another class' : 'Unassigned');
-                                  const teacherLabel = row.student?.current_teacher_name;
-                                  const reactivate = (row.student?.dest_roster_status && row.student.dest_roster_status !== 'active')
-                                    || row.student?.is_active === false;
-                                  return (
-                                    <li key={`c-${row.input}`} className="flex items-start gap-3 px-3 py-2.5">
-                                      <div className="mt-0.5 flex h-8 w-8 flex-shrink-0 items-center justify-center rounded-lg bg-emerald-500/15 text-[11px] font-black text-emerald-600 dark:text-emerald-400">
-                                        {(row.student?.full_name || row.input || '?')[0].toUpperCase()}
-                                      </div>
-                                      <div className="min-w-0 flex-1">
-                                        <p className="break-words text-sm font-bold text-foreground">{row.student?.full_name || row.input}</p>
-                                        <p className="mt-0.5 break-all text-[11px] text-muted-foreground">{row.student?.email || 'No email on file'}</p>
-                                        <div className="mt-1.5 flex flex-wrap gap-1.5">
-                                          <span className="rounded-md border border-border bg-background px-1.5 py-0.5 text-[10px] font-bold text-muted-foreground">
-                                            From: {fromLabel}
-                                          </span>
-                                          {teacherLabel ? (
-                                            <span className="rounded-md border border-border bg-background px-1.5 py-0.5 text-[10px] font-bold text-muted-foreground">
-                                              Owner: {teacherLabel}
-                                            </span>
-                                          ) : null}
-                                          {reactivate ? (
-                                            <span className="rounded-md border border-amber-500/30 bg-amber-500/10 px-1.5 py-0.5 text-[10px] font-black uppercase text-amber-700 dark:text-amber-300">
-                                              Reactivate
-                                            </span>
-                                          ) : (
-                                            <span className="rounded-md border border-emerald-500/30 bg-emerald-500/10 px-1.5 py-0.5 text-[10px] font-black uppercase text-emerald-600 dark:text-emerald-400">
-                                              Take ownership
-                                            </span>
-                                          )}
-                                        </div>
-                                      </div>
-                                    </li>
-                                  );
-                                })}
-                              </ul>
-                            </div>
-                          )}
-
-                          {alreadyHere.length > 0 && (
-                            <div className="rounded-xl border border-border bg-muted/25 p-3">
-                              <p className="mb-1.5 text-xs font-black text-muted-foreground">Already active here ({alreadyHere.length})</p>
-                              <p className="break-words text-xs text-muted-foreground">{alreadyHere.map((r: any) => r.input).join(' · ')}</p>
-                            </div>
-                          )}
-
-                          {ambiguous.length > 0 && (
-                            <div className="rounded-xl border border-amber-500/25 bg-amber-500/5 p-3">
-                              <p className="mb-2 text-xs font-black text-amber-600 dark:text-amber-400">Choose the right learner ({ambiguous.length})</p>
-                              <p className="mb-2 text-[11px] text-muted-foreground">These names are close to learners you already have. Tap the right one. If it is someone new, use Register New Student.</p>
-                              <ul className="space-y-2 text-xs">
-                                {ambiguous.map((row: any) => (
-                                  <li key={`a-${row.input}`} className="break-words rounded-lg border border-amber-500/15 bg-background/60 px-2.5 py-2 space-y-1.5">
-                                    <span className="font-bold text-foreground block">{row.input}</span>
-                                    <div className="flex flex-wrap gap-1.5">
-                                      {(row.candidates ?? []).map((c: any) => (
-                                        <button
-                                          key={c.id}
-                                          type="button"
-                                          disabled={!!processingStudent}
-                                          onClick={() => void assignStudent(c.id)}
-                                          className="inline-flex items-center gap-1 rounded-lg border border-primary/30 bg-primary/10 px-2.5 py-1 text-[10px] font-bold text-primary hover:bg-primary/20"
-                                        >
-                                          + Claim {c.full_name} {c.current_class_name ? `(${c.current_class_name})` : ''}
-                                        </button>
-                                      ))}
-                                    </div>
-                                  </li>
-                                ))}
-                              </ul>
-                            </div>
-                          )}
-
-                          {unmatched.length > 0 && (
-                            <div className="rounded-xl border border-rose-500/25 bg-rose-500/5 p-3">
-                              <p className="mb-2 text-xs font-black text-rose-700 dark:text-rose-300">Not found at this school ({unmatched.length})</p>
-                              <p className="mb-2 break-words text-xs text-muted-foreground">{unmatched.map((r: any) => r.input).join(' · ')}</p>
-                              <Link href="/dashboard/students/bulk-register" className="inline-flex text-xs font-black text-primary hover:underline">
-                                Register these as new students in Bulk Register →
-                              </Link>
-                            </div>
-                          )}
-                        </div>
-                      )}
-
-                      {pasteStep === 'done' && pasteResult && (
-                        <div className="space-y-4">
-                          <div className="rounded-2xl border border-emerald-500/30 bg-emerald-500/10 p-4 text-center sm:p-6">
-                            <CheckCircleIcon className="mx-auto h-10 w-10 text-emerald-600 dark:text-emerald-400" />
-                            <p className="mt-3 text-lg font-black text-foreground">
-                              {resultSummary.claimed ?? claimed.length} student{(resultSummary.claimed ?? claimed.length) === 1 ? '' : 's'} claimed
-                            </p>
-                            <p className="mt-1 text-xs text-muted-foreground">
-                              They are now active in {cls?.name ?? 'this class'} with full ownership.
-                            </p>
-                          </div>
-                          <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
-                            {[
-                              { label: 'Claimed', value: resultSummary.claimed ?? 0, tone: 'text-emerald-600 dark:text-emerald-400' },
-                              { label: 'Already here', value: resultSummary.alreadyHere ?? 0, tone: 'text-muted-foreground' },
-                              { label: 'Failed', value: resultSummary.failed ?? 0, tone: 'text-rose-700 dark:text-rose-300' },
-                              { label: 'Not found', value: resultSummary.unmatched ?? 0, tone: 'text-amber-600 dark:text-amber-400' },
-                            ].map((metric) => (
-                              <div key={metric.label} className="rounded-xl border border-border bg-background p-3">
-                                <p className={`text-xl font-black ${metric.tone}`}>{metric.value}</p>
-                                <p className="mt-1 text-[10px] font-black uppercase tracking-widest text-muted-foreground">{metric.label}</p>
-                              </div>
-                            ))}
-                          </div>
-                          {pasteResult.capacityStopped && (
-                            <div className="rounded-xl border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-xs font-semibold text-amber-700 dark:text-amber-300">
-                              Stopped at class capacity — free seats or raise capacity, then claim the rest.
-                            </div>
-                          )}
-                          {claimed.length > 0 && (
-                            <div className="rounded-xl border border-border bg-background p-3">
-                              <p className="mb-2 text-xs font-black text-foreground">Successfully claimed</p>
-                              <ul className="max-h-36 space-y-1 overflow-y-auto text-xs text-muted-foreground">
-                                {claimed.map((row: any) => (
-                                  <li key={row.studentId || row.input} className="break-words">
-                                    <span className="font-bold text-foreground">{row.fullName || row.input}</span>
-                                    {row.fromClassId ? ' · moved from another class' : ' · placed / reactivated'}
-                                  </li>
-                                ))}
-                              </ul>
-                            </div>
-                          )}
-                          {failed.length > 0 && (
-                            <div className="rounded-xl border border-rose-500/25 bg-rose-500/5 p-3">
-                              <p className="mb-2 text-xs font-black text-rose-700 dark:text-rose-300">Failed</p>
-                              <ul className="max-h-28 space-y-1 overflow-y-auto text-xs text-rose-800/90 dark:text-rose-200/90">
-                                {failed.map((row: any, i: number) => (
-                                  <li key={`fail-${i}`} className="break-words">
-                                    <span className="font-bold">{row.input || row.fullName || 'Student'}</span>
-                                    {row.error ? ` — ${row.error}` : ''}
-                                  </li>
-                                ))}
-                              </ul>
-                            </div>
-                          )}
-                          {(pasteResult.unmatched?.length ?? 0) > 0 && (
-                            <Link href="/dashboard/students/bulk-register" className="inline-flex text-xs font-black text-primary hover:underline">
-                              Register unmatched names in Bulk Register →
-                            </Link>
-                          )}
-                        </div>
-                      )}
-                    </div>
-
-                    <div className="flex flex-shrink-0 flex-col gap-2 border-t border-border bg-card/80 px-4 py-4 backdrop-blur sm:flex-row sm:items-center sm:justify-between sm:px-6">
-                      <button
-                        type="button"
-                        onClick={() => {
-                          if (pasteStep === 'done') {
-                            resetPasteClaimState();
-                            setShowStudentModal(false);
-                            setEnrolMode('current');
-                            return;
-                          }
-                          setShowStudentModal(false);
-                          setEnrolMode('current');
-                          resetPasteClaimState();
-                        }}
-                        className="min-h-11 rounded-xl border border-border bg-background px-4 py-2.5 text-xs font-semibold text-muted-foreground hover:bg-muted hover:text-foreground"
-                      >
-                        {pasteStep === 'done' ? 'Close' : 'Cancel'}
-                      </button>
-                      <div className="flex flex-col gap-2 sm:flex-row">
-                        {pasteStep === 'paste' && (
-                          <button
-                            type="button"
-                            onClick={() => void matchPastedNames()}
-                            disabled={pasteMatching || !pasteNamesText.trim()}
-                            className="min-h-11 rounded-xl bg-primary px-5 py-2.5 text-xs font-black text-primary-foreground disabled:opacity-40"
-                          >
-                            {pasteMatching ? 'Matching…' : `Match ${pasteLineCount || ''} name${pasteLineCount === 1 ? '' : 's'}`.trim()}
-                          </button>
-                        )}
-                        {pasteStep === 'review' && (
-                          <>
-                            <button
-                              type="button"
-                              onClick={() => void matchPastedNames()}
-                              disabled={pasteMatching || pasteClaiming || !pasteNamesText.trim()}
-                              className="min-h-11 rounded-xl border border-border bg-background px-4 py-2.5 text-xs font-black text-foreground disabled:opacity-40"
-                            >
-                              {pasteMatching ? 'Rematching…' : 'Rematch'}
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => void claimPastedNames()}
-                              disabled={pasteClaiming || pasteMatching || claimable.length === 0 || isFull}
-                              className="min-h-11 rounded-xl bg-amber-500 px-5 py-2.5 text-xs font-black text-slate-900 dark:text-slate-200 disabled:opacity-40"
-                            >
-                              {pasteClaiming
-                                ? 'Claiming ownership…'
-                                : isFull
-                                  ? 'Class full'
-                                  : `Claim ${claimable.length} with full ownership`}
-                            </button>
-                          </>
-                        )}
-                        {pasteStep === 'done' && (
-                          <button
-                            type="button"
-                            onClick={() => { resetPasteClaimState(); setPasteStep('paste'); }}
-                            className="min-h-11 rounded-xl bg-primary px-5 py-2.5 text-xs font-black text-primary-foreground"
-                          >
-                            Claim more names
-                          </button>
-                        )}
-                      </div>
-                    </div>
-                  </div>
-                );
-              })()}
-
-              {/* Create-new-class mode */}
-              {enrolMode === 'create' && (
-                <div className="flex-1 overflow-y-auto px-6 pb-6 pt-4 custom-scrollbar space-y-3">
-                  <p className="text-xs text-muted-foreground leading-relaxed">
-                    Register a new class and immediately enrol the {selectedStudentIds.size > 0 ? `${selectedStudentIds.size} selected` : 'selected'} student{selectedStudentIds.size !== 1 ? 's' : ''} into it.
-                    {selectedStudentIds.size === 0 && <span className="text-amber-600/70 dark:text-amber-400/70"> Select students first on the other tab.</span>}
-                  </p>
-                  <input
-                    type="text"
-                    placeholder="Class name (e.g. JSS1, SS2A) *"
-                    value={newClassForm.name}
-                    onChange={e => setNewClassForm(f => ({ ...f, name: e.target.value }))}
-                    className="w-full px-4 py-3 bg-card shadow-sm border border-border rounded-xl text-sm text-foreground placeholder:text-muted-foreground focus:outline-none focus:border-emerald-500 transition-colors"
-                  />
-                  <select
-                    value={newClassForm.program_id}
-                    onChange={e => setNewClassForm(f => ({ ...f, program_id: e.target.value }))}
-                    className="w-full px-4 py-3 bg-card shadow-sm border border-border rounded-xl text-sm text-foreground focus:outline-none focus:border-emerald-500 cursor-pointer transition-colors"
-                  >
-                    <option value="">— Programme *—</option>
-                    {programsList.map((p: any) => <option key={p.id} value={p.id}>{p.name}</option>)}
-                  </select>
-                  <select
-                    value={newClassForm.school_id}
-                    onChange={e => setNewClassForm(f => ({ ...f, school_id: e.target.value }))}
-                    className="w-full px-4 py-3 bg-card shadow-sm border border-border rounded-xl text-sm text-foreground focus:outline-none focus:border-emerald-500 cursor-pointer transition-colors"
-                  >
-                    <option value="">— School (optional) —</option>
-                    {schoolsList.map((s: any) => <option key={s.id} value={s.id}>{s.name}</option>)}
-                  </select>
-                  <input
-                    type="number"
-                    placeholder="Max students (optional)"
-                    value={newClassForm.max_students}
-                    onChange={e => setNewClassForm(f => ({ ...f, max_students: e.target.value }))}
-                    className="w-full px-4 py-3 bg-card shadow-sm border border-border rounded-xl text-sm text-foreground placeholder:text-muted-foreground focus:outline-none focus:border-emerald-500 transition-colors"
-                  />
-                  <button
-                    onClick={createClassAndEnrol}
-                    disabled={creatingNewClass || !newClassForm.name.trim() || !newClassForm.program_id || selectedStudentIds.size === 0}
-                    className="w-full py-3 bg-emerald-600 hover:bg-emerald-500 disabled:opacity-40 text-foreground font-bold rounded-xl transition-all flex items-center justify-center gap-2"
-                  >
-                    {creatingNewClass
-                      ? <><ArrowPathIcon className="w-4 h-4 animate-spin" /> Creating & Enrolling…</>
-                      : `Create Class & Enrol ${selectedStudentIds.size} Student${selectedStudentIds.size !== 1 ? 's' : ''}`}
-                  </button>
-                  {selectedStudentIds.size === 0 && (
-                    <button onClick={() => setEnrolMode('current')} className="w-full py-2 text-xs text-primary hover:text-primary transition-colors font-semibold">
-                      ← Go back and select students first
-                    </button>
-                  )}
-                </div>
-              )}
-
-            </div>
-          </div>
-        );
-      })()}
-
-
-
-
       {declineCandidate && (
         <div className="mobile-native-dialog fixed inset-0 z-[140] flex items-center justify-center p-4">
           <div className="absolute inset-0 bg-black/75 backdrop-blur-sm" onClick={() => !transferBusy && setDeclineCandidate(null)} />
@@ -6097,50 +4368,7 @@ export default function ClassDetailPage() {
           </div>
         </div>
       )}
-      {transferCandidate && (
-        <div className="mobile-native-dialog fixed inset-0 z-[130] flex items-center justify-center p-4">
-          <div className="absolute inset-0 bg-black/75 backdrop-blur-sm" onClick={() => !transferBusy && setTransferCandidate(null)} />
-          <div className="relative w-full max-w-lg rounded-2xl border border-amber-500/25 bg-card p-6 shadow-2xl">
-            <div className="flex items-start gap-3">
-              <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-amber-500/10 text-amber-700 dark:text-amber-300"><ArrowsRightLeftIcon className="h-5 w-5" /></div>
-              <div><h3 className="font-black text-foreground">Request student transfer</h3><p className="mt-1 text-xs text-muted-foreground">The current teacher will review this request. Approval moves the student automatically.</p></div>
-            </div>
-            <div className="mt-5 rounded-xl border border-border bg-background p-4 text-sm">
-              <p className="font-black text-foreground">{transferCandidate.full_name}</p>
-              <p className="mt-2 text-xs text-muted-foreground"><span className="font-bold text-foreground">Current:</span> {transferCandidate.current_class_name || transferCandidate.section_class} · {transferCandidate.current_teacher_name}</p>
-              <p className="mt-1 text-xs text-muted-foreground"><span className="font-bold text-foreground">Requested:</span> {cls?.name} · {cls?.portal_users?.full_name || profile?.full_name || 'Class owner'}</p>
-            </div>
-            <label className="mt-4 block text-[10px] font-black uppercase tracking-widest text-muted-foreground">Reason for transfer</label>
-            <textarea autoFocus rows={4} value={transferReason} onChange={(event) => setTransferReason(event.target.value)} placeholder="Explain why this student should move (at least 10 characters)." className="mt-2 w-full resize-none rounded-xl border border-border bg-background px-3 py-2 text-sm text-foreground outline-none focus:border-amber-500/50" />
-            <p className={`mt-1 text-[10px] ${transferReason.trim().length >= 10 ? 'text-emerald-600 dark:text-emerald-400' : 'text-muted-foreground'}`}>{transferReason.trim().length}/10 minimum</p>
-            <div className="mt-5 flex gap-3">
-              <button type="button" onClick={() => setTransferCandidate(null)} disabled={!!transferBusy} className="flex-1 rounded-xl border border-border px-4 py-2.5 text-xs font-black text-muted-foreground">Cancel</button>
-              <button type="button" onClick={submitTransferRequest} disabled={!!transferBusy || transferReason.trim().length < 10} className="flex-[2] rounded-xl bg-amber-500 px-4 py-2.5 text-xs font-black text-slate-900 dark:text-slate-200 disabled:opacity-40">{transferBusy ? 'Sending request…' : 'Send to current teacher'}</button>
-            </div>
-          </div>
-        </div>
-      )}
-      {showBulkTransferModal && (
-        <div className="mobile-native-dialog fixed inset-0 z-[130] flex items-center justify-center p-4">
-          <div className="absolute inset-0 bg-black/75 backdrop-blur-sm" onClick={() => transferBusy !== 'bulk' && setShowBulkTransferModal(false)} />
-          <div className="relative w-full max-w-lg rounded-2xl border border-amber-500/25 bg-card p-6 shadow-2xl">
-            <div className="flex items-start gap-3">
-              <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-amber-500/10 text-amber-700 dark:text-amber-300"><ArrowsRightLeftIcon className="h-5 w-5" /></div>
-              <div><h3 className="font-black text-foreground">Request all available transfers</h3><p className="mt-1 text-xs text-muted-foreground">One reason will be sent for every student owned by another teacher. Existing pending requests are skipped.</p></div>
-            </div>
-            <div className="mt-4 max-h-32 overflow-y-auto rounded-xl border border-border bg-background p-3 text-xs text-muted-foreground">
-              {availableStudents.filter((student: any) => student.requires_transfer_request && !student.pending_transfer_request_id).map((student: any) => <p key={student.id} className="py-0.5"><span className="font-bold text-foreground">{student.full_name}</span> · {student.current_teacher_name || 'Current teacher'}</p>)}
-            </div>
-            <label className="mt-4 block text-[10px] font-black uppercase tracking-widest text-muted-foreground">Reason for all requests</label>
-            <textarea autoFocus rows={4} value={transferReason} onChange={(event) => setTransferReason(event.target.value)} placeholder="Explain why these students should move (at least 10 characters)." className="mt-2 w-full resize-none rounded-xl border border-border bg-background px-3 py-2 text-sm text-foreground outline-none focus:border-amber-500/50" />
-            <p className={`mt-1 text-[10px] ${transferReason.trim().length >= 10 ? 'text-emerald-600 dark:text-emerald-400' : 'text-muted-foreground'}`}>{transferReason.trim().length}/10 minimum</p>
-            <div className="mt-5 flex gap-3">
-              <button type="button" onClick={() => setShowBulkTransferModal(false)} disabled={transferBusy === 'bulk'} className="flex-1 rounded-xl border border-border px-4 py-2.5 text-xs font-black text-muted-foreground">Cancel</button>
-              <button type="button" onClick={submitAllTransferRequests} disabled={transferBusy === 'bulk' || transferReason.trim().length < 10} className="flex-[2] rounded-xl bg-amber-500 px-4 py-2.5 text-xs font-black text-slate-900 dark:text-slate-200 disabled:opacity-40">{transferBusy === 'bulk' ? 'Sending requests...' : 'Send all requests'}</button>
-            </div>
-          </div>
-        </div>
-      )}      <style dangerouslySetInnerHTML={{
+      <style dangerouslySetInnerHTML={{
         __html: `
         .custom-scrollbar::-webkit-scrollbar {
           width: 8px;

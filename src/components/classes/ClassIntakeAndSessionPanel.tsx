@@ -840,91 +840,6 @@ export function ClassIntakeAndSessionPanel({
   const [upgradeTargetGrade, setUpgradeTargetGrade] = useState<string>(defaultGrade);
   const [hygieneBusy, setHygieneBusy] = useState<string | null>(null);
   // 1-click Migrate / Adopt students from other classes or archive into THIS class
-  const [adoptSearch, setAdoptSearch] = useState('');
-  const [adoptFeederOnly, setAdoptFeederOnly] = useState(false);
-  const [adoptSelectedIds, setAdoptSelectedIds] = useState<Set<string>>(new Set());
-  const [adoptGrade, setAdoptGrade] = useState<string>(defaultGrade);
-  const [adoptingBusy, setAdoptingBusy] = useState(false);
-
-  // Smart incoming feeder grade(s) for this class (e.g. JSS 1 → Basic 6/5, SS 1 → JSS 3, Basic 4–6 → Basic 3)
-  const suggestedFeederGrades = useMemo(() => {
-    const firstGrade = sectionGrades[0] || canonicalGrade(classGradeKey || className);
-    if (!firstGrade) return [] as string[];
-    const idx = (SINGLE_GRADES as readonly string[]).indexOf(firstGrade);
-    if (idx <= 0) return [] as string[];
-    const prev = SINGLE_GRADES[idx - 1];
-    // For JSS 1, include both Basic 6 and Basic 5 (for 5-year primary schools)
-    if (firstGrade === 'JSS 1') return ['Basic 6', 'Basic 5'];
-    return [prev];
-  }, [sectionGrades, classGradeKey, className]);
-
-  const suggestedIncomingStudents = useMemo(() => {
-    if (suggestedFeederGrades.length === 0) return [] as DirectoryCandidate[];
-    return directory.filter((c) => {
-      if (c.in_this_class || c.id.startsWith('consent:')) return false;
-      const g = canonicalGrade(c.grade) || canonicalGrade(c.section_class);
-      return Boolean(g && suggestedFeederGrades.includes(g));
-    });
-  }, [directory, suggestedFeederGrades]);
-
-  const adoptableSchoolStudents = useMemo(() => {
-    const q = adoptSearch.trim().toLowerCase();
-    const base = adoptFeederOnly && suggestedIncomingStudents.length > 0
-      ? suggestedIncomingStudents
-      : directory.filter((c) => !c.in_this_class && !c.id.startsWith('consent:'));
-    return base
-      .filter((c) => {
-        if (!q) return true;
-        return `${c.full_name} ${c.grade || ''} ${c.section_class || ''}`.toLowerCase().includes(q);
-      })
-      .slice(0, 60);
-  }, [directory, adoptSearch, adoptFeederOnly, suggestedIncomingStudents]);
-
-  const handleAdoptIntoThisClass = async () => {
-    const ids = Array.from(adoptSelectedIds);
-    if (ids.length === 0) {
-      toast.error('Select at least one student to adopt into this class.');
-      return;
-    }
-    const chosen = directory.filter((c) => ids.includes(c.id));
-    if (
-      !confirm(
-        `Migrate & adopt ${chosen.length} student${chosen.length === 1 ? '' : 's'} into ${className} as ${adoptGrade}?\n\nTheir grade, class roster, and CBT exam access will immediately switch to ${className}.`,
-      )
-    ) {
-      return;
-    }
-    setAdoptingBusy(true);
-    try {
-      const res = await fetch(`/api/classes/${classId}/intake`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          action: 'intake_batch_commit',
-          entries: chosen.map((c) => ({
-            full_name: c.full_name,
-            grade: adoptGrade,
-            parent_name: c.parent_name || undefined,
-            parent_phone: c.parent_phone || undefined,
-            matched_student_id: c.id,
-          })),
-        }),
-      });
-      const json = await res.json().catch(() => ({}));
-      if (!res.ok) throw new Error(json.error || 'Could not adopt students.');
-      toast.success(
-        `Adopted ${json.committed ?? chosen.length} student${chosen.length === 1 ? '' : 's'} into ${className} (${adoptGrade})! Exams & rosters synced.`,
-      );
-      setAdoptSelectedIds(new Set());
-      setAdoptSearch('');
-      await onRefresh();
-    } catch (err: any) {
-      toast.error(err?.message || 'Adoption failed.');
-    } finally {
-      setAdoptingBusy(false);
-    }
-  };
-
   // Support mobile swipe-back & browser Back button cleanly (never block with window.confirm inside popstate!):
   // Push history state ONCE on mount (using refs for latest state so updates never trigger history.back!).
   const closedByPopstateRef = useRef(false);
@@ -2348,7 +2263,7 @@ export function ClassIntakeAndSessionPanel({
           </div>
         </div>
 
-        {/* Row 2: 3-Step Guided Workflow Tabs (1. Clean Slate -> 2. Adopt Returning -> 3. Intake & Pass-Around) */}
+        {/* Row 2: 3-Step Guided Workflow Tabs (last term's learners, those who left, then new learners) */}
         {!passAroundMode && (
           <div className="max-w-5xl mx-auto px-3 sm:px-5 pb-2.5">
             <div className="grid grid-cols-3 gap-1 rounded-xl bg-muted p-1 border border-border">
@@ -2361,7 +2276,7 @@ export function ClassIntakeAndSessionPanel({
                     : 'text-muted-foreground hover:text-foreground'
                 }`}
               >
-                <span className="truncate">1. Clean Slate</span>
+                <span className="truncate">1. Last term</span>
                 {carryoverStudents.length > 0 && (
                   <span className={`shrink-0 px-1.5 py-0.5 rounded-full text-[9px] font-black ${
                     tab === 'hygiene' ? 'bg-white/20 text-white' : 'bg-amber-500 text-black'
@@ -2379,14 +2294,7 @@ export function ClassIntakeAndSessionPanel({
                     : 'text-muted-foreground hover:text-foreground'
                 }`}
               >
-                <span className="truncate">2. Adopt</span>
-                {suggestedIncomingStudents.length > 0 && (
-                  <span className={`shrink-0 px-1.5 py-0.5 rounded-full text-[9px] font-black ${
-                    tab === 'adopt' ? 'bg-white/20 text-white' : 'bg-emerald-700 text-white'
-                  }`}>
-                    {suggestedIncomingStudents.length}
-                  </span>
-                )}
+                <span className="truncate">2. Bring back</span>
               </button>
               <button
                 type="button"
@@ -2397,7 +2305,7 @@ export function ClassIntakeAndSessionPanel({
                     : 'text-muted-foreground hover:text-foreground'
                 }`}
               >
-                <span className="truncate">3. Intake</span>
+                <span className="truncate">3. New learners</span>
               </button>
             </div>
           </div>
@@ -3601,135 +3509,24 @@ export function ClassIntakeAndSessionPanel({
         </div>
       )}
 
-      {/* TAB 2: DEDICATED ADOPT RETURNING STUDENTS & SAFE ARCHIVE */}
+      {/* TAB 2: LEARNERS WHO LEFT */}
       {tab === 'adopt' && (
         <div className="p-4 sm:p-5 space-y-4">
-          {/* 1-Click Migrate / Adopt Students from Previous Classes or Archive into THIS Class */}
-          <div className="rounded-xl border border-primary/35 bg-primary/[0.03] overflow-hidden">
-            <div className="bg-primary/10 px-3.5 py-2.5 border-b border-primary/20 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-              <div>
-                <p className="text-[11px] font-black uppercase tracking-wider text-primary">
-                  Migrate / Adopt Returning Students Into {className}
-                </p>
-                <p className="text-[11px] text-muted-foreground">
-                  Pull students from last session&apos;s class or archive directly into {className} — automatically upgrades their grade, syncs CBT exams to this class, and preserves past results.
-                </p>
-              </div>
-              <div className="flex items-center gap-1.5 shrink-0">
-                <select
-                  aria-label="Grade for adopted students"
-                  value={adoptGrade}
-                  onChange={(e) => setAdoptGrade(e.target.value)}
-                  className="min-h-9 rounded-lg border border-border bg-card px-2 py-1 text-xs font-bold text-foreground"
-                >
-                  {SINGLE_GRADES.map((g) => (
-                    <option key={g} value={g}>{g}</option>
-                  ))}
-                </select>
-                <button
-                  type="button"
-                  disabled={adoptingBusy || adoptSelectedIds.size === 0}
-                  onClick={() => void handleAdoptIntoThisClass()}
-                  className="min-h-9 px-3 py-1.5 rounded-lg bg-primary hover:bg-primary/90 disabled:opacity-40 text-primary-foreground text-[11px] font-black uppercase tracking-wider shadow-sm"
-                >
-                  {adoptingBusy ? 'Migrating…' : `Adopt Selected (${adoptSelectedIds.size})`}
-                </button>
-              </div>
-            </div>
-            <div className="p-3 space-y-2.5 bg-card">
-              {suggestedIncomingStudents.length > 0 && (
-                <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-emerald-500/35 bg-emerald-500/[0.06] px-3 py-2">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <button
-                      type="button"
-                      onClick={() => setAdoptFeederOnly((v) => !v)}
-                      className={`rounded-full border px-2.5 py-1 text-[10px] font-black uppercase tracking-wider transition-colors ${
-                        adoptFeederOnly
-                          ? 'border-emerald-700 bg-emerald-700 text-white'
-                          : 'border-emerald-600/40 bg-card text-emerald-800 dark:text-emerald-300 hover:bg-emerald-500/15'
-                      }`}
-                    >
-                      ★ Suggested from {suggestedFeederGrades.join(' / ')} ({suggestedIncomingStudents.length})
-                    </button>
-                    <span className="text-[11px] text-muted-foreground">
-                      Likely incoming students ready for {className}
-                    </span>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setAdoptFeederOnly(true);
-                      setAdoptSelectedIds(new Set(suggestedIncomingStudents.map((s) => s.id)));
-                    }}
-                    className="rounded-lg bg-emerald-700 hover:bg-emerald-800 px-2.5 py-1 text-[10px] font-black uppercase tracking-wider text-white"
-                  >
-                    Select All {suggestedIncomingStudents.length} Suggested
-                  </button>
-                </div>
-              )}
-              <input
-                type="search"
-                aria-label="Search school students to migrate into this class"
-                value={adoptSearch}
-                onChange={(e) => setAdoptSearch(e.target.value)}
-                placeholder="Search any student in this school by name, previous class, or grade (e.g. JSS 1, Basic 1)…"
-                className="w-full min-h-9 rounded-lg border border-border bg-background px-3 py-1.5 text-xs text-foreground placeholder:text-muted-foreground"
-              />
-              {adoptableSchoolStudents.length === 0 ? (
-                <p className="text-xs text-muted-foreground text-center py-3">
-                  {adoptSearch ? 'No matching school students outside this class.' : 'All active school students are already in this class.'}
-                </p>
-              ) : (
-                <div className="max-h-52 overflow-y-auto rounded-lg border border-border divide-y divide-border">
-                  {adoptableSchoolStudents.map((c) => {
-                    const checked = adoptSelectedIds.has(c.id);
-                    return (
-                      <label
-                        key={c.id}
-                        className="flex items-center justify-between gap-2 px-3 py-2 cursor-pointer hover:bg-muted/30"
-                      >
-                        <div className="flex items-center gap-2.5 min-w-0">
-                          <input
-                            type="checkbox"
-                            checked={checked}
-                            onChange={() => {
-                              setAdoptSelectedIds((prev) => {
-                                const next = new Set(prev);
-                                if (next.has(c.id)) next.delete(c.id);
-                                else next.add(c.id);
-                                return next;
-                              });
-                            }}
-                            className="h-4 w-4 accent-primary shrink-0"
-                          />
-                          <div className="min-w-0">
-                            <p className="text-xs font-bold text-foreground truncate">{c.full_name}</p>
-                            <p className="text-[10px] text-muted-foreground truncate">
-                              {c.is_active ? (c.section_class || 'Other class') : 'Archived / Unassigned'}
-                              {c.grade ? ` · Currently ${c.grade}` : ''}
-                            </p>
-                          </div>
-                        </div>
-                        <span className="text-[10px] font-mono text-muted-foreground shrink-0">
-                          {c.parent_phone || 'No phone'}
-                        </span>
-                      </label>
-                    );
-                  })}
-                </div>
-              )}
-            </div>
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border bg-card p-4">
+            <p className="min-w-0 text-sm text-foreground">Learners already in the school are added in one place. Close this page and press <strong>Add learners</strong>.</p>
+            <button type="button" onClick={handleSafeClose} className="min-h-10 rounded-xl border border-border bg-background px-4 text-xs font-bold text-foreground hover:bg-muted">Close</button>
           </div>
+          {formerStudents.length === 0 && <p className="text-sm text-muted-foreground">Nobody has left this class.</p>}
 
           {/* Withdrawn / Safe Archive (Excluded from active counts & reports, 1-click Reinstate if they return) */}
           {formerStudents.length > 0 && (
             <div className="rounded-xl border border-border overflow-hidden">
               <div className="bg-muted/50 px-3.5 py-2 border-b border-border flex flex-wrap items-center justify-between gap-2">
                 <span className="text-[11px] font-black uppercase tracking-wider text-muted-foreground">
-                  Withdrawn / Safe Archive ({formerStudents.length}) — Excluded from Active Counts &amp; Reports
+                  Learners who left ({formerStudents.length})
                 </span>
                 <span className="text-[10px] font-semibold text-muted-foreground">
-                  Records &amp; past results preserved · 1-click restore if they return
+                  Their results are safe. Press Reinstate if one comes back.
                 </span>
               </div>
               <div className="max-h-56 overflow-y-auto divide-y divide-border bg-card">

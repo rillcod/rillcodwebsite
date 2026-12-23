@@ -38,6 +38,7 @@ import {
   buildGradesHref,
   buildLessonNewHref,
   buildLessonPlanHref,
+  buildSchemeHref,
   buildLessonSlidesHref,
   buildProjectNewHref,
   buildResultsHref,
@@ -1502,6 +1503,14 @@ export function ClassTeachingWorkspace({
             )}
 
           </div>
+
+          <Link
+            href={buildSchemeHref({ schoolId: data?.class?.school_id, classId })}
+            className="flex min-h-11 items-center justify-between gap-3 rounded-xl border border-border bg-card px-4 py-3 text-sm font-bold text-foreground hover:bg-muted"
+          >
+            Scheme of work: what is taught and what is left
+            <span aria-hidden="true">→</span>
+          </Link>
 
           {/* Cross-class records stay available without becoming a second tab bar. */}
           <details className="rounded-xl border border-border bg-card">

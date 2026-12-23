@@ -1,5 +1,6 @@
 'use client';
 
+import { Suspense } from 'react';
 import Link from 'next/link';
 import MobilePageHero from '@/components/mobile/MobilePageHero';
 import { TermSchemeView } from '@/components/curriculum/TermSchemeView';
@@ -19,7 +20,7 @@ export default function SchemeOfWorkPage() {
         {profile.role === 'parent' && <Link href="/dashboard/parent-path-progress" className={TAB}>Path Progress</Link>}
       </nav>
       <MobilePageHero badge="Calendar" title="Scheme of Work" icon={CalendarDaysIcon} description="What each class will learn this term, week by week." />
-      <TermSchemeView />
+      <Suspense fallback={null}><TermSchemeView /></Suspense>
     </div>
   );
 }

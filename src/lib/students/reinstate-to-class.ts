@@ -111,7 +111,7 @@ async function upsertRoster(
   if (error && error.code !== '42P01') console.warn('[reinstate] roster upsert failed', error);
 }
 
-async function resyncClassCount(admin: SupabaseClient, classId: string) {
+export async function resyncClassCount(admin: SupabaseClient, classId: string) {
   const { data } = await (admin as any).rpc('active_class_student_count', { p_class_id: classId });
   await admin.from('classes').update({ current_students: Number(data ?? 0) }).eq('id', classId);
 }
