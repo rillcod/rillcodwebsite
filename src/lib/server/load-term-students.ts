@@ -33,7 +33,7 @@ export async function loadTermStudents(
   const period = normalizePeriodLabel(session.period);
   const { data: termRow, error: termError } = await admin
     .from('academic_terms')
-    .select('id')
+    .select('id, end_date')
     .eq('term_label', term)
     .eq('academic_year', period)
     .maybeSingle();
@@ -50,7 +50,7 @@ export async function loadTermStudents(
     ),
     termId
       ? all<TermRosterRow>(
-        admin.from('class_term_rosters').select('student_id, class_id, term_id, school_id')
+        admin.from('class_term_rosters').select('student_id, class_id, class_name, term_id, school_id, status, started_at, ended_at')
           // Active first: a learner who changed class in the term is placed where they ended up.
           .eq('term_id', termId).order('status').order('updated_at', { ascending: false }).order('id'),
         'term roster',
@@ -80,7 +80,9 @@ export async function loadTermStudents(
     viewer.wholeSchool = !isolated;
   }
 
-  return buildTermStudents({ learners, reports, rosters, classes })
+  return buildTermStudents({
+    learners, reports, rosters, classes, termEnd: (termRow as { end_date?: string } | null)?.end_date ?? null,
+  })
     .filter((s) => opts?.includeRoster || s.reports.length > 0)
     .filter((s) => canSeeTermStudent(viewer, s));
 }

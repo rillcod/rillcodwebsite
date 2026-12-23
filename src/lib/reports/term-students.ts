@@ -39,6 +39,11 @@ export type TermRosterRow = {
   class_id: string | null;
   term_id: string | null;
   school_id: string | null;
+  /** The class's name in that term, kept even if it is renamed or deleted later. */
+  class_name?: string | null;
+  status?: string | null;
+  started_at?: string | null;
+  ended_at?: string | null;
 };
 
 export type TermClassRow = { id: string; name: string | null; school_id: string | null; teacher_id?: string | null };
@@ -116,6 +121,26 @@ export function reportFlags(reports: ReadonlyArray<{ is_published?: boolean | nu
   return { published, drafts: reports.length - published };
 }
 
+const DAY = 86_400_000;
+
+/** Marked by a correction as never having been in this class that term. */
+export function takenOffRegister(row: TermRosterRow): boolean {
+  return row.status === 'withdrawn' && !!row.ended_at && time(row.ended_at) <= time(row.started_at);
+}
+
+/**
+ * Did this learner leave before the term was over? The status alone cannot say:
+ * moving someone months later also marks last term's row "withdrawn". Leaving in
+ * the last 30 days counts as having been there; a stay under two weeks does not.
+ */
+export function leftBeforeTermEnd(row: TermRosterRow, termEnd: string | null | undefined): boolean {
+  if (takenOffRegister(row)) return true;
+  if (row.status !== 'withdrawn' || !row.ended_at) return false;
+  const ended = time(row.ended_at);
+  if (termEnd && ended < time(termEnd) - 30 * DAY) return true;
+  return !!row.started_at && ended - time(row.started_at) < 14 * DAY;
+}
+
 function placementOf(
   learner: TermLearner,
   reports: TermReport[],
@@ -125,12 +150,13 @@ function placementOf(
 ): TermPlacement {
   const report = reports.find((r) => classNameKey(r.section_class)) ?? reports[0];
   const rosterClass = roster?.class_id ? classById.get(roster.class_id) : undefined;
-  if (roster && rosterClass?.name) {
+  const registerName = String(roster?.class_name ?? rosterClass?.name ?? '').replace(/\s+/g, ' ').trim();
+  if (roster && registerName) {
     return {
-      class_id: rosterClass.id,
-      class_name: rosterClass.name.replace(/\s+/g, ' ').trim(),
+      class_id: rosterClass?.id ?? null,
+      class_name: registerName,
       grade: String(report?.student_grade ?? '').trim() || String(learner.grade ?? ''),
-      school_id: roster.school_id ?? rosterClass.school_id ?? report?.school_id ?? learner.school_id,
+      school_id: roster.school_id ?? rosterClass?.school_id ?? report?.school_id ?? learner.school_id,
       school_name: String(report?.school_name ?? '').trim() || String(learner.school_name ?? ''),
       source: 'roster',
     };
@@ -167,6 +193,8 @@ export function buildTermStudents(input: {
   reports: TermReport[];
   rosters?: TermRosterRow[];
   classes: TermClassRow[];
+  /** Last day of the term; lets early leavers be told from later moves. */
+  termEnd?: string | null;
 }): TermStudent[] {
   const classById = new Map(input.classes.map((c) => [c.id, c]));
   const classByName = new Map<string, TermClassRow>();
@@ -180,8 +208,15 @@ export function buildTermStudents(input: {
     reportsBy.set(r.student_id, [...(reportsBy.get(r.student_id) ?? []), r]);
   }
   const rosterBy = new Map<string, TermRosterRow>();
+  const early: TermRosterRow[] = [];
   for (const r of input.rosters ?? []) {
-    if (r.student_id && r.class_id && !rosterBy.has(r.student_id)) rosterBy.set(r.student_id, r);
+    if (!r.student_id || !(r.class_id || r.class_name) || takenOffRegister(r)) continue;
+    if (leftBeforeTermEnd(r, input.termEnd)) { early.push(r); continue; }
+    if (!rosterBy.has(r.student_id)) rosterBy.set(r.student_id, r);
+  }
+  // Someone who left early is listed only if they had a report before leaving.
+  for (const r of early) {
+    if (!rosterBy.has(r.student_id!) && reportsBy.has(r.student_id!)) rosterBy.set(r.student_id!, r);
   }
 
   const out: TermStudent[] = [];

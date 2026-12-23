@@ -3918,7 +3918,8 @@ export type Database = {
           billing_checked_at: string | null
           billing_cycle_id: string | null
           billing_status: string | null
-          class_id: string
+          class_id: string | null
+          class_name: string | null
           created_at: string
           created_by: string | null
           ended_at: string | null
@@ -3944,7 +3945,8 @@ export type Database = {
           billing_checked_at?: string | null
           billing_cycle_id?: string | null
           billing_status?: string | null
-          class_id: string
+          class_id?: string | null
+          class_name?: string | null
           created_at?: string
           created_by?: string | null
           ended_at?: string | null
@@ -3969,7 +3971,8 @@ export type Database = {
           billing_checked_at?: string | null
           billing_cycle_id?: string | null
           billing_status?: string | null
-          class_id?: string
+          class_id?: string | null
+          class_name?: string | null
           created_at?: string
           created_by?: string | null
           ended_at?: string | null
@@ -21293,6 +21296,7 @@ export type Database = {
     }
     Functions: {
       academic_term_id_for_ts: { Args: { p_ts: string }; Returns: string }
+      academic_term_finished: { Args: { p_term_id: string }; Returns: boolean }
       active_class_student_count: {
         Args: { p_class_id: string }
         Returns: number
@@ -21524,6 +21528,17 @@ export type Database = {
       curriculum_release_quality_report: {
         Args: { p_content: Json }
         Returns: Json
+      }
+      correct_term_register: {
+        Args: {
+          p_action: string
+          p_actor_id: string
+          p_class_id: string
+          p_move_from?: string[]
+          p_student_ids: string[]
+          p_term_id: string
+        }
+        Returns: number
       }
       decide_student_transfer_request: {
         Args: {

@@ -3,6 +3,10 @@ import { NextRequest, NextResponse } from 'next/server';
 import { createClient as createServerClient } from '@/lib/supabase/server';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { getTeacherSchoolIds } from '@/lib/auth-utils';
+import { requireClassStaff } from '@/lib/server/class-staff';
+import { isSpecializedProgramRecord } from '@/lib/students/reinstate-to-class';
+import { leftBeforeTermEnd, takenOffRegister } from '@/lib/reports/term-students';
+import { logAudit } from '@/lib/audit/log';
 
 export const dynamic = 'force-dynamic';
 
@@ -69,7 +73,7 @@ export async function GET(
     // Fetch all roster rows for this class so we know every term that has history
     const { data: rosterRows, error: rosterErr } = await allRows(admin
       .from('class_term_rosters')
-      .select('student_id, term_id, status, started_at, ended_at, reinstated_at, updated_at')
+      .select('student_id, class_id, class_name, school_id, term_id, status, started_at, ended_at, reinstated_at, updated_at')
       .eq('class_id', classId));
 
     if (rosterErr) {
@@ -78,6 +82,9 @@ export async function GET(
 
     const termRows = (rosterRows ?? []) as Array<{
       student_id: string;
+      class_id: string | null;
+      class_name: string | null;
+      school_id: string | null;
       term_id: string | null;
       status: string | null;
       started_at: string | null;
@@ -88,21 +95,27 @@ export async function GET(
 
     const termCounts = new Map<string, Set<string>>();
     for (const r of termRows) {
-      if (!r.term_id || !r.student_id) continue;
+      if (!r.term_id || !r.student_id || takenOffRegister(r)) continue;
       if (!termCounts.has(r.term_id)) termCounts.set(r.term_id, new Set());
       termCounts.get(r.term_id)!.add(r.student_id);
     }
 
-    const termIds = Array.from(termCounts.keys());
     let terms: TermSummary[] = [];
-    if (termIds.length > 0) {
-      const { data: termRows } = await admin
+    const termEnds = new Map<string, string>();
+    {
+      // Recent terms are offered even when empty, so a missing list can be filled in.
+      const twoYearsAgo = new Date(Date.now() - 730 * 86_400_000).toISOString().slice(0, 10);
+      const { data: termRows, error: termsError } = await admin
         .from('academic_terms')
-        .select('id, term_label, academic_year, term_number, is_current')
-        .in('id', termIds)
+        .select('id, term_label, academic_year, term_number, is_current, end_date')
+        .lte('start_date', new Date().toISOString().slice(0, 10))
+        .gte('start_date', twoYearsAgo)
         .order('academic_year', { ascending: false })
         .order('term_number', { ascending: false });
 
+      if (termsError) return NextResponse.json({ error: 'The terms could not be loaded. Please try again.' }, { status: 500 });
+
+      for (const t of (termRows ?? []) as Array<any>) termEnds.set(String(t.id), String(t.end_date ?? ''));
       terms = ((termRows ?? []) as Array<any>).map((t) => ({
         id: String(t.id),
         term_label: String(t.term_label || 'Term'),
@@ -116,6 +129,26 @@ export async function GET(
       return NextResponse.json({ terms });
     }
 
+    // Who could be added: anyone in the class's school, with the class they had that term.
+    const find = new URL(request.url).searchParams.get('find')?.trim() ?? '';
+    if (find) {
+      let people = admin.from('portal_users').select('id, full_name, grade, section_class')
+        .eq('role', 'student').neq('is_deleted', true).eq('school_id', cls.school_id);
+      for (const word of find.split(/\s+/).slice(0, 5)) people = people.ilike('full_name', `%${word.replace(/[%_\\]/g, '')}%`);
+      const { data: found, error: findError } = await people.order('full_name').limit(20);
+      if (findError) return NextResponse.json({ error: 'The search did not work. Please try again.' }, { status: 500 });
+      const ids = ((found ?? []) as any[]).map((p) => p.id);
+      const { data: placed } = ids.length
+        ? await admin.from('class_term_rosters').select('student_id, class_id, class_name, term_id, school_id, status, started_at, ended_at')
+          .eq('term_id', requestedTermId).in('student_id', ids)
+        : { data: [] };
+      const inClass = new Map<string, string>();
+      for (const r of (placed ?? []) as any[]) if (!takenOffRegister(r)) inClass.set(r.student_id, r.class_name ?? 'another class');
+      return NextResponse.json({
+        people: ((found ?? []) as any[]).map((p) => ({ id: p.id, full_name: p.full_name, grade: p.grade, class_then: inClass.get(p.id) ?? null })),
+      }, { headers: { 'Cache-Control': 'no-store' } });
+    }
+
     const selectedTerm = terms.find((t) => t.id === requestedTermId) ?? null;
     if (!selectedTerm) {
       return NextResponse.json({ error: 'No roster snapshot found for that term' }, { status: 404 });
@@ -124,7 +157,7 @@ export async function GET(
     // Deduplicate latest row per student for this term
     const latestByStudent = new Map<string, typeof termRows[number]>();
     for (const r of termRows) {
-      if (r.term_id !== requestedTermId || !r.student_id) continue;
+      if (r.term_id !== requestedTermId || !r.student_id || takenOffRegister(r)) continue;
       const prev = latestByStudent.get(r.student_id);
       const rMs = Date.parse(r.updated_at || r.reinstated_at || r.started_at || '') || 0;
       const pMs = Date.parse(prev?.updated_at || prev?.reinstated_at || prev?.started_at || '') || 0;
@@ -173,7 +206,10 @@ export async function GET(
         const prof = profileMap.get(sid);
         const rep = reportByStudent.get(sid);
         const statusNorm = String(row.status || 'active').toLowerCase();
-        const isWithdrawn = ['withdrawn', 'removed', 'ended', 'paused'].includes(statusNorm);
+        // Moving someone after the term ended does not mean they left during it.
+        const isWithdrawn = selectedTerm.is_current
+          ? ['withdrawn', 'removed', 'ended', 'paused'].includes(statusNorm)
+          : leftBeforeTermEnd(row, termEnds.get(requestedTermId));
         return {
           id: sid,
           full_name: prof?.full_name || 'Student',
@@ -211,4 +247,73 @@ export async function GET(
     console.error('[classes/term-history] error:', err);
     return NextResponse.json({ error: err?.message || 'Could not load term snapshot' }, { status: 500 });
   }
+}
+
+/**
+ * POST { term_id, action: 'add' | 'remove', student_ids, move? }
+ *
+ * Puts a finished term's class list right. The database refuses this for a term
+ * that is still open: that list is changed with the normal add and remove tools.
+ */
+export async function POST(request: NextRequest, context: { params: Promise<{ id: string }> }) {
+  const { id: classId } = await context.params;
+  const auth = await requireClassStaff(classId);
+  if (auth.error) return auth.error;
+  const { admin, caller, cls } = auth;
+  if (!['admin', 'teacher'].includes(caller.role)) {
+    return NextResponse.json({ error: 'Only an administrator or teacher can correct a past list.' }, { status: 403 });
+  }
+  const body = await request.json().catch(() => ({}));
+  const termId = String(body?.term_id ?? '');
+  const action = body?.action === 'remove' ? 'remove' : body?.action === 'add' ? 'add' : null;
+  const studentIds = [...new Set((Array.isArray(body?.student_ids) ? body.student_ids : []).map(String))].slice(0, 200) as string[];
+  if (!termId || !action || studentIds.length === 0) {
+    return NextResponse.json({ error: 'Choose a term and at least one student.' }, { status: 400 });
+  }
+
+  const [{ data: students, error: studentsError }, { data: rows, error: rowsError }] = await Promise.all([
+    admin.from('portal_users').select('id, full_name, school_id').in('id', studentIds).eq('role', 'student').neq('is_deleted', true),
+    admin.from('class_term_rosters').select('id, student_id, class_id, class_name, school_id, term_id, status, started_at, ended_at')
+      .eq('term_id', termId).in('student_id', studentIds),
+  ]);
+  if (studentsError || rowsError) return NextResponse.json({ error: 'The list could not be checked. Nothing was changed.' }, { status: 500 });
+  const sameSchool = (s: any) => s.school_id === cls.school_id || (rows ?? []).some((r: any) => r.student_id === s.id && r.school_id === cls.school_id);
+  if ((students ?? []).length !== studentIds.length || !(students ?? []).every(sameSchool)) {
+    return NextResponse.json({ error: 'Only students of this school can be put on this list.' }, { status: 400 });
+  }
+
+  // A holiday or special programme can be taken beside a normal class, so it is left alone.
+  const elsewhere = action === 'add'
+    ? (rows ?? []).filter((r: any) => r.class_id !== classId && !takenOffRegister(r) && !isSpecializedProgramRecord(null, r.class_name))
+    : [];
+  if (elsewhere.length > 0 && !isSpecializedProgramRecord(null, cls.name) && body?.move !== true) {
+    const name = new Map((students ?? []).map((s: any) => [s.id, s.full_name]));
+    return NextResponse.json({
+      error: 'Already on another class list for that term.',
+      code: 'ON_ANOTHER_LIST',
+      elsewhere: elsewhere.map((r: any) => ({ id: r.student_id, full_name: name.get(r.student_id), class_name: r.class_name })),
+    }, { status: 409 });
+  }
+
+  const { data: changed, error } = await admin.rpc('correct_term_register', {
+    p_actor_id: caller.id, p_class_id: classId, p_term_id: termId, p_student_ids: studentIds, p_action: action,
+    p_move_from: body?.move === true ? elsewhere.map((r: any) => r.id) : [],
+  });
+  if (error) {
+    if (/TERM_STILL_OPEN/.test(error.message)) {
+      return NextResponse.json({ error: 'This term is still open. Use the normal add and remove tools for it.' }, { status: 409 });
+    }
+    console.error('[classes/term-history] correction failed', error);
+    return NextResponse.json({ error: 'The list could not be changed. Please try again.' }, { status: 500 });
+  }
+  await logAudit(admin, {
+    action: action === 'add' ? 'term_register_added' : 'term_register_removed',
+    actorId: caller.id, resourceType: 'class', resourceId: classId, tableName: 'class_term_rosters',
+    newValues: {
+      class_name: cls.name, term_id: termId, students: (students ?? []).map((s: any) => ({ id: s.id, full_name: s.full_name })),
+      moved_from: elsewhere.map((r: any) => ({ student_id: r.student_id, class_name: r.class_name })),
+    },
+    request,
+  });
+  return NextResponse.json({ ok: true, changed: Number(changed ?? 0) });
 }

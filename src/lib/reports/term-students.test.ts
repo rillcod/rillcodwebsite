@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { buildTermStudents, canSeeTermStudent, reportFlags, termClassSummary, type TermLearner, type TermReport } from './term-students';
+import { buildTermStudents, canSeeTermStudent, leftBeforeTermEnd, reportFlags, termClassSummary, type TermLearner, type TermReport } from './term-students';
 
 const learner = (id: string, over: Partial<TermLearner> = {}): TermLearner => ({
   id, full_name: id, email: null, gender: null, grade: 'JSS 3', school_id: 'sch', school_name: 'Key', section_class: 'JSS 3A',
@@ -48,6 +48,27 @@ describe('who had a result in a term', () => {
     });
     expect(termClassSummary(list)).toHaveLength(1);
     expect(termClassSummary(list)[0]).toMatchObject({ class_id: 'old', students: 3, published: 2 });
+  });
+  it('keeps the class name of that term after the class is renamed or deleted', () => {
+    const row = { student_id: 'ada', term_id: 't3', school_id: 'sch', class_name: 'JSS 2 Gold' };
+    const place = (class_id: string | null) => buildTermStudents({ learners: [learner('ada')], reports: [], rosters: [{ ...row, class_id }], classes })[0].placement;
+    expect(place('old')).toMatchObject({ class_name: 'JSS 2 Gold', class_id: 'old' });
+    expect(place(null)).toMatchObject({ class_name: 'JSS 2 Gold', class_id: null });
+  });
+  it('tells a later move from someone who left during the term', () => {
+    const row = (started_at: string, ended_at: string | null, status = 'withdrawn') => ({ student_id: 'ada', class_id: 'old', term_id: 't3', school_id: 'sch', started_at, ended_at, status });
+    const end = '2026-08-05';
+    expect(leftBeforeTermEnd(row('2026-04-30', '2026-11-26'), end)).toBe(false);
+    expect(leftBeforeTermEnd(row('2026-04-30', '2026-07-08'), end)).toBe(false);
+    expect(leftBeforeTermEnd(row('2026-04-30', '2026-05-20'), end)).toBe(true);
+    expect(leftBeforeTermEnd(row('2026-07-20', '2026-07-21'), end)).toBe(true);
+    expect(leftBeforeTermEnd(row('2026-04-30', null, 'active'), end)).toBe(false);
+  });
+  it('drops a learner corrected off the list, and follows one moved to another class', () => {
+    const off = { student_id: 'ada', class_id: 'old', term_id: 't3', school_id: 'sch', status: 'withdrawn', started_at: '2026-04-30', ended_at: '2026-04-30' };
+    const build = (rosters: any[]) => buildTermStudents({ learners: [learner('ada')], reports: [], rosters, classes, termEnd: '2026-08-05' });
+    expect(build([off])).toEqual([]);
+    expect(build([off, { ...off, class_id: 'now', status: 'completed', ended_at: '2026-08-05' }])[0].placement.class_id).toBe('now');
   });
   it('includes a learner on the term’s class list with no report yet', () => {
     const [s] = buildTermStudents({ learners: [learner('bola')], reports: [], rosters: [{ student_id: 'bola', class_id: 'old', term_id: 't3', school_id: 'sch' }], classes });

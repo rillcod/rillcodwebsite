@@ -142,6 +142,8 @@ const ACTION_PHRASES: Record<string, string> = {
   result_check_print_blocked: 'Print blocked',
   result_check_download_blocked: 'Download blocked',
   code_sent: 'Verification code sent',
+  term_register_added: 'Added students to a past class list',
+  term_register_removed: 'Took students off a past class list',
 
   // Payments / finance
   approve_payment: 'Approved a payment',

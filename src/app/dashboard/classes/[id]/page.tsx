@@ -43,6 +43,8 @@ import { resolveSchoolProgrammePolicy, type SchoolProgrammePolicy } from '@/lib/
 
 import { ClassPromotionPanel } from '@/components/classes/ClassPromotionPanel';
 import { ClassListMaker } from '@/components/classes/ClassListMaker';
+import { PastListCorrection, correctPastList } from '@/components/classes/PastListCorrection';
+import { resultWord } from '@/lib/classes/class-list';
 import { ClassIntakeAndSessionPanel } from '@/components/classes/ClassIntakeAndSessionPanel';
 import { ClassTeachingWorkspace } from '@/components/classes/ClassTeachingWorkspace';
 import { ClassSmartStudentLookup } from '@/components/classes/ClassSmartStudentLookup';
@@ -633,6 +635,18 @@ export default function ClassDetailPage() {
       .catch(() => { });
     return () => { cancelled = true; };
   }, [activeOperation, id, profile?.role, enrollments.length]);
+
+  const [correctingPast, setCorrectingPast] = useState(false);
+  const [pastListNote, setPastListNote] = useState('');
+  const takeOffPastList = async (student: { id: string; full_name: string; has_report: boolean }) => {
+    if (!termSnapshot) return;
+    const term = `${termSnapshot.term.term_label} ${termSnapshot.term.academic_year}`;
+    const reportNote = student.has_report ? '\n\nThey have a report for that term. The report is kept, and results still show it.' : '';
+    if (!window.confirm(`Take ${student.full_name} off this class's ${term} list? You can add them back.${reportNote}`)) return;
+    const message = await correctPastList(id, { term_id: termSnapshot.term.id, action: 'remove', student_ids: [student.id] });
+    setPastListNote(message ?? `${student.full_name} was taken off the ${term} list.`);
+    if (!message) void handleSelectHistoryTerm(termSnapshot.term.id);
+  };
 
   const handleSelectHistoryTerm = async (termId: string) => {
     setSelectedHistoryTermId(termId);
@@ -2808,7 +2822,7 @@ export default function ClassDetailPage() {
                                 <option value="">Current Term (Live)</option>
                                 {pastTerms.map((t) => (
                                   <option key={t.id} value={t.id}>
-                                    🔒 {t.term_label} {t.academic_year} ({t.student_count})
+                                    {t.term_label} {t.academic_year} ({t.student_count})
                                   </option>
                                 ))}
                               </select>
@@ -2998,9 +3012,13 @@ export default function ClassDetailPage() {
 
                     {listMakerOpen && cls && (
                       <ClassListMaker
+                        people={selectedHistoryTermId && termSnapshot ? termSnapshot.students.map((s) => ({
+                          id: s.id, full_name: s.full_name, grade: s.grade, class_name: cls.name,
+                          school_name: cls.schools?.name || cls.school_name || '', result: resultWord(s.report_published, s.has_report && !s.report_published),
+                        })) : undefined}
                         classes={[{ id: String(id), name: cls.name, schoolName: cls.schools?.name || cls.school_name || '' }]}
                         initialIds={[String(id)]}
-                        session={currentSessionLabel}
+                        session={selectedHistoryTermId && termSnapshot ? `${termSnapshot.term.term_label} ${termSnapshot.term.academic_year}` : currentSessionLabel}
                         onClose={() => setListMakerOpen(false)}
                       />
                     )}
@@ -3285,33 +3303,55 @@ export default function ClassDetailPage() {
                           <div>
                             <div className="flex flex-wrap items-center gap-2">
                               <span className="inline-flex items-center px-2 py-0.5 rounded-md bg-primary/10 border border-primary/25 text-[10px] font-black uppercase tracking-wider text-primary">
-                                🔒 Locked Term Snapshot
+                                Finished term
                               </span>
                               <span className="text-sm font-black text-foreground">
                                 {termSnapshot?.term.term_label || 'Past Term'} {termSnapshot?.term.academic_year || ''}
                               </span>
                             </div>
                             <p className="text-[11px] text-muted-foreground mt-1">
-                              Read-only historical record — past term headcount and reports stay sealed even when students join or leave later.
+                              Who was in this class that term. Moving students, renaming or deleting the class later does not change it.
                             </p>
                           </div>
+                          {isStaff && termSnapshot && (
+                            <button
+                              type="button"
+                              aria-expanded={correctingPast}
+                              onClick={() => { setPastListNote(''); setCorrectingPast((v) => !v); }}
+                              className="inline-flex min-h-11 items-center rounded-xl border border-border bg-card px-3.5 text-sm font-bold text-foreground hover:border-primary/50"
+                            >
+                              {correctingPast ? 'Finish correcting' : "Correct this term's list"}
+                            </button>
+                          )}
                           <button
                             type="button"
-                            onClick={() => void handleSelectHistoryTerm('')}
+                            onClick={() => { setCorrectingPast(false); setPastListNote(''); void handleSelectHistoryTerm(''); }}
                             className="inline-flex min-h-9 items-center gap-1.5 rounded-xl bg-primary px-3.5 py-1.5 text-xs font-black text-primary-foreground hover:opacity-90 transition-opacity"
                           >
                             ← Back to Current Term (Live)
                           </button>
                         </div>
 
+                        {pastListNote && <p role="status" className="text-sm text-foreground">{pastListNote}</p>}
+                        {correctingPast && termSnapshot && (
+                          <PastListCorrection
+                            key={termSnapshot.term.id}
+                            classId={id}
+                            termId={termSnapshot.term.id}
+                            termName={`${termSnapshot.term.term_label} ${termSnapshot.term.academic_year}`}
+                            onList={new Set(termSnapshot.students.map((s) => s.id))}
+                            onChanged={() => void handleSelectHistoryTerm(termSnapshot.term.id)}
+                          />
+                        )}
+
                         {loadingTermSnapshot ? (
                           <div className="flex items-center justify-center py-10 gap-2 text-xs font-bold text-muted-foreground">
                             <ArrowPathIcon className="h-4 w-4 animate-spin text-primary" />
-                            Loading locked term snapshot…
+                            Loading that term's list…
                           </div>
                         ) : !termSnapshot || termSnapshot.students.length === 0 ? (
                           <p className="text-xs text-muted-foreground py-6 text-center">
-                            No students recorded for this term snapshot.
+                            No students are on this class's list for that term.
                           </p>
                         ) : (
                           <>
@@ -3352,17 +3392,26 @@ export default function ClassDetailPage() {
                                         ? 'bg-amber-500/10 text-amber-800 dark:text-amber-300 border-amber-500/30'
                                         : 'bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 border-emerald-500/30'
                                     }`}>
-                                      {s.status === 'withdrawn' ? 'Left / Withdrawn' : 'Enrolled'}
+                                      {s.status === 'withdrawn' ? 'Left during term' : 'In class'}
                                     </span>
-                                    {s.has_report && (
+                                    {correctingPast && (
+                                      <button type="button" onClick={() => void takeOffPastList(s)}
+                                        className="min-h-11 rounded-lg border border-border bg-card px-3 text-xs font-bold text-foreground hover:border-rose-500/50">
+                                        Take off
+                                      </button>
+                                    )}
+                                    {(s.has_report || isStaff) && (
                                       <Link
                                         href={learnerReportHref(s.report_published ? 'publish' : 'write', {
                                           studentId: s.id,
                                           classId: id,
+                                          reportId: s.report_id ?? undefined,
+                                          term: termSnapshot.term.term_label,
+                                          period: termSnapshot.term.academic_year,
                                         })}
                                         className="px-2 py-0.5 rounded-md border border-primary/30 bg-primary/10 text-primary text-[10px] font-bold hover:bg-primary/20"
                                       >
-                                        {s.report_published ? 'View Report' : 'Draft Report'}
+                                        {s.report_published ? 'View report' : s.has_report ? 'Open draft' : 'Write report'}
                                       </Link>
                                     )}
                                   </div>
