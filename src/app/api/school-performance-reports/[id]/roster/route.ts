@@ -16,7 +16,7 @@ export async function GET(req: NextRequest, context: { params: Promise<{ id: str
   if (!isSchoolReportUuid(id)) return NextResponse.json({ error: 'Report not found.' }, { status: 404 });
   const { data: report } = await actor.admin
     .from('school_performance_reports')
-    .select('id, school_id, title, status')
+    .select('id, school_id, title, status, academic_term_id, academic_year')
     .eq('id', id)
     .maybeSingle();
 
@@ -27,7 +27,10 @@ export async function GET(req: NextRequest, context: { params: Promise<{ id: str
 
   try {
     const checkedAt = new Date().toISOString();
-    const rosterLoad = await loadSchoolReportRoster(actor.admin, report.school_id, checkedAt);
+    const rosterLoad = await loadSchoolReportRoster(actor.admin, report.school_id, checkedAt, {
+      academicTermId: report.academic_term_id,
+      academicYear: report.academic_year,
+    });
     const origin = req.nextUrl.origin || process.env.NEXT_PUBLIC_APP_URL || 'https://rillcod.com';
     const rows = buildSchoolRosterPdfRows(
       {

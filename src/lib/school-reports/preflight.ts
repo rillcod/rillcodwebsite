@@ -8,6 +8,7 @@ import {
 } from '@/lib/academic/session-scope';
 import { coverageSessionOrFilter } from '@/lib/reports/academic-period';
 import { fetchAllReportRows } from './paginated-query';
+import { loadFinishedTermStudents } from '@/lib/server/load-term-students';
 import {
   academicPeriodWeekCount,
   loadReportCurriculumRangeSuggestion,
@@ -127,7 +128,9 @@ export async function runReportPreflight(
   const liveBoundary = getSessionBoundary();
   const isCurrentSession =
     !input.academicYear || input.academicYear.trim() === liveBoundary.periodLabel;
-  const students = rawStudentList.filter((student) => {
+  // The same list the report itself prints for a finished term.
+  const finishedTerm = await loadFinishedTermStudents(admin, input.schoolId, input.academicTermId);
+  const students: Array<{ id: string }> = finishedTerm ?? rawStudentList.filter((student) => {
     const status = classifyStudentSessionStatus(student, latestRosterByStudent.get(student.id), {
       canonicalTermId: input.academicTermId,
       boundary: liveBoundary,
@@ -187,7 +190,8 @@ export async function runReportPreflight(
     let progressQuery = admin
       .from('student_progress_reports')
       .select('student_id,participation_score,is_published,engagement_metrics')
-      .eq('school_id', input.schoolId)
+      // Some older results were saved without a school; the learner list already limits this to the school.
+      .or(`school_id.eq.${input.schoolId},school_id.is.null`)
       .in('student_id', studentIds)
       .limit(10000);
     if (sessionOr) progressQuery = progressQuery.or(sessionOr) as typeof progressQuery;

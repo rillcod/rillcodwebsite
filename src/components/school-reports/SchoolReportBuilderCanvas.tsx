@@ -38,6 +38,7 @@ import { isDraftSnapshotStale, snapshotAgeLabel } from '@/lib/school-reports/sou
 import { SegmentGrid, SegmentPanel } from '@/components/school-reports/SegmentPanel';
 import { DeliveryLedgerView } from '@/components/school-reports/DeliveryLedgerView';
 import { TopicsDeliveryPanel } from '@/components/school-reports/TopicsDeliveryPanel';
+import { scoreText } from '@/lib/school-reports/ui/constants';
 
 export type EditorState = SchoolReportEditorState;
 
@@ -1061,7 +1062,7 @@ export function SchoolReportBuilderCanvas({
               ) : null}
               <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
                 <MiniKpi label="Learners" value={snapshot.summary.activeStudents} />
-                <MiniKpi label="Avg score" value={pct(snapshot.summary.averageScore)} />
+                <MiniKpi label="Avg score" value={scoreText(snapshot.summary.averageScore)} />
                 <MiniKpi
                   label="Attendance"
                   value={attendancePct(snapshot.summary.attendanceRate, snapshot.summary.learnersWithAttendance)}
@@ -1551,7 +1552,7 @@ function BookPreview({
         </div>
         <div className="grid grid-cols-2 gap-2">
           <PreviewMetric label="Learners" value={String(s.summary.activeStudents)} />
-          <PreviewMetric label="Avg score" value={pct(s.summary.averageScore)} />
+          <PreviewMetric label="Avg score" value={scoreText(s.summary.averageScore)} />
           <PreviewMetric
             label="Attendance"
             value={attendancePct(s.summary.attendanceRate, s.summary.learnersWithAttendance)}

@@ -7,7 +7,7 @@ import { DocumentArrowDownIcon } from '@/lib/icons';
 import type { SchoolPerformanceReportRow } from '@/lib/school-reports/types';
 import { mergeProgrammeCoursePerformanceWithEnrolment } from '@/lib/school-reports/programme-course-performance';
 import { formatClassDisplay, formatPersonDisplayName, formatProgrammeCourseDisplay } from '@/lib/school-reports/display-labels';
-import { attendancePct, money, pct, plainStatus } from '@/lib/school-reports/ui/constants';
+import { attendancePct, money, pct, plainStatus, scoreText } from '@/lib/school-reports/ui/constants';
 import { isDraftSnapshotStale, snapshotAgeLabel } from '@/lib/school-reports/source-query';
 import { REPORT_ANALYTICS_COLORS } from '@/lib/school-reports/design';
 import { SchoolReportKpi } from '@/components/school-reports/SchoolReportKpi';
@@ -118,7 +118,7 @@ export function SchoolReportAnalyticsPanel({
           />
         ) : null}
         <SchoolReportKpi label="Assigned staff" value={s.summary.activeStaff} note={`${s.summary.activeTeachers} teachers at this school only`} color={REPORT_ANALYTICS_COLORS.staff} />
-        <SchoolReportKpi label="Average score" value={pct(s.summary.averageScore)} note={`${s.summary.submissionsReceived} submissions`} color={REPORT_ANALYTICS_COLORS.score} />
+        <SchoolReportKpi label="Average score" value={scoreText(s.summary.averageScore)} note={`${s.summary.submissionsReceived} submissions`} color={REPORT_ANALYTICS_COLORS.score} />
         <SchoolReportKpi
           label="Attendance"
           value={attendancePct(s.summary.attendanceRate, s.summary.learnersWithAttendance)}
@@ -134,7 +134,7 @@ export function SchoolReportAnalyticsPanel({
           <DonutChart
             data={s.scoreBands.map((b) => ({ label: b.label, value: b.count, color: b.color }))}
             centerLabel="Average"
-            centerValue={pct(s.summary.averageScore)}
+            centerValue={scoreText(s.summary.averageScore)}
             height={250}
           />
         </section>
@@ -161,7 +161,7 @@ export function SchoolReportAnalyticsPanel({
               xKey="name"
               bars={[{ key: 'score', label: 'Avg score', color: REPORT_ANALYTICS_COLORS.curriculum }]}
               height={320}
-              formatValue={(value) => `${value}%`}
+              formatValue={(value) => String(value)}
             />
           </div>
           <div className="mt-5 overflow-x-auto">
@@ -181,7 +181,7 @@ export function SchoolReportAnalyticsPanel({
                     <td className="p-3 font-bold">{row.className}</td>
                     <td className="p-3 text-muted-foreground">{row.teacherName || '—'}</td>
                     <td className="p-3">{row.students}</td>
-                    <td className="p-3 font-black text-primary">{pct(row.averageScore)}</td>
+                    <td className="p-3 font-black text-primary">{scoreText(row.averageScore)}</td>
                     <td className="p-3">{pct(row.attendanceRate)}</td>
                   </tr>
                 ))}
@@ -216,7 +216,7 @@ export function SchoolReportAnalyticsPanel({
                   <td className="p-3 font-bold">{formatPersonDisplayName(row.name)}</td>
                   <td className="p-3 font-bold">{row.gradeLabel || '—'}</td>
                   <td className="p-3">{row.classLabel || row.className}</td>
-                  <td className="p-3">{row.averageScore == null ? '—' : pct(row.averageScore)}</td>
+                  <td className="p-3">{row.averageScore == null ? '—' : scoreText(row.averageScore)}</td>
                   <td className="p-3">{row.attendanceRate == null ? '—' : pct(row.attendanceRate)}</td>
                   <td
                     className={`p-3 font-bold ${
@@ -348,7 +348,7 @@ export function SchoolReportAnalyticsPanel({
                     </td>
                     <td className="p-3">{row.enrolledStudents ?? '—'}</td>
                     <td className="p-3">{row.students}</td>
-                    <td className="p-3 font-black text-primary">{row.submissions > 0 ? pct(row.averageScore) : '—'}</td>
+                    <td className="p-3 font-black text-primary">{row.submissions > 0 ? scoreText(row.averageScore) : '—'}</td>
                   </tr>
                 ))}
               </tbody>
@@ -361,7 +361,7 @@ export function SchoolReportAnalyticsPanel({
                 value: row.averageScore,
                 color: row.averageScore >= 75 ? REPORT_ANALYTICS_COLORS.score : row.averageScore >= 50 ? '#d97706' : 'hsl(var(--destructive))',
               }))}
-              formatValue={(value) => `${value}%`}
+              formatValue={(value) => String(value)}
             />
           </div>
         </section>

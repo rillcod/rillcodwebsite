@@ -5,11 +5,11 @@ import {
   formatProgrammeDisplay,
   REPORT_METRIC_LABELS,
 } from '../../display-labels';
-import { fmtPct } from '../blocks';
+import { fmtPct, fmtScore } from '../blocks';
 import { barChartBlock, pieChartBlock, scoreColor } from '../charts';
 import { flowingDataTable, sectionTitle } from '../layout';
-import { wrapPdfText } from '../text';
-import { MUTED } from '../tokens';
+import { withMinPresence, wrapPdfText } from '../text';
+import { MUTED, PDF_MIN_CHART } from '../tokens';
 import type { SchoolReportPdfContext } from '../context';
 
 /**
@@ -31,12 +31,12 @@ export function buildChartsSection(ctx: SchoolReportPdfContext): object[] {
         { text: String(row.submissions), fontSize: 8, alignment: 'center' },
         // An em dash, not 0%, when nothing was submitted — a zero would read as
         // "they scored nothing" rather than "nothing was assessed".
-        { text: row.submissions > 0 ? fmtPct(row.averageScore) : '—', fontSize: 8, alignment: 'right', bold: true },
+        { text: row.submissions > 0 ? fmtScore(row.averageScore) : '—', fontSize: 8, alignment: 'right', bold: true },
       ])
     : [[{ text: 'No programme/course outcomes recorded', colSpan: 5, color: MUTED, italics: true, fontSize: 8 }, {}, {}, {}, {}]];
 
   const outcomesTable = flowingDataTable(
-    ['Programme', 'Course', REPORT_METRIC_LABELS.enrolledLearners, REPORT_METRIC_LABELS.assessedLearners, REPORT_METRIC_LABELS.meanPercent],
+    ['Programme', 'Course', REPORT_METRIC_LABELS.enrolledLearners, REPORT_METRIC_LABELS.assessedLearners, REPORT_METRIC_LABELS.meanScore],
     programmeRows,
     [88, '*', 42, 48, 42],
   );
@@ -52,7 +52,7 @@ export function buildChartsSection(ctx: SchoolReportPdfContext): object[] {
         wrapPdfText(formatClassDisplay(row.className), { fontSize: 8, lineHeight: 1.2 }),
         wrapPdfText(row.teacherName || '-', { fontSize: 7.5, color: MUTED, lineHeight: 1.2 }),
         { text: String(row.students), fontSize: 8, alignment: 'center' },
-        { text: fmtPct(row.averageScore), fontSize: 8, alignment: 'right', bold: true },
+        { text: fmtScore(row.averageScore), fontSize: 8, alignment: 'right', bold: true },
         { text: fmtPct(row.attendanceRate), fontSize: 8, alignment: 'right' },
         { text: String(row.submissions), fontSize: 8, alignment: 'center' },
       ])
@@ -81,20 +81,26 @@ export function buildChartsSection(ctx: SchoolReportPdfContext): object[] {
       });
 
   return [
-    { text: 'Score and attendance distribution', style: 'subsection', color: brand },
-    {
-      columns: [
-        { width: '*', ...pieChartBlock('Score bands', snapshot.scoreBands, { size: 92 }) },
-        { width: '*', ...pieChartBlock('Attendance bands', snapshot.attendanceBands, { size: 92 }) },
+    // Heading, circles and their labels stay on one page.
+    withMinPresence({
+      stack: [
+        { text: 'Score and attendance distribution', style: 'subsection', color: brand },
+        {
+          columns: [
+            { width: '*', ...pieChartBlock('Score bands', snapshot.scoreBands.map((band) => ({ ...band, label: band.label.replace('%', '') })), { size: 92 }) },
+            { width: '*', ...pieChartBlock('Attendance bands', snapshot.attendanceBands, { size: 92 }) },
+          ],
+          columnGap: 10,
+          margin: [0, 0, 0, 4],
+        },
       ],
-      columnGap: 10,
-      margin: [0, 0, 0, 4],
-    },
+    }, 118),
     // Redundant once the delivery ledger has listed topics per course.
     ...(programmeCoverageRows.length && !deliveryLedger.topicRows.length
       ? [barChartBlock('Curriculum coverage by programme', programmeCoverageRows, { maxBars: 8 })]
       : []),
-    { text: 'Class comparison', style: 'subsection', color: brand, margin: [0, 4, 0, 2] },
+    withMinPresence({ text: 'Class comparison', style: 'subsection', color: brand, margin: [0, 4, 0, 2] },
+      PDF_MIN_CHART + 14 * Math.min(snapshot.classPerformance.length, ctx.densityMetrics.maxChartBars)),
     barChartBlock(
       REPORT_METRIC_LABELS.classMeanScores,
       snapshot.classPerformance.map((row) => ({
@@ -104,22 +110,22 @@ export function buildChartsSection(ctx: SchoolReportPdfContext): object[] {
       })),
       // Large rosters mean many classes; cap tighter so the chart stays readable
       // rather than becoming a wall of hairlines.
-      { maxBars: ctx.densityMetrics.maxChartBars },
+      { maxBars: ctx.densityMetrics.maxChartBars, unit: '' },
     ),
     flowingDataTable(
-      ['Class', 'Teacher', 'Learners', 'Mean %', 'Attend %', 'Subs'],
+      ['Class', 'Teacher', 'Learners', REPORT_METRIC_LABELS.meanScore, 'Attend %', 'Subs'],
       classRows,
       ['*', 70, 42, 48, 52, 42],
       { margin: [0, 4, 0, 6] },
     ),
     ...(programmeCourseRows.length
       ? [
-          {
+          withMinPresence({
             text: REPORT_METRIC_LABELS.programmeCourseOutcomes,
             style: 'subsection',
             color: brand,
             margin: [0, 4, 0, 2],
-          },
+          }, PDF_MIN_CHART),
           barChartBlock(
             REPORT_METRIC_LABELS.meanByProgrammeCourse,
             programmeCourseRows.map((row) => ({
@@ -128,10 +134,10 @@ export function buildChartsSection(ctx: SchoolReportPdfContext): object[] {
               // Grey, not a score colour, when nothing was assessed.
               color: row.submissions > 0 ? scoreColor(row.averageScore) : '#94a3b8',
             })),
-            { maxBars: 12 },
+            { maxBars: 12, unit: '' },
           ),
           flowingDataTable(
-            ['Programme', 'Course', REPORT_METRIC_LABELS.enrolledLearners, REPORT_METRIC_LABELS.assessedLearners, REPORT_METRIC_LABELS.meanPercent],
+            ['Programme', 'Course', REPORT_METRIC_LABELS.enrolledLearners, REPORT_METRIC_LABELS.assessedLearners, REPORT_METRIC_LABELS.meanScore],
             programmeRows,
             [88, '*', 42, 48, 42],
             { margin: [0, 6, 0, 8] },

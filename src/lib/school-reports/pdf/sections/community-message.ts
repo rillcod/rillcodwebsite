@@ -60,6 +60,8 @@ export function buildStudentRecommendationsSection(ctx: SchoolReportPdfContext):
       'Recommendations for students',
       [numberedRecommendationCards(buildStudentRecommendations(snapshot, max), max)],
       brand,
+      undefined,
+      150,
     ),
   ];
 }

@@ -23,6 +23,35 @@ async function all<T>(query: any, what: string): Promise<T[]> {
   return data;
 }
 
+/**
+ * One school's learners in a term that is over, in the class they had THEN.
+ * Null for the running term, a term not on record, or one with nobody listed:
+ * the caller then uses today's list. The caller must already have checked access.
+ */
+export async function loadFinishedTermStudents(
+  admin: SupabaseClient<any>,
+  schoolId: string,
+  termId: string | null | undefined,
+  today = new Date().toISOString().slice(0, 10),
+): Promise<TermStudent[] | null> {
+  if (!termId) return null;
+  const { data: term, error } = await admin
+    .from('academic_terms')
+    .select('term_label, academic_year, end_date, is_current')
+    .eq('id', termId)
+    .maybeSingle();
+  if (error) throw new Error(`term: ${error.message}`);
+  if (!term?.end_date || term.is_current || String(term.end_date) >= today) return null;
+  const everyone = await loadTermStudents(
+    admin,
+    { id: '', role: 'admin', school_id: null },
+    { term: term.term_label, period: term.academic_year },
+    { includeRoster: true },
+  );
+  const students = everyone.filter((s) => s.placement.school_id === schoolId);
+  return students.length ? students : null;
+}
+
 export async function loadTermStudents(
   admin: SupabaseClient<any>,
   caller: { id: string; role: string; school_id: string | null },

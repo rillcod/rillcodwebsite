@@ -189,7 +189,7 @@ export default function SchoolReportPreviewPage({ params }: { params: Promise<{ 
           <div className="rounded-xl border border-border bg-muted/20 px-3 py-2">
             <p className="text-[10px] font-black uppercase tracking-wider text-muted-foreground">School Avg</p>
             <p className="text-lg font-black text-emerald-700 dark:text-emerald-400 tabular-nums">
-              {snapshot.summary.studentsWithScores > 0 ? `${snapshot.summary.averageScore}%` : '—'}
+              {snapshot.summary.studentsWithScores > 0 ? String(snapshot.summary.averageScore) : '—'}
             </p>
           </div>
           <div className="rounded-xl border border-border bg-muted/20 px-3 py-2">

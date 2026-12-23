@@ -31,6 +31,7 @@ import {
 } from '@/lib/school-reports/display-labels';
 import { mergeProgrammeCoursePerformanceWithEnrolment } from '@/lib/school-reports/programme-course-performance';
 import { RadialRing, HorizontalBarChart } from '@/components/charts';
+import { scoreText } from '@/lib/school-reports/ui/constants';
 
 const pct = (value: number | null | undefined) =>
   value == null || !Number.isFinite(Number(value))
@@ -261,7 +262,7 @@ export function SchoolReportLivePreview({
                 size={layout.ringSize}
                 strokeWidth={6}
                 color={REPORT_SEMANTIC_COLORS.emerald}
-                label={pct(snapshot.summary?.averageScore)}
+                label={scoreText(snapshot.summary?.averageScore)}
               />
               <p className="mt-1 text-[10px] font-black uppercase tracking-wider text-muted-foreground">Average Score</p>
             </div>
@@ -463,7 +464,7 @@ export function SchoolReportLivePreview({
                         value: row.averageScore,
                       }))}
                       color={accent}
-                      formatValue={(value) => `${value}%`}
+                      formatValue={(value) => String(value)}
                     />
                   </SegmentPanel>
                 ) : null}
@@ -475,7 +476,7 @@ export function SchoolReportLivePreview({
                         value: row.averageScore,
                       }))}
                       color={REPORT_SEMANTIC_COLORS.emerald}
-                      formatValue={(value) => `${value}%`}
+                      formatValue={(value) => String(value)}
                     />
                   </SegmentPanel>
                 ) : null}
@@ -521,7 +522,7 @@ export function SchoolReportLivePreview({
                       <tr key={row.id} className="border-t border-border/60 first:border-t-0">
                         <td className="px-3 py-2 font-medium">{formatPersonDisplayName(row.name)}</td>
                         <td className="px-3 py-2 text-right">
-                          <span className="block font-black">{pct(row.averageScore)}</span>
+                          <span className="block font-black">{scoreText(row.averageScore)}</span>
                           <span className="block text-[10px] text-muted-foreground">
                             {row.scoreSource === 'manual_result' ? 'Teacher result' : row.scoreSource === 'gradebook' ? 'Gradebook' : 'No score'}
                           </span>

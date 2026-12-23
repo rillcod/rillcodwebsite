@@ -46,6 +46,8 @@ export function buildLearnerHighlightsSection(ctx: SchoolReportPdfContext): obje
           brand,
           '#fff7f7',
         ),
+        undefined,
+        190,
       ),
     },
   ];

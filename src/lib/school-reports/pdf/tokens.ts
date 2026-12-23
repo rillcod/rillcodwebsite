@@ -22,7 +22,7 @@ export const HEADER_BG = '#1f2937';
 export const PAGE_WIDTH_CONTENT = 515;
 
 /** Minimum vertical space (pt) required before starting a block — kept low so content packs above first. */
-export const PDF_MIN_SECTION = 32;
+export const PDF_MIN_SECTION = 84;
 export const PDF_MIN_PANEL = 64;
 export const PDF_MIN_TABLE = 44;
 export const PDF_MIN_CHART = 88;

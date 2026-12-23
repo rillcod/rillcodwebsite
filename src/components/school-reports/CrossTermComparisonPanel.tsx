@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from 'react';
 import Link from 'next/link';
-import { attendancePct, pct } from '@/lib/school-reports/ui/constants';
+import { attendancePct, pct, scoreText } from '@/lib/school-reports/ui/constants';
 
 type TermMetrics = {
   reportId: string;
@@ -97,7 +97,7 @@ export function CrossTermComparisonPanel({ reportId }: { reportId: string }) {
             {[
               ['Active learners', current.activeStudents, previous?.activeStudents ?? null, ''],
               ['Learners with scores', current.studentsWithScores, previous?.studentsWithScores ?? null, ''],
-              ['Average score', current.averageScore, previous?.averageScore ?? null, '%'],
+              ['Average score', current.averageScore, previous?.averageScore ?? null, ''],
               ['Attendance', current.attendanceRate, previous?.attendanceRate ?? null, '%'],
               ['Curriculum coverage', current.curriculumCoverage, previous?.curriculumCoverage ?? null, '%'],
               ['Programme rows', current.programmeCount, previous?.programmeCount ?? null, ''],
@@ -106,7 +106,7 @@ export function CrossTermComparisonPanel({ reportId }: { reportId: string }) {
               const nowDisplay = isAttendance
                 ? attendancePct(Number(now), current.learnersWithAttendance)
                 : String(label).includes('score') || String(label).includes('coverage')
-                  ? pct(Number(now))
+                  ? (String(label).includes('score') ? scoreText : pct)(Number(now))
                   : now;
               const beforeDisplay =
                 before == null
@@ -114,7 +114,7 @@ export function CrossTermComparisonPanel({ reportId }: { reportId: string }) {
                   : isAttendance
                     ? attendancePct(Number(before), previous?.learnersWithAttendance)
                     : String(label).includes('score') || String(label).includes('coverage')
-                      ? pct(Number(before))
+                      ? (String(label).includes('score') ? scoreText : pct)(Number(before))
                       : before;
               const attendanceComparable =
                 !isAttendance ||

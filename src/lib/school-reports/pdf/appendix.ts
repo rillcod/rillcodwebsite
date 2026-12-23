@@ -1,7 +1,6 @@
 import { compareLearnersForRoster } from '../aggregate';
-import { buildGradebookSummarySheet } from '../gradebook-detail';
 import { formatPersonDisplayName } from '../display-labels';
-import { appendixStatChip, buildGroupedLearnerTableRows, fmtPct, type GroupedLearnerRow } from './blocks';
+import { appendixStatChip, buildGroupedLearnerTableRows, fmtPct, fmtScore, type GroupedLearnerRow } from './blocks';
 import { toTitleCase, withMinPresence, wrapPdfText } from './text';
 import {
   APPENDIX_C_ACCENT,
@@ -110,12 +109,20 @@ export function appendixTableLayout(
   };
 }
 
-export function scorePctCell(value: number | null | undefined, bold = false) {
+export function scoreCell(value: number | null | undefined, bold = false) {
+  return numberCell(value, fmtScore, bold);
+}
+
+export function attendanceCell(value: number | null | undefined) {
+  return numberCell(value, fmtPct);
+}
+
+function numberCell(value: number | null | undefined, format: typeof fmtPct, bold = false) {
   if (value == null || !Number.isFinite(Number(value))) {
     return { text: '—', fontSize: 7.5, alignment: 'right' as const, color: MUTED };
   }
   return {
-    text: fmtPct(Number(value)),
+    text: format(Number(value)),
     fontSize: bold ? 8.25 : 7.5,
     alignment: 'right' as const,
     bold,
@@ -147,24 +154,14 @@ export function datasheetTextCell(text: string, opts?: { bold?: boolean; align?:
   });
 }
 
-export function buildAppendixCSummaryRows(learners: GroupedLearnerRow[]): object[][] {
-  const sorted = [...learners].sort(compareLearnersForRoster);
-  const summary = buildGradebookSummarySheet(sorted);
-
-  return sorted.length
-    ? buildGroupedLearnerTableRows(sorted, 4, (row) => {
-        const rowSummary = summary.find((item) => item.learnerId === row.id);
-        return [
-          datasheetTextCell(formatPersonDisplayName(row.name), { bold: true }),
-          scorePctCell(rowSummary?.classworkScore ?? null),
-          scorePctCell(rowSummary?.assignmentAverage ?? null, true),
-          scorePctCell(rowSummary?.assessmentScore ?? null),
-        ];
-      }, APPENDIX_C_ACCENT)
-    : [[
-        { text: 'No learner records are included in this report.', colSpan: 4, color: MUTED, italics: true, fontSize: 8 },
-        {}, {}, {},
-      ]];
+export function buildAppendixCSummaryRows(
+  learners: GroupedLearnerRow[],
+  columns: ReadonlyArray<{ cell: (row: GroupedLearnerRow) => object }>,
+): object[][] {
+  return buildGroupedLearnerTableRows([...learners].sort(compareLearnersForRoster), 1 + columns.length, (row) => [
+    datasheetTextCell(formatPersonDisplayName(row.name), { bold: true }),
+    ...columns.map((column) => column.cell(row)),
+  ], APPENDIX_C_ACCENT);
 }
 
 export function printableAppendixTable(
@@ -177,7 +174,7 @@ export function printableAppendixTable(
     {
       table: {
         headerRows: 1,
-        dontBreakRows: false,
+        dontBreakRows: true,
         widths,
         body,
       },

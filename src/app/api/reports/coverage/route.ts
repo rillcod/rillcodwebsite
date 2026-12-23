@@ -8,6 +8,7 @@ import {
   getSessionBoundary,
   shouldReplaceRosterRow,
 } from '@/lib/academic/session-scope';
+import { classEvidence } from '@/lib/reports/class-evidence';
 import { allRows, fetchAllSupabaseRows } from '@/lib/supabase/fetch-all-rows';
 
 export const dynamic = 'force-dynamic';
@@ -125,6 +126,23 @@ export async function GET() {
       termId: canonicalTerm?.id ?? null,
     });
 
+    // The other two records the School Performance Report stands on: weeks taught and registers taken.
+    const [taught, registers] = canonicalTerm?.id
+      ? await Promise.all([
+          fetchAllSupabaseRows<any>((from, to) => (admin as any).from('class_lesson_delivery')
+            .select('id, class_id, week_number').eq('academic_term_id', canonicalTerm.id).eq('status', 'delivered').order('id').range(from, to)),
+          fetchAllSupabaseRows<any>((from, to) => (admin as any).from('class_sessions')
+            .select('id, class_id, attendance!inner(id)').eq('term_id', canonicalTerm.id).limit(1, { referencedTable: 'attendance' }).order('id').range(from, to)),
+        ])
+      : [null, null];
+    // If either cannot be read, say nothing rather than report zero.
+    const classes = taught && registers && !taught.error && !registers.error
+      ? classEvidence({
+          learners: list.map((s: any) => ({ id: s.id, classId: s.class_id ?? null, className: s.classes?.name ?? null, schoolId: s.school_id ?? null, schoolName: s.school_name ?? null })),
+          published, taught: taught.data ?? [], registers: registers.data ?? [],
+        })
+      : null;
+
     const pending = list
       .filter((s: any) => !published.has(s.id))
       .map((s: any) => ({
@@ -149,6 +167,7 @@ export async function GET() {
         withReport: published.size,
         pendingCount: pending.length,
         pending,
+        classes,
       },
       { headers: { 'Cache-Control': 'no-store' } },
     );

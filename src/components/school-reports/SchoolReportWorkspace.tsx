@@ -82,7 +82,7 @@ export function SchoolReportWorkspace({
       `*Rillcod Technologies — Term Performance Report*`,
       `School: *${schoolTitle}*${term ? ` (${term})` : ''}`,
       enrolled != null ? `Active Learners Assessed: *${enrolled}*` : null,
-      avgScore != null ? `Average Performance: *${Math.round(Number(avgScore))}%*` : null,
+      avgScore != null ? `Average Score: *${Math.round(Number(avgScore))} out of 100*` : null,
       `Status: *${report.status === 'published' ? 'Published' : 'Ready for Review'}*`,
       `View / Download PDF: ${origin}/dashboard/school-reports/${report.id}/preview`,
     ].filter(Boolean);

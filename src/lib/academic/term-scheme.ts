@@ -243,6 +243,13 @@ export function schemeNotes(input: {
   return notes;
 }
 
+/** Weeks already gone by with nothing recorded: what a teacher is asked to confirm in one go. */
+export function weeksToConfirm(scheme: Pick<TermScheme, 'weeks' | 'currentWeek' | 'state'>): number[] {
+  if (scheme.state !== 'running' && scheme.state !== 'finished') return [];
+  const before = scheme.state === 'finished' ? Infinity : scheme.currentWeek ?? 0;
+  return scheme.weeks.filter((item) => item.week < before && !item.taught && !item.carried).map((item) => item.week);
+}
+
 export function schemePosition(weeks: readonly SchemeWeek[], termStart: string | null, now = new Date()): Pick<TermScheme, 'currentWeek' | 'state'> {
   if (!termStart) return { currentWeek: null, state: 'undated' };
   if (!calendarHasStarted(termStart, now)) return { currentWeek: null, state: 'not_started' };

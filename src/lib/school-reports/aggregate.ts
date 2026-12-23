@@ -28,13 +28,39 @@ export type { SchoolReportRange } from './loaders';
 
 type AnyClient = SupabaseClient<any>;
 
+const GRADE_RANGE = /\b([a-z]+)\s*(\d+)\s*[-–]\s*(\d+)\s*$/i;
+
+/** "Basic 1-3" from a class that teaches several grades together, or null. */
+function classGradeRange(className: string | null | undefined): string | null {
+  const match = String(className || '').match(GRADE_RANGE);
+  return match && canonicalGrade(match[0]) ? `${match[1]} ${match[2]}-${match[3]}` : null;
+}
+
+function inGradeRange(grade: string, range: string): boolean {
+  const [, level, low, high] = range.match(GRADE_RANGE)!;
+  const own = grade.match(/^([a-z]+) (\d+)$/i);
+  return Boolean(own) && canonicalGrade(`${level} ${own![2]}`) === grade && +own![2] >= +low && +own![2] <= +high;
+}
+
+/** The class name without its grade, which has its own column: "Franej · Young Innov". */
+function classWithoutGrade(className: string, gradeLabel: string): string {
+  const range = classGradeRange(className);
+  const rest = range
+    ? className.replace(GRADE_RANGE, '')
+    : className.replace(new RegExp(`${gradeLabel.replace(/\s+/g, '\\s*')}(?!\\d)`, 'i'), '');
+  return rest.trim().replace(/^[·\-\s]+|[·\-\s]+$/g, '');
+}
+
 function resolveLearnerGradeLabel(
   student: { grade?: string | null; section_class?: string | null },
   className: string | null | undefined,
 ): string {
+  const fromProfile = cleanGrade(student.grade);
+  const range = classGradeRange(className);
+  // A class for several grades cannot say which one a learner is in; their own record can.
+  if (range) return fromProfile && inGradeRange(fromProfile, range) ? fromProfile : range;
   const fromClass = canonicalGrade(className);
   if (fromClass) return fromClass;
-  const fromProfile = cleanGrade(student.grade);
   if (fromProfile) return fromProfile;
   return canonicalGrade(student.section_class) || '—';
 }
@@ -46,8 +72,7 @@ function resolveLearnerSectionLabel(
 ): string {
   const cls = String(className || '').trim();
   if (cls && gradeLabel !== '—') {
-    const gradePattern = gradeLabel.replace(/\s+/g, '\\s*');
-    const withoutGrade = cls.replace(new RegExp(gradePattern, 'i'), '').trim().replace(/^[·\-]\s*/, '').trim();
+    const withoutGrade = classWithoutGrade(cls, gradeLabel);
     if (withoutGrade && withoutGrade !== cls) return withoutGrade;
   }
   const arm = String(student.class_arm || '').trim();
@@ -72,13 +97,13 @@ export function resolveLearnerGradeForDisplay(learner: {
     gradeLabel = canonicalGrade(learner.className) || canonicalGrade(learner.classLabel) || '—';
   }
   let classLabel = String(learner.classLabel || '').trim();
+  // Reports saved earlier cut "Basic 1-3" to "Basic 1" and left "-3" on the class name.
+  const range = classGradeRange(learner.className);
+  if (range && /[·\s]-\d+$/.test(classLabel)) gradeLabel = range;
+  if (/(·|[·\s]-\d+)$/.test(classLabel)) classLabel = '';
   if (!classLabel || classLabel === '—') {
     if (gradeLabel !== '—') {
-      const gradePattern = gradeLabel.replace(/\s+/g, '\\s*');
-      const withoutGrade = learner.className
-        .replace(new RegExp(gradePattern, 'i'), '')
-        .trim()
-        .replace(/^[·\-]\s*/, '');
+      const withoutGrade = classWithoutGrade(learner.className, gradeLabel);
       classLabel = withoutGrade && withoutGrade !== learner.className ? withoutGrade : learner.className;
     } else {
       classLabel = learner.className || '—';

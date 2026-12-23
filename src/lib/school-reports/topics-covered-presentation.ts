@@ -346,11 +346,16 @@ function groupDeclarationTopics(declaration: DeliveryDeclaration): TopicsCovered
 
 export function buildDeclarativeCheckpointClosing(
   checkpoint: DeliveryDeclaration['nextTermCheckpoint'],
+  taught: DeliveryDeclaration['selectedTopics'] = [],
 ): string | undefined {
   if (!checkpoint) return undefined;
   const topic = cleanTopicTitle(checkpoint.topic, checkpoint.course);
   const programme = String(checkpoint.programme || 'Programme').trim();
   const course = String(checkpoint.course || 'Course').trim();
+  // A topic listed above as taught cannot also be where the next term begins.
+  if (taught.some((row) => row.course === checkpoint.course && cleanTopicTitle(row.topic, row.course) === topic)) {
+    return `The next learning period will build on ${programme} · ${course}.`;
+  }
   return `The next learning period will continue from ${programme} · ${course}, beginning with "${topic}".`;
 }
 
@@ -465,7 +470,7 @@ export function buildTopicsCoveredPresentation(
   const courseCount = sections.reduce((sum, section) => sum + section.courses.length, 0);
   const intro = `During ${input.termLabel} (${phase} phase), ${input.schoolName} learners engaged with focused module delivery across ${courseCount} course${courseCount === 1 ? '' : 's'} this reporting period.`;
 
-  const closing = buildDeclarativeCheckpointClosing(honest.nextTermCheckpoint);
+  const closing = buildDeclarativeCheckpointClosing(honest.nextTermCheckpoint, honest.selectedTopics);
   const pacingLine = PROGRESSIVE_PACING_LINE;
 
   const plainText = formatPlainText({ intro, sections, pacingLine, closing });
@@ -673,6 +678,12 @@ export function buildNextLinesPdfCallout(
 }
 
 /** Celebration wall rows with star markers — keeps PDF print-friendly layout. */
+const STAR = Array.from({ length: 10 }, (_, i) => {
+  const reach = i % 2 ? 1.6 : 4;
+  const turn = (i * Math.PI) / 5 - Math.PI / 2;
+  return `${(4 + reach * Math.cos(turn)).toFixed(2)},${(4 + reach * Math.sin(turn)).toFixed(2)}`;
+}).join(' ');
+
 export function buildCelebrationWallPdfStack(
   rows: Array<{ name: string; classLabel: string; highlight: string }>,
   colors: { ink: string; brand: string; muted: string },
@@ -685,7 +696,8 @@ export function buildCelebrationWallPdfStack(
 
   return slice.map((row) => ({
     columns: [
-      { width: 12, text: '★', color: colors.brand, bold: true, fontSize: 9, margin: [0, 1, 0, 0] as [number, number, number, number] },
+      // Drawn, because the report's font has no star.
+      { width: 12, stack: [{ svg: `<svg xmlns="http://www.w3.org/2000/svg" width="8" height="8" viewBox="0 0 8 8"><polygon points="${STAR}" fill="${colors.brand}"/></svg>`, width: 8 }], margin: [0, 2, 0, 0] as [number, number, number, number] },
       {
         width: '*',
         text: [

@@ -258,7 +258,7 @@ export function buildSchoolReportInsights(snapshot: InsightInput): SchoolReportI
   for (const row of (snapshot.programmeCoursePerformance || [])
     .filter((item) => item.averageScore > 0 && item.averageScore < 55)) {
     nextModuleFocus.push(
-      `Strengthen ${row.programme} — ${row.course} with guided revision (${row.averageScore}% term average).`,
+      `Strengthen ${row.programme} — ${row.course} with guided revision (term average ${row.averageScore}).`,
     );
   }
   if (!nextModuleFocus.length) {
@@ -439,7 +439,7 @@ export function buildSchoolReportInsights(snapshot: InsightInput): SchoolReportI
       id: row.id,
       name: row.name,
       className: row.className,
-      highlight: row.averageScore != null ? `${row.averageScore}% term average` : 'Strong term progress',
+      highlight: row.averageScore != null ? `term average ${row.averageScore}` : 'Strong term progress',
     }));
 
   const celebrationStudentIds = new Set(celebrationWall.map((c) => c.id || c.name));
@@ -451,7 +451,7 @@ export function buildSchoolReportInsights(snapshot: InsightInput): SchoolReportI
     .sort((a, b) => (b.averageScore ?? 0) - (a.averageScore ?? 0))
     .slice(0, 4)
     .map((row) => {
-      const result = row.averageScore != null ? `${row.averageScore}% term average` : 'Progress recorded';
+      const result = row.averageScore != null ? `term average ${row.averageScore}` : 'Progress recorded';
       // A learner with no class placement used to interpolate straight into the
       // string, printing "Ada Obi (undefined): 64% term average" into a document
       // sent to the partner school. Drop the parenthetical instead of showing a
@@ -493,7 +493,7 @@ export function buildSchoolReportInsights(snapshot: InsightInput): SchoolReportI
     const entry = buildSpotlight(
       row.programme,
       row.course,
-      `${row.students} learners tracked · ${countNoun(row.submissions, 'submission')} · ${row.averageScore}% term average.`,
+      `${row.students} learners tracked · ${countNoun(row.submissions, 'submission')} · term average ${row.averageScore}.`,
       curriculumCourse?.inProgress
         ? `Next module continues ${row.programme} · ${row.course} with ${countNoun(curriculumCourse.inProgress, 'week')} already underway.`
         : `Next module opens fresh work in ${row.programme} · ${row.course} — aligned with learner report themes.`,

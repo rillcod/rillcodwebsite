@@ -1,6 +1,8 @@
 import { brandContact } from '@/config/brand';
+import { formatSchoolDisplayName } from '../../display-labels';
 import { buildOfficialClosingRemark } from '../../closing-remark';
 import { borderedPanelLayout, sectionTitle } from '../layout';
+import { withMinPresence } from '../text';
 import { INK, MUTED } from '../tokens';
 import type { SchoolReportPdfContext } from '../context';
 
@@ -29,10 +31,13 @@ export function buildClosingRemarkSection(ctx: SchoolReportPdfContext): object[]
     brand,
   } = ctx;
 
-  return [
+  const remark = buildOfficialClosingRemark(snapshot, narrative);
+  // One sign-off block: a signature never lands on a page without the words it signs,
+  // and the scan code is never cut from its reference.
+  const signOff = [
     sectionTitle('Closing remark'),
     {
-      text: buildOfficialClosingRemark(snapshot, narrative),
+      text: remark,
       fontSize: 9,
       lineHeight: 1.4,
       color: INK,
@@ -53,22 +58,22 @@ export function buildClosingRemarkSection(ctx: SchoolReportPdfContext): object[]
               { text: reportPolicy.signatory.name, bold: true, fontSize: 8.5, margin: [0, 3, 0, 0] },
               { text: reportPolicy.signatory.title, color: MUTED, fontSize: 7 },
             ],
-            margin: [8, 8, 8, 8],
+            margin: [4, 2, 4, 2],
           },
           {
             stack: [
-              { text: `FOR ${snapshot.school.name.toUpperCase()}`, style: 'metaLabel', color: brand },
+              { text: `FOR ${formatSchoolDisplayName(snapshot.school.name).toUpperCase()}`, style: 'metaLabel', color: brand },
               { text: '', margin: [0, 28, 0, 0] as [number, number, number, number] },
               { canvas: [{ type: 'line', x1: 0, y1: 0, x2: 140, y2: 0, lineWidth: 0.8, lineColor: INK }] },
               { text: report.acknowledgement_name || 'Principal / Head of School', bold: true, fontSize: 8.5, margin: [0, 3, 0, 0] },
               { text: 'Authorised Signature, Date & Official Stamp', color: MUTED, fontSize: 7 },
             ],
-            margin: [8, 8, 8, 8],
+            margin: [4, 2, 4, 2],
           },
         ]],
       },
       layout: borderedPanelLayout('#f9fafb'),
-      margin: [0, 8, 0, 8],
+      margin: [0, 4, 0, 6],
     },
     {
       table: {
@@ -89,12 +94,12 @@ export function buildClosingRemarkSection(ctx: SchoolReportPdfContext): object[]
               { text: verificationUrl, color: MUTED, fontSize: 6.5, margin: [0, 1, 0, 0] },
               { text: `Revision ${report.published_revision_number || 1} | Scan the code, or enter it at the address above, to confirm this report.`, color: MUTED, fontSize: 7, margin: [0, 3, 0, 0] },
             ],
-            margin: [6, 6, 6, 6],
+            margin: [6, 0, 6, 0],
           },
         ]],
       },
       layout: borderedPanelLayout('#ffffff'),
-      margin: [0, 0, 0, 7],
+      margin: [0, 0, 0, 4],
     },
     // Only shown once a school has formally acknowledged receipt.
     ...(report.acknowledged_at
@@ -113,4 +118,6 @@ export function buildClosingRemarkSection(ctx: SchoolReportPdfContext): object[]
       margin: [0, 2, 0, 0],
     },
   ];
+  // About 105 letters fit a line of the remark; the boxes beneath it need the rest.
+  return [withMinPresence({ stack: signOff }, 228 + 13 * Math.ceil(remark.length / 105))];
 }

@@ -97,7 +97,8 @@ export async function loadSchoolReportEvidence(
         let query = admin
           .from('student_progress_reports')
           .select('student_id,overall_score,participation_score,attendance_score,theory_score,practical_score,engagement_metrics,is_published,term_id,report_term,report_period,areas_for_growth,key_strengths,course_name,course_id,section_class,current_module,school_id,updated_at,created_at')
-          .eq('school_id', schoolId)
+          // Some older results were saved without a school; the learner list already limits this to the school.
+          .or(`school_id.eq.${schoolId},school_id.is.null`)
           .in('student_id', studentIds);
         if (sessionOr) query = query.or(sessionOr) as typeof query;
         else if (range.academicTermId) query = query.eq('term_id', range.academicTermId) as typeof query;

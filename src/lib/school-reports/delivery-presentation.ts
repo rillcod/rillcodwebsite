@@ -1,6 +1,7 @@
 import type { DeliveryLedger, DeliveryTopicRow } from './delivery-structure';
 import { formatCourseDisplay, formatProgrammeDisplay } from './display-labels';
 import { NEXT_TERM_FOCUS_LABEL } from './report-content-dedup';
+import { plainScores, withMinPresence } from './pdf/text';
 import { buildNextLinesPdfCallout } from './topics-covered-presentation';
 
 export type DeliveryPdfColors = {
@@ -60,7 +61,7 @@ function wrapText(
   value: unknown,
   opts?: { fontSize?: number; bold?: boolean; color?: string; lineHeight?: number; maxChars?: number },
 ) {
-  let text = String(value ?? '').trim();
+  let text = plainScores(String(value ?? '').trim());
   if (opts?.maxChars && text.length > opts.maxChars) {
     const slice = text.slice(0, opts.maxChars);
     const lastSpace = slice.lastIndexOf(' ');
@@ -92,9 +93,11 @@ function buildSourceTag(source: DeliveryTopicRow['source'], colors: DeliveryPdfC
   };
 }
 
-function buildSubsectionPanel(title: string, body: object[], accent: string, fillColor = '#fafafa') {
+function buildSubsectionPanel(title: string, body: object[], accent: string, fillColor = '#fafafa', keepWhole = false) {
   return {
     table: {
+      // Only for short panels: one taller than a page could not be printed whole.
+      dontBreakRows: keepWhole,
       widths: ['*'],
       body: [[{
         stack: [
@@ -123,7 +126,7 @@ function buildDeliveryTopicCard(
         {
           stack: [
             {
-              canvas: [{ type: 'rect', x: 0, y: 0, w: 240, h: 2.5, color: colors.brand, lineWidth: 0 }],
+              canvas: [{ type: 'rect', x: 0, y: 0, w: 232, h: 2.5, color: colors.brand, lineWidth: 0 }],
               margin: [0, 0, 0, 6] as [number, number, number, number],
             },
             wrapText(formatProgrammeDisplay(row.programme), { fontSize: 6.75, bold: true, color: colors.brand, lineHeight: 1.1 }),
@@ -156,7 +159,7 @@ function buildDeliveryTopicCardGrid(
   const blocks: object[] = [];
   for (let index = 0; index < rows.length; index += 2) {
     const pair = rows.slice(index, index + 2);
-    blocks.push({
+    blocks.push(withMinPresence({
       columns: pair.length === 2
         ? [
             {
@@ -189,7 +192,7 @@ function buildDeliveryTopicCardGrid(
             )],
           }],
       margin: [0, 0, 0, 5] as [number, number, number, number],
-    });
+    }, 130));
   }
   return blocks;
 }
@@ -203,8 +206,8 @@ function buildDeliveryTopicTable(
   return {
     table: {
       headerRows: 1,
-      dontBreakRows: false,
-      widths: ['22%', '22%', '20%', '*'],
+      dontBreakRows: true,
+      widths: ['17%', '18%', '35%', '*'],
       body: [
         [
           { text: 'Programme', color: '#ffffff', bold: true, fontSize: 7 },
@@ -255,6 +258,7 @@ function buildBulletPanel(title: string, items: string[], accent: string, bullet
     })),
     accent,
     accent === '#059669' ? '#f0fdf4' : '#fafafa',
+    items.length <= 12,
   );
 }
 
@@ -315,14 +319,15 @@ export function buildCurriculumDeliveryPdfStack(opts: {
   }
 
   if (ledger.topicRows.length) {
-    stack.push({
+    const asCards = ledger.topicRows.length >= 2 && ledger.topicRows.length <= 4;
+    stack.push(withMinPresence({
       text: 'Programme & course delivery',
       style: 'subsection',
       color: colors.brand,
       margin: [0, 2, 0, 4] as [number, number, number, number],
-    });
+    }, asCards ? 150 : 120));
 
-    if (ledger.topicRows.length >= 2 && ledger.topicRows.length <= 4) {
+    if (asCards) {
       stack.push(...buildDeliveryTopicCardGrid(ledger.topicRows, colors, reflectionByKey, phaseLabelFor));
     } else {
       stack.push(buildDeliveryTopicTable(ledger.topicRows, colors, reflectionByKey, phaseLabelFor));

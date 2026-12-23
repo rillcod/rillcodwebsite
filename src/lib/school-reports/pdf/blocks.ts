@@ -40,6 +40,9 @@ export function metaCaption(text: string, color = MUTED) {
 export const fmtPct = (value: number | null | undefined) =>
   value == null || !Number.isFinite(Number(value)) ? '-' : `${Number(value).toFixed(Number(value) % 1 ? 1 : 0)}%`;
 
+/** An academic score is a plain number out of 100. Only attendance and shares carry a percent sign. */
+export const fmtScore = (value: number | null | undefined) => fmtPct(value).replace('%', '');
+
 /** Class-grouped PDF table rows shared by Appendix A roster and Appendix C assignment gradebook. */
 export function buildGroupedLearnerTableRows(
   rows: GroupedLearnerRow[],

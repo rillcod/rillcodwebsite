@@ -4,6 +4,10 @@ export const REPORT_TODAY = new Date().toISOString().slice(0, 10);
 
 export const pct = (value: number) => `${Number(value || 0).toFixed(value % 1 ? 1 : 0)}%`;
 
+/** An academic score is a plain number out of 100; attendance keeps its percent sign. */
+export const scoreText = (value: number | null | undefined) =>
+  value == null || !Number.isFinite(Number(value)) ? '—' : pct(Number(value)).replace('%', '');
+
 /** 0% with no evidence looks like mass absence — show an em dash until coverage exists. */
 export const attendancePct = (rate: number | null | undefined, learnersWithEvidence?: number | null) =>
   Number(learnersWithEvidence || 0) > 0 ? pct(Number(rate || 0)) : '—';

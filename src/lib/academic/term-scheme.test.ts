@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { schemeDates, schemeHtml, schemeMessage, schemeNotes, schemePosition, schemeRows, schemeSummary, schemeWeeks, type TermScheme } from './term-scheme';
+import { schemeDates, schemeHtml, schemeMessage, schemeNotes, schemePosition, schemeRows, schemeSummary, schemeWeeks, weeksToConfirm, type SchemeWeek, type TermScheme } from './term-scheme';
 import { markChangedTopics } from './plan-from-release';
 
 const plan = { weeks: [
@@ -9,6 +9,16 @@ const plan = { weeks: [
   { week: 3, type: 'examination', topic: 'Final project' },
   { week: 4, topic: '' },
 ] };
+
+describe('weeks a teacher confirms together', () => {
+  const week = (n: number, extra: Partial<SchemeWeek> = {}) => ({ week: n, taught: false, carried: false, ...extra }) as SchemeWeek;
+  const weeks = [week(1, { taught: true }), week(2), week(3, { carried: true }), week(4), week(5)];
+  it('offers only weeks gone by, never a taught or moved one', () => {
+    expect(weeksToConfirm({ weeks, state: 'running', currentWeek: 5 })).toEqual([2, 4]);
+    expect(weeksToConfirm({ weeks, state: 'finished', currentWeek: null })).toEqual([2, 4, 5]);
+    expect(weeksToConfirm({ weeks, state: 'not_started', currentWeek: null })).toEqual([]);
+  });
+});
 
 describe('scheme of work', () => {
   const weeks = schemeWeeks(plan, '2026-09-01', [1]);

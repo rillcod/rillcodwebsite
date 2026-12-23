@@ -36,41 +36,27 @@ export function pieChartBlock(
   const cy = size / 2;
   const outerR = size * 0.42;
   const innerR = donut ? outerR * 0.52 : 0;
-  const canvas: Array<Record<string, unknown>> = [];
+  // An SVG, not a canvas polyline: pdfmake moves a polyline again each time it lays the pages out.
+  const slices: string[] = [];
   let angle = -Math.PI / 2;
 
   for (const band of bands) {
     const value = Math.max(0, Number(band.count) || 0);
     if (value <= 0) continue;
     const sweep = (value / total) * Math.PI * 2;
-    const points: Array<{ x: number; y: number }> = [{ x: cx, y: cy }];
+    const points = [`${cx},${cy}`];
     // Segment the arc finely enough that large slices stay smooth.
     const steps = Math.max(6, Math.ceil((sweep / (Math.PI * 2)) * 36));
     for (let i = 0; i <= steps; i += 1) {
       const a = angle + (sweep * i) / steps;
-      points.push({ x: cx + outerR * Math.cos(a), y: cy + outerR * Math.sin(a) });
+      points.push(`${(cx + outerR * Math.cos(a)).toFixed(2)},${(cy + outerR * Math.sin(a)).toFixed(2)}`);
     }
-    canvas.push({
-      type: 'polyline',
-      points,
-      color: band.color,
-      lineColor: '#ffffff',
-      lineWidth: 1,
-      closePath: true,
-    });
+    slices.push(`<polygon points="${points.join(' ')}" fill="${band.color}" stroke="#ffffff" stroke-width="1"/>`);
     angle += sweep;
   }
 
   if (donut && innerR > 0) {
-    canvas.push({
-      type: 'ellipse',
-      x: cx,
-      y: cy,
-      r1: innerR,
-      r2: innerR,
-      color: '#ffffff',
-      lineWidth: 0,
-    });
+    slices.push(`<circle cx="${cx}" cy="${cy}" r="${innerR}" fill="#ffffff"/>`);
   }
 
   const legend = bands
@@ -102,7 +88,7 @@ export function pieChartBlock(
         { text: title, style: 'subsection' },
         {
           columns: [
-            { width: size, canvas },
+            { width: size, stack: [{ svg: `<svg xmlns="http://www.w3.org/2000/svg" width="${size}" height="${size}" viewBox="0 0 ${size} ${size}">${slices.join('')}</svg>`, width: size }] },
             { width: '*', stack: legend, margin: [8, 6, 0, 0] },
           ],
           columnGap: 4,
@@ -113,7 +99,7 @@ export function pieChartBlock(
   );
 }
 
-export function barChartBlock(title: string, rows: NamedValue[], opts?: { maxBars?: number; unit?: string }) {
+export function barChartBlock(title: string, rows: NamedValue[], opts?: { maxBars?: number; unit?: '%' | '' }) {
   const unit = opts?.unit ?? '%';
   const items = rows.slice(0, opts?.maxBars ?? 10);
   if (!items.length) {
@@ -130,11 +116,12 @@ export function barChartBlock(title: string, rows: NamedValue[], opts?: { maxBar
   const labelWidth = 188;
   const chartWidth = PAGE_WIDTH_CONTENT - labelWidth - valueWidth - gapWidth;
   const barHeight = 8;
-  const max = Math.max(...items.map((row) => row.value), 1);
+  // Scores and percentages are both out of 100, so 64 never looks like a full bar.
+  const max = 100;
 
   const bars = items.map((row) => {
     // Floor the drawn width so a small non-zero value still reads as present.
-    const width = Math.max(3, Math.round((Math.max(0, row.value) / max) * chartWidth));
+    const width = Math.min(chartWidth, Math.max(3, Math.round((Math.max(0, row.value) / max) * chartWidth)));
     return {
       columns: [
         {

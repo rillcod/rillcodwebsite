@@ -49,7 +49,8 @@ function paymentAccountsBlock(accounts: SchoolReportPaymentAccount[], policy: Sc
                 {
                   width: '*',
                   stack: [
-                    { text: acct.label || 'Rillcod account', fontSize: 8, bold: true, color: BRAND },
+                    // The label is an office tag such as "Online School"; a school pays a named account.
+                    { text: acct.accountName || acct.label || 'Rillcod account', fontSize: 8, bold: true, color: BRAND },
                     { text: acct.bankName, fontSize: 7.5, color: MUTED },
                     ...(acct.paymentNote
                       ? [{ text: acct.paymentNote, fontSize: 7, color: MUTED, italics: true, margin: [0, 2, 0, 0] as [number, number, number, number] }]
@@ -68,7 +69,6 @@ function paymentAccountsBlock(accounts: SchoolReportPaymentAccount[], policy: Sc
                       characterSpacing: 1,
                       margin: [0, 2, 0, 2] as [number, number, number, number],
                     },
-                    { text: acct.accountName, fontSize: 7.5, alignment: 'right' as const },
                   ],
                 },
               ],

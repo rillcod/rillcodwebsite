@@ -73,7 +73,6 @@ export function formatProgrammeCourseDisplay(programme: unknown, course: unknown
 export const REPORT_METRIC_LABELS = {
   meanScore: 'Mean score',
   meanAchievement: 'Mean achievement',
-  meanPercent: 'Mean %',
   schoolMeanScore: 'School mean score',
   classMeanScores: 'Class mean scores',
   meanByProgrammeCourse: 'Mean score by programme and course',

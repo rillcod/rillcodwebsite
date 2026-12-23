@@ -29,6 +29,7 @@ import {
   appendixStatChip,
   buildGroupedLearnerTableRows,
   fmtPct,
+  fmtScore,
   formatSchoolDisplayName,
   formatTermPeriod,
   metaCaption,
@@ -54,7 +55,6 @@ import {
   buildAppendixCSummaryRows,
   datasheetTextCell,
   printableAppendixTable,
-  scorePctCell,
   statusBadgeCell,
 } from './pdf/appendix';
 import { barChartBlock, pieChartBlock, scoreColor, type Band, type NamedValue } from './pdf/charts';
@@ -77,6 +77,7 @@ import {
   formatProgrammeScopeText,
   plainStatus,
   smartTruncateWords,
+  startsTooLow,
   textList,
   toTitleCase,
   withMinPresence,
@@ -105,6 +106,7 @@ import { loadSchoolReportPaymentAccounts, type SchoolReportPaymentAccount } from
 import { DEFAULT_SCHOOL_REPORT_POLICY, schoolReportPhaseLabel, type SchoolReportPolicy } from './report-policy';
 import { reconcileSchoolReportEnrolments } from './enrolment-counts';
 import { renderPdfToBuffer } from '@/lib/pdfmake-server';
+import { enlargeBody, fillPages } from './pdf/page-fill';
 import { qrDataUrl } from '@/lib/cards/qr';
 import { HD_QR_PRINT_PX } from '@/lib/qr/hd-qr';
 import { schoolReportVerificationCode, schoolReportVerificationUrl } from './verification';
@@ -136,6 +138,8 @@ export function buildSchoolReportPdfDefinition(
     sectionLeads?: SectionLeads;
     /** Scan-to-watch codes for this term's capstone clips, newest first. */
     capstoneCodes?: CapstoneCode[];
+    /** Larger type for the main report; see pdf/page-fill.ts. */
+    typeScale?: number;
   },
 ) {
   // All shared state is derived once, up front, as an explicit typed value.
@@ -218,6 +222,34 @@ export function buildSchoolReportPdfDefinition(
     ? [{ image: logo, width: 40, height: 40, margin: [0, 0, 0, 0] as [number, number, number, number] }]
     : [{ text: '', width: 40 }];
 
+  const styles = {
+    section: {
+      fontSize: 11,
+      bold: true,
+      color: INK,
+      margin: [0, 5, 0, 0],
+    },
+    subsection: {
+      fontSize: 9,
+      bold: true,
+      color: INK,
+      margin: [0, 2, 0, 2],
+    },
+    metaLabel: {
+      fontSize: 6.5,
+      bold: true,
+      color: MUTED,
+      characterSpacing: 0.7,
+      margin: [0, 0, 0, 2],
+    },
+    metaValue: {
+      fontSize: 9,
+      bold: true,
+      color: INK,
+    },
+    tableHeader: { color: '#ffffff', bold: true, fontSize: 7 },
+  };
+
   return {
     pageSize: 'A4',
     pageMargins: [40, 48, 40, 44],
@@ -228,6 +260,7 @@ export function buildSchoolReportPdfDefinition(
       creator: brandContact.legalName,
       keywords: 'Rillcod, school performance, STEM education',
     },
+    pageBreakBefore: startsTooLow,
     header: (currentPage: number) =>
       currentPage === 1
         ? null
@@ -374,7 +407,7 @@ export function buildSchoolReportPdfDefinition(
                 { text: 'GENERATED', style: 'metaLabel' },
                 { text: generatedLabel, style: 'metaValue', fontSize: 9, bold: true },
                 { text: isPublished ? 'Published revision on file' : 'Draft — verify before sharing', color: MUTED, fontSize: 7.25, margin: [0, 3, 0, 0] },
-                { text: `${snapshot.summary.activeTeachers} teachers  |  ${snapshot.summary.activeStaff} staff`, color: MUTED, fontSize: 7.25, margin: [0, 2, 0, 0] },
+                { text: `${countNoun(snapshot.summary.activeTeachers, 'teacher')}  |  ${snapshot.summary.activeStaff} staff`, color: MUTED, fontSize: 7.25, margin: [0, 2, 0, 0] },
               ],
             },
           ]],
@@ -395,8 +428,8 @@ export function buildSchoolReportPdfDefinition(
           ),
           compactMetric(
             'Avg score',
-            fmtPct(snapshot.summary.averageScore),
-            `${snapshot.summary.studentsWithScores}/${snapshot.summary.activeStudents} learners assessed`,
+            fmtScore(snapshot.summary.averageScore),
+            `Out of 100. ${snapshot.summary.studentsWithScores}/${snapshot.summary.activeStudents} learners assessed`,
             '#059669',
           ),
           compactMetric(
@@ -407,8 +440,8 @@ export function buildSchoolReportPdfDefinition(
           ),
           compactMetric(
             'Curriculum coverage',
-            fmtPct(snapshot.summary.curriculumCoverage),
-            `${snapshot.curriculum.completedWeeks} of ${snapshot.curriculum.plannedWeeks} modules delivered`,
+            `${snapshot.curriculum.completedWeeks} of ${snapshot.curriculum.plannedWeeks}`,
+            'Modules delivered',
             BRAND,
           ),
           // Labelled "Outstanding", not "Term invoice": the value is
@@ -434,36 +467,10 @@ export function buildSchoolReportPdfDefinition(
       ),
 
       // Section order and inclusion live in the registry, not here.
-      ...buildReportSections(ctx),
+      ...enlargeBody(buildReportSections(ctx), opts?.typeScale ?? 1, styles, 8.5),
 
     ],
-    styles: {
-      section: {
-        fontSize: 11,
-        bold: true,
-        color: INK,
-        margin: [0, 5, 0, 0],
-      },
-      subsection: {
-        fontSize: 9,
-        bold: true,
-        color: INK,
-        margin: [0, 2, 0, 2],
-      },
-      metaLabel: {
-        fontSize: 6.5,
-        bold: true,
-        color: MUTED,
-        characterSpacing: 0.7,
-        margin: [0, 0, 0, 2],
-      },
-      metaValue: {
-        fontSize: 9,
-        bold: true,
-        color: INK,
-      },
-      tableHeader: { color: '#ffffff', bold: true, fontSize: 7 },
-    },
+    styles,
     defaultStyle: { font: 'Roboto', fontSize: 8.5, color: INK },
   };
 }
@@ -503,7 +510,25 @@ export async function renderSchoolReportPdf(
     // child's robot move is the most persuasive thing in the document.
     loadCapstoneQrCodes(createAdminClient() as any, report.school_id, report.academic_term_id),
   ]);
-  return renderPdfToBuffer(
-    buildSchoolReportPdfDefinition(enriched, { ...opts, verificationQrDataUrl, sectionLeads, capstoneCodes }),
-  );
+  return renderFilledSchoolReport(enriched, { ...opts, verificationQrDataUrl, sectionLeads, capstoneCodes });
+}
+
+/** Lays the finished report out at the largest type that adds no page. */
+export function renderFilledSchoolReport(
+  report: SchoolPerformanceReportRow,
+  opts: Parameters<typeof buildSchoolReportPdfDefinition>[1],
+): Promise<Buffer> {
+  return fillPages(async (typeScale) => {
+    // Built afresh each time: pdfmake writes its own workings onto the definition.
+    const definition = buildSchoolReportPdfDefinition(report, { ...opts, typeScale });
+    let pages = 0;
+    const buffer = await renderPdfToBuffer({
+      ...definition,
+      footer: (currentPage: number, pageCount: number) => {
+        pages = pageCount;
+        return definition.footer(currentPage, pageCount);
+      },
+    });
+    return { buffer, pages };
+  });
 }

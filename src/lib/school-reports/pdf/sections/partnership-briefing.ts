@@ -1,5 +1,5 @@
 import { formatClassDisplay } from '../../display-labels';
-import { fmtPct } from '../blocks';
+import { fmtScore } from '../blocks';
 import { borderedSegment, pairedSegmentColumns, sectionTitle } from '../layout';
 import { sectionLeadBlock } from '../section-leads';
 import { textList } from '../text';
@@ -33,7 +33,7 @@ export function buildPartnershipBriefingSection(ctx: SchoolReportPdfContext): ob
                     body: [[
                       {
                         stack: [
-                          { text: fmtPct(overallTopScorer.averageScore), color: '#ffffff', bold: true, fontSize: 13, alignment: 'center' },
+                          { text: fmtScore(overallTopScorer.averageScore), color: '#ffffff', bold: true, fontSize: 13, alignment: 'center' },
                           { text: 'Top score', color: '#d1fae5', bold: true, fontSize: 6, alignment: 'center', margin: [0, 2, 0, 0] },
                         ],
                         fillColor: '#067647',

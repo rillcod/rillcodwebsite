@@ -4,10 +4,11 @@ import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { useAuth } from '@/contexts/auth-context';
 import { learnerReportHref } from '@/components/reports/LearnerReportFlowStrip';
+import type { ClassEvidence } from '@/lib/reports/class-evidence';
 import { openOfficialOfficePrintable } from '@/lib/reports/office-printables';
 
 type Pending = { id: string; full_name: string | null; className: string | null; classId?: string | null; school_name: string | null; drafted: boolean };
-type Coverage = { termLabel: string; periodLabel?: string; total: number; withReport: number; pendingCount: number; pending: Pending[] };
+type Coverage = { termLabel: string; periodLabel?: string; total: number; withReport: number; pendingCount: number; pending: Pending[]; classes?: ClassEvidence[] | null };
 
 /**
  * Report-coverage summary for admins / teachers / schools: how many students have a PUBLISHED
@@ -20,6 +21,7 @@ export default function ReportCoverageWidget() {
   const [cov, setCov] = useState<Coverage | null>(null);
   const [loading, setLoading] = useState(true);
   const [open, setOpen] = useState(false);
+  const [allClasses, setAllClasses] = useState(false);
   const canBuild = profile?.role === 'admin' || profile?.role === 'teacher';
 
   useEffect(() => {
@@ -120,6 +122,37 @@ export default function ReportCoverageWidget() {
       <div className="mt-3 h-2 w-full rounded-full bg-muted overflow-hidden">
         <div className={`h-full rounded-full ${allDone ? 'bg-emerald-500' : 'bg-amber-500'}`} style={{ width: `${pct}%` }} />
       </div>
+
+      {cov.classes && cov.classes.length > 0 && (
+        <section className="mt-6 border-t border-border pt-5">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <h2 className="font-bold text-foreground">What each class can show this term</h2>
+              <p className="text-sm text-muted-foreground">These records feed the School Performance Report. Classes with the most missing come first.</p>
+            </div>
+            <Link href="/dashboard/school-reports" className="inline-flex min-h-11 items-center rounded-xl border border-border bg-background px-4 text-sm font-semibold text-foreground hover:bg-muted">School Performance Report</Link>
+          </div>
+          <ul className="mt-3 divide-y divide-border">
+            {(allClasses ? cov.classes : cov.classes.slice(0, 5)).map((row) => (
+              <li key={row.classId} className="flex flex-col gap-2 py-3 sm:flex-row sm:items-center sm:justify-between sm:gap-4">
+                <div className="min-w-0">
+                  <p className="break-words text-sm font-semibold text-foreground">{row.className}</p>
+                  <p className="text-sm text-muted-foreground">
+                    {row.weeksTaught} {row.weeksTaught === 1 ? 'week' : 'weeks'} taught, {row.registers} {row.registers === 1 ? 'register' : 'registers'} taken, {row.reports} of {row.learners} reports out
+                  </p>
+                </div>
+                {!row.next ? <span className="shrink-0 text-sm font-semibold text-emerald-800 dark:text-emerald-300">All in place</span>
+                  : canBuild && <Link href={row.next.href} className="inline-flex min-h-11 shrink-0 items-center rounded-lg text-sm font-semibold text-primary">{row.next.text}</Link>}
+              </li>
+            ))}
+          </ul>
+          {cov.classes.length > 5 && (
+            <button type="button" onClick={() => setAllClasses((on) => !on)} className="min-h-11 text-sm font-semibold text-primary">
+              {allClasses ? 'Show fewer' : `Show all ${cov.classes.length} classes`}
+            </button>
+          )}
+        </section>
+      )}
 
       {open && !allDone && (
         <div className="mt-4 max-h-72 overflow-y-auto space-y-3 pr-1">

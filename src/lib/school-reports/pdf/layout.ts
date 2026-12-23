@@ -50,7 +50,7 @@ export function flowingDataTable(
     {
       table: {
         headerRows: 1,
-        dontBreakRows: opts?.compact ?? false,
+        dontBreakRows: true,
         widths,
         body,
       },
@@ -113,7 +113,7 @@ export function panelBorderLayout(accent = BRAND) {
 }
 
 /** Bordered segment panel for PDF - matches UI SegmentPanel with accent top rule. */
-export function borderedSegment(title: string, body: object[], accent = BRAND, fillColor = '#fafafa') {
+export function borderedSegment(title: string, body: object[], accent = BRAND, fillColor = '#fafafa', pointsNeeded = PDF_MIN_PANEL) {
   return withMinPresence(
     {
       table: {
@@ -131,12 +131,12 @@ export function borderedSegment(title: string, body: object[], accent = BRAND, f
       layout: panelBorderLayout(accent),
       margin: [0, 0, 0, 5] as [number, number, number, number],
     },
-    PDF_MIN_PANEL,
+    pointsNeeded,
   );
 }
 
-/** Side-by-side segment columns with equal weight. */
-export function pairedSegmentColumns(left: object, right: object, gap = 14) {
+/** Side-by-side segment columns with equal weight. Pass the height they need to stay on one page. */
+export function pairedSegmentColumns(left: object, right: object, gap = 14, pointsNeeded = PDF_MIN_PANEL) {
   return withMinPresence(
     {
       columns: [
@@ -147,7 +147,7 @@ export function pairedSegmentColumns(left: object, right: object, gap = 14) {
       columnGap: 0,
       margin: [0, 0, 0, 5] as [number, number, number, number],
     },
-    PDF_MIN_PANEL,
+    pointsNeeded,
   );
 }
 
@@ -159,6 +159,7 @@ export function numberedRecommendationCards(items: string[], maxItems = 4) {
   return withMinPresence(
     {
       table: {
+        dontBreakRows: true,
         widths: [30, '*'],
         body: recommendations.map((item, index) => [
           {

@@ -147,7 +147,7 @@ function formatTopicDetail(topic: DeliveredTopic): string {
   if (topic.learners > 0) bits.push(`${countNoun(topic.learners, 'learner')} with term evidence`);
   if (topic.submissions > 0) bits.push(`${topic.submissions} graded ${nounFor(topic.submissions, 'submission')}`);
   if (topic.averageScore != null && topic.averageScore > 0) {
-    bits.push(`${topic.averageScore}% term average`);
+    bits.push(`term average ${topic.averageScore}`);
   }
   if (topic.source === 'learner_evidence' && topic.weeksCompleted <= 0 && topic.weeksInProgress <= 0) {
     bits.push('delivery evidenced through class teaching & term results');
@@ -222,7 +222,7 @@ function formatEvidenceLabel(topic: DeliveredTopic): string {
   const bits: string[] = [];
   if (topic.learners > 0) bits.push(`${topic.learners} learner${topic.learners === 1 ? '' : 's'}`);
   if (topic.submissions > 0) bits.push(`${topic.submissions} graded submission${topic.submissions === 1 ? '' : 's'}`);
-  if (topic.averageScore != null && topic.averageScore > 0) bits.push(`${topic.averageScore}% term average`);
+  if (topic.averageScore != null && topic.averageScore > 0) bits.push(`term average ${topic.averageScore}`);
   return bits.length ? bits.join(' · ') : 'Term delivery confirmed';
 }
 

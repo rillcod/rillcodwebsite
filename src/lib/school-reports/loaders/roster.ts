@@ -9,6 +9,7 @@ import { mapPortalStudentsToRosterInput } from '@/lib/rosters/map-to-roster-inpu
 import { recordSource, type DataSourceStatus } from '../source-query';
 import type { LoaderResult } from './types';
 import { fetchAllReportRows } from '../paginated-query';
+import { loadFinishedTermStudents } from '@/lib/server/load-term-students';
 
 type AnyClient = SupabaseClient<any>;
 
@@ -98,7 +99,8 @@ export async function loadSchoolReportRoster(
   checkedAt: string,
   range?: { academicYear?: string | null; academicTermId?: string | null },
 ): Promise<SchoolRosterLoadResult> {
-  const [studentResult, classResult] = await Promise.all([
+  const [finishedTerm, studentResult, classResult] = await Promise.all([
+    loadFinishedTermStudents(admin, schoolId, range?.academicTermId),
     fetchAllReportRows<RawPortalStudentRow>((from, to) => admin
       .from('portal_users')
       .select('id,full_name,class_id,section_class,grade,class_arm,is_active,created_at,metadata')
@@ -122,7 +124,15 @@ export async function loadSchoolReportRoster(
   const isCurrentSession =
     !range?.academicYear || range.academicYear.trim() === liveBoundary.periodLabel;
 
-  const studentRows: SchoolRosterRow[] = rawStudents
+  // A finished term keeps its own learners and classes, whoever is here today.
+  const studentRows: SchoolRosterRow[] = finishedTerm ? finishedTerm.map((student) => ({
+    id: student.id,
+    full_name: student.full_name,
+    class_id: student.placement.class_id,
+    section_class: student.placement.class_name || null,
+    grade: student.placement.grade || null,
+    class_arm: null,
+  })) : rawStudents
     .filter((student) => {
       const rosterRow = latestRosterByStudent.get(student.id);
       const sessionStatus = classifyStudentSessionStatus(student, rosterRow, {
@@ -147,7 +157,10 @@ export async function loadSchoolReportRoster(
     recordSource('classes', { error: classError, rows: classes ?? [], checkedAt }),
   ];
 
-  const classRows = (classes ?? []) as SchoolClassRow[];
+  const nameThen = new Map((finishedTerm ?? []).flatMap(({ placement }) =>
+    placement.class_id && placement.class_name ? [[placement.class_id, placement.class_name] as const] : []));
+  const classRows = ((classes ?? []) as SchoolClassRow[])
+    .map((row) => (nameThen.has(row.id) ? { ...row, name: nameThen.get(row.id)! } : row));
   const classNameById = new Map(classRows.map((row) => [row.id, row.name || 'Unnamed class']));
   const classTeacherIdById = new Map(classRows.map((row) => [row.id, row.teacher_id || null]));
   const classOwnerIds = Array.from(new Set(classRows.map((row) => row.teacher_id).filter(Boolean))) as string[];

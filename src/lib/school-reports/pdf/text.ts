@@ -91,10 +91,13 @@ export const textList = (items: string[], color = INK) =>
     ? { ul: items, color, fontSize: 9, lineHeight: 1.35, margin: [0, 2, 0, 6] }
     : { text: 'No items recorded.', color: MUTED, italics: true, fontSize: 8, margin: [0, 2, 0, 6] };
 
+/** Saved reports still say "83% term average"; a score prints as a plain number. */
+export const plainScores = (text: string) => text.replace(/(\d+(?:\.\d+)?)% term average/g, 'term average $1');
+
 export const briefLearnerLine = (value: string) => {
   const text = String(value || '').trim();
-  const match = text.match(/^(.+?):\s*(\d+(?:\.\d+)?%)/);
-  return match ? `${match[1]}: ${match[2]} term average` : smartTruncateWords(text, 160);
+  const match = text.match(/^(.+?):\s*(?:term average )?(\d+(?:\.\d+)?)%?/);
+  return match ? `${match[1]}: term average ${match[2]}` : smartTruncateWords(text, 160);
 };
 
 export const briefExecutiveItems = (items: string[], maxItems = 4, maxChars = 160) =>
@@ -124,7 +127,25 @@ export function toTitleCase(value: string): string {
     .join(' ');
 }
 
-/** Keep a block from starting so close to a page break that it orphans its heading. */
-export function withMinPresence(node: object, minPresenceAhead = PDF_MIN_PANEL): object {
-  return { ...node, minPresenceAhead };
+/**
+ * Keep a block from starting so close to a page break that it orphans its heading.
+ *
+ * pdfmake has no "minimum presence" of its own. The points needed travel on
+ * headlineLevel, the one free field it hands to startsTooLow below.
+ *
+ * Each moved block lays the pages out again, and pdfmake then shifts canvas polylines
+ * a second time. Draw any many-sided shape as an svg instead.
+ */
+export function withMinPresence(node: object, pointsNeeded = PDF_MIN_PANEL): object {
+  return { ...node, headlineLevel: pointsNeeded };
+}
+
+/** pdfmake's pageBreakBefore rule: move a block on when the page has less room left than it asked for. */
+export function startsTooLow(node: {
+  headlineLevel?: number;
+  startPosition: { verticalRatio: number; pageInnerHeight: number };
+}): boolean {
+  if (!node.headlineLevel) return false;
+  const { verticalRatio, pageInnerHeight } = node.startPosition;
+  return verticalRatio > 0 && pageInnerHeight * (1 - verticalRatio) < node.headlineLevel;
 }

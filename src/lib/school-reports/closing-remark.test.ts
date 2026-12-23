@@ -13,7 +13,7 @@ describe('buildOfficialClosingRemark', () => {
     );
     expect(text).toContain('Grace Academy');
     expect(text).toContain('Third Term');
-    expect(text).toContain('strong python progress this term');
+    expect(text).toContain('with Rillcod. Strong Python progress this term. We will');
     expect(text).not.toMatch(/manual result entry/i);
   });
 });

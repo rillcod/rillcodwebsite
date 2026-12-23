@@ -1,5 +1,5 @@
 import { REPORT_METRIC_LABELS } from '../../display-labels';
-import { fmtPct } from '../blocks';
+import { fmtPct, fmtScore } from '../blocks';
 import { headerCells, sectionTitle, tableLayout } from '../layout';
 import { withMinPresence } from '../text';
 import { MUTED, PDF_MIN_TABLE } from '../tokens';
@@ -37,13 +37,13 @@ export function buildPreviousTermComparisonSection(ctx: SchoolReportPdfContext):
                 headerCells(['Period', REPORT_METRIC_LABELS.meanScore, 'Attendance', 'Curriculum']),
                 [
                   { text: `${previous.termLabel}, ${previous.academicYear}`, fontSize: 8 },
-                  { text: fmtPct(previous.averageScore), alignment: 'right', fontSize: 8 },
+                  { text: fmtScore(previous.averageScore), alignment: 'right', fontSize: 8 },
                   { text: fmtPct(previous.attendanceRate), alignment: 'right', fontSize: 8 },
                   { text: fmtPct(previous.curriculumCoverage), alignment: 'right', fontSize: 8 },
                 ],
                 [
                   { text: `${snapshot.period.termLabel}, ${snapshot.period.academicYear}`, bold: true, fontSize: 8 },
-                  { text: fmtPct(snapshot.summary.averageScore), alignment: 'right', bold: true, fontSize: 8 },
+                  { text: fmtScore(snapshot.summary.averageScore), alignment: 'right', bold: true, fontSize: 8 },
                   { text: fmtPct(snapshot.summary.attendanceRate), alignment: 'right', bold: true, fontSize: 8 },
                   { text: fmtPct(snapshot.summary.curriculumCoverage), alignment: 'right', bold: true, fontSize: 8 },
                 ],

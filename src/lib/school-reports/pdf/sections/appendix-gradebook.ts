@@ -5,11 +5,12 @@ import {
   printableAppendixTable,
 } from '../appendix';
 import { appendixSectionStack, formatTermPeriod } from '../blocks';
+import { activityColumns } from '../score-columns';
 import { APPENDIX_C_ACCENT, APPENDIX_GRADEBOOK_TINT } from '../tokens';
 import type { SchoolReportPdfContext } from '../context';
 
 /**
- * Appendix C — classwork, assignments and assessment.
+ * Appendix C — classwork, practical and assignments.
  *
  * Counts a learner as having evidence when ANY component is present, including
  * one carried from a published progress report. Requiring all three would show
@@ -18,33 +19,33 @@ import type { SchoolReportPdfContext } from '../context';
 export function buildAppendixGradebookSection(ctx: SchoolReportPdfContext): object[] {
   const { snapshot, sortedLearners } = ctx;
   if (!ctx.showSec('appendixGradebook') || sortedLearners.length === 0) return [];
-  const learnersWithAssignmentEvidence = sortedLearners.filter(
+  const activities = activityColumns(sortedLearners);
+  if (!activities.length) return [];
+  const learnersWithEvidence = sortedLearners.filter(
     (row) =>
-      row.gradebook?.fromPublishedReport
-      || row.gradebook?.classworkScore != null
-      || row.gradebook?.assignmentAverage != null
-      || row.gradebook?.assessmentScore != null,
+      row.gradebook?.classworkScore != null
+      || row.gradebook?.practicalScore != null
+      || row.gradebook?.assignmentAverage != null,
   ).length;
-  if (learnersWithAssignmentEvidence === 0) return [];
 
   return [
     appendixSectionStack(
       appendixHero({
         letter: 'C',
-        title: 'Classwork, assignments and assessment',
-        subtitle: `${formatTermPeriod(snapshot)}. Teacher-entered component scores are preserved and shown with connected classwork and assignment evidence. Theory, practical and exam results are in Appendix A.`,
+        title: 'Classwork, practical and assignments',
+        subtitle: `${formatTermPeriod(snapshot)}. The work learners did in class and at home. Tests, examination and total are in Appendix A.`,
         accent: APPENDIX_C_ACCENT,
         chips: [
-          { label: 'With evidence', value: `${learnersWithAssignmentEvidence}/${sortedLearners.length}` },
+          { label: 'With evidence', value: `${learnersWithEvidence}/${sortedLearners.length}` },
           { label: 'Learners', value: String(sortedLearners.length) },
         ],
       }),
       printableAppendixTable(
         [
-          appendixHeaderCells(['Learner', 'Classwork', 'Assignments', 'Assessment']),
-          ...buildAppendixCSummaryRows(sortedLearners),
+          appendixHeaderCells(['Learner', ...activities.map((column) => column.heading)]),
+          ...buildAppendixCSummaryRows(sortedLearners, activities),
         ],
-        ['*', 52, 52, 52],
+        ['*', ...activities.map((column) => column.width)],
         APPENDIX_GRADEBOOK_TINT,
         ctx.densityMetrics.appendixRowPadding,
       ),

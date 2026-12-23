@@ -168,7 +168,7 @@ describe('topics-covered-presentation', () => {
     }));
     const stack = buildCelebrationWallPdfStack(rows, colors);
     expect(stack).toHaveLength(5);
-    expect(JSON.stringify(stack)).toContain('★');
+    expect(JSON.stringify(stack)).toContain('<polygon');
     expect(JSON.stringify(stack)).toContain('Learner 1');
     expect(JSON.stringify(stack)).not.toContain('Learner 6');
   });
