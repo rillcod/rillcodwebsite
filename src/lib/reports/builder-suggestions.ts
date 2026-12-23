@@ -1,3 +1,5 @@
+import { stripBracketedScores } from '@/lib/reports/clarity';
+
 /**
  * Curriculum-aware module & milestone suggestions and comment compacting helpers
  * used by Result Builder. Extracted from builder/page.tsx for maintainability
@@ -144,19 +146,23 @@ export function getMilestoneSuggestions(courseName: string): string[] {
   return MILESTONE_SUGGESTIONS.default;
 }
 
-export const REPORT_COMMENT_LIMIT = 180;
+/** A comfortable length: about three short sentences, easy to read on every card. */
+export const REPORT_COMMENT_LIMIT = 320;
+/** The most the box accepts. The cards shrink the words slightly to keep one page. */
+export const REPORT_COMMENT_MAX = 520;
 
 export function limitStudentNameMentions(value: string, studentName: string): string {
   const name = studentName.trim();
   if (!name || !value.trim()) return value.trim();
   const escaped = name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
   let seen = false;
-  return value.replace(new RegExp(escaped, 'gi'), () => {
+  return value.replace(new RegExp(escaped, 'gi'), (_match, offset: number) => {
     if (!seen) {
       seen = true;
       return name;
     }
-    return 'The student';
+    const before = value.slice(0, offset).trimEnd();
+    return !before || /[.!?]$/.test(before) ? 'The student' : 'the student';
   }).trim();
 }
 
@@ -166,24 +172,46 @@ export function growthSentences(value: string): string[] {
     .filter(Boolean);
 }
 
-export function compactGrowthText(value: string): string {
-  let result = growthSentences(value).slice(0, 2).join(' ').trim();
-  if (result.length > REPORT_COMMENT_LIMIT) {
-    const shortened = result.slice(0, REPORT_COMMENT_LIMIT - 1);
+/**
+ * Tidies suggested or AI-written words: no bracketed scores such as "(12%)", at
+ * most three sentences, and never cut in the middle of a sentence. Only for
+ * words the app wrote. What a teacher types goes through tidyTypedComment.
+ */
+function compactComment(value: string): string {
+  const sentences = growthSentences(stripBracketedScores(value)).slice(0, 3);
+  let result = '';
+  for (const sentence of sentences) {
+    const next = result ? `${result} ${sentence}` : sentence;
+    if (next.length > REPORT_COMMENT_LIMIT) break;
+    result = next;
+  }
+  if (!result && sentences.length) {
+    const shortened = sentences[0].slice(0, REPORT_COMMENT_LIMIT - 1);
     result = shortened.slice(0, Math.max(shortened.lastIndexOf(' '), 0)).trim();
   }
   if (result && !/[.!?]$/.test(result)) result += '.';
   return result;
 }
 
+export function compactGrowthText(value: string): string {
+  return compactComment(value);
+}
+
 export function compactStrengthText(value: string): string {
-  let result = growthSentences(value).slice(0, 2).join(' ').trim();
-  if (result.length > REPORT_COMMENT_LIMIT) {
-    const shortened = result.slice(0, REPORT_COMMENT_LIMIT - 1);
-    result = shortened.slice(0, Math.max(shortened.lastIndexOf(' '), 0)).trim();
-  }
-  if (result && !/[.!?]$/.test(result)) result += '.';
-  return result;
+  return compactComment(value);
+}
+
+/** A teacher's own words are kept exactly; only stray spaces are cleaned. */
+export function tidyTypedComment(value: string): string {
+  return value.replace(/[ \t]+/g, ' ').replace(/ *\n */g, '\n').replace(/\n{2,}/g, '\n').trim();
+}
+
+/** Adds one ready sentence after what is already written. Never drops or repeats words. */
+export function addCommentSentence(current: string, sentence: string): string {
+  const text = tidyTypedComment(current);
+  if (!text) return sentence;
+  if (text.toLowerCase().includes(sentence.toLowerCase().replace(/[.!?]+$/, ''))) return text;
+  return `${/[.!?]$/.test(text) ? text : `${text}.`} ${sentence}`;
 }
 
 export function smartMilestonesForModule(courseName: string, currentModule: string, nextModule: string): string[] {

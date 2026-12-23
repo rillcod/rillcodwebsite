@@ -212,8 +212,8 @@ export function formatHostMark(mark: HostMark | null | undefined): string {
 
 export function formatHostTotalWithPercent(mark: HostMark | null | undefined): string {
   if (!mark || mark.max <= 0) return "—";
-  const pct = ((mark.earned / mark.max) * 100).toFixed(2);
-  return `${mark.earned}/${mark.max} (${pct}%)`;
+  // Papers show their marks; the total is always a plain percentage.
+  return `${Math.round((mark.earned / mark.max) * 100)}%`;
 }
 
 export function parsePaperMarkAnswers(answers: unknown): HostMark | null {
@@ -580,7 +580,8 @@ export function hostSchoolScoreboard(metrics: unknown): HostSchoolScoreboard | n
     : [...ALL_HOST_ASSESSMENT_KINDS];
   const papers = displayKinds.map((kind) => ({
     kind,
-    label: hostPaperLabel(kind),
+    // With only one test beside the exam, that mark covers all the tests taken.
+    label: kind === "first_test" && displayKinds.length === 2 && displayKinds.includes("examination") ? "Tests" : hostPaperLabel(kind),
     mark: allMarks[kind],
   }));
   const derivedTotal = hostSchoolTotal(allMarks, activeKinds);

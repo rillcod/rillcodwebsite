@@ -60,11 +60,12 @@ describe('progress report pathway rendering used by PDF capture', () => {
       expect(html).toContain('16/20');
       expect(html).toContain('Examination');
       expect(html).toContain('50/60');
-      expect(html).toContain('80/100');
+      expect(html).toContain('80%');
+      expect(html).not.toContain('80/100');
       expect(html).toContain('School paper total');
       expect(html).toContain('Class Activities &amp; Learning Habits');
       expect(html).toContain('Homework &amp; Assignments');
-      expect(html).toContain('Hands-On Practical &amp; Projects');
+      expect(html).toContain('Practical &amp; Projects');
       expect(html).toContain('In-Class Exercises');
       expect(html).toContain('Class Attendance');
     });

@@ -4,7 +4,7 @@ import { fetchAllSupabaseRows } from '@/lib/supabase/fetch-all-rows';
 import { logAudit } from '@/lib/audit/log';
 import { createClient } from '@supabase/supabase-js';
 import { createClient as createServerClient } from '@/lib/supabase/server';
-import { buildClassName, parseGrades, formatGradeRange, gradeBand, bandForGrade, parseBandLabel, canonicalTier, cleanClassName } from '@/lib/classes/naming';
+import { buildClassName, parseGrades, formatGradeRange, gradeBand, bandForGrade, parseBandLabel, canonicalTier, cleanClassName, isSameClassName } from '@/lib/classes/naming';
 import { isTeacherIsolationOn } from '@/lib/server/teacher-scope';
 import { getTeacherClassScope } from '@/lib/server/teacher-class-scope';
 import { selectAutomaticClassTeacher } from '@/lib/classes/teacher-allocation';
@@ -545,14 +545,16 @@ export async function POST(request: NextRequest) {
       .from('classes')
       .select()
       .eq('school_id', insertRow.school_id as string)
-      .eq('name', String(insertRow.name));
+      .order('created_at', { ascending: true });
     // Never reuse a same-named class across different academic sessions.
     if (insertRow.term_id) {
       existingQuery = existingQuery.eq('term_id', insertRow.term_id as string);
     } else {
       existingQuery = existingQuery.is('term_id', null);
     }
-    const { data: existingClass } = await existingQuery.limit(1).maybeSingle();
+    // Compare the way people read names: an extra space once made a second copy of a class.
+    const { data: sameTermClasses } = await existingQuery;
+    const existingClass = (sameTermClasses ?? []).find((row: any) => isSameClassName(row.name, String(insertRow.name))) ?? null;
     if (existingClass) {
       if ((existingClass as any).teacher_id && (existingClass as any).teacher_id !== insertRow.teacher_id) {
         const { data: owner } = await admin

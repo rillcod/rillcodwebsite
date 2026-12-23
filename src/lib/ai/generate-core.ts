@@ -773,7 +773,9 @@ Important: Be fair but encouraging. For 'essay' questions, look for key concepts
           ? "satisfactory"
           : n >= 35
           ? "fair"
-          : "needs improvement";
+          : n > 0
+          ? "needs improvement"
+          : "not recorded";
 
       const overallBand = band(overallScore);
 
@@ -789,8 +791,8 @@ Important: Be fair but encouraging. For 'essay' questions, look for key concepts
       const sorted = Object.entries(allScores)
         .filter(([, v]) => v > 0)
         .sort(([, a], [, b]) => a - b);
-      const weakest = sorted[0]?.[0] ?? "Theory";
-      const strongest = sorted[sorted.length - 1]?.[0] ?? "Practical";
+      const weakest = sorted.length > 1 ? sorted[0][0] : "not enough records to say";
+      const strongest = sorted.length > 1 ? sorted[sorted.length - 1][0] : "not enough records to say";
 
       const courseLine = req.courseName ? `Course: "${req.courseName}"` : "";
       const programLine = req.programName
@@ -827,7 +829,7 @@ Important: Be fair but encouraging. For 'essay' questions, look for key concepts
               req.studentName ?? "the student"
             }") rather than using gendered pronouns`;
 
-      return `You are an experienced Nigerian school administrator writing brief, professional student report card comments.
+      return `You are a Nigerian class teacher who knows this child, writing the two comments on the end-of-term report card. The parents will read them.
 
 Student: "${req.studentName ?? "The student"}"
 ${pronounInstruction}
@@ -853,19 +855,20 @@ ${
 }
 
 RULES — follow strictly:
-1. Write EXACTLY 2-3 short, clear sentences per section. No more, no less.
-2. NEVER include any numbers, percentages, or scores in your output — use only descriptive words (e.g. "excellent", "satisfactory", "needs more practice").
+1. Write 2 short sentences per section, 3 at most, and no more than 260 characters in each section.
+2. NEVER include numbers, percentages, scores, grades or anything in brackets. The scores are already printed on the card.
 3. Use simple, everyday English that parents and students can easily understand.
-4. Be SPECIFIC — reference the course or programme name AND any teacher qualifier phrases to make the comment feel personal and accurate.
-5. Sound like a caring but professional head teacher — warm, honest, and encouraging.
+4. Be specific about the course and topic. Put the teacher's observations into your own words; do not copy the phrases as labels.
+5. Sound like a real person talking to a parent: warm, plain and honest. Do not use report-card clichés or grand words such as "exemplary", "commendable", "demonstrates", "mastery", "proficiency", "showcases", "intellectual", "journey", "foster" or "unlock". Use the child's name once, then the pronoun.
+5b. Say ONLY what the information above supports. Never mention anything marked "not recorded", and never invent projects, behaviour, attendance or events.
 6. Key Strengths: celebrate what the student genuinely did well, using the strongest component and teacher qualifiers as evidence.
-7. Areas for Growth: Identify the area for improvement clearly and unambiguously (so the parents/clients know exactly what is lacking), but communicate it with high emotional intelligence, tact, and sensitivity. Frame it constructively as a supportive learning opportunity so the parents feel motivated and guided, not discouraged. Give one clear, kind, achievable action the student can take in this specific course, focused on the weakest component and grounded in the teacher's observations.
+7. Areas for Growth: Identify the area for improvement clearly and unambiguously (so the parents/clients know exactly what is lacking), but say it kindly, so the parents know how to help. Give one clear, kind, achievable action the student can take in this specific course, focused on the weakest component and grounded in the teacher's observations.
 8. Do not add religious, faith-based, biblical, or spiritual metaphors unless they are already present in the teacher qualifiers.
 
 Return ONLY this JSON (no extra text):
 {
-  "key_strengths": "2-3 sentences praising real achievements using descriptive words only.",
-  "areas_for_growth": "2-3 sentences with a simple, kind, actionable direction — no numbers."
+  "key_strengths": "2 plain sentences about what the child really did well.",
+  "areas_for_growth": "2 plain sentences: what to work on, and one simple thing to do about it."
 }`;
     }
 
@@ -1679,36 +1682,41 @@ Return a JSON object with this exact shape:
   "attribution": "string"
 }`;
     case "newsletter":
-      return `Generate a premium, visionary academic newsletter for Rillcod Technologies.
-Topic/Event: "${req.topic}"
-Target Audience: ${req.audience ?? "All School Stakeholders"}
-Brand Tone: ${req.tone ?? "Professional & Educational"}
+      if (typeof req.currentContent === "string" && req.currentContent.trim()) {
+        return `Correct the spelling, grammar and punctuation of this school newsletter. Use British English.
+Keep the writer's own words, meaning, order, facts, names, dates and numbers. Change only what is wrong. Add nothing.
+Keep every "## ", "- ", "1. ", "**", link and [square bracket] exactly where it is.
 
-EVALUATIVE DIRECTIVES:
-1. Context: Rillcod Technologies is a high-end STEM/Coding academy in Nigeria. Use prestigious, empowering language. 
-2. Structure: 
-   - A captivating edition title/headline.
-   - Opening: A forward-thinking message about technology and education in Nigeria.
-   - Core Body: Deep, detailed breakdown of the topic/event. Avoid surface-level fluff.
-   - Encouraging Conclusion: Strategic closing message.
-3. Spelling: Use British English only (e.g. 'programme', 'centre', 'favour').
-4. Specificity: Weave in the importance of digital skills for the future Nigerian economy.
-5. Length: Keep the newsletter compact enough for a polished 1-2 page PDF. Target 550-850 words unless the topic absolutely requires more.
+TITLE: ${req.topic}
 
-FORMATTING RULES (CRITICAL):
-- Do NOT use markdown symbols: no #, ##, ###, **, *, -, or bullet point symbols.
-- Do NOT use code blocks or backticks.
-- Use ONLY plain text. Use blank lines to separate sections.
-- Use ALL CAPS for section headings (e.g. "INTRODUCTION", "CORE HIGHLIGHTS").
-- Use a line of dashes (———) as a visual section divider if needed.
-- Write in flowing paragraphs. Numbered points should use "1." "2." format with no asterisks.
-- Avoid long repeated greetings, oversized introductions, and padded sign-offs.
+NEWSLETTER:
+${req.currentContent}
+
+Return a JSON object: { "title": "the corrected title", "content": "the corrected newsletter" }
+`;
+      }
+      return `Write a school newsletter for Rillcod Technologies, which teaches coding and technology in Nigerian schools.
+What it is about: "${req.topic}"
+Who will read it: ${req.audience ?? "parents, students, teachers and schools"}
+Tone: ${req.tone ?? "warm and professional"}
+
+HOW TO WRITE IT:
+1. Write the way a caring school director writes to families: clear, warm and direct. Use British English and everyday words.
+2. Say the main point in the first two sentences. Then give the details the reader needs, and end with what to do next.
+3. Use only facts given above. Never invent dates, times, prices, places, names, awards or numbers. Where one is needed, leave a gap in square brackets, such as [event date].
+4. Do not use hollow phrases such as "visionary", "empowering tomorrow's innovators", "in today's fast-paced world", "embark on a journey" or "we are thrilled".
+5. Keep it between 150 and 350 words, so it fits one page and is easy to read on a phone.
+
+LAYOUT:
+- "## " before a section heading, only when there is more than one section.
+- "- " before each item in a list. "**" around a date or place that must not be missed.
+- One empty line between paragraphs. No other symbols, no code, no signature (it is added later).
 
 Return a JSON object with this exact shape:
 {
-  "title": "string — a catchy, professional newsletter title (plain text, no symbols)",
-  "content": "string — clean plain text content with blank lines between sections. No markdown symbols whatsoever.",
-  "summary": "string — 1-2 sentence compelling summary for notification previews"
+  "title": "string: a short, plain title that says what it is about, with no symbols",
+  "content": "string: the newsletter",
+  "summary": "string: one sentence for a notification"
 }
 `;
 

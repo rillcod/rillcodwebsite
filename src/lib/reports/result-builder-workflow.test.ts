@@ -59,8 +59,8 @@ describe('result builder operational workflow', () => {
     expect(builder).toContain('<details className="group overflow-hidden rounded-xl border border-border bg-card">');
     expect(builder).toContain('Payment notice');
     expect(builder).toContain('Optional · shown on every card');
-    expect(builder).toContain('School Format · 1st Test, 2nd Test & Exam');
-    expect(builder).toContain('Standard Format · Classwork, Tests & Exam');
+    expect(builder).toContain('1st Test, 2nd Test & Exam (all three needed)');
+    expect(builder).toContain('1st Test, 2nd Test & Exam, with class work beside them');
     expect(builder).toContain('<span className="font-black text-foreground">Next: </span>');
     expect(builder).toContain('{selectedStudent ? <div id="pdf-print-target" aria-hidden="true"');
   });

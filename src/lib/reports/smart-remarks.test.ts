@@ -12,7 +12,7 @@ describe('buildSmartStudentRemarks', () => {
       recordedLabels: ['Examination'],
     });
     expect(out.keyStrengths).toContain('Adaeze');
-    expect(out.keyStrengths).toContain('88%');
+    expect(out.keyStrengths).not.toMatch(/[%()\d]/);
     expect(out.keyStrengths).toContain('Examination');
     expect(out.keyStrengths).not.toMatch(/homework|attendance|practical/i);
     expect(out.areasForGrowth).toContain('Data Structures');
@@ -26,7 +26,7 @@ describe('buildSmartStudentRemarks', () => {
       recordedLabels: ['First Test', 'Examination'],
     });
     expect(mid.keyStrengths).toContain('First Test and Examination');
-    expect(mid.keyStrengths).toContain('62%');
+    expect(mid.keyStrengths).not.toMatch(/[%()\d]/);
 
     const low = buildSmartStudentRemarks({
       studentName: 'Chidi Eze',
@@ -34,7 +34,7 @@ describe('buildSmartStudentRemarks', () => {
       overallScore: 34,
       recordedLabels: ['First Test'],
     });
-    expect(low.keyStrengths).toContain('34%');
-    expect(low.areasForGrowth).toMatch(/foundational|fundamentals|core/i);
+    expect(low.keyStrengths).not.toMatch(/[%()\d]/);
+    expect(low.areasForGrowth).toMatch(/basic|first lessons/i);
   });
 });

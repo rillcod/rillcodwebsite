@@ -15,7 +15,8 @@ import { compareReportsByPeriodDesc } from '@/lib/reports/academic-period';
 import { ParentPortalSessionBanner, ParentChildEnrollmentBanner } from '@/components/reports/ReportSessionContextBanner';
 import { parseScoreAuthority, progressReportComplement, scoreAuthorityFromStanding } from '@/lib/reports/complement';
 import { formatHostMark, hostLearningEvidence, hostSchoolScoreboard } from '@/lib/academic/host-marks';
-import ModernReportCard from '@/components/reports/ModernReportCard';
+import { ReportCardByFormat } from '@/components/reports/ReportCardByFormat';
+import { useReportCardFormats } from '@/hooks/useReportCardFormats';
 import { generateReportPDF } from '@/lib/pdf-utils';
 
 interface Child {
@@ -137,6 +138,7 @@ function ParentResultsContent() {
   const searchParams = useSearchParams();
   const studentParam = searchParams.get('student');
 
+  const cardFormats = useReportCardFormats();
   const [children, setChildren] = useState<Child[]>([]);
   const [selectedId, setSelectedId] = useState<string | null>(studentParam);
   const [reports, setReports] = useState<Report[]>([]);
@@ -668,7 +670,9 @@ function ParentResultsContent() {
       <>
         <div className="print:hidden" style={{ position: 'fixed', left: -9999, top: 0, pointerEvents: 'none', zIndex: -100 }} aria-hidden="true">
           <div ref={pdfCaptureRef} data-theme="light" style={{ background: '#ffffff', color: '#111827', colorScheme: 'light' }}>
-            <ModernReportCard
+            <ReportCardByFormat
+            template="modern"
+            locks={cardFormats.rows}
               report={{
                 ...(printableReport as any),
                 student_name: (printableReport as any).student_name || selectedChild.full_name,
@@ -679,7 +683,9 @@ function ParentResultsContent() {
           </div>
         </div>
         <div className="hidden print:block print:w-[794px] print:mx-auto" data-theme="light" style={{ background: '#ffffff', color: '#111827', colorScheme: 'light' }}>
-          <ModernReportCard
+          <ReportCardByFormat
+            template="modern"
+            locks={cardFormats.rows}
             report={{
               ...(printableReport as any),
               student_name: (printableReport as any).student_name || selectedChild.full_name,

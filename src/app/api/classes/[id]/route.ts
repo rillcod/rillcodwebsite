@@ -3,7 +3,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { logAudit } from '@/lib/audit/log';
 import { createClient } from '@supabase/supabase-js';
 import { createClient as createServerClient } from '@/lib/supabase/server';
-import { bandForGrade, buildClassName, cleanClassName } from '@/lib/classes/naming';
+import { bandForGrade, buildClassName, cleanClassName, isSameClassName } from '@/lib/classes/naming';
 import { deleteRebuildableClass } from '@/lib/operations/delete-rebuildable-class';
 import {
   classifyStudentSessionStatus,
@@ -219,7 +219,7 @@ export async function PATCH(
   // Fetch the class to check school access
   const { data: cls } = await admin
     .from('classes')
-    .select('school_id, name, teacher_id, program_id, current_course_id')
+    .select('school_id, name, teacher_id, program_id, current_course_id, term_id')
     .eq('id', id)
     .maybeSingle();
 
@@ -313,6 +313,17 @@ export async function PATCH(
   // If the class name changed, update section_class on all enrolled students
   const newName: string | null = typeof allowed.name === 'string' ? allowed.name : null;
   const nameChanged = !!newName && newName !== cls.name;
+
+  // A rename must not create a second class with the same name in the same term.
+  const nameSchoolId = (allowed.school_id ?? (cls as any).school_id) as string | null;
+  if (nameChanged && nameSchoolId && !isSameClassName(newName, cls.name)) {
+    const nameTermId = ('term_id' in allowed ? allowed.term_id : (cls as any).term_id) as string | null;
+    const siblings = admin.from('classes').select('id, name').eq('school_id', nameSchoolId).neq('id', id);
+    const { data: others } = await (nameTermId ? siblings.eq('term_id', nameTermId) : siblings.is('term_id', null));
+    if ((others ?? []).some((row) => isSameClassName(row.name, newName))) {
+      return NextResponse.json({ error: `This school already has a class named "${newName}" in this term.` }, { status: 409 });
+    }
+  }
 
   const { error } = await admin
     .from('classes')

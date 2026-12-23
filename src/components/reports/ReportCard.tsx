@@ -8,7 +8,7 @@ import { deriveProgressReportResult, reportHasDisplayableScores } from '@/lib/re
 import { parseScoreAuthority, progressReportComplement } from '@/lib/reports/complement';
 import { formatHostMark, formatHostTotalWithPercent, hostLearningEvidence, hostSchoolScoreboard } from '@/lib/academic/host-marks';
 import { resolveReportClassIdentity } from '@/lib/reports/class-identity';
-import { allocateBalancedAcademicScores, buildConsolidatedHabits, splitReportMetrics } from '@/lib/reports/clarity';
+import { allocateBalancedAcademicScores, attendanceRecordText, buildConsolidatedHabits, cardComment, cardCommentFontSize, COMMENT_HEADINGS, splitReportMetrics } from '@/lib/reports/clarity';
 import { ReportScoreRing } from '@/components/reports/ReportScoreRing';
 
 function SparklesIcon({ className }: { className?: string }) {
@@ -47,7 +47,7 @@ function MetricBar({ label, value, color, displayText }: { label: string; value:
         <div className="space-y-1">
             <div className="flex justify-between items-baseline gap-2 min-w-0">
                 <span className="text-[10.5px] font-black text-slate-700 uppercase tracking-wider truncate min-w-0">{label}</span>
-                <span className="text-xs font-black tabular-nums shrink-0 whitespace-nowrap" style={{ color }}>{displayText ?? `${value}/100`}</span>
+                <span className="text-xs font-black tabular-nums shrink-0 whitespace-nowrap" style={{ color }}>{displayText ?? `${value}%`}</span>
             </div>
             <div className="h-2 w-full bg-slate-200 rounded-full overflow-hidden border border-slate-300/70">
                 <div className="h-full rounded-full" style={{ width: `${value}%`, backgroundColor: color }} />
@@ -179,7 +179,7 @@ export default function ReportCard({ report, orgSettings }: {
         { label: copy.classwork, value: learning.classwork, note: report.participation_grade?.trim() || null, color: '#f97316' },
         { label: copy.practical, value: learning.practical, note: report.projects_grade?.trim() || null, color: '#06b6d4' },
         { label: copy.assignments, value: learning.assignments, note: report.homework_grade?.trim() || null, color: '#10b981' },
-        { label: copy.attendance, value: learning.attendance, note: null, color: '#8b5cf6' },
+        { label: copy.attendance, value: learning.attendance, note: attendanceRecordText(em), color: '#8b5cf6' },
     ].filter((item) => item.value != null || Boolean(item.note));
     const standardMetrics = [
         { key: 'theory' as const, short: 'Exam', label: copy.theory, pts: weight('theory'), value: theory, color: '#6366f1' },
@@ -195,6 +195,7 @@ export default function ReportCard({ report, orgSettings }: {
     const { academic: academicStandardMetrics, habits: habitStandardMetrics } = splitReportMetrics(visibleStandardMetrics);
     const consolidatedHabits = buildConsolidatedHabits({
         attendancePercent: habitStandardMetrics[0]?.value ?? null,
+        attendanceRecord: attendanceRecordText(em),
         projectsNote: report.projects_grade,
         homeworkNote: report.homework_grade,
         focusNote: report.participation_grade,
@@ -205,6 +206,7 @@ export default function ReportCard({ report, orgSettings }: {
             ? Math.round(Number(report.overall_score))
             : computed);
     const grade = letterGrade(overall);
+    const commentSize = cardCommentFontSize(11.5, report.key_strengths, report.areas_for_growth);
     const showScores = reportHasDisplayableScores(report) || !!board;
     const showCertificate = showScores && (overall >= 45 || report.has_certificate === true);
 
@@ -251,7 +253,7 @@ export default function ReportCard({ report, orgSettings }: {
 
             {/* HEADER — locked to crisp white-paper ink colors */}
             <div className="relative pt-3.5 pb-2.5 px-8 bg-white" style={{ borderBottom: '2px solid #e2e8f0', borderLeft: '6px solid #1a1a2e' }}>
-                <div className="absolute top-0 right-0 w-32 h-32 bg-indigo-50 skew-x-12 -mr-16" />
+                <div className="absolute top-0 bottom-0 right-0 w-24 bg-indigo-50" style={{ clipPath: 'polygon(35% 0, 100% 0, 100% 100%, 0 100%)' }} />
                 <div className="flex items-center justify-between relative z-10">
                     <div className="flex items-center gap-5">
                         <img
@@ -335,10 +337,10 @@ export default function ReportCard({ report, orgSettings }: {
             <div className="flex-1 px-8 py-3 flex flex-col gap-3" style={{ minHeight: 0 }}>
                 {/* ROW 1: COMPACT STUDENT IDENTITY & MODULES BAND (leaves generous room for Certificate) */}
                 <div className="grid grid-cols-12 gap-3.5 items-stretch">
-                    {/* Student Participant panel */}
+                    {/* Student panel */}
                     <div className="col-span-7 bg-white rounded-2xl px-4 py-2.5 border border-slate-300 flex flex-col justify-between" style={{ borderLeft: '5px solid #1a1a2e' }}>
                         <div className="flex items-baseline justify-between gap-2">
-                            <p className="text-[8.5px] font-black uppercase tracking-[0.2em] text-slate-500">Student Participant</p>
+                            <p className="text-[8.5px] font-black uppercase tracking-[0.2em] text-slate-500">Student</p>
                             <p className="text-[10px] font-bold text-indigo-700 truncate">
                                 {['basic', 'secondary', 'unified', 'school'].includes(report.school_section ?? '')
                                     ? `${report.report_term ?? '—'}${report.report_period ? ` · ${report.report_period}` : ''}`
@@ -398,7 +400,7 @@ export default function ReportCard({ report, orgSettings }: {
 
                 {/* ROW 2: FULL-WIDTH PERFORMANCE ASSESSMENT (generous horizontal room, zero overlap) */}
                 <div className="flex flex-col gap-2.5">
-                    <SectionHeaderPremium title="Final Performance Assessment" />
+                    <SectionHeaderPremium title="This Term's Results" />
                     {showScores ? (
                     <div className="grid grid-cols-12 gap-4 items-stretch">
 
@@ -471,10 +473,9 @@ export default function ReportCard({ report, orgSettings }: {
                                 <>
                                     <div className="flex items-center justify-between border-b-2 border-slate-300 pb-1.5">
                                         <div>
-                                            <span className="text-[10px] font-black uppercase tracking-widest text-slate-900">Main Academic Performance</span>
-                                            <span className="ml-2 text-[8.5px] font-bold uppercase tracking-wider text-slate-500">Actual Weighted Scores</span>
+                                            <span className="text-[10px] font-black uppercase tracking-widest text-slate-900">Test, Exam and Class Work</span>
                                         </div>
-                                        <span className="text-xs font-black text-indigo-700 tabular-nums">{overall} / 100</span>
+                                        <span className="text-xs font-black text-indigo-700 tabular-nums">{overall}%</span>
                                     </div>
                                     <div className="space-y-2">
                                         {allocateBalancedAcademicScores(
@@ -499,15 +500,13 @@ export default function ReportCard({ report, orgSettings }: {
                                             <div className={`grid gap-2 ${consolidatedHabits.length > 1 ? 'grid-cols-2' : 'grid-cols-1'}`}>
                                                 {consolidatedHabits.map((h) => (
                                                     <div key={h.label} className="flex flex-col gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 min-w-0">
-                                                        <div className="flex items-center justify-between gap-2 min-w-0">
-                                                            <span className="text-[9px] font-black uppercase tracking-wider text-slate-700 truncate min-w-0">{h.label}</span>
-                                                            <span className="text-[11px] font-black text-slate-900 tabular-nums shrink-0">{h.value}</span>
+                                                        <div className="flex items-center gap-1.5 min-w-0">
+                                                            <span className="mr-auto text-[9px] font-black uppercase tracking-wider text-slate-700 shrink-0">{h.label}</span>
+                                                            {h.badge && (
+                                                                <span className="truncate rounded-full px-2 py-0.5 text-[9px] font-black" style={{ color: h.color, backgroundColor: h.bg }}>{h.badge}</span>
+                                                            )}
+                                                            <span className="text-[11px] font-black text-slate-900 tabular-nums text-right">{h.value}</span>
                                                         </div>
-                                                        {h.badge && (
-                                                            <div>
-                                                                <span className="inline-block max-w-full truncate rounded-full px-2 py-0.5 text-[8.5px] font-black" style={{ color: h.color, backgroundColor: h.bg }}>{h.badge}</span>
-                                                            </div>
-                                                        )}
                                                     </div>
                                                 ))}
                                             </div>
@@ -526,7 +525,7 @@ export default function ReportCard({ report, orgSettings }: {
                                 <ReportScoreRing
                                     percent={board && !board.complete ? 0 : overall}
                                     gradeCode={board && !board.complete ? '—' : grade.g}
-                                    scoreText={board ? formatHostMark(board.total) : `${overall}/100`}
+                                    scoreText={board ? formatHostTotalWithPercent(board.total) : `${overall}%`}
                                     strokeColor={board && !board.complete ? '#94a3b8' : grade.color}
                                     trackColor="#e2e8f0"
                                     textColor={board && !board.complete ? '#64748b' : grade.color}
@@ -554,24 +553,24 @@ export default function ReportCard({ report, orgSettings }: {
 
 
                 {/* ROW 3: EVALUATION — crisp white-paper contrast (no washed-out text in light or dark mode) */}
-                <div className={`grid grid-cols-2 gap-3.5 ${showCertificate ? 'shrink-0' : 'flex-1'}`} style={{ minHeight: 86 }}>
+                <div className={`grid grid-cols-2 gap-3.5 shrink-0 ${showCertificate ? '' : 'grow'}`} style={{ minHeight: 86 }}>
                     <div className="flex flex-col rounded-xl bg-white border border-slate-300 p-3" style={{ borderLeft: '4px solid #059669' }}>
-                        <p className="text-[9.5px] font-black uppercase tracking-[0.16em] text-emerald-800 mb-1.5">Core Strengths</p>
-                        <p className="text-[11px] leading-relaxed text-slate-800 font-medium">
-                            {report.key_strengths || 'The student shows consistent effort and a dedicated approach to theoretical concepts, displaying high focus during complex sessions.'}
+                        <p className="text-[9.5px] font-black uppercase tracking-[0.16em] text-emerald-800 mb-1.5">{COMMENT_HEADINGS.strengths}</p>
+                        <p className="text-slate-800 font-medium whitespace-pre-line" style={{ fontSize: commentSize, lineHeight: commentSize < 10 ? 1.4 : 1.625 }}>
+                            {cardComment(report.key_strengths)}
                         </p>
                     </div>
                     <div className="flex flex-col rounded-xl bg-white border border-slate-300 p-3" style={{ borderLeft: '4px solid #d97706' }}>
-                        <p className="text-[9.5px] font-black uppercase tracking-[0.16em] text-amber-800 mb-1.5">Areas for Growth</p>
-                        <p className="text-[11px] leading-relaxed text-slate-800 font-medium">
-                            {report.areas_for_growth || 'Further immersion in practical projects will help build implementation confidence and speed in real-world environments.'}
+                        <p className="text-[9.5px] font-black uppercase tracking-[0.16em] text-amber-800 mb-1.5">{COMMENT_HEADINGS.growth}</p>
+                        <p className="text-slate-800 font-medium whitespace-pre-line" style={{ fontSize: commentSize, lineHeight: commentSize < 10 ? 1.4 : 1.625 }}>
+                            {cardComment(report.areas_for_growth)}
                         </p>
                     </div>
                 </div>
 
                 {/* CERTIFICATE — compact, fits comfortably on A4 */}
                 {showCertificate && (
-                    <div style={{ background: 'linear-gradient(135deg, #fffbeb 0%, #fef9e7 100%)', border: '1.5px solid #f59e0b', borderRadius: 16, padding: '8px 16px', textAlign: 'center', position: 'relative', overflow: 'hidden' }}>
+                    <div style={{ background: 'linear-gradient(135deg, #fffbeb 0%, #fef9e7 100%)', border: '1.5px solid #f59e0b', borderRadius: 16, padding: '8px 16px', textAlign: 'center', position: 'relative', overflow: 'hidden', flexShrink: 0 }}>
                         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 8, marginBottom: 4 }}>
                             <div style={{ height: 1, width: 28, background: 'linear-gradient(to right, transparent, #d97706)', opacity: 0.6 }} />
                             <div style={{ width: 28, height: 28, borderRadius: '50%', background: 'linear-gradient(135deg, #fef08a 0%, #fcd34d 100%)', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
@@ -579,9 +578,9 @@ export default function ReportCard({ report, orgSettings }: {
                             </div>
                             <div style={{ height: 1, width: 28, background: 'linear-gradient(to left, transparent, #d97706)', opacity: 0.6 }} />
                         </div>
-                        <h4 style={{ fontSize: 11.5, fontWeight: 900, textTransform: 'uppercase', letterSpacing: '0.14em', color: '#92400e', marginBottom: 2 }}>Academic Excellence Award</h4>
+                        <h4 style={{ fontSize: 11.5, fontWeight: 900, textTransform: 'uppercase', letterSpacing: '0.14em', color: '#92400e', marginBottom: 2 }}>Certificate of Completion</h4>
                         <p style={{ fontSize: 10, color: '#78350f', lineHeight: 1.4, fontWeight: 600, maxWidth: 520, margin: '0 auto' }}>
-                            {report.certificate_text || `This document officially recognizes that ${report.student_name} has successfully completed the intensive study programme in ${report.course_name}.`}
+                            {report.certificate_text || `This is to certify that ${report.student_name} has completed the programme in ${report.course_name}.`}
                         </p>
                     </div>
                 )}
@@ -592,7 +591,7 @@ export default function ReportCard({ report, orgSettings }: {
 
                         {/* Left — single official signatory */}
                         <div style={{ flexShrink: 0 }}>
-                            <p style={{ fontSize: 9, fontWeight: 900, color: '#64748b', textTransform: 'uppercase', letterSpacing: '0.12em', marginBottom: 3 }}>Signatory Authority</p>
+                            <p style={{ fontSize: 9, fontWeight: 900, color: '#64748b', textTransform: 'uppercase', letterSpacing: '0.12em', marginBottom: 3 }}>Signed by</p>
                             <img
                                 src={brandContact.signatureImage}
                                 alt="Official Signature"

@@ -3,6 +3,8 @@ import { createClient } from '@/lib/supabase/server';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { getTeacherSchoolIds } from '@/lib/auth-utils';
 import { logAudit } from '@/lib/audit/log';
+import { attendanceRate } from '@/lib/attendance/policy';
+import { fetchAllReportRows } from '@/lib/school-reports/paginated-query';
 import {
   hostAssessmentKindFromExam,
   hostMaxFromExam,
@@ -45,7 +47,10 @@ export interface PulledStudentEvidence {
   cbtCount: number;
   examCount: number;
   assignmentCount: number;
+  /** Lessons where this learner was marked, leaving out excused ones. */
   attendanceCount: number;
+  /** Of those, the lessons attended (present or late). */
+  attendanceAttended: number;
   sourcesSummary: string;
 }
 
@@ -102,6 +107,8 @@ export async function POST(req: NextRequest) {
     const classId = typeof body?.classId === 'string' && body.classId.trim() ? body.classId.trim() : null;
     const courseId = typeof body?.courseId === 'string' && body.courseId.trim() ? body.courseId.trim() : null;
     const schoolId = typeof body?.schoolId === 'string' && body.schoolId.trim() ? body.schoolId.trim() : null;
+    // Attendance belongs to one term. Without this, last term's register leaked into this term.
+    const termId = typeof body?.termId === 'string' && body.termId.trim() ? body.termId.trim() : null;
     const maxByKind: Record<HostAssessmentKind, number> = {
       first_test: Math.max(1, Math.min(100, Math.round(Number(body?.maxByKind?.first_test) || SUGGESTED_HOST_PAPER_MAX.first_test))),
       second_test: Math.max(1, Math.min(100, Math.round(Number(body?.maxByKind?.second_test) || SUGGESTED_HOST_PAPER_MAX.second_test))),
@@ -143,10 +150,12 @@ export async function POST(req: NextRequest) {
         .select('portal_user_id, grade, status')
         .in('portal_user_id', allowedStudentIds)
         .eq('status', 'graded'),
-      db
-        .from('attendance')
-        .select('user_id, status')
-        .in('user_id', allowedStudentIds),
+      // A full class for a term is well over 1,000 rows, so read every page.
+      fetchAllReportRows<any>((from, to) => {
+        let query = db.from('attendance').select('user_id, status').in('user_id', allowedStudentIds);
+        if (termId) query = query.eq('term_id', termId);
+        return query.order('id', { ascending: true }).range(from, to);
+      }),
       db
         .from('lab_projects')
         .select('id, user_id')
@@ -291,14 +300,12 @@ export async function POST(req: NextRequest) {
     }
 
     // 4. Process attendance
-    const attMap = new Map<string, { present: number; total: number }>();
+    if (attRes.error) throw attRes.error;
+    const attMap = new Map<string, string[]>();
     for (const row of (attRes.data ?? []) as any[]) {
       const uid = row.user_id as string | undefined;
       if (!uid) continue;
-      const cur = attMap.get(uid) ?? { present: 0, total: 0 };
-      cur.total += 1;
-      if (row.status === 'present' || row.status === 'late') cur.present += 1;
-      attMap.set(uid, cur);
+      attMap.set(uid, [...(attMap.get(uid) ?? []), String(row.status ?? '')]);
     }
 
     // 5. Process projects
@@ -319,8 +326,8 @@ export async function POST(req: NextRequest) {
       const examination = papers.examination?.mark ?? fallbackExamMap.get(uid)?.mark ?? null;
       const subs = subMap.get(uid) ?? [];
       const assignments = subs.length > 0 ? Math.round(subs.reduce((a, b) => a + b, 0) / subs.length) : null;
-      const att = attMap.get(uid);
-      const attendance = att && att.total > 0 ? Math.round((att.present / att.total) * 100) : null;
+      const att = attendanceRate(attMap.get(uid) ?? []);
+      const attendance = att.counted > 0 ? Math.round(att.percentage) : null;
       const projCount = projCountMap.get(uid) ?? 0;
       const projects = projCount > 0 ? Math.min(100, 65 + projCount * 10) : null;
 
@@ -346,7 +353,8 @@ export async function POST(req: NextRequest) {
         cbtCount,
         examCount,
         assignmentCount: subs.length,
-        attendanceCount: att?.total ?? 0,
+        attendanceCount: att.counted,
+        attendanceAttended: att.attended,
         sourcesSummary: summaryParts.join(' · '),
       };
     }

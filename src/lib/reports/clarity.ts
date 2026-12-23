@@ -94,6 +94,8 @@ export interface ConsolidatedHabitPill {
  */
 export function buildConsolidatedHabits(input: {
   attendancePercent?: number | null;
+  /** "17 of 18 lessons", when the figure came from the class register. */
+  attendanceRecord?: string | null;
   projectsNote?: string | null;
   homeworkNote?: string | null;
   focusNote?: string | null;
@@ -105,7 +107,7 @@ export function buildConsolidatedHabits(input: {
     pills.push({
       label: 'Attendance',
       value: `${pct}%`,
-      badge: band.label,
+      badge: input.attendanceRecord || band.label,
       color: band.color,
       bg: band.bg,
     });
@@ -216,4 +218,45 @@ export function allocateBalancedAcademicScores<
     maxMarks: caps[i],
     percent: caps[i] > 0 ? Math.round((earned[i] / caps[i]) * 100) : 0,
   }));
+}
+
+/** Removes a score in brackets, e.g. "strong recall (72%)" becomes "strong recall". */
+export function stripBracketedScores(value: string): string {
+  return value
+    .replace(/\s*\(\s*\d+(?:\.\d+)?\s*(?:%|\/\s*\d+)\s*\)/g, '')
+    .replace(/[ \t]{2,}/g, ' ')
+    .trim();
+}
+
+/**
+ * Lessons attended, in words, when the printed percentage came from the class
+ * register. A percentage somebody typed has no lesson count, so none is shown.
+ */
+export function attendanceRecordText(metrics: unknown): string | null {
+  if (!metrics || typeof metrics !== 'object' || Array.isArray(metrics)) return null;
+  const record = metrics as Record<string, unknown>;
+  const attended = Number(record.attendance_attended);
+  const counted = Number(record.attendance_counted);
+  if (record.attendance_attended == null || !Number.isInteger(attended) || !Number.isInteger(counted) || counted < 1 || attended < 0 || attended > counted) return null;
+  return `${attended} of ${counted} lesson${counted === 1 ? '' : 's'}`;
+}
+
+/** The same two headings on every card style and in the builder. */
+export const COMMENT_HEADINGS = { strengths: 'Key Strengths', growth: 'Areas for Growth' } as const;
+
+/**
+ * A comment as printed on a card. An empty comment says so: the card must never
+ * print praise or advice that no teacher wrote.
+ */
+export function cardComment(value: string | null | undefined): string {
+  return stripBracketedScores(String(value ?? '')) || 'No comment written yet.';
+}
+
+/** Slightly smaller words for a long comment, so both comments always fit on one page. */
+export function cardCommentFontSize(base: number, ...comments: Array<string | null | undefined>): number {
+  const longest = Math.max(0, ...comments.map((text) => String(text ?? '').length));
+  if (longest <= 240) return base;
+  if (longest <= 340) return base - 0.5;
+  if (longest <= 440) return base - 1.5;
+  return base - 2.25;
 }

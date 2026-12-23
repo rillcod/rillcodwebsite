@@ -45,6 +45,12 @@ function titleCase(s: string): string {
  * Title-cases each " · " segment, keeps grade bands canonical ("jss 1-3" → "JSS 1-3"),
  * and collapses accidental repeated prefixes.
  */
+/** Two names a person would read as the same class, whatever the spacing or capitals. */
+export function isSameClassName(a: string | null | undefined, b: string | null | undefined): boolean {
+  const left = cleanClassName(a).toLowerCase();
+  return Boolean(left) && left === cleanClassName(b).toLowerCase();
+}
+
 export function cleanClassName(raw: string | null | undefined): string {
   if (raw == null || !String(raw).trim()) return '';
   const cleaned = String(raw)

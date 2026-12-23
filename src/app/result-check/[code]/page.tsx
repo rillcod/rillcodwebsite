@@ -15,7 +15,8 @@ import {
   ShieldCheckIcon,
   ShareIcon,
 } from '@/lib/icons';
-import ModernReportCard from '@/components/reports/ModernReportCard';
+import { ReportCardByFormat } from '@/components/reports/ReportCardByFormat';
+import type { CardFormatRow } from '@/lib/reports/card-format';
 import type { OrgSettings, ReportCardData } from '@/components/reports/ModernReportCard';
 import { generateReportPDF, printElement, shareReportCard, ScaledReportCard } from '@/lib/pdf-utils';
 import ResultGate from '@/components/verify/ResultGate';
@@ -77,6 +78,7 @@ type QuickCheckResponse = {
   reports?: QuickReport[];
   terms?: QuickReport[];
   orgSettings?: OrgSettings | null;
+  cardFormats?: CardFormatRow[];
   formUrl?: string | null;
   form?: { title?: string | null } | null;
   card?: CardIdentity;
@@ -653,7 +655,7 @@ export default function ResultQuickCheckPage() {
                     <div className="overflow-hidden rounded-2xl border border-border bg-card p-2 sm:p-4">
                       <div ref={reportRef} className="mx-auto w-full bg-white" style={{ maxWidth: '210mm' }}>
                         <ScaledReportCard report={selectedReport} responsive>
-                          <ModernReportCard report={selectedReport} orgSettings={data?.orgSettings ?? null} />
+                          <ReportCardByFormat report={selectedReport} orgSettings={data?.orgSettings ?? null} template="modern" locks={data?.cardFormats} />
                         </ScaledReportCard>
                       </div>
                     </div>

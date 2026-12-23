@@ -11,14 +11,14 @@ const validReport = {
 
 describe('progressReportPublishIssues', () => {
   it('accepts a complete school report', () => expect(progressReportPublishIssues(validReport)).toEqual([]));
-  it('requires the academic period for school reports', () => expect(progressReportPublishIssues({ ...validReport, report_period: '' })).toContain('report_period is required for school reports before publishing'));
-  it('rejects invalid component scores', () => expect(progressReportPublishIssues({ ...validReport, theory_score: 101 })).toContain('theory_score must be between 0 and 100 before publishing'));
-  it('requires qualitative comments', () => expect(progressReportPublishIssues({ ...validReport, key_strengths: '' })).toContain('key_strengths is required before publishing'));
-  it('blocks publishing when automated assignment evidence is missing', () => expect(progressReportPublishIssues({ ...validReport, engagement_metrics: { classwork_score: 70, assessment_score: 70, assignment_evidence_missing: true } })).toContain('assignment evidence is missing; review and enter the real assignment score before publishing'));
+  it('requires the academic period for school reports', () => expect(progressReportPublishIssues({ ...validReport, report_period: '' })).toContain("Choose the school year."));
+  it('rejects invalid component scores', () => expect(progressReportPublishIssues({ ...validReport, theory_score: 101 })).toContain("The examination score must be from 0 to 100."));
+  it('requires qualitative comments', () => expect(progressReportPublishIssues({ ...validReport, key_strengths: '' })).toContain("Write the Key Strengths comment."));
+  it('blocks publishing when automated assignment evidence is missing', () => expect(progressReportPublishIssues({ ...validReport, engagement_metrics: { classwork_score: 70, assessment_score: 70, assignment_evidence_missing: true } })).toContain("No homework record was found. Enter the real homework score."));
   it('requires Write review for compulsory school papers prepared through Auto-fill', () => expect(progressReportPublishIssues({
     ...validReport,
     engagement_metrics: { classwork_score: 70, assessment_score: 70, score_authority: 'host_school', host_review_required: true },
-  })).toContain('school First Test, Second Test and Examination marks must be reviewed in Write before publishing'));
+  })).toContain("Open Write and check the First Test, Second Test and Examination marks."));
   it('requires all three official papers for a compulsory school report', () => expect(progressReportPublishIssues({
     ...validReport,
     engagement_metrics: {
@@ -29,7 +29,7 @@ describe('progressReportPublishIssues', () => {
       first_test_earned: 14,
       first_test_max: 20,
     },
-  })).toContain('First Test, Second Test and Examination marks are all required for this compulsory school report'));
+  })).toContain("Enter the First Test, Second Test and Examination marks. This school needs all three."));
   it('does not demand theory or assessment 6-box columns when the three papers are on the record', () => expect(progressReportPublishIssues({
     ...validReport,
     theory_score: null,
@@ -49,7 +49,7 @@ describe('progressReportPublishIssues', () => {
     ...validReport,
     section_class: 'Abundant Grace · Teen Dev · JSS 1 - SS 3',
     course_name: 'Creative Coding with Scratch',
-  })).toContain('course_name does not match the learner\'s class programme — choose the course that matches their class before publishing'));
+  })).toContain("The course does not match the student's class. Choose the right course."));
 
   it('allows publishing an exam-only or single-test report in Standard Format', () => {
     expect(progressReportPublishIssues({
@@ -91,7 +91,7 @@ describe('progressReportPublishIssues', () => {
       attendance_score: null,
       participation_score: null,
       engagement_metrics: { classwork_score: null, assessment_score: null },
-    })).toContain('Record at least one test, examination, or coursework score before publishing');
+    })).toContain("Enter at least one test, exam or class work score.");
   });
 });
 

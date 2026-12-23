@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { logAudit } from '@/lib/audit/log';
+import { isCardFormatKey, parseCardFormat } from '@/lib/reports/card-format';
 import { createClient } from '@supabase/supabase-js';
 import { createClient as createServerClient } from '@/lib/supabase/server';
 import {
@@ -144,6 +145,10 @@ export async function PUT(request: NextRequest) {
   }
 
   for (const s of normalizedSettings) {
+    // An empty value unlocks the format; anything else must be a format the cards know.
+    if (isCardFormatKey(s.key) && s.value && !parseCardFormat(s.value)) {
+      return NextResponse.json({ error: 'Choose a report card format from the list.' }, { status: 400 });
+    }
     if (s.key === 'default_registration_program_id') {
       const v = (s.value ?? '').trim();
       if (!v) continue;

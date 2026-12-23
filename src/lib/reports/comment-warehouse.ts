@@ -100,33 +100,42 @@ export function detectDomain(topic: string, course: string): DomainType {
 }
 
 export function detectArchetype(input: WarehouseStudentInput): StudentArchetype {
-  const theory = input.theoryScore ?? 70;
-  const practical = input.practicalScore ?? 70;
-  const attendance = input.attendanceScore ?? 70;
-  const classwork = input.classworkScore ?? 70;
+  // A part with no score is unknown, not weak: never compare against a guess.
+  const { theoryScore: theory, practicalScore: practical, attendanceScore: homework, classworkScore: classwork } = input;
 
-  if (practical >= theory + 10) return 'tinkerer';
-  if (theory >= practical + 10) return 'theorist';
-  if (attendance >= 85 && classwork >= 80) return 'diligent';
+  if (theory != null && practical != null) {
+    if (practical >= theory + 10) return 'tinkerer';
+    if (theory >= practical + 10) return 'theorist';
+  }
+  if (homework != null && classwork != null && homework >= 85 && classwork >= 80) return 'diligent';
   if (input.qualifiers?.projects && /creative|innovative|unique|ambitious/i.test(input.qualifiers.projects)) return 'creative';
   return 'balanced';
 }
 
-export function findKeyComponents(input: WarehouseStudentInput): { strongest: ComponentType; weakest: ComponentType } {
-  const scores: { type: ComponentType; val: number }[] = [
-    { type: 'theory', val: input.theoryScore ?? 70 },
-    { type: 'practical', val: input.practicalScore ?? 70 },
-    { type: 'classwork', val: input.classworkScore ?? 70 },
-    { type: 'assignments', val: input.attendanceScore ?? 70 },
-    { type: 'attendance', val: input.participationScore ?? 70 },
-    { type: 'assessment', val: input.assessmentScore ?? 70 },
-  ];
+/** Strongest and weakest recorded parts. Null when there is nothing to compare. */
+export function findKeyComponents(input: WarehouseStudentInput): { strongest: ComponentType | null; weakest: ComponentType | null } {
+  const scores = ([
+    ['theory', input.theoryScore],
+    ['practical', input.practicalScore],
+    ['classwork', input.classworkScore],
+    ['assignments', input.attendanceScore],
+    ['attendance', input.participationScore],
+    ['assessment', input.assessmentScore],
+  ] as Array<[ComponentType, number | null | undefined]>)
+    .filter((entry): entry is [ComponentType, number] => entry[1] != null)
+    .sort((a, b) => b[1] - a[1]);
+  if (scores.length < 2 || scores[0][1] === scores[scores.length - 1][1]) return { strongest: null, weakest: null };
+  // Only call something a strength when the score really is good.
+  return { strongest: scores[0][1] >= 60 ? scores[0][0] : null, weakest: scores[scores.length - 1][0] };
+}
 
-  scores.sort((a, b) => b.val - a.val);
-  return {
-    strongest: scores[0].type,
-    weakest: scores[scores.length - 1].type,
-  };
+/** Turns a saved recommendation into a sentence about this learner. */
+function recommendationSentence(raw: string, name: string, p: Pronouns): string {
+  const text = raw.trim().replace(/\.+$/, '');
+  if (!text) return '';
+  if (/^the student\b/i.test(text)) return `${text.replace(/^the student\b/i, p.Subject).replace(/\bthe student\b/gi, p.object).replace(/\btheir\b/g, p.possessive)}.`;
+  if (/^[a-z]/.test(text)) return `A good next step is to ${text}.`;
+  return `${text.replace(/\bthe student\b/gi, name)}.`;
 }
 
 function renderTemplate(
@@ -165,92 +174,92 @@ const OPENING_STRUCTURES: Record<PerformanceBand, {
   possessive: string[];
   trait: string[];
 }> = {
-  distinction: {
-    direct: [
-      "{name} has demonstrated exemplary command and intellectual agility in {topic} throughout this term.",
-      "{name} consistently produces work of outstanding technical depth and creative rigor in {topic}.",
-      "{name} stands out as a remarkably capable learner with a sharp natural intuition for {topic}."
+  "distinction": {
+    "direct": [
+      "{name} has had an excellent term in {topic}.",
+      "{name} understands {topic} very well and works to a high standard.",
+      "{name} is one of our strongest learners in {topic} this term."
     ],
-    contextual: [
-      "Engaging with sustained intellectual curiosity across all {topic} modules, {name} has achieved outstanding results.",
-      "Throughout our intensive study of {topic}, {name} has distinguished {him}self as an analytical and inventive thinker.",
-      "From initial foundational concepts to complex implementation challenges in {topic}, {name} has performed with excellence."
+    "contextual": [
+      "All through our lessons on {topic}, {name} has done excellent work.",
+      "From the first lesson on {topic} to the last, {name} has worked very well.",
+      "We have really enjoyed watching {name} do so well in {topic} this term."
     ],
-    possessive: [
-      "{name}'s work in {topic} reflects high academic maturity, creative problem-solving, and superior execution.",
-      "{name}'s analytical mindset and clean technical execution have set a standout benchmark in {topic} this term.",
-      "{name}'s contributions to {topic} consistently exceed expectations in both complexity and attention to detail."
+    "possessive": [
+      "{name}'s work in {topic} has been excellent this term.",
+      "{name}'s understanding of {topic} is very strong.",
+      "{name}'s results in {topic} show careful thinking and real effort."
     ],
-    trait: [
-      "An exceptionally inquisitive and disciplined student, {name} approaches every {topic} challenge with confidence.",
-      "Methodical, inventive, and technically adept, {name} navigates complex problems in {topic} with impressive poise.",
-      "A natural computational thinker with strong initiative, {name} brings clarity and precision to all {topic} coursework."
+    "trait": [
+      "{name} is a confident learner who enjoys a challenge in {topic}.",
+      "Curious and careful, {name} has done very well in {topic}.",
+      "{name} thinks things through and has done excellent work in {topic}."
     ]
   },
-  merit: {
-    direct: [
-      "{name} has shown commendable understanding and sustained technical focus across our {topic} lessons.",
-      "{name} consistently approaches {topic} with positive energy, diligence, and purposeful intent.",
-      "{name} demonstrates good mastery of core concepts and steady technical development in {topic}."
+  "merit": {
+    "direct": [
+      "{name} has done well in {topic} this term.",
+      "{name} has a good understanding of {topic}.",
+      "{name} is making good progress in {topic}."
     ],
-    contextual: [
-      "Consistently active and attentive during {topic} sessions, {name} has built solid practical confidence this term.",
-      "Through steady commitment and active participation in {topic}, {name} has achieved praiseworthy progress.",
-      "Applying teacher demonstrations constructively to hands-on exercises in {topic}, {name} works with admirable enthusiasm."
+    "contextual": [
+      "During our lessons on {topic}, {name} has worked well and kept improving.",
+      "Over the term, {name} has become more confident in {topic}.",
+      "It has been good to see {name} grow in {topic} this term."
     ],
-    possessive: [
-      "{name}'s dependable work ethic and collaborative attitude have made {him} a valued participant in {topic}.",
-      "{name}'s progressive grasp of {topic} is evident in {his} well-structured exercises and thoughtful class contributions.",
-      "{name}'s dedication to mastering {topic} has resulted in steady, reliable academic achievement."
+    "possessive": [
+      "{name}'s work in {topic} has been good this term.",
+      "{name}'s understanding of {topic} has grown well.",
+      "{name}'s effort in {topic} is showing in the results."
     ],
-    trait: [
-      "A diligent and receptive learner, {name} engages purposefully during all theoretical and practical {topic} activities.",
-      "Constructive, focused, and hardworking, {name} regularly turns instructional guidance into working results in {topic}.",
-      "An enthusiastic contributor with a strong work ethic, {name} takes visible pride in {his} {topic} milestones."
+    "trait": [
+      "{name} is a hardworking learner who has done well in {topic}.",
+      "Focused and willing, {name} has made good progress in {topic}.",
+      "{name} takes learning seriously and it shows in {topic}."
     ]
   },
-  pass: {
-    direct: [
-      "{name} has developed a foundational grasp of {topic} and is making encouraging, observable progress.",
-      "{name} participates respectfully and demonstrates an authentic desire to learn during {topic} lessons.",
-      "{name} has completed core introductory tasks in {topic} with honest effort and steady commitment."
+  "pass": {
+    "direct": [
+      "{name} understands the basics of {topic} and is still building on them.",
+      "{name} is making steady progress in {topic}.",
+      "{name} has learnt the main starting points of {topic}."
     ],
-    contextual: [
-      "With structured guidance and patience, {name} has successfully consolidated basic procedures in {topic}.",
-      "Engaging cooperatively during hands-on exercises in {topic}, {name} responds positively to direct instructor support.",
-      "Showing steady resilience when encountering new technical ideas, {name} continues to develop in {topic}."
+    "contextual": [
+      "With some guidance in class, {name} has learnt the basics of {topic}.",
+      "Over the term, {name} has begun to feel more at home with {topic}.",
+      "{name} has kept going with {topic}, even when it was not easy."
     ],
-    possessive: [
-      "{name}'s earnest attitude in {topic} provides a solid springboard for further conceptual consolidation.",
-      "{name}'s practical curiosity is clearly growing, especially when tackling visual walkthroughs in {topic}.",
-      "{name}'s steady classroom engagement reflects a commendable willingness to develop competence in {topic}."
+    "possessive": [
+      "{name}'s understanding of {topic} is growing step by step.",
+      "{name}'s work in {topic} is improving.",
+      "{name}'s effort in {topic} is a good base to build on."
     ],
-    trait: [
-      "An earnest and respectful learner, {name} welcomes constructive direction and completes foundational {topic} activities.",
-      "Gentle and determined, {name} shows developing confidence whenever guided through practical {topic} workflows.",
-      "A cooperative learner, {name} benefits from structured pacing and maintains a positive outlook in {topic}."
+    "trait": [
+      "{name} is willing to learn and has picked up the basics of {topic}.",
+      "Polite and willing, {name} is making progress in {topic}.",
+      "{name} responds well when shown how to do something in {topic}."
     ]
   },
-  support: {
-    direct: [
-      "{name} demonstrates a warm willingness to learn and responds constructively to individual support in {topic}.",
-      "{name} shows encouraging curiosity during visual demonstrations and practical walkthroughs in {topic}.",
-      "{name} maintains an earnest attitude in class and welcomes step-by-step assistance when working on {topic}."
+  "support": {
+    "direct": [
+      "{name} is still finding {topic} difficult, but is willing to learn.",
+      "{name} is at the early stage of learning {topic}.",
+      "{name} has made a small start with {topic} and needs more support."
     ],
-    contextual: [
-      "With patient, sequential scaffolding, {name} participates cooperatively in introductory {topic} exercises.",
-      "When supported with clear visual demonstrations, {name} works diligently to complete basic {topic} tasks.",
-      "Through consistent teacher check-ins, {name} has begun building familiarity with introductory {topic} workflows."
+    "contextual": [
+      "With close help from the teacher, {name} can follow the first steps of {topic}.",
+      "{name} does better in {topic} when each step is shown slowly.",
+      "This term, {name} has begun to learn the first ideas in {topic}."
     ],
-    possessive: [
-      "{name}'s positive receptiveness to one-on-one coaching creates an encouraging starting point for growth in {topic}.",
-      "{name}'s cooperative nature during lessons allows {him} to follow guided instructions in {topic} calmly.",
-      "{name}'s genuine willingness to try ensures that with structured practice, progress in {topic} will follow."
+    "possessive": [
+      "{name}'s willingness to try is a good place to start in {topic}.",
+      "{name}'s confidence in {topic} is still growing.",
+      "{name}'s progress in {topic} is slow for now, but it can improve with help."
     ],
-    trait: [
-      "Receptive and well-mannered, {name} engages best in {topic} when given concise step-by-step milestones.",
-      "A patient learner, {name} works cooperatively alongside teachers to navigate unfamiliar concepts in {topic}.",
-      "Encouraging in effort, {name} shows genuine appreciation for structured reinforcement in {topic}."
+    "trait": [
+      "{name} accepts help well and is beginning to learn {topic}.",
+      "{name} is a pleasant learner who needs more time with {topic}.",
+      "{name} listens when guided and is starting to learn {topic}."
     ]
   }
 };
@@ -260,136 +269,136 @@ const OPENING_STRUCTURES: Record<PerformanceBand, {
 // ============================================================================
 
 const DOMAIN_TECHNICAL_EVIDENCE: Record<DomainType, Record<PerformanceBand, string[]>> = {
-  python: {
-    distinction: [
-      "{He} demonstrates sharp algorithmic reasoning, independently designing clean functions, conditionals, and logical control flow.",
-      "{His} code structure is concise and readable, showing a strong grasp of variable scopes, data structures, and debugging syntax.",
-      "{He} quickly pinpoints logic bugs and refactors scripts with impressive technical independence."
+  "python": {
+    "distinction": [
+      "{He} can plan a short program, write it and fix most mistakes without help.",
+      "{His} code is neat and easy to follow.",
+      "{He} explains clearly what each part of the code does."
     ],
-    merit: [
-      "{He} writes functional Python code with good command of basic syntax, loops, and conditional statements.",
-      "{His} programming logic has become noticeably cleaner, especially when translating problem statements into code.",
-      "{He} actively tests {his} programs, identifying syntax errors with increasing confidence."
+    "merit": [
+      "{He} can write short Python programs and use loops and conditions well.",
+      "{He} reads error messages and usually finds the mistake.",
+      "{His} code is getting neater with every lesson."
     ],
-    pass: [
-      "{He} can implement basic Python commands and follow guided syntax patterns with reasonable success.",
-      "{He} is gaining familiarity with variable assignment and step-by-step code execution.",
-      "With teacher prompts, {he} successfully troubleshoots simple indentation and syntax mismatches."
+    "pass": [
+      "{He} can write simple Python commands and follow a worked example.",
+      "{He} is learning to use variables and run code step by step.",
+      "With a little help, {he} can fix simple typing mistakes in code."
     ],
-    support: [
-      "{He} benefits from step-by-step guidance when typing code and identifying missing brackets or indentation.",
-      "{He} is beginning to recognize the connection between written instructions and Python execution.",
-      "Visual syntax reminders and structured templates help {him} complete starter coding tasks."
+    "support": [
+      "{He} can type a short program when shown each step.",
+      "{He} is learning how a written instruction becomes something the computer does.",
+      "{He} does best with a worked example to follow."
     ]
   },
-  scratch: {
-    distinction: [
-      "{He} architected intricate interactive scripts, mastering broadcast triggers, variables, and multi-sprite synchronization.",
-      "{His} creative animations and games demonstrate sophisticated event handling and modular block logic.",
-      "{He} naturally explores advanced mechanics, such as clone management and collision detection, with flair."
+  "scratch": {
+    "distinction": [
+      "{He} builds games and animations with many parts that work well together.",
+      "{He} tries new blocks alone and works out what they do.",
+      "{His} Scratch projects are creative and well planned."
     ],
-    merit: [
-      "{He} creates colorful, responsive projects utilizing loops, costume changes, and conditional sensing blocks effectively.",
-      "{His} project layouts exhibit clear storytelling and methodical sequencing of block commands.",
-      "{He} troubleshoots event timing thoughtfully to ensure smooth gameplay and sprite transitions."
+    "merit": [
+      "{He} uses loops, costumes and sensing blocks well in {his} projects.",
+      "{His} projects tell a clear story and run smoothly.",
+      "{He} tests {his} project and fixes what does not work."
     ],
-    pass: [
-      "{He} connects basic movement and event blocks accurately to create working mini-animations.",
-      "{He} understands how to sequence actions and change sprite backdrops using core blocks.",
-      "With guided demonstrations, {he} modifies existing scripts to incorporate sound and character movement."
+    "pass": [
+      "{He} can join movement and event blocks to make a simple animation.",
+      "{He} can change costumes and backdrops and put actions in order.",
+      "With a little help, {he} can add sound and movement to a project."
     ],
-    support: [
-      "{He} participates happily in guided block placement, following visual tutorials to animate characters.",
-      "Step-by-step modeling helps {him} pair green-flag events with simple movement commands.",
-      "Repetitive hands-on practice helps {him} locate and snap blocks together with increasing ease."
+    "support": [
+      "{He} enjoys making characters move when shown the blocks to use.",
+      "{He} can start a project with the green flag and is learning what comes next.",
+      "{He} is learning where to find each block and how they join together."
     ]
   },
-  web: {
-    distinction: [
-      "{He} crafts semantic HTML structures and stylish CSS layouts with keen attention to visual hierarchy and responsiveness.",
-      "{His} web pages display mature styling, intuitive navigation, and clean, well-organized code architecture.",
-      "{He} demonstrates an advanced eye for design aesthetics while adhering strictly to modern web conventions."
+  "web": {
+    "distinction": [
+      "{He} builds clean web pages that are easy to read and use.",
+      "{His} pages are well arranged and look good on the screen.",
+      "{He} chooses colours, text and layout with care."
     ],
-    merit: [
-      "{He} effectively applies styling rules, colors, and typography to build attractive, well-ordered web pages.",
-      "{His} grasp of HTML elements and CSS selectors allows {him} to assemble functional page sections confidently.",
-      "{He} works systematically through layout exercises, testing changes across browser previews diligently."
+    "merit": [
+      "{He} uses HTML and CSS well to build a tidy page.",
+      "{He} checks {his} page in the browser and fixes what looks wrong.",
+      "{His} pages are getting better arranged each time."
     ],
-    pass: [
-      "{He} constructs basic web pages using heading, paragraph, image, and container tags accurately.",
-      "{He} applies basic color and font styles using CSS, showing growing appreciation for presentation.",
-      "With structured code templates, {he} links stylesheets and structures content cleanly."
+    "pass": [
+      "{He} can build a simple page with headings, text and pictures.",
+      "{He} can change colours and fonts with CSS.",
+      "With an example to follow, {he} can put together a neat page."
     ],
-    support: [
-      "{He} follows visual tutorials to insert headings and images, benefiting from guided tag placement.",
-      "Practice with opening and closing tags has helped {him} build confidence in basic web formatting.",
-      "Clear code snippets allow {him} to see how styling choices change the appearance of web elements."
+    "support": [
+      "{He} can add headings and pictures when guided.",
+      "{He} is learning how opening and closing tags work.",
+      "{He} is beginning to see how a change in the code changes the page."
     ]
   },
-  robotics: {
-    distinction: [
-      "{He} bridges hardware and software seamlessly, programming sensors and actuators with methodical accuracy.",
-      "{His} circuit assemblies and microcontroller logic demonstrate sophisticated troubleshooting and engineering insight.",
-      "{He} takes the lead in testing real-world hardware responses, iterating on pin configurations with patience."
+  "robotics": {
+    "distinction": [
+      "{He} connects parts correctly and writes code that makes them respond as planned.",
+      "When something does not work, {he} checks the wiring and code calmly and finds the fault.",
+      "{He} handles the kit with care and tests every step."
     ],
-    merit: [
-      "{He} successfully wires sensors and writes control scripts that react predictably to environmental inputs.",
-      "{His} hands-on laboratory discipline is exemplary, maintaining organized hardware setups throughout.",
-      "{He} tests microcontroller reactions methodically, resolving loose connections with good diagnostic skill."
+    "merit": [
+      "{He} can connect sensors and write code that reacts to them.",
+      "{He} looks after the kit and keeps {his} work area tidy.",
+      "{He} finds loose connections and fixes them well."
     ],
-    pass: [
-      "{He} connects fundamental electronic components and downloads starter scripts onto microcontrollers safely.",
-      "{He} understands basic input-output relationships such as LED blink patterns and push-button triggers.",
-      "With instructor supervision, {he} reads basic wiring diagrams and connects breadboard leads."
+    "pass": [
+      "{He} can connect simple parts and load a starter program.",
+      "{He} understands how a button or sensor can switch something on.",
+      "With guidance, {he} can follow a simple wiring picture."
     ],
-    support: [
-      "{He} participates enthusiastically during physical demonstrations, handling hardware tools with care.",
-      "Guided circuit walkthroughs help {him} identify pins, jumper wires, and ground connections.",
-      "Patience and step-by-step assistance enable {him} to observe how sensor readings trigger actions."
+    "support": [
+      "{He} enjoys the practical lessons and handles the kit with care.",
+      "{He} is learning the names of the parts and where each wire goes.",
+      "{He} can build a simple circuit when guided step by step."
     ]
   },
-  design: {
-    distinction: [
-      "{He} creates visually striking digital assets with professional-level layout balance, color harmony, and typography.",
-      "{His} design thinking is sophisticated, incorporating user empathy and iterative wireframing into each piece.",
-      "{He} masters tool layers, vector curves, and asset exporting with creative confidence and speed."
+  "design": {
+    "distinction": [
+      "{His} designs are well balanced, with good use of colour and text.",
+      "{He} plans a design before starting and improves it after feedback.",
+      "{He} uses the design tools with speed and confidence."
     ],
-    merit: [
-      "{He} produces balanced digital compositions with good understanding of contrast, margins, and palette choices.",
-      "{His} creative projects reflect thoughtful planning, neat layer grouping, and consistent aesthetic polish.",
-      "{He} uses digital canvas tools purposefully, refining visual details according to project briefs."
+    "merit": [
+      "{He} makes neat designs with a good choice of colours.",
+      "{He} plans {his} work and follows the brief.",
+      "{He} goes back to improve small details in {his} designs."
     ],
-    pass: [
-      "{He} utilizes core design tools to crop, align, and apply basic color schemes to digital posters and graphics.",
-      "{He} is developing an awareness of visual layout rules and text placement on screen.",
-      "With visual templates, {he} combines graphic elements into neat and communicative final outputs."
+    "pass": [
+      "{He} can use the main tools to make a simple poster.",
+      "{He} is learning where to place text and pictures on a page.",
+      "With an example to follow, {he} can make a neat design."
     ],
-    support: [
-      "{He} explores creative tools enthusiastically, experimenting with shape placement and color fills.",
-      "Clear step-by-step instructions help {him} navigate software menus and layer selections.",
-      "Teacher assistance enables {him} to organize design components neatly on the workspace."
+    "support": [
+      "{He} enjoys trying out shapes and colours.",
+      "{He} is learning where to find each tool.",
+      "With help, {he} can arrange a simple design neatly."
     ]
   },
-  general: {
-    distinction: [
-      "{He} exhibits exceptional analytical prowess, dissecting complex technical problems into elegant, workable solutions.",
-      "{His} assignments reflect meticulous research, thorough documentation, and a sophisticated conceptual foundation.",
-      "{He} routinely extends project specifications, demonstrating genuine intellectual curiosity and initiative."
+  "general": {
+    "distinction": [
+      "{He} works through hard tasks calmly and usually finds {his} own answer.",
+      "{His} work is careful, complete and well presented.",
+      "{He} often does more than the task asks for."
     ],
-    merit: [
-      "{He} works through computing exercises with commendable discipline, accuracy, and clear practical understanding.",
-      "{His} technical fluency is progressing well, supported by consistent effort and insightful questions.",
-      "{He} translates theoretical concepts into practical solutions with dependable consistency."
+    "merit": [
+      "{He} works with care and finishes tasks well.",
+      "{He} asks good questions and uses the answers in {his} work.",
+      "{He} can use what was taught in class in a new task."
     ],
-    pass: [
-      "{He} demonstrates steady application of core digital principles, completing required deliverables reliably.",
-      "{He} shows observable growth in navigating computing interfaces and following technical instructions.",
-      "With consistent encouragement, {he} solves structured practical exercises with rising confidence."
+    "pass": [
+      "{He} can finish most tasks after seeing an example.",
+      "{He} follows instructions better now than at the start.",
+      "With encouragement, {he} completes the practical work."
     ],
-    support: [
-      "{He} participates actively in guided activities and benefits from structured, sequential walkthroughs.",
-      "{He} shows an earnest commitment to improving {his} digital literacy and classroom workflow.",
-      "Consistent individual support helps {him} solidify foundational computing concepts."
+    "support": [
+      "{He} takes part when guided and does better one step at a time.",
+      "{He} is trying to improve and needs regular support.",
+      "{He} is learning the basics with help from the teacher."
     ]
   }
 };
@@ -399,30 +408,30 @@ const DOMAIN_TECHNICAL_EVIDENCE: Record<DomainType, Record<PerformanceBand, stri
 // ============================================================================
 
 const ARCHETYPE_SYNTHESIS: Record<StudentArchetype, string[]> = {
-  tinkerer: [
-    "{His} natural instinct to experiment and learn through direct hands-on testing is a formidable asset.",
-    "{He} learns best when building, and {his} enthusiasm during practical workshop time is truly contagious.",
-    "This strong hands-on intuition allows {him} to solve real-world problems with practical creativity."
+  "tinkerer": [
+    "{He} learns best by doing, and practical work is where {he} shines.",
+    "{He} is strongest when building and testing things.",
+    "Practical work is clearly {his} strong side."
   ],
-  theorist: [
-    "{His} capacity to grasp abstract concepts quickly provides a rock-solid foundation for future technical growth.",
-    "{He} thinks deeply before executing, displaying an analytical patience that serves {him} exceptionally well.",
-    "This strong conceptual foundation enables {him} to reason through unfamiliar scenarios with poise."
+  "theorist": [
+    "{He} understands new ideas quickly and explains them well.",
+    "{His} written work is a real strength.",
+    "{He} thinks a problem through before starting."
   ],
-  diligent: [
-    "{His} dependable punctuality, organized habits, and sustained focus set an inspiring standard for the entire class.",
-    "{His} consistent preparation and earnest work ethic ensure continuous, uninterrupted mastery of each milestone.",
-    "{He} models exemplary academic citizenship, approaching every task with personal pride and accountability."
+  "diligent": [
+    "{He} works hard and hands in good work regularly.",
+    "{He} can be relied on to do {his} work and do it well.",
+    "{His} steady effort sets a good example in class."
   ],
-  creative: [
-    "{His} inventive imagination and willingness to explore unconventional ideas infuse {his} projects with authentic flair.",
-    "{He} brings fresh creative perspective to technical tasks, frequently surprising us with unique implementations.",
-    "This blend of creative courage and technical curiosity positions {him} for exciting future breakthroughs."
+  "creative": [
+    "{He} brings {his} own ideas to every project.",
+    "{His} projects are original and fun to look at.",
+    "{He} likes to try a different way of doing things."
   ],
-  balanced: [
-    "{He} balances theoretical comprehension with practical execution harmoniously across all course units.",
-    "{His} all-round consistency and calm focus allow {him} to navigate diverse challenges with steady confidence.",
-    "{He} maintains a well-rounded academic standard that reflects both intellectual discipline and positive attitude."
+  "balanced": [
+    "{He} does equally well in written and practical work.",
+    "{His} work is steady across the course.",
+    "{He} keeps an even standard in all parts of the course."
   ]
 };
 
@@ -435,106 +444,140 @@ const GROWTH_OPENING_ARCHITECTURES: Record<PerformanceBand, {
   methodical: string[];
   encouraging: string[];
 }> = {
-  distinction: {
-    forward: [
-      "To stretch {his} capabilities toward mastery, {name} is encouraged to tackle open-ended extension challenges in {topic}.",
-      "To further elevate {his} impressive skill set, {name} should explore advanced algorithmic optimization and self-directed projects in {topic}.",
-      "We recommend that {name} channel {his} strong aptitude into designing complex multi-tier projects that test {his} architectural planning in {topic}."
+  "distinction": {
+    "forward": [
+      "{name} is ready for harder tasks in {topic}.",
+      "The next step for {name} is a bigger project in {topic}.",
+      "We would like {name} to try a {topic} project of {his} own."
     ],
-    methodical: [
-      "Looking ahead, {name} will benefit from documenting {his} code architectures systematically and mentoring classmates during lab workshops.",
-      "Developing a habit of writing comprehensive test cases and stress-testing edge scenarios will further refine {name}'s {topic} solutions.",
-      "Exploring real-world industry patterns and modular frameworks will provide {name} with an exciting new creative canvas in {topic}."
+    "methodical": [
+      "{name} can grow further by explaining {his} work to others.",
+      "{name} should test {his} work in more than one way before calling it finished.",
+      "{name} can now start planning {his} work on paper before beginning."
     ],
-    encouraging: [
-      "With {his} outstanding natural aptitude, {name} is primed to take on competitive coding problems and ambitious portfolio projects.",
-      "{name} has unlimited potential in this field; maintaining {his} current standard of curiosity will yield exceptional future achievements.",
-      "Channeling {his} creative instincts into longer-term, independent software projects will accelerate {name}'s transition to true expertise."
+    "encouraging": [
+      "{name} has done so well that we want to keep {him} challenged.",
+      "We would love to see {name} enter a coding or STEM competition.",
+      "{name} should keep up the good work and keep asking questions."
     ]
   },
-  merit: {
-    forward: [
-      "{name} will make even greater strides by dedicating regular time to independent practical problem-solving in {topic}.",
-      "To elevate {his} performance to distinction level, {name} should focus on double-checking edge cases and fine syntactic details.",
-      "We encourage {name} to push {him}self toward tackling unfamiliar problems independently before consulting hints in {topic}."
+  "merit": {
+    "forward": [
+      "{name} is close to the top grades and can get there with more practice in {topic}.",
+      "To move up, {name} should check {his} work carefully before handing it in.",
+      "We encourage {name} to try hard questions alone before asking for help."
     ],
-    methodical: [
-      "Establishing a habit of planning algorithms with sketches or pseudocode before coding will greatly enhance {name}'s efficiency.",
-      "Reviewing and refining completed tasks will help {name} identify optimization opportunities and solidify {his} technical depth.",
-      "{name} is encouraged to voice {his} reasoning more assertively during class discussions to sharpen {his} technical vocabulary."
+    "methodical": [
+      "{name} will work faster by planning the steps before starting.",
+      "Going back over finished work will help {name} spot small mistakes.",
+      "{name} should speak up more in class and explain {his} thinking."
     ],
-    encouraging: [
-      "{name} possesses strong momentum; building confidence in troubleshooting unfamiliar errors will propel {him} to the top tier.",
-      "With slightly greater attention to structured revision, {name} has every capability required to achieve consistent distinction grades.",
-      "We are excited by {name}'s trajectory and encourage {him} to maintain this commendable dedication in future modules."
+    "encouraging": [
+      "{name} is doing well and can do even better next term.",
+      "With a little more revision, {name} can reach the top grades.",
+      "We are pleased with {name}'s progress and want to see it continue."
     ]
   },
-  pass: {
-    forward: [
-      "{name} will benefit immensely from establishing a dedicated revision routine to reinforce core {topic} principles.",
-      "We advise {name} to ask questions promptly whenever an instruction or technical concept in {topic} feels ambiguous.",
-      "Greater consistency in hands-on practice at home will help {name} build both fluency and operational speed in {topic}."
+  "pass": {
+    "forward": [
+      "{name} needs more regular practice in {topic}.",
+      "{name} should ask for help as soon as something in {topic} is not clear.",
+      "A little {topic} practice at home each week will help {name}."
     ],
-    methodical: [
-      "Reviewing lesson notes immediately following each session will help {name} retain foundational definitions and workflows.",
-      "Breaking larger tasks into bite-sized, sequential steps will prevent {name} from feeling overwhelmed during multi-stage projects.",
-      "Keeping a personal glossary of technical terms will boost {name}'s confidence during assessments and written evaluations."
+    "methodical": [
+      "Reading class notes the same day will help {name} remember more.",
+      "{name} will find big tasks easier by doing one small part at a time.",
+      "Keeping a list of new words and their meanings will help {name} in tests."
     ],
-    encouraging: [
-      "{name} has shown genuine capacity to succeed; regular practice will soon make these technical procedures second nature.",
-      "With steady self-belief and persistent effort, {name} can comfortably turn developing skills into secure competencies.",
-      "We warmly encourage {name} to keep taking positive risks in class, knowing that mistakes are natural steps in learning."
+    "encouraging": [
+      "{name} can do well in this subject with regular practice.",
+      "{name} is capable of more than the result shows.",
+      "{name} should not be afraid of mistakes, because they are part of learning."
     ]
   },
-  support: {
-    forward: [
-      "{name} requires focused, ongoing revision of fundamental building blocks in {topic} to bridge conceptual gaps.",
-      "We strongly encourage {name} to practice basic {topic} exercises in short, regular intervals to build self-assurance.",
-      "Consistent lesson attendance and closer adherence to instructions will be instrumental in {name}'s progress."
+  "support": {
+    "forward": [
+      "{name} needs to go back over the basics of {topic}.",
+      "{name} needs short, regular practice in {topic} at home.",
+      "{name} needs extra help with {topic} next term."
     ],
-    methodical: [
-      "{name} will make substantial gains by taking structured notes and confirming each practical step with the teacher.",
-      "Re-attempting guided classroom exercises independently at home will help cement essential computer operations.",
-      "Focusing on one clear milestone at a time will allow {name} to build steady confidence without cognitive overload."
+    "methodical": [
+      "{name} should take one step at a time and check each step with the teacher.",
+      "Doing the class examples again at home will help {name}.",
+      "{name} should finish one small task before starting another."
     ],
-    encouraging: [
-      "With patient support and regular practice, {name} has every ability to make meaningful, rewarding progress in {topic}.",
-      "Every small practice session counts; celebrating incremental victories will help {name} flourish in upcoming lessons.",
-      "{name}'s positive attitude is a great foundation, and we are committed to helping {him} grow {his} digital competence."
+    "encouraging": [
+      "With patience and regular practice, {name} can improve in {topic}.",
+      "Please praise {name} for each small step forward at home.",
+      "We will keep supporting {name}, and help at home will make a difference."
     ]
   }
 };
 
 const COMPONENT_GROWTH_TARGETS: Record<ComponentType, string[]> = {
-  practical: [
-    "Spending more dedicated time practicing hands-on implementation will turn theoretical ideas into effortless muscle memory.",
-    "Building personal mini-projects will help {him} overcome initial hesitations when facing blank development environments.",
-    "Focusing on systematic debugging and testing will significantly enhance the durability and polish of {his} solutions."
+  "practical": [
+    "More hands-on practice will help.",
+    "Building one small project at home would be good practice.",
+    "Testing each part before moving to the next will make {his} work stronger."
   ],
-  theory: [
-    "Regularly reviewing technical vocabulary and principles will ensure that {his} written evaluations match {his} practical skills.",
-    "Summarizing key concepts in {his} own words will make abstract technical ideas much easier to retain and apply.",
-    "Devoting focused study time to conceptual definitions will give {him} a stronger foundation for upcoming formal assessments."
+  "theory": [
+    "Reading the notes again before each lesson will help with written work.",
+    "Explaining each idea in {his} own words will help {him} remember it.",
+    "A few minutes of revision each evening will help in written tests."
   ],
-  classwork: [
-    "Engaging more proactively in classroom discussions will help {him} clarify doubts before they accumulate into roadblocks.",
-    "Maintaining undivided focus during step-by-step demonstrations will prevent missed instructions and rework.",
-    "Actively volunteering answers and asking questions will accelerate {his} confidence in the subject."
+  "classwork": [
+    "Taking a more active part in class will help.",
+    "Listening closely when the teacher shows an example will save time later.",
+    "Asking questions during the lesson will help {him} keep up."
   ],
-  assignments: [
-    "Completing and submitting all assigned tasks on schedule will reinforce classroom learning effectively.",
-    "Treating homework as valuable rehearsal will ensure that new concepts are cemented firmly in long-term memory.",
-    "Setting aside a set study hour each week will foster the personal discipline needed for sustained achievement."
+  "assignments": [
+    "Handing in every assignment on time will help.",
+    "Doing homework regularly will make new lessons easier.",
+    "A set time for homework each week would help."
   ],
-  attendance: [
-    "Maintaining regular, punctual attendance is essential to preserve learning momentum and avoid missing key topics.",
-    "Minimizing absences will ensure {he} does not fall behind during sequential curriculum milestones.",
-    "Being present and focused in every lesson will naturally bolster {his} mastery and grades."
+  "attendance": [
+    "Coming to every lesson will help {him} keep up.",
+    "Missing fewer lessons will make a real difference.",
+    "Any missed lesson should be caught up quickly."
   ],
-  assessment: [
-    "Practicing timed quizzes and past review questions will build the calmness needed during formal assessments.",
-    "Carefully reading every rubric requirement before starting an assessment will prevent avoidable mark deductions.",
-    "Reviewing corrected tests and revising identified weak areas will ensure steady upward progress."
+  "assessment": [
+    "Practising past questions will help in the next test.",
+    "Reading each question twice before answering will help in tests.",
+    "Going over corrected tests will show {him} what to work on."
+  ]
+};
+
+/** Used when no single part of the work stands out as the weak one. */
+const GENERAL_GROWTH_TARGETS = [
+  "A little practice at home each week will help.",
+  "Going over class work again at home will help.",
+  "Asking a question whenever something is not clear will help.",
+];
+
+const COMPONENT_STRENGTHS: Record<ComponentType, string[]> = {
+  "practical": [
+    "Practical work was {his} strongest area.",
+    "{He} did best in the practical work."
+  ],
+  "theory": [
+    "Written work was {his} strongest area.",
+    "{He} did best in the written examination."
+  ],
+  "classwork": [
+    "Class exercises were {his} strongest area.",
+    "{He} did best in the class exercises."
+  ],
+  "assignments": [
+    "Homework was {his} strongest area.",
+    "{He} did best in the homework and assignments."
+  ],
+  "attendance": [
+    "{He} came to lessons regularly.",
+    "{His} attendance was good."
+  ],
+  "assessment": [
+    "Class tests were {his} strongest area.",
+    "{He} did best in the class tests."
   ]
 };
 
@@ -552,8 +595,7 @@ export function generatePredictiveComments(input: WarehouseStudentInput): {
   const score = input.overallScore ?? (input.theoryScore ?? 70);
   const band = determinePerformanceBand(score);
   const domain = detectDomain(topic, input.courseName || '');
-  const archetype = detectArchetype(input);
-  const { weakest } = findKeyComponents(input);
+  const { strongest, weakest } = findKeyComponents(input);
 
   // Multi-tier deterministic seed so every student gets a stable, unique fingerprint
   const seed = hashString(
@@ -565,7 +607,7 @@ export function generatePredictiveComments(input: WarehouseStudentInput): {
   );
 
   // --------------------------------------------------------------------------
-  // STRENGTH GENERATION (3-tier personalized synthesis)
+  // STRENGTH GENERATION (an opening, then what the scores show)
   // --------------------------------------------------------------------------
 
   const openingStyles: Array<keyof typeof OPENING_STRUCTURES['distinction']> = [
@@ -575,23 +617,11 @@ export function generatePredictiveComments(input: WarehouseStudentInput): {
   const openLeads = OPENING_STRUCTURES[band][chosenStyle];
   const s1 = renderTemplate(openLeads[seed % openLeads.length], name, p, topic);
 
-  let s2 = '';
-  if (input.qualifiers?.projects && input.qualifiers.projects.length > 5) {
-    s2 = renderTemplate("{His} work on projects (" + input.qualifiers.projects + ") demonstrates admirable commitment and creativity.", name, p, topic);
-  } else if (input.qualifiers?.classwork && input.qualifiers.classwork.length > 5) {
-    s2 = renderTemplate("{He} is recognized as a " + input.qualifiers.classwork.toLowerCase() + " who brings positive energy to classroom tasks.", name, p, topic);
-  } else {
-    const domainEvidence = DOMAIN_TECHNICAL_EVIDENCE[domain][band];
-    s2 = renderTemplate(domainEvidence[(seed + 1) % domainEvidence.length], name, p, topic);
-  }
+  // Only say what the recorded scores show. Without them, speak about the course.
+  const s2List = strongest && band !== 'support' ? COMPONENT_STRENGTHS[strongest] : DOMAIN_TECHNICAL_EVIDENCE[domain][band];
+  const s2 = renderTemplate(s2List[(seed + 1) % s2List.length], name, p, topic);
 
-  let s3 = '';
-  if (band === 'distinction' || band === 'merit' || archetype !== 'balanced') {
-    const synList = ARCHETYPE_SYNTHESIS[archetype];
-    s3 = renderTemplate(synList[(seed + 2) % synList.length], name, p, topic);
-  }
-
-  const fullStrengths = [s1, s2, s3].filter(Boolean).join(' ').trim();
+  const fullStrengths = [s1, s2].filter(Boolean).join(' ').trim();
 
   // --------------------------------------------------------------------------
   // GROWTH GENERATION (Constructive, domain-aware & targeted)
@@ -605,13 +635,11 @@ export function generatePredictiveComments(input: WarehouseStudentInput): {
   const g1 = renderTemplate(gLeads[(seed + 4) % gLeads.length], name, p, topic);
 
   let g2 = '';
-  if (Array.isArray(input.recommendations) && input.recommendations.length > 0 && input.recommendations[0]?.trim()) {
-    const rec = input.recommendations[0].trim().replace(/^the student should /i, '').replace(/\.$/, '');
-    g2 = 'Specifically, focusing on ' + rec + ' will yield immediate, tangible improvement.';
-  } else if (input.qualifiers?.homework && input.qualifiers.homework.toLowerCase().includes('inconsistent')) {
-    g2 = renderTemplate("Establishing a more consistent homework routine will provide the regular reinforcement {he} needs.", name, p, topic);
+  const recommendation = Array.isArray(input.recommendations) ? String(input.recommendations[0] ?? '') : '';
+  if (recommendation.trim()) {
+    g2 = recommendationSentence(recommendation, name, p);
   } else {
-    const targetList = COMPONENT_GROWTH_TARGETS[weakest];
+    const targetList = weakest ? COMPONENT_GROWTH_TARGETS[weakest] : GENERAL_GROWTH_TARGETS;
     g2 = renderTemplate(targetList[(seed + 5) % targetList.length], name, p, topic);
   }
 
@@ -674,7 +702,7 @@ export function getGrowthBankSuggestions(input: WarehouseStudentInput): string[]
   const { weakest } = findKeyComponents(input);
 
   const architectures = GROWTH_OPENING_ARCHITECTURES[band];
-  const targets = COMPONENT_GROWTH_TARGETS[weakest];
+  const targets = weakest ? COMPONENT_GROWTH_TARGETS[weakest] : GENERAL_GROWTH_TARGETS;
 
   const results: string[] = [];
 

@@ -16,7 +16,7 @@ import { brandContact } from '@/config/brand';
 import { parseScoreAuthority, progressReportComplement } from '@/lib/reports/complement';
 import { formatHostMark, formatHostTotalWithPercent, hostLearningEvidence, hostSchoolScoreboard } from '@/lib/academic/host-marks';
 import { resolveReportClassIdentity } from '@/lib/reports/class-identity';
-import { allocateBalancedAcademicScores, buildConsolidatedHabits, isCorePriorityMetric, learningHabitBand, splitReportMetrics } from '@/lib/reports/clarity';
+import { allocateBalancedAcademicScores, attendanceRecordText, buildConsolidatedHabits, cardComment, cardCommentFontSize, COMMENT_HEADINGS, isCorePriorityMetric, learningHabitBand, splitReportMetrics } from '@/lib/reports/clarity';
 import { ReportScoreRing } from '@/components/reports/ReportScoreRing';
 
 interface PrintableReportProps {
@@ -42,6 +42,7 @@ const getWAECGrade = (score: number) => {
 const C = {
     black:     '#121212',
     accent:    '#FF914D',
+    accentInk: '#B4470F', // the same orange, dark enough to read as text on white paper
     white:     '#ffffff',
     slate50:   '#f8fafc',
     slate100:  '#f1f5f9',
@@ -88,7 +89,7 @@ export default function PrintableReport({ report, orgSettings }: PrintableReport
         { label: copy.classwork, value: learning.classwork, note: report.participation_grade?.trim() || null },
         { label: copy.practical, value: learning.practical, note: report.projects_grade?.trim() || null },
         { label: copy.assignments, value: learning.assignments, note: report.homework_grade?.trim() || null },
-        { label: copy.attendance, value: learning.attendance, note: null },
+        { label: copy.attendance, value: learning.attendance, note: attendanceRecordText(em) },
     ].filter((row) => row.value != null || Boolean(row.note));
     const overall = board
         ? (board.total?.percent ?? 0)
@@ -96,37 +97,47 @@ export default function PrintableReport({ report, orgSettings }: PrintableReport
             ? Math.round(Number(report.overall_score))
             : computed);
     const grade = getWAECGrade(overall);
+    const commentSize = cardCommentFontSize(11, report.key_strengths, report.areas_for_growth);
     const showScores = reportHasDisplayableScores(report) || !!board;
     const clsIdentity = resolveReportClassIdentity({
         studentGrade: report.student_grade,
         sectionClass: report.section_class,
     });
+    const isSchoolTerm = ['basic', 'secondary', 'unified', 'school'].includes(report.school_section ?? '');
+    const termText = [report.report_term, report.report_period].filter(Boolean).join(' · ');
+    // Only what is known. An empty detail is left out instead of printing a dash.
     const identityFields = [
-        { label: 'Programme', value: report.course_name || '—' },
-        ['basic', 'secondary', 'unified', 'school'].includes(report.school_section ?? '')
-            ? { label: 'Term', value: `${report.report_term || '—'}${report.report_period ? ` · ${report.report_period}` : ''}` }
-            : { label: 'Duration', value: (report.course_duration || report.report_term || '—') },
-        ...(clsIdentity.classLabel ? [{ label: 'Class', value: clsIdentity.classLabel }] : []),
-        ...(clsIdentity.sectionLabel || !clsIdentity.classLabel
-            ? [{ label: clsIdentity.classLabel ? 'Section' : 'Class / Section', value: clsIdentity.sectionLabel || clsIdentity.rawSection || '—' }]
+        { label: 'Course', value: report.course_name },
+        { label: 'Term', value: termText },
+        ...(!isSchoolTerm && report.course_duration && report.course_duration !== report.report_term
+            ? [{ label: 'Duration', value: report.course_duration }]
             : []),
-        ...(report.gender ? [{ label: 'Gender', value: report.gender.charAt(0).toUpperCase() + report.gender.slice(1) }] : []),
-    ];
+        { label: 'Class', value: clsIdentity.classLabel || clsIdentity.rawSection },
+        ...(clsIdentity.classLabel && clsIdentity.sectionLabel ? [{ label: 'Group', value: clsIdentity.sectionLabel }] : []),
+        { label: 'Teacher', value: report.instructor_name },
+        { label: 'Gender', value: report.gender ? report.gender.charAt(0).toUpperCase() + report.gender.slice(1) : '' },
+        { label: 'Topic this term', value: report.current_module },
+        { label: 'Next topic', value: report.next_module },
+    ].filter((field): field is { label: string; value: string } => Boolean(String(field.value ?? '').trim()));
+    const studentName = report.student_name?.trim() || 'Student name';
+    const nameSize = studentName.length > 34 ? 19 : studentName.length > 24 ? 22 : 26;
 
     const allMetrics = [
-        { key: 'theory' as const, label: showOnlyActive ? copy.theory : `${copy.theory} (${weight('theory')}%)`, value: theory, bar: C.black },
-        { key: 'practical' as const, label: showOnlyActive ? copy.practical : `${copy.practical} (${weight('practical')}%)`, value: practical, bar: C.accent },
-        { key: 'assignments' as const, label: showOnlyActive ? copy.assignments : `${copy.assignments} (${weight('assignments')}%)`, value: assignments, bar: C.black },
-        { key: 'attendance' as const, label: showOnlyActive ? copy.attendance : `${copy.attendance} (${weight('attendance')}%)`, value: attendance, bar: C.accent },
-        { key: 'classwork' as const, label: showOnlyActive ? copy.classwork : `${copy.classwork} (${weight('classwork')}%)`, value: classwork, bar: C.black },
-        { key: 'assessment' as const, label: showOnlyActive ? copy.assessment : `${copy.assessment} (${weight('assessment')}%)`, value: assessment, bar: C.accent },
+        { key: 'theory' as const, label: copy.theory, value: theory, bar: C.black },
+        { key: 'practical' as const, label: copy.practical, value: practical, bar: C.accent },
+        { key: 'assignments' as const, label: copy.assignments, value: assignments, bar: C.black },
+        { key: 'attendance' as const, label: copy.attendance, value: attendance, bar: C.accent },
+        { key: 'classwork' as const, label: copy.classwork, value: classwork, bar: C.black },
+        { key: 'assessment' as const, label: copy.assessment, value: assessment, bar: C.accent },
     ];
     const metrics = showOnlyActive ? allMetrics.filter((m) => activeSet.has(m.key)) : allMetrics;
     const { academic: academicMetrics, habits: habitMetrics } = splitReportMetrics(metrics);
     const consolidatedHabits = buildConsolidatedHabits({
         attendancePercent: habitMetrics[0]?.value ?? null,
+        attendanceRecord: attendanceRecordText(em),
         projectsNote: report.projects_grade,
         homeworkNote: report.homework_grade,
+        focusNote: report.participation_grade,
     });
 
     const hasPayment = report.fee_status && report.fee_status !== 'none';
@@ -185,7 +196,6 @@ export default function PrintableReport({ report, orgSettings }: PrintableReport
                     .printable-modern * {
                         box-sizing: border-box !important;
                     }
-                    .printable-modern h2 { font-size: 28px !important; line-height: 1.05 !important; }
                     .no-print { display: none !important; }
                 }
             ` }} />
@@ -195,70 +205,57 @@ export default function PrintableReport({ report, orgSettings }: PrintableReport
             {/* Inner border */}
             <div style={{ position: 'absolute', inset: '32px', border: `1px solid ${C.slate200}`, pointerEvents: 'none' }} />
 
-            {/* Header */}
+            {/* Header: who issued this, and what it is */}
             <div style={{
                 position: 'relative', zIndex: 10,
-                display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start',
-                borderBottom: `4px solid ${C.black}`, paddingBottom: '12px', marginBottom: '12px',
+                display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '18px',
+                borderBottom: `3px solid ${C.black}`, paddingBottom: '10px', marginBottom: '10px',
             }}>
-                <div style={{ display: 'flex', gap: '16px' }}>
-                    <div style={{ padding: '12px', background: C.black }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '14px', minWidth: 0 }}>
+                    <div style={{ padding: '9px', background: C.black, flexShrink: 0 }}>
                         <img
                             src={orgSettings?.logo_url || '/logo.png'}
                             alt="Logo"
                             crossOrigin="anonymous"
-                            style={{ width: '48px', height: '48px', objectFit: 'contain', filter: 'brightness(0) invert(1)' }}
+                            style={{ width: '44px', height: '44px', objectFit: 'contain', filter: 'brightness(0) invert(1)' }}
                             onError={e => { (e.target as HTMLImageElement).src = '/logo.png'; }}
                         />
                     </div>
-                    <div style={{ display: 'flex', flexDirection: 'column', justifyContent: 'center' }}>
-                        <h1 style={{ fontSize: '22px', fontWeight: 900, textTransform: 'uppercase', letterSpacing: '-0.04em', fontStyle: 'italic', lineHeight: 1, marginBottom: '4px', color: C.black }}>
+                    <div style={{ minWidth: 0 }}>
+                        <h1 style={{ fontSize: '20px', fontWeight: 900, letterSpacing: '-0.02em', lineHeight: 1.1, color: C.black, margin: 0 }}>
                             {orgSettings?.org_name || 'Rillcod Technologies'}
                         </h1>
-                        {report.school_name ? (
-                            <p style={{ fontSize: '11.5px', color: C.accent, fontWeight: 900, textTransform: 'uppercase', letterSpacing: '0.14em', marginBottom: '6px', lineHeight: 1.15 }}>
-                                {report.school_name}
-                            </p>
-                        ) : (
-                            <p style={{ fontSize: '10px', color: C.accent, fontWeight: 900, textTransform: 'uppercase', letterSpacing: '0.26em', marginBottom: '6px' }}>
-                                {orgSettings?.org_tagline || 'Excellence in Educational Technology'}
-                            </p>
-                        )}
-                        <div style={{ display: 'flex', gap: '16px', fontSize: '9.5px', fontWeight: 800, color: '#475569', textTransform: 'uppercase', letterSpacing: '0.16em' }}>
-                            <span>ID: {report.id?.slice(0, 8) || 'PREVIEW'}</span>
-                            <div style={{ width: '5px', height: '5px', background: '#94a3b8', borderRadius: '50%', marginTop: '5px' }} />
-                            <span>DATE: {today}</span>
-                        </div>
+                        <p style={{ fontSize: '12.5px', color: C.accentInk, fontWeight: 800, lineHeight: 1.25, margin: '3px 0 0' }}>
+                            {report.school_name || orgSettings?.org_tagline || 'Excellence in Educational Technology'}
+                        </p>
+                        <p style={{ fontSize: '9.5px', fontWeight: 600, color: C.slate600, margin: '3px 0 0' }}>
+                            {[orgSettings?.org_phone || brandContact.phoneShort, orgSettings?.org_email || brandContact.email].filter(Boolean).join('  ·  ')}
+                        </p>
                     </div>
                 </div>
-                <div style={{ textAlign: 'right', display: 'flex', flexDirection: 'column', alignItems: 'flex-end', gap: '16px' }}>
-                    <div style={{ padding: '10px 32px', background: C.black, color: C.white, fontSize: '12px', fontWeight: 900, textTransform: 'uppercase', letterSpacing: '0.4em', fontStyle: 'italic' }}>
+                <div style={{ textAlign: 'right', flexShrink: 0 }}>
+                    <div style={{ display: 'inline-block', padding: '7px 14px', background: C.black, color: C.white, fontSize: '13px', fontWeight: 900, letterSpacing: '0.02em', whiteSpace: 'nowrap' }}>
                         {copy.documentTitle}
                     </div>
+                    <p style={{ fontSize: '10px', fontWeight: 700, color: C.slate600, margin: '6px 0 0', whiteSpace: 'nowrap' }}>{today}</p>
                     {hasPayment && feeStyle && (
-                        <div style={{ display: 'flex', alignItems: 'center', gap: '16px', padding: '10px 20px', background: C.slate50, border: `1px solid ${C.slate200}` }}>
-                            <span style={{ fontSize: '10px', fontWeight: 900, color: C.slate400, textTransform: 'uppercase', letterSpacing: '0.1em' }}>STATUS: {feeStyle.label}</span>
-                            {report.fee_amount && <span style={{ fontSize: '14px', fontWeight: 900, fontStyle: 'italic', color: C.black }}>₦{report.fee_amount}</span>}
-                        </div>
+                        <p style={{ display: 'inline-block', margin: '5px 0 0', padding: '2px 8px', fontSize: '9.5px', fontWeight: 900, color: feeStyle.text, background: feeStyle.bg }}>
+                            {report.fee_label || 'Fees'}: {feeStyle.label}{report.fee_amount ? ` · ₦${report.fee_amount}` : ''}
+                        </p>
                     )}
                 </div>
             </div>
 
-            {/* Student Identity */}
-            <div style={{ position: 'relative', zIndex: 10, marginBottom: '8px' }}>
-                <div style={{ display: 'flex', alignItems: 'center', gap: '10px', marginBottom: '5px' }}>
-                    <div style={{ width: '28px', height: '3px', background: C.accent }} />
-                    <p style={{ fontSize: '10px', fontWeight: 900, color: '#475569', textTransform: 'uppercase', letterSpacing: '0.4em', fontStyle: 'italic' }}>Student</p>
-                </div>
-                <h2 style={{ fontSize: '28px', fontWeight: 900, textTransform: 'uppercase', letterSpacing: '-0.03em', fontStyle: 'italic', borderBottom: `3px solid ${C.accent}`, paddingBottom: '6px', lineHeight: 1, color: C.black }}>
-                    {report.student_name || 'Valued Learner'}
+            {/* The learner: name first, then the details in one even table */}
+            <div style={{ position: 'relative', zIndex: 10, marginBottom: '10px', border: `1px solid ${C.slate300}`, borderLeft: `5px solid ${C.accent}`, background: C.slate50, padding: '9px 14px 10px' }}>
+                <h2 style={{ fontSize: `${nameSize}px`, fontWeight: 900, letterSpacing: '-0.01em', lineHeight: 1.15, color: C.black, margin: 0 }}>
+                    {studentName}
                 </h2>
-
-                <div style={{ display: 'grid', gridTemplateColumns: `repeat(${identityFields.length > 4 ? 3 : identityFields.length}, 1fr)`, columnGap: '16px', rowGap: '8px', paddingTop: '8px' }}>
+                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, minmax(0, 1fr))', columnGap: '14px', rowGap: '7px', marginTop: '8px', paddingTop: '8px', borderTop: `1px solid ${C.slate300}` }}>
                     {identityFields.map(f => (
-                        <div key={f.label}>
-                            <p style={{ fontSize: '8.5px', fontWeight: 900, color: '#475569', textTransform: 'uppercase', letterSpacing: '0.16em', marginBottom: '2px' }}>{f.label}</p>
-                            <p style={{ fontSize: '12px', fontWeight: 900, color: C.black, textTransform: 'uppercase', fontStyle: 'italic', lineHeight: 1.2 }}>{f.value}</p>
+                        <div key={f.label} style={{ minWidth: 0 }}>
+                            <p style={{ fontSize: '9px', fontWeight: 700, color: C.slate600, margin: 0 }}>{f.label}</p>
+                            <p style={{ fontSize: '11.5px', fontWeight: 800, color: C.black, lineHeight: 1.25, margin: '1px 0 0', overflowWrap: 'anywhere' }}>{f.value}</p>
                         </div>
                     ))}
                 </div>
@@ -270,7 +267,7 @@ export default function PrintableReport({ report, orgSettings }: PrintableReport
                 {/* Metric Bars */}
                 <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
                     <div style={{ display: 'flex', alignItems: 'center', gap: '16px' }}>
-                        <h3 style={{ fontSize: '11.5px', fontWeight: 900, textTransform: 'uppercase', letterSpacing: '0.18em', color: C.black, fontStyle: 'italic', whiteSpace: 'nowrap' }}>Performance Breakdown</h3>
+                        <h3 style={{ fontSize: '11.5px', fontWeight: 900, textTransform: 'uppercase', letterSpacing: '0.18em', color: C.black, fontStyle: 'italic', whiteSpace: 'nowrap' }}>This Term's Results</h3>
                         <div style={{ height: '2px', width: '100%', background: C.slate100 }} />
                     </div>
 
@@ -278,7 +275,7 @@ export default function PrintableReport({ report, orgSettings }: PrintableReport
                         <>
                             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
                                 <p style={{ fontSize: '9px', fontWeight: 900, color: C.slate600, textTransform: 'uppercase', letterSpacing: '0.15em' }}>{copy.schoolTestsCaption}</p>
-                                <span style={{ fontSize: '8px', fontWeight: 900, color: board.complete ? '#065f46' : '#92400e', textTransform: 'uppercase', letterSpacing: '0.12em' }}>
+                                <span style={{ fontSize: '8.5px', fontWeight: 900, color: board.complete ? '#065f46' : '#92400e', textTransform: 'uppercase', letterSpacing: '0.12em' }}>
                                     {board.complete
                                         ? (board.papers.length === 3 ? 'Official 3-Paper Score' : `Official ${board.papers.length}-Paper Score`)
                                         : 'Papers In Progress'}
@@ -290,8 +287,8 @@ export default function PrintableReport({ report, orgSettings }: PrintableReport
                                     return (
                                         <div key={row.kind} style={{ padding: '7px 9px', background: C.slate50, border: `1.5px solid ${C.black}`, display: 'flex', flexDirection: 'column', gap: '3px' }}>
                                             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                                                <span style={{ fontSize: '8px', fontWeight: 900, color: '#334155', textTransform: 'uppercase', letterSpacing: '0.08em' }}>{row.label}</span>
-                                                <span style={{ fontSize: '7.5px', fontWeight: 800, color: '#64748b', textTransform: 'uppercase' }}>Max {row.mark?.max ?? (row.kind === 'examination' ? 60 : 20)}</span>
+                                                <span style={{ fontSize: '8.5px', fontWeight: 900, color: '#334155', textTransform: 'uppercase', letterSpacing: '0.08em' }}>{row.label}</span>
+                                                <span style={{ fontSize: '8.5px', fontWeight: 800, color: '#64748b', textTransform: 'uppercase' }}>Max {row.mark?.max ?? (row.kind === 'examination' ? 60 : 20)}</span>
                                             </div>
                                             <span style={{ fontSize: '16px', fontWeight: 900, fontStyle: 'italic', color: row.mark ? C.black : '#64748b', lineHeight: 1.1, fontVariantNumeric: 'tabular-nums' }}>{formatHostMark(row.mark)}</span>
                                             <div style={{ height: '5px', width: '100%', background: '#cbd5e1' }}>
@@ -317,13 +314,13 @@ export default function PrintableReport({ report, orgSettings }: PrintableReport
                                             return (
                                                 <div key={row.label} style={{ background: '#fff', border: '1px solid #cbd5e1', padding: '6px 8px', display: 'flex', flexDirection: 'column', gap: 4, minWidth: 0 }}>
                                                     <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 6 }}>
-                                                        <span style={{ fontSize: '8px', fontWeight: 900, color: '#1e293b', textTransform: 'uppercase', minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{row.label}</span>
+                                                        <span style={{ fontSize: '8.5px', fontWeight: 900, color: '#1e293b', textTransform: 'uppercase', minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{row.label}</span>
                                                         {row.value != null && (
                                                             <span style={{ fontSize: '10.5px', fontWeight: 900, color: C.black, fontVariantNumeric: 'tabular-nums', flexShrink: 0 }}>{row.value}%</span>
                                                         )}
                                                     </div>
                                                     <div style={{ display: 'flex', alignItems: 'center' }}>
-                                                        <span style={{ fontSize: '7.5px', fontWeight: 900, color: band.color, background: band.bg, padding: '1.5px 6px', maxWidth: '100%', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{metricText}</span>
+                                                        <span style={{ fontSize: '8.5px', fontWeight: 900, color: band.color, background: band.bg, padding: '1.5px 6px', maxWidth: '100%', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{metricText}</span>
                                                     </div>
                                                     {row.value != null && (
                                                         <div style={{ height: '5px', width: '100%', background: '#e2e8f0', border: '1px solid #cbd5e1' }}>
@@ -341,10 +338,9 @@ export default function PrintableReport({ report, orgSettings }: PrintableReport
                         <>
                     <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', paddingBottom: '6px', borderBottom: `1.5px solid ${C.black}` }}>
                         <div>
-                            <span style={{ fontSize: '9px', fontWeight: 900, color: C.black, textTransform: 'uppercase', letterSpacing: '0.14em' }}>Main Academic Performance</span>
-                            <span style={{ marginLeft: '6px', fontSize: '7.5px', fontWeight: 700, color: '#475569', textTransform: 'uppercase' }}>Actual Weighted Scores</span>
+                            <span style={{ fontSize: '9px', fontWeight: 900, color: C.black, textTransform: 'uppercase', letterSpacing: '0.14em' }}>Test, Exam and Class Work</span>
                         </div>
-                        <span style={{ fontSize: '11px', fontWeight: 900, color: C.accent, fontVariantNumeric: 'tabular-nums' }}>{overall} / 100</span>
+                        <span style={{ fontSize: '12px', fontWeight: 900, color: C.accentInk, fontVariantNumeric: 'tabular-nums' }}>{overall}%</span>
                     </div>
 
                     <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', columnGap: '24px', rowGap: '10px' }}>
@@ -359,10 +355,10 @@ export default function PrintableReport({ report, orgSettings }: PrintableReport
                             return (
                                 <div key={m.label}>
                                     <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-end', marginBottom: '3px' }}>
-                                        <span style={{ display: 'inline-flex', alignItems: 'center', gap: '4px', fontSize: isPriority ? '9px' : '8px', fontWeight: 900, color: isPriority ? C.black : '#475569', textTransform: 'uppercase', letterSpacing: '0.08em' }}>
-                                            {m.label.replace(/\s*\(\d+%\)$/, '')}
+                                        <span style={{ display: 'inline-flex', alignItems: 'center', gap: '4px', fontSize: '9px', fontWeight: 900, color: isPriority ? C.black : '#475569', textTransform: 'uppercase', letterSpacing: '0.08em' }}>
+                                            {m.label}
                                             {isPriority && (
-                                                <span style={{ fontSize: '6.5px', fontWeight: 900, color: C.white, background: C.black, padding: '0.5px 4px', letterSpacing: '0.06em' }}>CORE</span>
+                                                <span style={{ fontSize: '8.5px', fontWeight: 900, color: C.white, background: C.black, padding: '0.5px 4px', letterSpacing: '0.06em' }}>CORE</span>
                                             )}
                                         </span>
                                         <span style={{ fontSize: isPriority ? '13.5px' : '12px', fontWeight: 900, fontStyle: 'italic', fontVariantNumeric: 'tabular-nums', color: C.black }}>
@@ -379,21 +375,15 @@ export default function PrintableReport({ report, orgSettings }: PrintableReport
 
                     {consolidatedHabits.length > 0 && (
                         <div style={{ marginTop: 8, padding: '8px 10px', background: '#f8fafc', border: '1.5px solid #cbd5e1' }}>
-                            <p style={{ fontSize: '8px', fontWeight: 900, color: C.black, textTransform: 'uppercase', letterSpacing: '0.14em', marginBottom: '6px' }}>
+                            <p style={{ fontSize: '8.5px', fontWeight: 900, color: C.black, textTransform: 'uppercase', letterSpacing: '0.14em', marginBottom: '6px' }}>
                                 Classroom Habits &amp; Attendance
                             </p>
                             <div style={{ display: 'grid', gridTemplateColumns: `repeat(${Math.min(consolidatedHabits.length, 2)}, 1fr)`, gap: '6px' }}>
                                 {consolidatedHabits.map(h => (
-                                    <div key={h.label} style={{ display: 'flex', flexDirection: 'column', gap: 3, padding: '6px 8px', background: '#ffffff', border: '1px solid #cbd5e1', minWidth: 0 }}>
-                                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 6 }}>
-                                            <span style={{ fontSize: '8px', fontWeight: 900, color: C.black, textTransform: 'uppercase', letterSpacing: '0.06em', minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{h.label}</span>
-                                            <span style={{ fontSize: '11px', fontWeight: 900, color: C.black, flexShrink: 0, fontVariantNumeric: 'tabular-nums' }}>{h.value}</span>
-                                        </div>
-                                        {h.badge && (
-                                            <div>
-                                                <span style={{ fontSize: '7.5px', fontWeight: 900, color: h.color, background: h.bg, padding: '1.5px 6px', display: 'inline-block', maxWidth: '100%', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{h.badge}</span>
-                                            </div>
-                                        )}
+                                    <div key={h.label} style={{ display: 'flex', alignItems: 'center', gap: 6, padding: '6px 8px', background: '#ffffff', border: '1px solid #cbd5e1', minWidth: 0 }}>
+                                        <span style={{ fontSize: '8.5px', fontWeight: 900, color: C.black, textTransform: 'uppercase', letterSpacing: '0.06em', marginRight: 'auto', flexShrink: 0 }}>{h.label}</span>
+                                        {h.badge && <span style={{ fontSize: '8.5px', fontWeight: 900, color: h.color, background: h.bg, padding: '1.5px 6px', display: 'inline-block', minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{h.badge}</span>}
+                                        <span style={{ fontSize: '11px', fontWeight: 900, color: C.black, textAlign: 'right', fontVariantNumeric: 'tabular-nums' }}>{h.value}</span>
                                     </div>
                                 ))}
                             </div>
@@ -414,7 +404,7 @@ export default function PrintableReport({ report, orgSettings }: PrintableReport
                     <ReportScoreRing
                         percent={board && !board.complete ? 0 : overall}
                         gradeCode={board && !board.complete ? '—' : grade.g}
-                        scoreText={board ? formatHostMark(board.total) : `${overall}/100`}
+                        scoreText={board ? formatHostTotalWithPercent(board.total) : `${overall}%`}
                         strokeColor={board && !board.complete ? '#64748b' : C.accent}
                         trackColor="rgba(255,255,255,0.18)"
                         textColor={board && !board.complete ? '#94a3b8' : grade.color}
@@ -436,23 +426,23 @@ export default function PrintableReport({ report, orgSettings }: PrintableReport
             )}
 
             {/* Qualitative Insights — crisp white-paper contrast, balanced A4 fill */}
-            <div style={{ position: 'relative', zIndex: 10, display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '10px', marginBottom: '10px', flex: 1, minHeight: '96px' }}>
+            <div style={{ position: 'relative', zIndex: 10, display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '10px', marginBottom: '10px', flex: '1 0 auto', minHeight: '88px' }}>
                 <div style={{ padding: '10px 12px', background: '#ffffff', border: '1px solid #cbd5e1', borderLeft: '4px solid #059669' }}>
                     <div style={{ display: 'flex', alignItems: 'center', gap: '6px', marginBottom: '5px' }}>
                         <SparklesIcon style={{ width: '13px', height: '13px', color: '#059669', flexShrink: 0 }} />
-                        <h4 style={{ fontSize: '9.5px', fontWeight: 900, textTransform: 'uppercase', letterSpacing: '0.18em', color: '#065f46' }}>Identified Strengths</h4>
+                        <h4 style={{ fontSize: '9.5px', fontWeight: 900, textTransform: 'uppercase', letterSpacing: '0.18em', color: '#065f46' }}>{COMMENT_HEADINGS.strengths}</h4>
                     </div>
-                    <p style={{ fontSize: '11px', lineHeight: 1.5, color: '#0f172a', fontWeight: 500 }}>
-                        {report.key_strengths || 'The student demonstrates exceptional aptitude in problem-solving and practical work.'}
+                    <p style={{ fontSize: commentSize, lineHeight: 1.45, color: '#0f172a', fontWeight: 500, whiteSpace: 'pre-line' }}>
+                        {cardComment(report.key_strengths)}
                     </p>
                 </div>
                 <div style={{ padding: '10px 12px', background: '#ffffff', border: '1px solid #cbd5e1', borderLeft: '4px solid #d97706' }}>
                     <div style={{ display: 'flex', alignItems: 'center', gap: '6px', marginBottom: '5px' }}>
                         <BoltIcon style={{ width: '13px', height: '13px', color: '#d97706', flexShrink: 0 }} />
-                        <h4 style={{ fontSize: '9.5px', fontWeight: 900, textTransform: 'uppercase', letterSpacing: '0.18em', color: '#9a3412' }}>Areas for Improvement</h4>
+                        <h4 style={{ fontSize: '9.5px', fontWeight: 900, textTransform: 'uppercase', letterSpacing: '0.18em', color: '#9a3412' }}>{COMMENT_HEADINGS.growth}</h4>
                     </div>
-                    <p style={{ fontSize: '11px', lineHeight: 1.5, color: '#0f172a', fontWeight: 500 }}>
-                        {report.areas_for_growth || 'Focus on continued practice and revision will strengthen overall performance.'}
+                    <p style={{ fontSize: commentSize, lineHeight: 1.45, color: '#0f172a', fontWeight: 500, whiteSpace: 'pre-line' }}>
+                        {cardComment(report.areas_for_growth)}
                     </p>
                 </div>
             </div>
@@ -462,9 +452,9 @@ export default function PrintableReport({ report, orgSettings }: PrintableReport
                 <div style={{ position: 'relative', zIndex: 10, marginBottom: '6px', padding: '8px 14px', background: C.white, borderTop: `3px solid ${C.black}`, borderBottom: `3px solid ${C.black}`, display: 'flex', alignItems: 'center', gap: '16px' }}>
                     <TrophyIcon style={{ width: '30px', height: '30px', color: C.accent, flexShrink: 0 }} />
                     <div>
-                        <p style={{ fontSize: '8px', fontWeight: 900, color: '#475569', textTransform: 'uppercase', letterSpacing: '0.26em', marginBottom: '4px', fontStyle: 'italic' }}>Certificate of Achievement</p>
+                        <p style={{ fontSize: '8.5px', fontWeight: 900, color: '#475569', textTransform: 'uppercase', letterSpacing: '0.26em', marginBottom: '4px', fontStyle: 'italic' }}>Certificate of Completion</p>
                         <p style={{ fontSize: '12px', fontWeight: 900, color: C.black, lineHeight: 1.35, fontStyle: 'italic' }}>
-                            {report.certificate_text || `This document officially recognizes the mastery demonstrated by ${report.student_name} in ${report.course_name}.`}
+                            {report.certificate_text || `This is to certify that ${report.student_name} has completed the programme in ${report.course_name}.`}
                         </p>
                     </div>
                 </div>
@@ -483,7 +473,7 @@ export default function PrintableReport({ report, orgSettings }: PrintableReport
                 marginBottom: '8px',
                 background: '#f8fafc',
                 border: '1px solid #cbd5e1',
-                fontSize: '7.5px',
+                fontSize: '8.5px',
                 fontWeight: 800,
                 color: '#1e293b',
             }}>
@@ -502,7 +492,7 @@ export default function PrintableReport({ report, orgSettings }: PrintableReport
 
                 {/* Left — strictly ONE signatory name under the official signature line */}
                 <div style={{ flexShrink: 0, textAlign: 'center' }}>
-                    <p style={{ fontSize: '8px', fontWeight: 900, color: '#64748b', textTransform: 'uppercase', letterSpacing: '0.15em', marginBottom: 4 }}>Signatory Authority</p>
+                    <p style={{ fontSize: '8.5px', fontWeight: 900, color: '#64748b', textTransform: 'uppercase', letterSpacing: '0.15em', marginBottom: 4 }}>Signed by</p>
                     <img src={brandContact.signatureImage} alt="Official Signature" crossOrigin="anonymous" style={{ height: '38px', margin: '0 auto 6px', opacity: 0.9, filter: 'contrast(1.25)', mixBlendMode: 'multiply' }} />
                     <div style={{ width: '160px', height: '2px', background: C.black, margin: '0 auto 5px' }} />
                     <p style={{ fontSize: '11.5px', fontWeight: 900, color: C.black, textTransform: 'uppercase' }}>{brandContact.signatory}</p>
@@ -512,10 +502,10 @@ export default function PrintableReport({ report, orgSettings }: PrintableReport
                 {/* Centre — bank account details (conditional) */}
                 {report.show_payment_notice && (
                     <div style={{ flex: 1, background: C.white, border: `2px solid ${C.black}`, padding: '10px 16px', textAlign: 'center', alignSelf: 'stretch', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: 4 }}>
-                        <p style={{ fontSize: '8px', fontWeight: 900, color: C.slate400, textTransform: 'uppercase', letterSpacing: '0.18em' }}>School Fees Payment Account</p>
-                        <p style={{ fontSize: '14px', fontWeight: 900, color: C.black, letterSpacing: '0.03em' }}>₦{report.fee_amount || '30,000'} &nbsp;&middot;&nbsp; {brandContact.bankAccount.bankName} &nbsp;&middot;&nbsp; <span style={{ fontFamily: 'monospace' }}>{brandContact.bankAccount.accountNumber}</span></p>
-                        <p style={{ fontSize: '12px', fontWeight: 900, color: C.black }}>{brandContact.bankAccount.accountName.toUpperCase()}</p>
-                        <p style={{ fontSize: '8px', fontWeight: 700, color: C.slate400, textTransform: 'uppercase', letterSpacing: '0.1em' }}>Use student name as reference &nbsp;·&nbsp; Send proof to admin</p>
+                        <p style={{ fontSize: '9px', fontWeight: 900, color: C.slate600, textTransform: 'uppercase', letterSpacing: '0.12em' }}>School Fees Payment Account</p>
+                        <p style={{ fontSize: '14px', fontWeight: 900, color: C.black, letterSpacing: '0.03em' }}>₦{report.fee_amount || '30,000'} &nbsp;&middot;&nbsp; {brandContact.bankAccount.accountName.toUpperCase()}</p>
+                        <p style={{ fontSize: '12.5px', fontWeight: 900, color: C.black }}>{brandContact.bankAccount.bankName} &nbsp;&middot;&nbsp; {brandContact.bankAccount.accountNumber}</p>
+                        <p style={{ fontSize: '9px', fontWeight: 700, color: C.slate600 }}>Use student name as reference &nbsp;·&nbsp; Send proof to admin</p>
                     </div>
                 )}
 
@@ -524,12 +514,7 @@ export default function PrintableReport({ report, orgSettings }: PrintableReport
                     <div style={{ padding: '10px', background: C.white, border: `1px solid ${C.slate200}` }}>
                         <HdQrCode value={`https://rillcod.com/result-check/${report.verification_code || 'preview'}?via=qr`} size={76} fgColor={C.black} />
                     </div>
-                    <p style={{ fontSize: '8.5px', fontWeight: 900, color: '#475569', textTransform: 'uppercase', letterSpacing: '0.32em' }}>Verify Online</p>
-                    {report.instructor_name && (
-                        <p style={{ fontSize: '8px', fontWeight: 800, color: '#64748b', textTransform: 'uppercase', letterSpacing: '0.08em' }}>
-                            Instructor: {report.instructor_name}
-                        </p>
-                    )}
+                    <p style={{ fontSize: '8.5px', fontWeight: 900, color: '#475569', textTransform: 'uppercase', letterSpacing: '0.08em' }}>Scan to check this result</p>
                 </div>
             </div>
 

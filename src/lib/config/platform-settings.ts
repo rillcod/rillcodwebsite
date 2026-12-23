@@ -1,3 +1,4 @@
+import { isCardFormatKey } from '@/lib/reports/card-format';
 /** Settings owned by Platform Configuration — not cron state or workflow data. */
 export const PLATFORM_CONFIGURATION_KEYS = [
   "openrouter_api_key",
@@ -165,7 +166,8 @@ export function isAllowedAppSettingMutationKey(key: string): boolean {
   if (RUNTIME_ENV_SECRET_KEY_SET.has(key)) return false;
   return (
     PLATFORM_CONFIGURATION_KEY_SET.has(key) ||
-    WORKFLOW_OWNED_APP_SETTING_KEYS.has(key)
+    WORKFLOW_OWNED_APP_SETTING_KEYS.has(key) ||
+    isCardFormatKey(key)
   );
 }
 

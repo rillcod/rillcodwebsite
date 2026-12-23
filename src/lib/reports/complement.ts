@@ -43,7 +43,7 @@ export function progressReportComplement(authority: ReportScoreAuthority) {
       theory: 'Term Examination',
       assessment: '1st & 2nd Test (CA)',
       classwork: 'In-Class Exercises',
-      practical: 'Hands-On Practical & Projects',
+      practical: 'Practical & Projects',
       assignments: 'Homework & Assignments',
       attendance: 'Class Attendance',
     };
@@ -60,7 +60,7 @@ export function progressReportComplement(authority: ReportScoreAuthority) {
     theory: 'Term Examination',
     assessment: 'Continuous Assessment (Tests)',
     classwork: 'In-Class Exercises',
-    practical: 'Hands-On Practical & Projects',
+    practical: 'Practical & Projects',
     assignments: 'Homework & Assignments',
     attendance: 'Class Attendance',
   };

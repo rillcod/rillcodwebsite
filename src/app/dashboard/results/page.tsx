@@ -34,9 +34,10 @@ function WhatsAppIcon({ className }: { className?: string }) {
 
 
 
-import ReportCard from '@/components/reports/ReportCard';
-import ModernReportCard from '@/components/reports/ModernReportCard';
-import PrintableReport from '@/components/reports/PrintableReport';
+import { ReportCardByFormat } from '@/components/reports/ReportCardByFormat';
+import { useReportCardFormats } from '@/hooks/useReportCardFormats';
+import { cardFormatLock } from '@/lib/reports/card-format';
+import { progressReportPublishIssues } from '@/lib/reports/publish-issues';
 import { PublishedResultSummary } from '@/components/reports/PublishedResultSummary';
 import { ReportAppearanceControls } from '@/components/reports/ReportAppearanceControls';
 import { MoveReportTermModal } from '@/components/reports/MoveReportTermModal';
@@ -211,6 +212,7 @@ function ResultsPageInner() {
     const [reportLoadError, setReportLoadError] = useState<string | null>(null);
     const [emailHistoryRefresh, setEmailHistoryRefresh] = useState(0);
     // Students see the standard (official) report card by default; staff can switch
+    const cardFormats = useReportCardFormats();
     const [template, setTemplate] = useState<'standard' | 'modern' | 'printable'>(
         profile?.role === 'student' ? 'standard' : 'modern'
     );
@@ -1133,6 +1135,11 @@ function ResultsPageInner() {
 
     // Publish ALL draft reports at once (no per-report preview) — for when there are many to push.
     const [bulkPublishing, setBulkPublishing] = useState(false);
+    const [bulkResult, setBulkResult] = useState<{
+        published: number;
+        alerts: number;
+        failures: Array<{ id: string; student_name: string | null; issues: string[] }>;
+    } | null>(null);
     const handleBulkPublish = async () => {
         if (!confirmedPeriod) {
             alert('Choose and confirm an academic term before publishing reports.');
@@ -1156,8 +1163,9 @@ function ResultsPageInner() {
                 : filterSchool
                     ? `in ${filterSchool}`
                     : 'in the current view';
-        if (!confirm(`Validate and publish ${draftReportIds.length} draft report${draftReportIds.length !== 1 ? 's' : ''} (${scopeDesc}) now? Incomplete drafts will stay unpublished and be reported back to you.`)) return;
+        if (!confirm(`Publish ${draftReportIds.length} draft report${draftReportIds.length !== 1 ? 's' : ''} ${scopeDesc} now? Families will be able to see them. Unfinished ones stay as drafts, and you will get a list of what each one needs.`)) return;
         setBulkPublishing(true);
+        setBulkResult(null);
         try {
             const res = await fetch('/api/progress-reports/bulk-publish', {
                 method: 'POST',
@@ -1170,12 +1178,12 @@ function ResultsPageInner() {
             });
             const j = await res.json();
             if (!res.ok) throw new Error(j.error || 'Failed to publish');
-            const skipped = Number(j.skipped ?? 0);
             const deliveryWarnings = Number(j.deliveryWarnings?.length ?? 0);
-            const summary = j.published ? `Published ${j.published} report${j.published !== 1 ? 's' : ''}.` : 'No ready drafts were published.';
-            const skippedDetail = skipped ? ` ${skipped} incomplete draft${skipped !== 1 ? 's were' : ' was'} left unpublished.${j.failures?.[0]?.issues?.[0] ? ` First issue: ${j.failures[0].issues[0]}` : ''}` : '';
-            const deliveryDetail = deliveryWarnings ? ` ${deliveryWarnings} family alert${deliveryWarnings !== 1 ? 's are' : ' is'} preserved in the recovery queue.` : '';
-            alert(summary + skippedDetail + deliveryDetail);
+            setBulkResult({
+                published: Number(j.published ?? 0),
+                alerts: deliveryWarnings,
+                failures: Array.isArray(j.failures) ? j.failures : [],
+            });
             setRefreshTick(t => t + 1);
             if (selectedStudent) loadStudentReport(selectedStudent);
         } catch (e: any) {
@@ -1535,6 +1543,11 @@ function ResultsPageInner() {
         setIsTogglingPublish(true);
         const nextVal = !selectedReport.is_published;
         try {
+            const missing = nextVal ? progressReportPublishIssues(selectedReport as unknown as Record<string, unknown>) : [];
+            if (missing.length) {
+                alert(`This report is not finished yet:\n\n• ${missing.join('\n• ')}`);
+                return;
+            }
             const res = await fetch(`/api/progress-reports/${selectedReport.id}`, {
                 method: 'PATCH',
                 headers: { 'Content-Type': 'application/json' },
@@ -1545,7 +1558,9 @@ function ResultsPageInner() {
             });
             const json = await res.json().catch(() => ({}));
             if (!res.ok) {
-                alert(json.error ?? 'Failed to update publish status.');
+                alert(Array.isArray(json.issues) && json.issues.length
+                    ? `This report is not finished yet:\n\n• ${json.issues.join('\n• ')}`
+                    : json.error ?? 'The report could not be updated. Please try again.');
                 return;
             }
             const updated = { ...selectedReport, ...json.data, is_published: nextVal };
@@ -2129,6 +2144,46 @@ function ResultsPageInner() {
                     );
                 })()}
 
+                {/* ── What happened to the last "Publish Drafts" ── */}
+                {bulkResult && (
+                    <section aria-label="Publishing result" className="rounded-xl border border-border bg-card p-4 text-foreground print:hidden">
+                        <div className="flex items-start justify-between gap-3">
+                            <div>
+                                <p className="text-sm font-bold">
+                                    {bulkResult.published} published
+                                    {bulkResult.failures.length > 0 && `, ${bulkResult.failures.length} still need${bulkResult.failures.length === 1 ? 's' : ''} work`}
+                                </p>
+                                {bulkResult.alerts > 0 && (
+                                    <p className="mt-0.5 text-xs text-muted-foreground">
+                                        {bulkResult.alerts} family message{bulkResult.alerts === 1 ? ' was' : 's were'} not sent yet and will be tried again.
+                                    </p>
+                                )}
+                            </div>
+                            <button type="button" onClick={() => setBulkResult(null)} className="min-h-9 rounded-lg border border-border px-3 text-xs font-bold hover:bg-muted">Close</button>
+                        </div>
+                        {bulkResult.failures.length > 0 && (
+                            <ul className="mt-3 max-h-72 divide-y divide-border overflow-y-auto rounded-lg border border-border">
+                                {bulkResult.failures.map((item) => {
+                                    const student = students.find((s) => draftsOf(s.id).some((r) => r.id === item.id));
+                                    return (
+                                        <li key={item.id} className="flex flex-wrap items-center justify-between gap-2 px-3 py-2">
+                                            <div className="min-w-0 flex-1">
+                                                <p className="text-sm font-semibold">{item.student_name || 'Student'}</p>
+                                                <p className="text-xs leading-5 text-muted-foreground">{item.issues.join(' ')}</p>
+                                            </div>
+                                            {student && (
+                                                <button type="button" onClick={() => void loadStudentReport(student)} className="min-h-9 rounded-lg border border-primary/40 px-3 text-xs font-bold text-primary hover:bg-primary/10">
+                                                    Open
+                                                </button>
+                                            )}
+                                        </li>
+                                    );
+                                })}
+                            </ul>
+                        )}
+                    </section>
+                )}
+
                 {/* ── Batch progress bar ── */}
                 {batchProgress && (
                     <div className={`border rounded-xl px-5 py-4 ${batchProgress.mode === 'print' ? 'bg-violet-500/10 border-violet-500/20' : batchProgress.mode === 'email' ? 'bg-blue-500/10 border-blue-500/20' : 'bg-emerald-500/10 border-emerald-500/20'}`}>
@@ -2533,6 +2588,21 @@ function ResultsPageInner() {
                                         </div>
 
                                         {!loadingReport && reportToDisplay && <PublishedResultSummary report={reportToDisplay} />}
+                                        {!loadingReport && isEditor && selectedReport && !selectedReport.is_published && (() => {
+                                            const missing = progressReportPublishIssues(selectedReport as unknown as Record<string, unknown>);
+                                            return missing.length ? (
+                                                <div className="rounded-lg border border-amber-500/40 bg-amber-500/10 px-4 py-3 text-amber-950 dark:text-amber-100 print:hidden">
+                                                    <p className="text-sm font-bold">Before you can publish</p>
+                                                    <ul className="mt-1 list-disc space-y-0.5 pl-5 text-sm leading-6">
+                                                        {missing.map((issue) => <li key={issue}>{issue}</li>)}
+                                                    </ul>
+                                                </div>
+                                            ) : (
+                                                <p className="rounded-lg border border-emerald-600/40 bg-emerald-500/10 px-4 py-2.5 text-sm font-semibold text-emerald-900 dark:text-emerald-100 print:hidden">
+                                                    Ready to publish. The family cannot see it until you do.
+                                                </p>
+                                            );
+                                        })()}
                                         <div aria-label="Report actions" className="flex flex-wrap items-center gap-2 [&_button]:min-h-11 [&_button]:min-w-11 [&_button]:text-sm [&_a]:min-h-11 [&_a]:text-sm">
                                             {reportHistory.length > 1 && (
                                                 <label className="flex min-h-11 w-full min-w-0 items-center gap-2 rounded-lg border border-border bg-card px-3 sm:w-auto sm:min-w-[16rem]">
@@ -2575,7 +2645,8 @@ function ResultsPageInner() {
                                                 </div>
                                             )}
 
-                                            <ReportAppearanceControls template={template} style={modernTemplateId} onTemplateChange={setTemplate} onStyleChange={setModernTemplateId} />
+                                            <ReportAppearanceControls template={template} style={modernTemplateId} onTemplateChange={setTemplate} onStyleChange={setModernTemplateId}
+                                                everyone={{ ...cardFormats, period: reportToDisplay?.report_period, term: reportToDisplay?.report_term, isAdmin: profile?.role === 'admin' }} />
 
                                             {isEditor && (selectedStudent || selectedReport) && (
                                                 <div className="flex min-w-0 flex-wrap items-center gap-1.5">
@@ -2952,14 +3023,8 @@ function ResultsPageInner() {
                                                 colorScheme: 'light',
                                             }}
                                         >
-                                            <ScaledReportCard report={reportToDisplay} responsive={template === 'modern'}>
-                                                {template === 'standard' ? (
-                                                    <ReportCard report={reportToDisplay} orgSettings={orgSettings} />
-                                                ) : template === 'printable' ? (
-                                                    <PrintableReport report={reportToDisplay} orgSettings={orgSettings} />
-                                                ) : (
-                                                    <ModernReportCard report={reportToDisplay} orgSettings={orgSettings} />
-                                                )}
+                                            <ScaledReportCard report={reportToDisplay} responsive={(cardFormatLock(cardFormats.rows, reportToDisplay)?.template ?? template) === 'modern'}>
+                                                <ReportCardByFormat report={reportToDisplay} orgSettings={orgSettings} template={template} style={modernTemplateId} locks={cardFormats.rows} />
                                             </ScaledReportCard>
                                         </div>
                                         </div>
@@ -3258,25 +3323,13 @@ function ResultsPageInner() {
                 <div className="hidden print:block print:w-[794px] print:mx-auto">
                     {bulkPrintReports.map((report, idx) => (
                         <div key={report.id || idx} style={{ pageBreakAfter: 'always' }}>
-                            {template === 'standard' ? (
-                                <ReportCard report={report} orgSettings={orgSettings} />
-                            ) : template === 'printable' ? (
-                                <PrintableReport report={report} orgSettings={orgSettings} />
-                            ) : (
-                                <ModernReportCard report={report} orgSettings={orgSettings} />
-                            )}
+                            <ReportCardByFormat report={report} orgSettings={orgSettings} template={template} style={modernTemplateId} locks={cardFormats.rows} />
                         </div>
                     ))}
                 </div>
             ) : reportToDisplay ? (
                 <div className="hidden print:block print:w-[794px] print:mx-auto">
-                    {template === 'standard' ? (
-                        <ReportCard report={reportToDisplay} orgSettings={orgSettings} />
-                    ) : template === 'printable' ? (
-                        <PrintableReport report={reportToDisplay} orgSettings={orgSettings} />
-                    ) : (
-                        <ModernReportCard report={reportToDisplay} orgSettings={orgSettings} />
-                    )}
+                    <ReportCardByFormat report={reportToDisplay} orgSettings={orgSettings} template={template} style={modernTemplateId} locks={cardFormats.rows} />
                 </div>
             ) : null}
 
@@ -3286,13 +3339,7 @@ function ResultsPageInner() {
                     mode (otherwise inherited dark colours poisoned the PDF capture). */}
                 <div ref={printableRef} data-theme="light" style={{ background: '#ffffff', color: '#111827', colorScheme: 'light' }}>
                     {reportToDisplay && (
-                        template === 'modern' ? (
-                            <ModernReportCard report={reportToDisplay} orgSettings={orgSettings} />
-                        ) : template === 'printable' ? (
-                            <PrintableReport report={reportToDisplay} orgSettings={orgSettings} />
-                        ) : (
-                            <ReportCard report={reportToDisplay} orgSettings={orgSettings} />
-                        )
+                        <ReportCardByFormat report={reportToDisplay} orgSettings={orgSettings} template={template} style={modernTemplateId} locks={cardFormats.rows} />
                     )}
                 </div>
             </div>
@@ -3301,13 +3348,7 @@ function ResultsPageInner() {
             <div className="print:hidden" style={{ position: 'fixed', left: -9999, top: 0, pointerEvents: 'none', zIndex: -100 }} aria-hidden="true">
                 <div ref={captureRef} data-theme="light" style={{ background: '#ffffff', color: '#111827', colorScheme: 'light' }}>
                     {captureReport && (
-                        template === 'modern' ? (
-                            <ModernReportCard report={captureReport} orgSettings={orgSettings} />
-                        ) : template === 'printable' ? (
-                            <PrintableReport report={captureReport} orgSettings={orgSettings} />
-                        ) : (
-                            <ReportCard report={captureReport} orgSettings={orgSettings} />
-                        )
+                        <ReportCardByFormat report={captureReport} orgSettings={orgSettings} template={template} style={modernTemplateId} locks={cardFormats.rows} />
                     )}
                 </div>
             </div>

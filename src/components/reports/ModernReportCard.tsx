@@ -23,7 +23,7 @@ import {
     hostSchoolScoreboard,
 } from '@/lib/academic/host-marks';
 import { resolveReportClassIdentity } from '@/lib/reports/class-identity';
-import { allocateBalancedAcademicScores, buildConsolidatedHabits, isCorePriorityMetric, learningHabitBand, splitReportMetrics } from '@/lib/reports/clarity';
+import { allocateBalancedAcademicScores, attendanceRecordText, buildConsolidatedHabits, cardComment, cardCommentFontSize, COMMENT_HEADINGS, isCorePriorityMetric, learningHabitBand, splitReportMetrics } from '@/lib/reports/clarity';
 import { ReportScoreRing } from '@/components/reports/ReportScoreRing';
 
 export interface ReportCardData {
@@ -147,7 +147,7 @@ export default function ModernReportCard({ report, orgSettings }: {
         { label: copy.classwork, value: learning.classwork, note: report.participation_grade?.trim() || null },
         { label: copy.practical, value: learning.practical, note: report.projects_grade?.trim() || null },
         { label: copy.assignments, value: learning.assignments, note: report.homework_grade?.trim() || null },
-        { label: copy.attendance, value: learning.attendance, note: null },
+        { label: copy.attendance, value: learning.attendance, note: attendanceRecordText(em) },
     ].filter((row) => row.value != null || Boolean(row.note));
     const overall = board
         ? (board.total?.percent ?? 0)
@@ -155,6 +155,7 @@ export default function ModernReportCard({ report, orgSettings }: {
             ? Math.round(Number(report.overall_score))
             : computed);
     const grade = waecGrade(overall);
+    const commentSize = cardCommentFontSize(isIndustrial ? 10 : 11, report.key_strengths, report.areas_for_growth);
     const showScores = reportHasDisplayableScores(report) || !!board;
     const showCertificate = showScores && (overall >= 45 || report.has_certificate === true);
     const reportStatusLabel = report.is_published === false
@@ -162,8 +163,8 @@ export default function ModernReportCard({ report, orgSettings }: {
         : !showScores
             ? 'PENDING'
             : overall >= 45
-                ? 'CERTIFIED'
-                : 'REVIEWED';
+                ? 'PASSED'
+                : 'RECORDED';
     const reportStatusGreen = report.is_published !== false && showScores && overall >= 45;
 
     const hasPayment = !!report.fee_status;
@@ -196,6 +197,7 @@ export default function ModernReportCard({ report, orgSettings }: {
     const { academic: academicMetrics, habits: habitMetrics } = splitReportMetrics(metrics);
     const consolidatedHabits = buildConsolidatedHabits({
         attendancePercent: habitMetrics[0]?.value ?? null,
+        attendanceRecord: attendanceRecordText(em),
         projectsNote: report.projects_grade,
         homeworkNote: report.homework_grade,
         focusNote: report.participation_grade,
@@ -294,11 +296,11 @@ export default function ModernReportCard({ report, orgSettings }: {
                                 {report.school_name}
                             </p>
                         ) : (
-                            <p style={{ fontSize: 8.5, fontWeight: 900, textTransform: 'uppercase', letterSpacing: '0.25em', color: accent, marginBottom: 3 }}>
+                            <p style={{ fontSize: 8.5, fontWeight: 900, textTransform: 'uppercase', letterSpacing: '0.12em', color: accent, marginBottom: 3 }}>
                                 {org.org_tagline}
                             </p>
                         )}
-                        <p style={{ fontSize: 8, fontWeight: 700, color: '#475569' }}>
+                        <p style={{ fontSize: 8.5, fontWeight: 700, color: '#475569' }}>
                             {org.org_phone}{org.org_phone && org.org_email ? ' · ' : ''}{org.org_email}
                         </p>
                     </div>
@@ -306,13 +308,13 @@ export default function ModernReportCard({ report, orgSettings }: {
 
                 {/* Right: badge + ID + date + fee */}
                 <div style={{ textAlign: 'right', display: 'flex', flexDirection: 'column', alignItems: 'flex-end', gap: 5 }}>
-                    <div style={{ padding: '4px 14px', background: accentDark, color: '#fff', fontSize: 9, fontWeight: 900, textTransform: 'uppercase', letterSpacing: '0.3em', fontStyle: 'italic', borderRadius: radiusSm }}>
+                    <div style={{ padding: '4px 14px', background: accentDark, color: '#fff', fontSize: 9, fontWeight: 900, textTransform: 'uppercase', letterSpacing: '0.12em', fontStyle: 'italic', borderRadius: radiusSm }}>
                         {copy.documentTitle}
                     </div>
                     <p style={{ fontSize: 17, fontWeight: 900, fontStyle: 'italic', letterSpacing: '-0.03em', lineHeight: 1, color: isExecutive ? '#1A1A2E' : '#000' }}>
                         {report.id?.slice(0, 8) || 'PREVIEW'}
                     </p>
-                    <p style={{ fontSize: 8, fontWeight: 900, color: '#6b7280', textTransform: 'uppercase', letterSpacing: '0.15em' }}>{today}</p>
+                    <p style={{ fontSize: 8.5, fontWeight: 900, color: '#6b7280', textTransform: 'uppercase', letterSpacing: '0.15em' }}>{today}</p>
                     {hasPayment && feeStyle && (
                         <span style={{ padding: '3px 10px', fontSize: 9, fontWeight: 900, letterSpacing: '0.1em', color: feeStyle.text, background: feeStyle.bg, borderRadius: radiusPill }}>
                             {feeStyle.label}
@@ -322,15 +324,15 @@ export default function ModernReportCard({ report, orgSettings }: {
             </div>
 
             {/* ── MAIN CONTENT — balanced top-to-bottom A4 rhythm ───── */}
-            <div style={{ flex: 1, display: 'flex', flexDirection: 'column', gap: 12, position: 'relative', zIndex: 10, minHeight: 0 }}>
+            <div style={{ flex: 1, display: 'flex', flexDirection: 'column', gap: isIndustrial ? 7 : 12, position: 'relative', zIndex: 10, minHeight: 0 }}>
 
                 {/* ── IDENTITY GRID ──────────────────────────────────────────── */}
                 <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
 
                     {/* Student panel */}
                     <div style={{ background: accentLight, border: panelBorder, borderRadius: radius, padding: '10px 14px' }}>
-                        <p style={{ fontSize: 8, fontWeight: 900, textTransform: 'uppercase', letterSpacing: '0.3em', color: accent, marginBottom: 6, display: 'flex', alignItems: 'center', gap: 5 }}>
-                            <UserCircleIcon className="w-3 h-3 shrink-0" /> Authorized Recipient
+                        <p style={{ fontSize: 8.5, fontWeight: 900, textTransform: 'uppercase', letterSpacing: '0.12em', color: accent, marginBottom: 6, display: 'flex', alignItems: 'center', gap: 5 }}>
+                            <UserCircleIcon className="w-3 h-3 shrink-0" /> Student
                         </p>
                         <h3 style={{ fontSize: 15, fontWeight: 900, textTransform: 'uppercase', lineHeight: 1.15, marginBottom: 8, color: isExecutive ? '#1A1A2E' : '#000' }}>
                             {report.student_name || '—'}
@@ -356,7 +358,7 @@ export default function ModernReportCard({ report, orgSettings }: {
                                         ...(report.instructor_name ? [{ l: 'Instructor', v: report.instructor_name }] : []),
                                     ].filter(f => f.v).map(f => (
                                         <div key={f.l}>
-                                            <p style={{ fontSize: 7.5, fontWeight: 900, color: '#475569', textTransform: 'uppercase', letterSpacing: '0.12em', marginBottom: 2 }}>{f.l}</p>
+                                            <p style={{ fontSize: 8.5, fontWeight: 900, color: '#475569', textTransform: 'uppercase', letterSpacing: '0.12em', marginBottom: 2 }}>{f.l}</p>
                                             <p style={{ fontSize: 11, fontWeight: 900, fontStyle: 'italic', textTransform: 'uppercase', color: f.green ? '#059669' : (isExecutive ? '#1A1A2E' : '#111827'), lineHeight: 1.2 }}>
                                                 {f.v || '—'}
                                             </p>
@@ -369,19 +371,19 @@ export default function ModernReportCard({ report, orgSettings }: {
 
                     {/* Course + module panel */}
                     <div style={{ background: accentLight, border: panelBorder, borderRadius: radius, padding: '10px 14px' }}>
-                        <p style={{ fontSize: 8, fontWeight: 900, textTransform: 'uppercase', letterSpacing: '0.3em', color: accent, marginBottom: 6, display: 'flex', alignItems: 'center', gap: 5 }}>
-                            <ShieldCheckIcon className="w-3 h-3 shrink-0" /> Operational Domain
+                        <p style={{ fontSize: 8.5, fontWeight: 900, textTransform: 'uppercase', letterSpacing: '0.12em', color: accent, marginBottom: 6, display: 'flex', alignItems: 'center', gap: 5 }}>
+                            <ShieldCheckIcon className="w-3 h-3 shrink-0" /> Course
                         </p>
                         <h3 style={{ fontSize: 15, fontWeight: 900, textTransform: 'uppercase', lineHeight: 1.15, marginBottom: 8, color: isExecutive ? '#1A1A2E' : '#000' }}>
                             {report.course_name || '—'}
                         </h3>
                         <div style={{ display: 'flex', flexDirection: 'column', gap: 5 }}>
                             <div style={{ background: isIndustrial ? '#f5f5f5' : isExecutive ? '#fff' : '#f1f5f9', border: isIndustrial ? '1px solid #000' : isExecutive ? '1px solid rgba(197,160,89,0.3)' : '1px solid #cbd5e1', borderRadius: radiusSm, padding: '5px 10px' }}>
-                                <p style={{ fontSize: 7, fontWeight: 900, textTransform: 'uppercase', letterSpacing: '0.15em', color: '#64748b', marginBottom: 2 }}>Current Module</p>
+                                <p style={{ fontSize: 8.5, fontWeight: 900, textTransform: 'uppercase', letterSpacing: '0.15em', color: '#64748b', marginBottom: 2 }}>Current Module</p>
                                 <p style={{ fontSize: 11, fontWeight: 700, color: isExecutive ? '#1A1A2E' : '#1e293b', lineHeight: 1.2 }}>{report.current_module || '—'}</p>
                             </div>
                             <div style={{ background: isIndustrial ? '#000' : isExecutive ? '#1A1A2E' : '#ede9fe', border: isIndustrial ? '1px solid #000' : isExecutive ? 'none' : '1px solid #c4b5fd', borderRadius: radiusSm, padding: '5px 10px' }}>
-                                <p style={{ fontSize: 7, fontWeight: 900, textTransform: 'uppercase', letterSpacing: '0.15em', color: isIndustrial ? '#ccc' : isExecutive ? '#C5A059' : '#7c3aed', marginBottom: 2 }}>Upcoming Module</p>
+                                <p style={{ fontSize: 8.5, fontWeight: 900, textTransform: 'uppercase', letterSpacing: '0.15em', color: isIndustrial ? '#ccc' : isExecutive ? '#C5A059' : '#7c3aed', marginBottom: 2 }}>Upcoming Module</p>
                                 <p style={{ fontSize: 11, fontWeight: 700, color: isIndustrial ? '#fff' : isExecutive ? '#C5A059' : '#4c1d95', lineHeight: 1.2 }}>{report.next_module || '—'}</p>
                             </div>
                         </div>
@@ -393,7 +395,7 @@ export default function ModernReportCard({ report, orgSettings }: {
                     <div style={{ display: 'flex', flexDirection: 'column' }}>
                         <div style={{ display: 'flex', alignItems: 'center', gap: 12, marginBottom: 8 }}>
                             <div style={{ height: 1, flex: 1, background: isIndustrial ? '#000' : isExecutive ? '#C5A059' : '#e5e7eb' }} />
-                            <p style={{ fontSize: 9, fontWeight: 900, textTransform: 'uppercase', letterSpacing: '0.5em', fontStyle: 'italic', color: isIndustrial ? '#000' : isExecutive ? '#C5A059' : '#9ca3af', flexShrink: 0 }}>Assessment Matrix</p>
+                            <p style={{ fontSize: 9, fontWeight: 900, textTransform: 'uppercase', letterSpacing: '0.2em', fontStyle: 'italic', color: isIndustrial ? '#000' : isExecutive ? '#C5A059' : '#9ca3af', flexShrink: 0 }}>Results</p>
                             <div style={{ height: 1, flex: 1, background: isIndustrial ? '#000' : isExecutive ? '#C5A059' : '#e5e7eb' }} />
                         </div>
                         <div style={{ display: 'grid', gridTemplateColumns: '8fr 4fr', gap: 12 }}>
@@ -402,8 +404,8 @@ export default function ModernReportCard({ report, orgSettings }: {
                                 {board ? (
                                     <>
                                         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 6 }}>
-                                            <p style={{ fontSize: 8, fontWeight: 900, textTransform: 'uppercase', letterSpacing: '0.2em', color: '#475569' }}>{copy.schoolTestsCaption}</p>
-                                            <span style={{ fontSize: 7.5, fontWeight: 800, textTransform: 'uppercase', letterSpacing: '0.12em', color: board.complete ? '#047857' : '#b45309' }}>
+                                            <p style={{ fontSize: 8.5, fontWeight: 900, textTransform: 'uppercase', letterSpacing: '0.12em', color: '#475569' }}>{copy.schoolTestsCaption}</p>
+                                            <span style={{ fontSize: 8.5, fontWeight: 800, textTransform: 'uppercase', letterSpacing: '0.12em', color: board.complete ? '#047857' : '#b45309' }}>
                                                 {board.complete
                                                     ? (board.papers.length === 3 ? 'Official 3-Paper Record' : `Official ${board.papers.length}-Paper Record`)
                                                     : 'Papers In Progress'}
@@ -426,8 +428,8 @@ export default function ModernReportCard({ report, orgSettings }: {
                                                         }}
                                                     >
                                                         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 4 }}>
-                                                            <span style={{ fontSize: 7.5, fontWeight: 900, textTransform: 'uppercase', letterSpacing: '0.08em', color: '#64748b' }}>{row.label}</span>
-                                                            <span style={{ fontSize: 7, fontWeight: 800, color: '#94a3b8', textTransform: 'uppercase' }}>Max {row.mark?.max ?? (row.kind === 'examination' ? 60 : 20)}</span>
+                                                            <span style={{ fontSize: 8.5, fontWeight: 900, textTransform: 'uppercase', letterSpacing: '0.08em', color: '#64748b' }}>{row.label}</span>
+                                                            <span style={{ fontSize: 8.5, fontWeight: 800, color: '#94a3b8', textTransform: 'uppercase' }}>Max {row.mark?.max ?? (row.kind === 'examination' ? 60 : 20)}</span>
                                                         </div>
                                                         <span style={{ fontSize: 17, fontWeight: 900, fontStyle: 'italic', lineHeight: 1.1, color: row.mark ? (isIndustrial ? '#000' : '#111827') : '#9ca3af', fontVariantNumeric: 'tabular-nums' }}>
                                                             {formatHostMark(row.mark)}
@@ -457,7 +459,7 @@ export default function ModernReportCard({ report, orgSettings }: {
                                         </div>
                                         {activeLearningRows.length > 0 && (
                                             <div style={{ marginTop: 10, padding: '8px 10px', background: isIndustrial ? '#fafafa' : '#f8fafc', border: isIndustrial ? '1.5px solid #000' : '1px solid #cbd5e1', borderRadius: radiusSm }}>
-                                                <p style={{ fontSize: 8, fontWeight: 900, textTransform: 'uppercase', letterSpacing: '0.14em', color: '#0f172a', marginBottom: 6 }}>{copy.learningCaption}</p>
+                                                <p style={{ fontSize: 8.5, fontWeight: 900, textTransform: 'uppercase', letterSpacing: '0.14em', color: '#0f172a', marginBottom: 6 }}>{copy.learningCaption}</p>
                                                 <div style={{ display: 'grid', gridTemplateColumns: activeLearningRows.length === 1 ? '1fr' : '1fr 1fr', gap: '7px 10px' }}>
                                                     {activeLearningRows.map((row) => {
                                                         const band = learningHabitBand(row.value);
@@ -465,13 +467,13 @@ export default function ModernReportCard({ report, orgSettings }: {
                                                         return (
                                                             <div key={row.label} style={{ background: '#fff', border: '1px solid #e2e8f0', borderRadius: isIndustrial ? 0 : 8, padding: '6px 8px', display: 'flex', flexDirection: 'column', gap: 4, minWidth: 0 }}>
                                                                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 6 }}>
-                                                                    <span style={{ fontSize: 7.5, fontWeight: 900, textTransform: 'uppercase', letterSpacing: '0.06em', color: '#334155', minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{row.label}</span>
+                                                                    <span style={{ fontSize: 8.5, fontWeight: 900, textTransform: 'uppercase', letterSpacing: '0.06em', color: '#334155', minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{row.label}</span>
                                                                     {row.value != null && (
                                                                         <span style={{ fontSize: 10, fontWeight: 900, color: '#0f172a', fontVariantNumeric: 'tabular-nums', flexShrink: 0 }}>{row.value}%</span>
                                                                     )}
                                                                 </div>
                                                                 <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-                                                                    <span style={{ fontSize: 7, fontWeight: 800, color: band.color, background: band.bg, padding: '1.5px 6px', borderRadius: isIndustrial ? 0 : 999, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', maxWidth: '100%' }}>{metricText}</span>
+                                                                    <span style={{ fontSize: 8.5, fontWeight: 800, color: band.color, background: band.bg, padding: '1.5px 6px', borderRadius: isIndustrial ? 0 : 999, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', maxWidth: '100%' }}>{metricText}</span>
                                                                 </div>
                                                                 {row.value != null && (
                                                                     <div style={{ height: 4.5, width: '100%', background: '#e2e8f0', border: isIndustrial ? '1px solid #000' : 'none', borderRadius: isIndustrial ? 0 : 999, overflow: 'hidden' }}>
@@ -490,10 +492,9 @@ export default function ModernReportCard({ report, orgSettings }: {
                                         {/* Section 1 (PRIMARY): Main Academic Performance — Actual Weighted Scores out of 100 */}
                                         <div style={{ borderBottom: isIndustrial ? '2px solid #000' : '1.5px solid #e2e8f0', paddingBottom: 5, marginBottom: 8, display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
                                             <div>
-                                                <span style={{ fontSize: 8.5, fontWeight: 900, color: '#0f172a', textTransform: 'uppercase', letterSpacing: '0.14em' }}>Main Academic Performance</span>
-                                                <span style={{ marginLeft: 6, fontSize: 7, fontWeight: 700, color: '#64748b', textTransform: 'uppercase', letterSpacing: '0.08em' }}>Actual Weighted Scores</span>
+                                                <span style={{ fontSize: 8.5, fontWeight: 900, color: '#0f172a', textTransform: 'uppercase', letterSpacing: '0.14em' }}>Test, Exam and Class Work</span>
                                             </div>
-                                            <span style={{ fontSize: 10, fontWeight: 900, color: accent, fontVariantNumeric: 'tabular-nums' }}>{overall} / 100</span>
+                                            <span style={{ fontSize: 10, fontWeight: 900, color: accent, fontVariantNumeric: 'tabular-nums' }}>{overall}%</span>
                                         </div>
                                         <div style={{ display: 'flex', flexDirection: 'column', gap: 7 }}>
                                             {allocateBalancedAcademicScores(
@@ -507,10 +508,10 @@ export default function ModernReportCard({ report, orgSettings }: {
                                                 return (
                                                     <div key={m.label}>
                                                         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', marginBottom: 2.5 }}>
-                                                            <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5, fontSize: isPriority ? 8.5 : 7.5, fontWeight: 900, textTransform: 'uppercase', letterSpacing: '0.08em', color: isPriority ? '#0f172a' : '#475569' }}>
+                                                            <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5, fontSize: 9, fontWeight: 900, textTransform: 'uppercase', letterSpacing: '0.08em', color: isPriority ? '#0f172a' : '#475569' }}>
                                                                 {m.label}
                                                                 {isPriority && (
-                                                                    <span style={{ fontSize: 6.5, fontWeight: 900, color: accent, background: accentLight, padding: '0.5px 4px', borderRadius: isIndustrial ? 0 : 999, letterSpacing: '0.06em' }}>CORE</span>
+                                                                    <span style={{ fontSize: 8.5, fontWeight: 900, color: accent, background: accentLight, padding: '0.5px 4px', borderRadius: isIndustrial ? 0 : 999, letterSpacing: '0.06em' }}>CORE</span>
                                                                 )}
                                                             </span>
                                                             <span style={{ fontSize: isPriority ? 12.5 : 11, fontWeight: 900, color: isIndustrial ? '#000' : m.color, fontVariantNumeric: 'tabular-nums' }}>
@@ -529,21 +530,15 @@ export default function ModernReportCard({ report, orgSettings }: {
                                         {/* Section 2 (SEPARATE): Non-Weighted Classroom Habits & Attendance */}
                                         {consolidatedHabits.length > 0 && (
                                             <div style={{ marginTop: 10, padding: '8px 10px', background: isIndustrial ? '#fafafa' : '#f8fafc', border: isIndustrial ? '1.5px solid #000' : '1px solid #e2e8f0', borderRadius: radiusSm }}>
-                                                <p style={{ fontSize: 7.5, fontWeight: 900, color: '#475569', textTransform: 'uppercase', letterSpacing: '0.14em', marginBottom: 6 }}>
+                                                <p style={{ fontSize: 8.5, fontWeight: 900, color: '#475569', textTransform: 'uppercase', letterSpacing: '0.14em', marginBottom: 6 }}>
                                                     Classroom Habits &amp; Attendance
                                                 </p>
                                                 <div style={{ display: 'grid', gridTemplateColumns: `repeat(${Math.min(consolidatedHabits.length, 2)}, 1fr)`, gap: 6 }}>
                                                     {consolidatedHabits.map(h => (
-                                                        <div key={h.label} style={{ display: 'flex', flexDirection: 'column', gap: 3, background: '#fff', border: panelBorder, borderRadius: radiusSm, padding: '6px 8px', minWidth: 0 }}>
-                                                            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 6 }}>
-                                                                <span style={{ fontSize: 7.5, fontWeight: 900, textTransform: 'uppercase', letterSpacing: '0.06em', color: '#475569', minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{h.label}</span>
-                                                                <span style={{ fontSize: 10, fontWeight: 900, color: '#111827', flexShrink: 0, fontVariantNumeric: 'tabular-nums' }}>{h.value}</span>
-                                                            </div>
-                                                            {h.badge && (
-                                                                <div>
-                                                                    <span style={{ fontSize: 7, fontWeight: 900, color: h.color, background: h.bg, padding: '1.5px 6px', borderRadius: isIndustrial ? 0 : 999, display: 'inline-block', maxWidth: '100%', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{h.badge}</span>
-                                                                </div>
-                                                            )}
+                                                        <div key={h.label} style={{ display: 'flex', alignItems: 'center', gap: 6, background: '#fff', border: panelBorder, borderRadius: radiusSm, padding: '6px 8px', minWidth: 0 }}>
+                                                            <span style={{ fontSize: 8.5, fontWeight: 900, textTransform: 'uppercase', letterSpacing: '0.06em', color: '#475569', marginRight: 'auto', flexShrink: 0 }}>{h.label}</span>
+                                                            {h.badge && <span style={{ fontSize: 8.5, fontWeight: 900, color: h.color, background: h.bg, padding: '1.5px 6px', borderRadius: isIndustrial ? 0 : 999, display: 'inline-block', minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{h.badge}</span>}
+                                                            <span style={{ fontSize: 10, fontWeight: 900, color: '#111827', textAlign: 'right', fontVariantNumeric: 'tabular-nums' }}>{h.value}</span>
                                                         </div>
                                                     ))}
                                                 </div>
@@ -562,13 +557,13 @@ export default function ModernReportCard({ report, orgSettings }: {
                                 position: 'relative', overflow: 'hidden', gap: 6,
                             }}>
                                 {isExecutive && <div style={{ position: 'absolute', top: 0, left: 0, right: 0, height: 4, background: '#C5A059' }} />}
-                                <p style={{ fontSize: 7, fontWeight: 900, textTransform: 'uppercase', letterSpacing: '0.28em', color: isExecutive ? '#C5A059' : 'rgba(255,255,255,0.72)', margin: 0 }}>
+                                <p style={{ fontSize: 8.5, fontWeight: 900, textTransform: 'uppercase', letterSpacing: '0.12em', color: isExecutive ? '#C5A059' : 'rgba(255,255,255,0.72)', margin: 0 }}>
                                     {board && !board.complete ? 'Result status' : copy.overallCaption}
                                 </p>
                                 <ReportScoreRing
                                     percent={board && !board.complete ? 0 : overall}
                                     gradeCode={board && !board.complete ? '—' : grade.code}
-                                    scoreText={board ? formatHostMark(board.total) : `${overall}/100`}
+                                    scoreText={board ? formatHostTotalWithPercent(board.total) : `${overall}%`}
                                     strokeColor={isIndustrial ? '#ffffff' : isExecutive ? '#C5A059' : '#ffffff'}
                                     trackColor={isIndustrial ? 'rgba(255,255,255,0.22)' : isExecutive ? 'rgba(197,160,89,0.25)' : 'rgba(255,255,255,0.24)'}
                                     textColor={isIndustrial ? '#ffffff' : isExecutive ? '#C5A059' : '#ffffff'}
@@ -576,11 +571,11 @@ export default function ModernReportCard({ report, orgSettings }: {
                                     size={112}
                                 />
                                 <div style={{ padding: '3px 11px', background: isIndustrial ? '#fff' : isExecutive ? '#C5A059' : '#fff', borderRadius: isIndustrial ? 0 : radiusSm }}>
-                                    <span style={{ fontSize: 7.5, fontWeight: 900, textTransform: 'uppercase', letterSpacing: '0.18em', color: isIndustrial ? '#000' : isExecutive ? '#1A1A2E' : '#111827' }}>
+                                    <span style={{ fontSize: 8.5, fontWeight: 900, textTransform: 'uppercase', letterSpacing: '0.18em', color: isIndustrial ? '#000' : isExecutive ? '#1A1A2E' : '#111827' }}>
                                         {board && !board.complete ? 'Awaiting all papers' : grade.label}
                                     </span>
                                 </div>
-                                <p style={{ fontSize: 7, fontWeight: 700, color: isExecutive ? 'rgba(197,160,89,0.7)' : 'rgba(255,255,255,0.65)', margin: 0, textAlign: 'center', lineHeight: 1.3 }}>
+                                <p style={{ fontSize: 8.5, fontWeight: 700, color: isExecutive ? 'rgba(197,160,89,0.7)' : 'rgba(255,255,255,0.65)', margin: 0, textAlign: 'center', lineHeight: 1.3 }}>
                                     {grade.remark}
                                 </p>
                             </div>
@@ -594,7 +589,7 @@ export default function ModernReportCard({ report, orgSettings }: {
                         padding: '16px 18px',
                         textAlign: 'center',
                     }}>
-                        <p style={{ fontSize: 10, fontWeight: 900, textTransform: 'uppercase', letterSpacing: '0.25em', color: '#b45309', marginBottom: 6 }}>
+                        <p style={{ fontSize: 10, fontWeight: 900, textTransform: 'uppercase', letterSpacing: '0.12em', color: '#b45309', marginBottom: 6 }}>
                             Scores pending
                         </p>
                         <p style={{ fontSize: 11, lineHeight: 1.55, color: '#78350f', fontWeight: 600 }}>
@@ -604,21 +599,21 @@ export default function ModernReportCard({ report, orgSettings }: {
                 )}
 
                 {/* ── QUALITATIVE ASSESSMENT — balanced A4 fill, crisp high-contrast ink ── */}
-                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10, flex: 1, minHeight: 92 }}>
-                    <div style={{ background: isExecutive ? '#FFFDF7' : '#ffffff', border: isIndustrial ? '2px solid #000' : isExecutive ? '1px solid #C5A059' : '1px solid #cbd5e1', borderLeft: isIndustrial ? '4px solid #000' : '4px solid #059669', borderRadius: radius, padding: '9px 12px', display: 'flex', flexDirection: 'column' }}>
-                        <p style={{ fontSize: 8, fontWeight: 900, textTransform: 'uppercase', letterSpacing: '0.2em', color: '#065f46', marginBottom: 5, display: 'flex', alignItems: 'center', gap: 4 }}>
-                            <SparklesIcon className="w-3 h-3 shrink-0" /> Key Strengths
+                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10, flex: '1 0 auto', minHeight: 76 }}>
+                    <div style={{ background: isExecutive ? '#FFFDF7' : '#ffffff', border: isIndustrial ? '2px solid #000' : isExecutive ? '1px solid #C5A059' : '1px solid #cbd5e1', borderLeft: isIndustrial ? '4px solid #000' : '4px solid #059669', borderRadius: radius, padding: isIndustrial ? '6px 11px' : '9px 12px', display: 'flex', flexDirection: 'column' }}>
+                        <p style={{ fontSize: 8.5, fontWeight: 900, textTransform: 'uppercase', letterSpacing: '0.12em', color: '#065f46', marginBottom: 5, display: 'flex', alignItems: 'center', gap: 4 }}>
+                            <SparklesIcon className="w-3 h-3 shrink-0" /> {COMMENT_HEADINGS.strengths}
                         </p>
-                        <p style={{ fontSize: 10.5, lineHeight: 1.5, color: '#0f172a', fontWeight: 500, margin: 0 }}>
-                            {report.key_strengths || 'The student shows steady effort, good understanding, and positive engagement during learning activities.'}
+                        <p style={{ fontSize: commentSize, lineHeight: commentSize < 11 ? 1.35 : 1.45, color: '#0f172a', fontWeight: 500, margin: 0, whiteSpace: 'pre-line' }}>
+                            {cardComment(report.key_strengths)}
                         </p>
                     </div>
-                    <div style={{ background: isExecutive ? '#FFFDF7' : '#ffffff', border: isIndustrial ? '2px solid #000' : isExecutive ? '1px solid #C5A059' : '1px solid #cbd5e1', borderLeft: isIndustrial ? '4px solid #000' : '4px solid #d97706', borderRadius: radius, padding: '9px 12px', display: 'flex', flexDirection: 'column' }}>
-                        <p style={{ fontSize: 8, fontWeight: 900, textTransform: 'uppercase', letterSpacing: '0.2em', color: '#9a3412', marginBottom: 5, display: 'flex', alignItems: 'center', gap: 4 }}>
-                            <BoltIcon className="w-3 h-3 shrink-0" /> Areas for Growth
+                    <div style={{ background: isExecutive ? '#FFFDF7' : '#ffffff', border: isIndustrial ? '2px solid #000' : isExecutive ? '1px solid #C5A059' : '1px solid #cbd5e1', borderLeft: isIndustrial ? '4px solid #000' : '4px solid #d97706', borderRadius: radius, padding: isIndustrial ? '6px 11px' : '9px 12px', display: 'flex', flexDirection: 'column' }}>
+                        <p style={{ fontSize: 8.5, fontWeight: 900, textTransform: 'uppercase', letterSpacing: '0.12em', color: '#9a3412', marginBottom: 5, display: 'flex', alignItems: 'center', gap: 4 }}>
+                            <BoltIcon className="w-3 h-3 shrink-0" /> {COMMENT_HEADINGS.growth}
                         </p>
-                        <p style={{ fontSize: 10.5, lineHeight: 1.5, color: '#0f172a', fontWeight: 500, margin: 0 }}>
-                            {report.areas_for_growth || 'Regular practice, careful revision, and active participation will help the student make stronger progress.'}
+                        <p style={{ fontSize: commentSize, lineHeight: commentSize < 11 ? 1.35 : 1.45, color: '#0f172a', fontWeight: 500, margin: 0, whiteSpace: 'pre-line' }}>
+                            {cardComment(report.areas_for_growth)}
                         </p>
                     </div>
                 </div>
@@ -635,17 +630,16 @@ export default function ModernReportCard({ report, orgSettings }: {
                             <span style={{ color: isExecutive ? '#C5A059' : '#fff', display: 'flex' }}><CheckBadgeIcon className="w-5 h-5" /></span>
                         </div>
                         <div>
-                            <p style={{ fontSize: 7.5, fontWeight: 900, textTransform: 'uppercase', letterSpacing: '0.24em', color: isExecutive ? '#92400e' : accent, marginBottom: 3 }}>Official Certification Decree</p>
+                            <p style={{ fontSize: 8.5, fontWeight: 900, textTransform: 'uppercase', letterSpacing: '0.12em', color: isExecutive ? '#92400e' : accent, marginBottom: 3 }}>Certificate of Completion</p>
                             <p style={{ fontSize: 11, fontWeight: 700, lineHeight: 1.45, fontStyle: 'italic', color: '#374151' }}>
                                 {report.certificate_text ? (
                                     report.certificate_text
                                 ) : (
                                     <>
-                                        This document officially recognizes that{' '}
+                                        This is to certify that{' '}
                                         <strong style={{ fontStyle: 'normal', color: '#111' }}>{report.student_name}</strong>{' '}
-                                        has successfully satisfied the rigorous technical requirements of the{' '}
-                                        <strong style={{ fontStyle: 'normal', color: isExecutive ? '#C5A059' : accent }}>{report.course_name}</strong>{' '}
-                                        curriculum.
+                                        has completed the programme in{' '}
+                                        <strong style={{ fontStyle: 'normal', color: isExecutive ? '#C5A059' : accent }}>{report.course_name}</strong>.
                                     </>
                                 )}
                             </p>
@@ -664,7 +658,7 @@ export default function ModernReportCard({ report, orgSettings }: {
                     background: isIndustrial ? '#fafafa' : '#f8fafc',
                     border: isIndustrial ? '1px solid #000' : '1px solid #e2e8f0',
                     borderRadius: radiusSm,
-                    fontSize: 7.5,
+                    fontSize: 8.5,
                     fontWeight: 800,
                     color: '#334155',
                     letterSpacing: '0.03em',
@@ -688,7 +682,7 @@ export default function ModernReportCard({ report, orgSettings }: {
                     <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-end', gap: 14 }}>
                         {/* Signature block — strictly ONE signatory name under the signature line */}
                         <div>
-                            <p style={{ fontSize: 8, fontWeight: 900, color: '#64748b', textTransform: 'uppercase', letterSpacing: '0.15em', marginBottom: 4 }}>Signatory Authority</p>
+                            <p style={{ fontSize: 8.5, fontWeight: 900, color: '#64748b', textTransform: 'uppercase', letterSpacing: '0.15em', marginBottom: 4 }}>Signed by</p>
                             <img
                                 src={brandContact.signatureImage}
                                 alt="Signature"
@@ -696,7 +690,7 @@ export default function ModernReportCard({ report, orgSettings }: {
                             />
                             <div style={{ width: 165, height: isIndustrial ? 2 : 1.5, background: isExecutive ? '#C5A059' : '#0f172a', marginBottom: 4 }} />
                             <p style={{ fontSize: 11, fontWeight: 900, textTransform: 'uppercase', color: isExecutive ? '#1A1A2E' : '#0f172a' }}>{brandContact.signatory}</p>
-                            <p style={{ fontSize: 8, fontWeight: 700, color: '#64748b', textTransform: 'uppercase', letterSpacing: '0.12em' }}>{brandContact.signatoryRole}</p>
+                            <p style={{ fontSize: 8.5, fontWeight: 700, color: '#64748b', textTransform: 'uppercase', letterSpacing: '0.12em' }}>{brandContact.signatoryRole}</p>
                         </div>
 
                         {/* Payment notice (optional) */}
@@ -708,7 +702,7 @@ export default function ModernReportCard({ report, orgSettings }: {
                                 borderRadius: isIndustrial ? 0 : isExecutive ? 0 : 12,
                                 textAlign: 'center',
                             }}>
-                                <p style={{ fontSize: 8, fontWeight: 900, color: '#92400e', textTransform: 'uppercase', letterSpacing: '0.15em', marginBottom: 3 }}>Next Term Fee Payment</p>
+                                <p style={{ fontSize: 8.5, fontWeight: 900, color: '#92400e', textTransform: 'uppercase', letterSpacing: '0.15em', marginBottom: 3 }}>Next Term Fee Payment</p>
                                 <p style={{ fontSize: 14, fontWeight: 900, color: '#78350f', fontStyle: 'italic', marginBottom: 2 }}>&#x20a6;{report.fee_amount || '30,000'} &middot; {brandContact.bankAccount.accountName.toUpperCase()}</p>
                                 <p style={{ fontSize: 12, fontWeight: 900, color: '#78350f' }}>{brandContact.bankAccount.bankName} &middot; {brandContact.bankAccount.accountNumber}</p>
                             </div>
@@ -719,7 +713,7 @@ export default function ModernReportCard({ report, orgSettings }: {
                             <div style={{ padding: 8, background: '#fff', border: isIndustrial ? '2px solid #000' : isExecutive ? '1px solid #C5A059' : '1px solid #e5e7eb', borderRadius: isIndustrial ? 0 : isExecutive ? 0 : 14 }}>
                                 <HdQrCode value={`https://rillcod.com/result-check/${report.verification_code || 'preview'}?via=qr`} size={72} fgColor={isExecutive ? '#1A1A2E' : '#000'} />
                             </div>
-                            <p style={{ fontSize: 7, fontWeight: 900, textTransform: 'uppercase', letterSpacing: '0.4em', fontStyle: 'italic', color: accent }}>Verify Secure Hash</p>
+                            <p style={{ fontSize: 8.5, fontWeight: 900, textTransform: 'uppercase', letterSpacing: '0.08em', color: accent }}>Scan to check this result</p>
                         </div>
                     </div>
                 </div>

@@ -1,9 +1,10 @@
 /**
- * Instant, honest, zero-latency teacher remark composer.
+ * Instant, honest teacher remarks.
  *
- * Uses the student's actual score band, course/module context, and ONLY the
- * assessments actually recorded (e.g. Exam only, 1st Test only, 1st Test + Exam,
- * or full term) so remarks never mention unassessed activities.
+ * Built from the learner's score band, the course and ONLY the work actually
+ * recorded, so a remark never mentions something that was not assessed. The
+ * score itself is already printed on the card, so it is never repeated here:
+ * no percentages, no brackets, just what a teacher would say to a parent.
  */
 
 export interface SmartRemarksInput {
@@ -20,6 +21,17 @@ export interface SmartRemarksOutput {
   areasForGrowth: string;
 }
 
+export type RemarkBand = 'top' | 'strong' | 'steady' | 'pass' | 'support';
+
+/** Scores in the same band get the same kind of remark. */
+export function remarkBand(score: number): RemarkBand {
+  if (score >= 85) return 'top';
+  if (score >= 70) return 'strong';
+  if (score >= 55) return 'steady';
+  if (score >= 40) return 'pass';
+  return 'support';
+}
+
 function firstNameOf(fullName?: string | null): string {
   const clean = String(fullName ?? '').trim().replace(/\s+/g, ' ');
   if (!clean) return 'The learner';
@@ -34,13 +46,83 @@ function stableVariant(seed: string, count: number): number {
   return Math.abs(hash) % Math.max(1, count);
 }
 
+/** "the First Test and Examination", "practical work", "this term's work". */
 function formatBasis(labels?: string[]): string {
-  const clean = (labels ?? []).map((x) => x.trim()).filter(Boolean);
-  if (clean.length === 0) return 'term assessment';
-  if (clean.length === 1) return clean[0];
-  if (clean.length === 2) return `${clean[0]} and ${clean[1]}`;
-  return `${clean.slice(0, -1).join(', ')}, and ${clean[clean.length - 1]}`;
+  const words = [...new Set((labels ?? []).map((raw) => {
+    const label = raw.replace(/\([^)]*\)/g, '').replace(/&/g, 'and').replace(/\s+/g, ' ').trim();
+    if (!label || /attendance/i.test(label)) return '';
+    if (/practical|project/i.test(label)) return 'practical work';
+    if (/homework|assignment/i.test(label)) return 'homework';
+    if (/in-class|classwork|exercise/i.test(label)) return 'class exercises';
+    return label;
+  }).filter(Boolean))];
+  if (words.length === 0 || words.length > 2) return "this term's work";
+  const text = words.join(' and ');
+  return /test|exam|assessment/i.test(words[0]) ? `the ${text}` : text;
 }
+
+const STRENGTHS: Record<RemarkBand, string[]> = {
+  top: [
+    '{name} did very well in {basis} and understands {topic} with real confidence.',
+    '{name} has had an excellent term. The result in {basis} shows how well {topic} has been understood.',
+    'We are very proud of {name}, whose result in {basis} shows careful work and a clear understanding of {topic}.',
+    '{name} worked to a very high standard in {basis} and has a firm hold on {topic}.',
+  ],
+  strong: [
+    '{name} did well in {basis} and has a good understanding of {topic}.',
+    '{name} has had a strong term. The result in {basis} shows that most of {topic} is well understood.',
+    'Well done to {name} for a strong result in {basis}. The main ideas in {topic} are clear.',
+    '{name} should be pleased with {basis}. It shows a good grasp of {topic}.',
+  ],
+  steady: [
+    '{name} is making steady progress and showed in {basis} that the main ideas in {topic} are coming together.',
+    '{name} has a fair understanding of {topic}, and the result in {basis} gives us something good to build on.',
+    '{name} can handle the basics of {topic}, as {basis} showed.',
+    'The result in {basis} shows that {name} understands a good part of {topic}.',
+  ],
+  pass: [
+    '{name} understands some of the basics of {topic} and is beginning to put them together.',
+    '{name} passed {basis} and has made a start with {topic}.',
+    'In {basis}, {name} showed that some of the first ideas in {topic} are clear.',
+    '{name} has picked up the starting points of {topic} and can build on them with more practice.',
+  ],
+  support: [
+    '{name} took part in {basis}, and we now know which parts of {topic} to work on together.',
+    '{name} completed {basis}, which shows us clearly where to begin helping with {topic}.',
+    '{name} found {topic} difficult this term, but took part in {basis} and can improve with support.',
+  ],
+};
+
+const GROWTH: Record<RemarkBand, string[]> = {
+  top: [
+    'The next step is to try harder tasks without help {next}.',
+    'We would like to see {name} take on a bigger project {next}.',
+    'Keep the same good habits, and start explaining ideas to classmates {next}.',
+    'A small personal project at home would be a good challenge {next}.',
+  ],
+  strong: [
+    'Checking work carefully before handing it in will help {name} reach the very top grades {next}.',
+    'A little more practice on the harder questions will make a clear difference {next}.',
+    'Going over corrected work each week will help {name} avoid repeating small mistakes {next}.',
+    'We encourage {name} to try the harder questions first and ask for help after {next}.',
+  ],
+  steady: [
+    'Going over class notes for a few minutes each week will help {name} feel more confident {next}.',
+    'We encourage {name} to ask a question whenever a step is not clear {next}.',
+    'Regular practice at home, a little at a time, will bring better results {next}.',
+    'Redoing two or three class exercises at home each week will help {next}.',
+  ],
+  pass: [
+    '{name} needs more regular practice on the basics, with help from the teacher {next}.',
+    'Short practice at home, two or three times a week, will help {name} catch up {next}.',
+    'Please encourage {name} to go over the class examples again and ask for help early {next}.',
+  ],
+  support: [
+    '{name} needs extra help with the basics. Short daily practice at home and time with the teacher will help {next}.',
+    'We will go back over the first lessons with {name}, one step at a time. Practice at home will help {next}.',
+    'Working on one basic idea at a time, with the teacher and at home, will help {name} grow in confidence {next}.',
+  ],
+};
 
 export function buildSmartStudentRemarks(input: SmartRemarksInput): SmartRemarksOutput {
   const name = firstNameOf(input.studentName);
@@ -48,76 +130,15 @@ export function buildSmartStudentRemarks(input: SmartRemarksInput): SmartRemarks
   const curMod = String(input.currentModule ?? '').trim();
   const nextMod = String(input.nextModule ?? '').trim();
   const score = Math.max(0, Math.min(100, Math.round(Number(input.overallScore) || 0)));
-  const basis = formatBasis(input.recordedLabels);
-  const topicRef = curMod ? `${curMod} in ${course}` : course;
-  const nextRef = nextMod ? `as we advance into ${nextMod}` : `in upcoming ${course} lessons`;
-  const v = stableVariant(`${name}|${course}|${score}`, 3);
-
-  if (score >= 85) {
-    const strengths = [
-      `${name} achieved an outstanding ${score}% across ${basis}, showing strong command of ${topicRef} and clear analytical thinking.`,
-      `${name} delivered exceptional results (${score}%) in ${basis}, demonstrating mastery of core concepts in ${topicRef}.`,
-      `${name} excelled with ${score}% in ${basis}, consistently applying problem-solving skills with accuracy in ${topicRef}.`,
-    ];
-    const growth = [
-      `Continue stretching problem-solving depth through independent challenges ${nextRef}.`,
-      `Maintain this high standard and take on deeper applied tasks ${nextRef}.`,
-      `Keep refining speed and technical precision while exploring advanced exercises ${nextRef}.`,
-    ];
-    return { keyStrengths: strengths[v], areasForGrowth: growth[v] };
-  }
-
-  if (score >= 70) {
-    const strengths = [
-      `${name} performed strongly with ${score}% in ${basis}, demonstrating solid understanding of ${topicRef}.`,
-      `${name} earned a commendable ${score}% in ${basis}, showing reliable grasp of key concepts in ${topicRef}.`,
-      `${name} showed steady confidence and strong recall (${score}%) across ${basis} in ${topicRef}.`,
-    ];
-    const growth = [
-      `Focus on reviewing finer details and practicing higher-order questions to push into top distinction ${nextRef}.`,
-      `Strengthen consistency on multi-step problems and review worked examples regularly ${nextRef}.`,
-      `Keep building accuracy under timed conditions to sustain distinction-level performance ${nextRef}.`,
-    ];
-    return { keyStrengths: strengths[v], areasForGrowth: growth[v] };
-  }
-
-  if (score >= 55) {
-    const strengths = [
-      `${name} achieved a creditable ${score}% in ${basis}, demonstrating functional understanding of foundational ideas in ${topicRef}.`,
-      `${name} showed encouraging progress with ${score}% across ${basis}, grasping core principles in ${topicRef}.`,
-      `${name} earned ${score}% in ${basis}, showing steady effort and growing familiarity with ${topicRef}.`,
-    ];
-    const growth = [
-      `Dedicate regular revision time to tricky topics and practice step-by-step exercises to move into the distinction band ${nextRef}.`,
-      `Review class notes weekly and ask targeted questions during lessons to boost confidence ${nextRef}.`,
-      `Practice applying concepts to unfamiliar questions to turn solid understanding into higher marks ${nextRef}.`,
-    ];
-    return { keyStrengths: strengths[v], areasForGrowth: growth[v] };
-  }
-
-  if (score >= 40) {
-    const strengths = [
-      `${name} attained a pass mark of ${score}% in ${basis}, showing emerging grasp of basic concepts in ${topicRef}.`,
-      `${name} demonstrated foundational familiarity (${score}%) in ${basis} and is beginning to connect key ideas in ${topicRef}.`,
-      `${name} recorded ${score}% in ${basis}, showing willingness to engage with the fundamentals of ${topicRef}.`,
-    ];
-    const growth = [
-      `Schedule guided revision on foundational topics and complete regular practice drills before assessments ${nextRef}.`,
-      `Focus on mastering core definitions and step-by-step examples with teacher support ${nextRef}.`,
-      `Increase structured home practice and seek early clarification on difficult steps ${nextRef}.`,
-    ];
-    return { keyStrengths: strengths[v], areasForGrowth: growth[v] };
-  }
-
-  const strengths = [
-    `${name} participated in ${basis} (${score}%) and has a clear starting baseline to build core foundations in ${topicRef}.`,
-    `${name} completed ${basis} (${score}%), giving us clear visibility into the foundational skills to reinforce in ${topicRef}.`,
-    `${name} attempted ${basis} (${score}%) and will benefit from structured, step-by-step reinforcement in ${topicRef}.`,
-  ];
-  const growth = [
-    `Prioritize one-on-one guided revision on core fundamentals and short daily practice tasks to build steady confidence ${nextRef}.`,
-    `Revisit foundational lessons step by step with close teacher check-ins and regular home review ${nextRef}.`,
-    `Focus on mastering one core concept at a time with structured practice exercises ${nextRef}.`,
-  ];
-  return { keyStrengths: strengths[v], areasForGrowth: growth[v] };
+  const band = remarkBand(score);
+  const fill = (template: string) => template
+    .replace(/\{name\}/g, name)
+    .replace(/\{basis\}/g, formatBasis(input.recordedLabels))
+    .replace(/\{topic\}/g, curMod && curMod !== course ? `${curMod} in ${course}` : course)
+    .replace(/\{next\}/g, nextMod && !/complete/i.test(nextMod) ? `as we move on to ${nextMod}` : 'next term');
+  const seed = `${name}|${course}|${score}`;
+  return {
+    keyStrengths: fill(STRENGTHS[band][stableVariant(seed, STRENGTHS[band].length)]),
+    areasForGrowth: fill(GROWTH[band][stableVariant(`${seed}|growth`, GROWTH[band].length)]),
+  };
 }

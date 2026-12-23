@@ -1,4 +1,4 @@
-import { formatHostMark, hostSchoolScoreboard } from '@/lib/academic/host-marks';
+import { formatHostMark, formatHostTotalWithPercent, hostSchoolScoreboard } from '@/lib/academic/host-marks';
 
 type PublishedResult = {
   is_published?: boolean | null;
@@ -29,7 +29,7 @@ export function PublishedResultSummary({ report }: { report: PublishedResult }) 
           ))}
           <div className="inline-flex items-baseline gap-1.5 rounded-md border border-primary/30 bg-primary/10 px-2.5 py-1 text-xs">
             <dt className="text-primary font-bold">Total:</dt>
-            <dd className="font-black tabular-nums text-primary">{formatHostMark(board.total)}</dd>
+            <dd className="font-black tabular-nums text-primary">{formatHostTotalWithPercent(board.total)}</dd>
           </div>
         </div>
       ) : hasScore ? (

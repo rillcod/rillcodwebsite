@@ -21,7 +21,8 @@ import {
 import { deriveProgressReportResult, isUnsetScore, parseOptionalScore } from '@/lib/reports/score';
 import { isStaleAcademicSession } from '@/lib/reports/academic-period';
 import { resolveReportClassIdentity } from '@/lib/reports/class-identity';
-import { buildSmartStudentRemarks } from '@/lib/reports/smart-remarks';
+import { buildSmartStudentRemarks, remarkBand } from '@/lib/reports/smart-remarks';
+import { habitWordsFromScores } from '@/lib/reports/learning-habits';
 import type { ParsedMarkSheetEntry } from '@/lib/reports/office-printables';
 import { TermReadinessStrip } from '@/components/reports/TermReadinessStrip';
 
@@ -104,6 +105,8 @@ export function QuickClassScoreTable({
     assignments: number | null;
     attendance: number | null;
     projects: number | null;
+    attendanceCount?: number;
+    attendanceAttended?: number;
     cbtCount: number;
     examCount: number;
     sourcesSummary: string;
@@ -165,6 +168,17 @@ export function QuickClassScoreTable({
         let detectedT2Max = 20;
         let detectedExMax = 60;
         let detectedMode: 'three_papers' | 'one_test_exam' | 'exam_only' = 'three_papers';
+        // Older reports hold one figure for all tests, not two separate papers. When the
+        // whole class is like that, open it as Tests out of 40 and Exam out of 60, so the
+        // combined figure is never shown as if it were the First Test alone.
+        const classReports = students.map((stu) => latestByStudent[stu.id]).filter(Boolean);
+        const olderStyleClass = scoreAuthority !== 'host_school'
+          && classReports.some((r) => !isUnsetScore(r.engagement_metrics?.assessment_score))
+          && classReports.every((r) => Object.values(hostPapersFromMetrics(r.engagement_metrics ?? {})).every((mark) => !mark));
+        if (olderStyleClass) {
+          detectedT1Max = 40;
+          detectedMode = 'one_test_exam';
+        }
         const nextRows: Record<string, RowDraft> = {};
 
         for (const stu of students) {
@@ -395,28 +409,29 @@ export function QuickClassScoreTable({
         recordedLabels,
       });
 
-      // Regenerate remarks & habit badges whenever score changed so Words Intelligence
-      // never stays stuck on an old score band (e.g. "42% Needs Support" on an 88% card).
+      // Keep the words already on the report while the result stays at the same level.
+      // They are only replaced when the result moves to another level, so a weak
+      // comment never stays on a strong card and a teacher's words survive small edits.
       const prevOverall = existing?.overall_score != null ? Math.round(Number(existing.overall_score)) : null;
-      const scoreChanged = prevOverall === null || prevOverall !== preview.overall;
+      const levelChanged = prevOverall === null || remarkBand(prevOverall) !== remarkBand(preview.overall);
       const resolvedStrengths =
         String(draft.importedRemark || '').trim() ||
-        (!scoreChanged ? String(existing?.key_strengths || '').trim() : '') ||
+        (!levelChanged ? String(existing?.key_strengths || '').trim() : '') ||
         smartRemarks.keyStrengths;
       const resolvedGrowth =
-        (!scoreChanged ? String(existing?.areas_for_growth || '').trim() : '') ||
+        (!levelChanged ? String(existing?.areas_for_growth || '').trim() : '') ||
         smartRemarks.areasForGrowth;
       const sectionClass = stu.section_class || sessionConfig.section_class || existing?.section_class || null;
 
-      const resolvedParticipationGrade =
-        (!scoreChanged ? existing?.participation_grade : null) ||
-        (preview.overall >= 85 ? 'Active Learner' : preview.overall >= 70 ? 'Improving Steadily' : preview.overall >= 50 ? 'Needs Encouragement' : 'Needs Support');
-      const resolvedProjectsGrade =
-        (!scoreChanged ? existing?.projects_grade : null) ||
-        (preview.overall >= 85 ? 'Strong Deliverables' : preview.overall >= 70 ? 'Projects Complete' : preview.overall >= 50 ? 'Partially Submitted' : 'Needs Improvement');
-      const resolvedHomeworkGrade =
-        (!scoreChanged ? existing?.homework_grade : null) ||
-        (preview.overall >= 85 ? 'Always Submitted' : preview.overall >= 70 ? 'Above Average' : preview.overall >= 50 ? 'Partially Complete' : 'Needs Catch-up');
+      // Habit words come from that habit's own score. Nothing recorded, nothing claimed.
+      const habitWords = habitWordsFromScores({
+        classwork: draft.classwork.trim() !== '' ? Number(draft.classwork) : parseOptionalScore(existingEm?.classwork_score),
+        practical: draft.practical.trim() !== '' ? Number(draft.practical) : parseOptionalScore(existing?.practical_score),
+        homework: draft.assignments.trim() !== '' ? Number(draft.assignments) : parseOptionalScore(existing?.attendance_score),
+      });
+      const resolvedParticipationGrade = (!levelChanged ? existing?.participation_grade : null) || habitWords.participation_grade || null;
+      const resolvedProjectsGrade = (!levelChanged ? existing?.projects_grade : null) || habitWords.projects_grade || null;
+      const resolvedHomeworkGrade = (!levelChanged ? existing?.homework_grade : null) || habitWords.homework_grade || null;
 
       const payload = {
         student_id: stu.id,
@@ -456,7 +471,7 @@ export function QuickClassScoreTable({
         has_certificate: preview.overall >= 45,
         certificate_text:
           preview.overall >= 45
-            ? `This document officially recognizes that ${stu.full_name || 'the student'} has successfully completed the intensive study programme in ${sessionConfig.course_name}.`
+            ? `This is to certify that ${stu.full_name || 'the student'} has completed the programme in ${sessionConfig.course_name}.`
             : null,
         course_completed: preview.overall >= 45 ? `Completed — ${sessionConfig.report_term}` : null,
         proficiency_level: preview.overall >= 80 ? 'advanced' : preview.overall >= 50 ? 'intermediate' : 'beginner',
@@ -467,6 +482,7 @@ export function QuickClassScoreTable({
           ...existingEm,
           classwork_score: draft.classwork.trim() !== '' ? Number(draft.classwork) : parseOptionalScore(existingEm.classwork_score),
           assessment_score: scoreAuthority === 'host_school' ? null : preview.testPct,
+          ...(registerFor(stu.id, draft.attendance) ?? {}),
           score_authority: scoreAuthority,
           programme_standing: scoreAuthority === 'host_school' ? 'compulsory' : 'optional',
           // Always preserve entered paper splits + explicit active_papers for single-source-of-truth sync
@@ -674,6 +690,7 @@ export function QuickClassScoreTable({
           classId: sessionConfig.class_id || undefined,
           courseId: sessionConfig.course_id || undefined,
           schoolId: sessionConfig.school_id || undefined,
+          termId: sessionConfig.term_id || undefined,
           maxByKind: {
             first_test: t1Max,
             second_test: t2Max,
@@ -761,6 +778,20 @@ export function QuickClassScoreTable({
       setAutoFilling(false);
     }
   };
+
+  /** Lesson counts for the card, only when the attendance shown really is the register's figure. */
+  function registerFor(stuId: string, attendance: string): { attendance_attended: number; attendance_counted: number } | null {
+    const ev = pulledEvidenceById[stuId];
+    if (ev?.attendance != null && ev.attendanceCount && attendance.trim() === String(ev.attendance)) {
+      return { attendance_attended: ev.attendanceAttended ?? 0, attendance_counted: ev.attendanceCount };
+    }
+    const saved = rowsById[stuId]?.existingReport;
+    const metrics = saved?.engagement_metrics ?? {};
+    if (metrics.attendance_counted != null && attendance.trim() === String(saved?.participation_score ?? '')) {
+      return { attendance_attended: metrics.attendance_attended, attendance_counted: metrics.attendance_counted };
+    }
+    return null;
+  }
 
   const isRowOverridingPulled = (stuId: string, draft?: RowDraft): boolean => {
     const ev = pulledEvidenceById[stuId];

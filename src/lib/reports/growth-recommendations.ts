@@ -14,16 +14,17 @@ export type GrowthRecommendationInput = {
   courseName?: string;
   currentModule?: string;
   nextModule?: string;
-  theory: number;
-  classwork: number;
-  practical: number;
-  assignments: number;
-  attendance: number;
-  assessment: number;
+  /** Null or left out means no score was recorded, which is not the same as zero. */
+  theory?: number | null;
+  classwork?: number | null;
+  practical?: number | null;
+  assignments?: number | null;
+  attendance?: number | null;
+  assessment?: number | null;
   assignmentCompletion?: number;
 };
 
-const cleanScore = (value: number) => Number.isFinite(value) ? Math.max(0, Math.min(100, value)) : 0;
+const cleanScore = (value: number | null | undefined) => Number.isFinite(value) ? Math.max(0, Math.min(100, Number(value))) : 0;
 const context = (value: string | undefined, fallback: string) => value?.trim() || fallback;
 
 export function buildGrowthRecommendations(input: GrowthRecommendationInput): GrowthRecommendation[] {
@@ -36,36 +37,48 @@ export function buildGrowthRecommendations(input: GrowthRecommendationInput): Gr
     {
       id: 'understanding', category: 'concepts', label: 'Understanding the Lesson',
       priority: 100 - cleanScore(input.theory), evidence: `Written work: ${cleanScore(input.theory)}%`,
-      text: `The student should review ${current} in smaller steps, and explaining each step in their own words will help the lesson become clearer.`,
+      text: `The student should go over ${current} again in small steps, and explain each step in their own words.`,
     },
     {
       id: 'class-participation', category: 'classwork', label: 'Class Participation',
       priority: 100 - cleanScore(input.classwork), evidence: `Class activities: ${cleanScore(input.classwork)}%`,
-      text: `The student is encouraged to take a more active part in class activities, while asking for help when unsure will prevent small difficulties from growing.`,
+      text: `The student should take a more active part in class and ask for help as soon as something is not clear.`,
     },
     {
       id: 'practical-confidence', category: 'practical', label: 'Practical Confidence',
       priority: 100 - cleanScore(input.practical), evidence: `Practical work: ${cleanScore(input.practical)}%`,
-      text: `The student will benefit from practising one task at a time, and checking each completed step will improve confidence and accuracy.`,
+      text: `The student should practise one task at a time and check each step before moving on.`,
     },
     {
       id: 'work-completion', category: 'assignments', label: 'Completing Assigned Work',
-      priority: Math.max(100 - cleanScore(input.assignments), 100 - completion), evidence: `Work completed: ${completion}%`,
-      text: `The student should complete and submit assigned work more regularly, because steady practice will strengthen understanding and produce more consistent progress.`,
+      priority: 100 - (input.assignments != null ? Math.min(cleanScore(input.assignments), completion) : completion), evidence: `Work completed: ${completion}%`,
+      text: `The student should finish and hand in assignments more regularly, because steady practice makes new lessons easier.`,
     },
     {
       id: 'attendance-focus', category: 'attendance', label: 'Attendance and Focus',
       priority: 100 - cleanScore(input.attendance), evidence: `Attendance and participation: ${cleanScore(input.attendance)}%`,
-      text: `More regular attendance and focused participation will help the student follow each lesson, and promptly reviewing missed work will prevent learning gaps.`,
+      text: `Coming to every lesson will help the student keep up, and any missed work should be caught up quickly.`,
     },
     {
       id: 'independent-practice', category: 'assessment', label: 'Independent Practice',
       priority: 100 - cleanScore(input.assessment), evidence: `Independent assessment: ${cleanScore(input.assessment)}%`,
-      text: `The student should repeat one ${current} activity without assistance, and reviewing any difficult part will provide better preparation for ${next}.`,
+      text: `The student should try one ${current} activity again without help, to be ready for ${next}.`,
     },
   ];
 
-  return candidates.sort((a, b) => b.priority - a.priority || a.label.localeCompare(b.label)).slice(0, 6);
+  // Never advise on work nobody recorded: a blank attendance box is not poor attendance.
+  const recorded: Record<GrowthCategory, boolean> = {
+    concepts: input.theory != null,
+    classwork: input.classwork != null,
+    practical: input.practical != null,
+    assignments: input.assignments != null || input.assignmentCompletion != null,
+    attendance: input.attendance != null,
+    assessment: input.assessment != null,
+  };
+  const known = candidates.filter((item) => recorded[item.category]);
+
+  return (known.length ? known : candidates.filter((item) => item.category === 'concepts' || item.category === 'assessment'))
+    .sort((a, b) => b.priority - a.priority || a.label.localeCompare(b.label)).slice(0, 6);
 }
 
 export function composeGrowthRecommendations(recommendations: GrowthRecommendation[], maxSentences = 2): string {

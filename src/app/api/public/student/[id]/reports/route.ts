@@ -1,3 +1,4 @@
+import { CARD_FORMAT_KEY_PREFIX } from '@/lib/reports/card-format';
 import { NextRequest, NextResponse } from 'next/server';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { checkCustomRateLimit, getClientIp } from '@/proxies/rateLimit.proxy';
@@ -653,7 +654,7 @@ export async function GET(
     }
   }
 
-  const [{ data: reports, error }, { data: orgSettings }] = await Promise.all([
+  const [{ data: reports, error }, { data: orgSettings }, { data: cardFormats }] = await Promise.all([
     db
       .from('student_progress_reports')
       .select(PUBLIC_PROGRESS_REPORT_SELECT)
@@ -661,6 +662,8 @@ export async function GET(
       .eq('is_published', true)
       .returns<PublicProgressReportDbRow[]>(),
     db.from('report_settings').select('*').limit(1).maybeSingle(),
+    // The card format the admin set for a term or session. Only these rows are ever sent out.
+    db.from('app_settings').select('key, value').like('key', `${CARD_FORMAT_KEY_PREFIX}%`),
   ]);
 
   if (error) {
@@ -742,6 +745,7 @@ export async function GET(
     reports: revealIdentity ? publicReports : [],
     terms: revealIdentity ? terms : [],
     orgSettings: revealIdentity ? (orgSettings ?? null) : null,
+    cardFormats: cardFormats ?? [],
     form: consent.form,
     formUrl: consent.formUrl
       ? `${consent.formUrl}?returnTo=${encodeURIComponent(`/result-check/${encodeURIComponent(id)}?via=${encodeURIComponent(accessMethod === 'unknown' ? 'link' : accessMethod)}`)}`
