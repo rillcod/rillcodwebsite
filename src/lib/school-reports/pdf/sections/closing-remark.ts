@@ -1,5 +1,4 @@
 import { brandContact } from '@/config/brand';
-import { formatSchoolDisplayName } from '../../display-labels';
 import { buildOfficialClosingRemark } from '../../closing-remark';
 import { borderedPanelLayout, sectionTitle } from '../layout';
 import { withMinPresence } from '../text';
@@ -44,9 +43,10 @@ export function buildClosingRemarkSection(ctx: SchoolReportPdfContext): object[]
       italics: true,
       margin: [0, 0, 0, 8],
     },
+    // Rillcod signs its own report. The school only receives it, so there is no space for the school to sign.
     {
       table: {
-        widths: ['50%', '50%'],
+        widths: ['42%', 58, '*'],
         body: [[
           {
             stack: [
@@ -60,28 +60,9 @@ export function buildClosingRemarkSection(ctx: SchoolReportPdfContext): object[]
             ],
             margin: [4, 2, 4, 2],
           },
-          {
-            stack: [
-              { text: `FOR ${formatSchoolDisplayName(snapshot.school.name).toUpperCase()}`, style: 'metaLabel', color: brand },
-              { text: '', margin: [0, 28, 0, 0] as [number, number, number, number] },
-              { canvas: [{ type: 'line', x1: 0, y1: 0, x2: 140, y2: 0, lineWidth: 0.8, lineColor: INK }] },
-              { text: report.acknowledgement_name || 'Principal / Head of School', bold: true, fontSize: 8.5, margin: [0, 3, 0, 0] },
-              { text: 'Authorised Signature, Date & Official Stamp', color: MUTED, fontSize: 7 },
-            ],
-            margin: [4, 2, 4, 2],
-          },
-        ]],
-      },
-      layout: borderedPanelLayout('#f9fafb'),
-      margin: [0, 4, 0, 6],
-    },
-    {
-      table: {
-        widths: [58, '*'],
-        body: [[
           verificationQrDataUrl
-            ? { image: verificationQrDataUrl, width: 48, height: 48, margin: [3, 3, 3, 3] }
-            : { text: 'VERIFY', bold: true, alignment: 'center', margin: [3, 18, 3, 3] },
+            ? { image: verificationQrDataUrl, width: 56, height: 56, margin: [0, 10, 0, 3] }
+            : { text: 'VERIFY', bold: true, alignment: 'center', margin: [3, 28, 3, 3] },
           {
             stack: [
               { text: 'REPORT VERIFICATION', style: 'metaLabel', color: brand },
@@ -94,12 +75,12 @@ export function buildClosingRemarkSection(ctx: SchoolReportPdfContext): object[]
               { text: verificationUrl, color: MUTED, fontSize: 6.5, margin: [0, 1, 0, 0] },
               { text: `Revision ${report.published_revision_number || 1} | Scan the code, or enter it at the address above, to confirm this report.`, color: MUTED, fontSize: 7, margin: [0, 3, 0, 0] },
             ],
-            margin: [6, 0, 6, 0],
+            margin: [6, 2, 4, 2],
           },
         ]],
       },
-      layout: borderedPanelLayout('#ffffff'),
-      margin: [0, 0, 0, 4],
+      layout: borderedPanelLayout('#f9fafb'),
+      margin: [0, 4, 0, 6],
     },
     // Only shown once a school has formally acknowledged receipt.
     ...(report.acknowledged_at
@@ -118,6 +99,6 @@ export function buildClosingRemarkSection(ctx: SchoolReportPdfContext): object[]
       margin: [0, 2, 0, 0],
     },
   ];
-  // About 105 letters fit a line of the remark; the boxes beneath it need the rest.
-  return [withMinPresence({ stack: signOff }, 228 + 13 * Math.ceil(remark.length / 105))];
+  // About 105 letters fit a line of the remark; the panel beneath it needs the rest.
+  return [withMinPresence({ stack: signOff }, 170 + 13 * Math.ceil(remark.length / 105))];
 }

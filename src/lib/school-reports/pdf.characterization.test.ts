@@ -213,4 +213,12 @@ describe('buildSchoolReportPdfDefinition', () => {
     expect(/outstanding balance/i.test(text(false))).toBe(true);
     expect(/outstanding balance/i.test(text(true))).toBe(false);
   });
+
+  it('is signed by Rillcod only and carries its scan code', () => {
+    const def = buildSchoolReportPdfDefinition(fixtureReport(), { verificationQrDataUrl: 'data:image/png;base64,QR' } as never);
+    const text = collectText(def).join(' | ');
+    expect(text).toContain('data:image/png;base64,QR');
+    expect(text).toContain('REPORT VERIFICATION');
+    expect(text).not.toMatch(/Head of School|Official Stamp/);
+  });
 });

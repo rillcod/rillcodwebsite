@@ -30,11 +30,17 @@ export default function VerifySchoolReportPage() {
   const { code } = useParams<{ code: string }>();
 
   const [report, setReport] = useState<VerifiedSchoolReport | null>(null);
-  const [status, setStatus] = useState<'loading' | 'found' | 'notfound'>('loading');
+  const [status, setStatus] = useState<'loading' | 'found' | 'notfound' | 'sample'>('loading');
 
   useEffect(() => {
     if (!code) {
       setStatus('notfound');
+      return;
+    }
+
+    // The code printed on the sample report we show to schools. It is never presented as a verified record.
+    if (String(code).trim().toUpperCase() === 'SAMPLE') {
+      setStatus('sample');
       return;
     }
 
@@ -114,6 +120,24 @@ export default function VerifySchoolReportPage() {
               <p className="text-muted-foreground text-[11px] font-black uppercase tracking-[0.2em]">
                 Verifying Report Security Token…
               </p>
+            </div>
+          )}
+
+          {status === 'sample' && (
+            <div className="mx-auto max-w-lg space-y-6 py-16 text-center">
+              <DocumentTextIcon className="mx-auto h-12 w-12 text-primary" />
+              <div className="space-y-3">
+                <h1 className="text-3xl font-black tracking-tight text-foreground">This is a sample report</h1>
+                <p className="text-sm leading-relaxed text-muted-foreground">
+                  It shows what a partner school receives each term. The school, teachers and learners in it are not named, so there is no school record to confirm.
+                </p>
+                <p className="text-sm leading-relaxed text-muted-foreground">
+                  On a real report, this page shows the school, the term, the date it was issued and whether Rillcod issued it.
+                </p>
+              </div>
+              <Link href="/" className="inline-flex min-h-11 items-center rounded-xl bg-primary px-6 text-sm font-bold text-primary-foreground hover:bg-primary/90">
+                Visit Rillcod
+              </Link>
             </div>
           )}
 
