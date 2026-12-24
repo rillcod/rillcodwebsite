@@ -55,6 +55,11 @@ export async function GET(req: NextRequest) {
     .eq('school_id', klass.school_id)
     .eq('course_id', courseId)
     .eq('status', 'active')
+    .eq('academic_session', relation<any>(klass.academic_terms)?.academic_year ?? '')
+    .lte('effective_term_number', relation<any>(klass.academic_terms)?.term_number ?? 3)
+    // A course can have a release for each term; the newest one that has begun is the class's.
+    .order('effective_term_number', { ascending: false })
+    .limit(1)
     .maybeSingle();
   const release: any = relation(adoption?.release);
   if (!release) {

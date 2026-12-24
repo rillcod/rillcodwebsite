@@ -1,3 +1,5 @@
+import { hasActivity, hasCheck } from '@/lib/curriculum/written-term';
+
 export type AcademicQualitySeverity = 'must_fix' | 'improve';
 export type AcademicQualityDimension =
   | 'academic_foundation'
@@ -181,18 +183,11 @@ export function runAcademicQualityEngine(contentValue: unknown, context: Quality
         add('improve', 'teacher_usability', 'focus_points_missing', location,
           'The teacher has no supporting focus points.', 'Add two or three small concepts or skills to cover.');
       }
-      const lessonPlan = record(week.lesson_plan);
-      const activityPresent = list(lessonPlan.activities).length > 0
-        || list(week.activities).length > 0
-        || text(lessonPlan.activity).length > 0;
-      if (!activityPresent) {
+      if (!hasActivity(week)) {
         add('improve', 'teacher_usability', 'activity_missing', location,
           'No practical learning activity is suggested.', 'Add one achievable hands-on or discussion activity.');
       }
-      const assessmentPresent = Object.keys(record(week.assessment_plan)).length > 0
-        || list(week.assessments).length > 0
-        || text(week.assessment).length > 0;
-      if (!assessmentPresent) {
+      if (!hasCheck(week)) {
         add('improve', 'assessment', 'assessment_missing', location,
           'There is no simple evidence of learning for this week.', 'Add a check, demonstration, project milestone, or reflection.');
       }
@@ -226,9 +221,8 @@ export function runAcademicQualityEngine(contentValue: unknown, context: Quality
       // Names where it actually belongs. The old wording said "move it to that
       // school's delivery schedule", and there is no such column to move it to —
       // the schedule expresses entry as entry_term_number and entry_week_number.
-      'Set that school’s entry term and week on its delivery schedule (Rollout → timing), '
-      + 'or the programme default under Programme rules. The central curriculum should say '
-      + 'what is taught, not when one school begins it.');
+      'Set that school’s starting term and week under “Start point” on the Release to schools page. '
+      + 'The curriculum should say what is taught, not when one school begins it.');
   }
 
   const mustFix = issues.filter((issue) => issue.severity === 'must_fix');
@@ -248,13 +242,13 @@ export function runAcademicQualityEngine(contentValue: unknown, context: Quality
     readiness,
     score,
     heading: readiness === 'ready'
-      ? 'Ready to become the official academic direction'
+      ? 'Ready to release to schools'
       : readiness === 'needs_attention'
-        ? 'Academically sound, with useful improvements recommended'
-        : 'A few academic gaps must be corrected before publication',
+        ? 'Good to use, with a few things you could improve'
+        : 'A few gaps must be filled before it can be released',
     summary: mustFix.length > 0
-      ? `${mustFix.length} must-fix ${mustFix.length === 1 ? 'item' : 'items'} and ${improvements.length} improvement suggestions found.`
-      : `${weekCount} teaching weeks checked. ${improvements.length} non-blocking improvement suggestions found.`,
+      ? `${mustFix.length} ${mustFix.length === 1 ? 'thing' : 'things'} to fix first, and ${improvements.length} ${improvements.length === 1 ? 'suggestion' : 'suggestions'}.`
+      : `${weekCount} weeks checked. ${improvements.length === 0 ? 'Nothing to fix.' : `${improvements.length} ${improvements.length === 1 ? 'suggestion' : 'suggestions'}, none of them urgent.`}`,
     mustFix,
     improvements,
     dimensions,

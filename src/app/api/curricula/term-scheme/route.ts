@@ -35,6 +35,8 @@ export async function GET(req: NextRequest) {
     const params = new URL(req.url).searchParams;
     const askedSchool = params.get('school_id') || '';
     const askedTerm = params.get('term') || '';
+    // One class only: the register asks what was taught without loading the whole school.
+    const askedClass = params.get('class_id') || '';
 
     let schoolIds: string[] = [];
     let classIds: string[] = [];
@@ -64,7 +66,9 @@ export async function GET(req: NextRequest) {
       const { data, error } = await allRows<any>(query);
       if (error) throw error;
       schools = data ?? [];
-      const chosen = schools.find((school) => school.id === askedSchool) ?? (me.role === 'teacher' || schools.length === 1 ? schools[0] : undefined);
+      const { data: own } = askedClass ? await admin.from('classes').select('school_id').eq('id', askedClass).maybeSingle() : { data: null };
+      if (askedClass && !schools.some((school) => school.id === own?.school_id)) return reply({ error: 'This class is not in your schools.' }, 403);
+      const chosen = schools.find((school) => school.id === (own?.school_id ?? askedSchool)) ?? (me.role === 'teacher' || schools.length === 1 ? schools[0] : undefined);
       schoolIds = chosen ? [chosen.id] : [];
       if (!chosen) {
         // An administrator who has not chosen a school sees every class, those needing help first.
@@ -83,7 +87,8 @@ export async function GET(req: NextRequest) {
     };
     let plans = classIds.length ? await plansFor('class_id', classIds) : [];
     let wholeSchool = !['student', 'parent'].includes(me.role);
-    if (!plans.length) {
+    if (askedClass && ['admin', 'teacher'].includes(me.role)) plans = await plansFor('class_id', [askedClass]);
+    else if (!plans.length) {
       // No class yet, or its plan is not out: the school's schemes still show the way.
       plans = await plansFor('school_id', schoolIds);
       wholeSchool = true;
@@ -110,7 +115,7 @@ export async function GET(req: NextRequest) {
       fetchRowsByIds<any>([...wanted, ...before].map((plan) => plan.id), (ids) => admin.from('lesson_plans')
         .select('id, school_id, course_id, curriculum_release_id, sessions_per_week, plan_data, classes!lesson_plans_class_id_fkey(name, status, teacher_id), courses!lesson_plans_course_id_fkey(title, program_id), schools!lesson_plans_school_id_fkey(name)').in('id', ids), 20),
       fetchRowsByIds<any>([...wanted, ...before].map((plan) => plan.id), (ids) => admin.from('class_lesson_delivery')
-        .select('lesson_plan_id, week_number, session_number').eq('status', 'delivered').in('lesson_plan_id', ids)),
+        .select('lesson_plan_id, week_number, session_number, class_session_id').eq('status', 'delivered').in('lesson_plan_id', ids)),
     ]);
     if (bodies.error) throw bodies.error;
     // Without the register of taught weeks the scheme is still right; only the ticks are missing.
@@ -153,7 +158,7 @@ const teaches = me.role === 'admin' || (me.role === 'teacher' && row.classes?.te
         ...schemePosition(weeks, start), weeksLeft: weeksLeftInTerm(start, now?.end_date ?? null), learners: learners.get(plan.class_id) ?? [],
         dates: schemeDates(row.plan_data, weeks), carriedIn: left.carriedIn,
 };
-      if (!teaches) return scheme;
+      if (!teaches) return { ...scheme, weeks: weeks.map(({ task: _task, ...week }) => week) };
       const number = Number(now?.term_number) || 0;
       return {
         ...scheme,
@@ -161,6 +166,7 @@ const teaches = me.role === 'admin' || (me.role === 'teacher' && row.classes?.te
         staff: {
           lastTerm: last?.id ?? null, courseId: row.course_id ?? null, programId: row.courses?.program_id ?? null,
           office: me.role === 'admin', start: start?.slice(0, 10) ?? null, sessions: Number(row.sessions_per_week) || 1,
+          held: (lessons.get(row.id) ?? []).map((item) => ({ week: item.week_number, session: Number(item.session_number) || 1, classSessionId: item.class_session_id })),
           termStart: now?.start_date ?? null, termEnd: now?.end_date ?? null,
           hasNextTerm: number > 0 && number < 3,
           notes: schemeNotes({

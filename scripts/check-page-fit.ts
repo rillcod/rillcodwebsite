@@ -189,6 +189,24 @@ async function main() {
     });
   }
 
+  // The book for one term, with the longest things a real week can hold.
+  const { buildTermBookHTML } = await import('../src/lib/workbook/term-book');
+  const { schemeWeeks } = await import('../src/lib/academic/term-scheme');
+  const long = 'Build a market game where the seller counts every mango, tomato and yam that is bought. ';
+  documents.push({
+    label: 'activity book (term)',
+    html: buildTermBookHTML({
+      id: 'sample', classId: 'sample', className: 'Basic 4', schoolName: school.name, courseTitle: 'Creative Coding with Scratch',
+      termLabel: 'Second Term 2026/2027', currentWeek: null, state: 'not_started',
+      weeks: schemeWeeks({ weeks: Array.from({ length: 12 }, (_, i) => ({
+        week: i + 1, type: i === 2 || i === 5 ? 'assessment' : i === 11 ? 'examination' : 'lesson',
+        topic: `${i === 11 ? 'End-of-Term Project' : 'Lists'}: Keeping High Scores, Shopping Baskets and Class Registers ${i + 1}`,
+        subtopics: Array.from({ length: 6 }, (_, n) => `${n + 1}. ${long}`),
+        lesson_plan: { objectives: [long, long, long], classwork: { instructions: long.repeat(6) } },
+      })) }, '2027-01-11'),
+    }),
+  });
+
   let failures = 0;
   for (const doc of documents) {
     const pages = measure(chrome, doc.html, doc.label.replace(/\W+/g, '-'));

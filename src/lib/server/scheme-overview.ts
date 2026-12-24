@@ -1,29 +1,35 @@
 import { allRows, fetchRowsByIds } from '@/lib/supabase/fetch-all-rows';
 import { isClosedClass } from '@/lib/classes/naming';
-import { byNeed, fromLastTerm, schemeCoverage, schemePosition, schemeWeeks, taughtWeeks, weeksLeftInTerm, type CoverageRow } from '@/lib/academic/term-scheme';
+import { byNeed, fromLastTerm, nextTermGaps, schemeCoverage, schemePosition, schemeWeeks, taughtWeeks, weeksLeftInTerm, type CoverageRow, type NextTermGap } from '@/lib/academic/term-scheme';
 
 /**
  * Every open class this term and how much of its scheme is covered, most urgent first.
  * It reads the same plans and the same taught weeks as the scheme itself.
  */
-export async function schemeOverview(admin: any): Promise<{ termLabel: string; rows: CoverageRow[] }> {
+export async function schemeOverview(admin: any): Promise<{ termLabel: string; rows: CoverageRow[]; nextTerm?: { label: string; starts: string; gaps: NextTermGap[] } | null }> {
   const { data: terms, error: termError } = await admin.from('academic_terms')
-    .select('id, academic_year, term_label, start_date, end_date, is_current').order('start_date', { ascending: false });
+    .select('id, academic_year, term_label, term_number, start_date, end_date, is_current').order('start_date', { ascending: false });
   if (termError) throw termError;
   const now = (terms ?? []).find((term: any) => term.is_current);
   if (!now) return { termLabel: '', rows: [] };
   const last = (terms ?? []).find((term: any) => term.academic_year === now.academic_year && term.start_date < now.start_date);
 
-  const [classes, plans, untimed] = await Promise.all([
+  const next = (terms ?? []).find((term: any) => term.academic_year === now.academic_year && term.term_number === now.term_number + 1);
+
+  const [classes, plans, untimed, drafts, adoptions] = await Promise.all([
     allRows<any>(admin.from('classes').select('id, name, status, school_id, schools(name, status), teacher:portal_users!classes_teacher_id_fkey(full_name)').order('name')),
     allRows<any>(admin.from('lesson_plans').select('id, class_id, course_id, term_id, term_start, sessions_per_week, courses!lesson_plans_course_id_fkey(title)')
       .eq('status', 'published').not('class_id', 'is', null).in('term_id', [now.id, last?.id].filter(Boolean))),
     // Holiday programmes have topics of their own and do not follow the school terms.
     allRows<any>(admin.from('lesson_plans').select('id, class_id').eq('status', 'published').not('class_id', 'is', null).is('term_id', null)),
-]);
+    allRows<any>(admin.from('lesson_plans').select('id, class_id').eq('status', 'draft').eq('term_id', now.id)),
+    next ? allRows<any>(admin.from('academic_curriculum_adoptions').select('id, school_id, course_id, release_id, effective_term_number')
+      .eq('status', 'active').eq('academic_session', now.academic_year).lte('effective_term_number', next.term_number)) : { data: [], error: null },
+  ]);
   if (classes.error) throw classes.error;
   if (plans.error) throw plans.error;
   if (untimed.error) throw untimed.error;
+  if (drafts.error ?? adoptions.error) throw drafts.error ?? adoptions.error;
   const open = new Map<string, any>((classes.data ?? []).filter((row: any) => !isClosedClass(row) && row.schools?.status === 'approved').map((row: any) => [row.id, row]));
   const used = (plans.data ?? []).filter((plan: any) => open.has(plan.class_id));
   const ids = used.map((plan: any) => plan.id);
@@ -51,10 +57,32 @@ return {
     };
   });
   const planned = new Set([...rows.map((row) => row.classId), ...(untimed.data ?? []).map((plan: any) => plan.class_id)]);
+  const waiting = new Set((drafts.data ?? []).map((plan: any) => plan.class_id));
   for (const cls of open.values()) {
     if (!planned.has(cls.id)) {
-      rows.push({ id: null, ...about(cls), courseTitle: '', coverage: schemeCoverage({ weeks: [], currentWeek: null, state: 'undated' }) });
+      const coverage = schemeCoverage({ weeks: [], currentWeek: null, state: 'undated' });
+      if (waiting.has(cls.id)) coverage.words = 'Topics are ready but not published yet.';
+      rows.push({ id: null, ...about(cls), courseTitle: '', coverage });
     }
   }
-  return { termLabel: `${now.term_label} ${now.academic_year}`, rows: rows.sort(byNeed) };
+  return { termLabel: `${now.term_label} ${now.academic_year}`, rows: rows.sort(byNeed), nextTerm: await beforeNextTerm() };
+
+  /** What must be released before the next term begins, or those classes start it with no topics. */
+  async function beforeNextTerm() {
+    if (!next) return null;
+    // The newest edition a school has for a course is the one its next plan is made from.
+    const adopted = new Map<string, any>();
+    for (const row of [...(adoptions.data ?? [])].sort((a: any, b: any) => a.effective_term_number - b.effective_term_number)) {
+      adopted.set(`${row.school_id}:${row.course_id}`, row.release_id);
+    }
+    const releases = await fetchRowsByIds<any>([...new Set(adopted.values())], (batch) =>
+      admin.from('academic_curriculum_releases').select('id, terms:content->terms').in('id', batch));
+    if (releases.error) throw releases.error;
+    const terms = new Map(releases.data.map((row: any) => [row.id, row.terms]));
+    const gaps = nextTermGaps(used.filter((plan: any) => plan.term_id === now.id).map((plan: any) => ({
+      courseId: plan.course_id, courseTitle: plan.courses?.title ?? 'This course',
+      terms: terms.get(adopted.get(`${open.get(plan.class_id).school_id}:${plan.course_id}`)) ?? [],
+    })), next.term_number);
+    return { label: next.term_label as string, starts: next.start_date as string, gaps };
+  }
 }

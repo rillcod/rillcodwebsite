@@ -8,6 +8,8 @@ import {
 import { humanEntryPoint, humanTermLabel, NOT_READY_REASONS, startPointNotSaved } from '@/lib/academic/labels';
 import { DEFAULT_AUTO_GENERATE_SETTINGS } from '@/lib/academic/auto-generate-settings';
 import { decideEntryPoint } from '@/lib/academic/entry-point';
+import { catchUpNewSchools } from '@/lib/server/curriculum-upkeep';
+import { contentForTerm, moveClassesToOpenTerm, readyForTermPlan } from '@/lib/academic/term-turnover';
 import {
   expandPlanWeeksForMeetings,
   policyFromClassSchool,
@@ -27,17 +29,22 @@ type AcademicClass = {
   academic_offering_id: string | null;
   academic_terms?: any;
   academic_offering_periods?: any;
+  academic_offerings?: any;
 };
 
 export type AcademicAutomationIssue = {
   classId: string;
   className: string;
-  code: 'no_teacher' | 'no_course' | 'no_period' | 'no_direction' | 'notification_failed' | 'automation_failed';
+  code: 'no_teacher' | 'no_course' | 'no_period' | 'no_direction' | 'no_term_topics' | 'notification_failed' | 'automation_failed';
   message: string;
 };
 
 export type AcademicAutomationReport = {
   scanned: number;
+  /** Classes taken into the term that has just opened. */
+  classesMovedToTerm: number;
+  /** Schools approved after a release, now given the curriculum the others have. */
+  schoolsCaughtUp: number;
   teachersAssigned: number;
   coursesInferred: number;
   plansCreated: number;
@@ -82,6 +89,8 @@ export async function runAcademicReadinessAutomation(
 ): Promise<AcademicAutomationReport> {
   const report: AcademicAutomationReport = {
     scanned: 0,
+    classesMovedToTerm: 0,
+    schoolsCaughtUp: 0,
     teachersAssigned: 0,
     coursesInferred: 0,
     plansCreated: 0,
@@ -90,11 +99,17 @@ export async function runAcademicReadinessAutomation(
     issues: [],
   };
 
+  // The daily sweep opens the new term; a run for one class or course does not.
+  if (!scope.classIds && !scope.offeringId && !scope.courseId) {
+    report.classesMovedToTerm = (await moveClassesToOpenTerm(db)).moved;
+    report.schoolsCaughtUp = await catchUpNewSchools(db);
+  }
+
   let query = db.from('classes').select(
     // start_date is what turns "joined in Third Term" into "joined in Third Term,
     // Week 3" — without it every mid-year joiner would be recorded at week one
     // and marked behind from its first day.
-    'id,name,school_id,teacher_id,program_id,current_course_id,term_id,offering_period_id,academic_offering_id,status,academic_terms(academic_year,term_number,start_date,end_date),academic_offering_periods(label),schools(programme_standing,sessions_per_week)',
+    'id,name,school_id,teacher_id,program_id,current_course_id,term_id,offering_period_id,academic_offering_id,status,academic_terms(academic_year,term_number,start_date,end_date),academic_offering_periods(label,starts_on),academic_offerings(enrollment_type),schools(programme_standing,sessions_per_week)',
   ).or('status.is.null,status.not.in.(completed,cancelled)').limit(Math.min(Math.max(scope.limit ?? 200, 1), 500));
   if (scope.classIds?.length) query = query.in('id', scope.classIds);
   if (scope.offeringId) query = query.eq('academic_offering_id', scope.offeringId);
@@ -205,6 +220,18 @@ export async function runAcademicReadinessAutomation(
         continue;
       }
 
+      if (klass.term_id && !existing?.plan_data?.weeks?.length) {
+        const notReady = await readyForTermPlan(db, {
+          classId: klass.id, courseId, termId: klass.term_id, content: direction.content, actorId: teacherId,
+          termLabel: humanTermLabel(Number(term?.term_number) || 1), termStart: term?.start_date ?? null,
+          periodStart: period?.starts_on ?? null, enrollmentType: one<any>(klass.academic_offerings)?.enrollment_type ?? null,
+        });
+        if (notReady) {
+          issue(report, klass, 'no_term_topics', notReady);
+          continue;
+        }
+      }
+
       const schoolPolicy = policyFromClassSchool((klass as any).schools);
 
       const existingSchedule = await resolveOfficialDeliverySchedule(db, {
@@ -298,7 +325,7 @@ export async function runAcademicReadinessAutomation(
         const currentSession = klass.term_id ? term?.academic_year ?? null : direction.academic_session;
         const mappedWeeks = expandPlanWeeksForMeetings(
           mapOfficialCurriculumToCalendarWeeks({
-            content: direction.content,
+            content: klass.term_id ? contentForTerm(direction.content, calendarTerm) : direction.content,
             directionAcademicSession: direction.academic_session,
             currentAcademicSession: currentSession,
             calendarTerm,

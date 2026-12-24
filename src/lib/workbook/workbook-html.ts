@@ -31,7 +31,7 @@ import {
   type WorkbookPlan,
 } from './plan';
 
-function esc(value: unknown): string {
+export function esc(value: unknown): string {
   return String(value ?? '')
     .replace(/&/g, '&amp;')
     .replace(/</g, '&lt;')
@@ -56,17 +56,17 @@ export type WorkbookInput = {
 /* -------------------------------------------------------------------------- */
 
 /** Ruled lines for a child to write on. Wide, because the hand is six years old. */
-function ruledLines(count: number): string {
+export function ruledLines(count: number): string {
   return `<div class="lines">${Array.from({ length: count }, () => '<span class="line"></span>').join('')}</div>`;
 }
 
 /** A bordered area for a drawing. */
-function drawBox(label: string): string {
+export function drawBox(label: string): string {
   return `<div class="drawbox"><span class="drawbox-label">${esc(label)}</span></div>`;
 }
 
 /** A two-column grid for compare/contrast work. */
-function twoColumnGrid(left: string, right: string): string {
+export function twoColumnGrid(left: string, right: string): string {
   return `<div class="grid2">
     <div class="grid2-col"><span class="grid2-head">${esc(left)}</span>${ruledLines(5)}</div>
     <div class="grid2-col"><span class="grid2-head">${esc(right)}</span>${ruledLines(5)}</div>
@@ -74,12 +74,12 @@ function twoColumnGrid(left: string, right: string): string {
 }
 
 /** The tick box that closes every working page. A parent looks for these. */
-function doneBox(): string {
+export function doneBox(): string {
   return `<div class="done"><span class="done-box"></span><span class="done-label">I finished this page</span>
     <span class="done-sign">Teacher</span></div>`;
 }
 
-function monoPage(title: string, eyebrow: string, body: string, footer: string): string {
+export function monoPage(title: string, eyebrow: string, body: string, footer: string): string {
   return `<section class="page page-mono">
     <header class="m-head">
       <span class="m-eyebrow">${esc(eyebrow)}</span>
@@ -90,7 +90,7 @@ function monoPage(title: string, eyebrow: string, body: string, footer: string):
   </section>`;
 }
 
-function colourPage(body: string): string {
+export function colourPage(body: string): string {
   return `<section class="page page-colour">${body}</section>`;
 }
 
@@ -373,7 +373,7 @@ ${backCover(plan)}
  * trusting this comment. `.page-colour` rules are free to use colour because
  * those four-plus-eight pages are the ones being paid for at ₦80.
  */
-const STYLES = `
+export const STYLES = `
   @page { size: A4; margin: 0; }
   * { box-sizing: border-box; }
   html, body { margin: 0; padding: 0; }

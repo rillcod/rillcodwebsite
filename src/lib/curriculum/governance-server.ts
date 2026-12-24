@@ -78,16 +78,23 @@ export async function previewCurriculumRollout(input: {
     : release.courses;
   const programId = course?.program_id ?? null;
   const schoolSet = new Set<string>();
-  // Every partner school may receive the central direction. A school does not
-  // need an existing class or private curriculum copy before it can adopt it.
-  const { data: allSchools } = await db.from("schools").select("id");
-  for (const school of allSchools ?? [])
-    if (school.id) schoolSet.add(school.id);
+  // Every approved school receives the central direction. It does not need a class
+  // or a private copy first. A school still waiting for approval gets it once approved.
+  const { data: allSchools, error: schoolError } = await db
+    .from("schools")
+    .select("id, status");
+  if (schoolError) throw new Error(schoolError.message);
+  const unapproved = new Set<string>();
+  for (const school of allSchools ?? []) {
+    if (school.status === "approved") schoolSet.add(school.id);
+    else unapproved.add(school.id);
+  }
   if (programId) {
     const { data: classes } = await db
       .from("classes")
       .select("school_id")
-      .eq("program_id", programId);
+      .eq("program_id", programId)
+      .or("status.is.null,status.not.in.(completed,cancelled)");
     for (const row of classes ?? [])
       if (row.school_id) schoolSet.add(row.school_id);
   }
@@ -105,7 +112,9 @@ export async function previewCurriculumRollout(input: {
     .eq("academic_session", release.academic_session)
     .eq("effective_term_number", release.effective_term_number);
   for (const row of existingAdoptions ?? [])
-    if (row.school_id) schoolSet.add(row.school_id);
+    if (row.school_id && !unapproved.has(row.school_id))
+      schoolSet.add(row.school_id);
+  for (const id of input.schoolIds ?? []) schoolSet.add(id);
 
   const requested = input.schoolIds?.length ? new Set(input.schoolIds) : null;
   const schoolIds = Array.from(schoolSet);
@@ -190,43 +199,58 @@ export async function applyCurriculumRollout(input: {
     academic_session: string;
     effective_term_number: number;
   };
-  const applied: RolloutSchool[] = [];
-
-  for (const school of preview.schools) {
-    if (school.rollout_status !== "eligible") continue;
-    const payload = {
-      school_id: school.school_id,
-      course_id: release.course_id,
-      release_id: release.id,
-      academic_session: release.academic_session,
-      previous_release_id: school.current_release_id,
-      effective_term_number: release.effective_term_number,
-      status: "active",
-      auto_update: true,
-      adopted_by: input.actorId,
-      adopted_at: new Date().toISOString(),
-      updated_at: new Date().toISOString(),
-    };
-    const { data: adoption, error } = await db
+  const applied = preview.schools.filter(
+    (school) => school.rollout_status === "eligible"
+  );
+  // One write for all schools: either every school has the new release or none does.
+  if (applied.length) {
+    const now = new Date().toISOString();
+    const { data: adoptions, error } = await db
       .from("academic_curriculum_adoptions")
-      .upsert(payload, { onConflict: "school_id,course_id,academic_session,effective_term_number" })
-      .select("id")
-      .single();
+      .upsert(
+        applied.map((school) => ({
+          school_id: school.school_id,
+          course_id: release.course_id,
+          release_id: release.id,
+          academic_session: release.academic_session,
+          previous_release_id: school.current_release_id,
+          effective_term_number: release.effective_term_number,
+          status: "active",
+          auto_update: true,
+          adopted_by: input.actorId,
+          adopted_at: now,
+          updated_at: now,
+        })),
+        {
+          onConflict:
+            "school_id,course_id,academic_session,effective_term_number",
+        }
+      )
+      .select("id, school_id");
     if (error) throw new Error(error.message);
-    await db.from("academic_curriculum_rollout_events").insert({
-      release_id: release.id,
-      school_id: school.school_id,
-      adoption_id: adoption.id,
-      previous_release_id: school.current_release_id,
-      status: "applied",
-      reason: "Adopted for future class-term plans; active plans preserved.",
-      impact: {
-        protected_active_plans: school.active_plan_count,
-        changes_existing_plans: false,
-      },
-      actor_id: input.actorId,
-    });
-    applied.push(school);
+    const adoptionOf = new Map(
+      (adoptions ?? []).map((row: any) => [row.school_id, row.id])
+    );
+    const { error: eventError } = await db
+      .from("academic_curriculum_rollout_events")
+      .insert(
+        applied.map((school) => ({
+          release_id: release.id,
+          school_id: school.school_id,
+          adoption_id: adoptionOf.get(school.school_id) ?? null,
+          previous_release_id: school.current_release_id,
+          status: "applied",
+          reason:
+            "Adopted for future class-term plans; active plans preserved.",
+          impact: {
+            protected_active_plans: school.active_plan_count,
+            changes_existing_plans: false,
+          },
+          actor_id: input.actorId,
+        }))
+      );
+    if (eventError)
+      console.error("[applyCurriculumRollout] history not saved:", eventError);
   }
   const releaseCourse = Array.isArray((preview.release as any).courses)
     ? (preview.release as any).courses[0]

@@ -45,7 +45,10 @@ export function inferCurriculumFormat(input: {
 }
 
 export function getCurriculumGenerationDefaults(input: {
-  content?: { metadata?: Record<string, unknown> | null } | null;
+  content?: {
+    metadata?: Record<string, unknown> | null;
+    terms?: readonly { weeks?: readonly unknown[] | null }[] | null;
+  } | null;
   programmeName?: string | null;
   courseTitle?: string | null;
   rememberedGrade?: string | null;
@@ -85,7 +88,7 @@ export function getCurriculumGenerationDefaults(input: {
     format,
     gradeLevel,
     subjectArea: savedSubject || input.courseTitle?.trim() || "",
-    weeksPerTerm: positiveInteger(metadata.weeks_per_term, 8),
+    weeksPerTerm: weeksToWrite(metadata.weeks_per_term, input.content?.terms),
     programStartTerm: ([1, 2, 3].includes(startTerm) ? startTerm : 1) as
       | 1
       | 2
@@ -102,5 +105,41 @@ export function getCurriculumGenerationDefaults(input: {
       metadata.selfpaced_hours_per_module,
       2
     ),
+  };
+}
+
+/** New terms match the length of the ones already written, unless a length was saved. */
+function weeksToWrite(
+  saved: unknown,
+  terms: readonly { weeks?: readonly unknown[] | null }[] | null | undefined
+): string {
+  const longest = Math.max(0, ...(terms ?? []).map((term) => term.weeks?.length ?? 0));
+  const fits = [8, 10, 12].find((weeks) => weeks >= longest) ?? 12;
+  return positiveInteger(saved, longest ? fits : 8);
+}
+
+/** Says which terms would be written, written over, or left alone, before it happens. */
+export function describeWriting(input: {
+  terms?: readonly { term: number; year?: number; weeks?: readonly unknown[] | null }[] | null;
+  format: CurriculumDeliveryFormat;
+  selected: readonly number[];
+  year: number;
+  labels: Record<number, string>;
+}): { terms: string; replaced: string[]; kept: string[] } {
+  const label = (year: number, term: number) =>
+    `${year > 1 ? `Year ${year} ` : ""}${input.labels[term] ?? `Term ${term}`}`;
+  const written = (input.terms ?? [])
+    .filter((row) => (row.weeks?.length ?? 0) > 0)
+    .map((row) => ({ year: row.year ?? 1, term: Number(row.term) }))
+    .sort((a, b) => a.year - b.year || a.term - b.term);
+  // Any other kind of course is saved whole, so it takes the place of everything there.
+  const overwrites = (row: { year: number; term: number }) =>
+    input.format !== "school" ||
+    (row.year === input.year && input.selected.includes(row.term));
+  const names = [...input.selected].sort((a, b) => a - b).map((term) => label(input.year, term));
+  return {
+    terms: names.length > 1 ? `${names.slice(0, -1).join(", ")} and ${names.at(-1)}` : names[0] ?? "no term",
+    replaced: written.filter(overwrites).map((row) => label(row.year, row.term)),
+    kept: written.filter((row) => !overwrites(row)).map((row) => label(row.year, row.term)),
   };
 }

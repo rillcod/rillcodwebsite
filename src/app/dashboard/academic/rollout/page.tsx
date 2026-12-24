@@ -1,19 +1,14 @@
 'use client';
 
 /**
- * Rollout — certify, distribute and time an edition in one view.
+ * Approve & assign: release what was written, and see exactly who gets it.
  *
- * These were three pages. Splitting them implied three decisions, but publishing already
- * performs the rollout ("Publishing is the single rollout action. Every school and
- * matching active programme offering receives the direction"), so certify and distribute
- * were never separate choices — only separate screens. Timing is the one genuinely
- * distinct step, and it needs the edition that publishing just produced.
- *
- * One draft is chosen at the top and every section works against it, so the flow reads
- * top to bottom with no navigation between steps.
+ * One curriculum is chosen at the top. The card works out the rest from the live records: which
+ * term is next, what schools already have, what changed, and which classes will follow. Session,
+ * term and level can still be changed, but nobody has to know them to release correctly.
  */
 
-import { Suspense, useCallback, useEffect, useMemo, useState } from 'react';
+import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
 import {
@@ -21,22 +16,21 @@ import {
   CalendarDaysIcon,
   CheckCircleIcon,
   ExclamationTriangleIcon,
-  ShieldCheckIcon,
-  SparklesIcon,
 } from '@/lib/icons';
+import { ConfirmModal } from '@/components/ui/Modal';
+import { ReleasePlanCard, type QualityReport } from '@/components/curriculum/ReleasePlanCard';
 import { buildCurriculumHref } from '@/lib/curriculum/href';
 import { humanDeliveryStart } from '@/lib/curriculum/humanLabels';
 // The same limits the schedule maths uses, so the form cannot offer a week the
 // engine would clamp, nor refuse one it can represent.
 import { MAX_CURRICULUM_YEARS, TERM_WEEK_STRIDE } from '@/lib/curriculum/deliverySchedule';
 import {
-  findLiveDirectionForDraft,
-  findLiveDirectionInOtherSession,
   findScheduleForTimingScope,
   timingValuesFromSchedule,
   type CurriculumDirectionSummary,
   type CurriculumTimingSchedule,
 } from '@/lib/curriculum/rollout-workflow';
+import type { ReleaseOverview } from '@/lib/server/release-overview';
 
 type Rel<T> = T | T[] | null | undefined;
 function relation<T>(value: Rel<T>): T | null {
@@ -51,60 +45,7 @@ interface Draft {
   courses?: Rel<{ title?: string; program_id?: string; programs?: Rel<{ name?: string }> }>;
 }
 
-interface QualityIssue {
-  code: string;
-  location: string;
-  message: string;
-  action: string;
-  dimension: string;
-  severity: 'must_fix' | 'improvement';
-}
-
-/** Mirrors the academic-quality response, kept whole so nothing from the old
- *  standalone certify page is lost in the merge. */
-interface QualityReport {
-  readiness: 'ready' | 'needs_attention' | 'not_ready';
-  score: number;
-  heading: string;
-  summary: string;
-  mustFix: QualityIssue[];
-  improvements: QualityIssue[];
-  dimensions: Record<string, { score: number; issueCount: number }>;
-  coverage: { years: number; terms: number; weeks: number };
-  note: string;
-}
-
-const DIMENSION_LABELS: Record<string, string> = {
-  academic_foundation: 'Academic foundation',
-  structure: 'Curriculum structure',
-  learning_sequence: 'Learning sequence',
-  teacher_usability: 'Teacher usability',
-  assessment: 'Evidence of learning',
-  human_clarity: 'Clarity and language',
-};
-
-function IssueCard({ issue }: { issue: QualityIssue }) {
-  return (
-    <article className={`rounded-xl border p-4 ${issue.severity === 'must_fix' ? 'border-rose-500/30 bg-rose-400/10 dark:border-rose-400/20 dark:bg-rose-400/5' : 'border-amber-500/30 bg-amber-400/10 dark:border-amber-400/20 dark:bg-amber-400/5'}`}>
-      <div className="flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between">
-        <div>
-          <p className="text-xs font-black uppercase tracking-wider text-muted-foreground">{issue.location}</p>
-          <p className="mt-1 text-sm font-bold text-foreground">{issue.message}</p>
-        </div>
-        <span className="shrink-0 rounded-full bg-muted/20 px-2.5 py-1 text-[10px] font-bold text-muted-foreground">
-          {DIMENSION_LABELS[issue.dimension] ?? issue.dimension}
-        </span>
-      </div>
-      <p className="mt-3 text-sm leading-6 text-muted-foreground">
-        <span className="font-bold text-primary">What to do:</span> {issue.action}
-      </p>
-    </article>
-  );
-}
-
-interface OfficialDirection extends CurriculumDirectionSummary {
-  title?: string;
-}
+type OfficialDirection = CurriculumDirectionSummary;
 
 interface TimingSchedule extends CurriculumTimingSchedule {
   schools?: Rel<{ name?: string }>;
@@ -118,6 +59,7 @@ interface TimingAssignment {
   course_id: string;
   release_id: string;
   academic_session?: string | null;
+  effective_term_number?: number | null;
   schools?: Rel<{ name?: string }>;
   courses?: Rel<{ title?: string; program_id?: string }>;
 }
@@ -142,6 +84,7 @@ const SOURCE_METADATA = {
   name: 'Rillcod Academic Office',
   framework: 'Rillcod Coding and Robotics Academic Standard',
 } as const;
+const FIELD = 'mt-1 min-h-11 w-full rounded-xl border border-border bg-background p-2 text-sm';
 const TERM_LABELS: Record<number, string> = { 1: 'First Term', 2: 'Second Term', 3: 'Third Term' };
 /**
  * The audience every edition is published to unless a narrower one is chosen.
@@ -194,8 +137,12 @@ function RolloutWorkspace() {
   const [message, setMessage] = useState('');
 
   // Step 1 — review and publish
-  const [report, setReport] = useState<QualityReport | null>(null);
-  const [checking, setChecking] = useState(false);
+  const [plan, setPlan] = useState<{ overview: ReleaseOverview; quality: QualityReport } | null>(null);
+  const [planError, setPlanError] = useState('');
+  /** What a person chose instead of the suggested session and term. */
+  const [choice, setChoice] = useState<{ session: string; term: number } | null>(null);
+  const [confirming, setConfirming] = useState(false);
+  const planRequest = useRef(0);
   const [publishing, setPublishing] = useState(false);
   const [repairing, setRepairing] = useState(false);
   const [repairNote, setRepairNote] = useState('');
@@ -207,28 +154,18 @@ function RolloutWorkspace() {
     assign: Array<{ id: string; name: string | null }>;
     refused: Array<{ id: string; name: string | null; reason: string }>;
   } | null>(null);
-  // Empty until the configured academic year loads. It used to start on a
-  // hardcoded '2026/2027': the prefill below is fire-and-forget, so whenever it
-  // failed the page silently published every edition under a future session
-  // that no current class binds to — and looked completely normal doing it.
-  const [session, setSession] = useState('');
-  const [sessionError, setSessionError] = useState(false);
   /**
    * The sessions an edition may be published for.
-   *
-   * This field used to be read-only, showing whatever app_settings.academic_year
-   * said. That is the session running NOW, and a curriculum is almost always
-   * prepared for the one about to start — so in August, with the platform year
-   * still reading 2025/2026, the form offered a First Term that had ended eight
-   * months earlier and no way to say otherwise. A whole curriculum went out
-   * under it, and correcting it afterwards took a tool that did not exist.
    *
    * Options come from academic_terms so they are the canonical sessions, not a
    * computed guess.
    */
   const [sessionOptions, setSessionOptions] = useState<string[]>([]);
   const [audience, setAudience] = useState(DEFAULT_AUDIENCE_LABEL);
-  const [termNumber, setTermNumber] = useState(1);
+  // Nothing is released until the real session is known: a release stamped with a guessed
+  // year reaches no class, and looks completely normal.
+  const session = choice?.session ?? plan?.overview.session ?? '';
+  const termNumber = choice?.term ?? plan?.overview.term ?? 1;
 
   // Step 2 — where it landed
   const [directions, setDirections] = useState<OfficialDirection[]>([]);
@@ -278,39 +215,6 @@ function RolloutWorkspace() {
   const selected = useMemo(() => drafts.find((d) => d.id === curriculumId) ?? null, [drafts, curriculumId]);
   const course = relation(selected?.courses);
   const programme = relation(course?.programs);
-  const liveDirection = useMemo(
-    () =>
-      selected
-        ? findLiveDirectionForDraft(directions, {
-            curriculumId: selected.id,
-            academicSession: session,
-            effectiveTermNumber: termNumber,
-            audienceLabel: audience,
-          })
-        : null,
-    [audience, directions, selected, session, termNumber],
-  );
-  /**
-   * The same curriculum, live, but published under a different session.
-   *
-   * An edition's session is frozen at publication while adoptions can be
-   * corrected afterwards — which is exactly what happened to Scratch: stamped
-   * 2025/2026, adopted by all 58 schools at 2026/2027. Without this the screen
-   * says nothing is live for 2026/2027 and invites a second edition of a
-   * curriculum already sitting with every school.
-   */
-  const liveInOtherSession = useMemo(
-    () =>
-      selected && !liveDirection
-        ? findLiveDirectionInOtherSession(directions, {
-            curriculumId: selected.id,
-            academicSession: session,
-            effectiveTermNumber: termNumber,
-            audienceLabel: audience,
-          })
-        : null,
-    [audience, directions, liveDirection, selected, session, termNumber],
-  );
   const courseAssignments = useMemo(
     () => assignments.filter((assignment) => assignment.course_id === selected?.course_id),
     [assignments, selected?.course_id],
@@ -376,33 +280,14 @@ function RolloutWorkspace() {
       }
       if (strandedRes.ok) setStranded(await strandedRes.json());
 
-      // Prefill the session from the configured academic year. Publishing under a
-      // hardcoded year would stamp every edition with the wrong session, so a
-      // failure here is surfaced rather than swallowed — the publish controls
-      // stay disabled until we actually know which session we are publishing to.
+      // The sessions to choose from, when the suggested one is not what is wanted.
       fetch('/api/settings/academic-year')
         .then((response) => (response.ok ? response.json() : null))
         .then((payload) => {
-          if (payload?.effective) {
-            const effective = String(payload.effective);
-            // Canonical sessions, newest last, with the live one guaranteed
-            // present even if academic_terms has not been seeded that far.
-            const years = Array.from(
-              new Set<string>([
-                ...((payload.terms ?? []) as Array<{ academic_year?: string }>)
-                  .map((term) => String(term.academic_year ?? ''))
-                  .filter(Boolean),
-                effective,
-              ]),
-            ).sort();
-            setSessionOptions(years);
-            setSession(effective);
-            setSessionError(false);
-          } else {
-            setSessionError(true);
-          }
+          const years = ((payload?.terms ?? []) as Array<{ academic_year?: string }>).map((term) => String(term.academic_year ?? '')).filter(Boolean);
+          setSessionOptions([...new Set([...years, String(payload?.effective ?? '')].filter(Boolean))].sort());
         })
-        .catch(() => setSessionError(true));
+        .catch(() => setSessionOptions([]));
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : 'Could not open the rollout workspace.');
     } finally {
@@ -428,32 +313,26 @@ function RolloutWorkspace() {
     setClassId('');
   }, [assignmentId]);
 
-  async function runReview() {
-    if (!curriculumId) return;
-    if (!session) {
-      setError('The academic year has not loaded yet, so readiness cannot be judged against a session.');
-      return;
-    }
-    setChecking(true); setError(''); setReport(null);
+  const loadPlan = useCallback(async () => {
+    const request = ++planRequest.current;
+    if (!curriculumId || !isAdmin) { setPlan(null); return; }
+    setPlanError('');
     try {
-      const response = await fetch('/api/curriculum-governance/academic-quality', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          curriculum_id: curriculumId,
-          source_metadata: SOURCE_METADATA,
-          academic_session: session,
-          audience_label: audience,
-          effective_term_number: termNumber,
-        }),
-      });
+      const params = new URLSearchParams({ curriculum_id: curriculumId, audience });
+      if (choice) { params.set('session', choice.session); params.set('term', String(choice.term)); }
+      const response = await fetch(`/api/curriculum-studio/official-directions?${params}`, { cache: 'no-store' });
       const payload = await response.json();
-      if (!response.ok) throw new Error(payload.error || 'Could not review this curriculum.');
-      setReport(payload.data ?? payload.report ?? payload);
+      if (!response.ok) throw new Error(payload.error || 'This curriculum could not be compared with what schools have.');
+      // A slower answer for the curriculum chosen before must not replace this one.
+      if (request === planRequest.current) setPlan(payload.data);
     } catch (reason) {
-      setError(reason instanceof Error ? reason.message : 'Could not review this curriculum.');
-    } finally { setChecking(false); }
-  }
+      if (request !== planRequest.current) return;
+      setPlan(null);
+      setPlanError(reason instanceof Error ? reason.message : 'This curriculum could not be compared with what schools have.');
+    }
+  }, [audience, choice, curriculumId, isAdmin]);
+
+  useEffect(() => { void loadPlan(); }, [loadPlan]);
 
   /**
    * Ask the AI to close the gaps the review found, rather than sending the Academic Office back
@@ -500,7 +379,7 @@ function RolloutWorkspace() {
         // Rejected: the guard refused the model's version and kept the original.
         setRepairNote(`Left unchanged — ${payload.reason ?? 'the suggested repair was not safe to apply.'}`);
       }
-      await runReview();
+      await loadPlan();
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : 'Could not repair this curriculum.');
     } finally { setRepairing(false); }
@@ -538,6 +417,7 @@ function RolloutWorkspace() {
       });
 
       if (!preview) {
+        void loadPlan();
         const n = Number(payload.updated ?? 0);
         setCourseNote(
           n > 0
@@ -553,11 +433,9 @@ function RolloutWorkspace() {
     } finally { setAssigningCourse(false); }
   }
 
-  /** Publishing certifies AND assigns to every eligible school in one action. */
+  /** Releasing protects this copy and gives it to every approved school in one action. */
   async function publish() {
-    if (!curriculumId) return;
-    // Enforced here as well as on the button: the session is stamped onto the
-    // edition, and an edition published under a guessed year binds to nothing.
+    if (!curriculumId || !plan) return;
     if (!session) {
       setError('The academic year has not loaded yet, so there is no session to publish to.');
       return;
@@ -573,17 +451,38 @@ function RolloutWorkspace() {
           audience_label: audience,
           grade_key: '',
           effective_term_number: termNumber,
-          change_summary: 'Approved curriculum direction.',
+          change_summary: plan.overview.note,
           source_metadata: SOURCE_METADATA,
         }),
       });
       const payload = await response.json();
-      if (!response.ok) throw new Error(payload.error || 'Could not publish this edition.');
-      setMessage(payload?.data?.message || 'Published and sent to every school on this course.');
-      setReport(null);
-      await load();
+      if (!response.ok) throw new Error(payload.error || 'This could not be released.');
+      setMessage(payload?.data?.message || 'Released to schools.');
+      setPreview(null);
+      await Promise.all([load(), loadPlan()]);
     } catch (reason) {
-      setError(reason instanceof Error ? reason.message : 'Could not publish this edition.');
+      setError(reason instanceof Error ? reason.message : 'This could not be released.');
+    } finally { setPublishing(false); }
+  }
+
+  /** The same released copy, for schools that do not have it yet. */
+  async function shareWithSchools() {
+    const release = plan?.overview.inUse;
+    if (!release) return;
+    setPublishing(true); setError(''); setMessage('');
+    try {
+      const response = await fetch('/api/curriculum-governance/rollouts', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ release_id: release.id, dry_run: false }),
+      });
+      const payload = await response.json();
+      if (!response.ok) throw new Error(payload.error || 'The schools could not be given this curriculum.');
+      setMessage(`${payload?.data?.applied_count ?? 0} schools now have this curriculum.`);
+      setPreview(null);
+      await Promise.all([load(), loadPlan()]);
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : 'The schools could not be given this curriculum.');
     } finally { setPublishing(false); }
   }
 
@@ -754,36 +653,32 @@ function RolloutWorkspace() {
             <p className="text-[11px] font-black uppercase tracking-widest text-primary">
               Approve &amp; assign
             </p>
-            <h1 className="mt-1 text-2xl font-black text-foreground sm:text-3xl">Rollout</h1>
+            <h1 className="mt-1 text-2xl font-black text-foreground sm:text-3xl">Release to schools</h1>
             <p className="mt-1.5 max-w-xl text-sm leading-6 text-muted-foreground">
-              Check readiness, then publish to schools. Live class plans already in progress stay protected.
+              See what is new, who gets it, and release it. Class plans already made never change.
             </p>
           </div>
 
           <div className="w-full lg:max-w-md">
             <label className="block text-xs font-black uppercase tracking-wider text-muted-foreground">
-              Selected curriculum draft
+              Curriculum
               <select
                 value={curriculumId}
-                onChange={(event) => { setCurriculumId(event.target.value); setReport(null); setPreview(null); setMessage(''); }}
+                onChange={(event) => { setCurriculumId(event.target.value); setPlan(null); setChoice(null); setPreview(null); setCoursePlan(null); setCourseNote(''); setRepairNote(''); setMessage(''); }}
                 className="mt-1.5 w-full rounded-xl border border-border bg-background p-2.5 text-sm font-bold text-foreground"
               >
                 {drafts.length === 0 && <option value="">No curriculum drafts yet</option>}
                 {drafts.map((draft) => {
                   const c = relation(draft.courses);
-                  return <option key={draft.id} value={draft.id}>{c?.title ?? 'Course'} · v{draft.version ?? 1}</option>;
+                  return <option key={draft.id} value={draft.id}>{c?.title ?? 'Course'}</option>;
                 })}
               </select>
             </label>
             {selected && (
               <p className="mt-1.5 text-xs text-muted-foreground">
                 {programme?.name ? `${programme.name} · ` : ''}
-                {publishedForCourse.length > 0
-                  ? `${publishedForCourse.length} live edition${publishedForCourse.length === 1 ? '' : 's'}`
-                  : 'No live edition yet'}
-                {' · '}
                 <Link href={buildCurriculumHref({ courseId: selected.course_id })} className="font-bold text-primary hover:underline">
-                  Edit in builder →
+                  Edit the topics
                 </Link>
               </p>
             )}
@@ -797,268 +692,75 @@ function RolloutWorkspace() {
       {drafts.length === 0 ? (
         <section className={SECTION}>
           <p className="text-sm text-muted-foreground">
-            Nothing to roll out yet. Write a curriculum first, then return here.{' '}
+            Nothing to release yet. Write a curriculum first, then return here.{' '}
             <Link href="/dashboard/academic/build" className="font-bold text-primary hover:underline">Open the builder</Link>
           </p>
         </section>
       ) : (
         <div className="space-y-5">
-          {/* 1 — Review, then publish. One button each; publishing also distributes. */}
           <section id="review" className={SECTION}>
-            <div className="mb-4 flex items-start gap-3">
-              <ShieldCheckIcon className="h-7 w-7 shrink-0 text-primary" />
-              <div>
-                <h2 className="text-lg font-black">1 · Check and publish</h2>
-                <p className="text-sm text-muted-foreground">Check quality first. Publishing makes it live and assigns it to schools.</p>
-              </div>
-            </div>
-
-            {liveDirection && (
-              <div className="mb-4 flex items-start gap-3 rounded-2xl border border-emerald-500/30 bg-emerald-500/10 p-4 text-emerald-800 dark:text-emerald-200">
-                <CheckCircleIcon className="mt-0.5 h-5 w-5 shrink-0" />
-                <div>
-                  <p className="text-sm font-black">Already live</p>
-                  <p className="mt-1 text-xs leading-5">
-                    {liveDirection.title || 'This curriculum'} is already with schools. Publishing again only refreshes coverage — it does not create a duplicate.
-                  </p>
-                </div>
-              </div>
-            )}
-
-            {/* An edition keeps the session it was published under for ever, while
-                the schools' adoptions can be corrected afterwards. Without this the
-                screen looks empty for the selected session and invites a second
-                edition of a curriculum already sitting with every school. */}
-            {liveInOtherSession && (
-              <div className="mb-4 flex items-start gap-3 rounded-2xl border border-amber-500/30 bg-amber-500/10 p-4 text-amber-900 dark:text-amber-100">
-                <ExclamationTriangleIcon className="mt-0.5 h-5 w-5 shrink-0" />
-                <div>
-                  <p className="text-sm font-black">Already live under a different session</p>
-                  <p className="mt-1 text-xs leading-5">
-                    “{liveInOtherSession.title || 'This curriculum'}” is published for{' '}
-                    <strong>{liveInOtherSession.academic_session}</strong> and is already with schools.
-                    An edition keeps the session it was published under, so a corrected one can read
-                    differently from the schools now following it — check the schools below before
-                    publishing.
-                  </p>
-                  <p className="mt-1.5 text-xs leading-5">
-                    Publishing for <strong>{session}</strong> creates a <strong>second</strong> edition
-                    of the same curriculum. Do that only if this is genuinely a new edition for the new
-                    session.
-                  </p>
-                </div>
-              </div>
-            )}
-
-            <div className="grid gap-3 sm:grid-cols-3">
-              <label className="text-xs font-bold">Academic session
-                <select
-                  value={session}
-                  onChange={(e) => { setSession(e.target.value); setReport(null); setPreview(null); }}
-                  disabled={sessionError || sessionOptions.length === 0}
-                  aria-describedby="session-note"
-                  className="mt-1 w-full rounded-lg border border-border bg-background p-2 text-sm disabled:bg-muted/40 disabled:text-muted-foreground"
-                >
-                  {sessionOptions.length === 0 && (
-                    <option value="">{sessionError ? 'Unavailable' : 'Loading…'}</option>
-                  )}
-                  {sessionOptions.map((year) => (
-                    <option key={year} value={year}>{year}</option>
-                  ))}
-                </select>
-                <span id="session-note" className={`mt-1 block text-[10px] font-medium ${sessionError ? 'text-rose-600 dark:text-rose-400' : 'text-muted-foreground'}`}>
-                  {sessionError
-                    ? 'Could not read the academic year — set it in Settings before publishing.'
-                    : 'Defaults to the platform academic year. Change it when preparing for the session ahead.'}
-                </span>
-              </label>
-              {/* A fixed choice, not free text. The audience is part of an
-                  edition's identity — it goes into the release title and into
-                  the key that matches a draft to its live edition. Typed by
-                  hand, "All learner levels" would not match "All assigned
-                  learner levels", so the page would report no live edition and
-                  publishing would mint a second one alongside it. */}
-              <label className="text-xs font-bold">Audience
-                <select
-                  value={audience}
-                  onChange={(e) => { setAudience(e.target.value); setReport(null); }}
-                  className="mt-1 w-full rounded-lg border border-border bg-background p-2 text-sm"
-                >
-                  {audienceOptions.map((option) => (
-                    <option key={option.value} value={option.value}>{option.label}</option>
-                  ))}
-                </select>
-              </label>
-              <label className="text-xs font-bold">Starts in
-                <select value={termNumber} onChange={(e) => { setTermNumber(Number(e.target.value)); setReport(null); }} className="mt-1 w-full rounded-lg border border-border bg-background p-2 text-sm">
-                  <option value={1}>First Term</option><option value={2}>Second Term</option><option value={3}>Third Term</option>
-                </select>
-              </label>
-            </div>
-
-            <div className="mt-4 flex flex-col gap-2 sm:flex-row sm:flex-wrap">
-              {/* Both actions stamp the session onto an edition, so neither may
-                  run before we know which session that is. Publishing with a
-                  guessed year produces a live edition no current class binds to,
-                  and nothing about the result looks wrong. */}
-              <button onClick={() => void runReview()} disabled={checking || !curriculumId || !session}
-                className="inline-flex min-h-11 items-center justify-center gap-2 rounded-xl border border-primary/40 px-4 py-2.5 text-sm font-black text-primary disabled:opacity-50">
-                {checking ? <ArrowPathIcon className="h-4 w-4 animate-spin" /> : <ShieldCheckIcon className="h-4 w-4" />}
-                {checking ? 'Checking…' : liveDirection ? 'Recheck quality' : 'Check readiness'}
-              </button>
-              {isAdmin && (
-                <button
-                  onClick={() => void publish()}
-                  disabled={publishing || !curriculumId || !session || (!liveDirection && (!report || report.readiness === 'not_ready'))}
-                  className="inline-flex min-h-11 items-center justify-center gap-2 rounded-xl bg-primary px-5 py-2.5 text-sm font-black text-primary-foreground disabled:cursor-not-allowed disabled:opacity-50"
-                >
-                  {publishing ? <ArrowPathIcon className="h-4 w-4 animate-spin" /> : <CheckCircleIcon className="h-4 w-4" />}
-                  {publishing
-                    ? liveDirection ? 'Refreshing…' : 'Publishing…'
-                    : liveDirection ? 'Refresh school coverage' : 'Publish to schools'}
-                </button>
-              )}
-            </div>
-            {!liveDirection && !report && (
-              <p className="mt-2 text-xs text-muted-foreground">Check readiness to unlock publishing.</p>
-            )}
-
-            {report && (
-              <div className="mt-5">
-                <div className={`rounded-2xl border p-5 ${
-                  report.readiness === 'ready'
-                    ? 'border-emerald-500/30 bg-emerald-500/10 text-emerald-800 dark:text-emerald-200'
-                    : report.readiness === 'not_ready'
-                      ? 'border-rose-500/30 bg-rose-400/10 text-rose-800 dark:text-rose-200'
-                      : 'border-amber-500/30 bg-amber-500/10 text-amber-800 dark:text-amber-200'
-                }`}>
-                  <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
-                    <div className="min-w-0">
-                      <p className="text-lg font-black">{report.heading}</p>
-                      {report.summary && <p className="mt-1 text-sm leading-6 opacity-90">{report.summary}</p>}
-                    </div>
-                    <div className="flex h-20 w-20 shrink-0 items-center justify-center rounded-full border-4 border-current text-2xl font-black">
-                      {report.score}
-                    </div>
-                  </div>
-                  {report.coverage && (
-                    <div className="mt-4 flex flex-wrap gap-2 text-xs font-bold text-muted-foreground">
-                      <span className="rounded-full bg-background px-3 py-1">{report.coverage.years} {report.coverage.years === 1 ? 'year' : 'years'}</span>
-                      <span className="rounded-full bg-background px-3 py-1">{report.coverage.terms} curriculum sections</span>
-                      <span className="rounded-full bg-background px-3 py-1">{report.coverage.weeks} teaching weeks</span>
-                    </div>
-                  )}
-                </div>
-
-                {report.dimensions && (
-                  <details className="mt-4 rounded-2xl border border-border bg-muted/10 p-4">
-                    <summary className="cursor-pointer text-sm font-bold text-foreground">View detailed readiness scores</summary>
-                    <div className="mt-4 grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
-                      {Object.entries(report.dimensions).map(([key, value]) => (
-                        <div key={key} className="rounded-xl border border-border bg-muted/20 p-3">
-                          <div className="flex items-center justify-between gap-2">
-                            <p className="text-xs font-bold text-muted-foreground">{DIMENSION_LABELS[key] ?? key}</p>
-                            <span className={`text-sm font-black ${value.score >= 85 ? 'text-emerald-700 dark:text-emerald-300' : value.score >= 70 ? 'text-amber-700 dark:text-amber-300' : 'text-rose-700 dark:text-rose-300'}`}>{value.score}</span>
-                          </div>
-                          <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-muted">
-                            <div className="h-full rounded-full bg-primary" style={{ width: `${value.score}%` }} />
-                          </div>
-                        </div>
-                      ))}
-                    </div>
-                  </details>
-                )}
-
-                {(report.mustFix ?? []).length > 0 && (
-                  <div className="mt-5">
-                    <h3 className="mb-3 flex items-center gap-2 font-black text-rose-700 dark:text-rose-200">
-                      <ExclamationTriangleIcon className="h-5 w-5" /> Must fix before publication
-                    </h3>
-                    <div className="space-y-3">
-                      {report.mustFix.map((issue, index) => <IssueCard key={`${issue.code}-${index}`} issue={issue} />)}
-                    </div>
+            {plan && selected ? (
+              <ReleasePlanCard
+                key={curriculumId}
+                plan={plan.overview}
+                quality={plan.quality}
+                courseId={selected.course_id}
+                isAdmin={isAdmin}
+                busy={publishing}
+                repairing={repairing}
+                repairNote={repairNote}
+                onRelease={() => setConfirming(true)}
+                onShare={() => void shareWithSchools()}
+                onRepair={() => void repairWithAi()}
+                options={(
+                  <div className="grid gap-3 sm:grid-cols-3">
+                    <label className="text-xs font-bold">Session
+                      <select value={session} onChange={(e) => setChoice({ session: e.target.value, term: termNumber })} className={FIELD}>
+                        {[...new Set([...sessionOptions, session].filter(Boolean))].sort().map((year) => <option key={year} value={year}>{year}</option>)}
+                      </select>
+                    </label>
+                    <label className="text-xs font-bold">Starting from
+                      <select value={termNumber} onChange={(e) => setChoice({ session, term: Number(e.target.value) })} className={FIELD}>
+                        {[1, 2, 3].map((term) => <option key={term} value={term}>{TERM_LABELS[term]}</option>)}
+                      </select>
+                    </label>
+                    {/* A fixed choice, not free text: the stored wording is part of what a release is. */}
+                    <label className="text-xs font-bold">Learners
+                      <select value={audience} onChange={(e) => setAudience(e.target.value)} className={FIELD}>
+                        {audienceOptions.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}
+                      </select>
+                    </label>
+                    {choice && <button type="button" onClick={() => setChoice(null)} className="min-h-11 text-left text-xs font-black text-primary sm:col-span-3">Use the suggested term</button>}
                   </div>
                 )}
-
-                {(report.improvements ?? []).length > 0 && (
-                  <div className="mt-5">
-                    <h3 className="mb-3 flex items-center gap-2 font-black text-amber-800 dark:text-amber-100">
-                      <SparklesIcon className="h-5 w-5" /> Improvements that will help teachers
-                    </h3>
-                    <div className="space-y-3">
-                      {report.improvements.slice(0, 5).map((issue, index) => <IssueCard key={`${issue.code}-${index}`} issue={issue} />)}
-                    </div>
-                    {report.improvements.length > 5 && (
-                      <p className="mt-3 text-xs text-muted-foreground">
-                        Showing the first 5 of {report.improvements.length} suggestions. Similar week-by-week items can be improved together.
-                      </p>
-                    )}
-                  </div>
-                )}
-
-                {report.note && (
-                  <p className="mt-5 rounded-xl border border-primary/20 bg-primary/5 p-3 text-xs leading-5 text-foreground">{report.note}</p>
-                )}
-
-                {repairNote && (
-                  <p className="mt-4 rounded-xl border border-primary/20 bg-primary/5 p-3 text-sm leading-5 text-foreground">
-                    {repairNote}
-                  </p>
-                )}
-
-                {/* Offered whenever the report found anything at all — not only when
-                    publication is blocked. A curriculum can be publishable and still
-                    leave every week without a practical activity or a way to check
-                    what was learnt, which is exactly the state the live Python
-                    curriculum was in: ready to publish, 17 suggestions listed, and
-                    no button anywhere to act on a single one of them. */}
-                {((report.mustFix ?? []).length > 0 || (report.improvements ?? []).length > 0) && selected && (
-                  <div className="mt-4 grid gap-2 sm:grid-cols-2">
-                    {/* The AI closes the mechanical gaps — missing topics, focus points, week
-                        numbering, practical activities and evidence of learning. Anything it
-                        cannot safely fix is left for a person, and the builder link stays for
-                        exactly that. */}
-                    {isAdmin && (
-                      <button
-                        type="button"
-                        onClick={repairWithAi}
-                        disabled={repairing || checking}
-                        className="inline-flex items-center justify-center gap-2 rounded-xl bg-primary px-4 py-3 text-sm font-black text-primary-foreground hover:bg-primary/90 disabled:opacity-50 disabled:cursor-not-allowed"
-                      >
-                        <SparklesIcon className="h-5 w-5" />
-                        {repairing
-                          ? 'Strengthening…'
-                          : report.readiness === 'not_ready'
-                            ? 'Fix what can be fixed automatically'
-                            : `Strengthen these ${report.improvements.length} weeks automatically`}
-                      </button>
-                    )}
-                    <Link
-                      href={buildCurriculumHref({ courseId: selected.course_id })}
-                      className={`inline-flex items-center justify-center gap-2 rounded-xl px-4 py-3 text-sm font-black ${
-                        isAdmin
-                          ? 'border border-border bg-card text-foreground hover:bg-muted'
-                          : 'bg-primary text-primary-foreground hover:bg-primary/90'
-                      }`}
-                    >
-                      Fix in curriculum builder
-                    </Link>
-                  </div>
-                )}
+              />
+            ) : planError ? (
+              <div role="alert" className="text-sm">
+                <p className="font-bold text-destructive">{planError}</p>
+                <button type="button" onClick={() => void loadPlan()} className="mt-2 min-h-11 rounded-xl border border-border px-4 text-sm font-bold">Try again</button>
               </div>
+            ) : isAdmin ? (
+              <p className="flex items-center gap-2 text-sm text-muted-foreground"><ArrowPathIcon className="h-4 w-4 animate-spin" /> Comparing with what schools have…</p>
+            ) : (
+              <p className="text-sm text-muted-foreground">The Academic Office releases the curriculum. Your classes receive it by themselves.</p>
             )}
           </section>
+
+          {plan && plan.overview.classes.noCourse.length > 0 && isAdmin && (
+            <p className="flex items-start gap-2 rounded-2xl border border-amber-500/40 bg-amber-500/10 p-4 text-sm leading-6 text-foreground">
+              <ExclamationTriangleIcon className="mt-0.5 h-5 w-5 shrink-0 text-amber-600 dark:text-amber-400" />
+              <span>{plan.overview.classes.noCourse.map((row) => row.name).join(', ')} {plan.overview.classes.noCourse.length === 1 ? 'has' : 'have'} no course yet, so no topics can reach {plan.overview.classes.noCourse.length === 1 ? 'it' : 'them'}. Set the course under “Schools and classes” below.</span>
+            </p>
+          )}
 
           {/* 2 — Where it went, and anything left behind on a dead edition. */}
           <section id="schools" className={SECTION}>
             <div className="mb-3 flex items-start gap-3">
               <CheckCircleIcon className="h-7 w-7 shrink-0 text-primary" />
               <div>
-                <h2 className="text-lg font-black">2 · After publish</h2>
+                <h2 className="text-lg font-black">Schools and classes</h2>
                 <p className="text-sm text-muted-foreground">
-                  {publishedForCourse.length > 0
-                    ? 'Give this course to classes still waiting for one, see which schools received it, or tidy up schools left on a withdrawn version.'
-                    : 'Publish above first — then assign classes here.'}
+                  Set this course on classes without one, let a school wait, or move a school off an old copy.
                 </p>
               </div>
             </div>
@@ -1068,7 +770,7 @@ function RolloutWorkspace() {
             ) : (
             <details className="rounded-2xl border border-border bg-muted/10 p-4">
               <summary className="cursor-pointer text-sm font-black text-foreground">
-                Classes, schools &amp; old editions
+                Open schools and classes
               </summary>
               <div className="mt-4 space-y-4">
             {/* Publishing reaches the schools, but a class only picks the edition up once this
@@ -1143,12 +845,12 @@ function RolloutWorkspace() {
 
             <button
                 type="button"
-                onClick={() => void checkImpact((liveDirection ?? publishedForCourse[0]).id)}
+                onClick={() => void checkImpact(plan?.overview.inUse?.id ?? publishedForCourse[0].id)}
                 disabled={previewing}
                 className="inline-flex items-center gap-2 rounded-xl border border-primary/40 px-4 py-2 text-xs font-black text-primary disabled:opacity-50"
               >
                 {previewing ? <ArrowPathIcon className="h-4 w-4 animate-spin" /> : null}
-                {previewing ? 'Checking…' : 'See which schools it reaches'}
+                {previewing ? 'Checking…' : 'See each school'}
               </button>
 
             {preview && (
@@ -1276,7 +978,7 @@ function RolloutWorkspace() {
                 <CalendarDaysIcon className="h-7 w-7 shrink-0 text-primary" />
                 <span className="min-w-0">
                   <span className="flex flex-wrap items-center gap-2">
-                    <span className="text-lg font-black">3 · Timing</span>
+                    <span className="text-lg font-black">Start point</span>
                     <span className="rounded-full bg-muted px-2 py-0.5 text-[10px] font-black uppercase tracking-wider text-muted-foreground">Optional</span>
                   </span>
                   <span className="mt-1 block text-sm text-muted-foreground">
@@ -1288,7 +990,7 @@ function RolloutWorkspace() {
             </button>
 
             {showTiming && (courseAssignments.length === 0 ? (
-              <p className="mt-4 text-sm text-muted-foreground">No school assignments yet. Publish an edition above, then set its entry point here.</p>
+              <p className="mt-4 text-sm text-muted-foreground">No school assignments yet. Release above, then set a different start point here.</p>
             ) : (
               <div className="mt-4 space-y-4">
                 {savedTiming && (
@@ -1296,11 +998,11 @@ function RolloutWorkspace() {
                     Saved timing loaded. Changes update this setting instead of replacing it with defaults.
                   </p>
                 )}
-                <label className="block text-sm font-bold">School and course
+                <label className="block text-sm font-bold">School
                   <select value={assignmentId} onChange={(e) => { setAssignmentId(e.target.value); setClassId(''); }} className="mt-2 w-full rounded-xl border border-border bg-background p-3 text-sm">
                     {courseAssignments.map((item) => (
                       <option key={item.id} value={item.id}>
-                        {relation(item.schools)?.name ?? 'School'} · {relation(item.courses)?.title ?? 'Course'}
+                        {relation(item.schools)?.name ?? 'School'} · from {TERM_LABELS[item.effective_term_number ?? 1]} {item.academic_session ?? ''}
                       </option>
                     ))}
                   </select>
@@ -1402,6 +1104,25 @@ function RolloutWorkspace() {
             ))}
           </section>
         </div>
+      )}
+      {plan && (
+        <ConfirmModal
+          isOpen={confirming}
+          onClose={() => setConfirming(false)}
+          onConfirm={publish}
+          busy={publishing}
+          title={`Release to schools from ${plan.overview.termLabel}?`}
+          confirmText="Release"
+          confirmingText="Releasing…"
+          cancelText="Not yet"
+          message={(
+            <span className="block space-y-2">
+              <span className="block">{plan.overview.note}</span>
+              <span className="block">{plan.overview.schools.total - plan.overview.schools.waiting.length} schools will have it and {plan.overview.classes.willGet} {plan.overview.classes.willGet === 1 ? 'class' : 'classes'} will be set up from it. Plans already made stay as they are.</span>
+              <span className="block">A released copy cannot be edited. To correct it later, change the topics and release again.</span>
+            </span>
+          )}
+        />
       )}
     </main>
   );

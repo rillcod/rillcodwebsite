@@ -13,15 +13,22 @@ import {
   humanGradeLabel,
   humanTermLabel,
 } from "@/lib/curriculum/humanLabels";
+import { releaseOverview } from "@/lib/server/release-overview";
 import { runAcademicQualityEngine } from "@/lib/qa/academicQualityEngine";
 
 export const dynamic = "force-dynamic";
+
+/** Who stands behind the curriculum. The screen sends the same when it releases. */
+const RELEASE_SOURCE = {
+  name: "Rillcod Academic Office",
+  framework: "Rillcod Coding and Robotics Academic Standard",
+};
 
 function relation<T>(value: T | T[] | null | undefined): T | null {
   return Array.isArray(value) ? value[0] ?? null : value ?? null;
 }
 
-export async function GET() {
+export async function GET(req: NextRequest) {
   const actor = await requireGovernanceActor();
   if (!actor)
     return NextResponse.json(
@@ -38,6 +45,39 @@ export async function GET() {
     });
   }
   const db: any = createAdminClient();
+  const params = new URL(req.url).searchParams;
+  const curriculumId = params.get("curriculum_id");
+  if (curriculumId) {
+    // One curriculum: what releasing it would do, and whether it is good enough to release.
+    try {
+      const found = await releaseOverview(db, {
+        curriculumId,
+        session: params.get("session"),
+        term: Number(params.get("term")) || null,
+      });
+      if (!found)
+        return NextResponse.json(
+          { error: "Choose the main curriculum, not a school copy." },
+          { status: 404 }
+        );
+      const quality = runAcademicQualityEngine(found.content, {
+        sourceMetadata: RELEASE_SOURCE,
+        academicSession: found.overview.session,
+        audienceLabel: params.get("audience") || "All assigned learner levels",
+      });
+      return NextResponse.json({ data: { overview: found.overview, quality } });
+    } catch (error) {
+      return NextResponse.json(
+        {
+          error:
+            error instanceof Error
+              ? error.message
+              : "The curriculum could not be compared.",
+        },
+        { status: 500 }
+      );
+    }
+  }
   const [{ data: curricula }, { data: editions }, { count: suggestions }] =
     await Promise.all([
       db
@@ -152,7 +192,35 @@ export async function POST(req: NextRequest) {
   duplicateQuery = gradeKey
     ? duplicateQuery.eq("grade_key", gradeKey)
     : duplicateQuery.is("grade_key", null).eq("audience_label", audienceLabel);
-  const { data: duplicate } = await duplicateQuery.maybeSingle();
+  const { data: twins, error: twinError } = await duplicateQuery
+    .order("release_number", { ascending: false })
+    .limit(1);
+  if (twinError)
+    return NextResponse.json({ error: twinError.message }, { status: 500 });
+  let duplicate = twins?.[0] ?? null;
+  if (!duplicate) {
+    // The newest release for an earlier term of this session still serves this one. When it
+    // already says the same thing, releasing again would only make a second copy of it.
+    const { data: newest, error: newestError } = await db
+      .from("academic_curriculum_releases")
+      .select("*")
+      .eq("course_id", curriculum.course_id)
+      .eq("academic_session", academicSession)
+      .eq("status", "published")
+      .lte("effective_term_number", effectiveTermNumber)
+      .order("effective_term_number", { ascending: false })
+      .order("release_number", { ascending: false })
+      .limit(1);
+    if (newestError)
+      return NextResponse.json({ error: newestError.message }, { status: 500 });
+    const held = newest?.[0];
+    if (
+      held?.content_hash === hash &&
+      (held.grade_key ?? "") === gradeKey &&
+      (gradeKey || held.audience_label === audienceLabel)
+    )
+      duplicate = held;
+  }
   if (duplicate) {
     const assignment = await applyCurriculumRollout({
       releaseId: duplicate.id,
@@ -171,9 +239,9 @@ export async function POST(req: NextRequest) {
         message:
           "“" +
           duplicate.title +
-          "” is already live. School coverage was refreshed for " +
+          "” is already released, so no second copy was made. " +
           assignment.applied_count +
-          " schools; existing class plans remain unchanged.",
+          " schools have it. Class plans already made stay as they are.",
       },
     });
   }
@@ -238,13 +306,9 @@ export async function POST(req: NextRequest) {
         direction,
         quality,
         assignment,
-        message: `Official direction protected for ${humanTermLabel(
-          effectiveTermNumber
-        )} and assigned to ${assignment.applied_count} schools and ${
-          assignment.offering_applied_count
-        } unassigned programme pathways. ${
-          assignment.independent_pathways_preserved
-        } existing Online or Special pathway direction(s) were preserved. Existing class plans remain unchanged.`,
+        message: `${humanTermLabel(effectiveTermNumber)} is released to ${
+          assignment.applied_count
+        } schools. Their classes are set up from it by themselves. Class plans already made stay as they are.`,
       },
     },
     { status: 201 }

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { byNeed, fromLastTerm, schemeCoverage, taughtWeeks, weeksLeftInTerm, type CarriedTopic, type CoverageRow, type SchemeWeek } from './term-scheme';
+import { byNeed, fromLastTerm, lessonToRecord, nextTermGaps, schemeCoverage, taughtWeeks, weeksLeftInTerm, type CarriedTopic, type CoverageRow, type SchemeWeek } from './term-scheme';
 
 const week = (n: number, extra: Partial<SchemeWeek> = {}): SchemeWeek => ({
   week: n, starts: '', startsOn: null, topic: `Topic ${n}`, kind: 'lesson', points: [], goals: [], taught: false, carried: false, edited: false, ...extra,
@@ -55,5 +55,26 @@ describe('covering the scheme without gaps', () => {
   it('puts classes with no topics first and finished ones last', () => {
     const row = (className: string, level: CoverageRow['coverage']['level']): CoverageRow => ({ id: className, classId: className, className, courseTitle: '', schoolId: 's', schoolName: 'S', teacher: '', coverage: { level, words: '', next: null, open: [], skipped: [] } });
     expect([row('A', 'done'), row('B', 'gaps'), row('C', 'none'), row('D', 'ok')].sort(byNeed).map((r) => r.className)).toEqual(['C', 'B', 'D', 'A']);
+  });
+});
+
+describe('recording what was taught from the register', () => {
+  const held = (w: number, session = 1, classSessionId: string | null = null) => ({ week: w, session, classSessionId });
+  it('offers the first topic still open, and the lesson of it that is next', () => {
+    expect(lessonToRecord({ weeks: five([1]) }, [held(1), held(2)], 2, 'reg')).toEqual({ recorded: null, week: 2, session: 2 });
+    expect(lessonToRecord({ weeks: five([1], [2]) }, [], 1, 'reg').week).toBe(3);
+    expect(lessonToRecord({ weeks: five([1, 2, 3, 4, 5]) }, [], 1, 'reg').week).toBeNull();
+  });
+  it('remembers the answer already given for this register', () => {
+    expect(lessonToRecord({ weeks: five([1]) }, [held(1, 1, 'reg')], 1, 'reg').recorded).toMatchObject({ week: 1 });
+    expect(lessonToRecord({ weeks: five([1]) }, [held(1, 1, 'other')], 1, 'reg').recorded).toBeNull();
+  });
+});
+
+describe('looking ahead to next term', () => {
+  it('names each course with nothing released, and how many classes wait for it', () => {
+    const terms = (...numbers: number[]) => numbers.map((term) => ({ term, weeks: [{ week: 1, topic: 'A' }] }));
+    const one = (courseId: string, covered: number[]) => ({ courseId, courseTitle: courseId, terms: terms(...covered) });
+    expect(nextTermGaps([one('Python', [1, 2, 3]), one('Scratch', [1]), one('Scratch', [1])], 2)).toEqual([{ courseTitle: 'Scratch', classes: 2 }]);
   });
 });

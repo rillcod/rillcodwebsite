@@ -76,7 +76,6 @@ async function loadAssetFacts(db: any, courseId: string): Promise<AssetFacts | n
     { count: centralDraftCount },
     { data: latestDraft },
     { data: release },
-    { count: adoptionCount },
     { count: offeringDirectionCount },
     { count: scheduleCount },
     { data: offerings },
@@ -102,11 +101,6 @@ async function loadAssetFacts(db: any, courseId: string): Promise<AssetFacts | n
       .order("published_at", { ascending: false })
       .limit(1)
       .maybeSingle(),
-    db
-      .from("academic_curriculum_adoptions")
-      .select("id", { count: "exact", head: true })
-      .eq("course_id", courseId)
-      .eq("status", "active"),
     db
       .from("academic_offering_curriculum_directions")
       .select("id", { count: "exact", head: true })
@@ -173,7 +167,8 @@ async function loadAssetFacts(db: any, courseId: string): Promise<AssetFacts | n
     programmeLinked: !!course.program_id,
     centralDraftCount: centralDraftCount ?? 0,
     publishedRelease: release ?? null,
-    adoptionCount: adoptionCount ?? 0,
+    // Schools, not records: a school has one record for each term released.
+    adoptionCount: adoptedSchools.size,
     independentOfferingCount: independent.length,
     offeringDirectionCount: offeringDirectionCount ?? 0,
     scheduleCount: scheduleCount ?? 0,

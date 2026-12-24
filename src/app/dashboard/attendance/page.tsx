@@ -6,6 +6,8 @@ import React, { useState, useEffect, useRef, useCallback, Suspense } from 'react
 import Link from 'next/link';
 import { useAuth } from '@/contexts/auth-context';
 import { createClient } from '@/lib/supabase/client';
+import { TaughtInLesson, useClassTopics } from '@/components/curriculum/TaughtInLesson';
+import { schemeCoverage } from '@/lib/academic/term-scheme';
 import { TeacherSessionMediaNudge } from '@/components/teaching/TeacherSessionMediaNudge';
 import {
   ClipboardDocumentCheckIcon, UserGroupIcon, CheckCircleIcon, XCircleIcon,
@@ -81,6 +83,8 @@ function AttendanceContent() {
   const [loading, setLoading] = useState(false);
   const [saving, setSaving] = useState(false);
   const [saved, setSaved] = useState(false);
+  // The register was saved before, now or on another day.
+  const [registerTaken, setRegisterTaken] = useState(false);
   const [classesLoaded, setClassesLoaded] = useState(false);
   const [pageMessage, setPageMessage] = useState<{ type: 'info' | 'error'; text: string } | null>(null);
   const [reusingPattern, setReusingPattern] = useState(false);
@@ -109,6 +113,8 @@ function AttendanceContent() {
   const isStaff = profile?.role === 'admin' || profile?.role === 'teacher' || profile?.role === 'school';
   const selectedClassRow = classes.find((cls) => cls.id === selectedClass) ?? null;
   const selectedClassTermId = selectedClassRow?.term_id ?? null;
+  const classTopics = useClassTopics(selectedClass, selectedClassTermId, isCanMark);
+  const nextTopic = classTopics.scheme?.staff ? schemeCoverage(classTopics.scheme).next?.topic ?? '' : '';
 
   useEffect(() => {
     if (authLoading || profileLoading || !profile) return;
@@ -282,6 +288,7 @@ function AttendanceContent() {
         setStudents(studs);
         setUnconfirmedStudents(carryoverStuds);
 
+        setRegisterTaken((attRes.data ?? []).length > 0);
         const attMap: Record<string, { status: string; notes: string }> = {};
         (attRes.data ?? []).forEach((a: any) => {
           attMap[a.user_id] = { status: a.status, notes: a.notes ?? '' };
@@ -506,6 +513,7 @@ function AttendanceContent() {
       const json = await res.json();
       if (!res.ok) throw new Error(json.error || 'Attendance could not be saved.');
       setSaved(true);
+      setRegisterTaken(true);
       setPageMessage({ type: 'info', text: `${records.length} attendance record${records.length === 1 ? '' : 's'} saved.` });
     } catch (error) {
       setPageMessage({ type: 'error', text: error instanceof Error ? error.message : 'Attendance could not be saved.' });
@@ -574,7 +582,7 @@ function AttendanceContent() {
           class_id: selectedClass,
           term_id: selectedClassTermId,
           session_date: newSession.session_date,
-          topic: newSession.topic || `Session on ${newSession.session_date}`,
+          topic: newSession.topic || nextTopic || `Session on ${newSession.session_date}`,
           start_time: newSession.start_time || null,
           end_time: newSession.end_time || null,
         }),
@@ -603,6 +611,7 @@ function AttendanceContent() {
     const sessionTopic =
       topic?.trim() ||
       teachingTopicFromQuery?.trim() ||
+      nextTopic ||
       `Session on ${new Date().toLocaleDateString()}`;
     try {
       const db = createClient();
@@ -1226,7 +1235,7 @@ function AttendanceContent() {
                       <div className="grid grid-cols-1 sm:grid-cols-[1fr_auto] gap-3">
                         <input type="text" value={newSession.topic}
                           onChange={e => setNewSession(f => ({ ...f, topic: e.target.value }))}
-                          placeholder="Topic / Lessons (optional)"
+                          placeholder={nextTopic || 'Topic (optional)'}
                           className="w-full px-4 py-2.5 bg-background border border-border rounded-xl text-sm text-foreground placeholder-muted-foreground focus:outline-none focus:border-teal-500 transition-colors" />
                         <button onClick={createCustomSession} disabled={!newSession.session_date || creatingSession}
                           className="px-4 py-2.5 bg-teal-600/20 text-teal-600 dark:text-teal-400 border border-teal-500/20 rounded-xl text-xs font-bold hover:bg-teal-600/30 transition-all disabled:cursor-not-allowed disabled:opacity-50">
@@ -1348,6 +1357,8 @@ function AttendanceContent() {
                     )}
                   </div>
                 </div>
+
+                {isCanMark && registerTaken && <TaughtInLesson topics={classTopics} classId={selectedClass} sessionId={selectedSession} />}
 
                 {/* ── Session Attendance Stats ── */}
                 {(() => {

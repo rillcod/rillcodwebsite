@@ -7,6 +7,9 @@ import { SMTP_FROM_EMAIL } from '@/config/brand';
 import { isWhatsAppCloudApiApproved } from '@/lib/whatsapp/approval';
 import { sendWhatsAppDetailed } from '@/lib/whatsapp/send';
 import { parseRequestSession } from '@/lib/academic/session-identity';
+import { getSessionBoundary } from '@/lib/academic/session-scope';
+import { TAUGHT_ROW_YEAR, weeksAcrossClasses } from '@/lib/school-reports/taught-rows';
+import { allRows } from '@/lib/supabase/fetch-all-rows';
 
 export const dynamic = 'force-dynamic';
 
@@ -67,15 +70,19 @@ export async function GET(
   const classId = url.searchParams.get('class_id');
   const lessonPlanId = url.searchParams.get('lesson_plan_id');
 
-  let query = admin.from('curriculum_week_tracking').select('*').eq('curriculum_id', id);
+  // Weeks are always recorded under the school that taught them, so the shared curriculum has
+  // no rows of its own: it reads every school's.
+  const shared = !curriculum.school_id && !classId && !lessonPlanId;
+  let query = admin.from('curriculum_week_tracking').select(`*,${TAUGHT_ROW_YEAR}`).eq('curriculum_id', id);
   if (curriculum.school_id) query = query.eq('school_id', curriculum.school_id);
-  else query = query.is('school_id', null);
   if (classId) query = query.eq('class_id', classId);
   if (lessonPlanId) query = query.eq('lesson_plan_id', lessonPlanId);
 
-  const { data, error } = await query;
+  const { data, error } = await allRows<any>(query);
   if (error) return NextResponse.json({ error: error.message }, { status: 500 });
-  return NextResponse.json({ data: data ?? [] });
+  return NextResponse.json({
+    data: shared ? weeksAcrossClasses(data ?? [], getSessionBoundary().periodLabel) : (data ?? []).map(({ lesson_plans: _plan, ...row }: any) => row),
+  });
 }
 
 // POST /api/curricula/[id]/track — upsert week tracking status

@@ -198,6 +198,10 @@ export function mergePlanWithRelease(input: {
 }): PlanData | null {
   const freshData = planDataForTerm(input.releaseContent, input.termLabel, input.programmeYear);
   if (!freshData) return input.existingPlanData ?? null;
+  // Another term's topics are a starting point for an empty plan, never a replacement for one.
+  const wanted = termNumberFrom(input.termLabel);
+  if (wanted !== null && freshData.source_term !== undefined && freshData.source_term !== wanted
+    && input.existingPlanData?.weeks?.length) return input.existingPlanData;
   if (!input.existingPlanData || !Array.isArray(input.existingPlanData.weeks)) {
     return freshData;
   }

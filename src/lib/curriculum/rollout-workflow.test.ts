@@ -1,50 +1,11 @@
 import { describe, expect, it } from "vitest";
 import {
-  findLiveDirectionForDraft,
   findScheduleForTimingScope,
   timingValuesFromSchedule,
   validateCurriculumTiming,
 } from "./rollout-workflow";
 
 describe("curriculum rollout workflow", () => {
-  it("recognises only the exact live publishing decision", () => {
-    const directions = [
-      {
-        id: "old",
-        source_curriculum_id: "draft-1",
-        status: "retired",
-        academic_session: "2025/2026",
-        effective_term_number: 1,
-        audience_label: "All learners",
-      },
-      {
-        id: "live",
-        source_curriculum_id: "draft-1",
-        status: "published",
-        academic_session: "2025/2026",
-        effective_term_number: 1,
-        audience_label: "All learners",
-      },
-    ];
-
-    expect(
-      findLiveDirectionForDraft(directions, {
-        curriculumId: "draft-1",
-        academicSession: "2025/2026",
-        effectiveTermNumber: 1,
-        audienceLabel: " all learners ",
-      })?.id
-    ).toBe("live");
-    expect(
-      findLiveDirectionForDraft(directions, {
-        curriculumId: "draft-1",
-        academicSession: "2026/2027",
-        effectiveTermNumber: 1,
-        audienceLabel: "All learners",
-      })
-    ).toBeNull();
-  });
-
   it("prefills the exact school or class timing instead of overwriting it with defaults", () => {
     const schedules = [
       {

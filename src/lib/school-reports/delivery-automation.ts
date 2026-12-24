@@ -1,6 +1,7 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { buildSchoolReportCompleteness } from './completeness';
 import { buildSchoolReportInsights } from './insights';
+import { inSchoolYear, TAUGHT_ROW_YEAR } from './taught-rows';
 import {
   applyDeliveryDeclarationToSnapshot,
   buildDeliveryDeclaration,
@@ -30,6 +31,7 @@ export async function selectTopicKeysFromTracking(
   schoolId: string,
   catalog: DeliveryTopicOption[],
   range: { startTerm: number; startWeek: number; endTerm: number; endWeek: number },
+  academicYear?: string | null,
 ): Promise<string[]> {
   if (!catalog.length) return [];
 
@@ -38,7 +40,7 @@ export async function selectTopicKeysFromTracking(
 
   const { data: tracking, error: trackingError } = await admin
     .from('curriculum_week_tracking')
-    .select('curriculum_id,term_number,week_number,status')
+    .select(`curriculum_id,term_number,week_number,status,${TAUGHT_ROW_YEAR}`)
     .eq('school_id', schoolId)
     .in('curriculum_id', curriculumIds);
   if (trackingError) {
@@ -46,7 +48,8 @@ export async function selectTopicKeysFromTracking(
   }
 
   const trackedKeys = new Set(
-    (tracking ?? [])
+    ((tracking ?? []) as any[])
+      .filter((row) => inSchoolYear(row, academicYear))
       .filter((row) => TRACKED_STATUSES.has(String(row.status || '').toLowerCase()))
       .filter((row) =>
         topicInReportRange(Number(row.term_number), Number(row.week_number), range),
@@ -121,7 +124,7 @@ export async function tryAutoApplyDeliveryDeclaration(
   const autoSource: DeliveryDeclaration['autoSource'] = 'tracking';
 
   if (input.policy.automation.autoApplyDeliveryFromTracking) {
-    selectedTopicKeys = await selectTopicKeysFromTracking(admin, input.report.school_id, catalog, range);
+    selectedTopicKeys = await selectTopicKeysFromTracking(admin, input.report.school_id, catalog, range, input.report.academic_year);
   }
 
   if (!selectedTopicKeys.length) {

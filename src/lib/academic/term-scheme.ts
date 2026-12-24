@@ -17,6 +17,8 @@ export interface SchemeWeek {
   kind: SchemeWeekKind;
   points: string[];
   goals: string[];
+  /** What learners do in class. Staff only: it goes in the activity book. */
+  task?: string;
   taught: boolean;
   /** The first day of the week, as a date. Null when the term has no dates. */
   startsOn: string | null;
@@ -91,7 +93,21 @@ function plainGoal(goal: string): string {
   return short ? short[0].toUpperCase() + short.slice(1) : goal;
 }
 
-const shortDay = (iso: string) => new Date(`${iso}T00:00:00Z`).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', timeZone: 'UTC' });
+/** The class task in a few sentences, never cut in the middle of one unless it is a single long one. */
+function taskOf(row: Record<string, unknown>): string {
+  const lesson = row.lesson_plan as { classwork?: unknown; student_activities?: unknown } | null | undefined;
+  const classwork = lesson?.classwork as { instructions?: unknown } | string | null | undefined;
+  const asked = text(typeof classwork === 'string' ? classwork : classwork?.instructions);
+  const steps = list(lesson?.student_activities);
+  // Two or three learner steps say what to do. A longer list is the running order of the whole lesson.
+  const full = asked && steps.length > 3 ? asked : steps.slice(0, 3).map((step) => step.replace(/[.;]?$/, '.')).join(' ') || asked;
+  if (full.length <= 280) return full;
+  const start = full.slice(0, 280);
+  const end = Math.max(start.lastIndexOf('. '), start.lastIndexOf('! '), start.lastIndexOf('? '));
+  return end > 80 ? start.slice(0, end + 1) : `${start.slice(0, start.lastIndexOf(' '))}…`;
+}
+
+export const shortDay = (iso: string) => new Date(`${iso}T00:00:00Z`).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', timeZone: 'UTC' });
 export const sameTopic = (a: unknown, b: unknown) => text(a).toLowerCase() === text(b).toLowerCase();
 const coverage = (row: Record<string, unknown> | undefined) =>
   list(row?.subtopics).concat(list(row?.subtopics).length ? [] : list((row?.assessment_plan as { coverage?: unknown } | null)?.coverage));
@@ -125,6 +141,7 @@ export function schemeWeeks(planData: unknown, termStart: string | null, taughtW
       if (!same.topic.includes(topic)) same.topic += ` / ${topic}`;
       same.points = [...new Set([...same.points, ...points])];
       same.goals = [...new Set([...same.goals, ...goals])];
+      same.task ||= taskOf(row);
       return;
     }
     let startsOn: string | null = null;
@@ -133,7 +150,7 @@ export function schemeWeeks(planData: unknown, termStart: string | null, taughtW
       startsOn = new Date(Date.UTC(+day[1], +day[2] - 1, +day[3] + (week - 1) * 7)).toISOString().slice(0, 10);
     }
     byWeek.set(week, {
-      week, starts: startsOn ? shortDay(startsOn) : '', startsOn, topic, kind: kindOf(row, topic), points, goals,
+      week, starts: startsOn ? shortDay(startsOn) : '', startsOn, topic, kind: kindOf(row, topic), points, goals, task: taskOf(row),
       taught: taught.has(week), carried: carried.has(week), edited: row.is_customized === true,
     });
   });
@@ -238,7 +255,7 @@ export function schemeNotes(input: {
     const names = ['First Term', 'Second Term', 'Third Term'];
     const next = input.termNumber + 1;
     if (next <= 3 && !editionWeeks({ terms: input.adopted.terms }, next).length) {
-      notes.push(`The released curriculum has no ${names[next - 1]} topics. Release them in Approve & assign before ${names[next - 1]}, or this class will be given earlier topics again.`);
+      notes.push(`The released curriculum has no ${names[next - 1]} topics. Release them in Approve & assign before ${names[next - 1]}, or this class will have no topics.`);
     }
     const main = editionWeeks(input.main, input.termNumber);
     const n = adopted.length && main.length ? topicsThatDiffer(adopted, main) : 0;
@@ -351,6 +368,43 @@ export interface CoverageRow {
   teacher: string;
   coverage: SchemeCoverage;
 }
+/** A course whose released curriculum stops before the next term, and how many classes that holds up. */
+export interface NextTermGap { courseTitle: string; classes: number }
+
+/** Courses with nothing released for the next term, worst first. */
+export function nextTermGaps(classes: readonly { courseId: string; courseTitle: string; terms: unknown }[], nextTerm: number): NextTermGap[] {
+  const gaps = new Map<string, NextTermGap>();
+  for (const row of classes) {
+    if (editionWeeks({ terms: row.terms }, nextTerm).length) continue;
+    const gap = gaps.get(row.courseId) ?? { courseTitle: row.courseTitle, classes: 0 };
+    gap.classes += 1;
+    gaps.set(row.courseId, gap);
+  }
+  return [...gaps.values()].sort((a, b) => b.classes - a.classes);
+}
+
+/** One lesson that was recorded as held. */
+export interface HeldLesson { week: number; session: number; classSessionId?: string | null }
+
+/**
+ * What to offer a teacher who has just taken the register: the earliest topic still open, and
+ * which of its lessons this is. A register already answered gives its own week back.
+ */
+export function lessonToRecord(
+  scheme: Pick<TermScheme, 'weeks' | 'carriedIn'>, held: readonly HeldLesson[], sessions: number, classSessionId: string,
+): { recorded: HeldLesson | null; week: number | null; session: number } {
+  const recorded = held.find((row) => row.classSessionId === classSessionId) ?? null;
+  const week = scheme.weeks.find((row) => !row.taught && !row.carried)?.week ?? null;
+  return { recorded, week, session: week === null ? 1 : nextLesson(held, week, sessions) };
+}
+
+/** The first lesson of a week that has not been held yet. */
+export function nextLesson(held: readonly HeldLesson[], week: number, sessions: number): number {
+  const done = new Set(held.filter((row) => row.week === week).map((row) => row.session));
+  for (let lesson = 1; lesson <= Math.max(1, sessions); lesson += 1) if (!done.has(lesson)) return lesson;
+  return 1;
+}
+
 const ORDER: CoverageLevel[] = [...NEEDS_ATTENTION, 'ok', 'waiting', 'done'];
 export const byNeed = (a: CoverageRow, b: CoverageRow) => ORDER.indexOf(a.coverage.level) - ORDER.indexOf(b.coverage.level)
   || a.schoolName.localeCompare(b.schoolName) || a.className.localeCompare(b.className, 'en', { numeric: true });

@@ -44,7 +44,7 @@ export async function GET(req: NextRequest) {
   return NextResponse.json({
     data: {
       ready: report.passed,
-      heading: report.passed ? 'Ready to become the official academic direction' : 'A few academic gaps need attention',
+      heading: report.passed ? 'Ready to release to schools' : 'A few gaps need filling first',
       message: report.passed
         ? `The ${course?.title ?? 'curriculum'} structure is complete. Warnings are helpful improvements and do not block publication.`
         : 'Correct the items marked “Must fix”. Schools can still begin in a different term or week; that timing is configured separately.',

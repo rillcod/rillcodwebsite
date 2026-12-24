@@ -1,6 +1,8 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
+import { releaseHeadline } from "@/lib/curriculum/release-plan";
+import { releaseOverview } from "@/lib/server/release-overview";
 
 export const dynamic = "force-dynamic";
 
@@ -63,7 +65,21 @@ export async function GET(req: NextRequest) {
     adoption = data ?? null;
   }
 
+  // For the office: whether what is written here has reached schools yet. The same answer
+  // the release screen gives, so the two can never disagree.
+  let waiting: { step: string; title: string } | null = null;
+  const curriculumId = new URL(req.url).searchParams.get("curriculum_id");
+  if (caller.role === "admin" && curriculumId) {
+    const found = await releaseOverview(admin, { curriculumId }).catch((error) => {
+      console.error("[official-status] release comparison failed:", error);
+      return null;
+    });
+    if (found && found.overview.step !== "done")
+      waiting = { step: found.overview.step, title: releaseHeadline(found.overview).title };
+  }
+
   return NextResponse.json({
+    waiting,
     release: release ?? null,
     adoption,
     is_school_scoped: !!caller.school_id,

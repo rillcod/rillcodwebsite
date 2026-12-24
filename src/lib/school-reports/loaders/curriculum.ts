@@ -8,6 +8,7 @@ import {
   scopeCurriculaForSchool,
   type SchoolProgrammeCourse,
 } from "../school-curriculum-scope";
+import { inSchoolYear, TAUGHT_ROW_YEAR, weeksWithStatus } from "../taught-rows";
 import { recordSource, type DataSourceStatus } from "../source-query";
 import type {
   SchoolReportCurriculumLoadResult,
@@ -110,7 +111,7 @@ export async function loadSchoolReportCurriculum(
   let officialQuery = admin
     .from("academic_curriculum_adoptions")
     .select(
-      "course_id,effective_term_number,release:academic_curriculum_releases!academic_curriculum_adoptions_release_id_fkey(id,course_id,content,courses(title,is_active,programs(name)))"
+      "course_id,effective_term_number,release:academic_curriculum_releases!academic_curriculum_adoptions_release_id_fkey(id,source_curriculum_id,course_id,content,courses(title,is_active,programs(name)))"
     )
     .eq("school_id", schoolId)
     .eq("status", "active")
@@ -127,7 +128,7 @@ export async function loadSchoolReportCurriculum(
       admin
         .from("curriculum_week_tracking")
         .select(
-          "curriculum_id,curriculum_release_id,term_number,week_number,status"
+          `curriculum_id,curriculum_release_id,term_number,week_number,status,${TAUGHT_ROW_YEAR}`
         )
         .eq("school_id", schoolId)
         .range(from, to)
@@ -178,7 +179,7 @@ export async function loadSchoolReportCurriculum(
   ];
 
   const trackingRows = ((tracking ?? []) as any[]).filter((row) =>
-    inCurriculumRange(
+    inSchoolYear(row, range.academicYear) && inCurriculumRange(
       Number(row.term_number),
       Number(row.week_number),
       range.curriculumStartTerm,
@@ -190,7 +191,9 @@ export async function loadSchoolReportCurriculum(
 
   const trackingByCurriculum = new Map<string, any[]>();
   for (const row of trackingRows) {
-    const key = String(row.curriculum_release_id ?? row.curriculum_id);
+    // By the curriculum itself: a class keeps the edition it began the term with, which is
+    // often not the one the school has now, and its taught weeks must still be counted.
+    const key = String(row.curriculum_id ?? row.curriculum_release_id);
     const list = trackingByCurriculum.get(key);
     if (list) list.push(row);
     else trackingByCurriculum.set(key, [row]);
@@ -205,12 +208,11 @@ export async function loadSchoolReportCurriculum(
   const mappedCurriculumCourses = scopedCurricula
     .map((curriculum) => {
       const planned = curriculumWeeks(curriculum.content, range).length;
-      const rows = trackingByCurriculum.get(String(curriculum.id)) ?? [];
-      const completed = rows.filter((row) => row.status === "completed").length;
-      const inProgress = rows.filter(
-        (row) => row.status === "in_progress"
-      ).length;
-      const skipped = rows.filter((row) => row.status === "skipped").length;
+      const rows = trackingByCurriculum.get(String((curriculum as any).source_curriculum_id ?? curriculum.id)) ?? [];
+      // Five classes that all did week 1 have covered one week, not five.
+      const completed = weeksWithStatus(rows, "completed");
+      const inProgress = weeksWithStatus(rows, "in_progress");
+      const skipped = weeksWithStatus(rows, "skipped");
       const courseId = curriculum.course_id
         ? String(curriculum.course_id)
         : null;

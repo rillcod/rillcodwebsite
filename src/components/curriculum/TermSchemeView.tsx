@@ -5,17 +5,20 @@ import { useSearchParams } from 'next/navigation';
 import { useCallback, useEffect, useState } from 'react';
 import { SchemeDatesForm } from '@/components/curriculum/SchemeDatesForm';
 import {
-  byNeed, NEEDS_ATTENTION, schemeCoverage, schemeHtml, schemeMessage, schemeRows, schemeSummary, WEEK_KIND_LABELS, weeksToConfirm,
-  type CarriedTopic, type CoverageRow, type SchemeDate, type SchemeWeek, type TermScheme,
+  byNeed, NEEDS_ATTENTION, shortDay, schemeCoverage, schemeHtml, schemeMessage, schemeRows, schemeSummary, WEEK_KIND_LABELS, weeksToConfirm,
+  type CarriedTopic, type CoverageRow, type HeldLesson, type NextTermGap, type SchemeDate, type SchemeWeek, type TermScheme,
 } from '@/lib/academic/term-scheme';
-import { buildClassTeachingHref, buildCurriculumHref, buildSchemeHref } from '@/lib/curriculum/href';
+import { buildClassTeachingHref, buildCurriculumHref, buildSchemeHref, ROLLOUT_PATH } from '@/lib/curriculum/href';
 import { printHtml } from '@/lib/print/print-document';
+import { buildTermBookHTML, termBookCost } from '@/lib/workbook/term-book';
 
 /** Present only for an administrator or the class's own teacher. */
 export interface SchemeStaff {
   office: boolean;
   start: string | null;
   sessions: number;
+  /** Every lesson recorded as held, and the register it came from. */
+  held: HeldLesson[];
   termStart: string | null;
   termEnd: string | null;
   hasNextTerm: boolean;
@@ -43,6 +46,12 @@ const saveTaught = (classId: string, planId: string, weeks: number[], sessions: 
     action: 'record_delivery_bulk', lesson_plan_id: planId, status: taught ? 'delivered' : 'planned',
     targets: weeks.flatMap((week) => Array.from({ length: sessions }, (_, i) => ({ week_number: week, session: i + 1 }))),
   });
+/** One lesson of one week, tied to the register it was held in. */
+export const savePart = (classId: string, part: { planId: string; week: number; session: number; taught: boolean; classSessionId: string | null }) =>
+  send(`/api/classes/${classId}/teaching-workspace`, 'POST', {
+    action: 'record_delivery', lesson_plan_id: part.planId, week_number: part.week, session: part.session,
+    status: part.taught ? 'delivered' : 'planned', class_session_id: part.classSessionId,
+  });
 interface Payload {
   schools: Array<{ id: string; name: string }>;
   schoolId: string | null;
@@ -52,7 +61,7 @@ interface Payload {
   wholeSchool: boolean;
   office?: boolean;
   /** Every class in every school; only for an administrator who has not chosen a school. */
-  overview?: { termLabel: string; rows: CoverageRow[] } | null;
+  overview?: { termLabel: string; rows: CoverageRow[]; nextTerm?: { label: string; starts: string; gaps: NextTermGap[] } | null } | null;
 }
 
 const BUTTON = 'inline-flex min-h-11 touch-manipulation items-center justify-center rounded-xl border border-border bg-card px-4 text-sm font-semibold text-foreground hover:bg-muted';
@@ -185,6 +194,20 @@ function CoverageList({ rows, title, chosen, showSchool, waiting, onOpen }: {
   );
 }
 
+/** Classes whose curriculum stops before the next term. Only a person can release the rest. */
+function NextTermNotice({ next }: { next: { label: string; starts: string; gaps: NextTermGap[] } }) {
+  return (
+    <section className="space-y-3 rounded-2xl border border-amber-500/40 bg-amber-500/10 p-4 text-sm sm:px-6">
+      <h2 className="font-bold">{next.label} starts {shortDay(next.starts)} and some topics are not released</h2>
+      <ul className="list-disc space-y-1 pl-5 leading-6">
+        {next.gaps.map((gap) => <li key={gap.courseTitle}>{gap.courseTitle}: {gap.classes} {gap.classes === 1 ? 'class' : 'classes'}</li>)}
+      </ul>
+      <p className="leading-6">Until you release them, these classes will have no topics for {next.label}.</p>
+      <Link href={ROLLOUT_PATH} className={BUTTON}>Open Approve &amp; assign</Link>
+    </section>
+  );
+}
+
 /** What each class learns this term, for every kind of login. */
 export function TermSchemeView() {
   // Other pages open this one on a class: ?school=…&term=…&class=…&plan=…
@@ -303,7 +326,10 @@ export function TermSchemeView() {
       ) : loading && !data ? (
         <div role="status" aria-label="Loading the scheme of work" className="h-72 animate-pulse rounded-2xl border border-border bg-card" />
       ) : !scheme && data?.overview ? (
-        <CoverageList title={`What has been taught, ${data.overview.termLabel}`} rows={data.overview.rows} showSchool waiting={loading} onOpen={openClass} />
+        <>
+          {(data.overview.nextTerm?.gaps.length ?? 0) > 0 && <NextTermNotice next={data.overview.nextTerm!} />}
+          <CoverageList title={`What has been taught, ${data.overview.termLabel}`} rows={data.overview.rows} showSchool waiting={loading} onOpen={openClass} />
+        </>
       ) : !scheme ? (
         <div className="rounded-2xl border border-dashed border-border px-5 py-12 text-center">
           <p className="font-semibold">{data?.schools.length && !data.schoolId ? 'Choose a school to see its classes' : 'No scheme of work has been released yet'}</p>
@@ -330,10 +356,12 @@ export function TermSchemeView() {
               {scheme.staff.notes.map((note) => <p key={note} className="leading-6">{note}</p>)}
               <div className="flex flex-wrap gap-2">
                 {scheme.staff.office && scheme.staff.termStart && <button type="button" aria-expanded={settingDates} onClick={() => setSettingDates((open) => !open)} className={BUTTON}>Start and test dates</button>}
+                {scheme.weeks.length > 0 && <button type="button" onClick={() => void printHtml(buildTermBookHTML(scheme))} className={BUTTON}>Print activity book</button>}
                 <Link href={buildClassTeachingHref({ classId: scheme.classId, courseId: scheme.staff.courseId })} className={BUTTON}>Open class</Link>
                 <Link href={`/dashboard/lesson-plans/${scheme.id}`} className={BUTTON}>Change topics</Link>
                 {scheme.staff.office && <Link href={buildCurriculumHref({ courseId: scheme.staff.courseId, programId: scheme.staff.programId })} className={BUTTON}>Main curriculum</Link>}
               </div>
+              {scheme.weeks.length > 0 && <p className="text-muted-foreground">The activity book has a page for each topic, {termBookCost(scheme).pages} pages in all. Printing is about ₦{termBookCost(scheme).perCopy.toLocaleString('en-NG')} a copy, before binding.</p>}
               {settingDates && scheme.staff.office && (
                 <SchemeDatesForm key={scheme.id} scheme={scheme} others={schemes.filter((item) => item.id !== scheme.id && item.staff?.termStart)}
                   onClose={() => setSettingDates(false)} onSaved={() => { setSettingDates(false); retry(); }} />

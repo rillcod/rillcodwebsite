@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { after } from '@/lib/server/after';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { runAcademicReadinessAutomation } from '@/lib/academic/readiness-automation';
+import { remindOfficeToRelease } from '@/lib/server/curriculum-upkeep';
 import { materialiseTimetableSessions } from '@/lib/timetable/materialise-sessions';
 import { runMonitoredCron } from '@/lib/operations/cron-monitor';
 import { cronInterval } from '@/lib/operations/cron-registry';
@@ -39,6 +40,12 @@ async function handle(req: NextRequest) {
     errors: [error instanceof Error ? error.message : String(error)],
   }));
 
+  // A reminder that could not be sent must not stop the plans that were just prepared.
+  const officeReminders = await remindOfficeToRelease(admin).catch((error) => {
+    console.error('[academic-readiness] release reminder failed:', error);
+    return 0;
+  });
+
   // Chain content generation after plans are prepared (sequential, not parallel fanout).
   if (success) {
     after(async () => {
@@ -56,9 +63,12 @@ async function handle(req: NextRequest) {
     success,
     ...report,
     timetable,
+    officeReminders,
     effects: [
       'invalid_or_missing_teacher_reassigned_by_workload',
       'single_course_programmes_inferred',
+      'newly_approved_schools_given_the_released_curriculum',
+      'office_reminded_before_a_term_with_nothing_released',
       'official_teaching_plans_prepared',
       'teachers_notified',
       'timetable_slots_materialised_into_class_sessions',

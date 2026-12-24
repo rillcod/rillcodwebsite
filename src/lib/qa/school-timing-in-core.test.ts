@@ -57,7 +57,7 @@ describe('school timing stored in a central curriculum', () => {
     // there is no program_start_term column there to move it to. Someone
     // following it literally went looking for a field that does not exist.
     const [issue] = timingFindings({ program_start_term: 3 });
-    expect(issue.action).toContain('entry term and week');
+    expect(issue.action).toContain('starting term and week under “Start point”');
     expect(issue.action).not.toMatch(/move it to that school.s delivery schedule/i);
   });
 });

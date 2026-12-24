@@ -16,6 +16,17 @@ import {
   mayHardDeleteRebuildableContent,
   STRICT_CLEANUP_MESSAGE,
 } from "@/lib/operations/cleanup-policy";
+import {
+  aroundThisTerm,
+  askAgain,
+  checkTerm,
+  levelGuide,
+  pickTerm,
+  problemWeight,
+  tidyTerm,
+  type TermProblem,
+  type WrittenTerm,
+} from "@/lib/curriculum/written-term";
 
 function adminClient() {
   return createClient(
@@ -65,6 +76,8 @@ const CURRICULUM_MODEL_PREFERENCES = [
   "meta-llama/llama-3.3-70b-instruct", // Reliable fallback
   "google/gemini-2.0-flash-lite-001", // Emergency fallback
 ];
+
+const TERM_NAME: Record<number, string> = { 1: "First Term", 2: "Second Term", 3: "Third Term" };
 
 const NG_TERM_LABEL: Record<number, string> = {
   1: "First Term (Sept–Dec)",
@@ -162,11 +175,14 @@ const CURRICULUM_UNIQUENESS_RULE = `
 GLOBAL UNIQUENESS (critical — non-negotiable): Across the ENTIRE output — every year, term, module and week — each weekly topic, lesson title, hands-on activity and assessment MUST be distinct. Do NOT repeat, duplicate, restate, or lightly reword any topic, project, or task from one week/term/module to another. If a concept was already introduced, ADVANCE it (go deeper, add a new application, raise the difficulty) instead of re-teaching it. Before finalising, scan all weeks and remove or replace any that overlap. A repeated or paraphrased topic is a failure.`;
 
 const CHRISTIAN_AFRICAN_CURRICULUM_GUIDELINE = `
-- Christian STEM & Local African/Nigerian Integration:
-  * We are a Christian STEM/Coding innovation academy. All generated courses, weekly topics, and learning activities MUST creatively combine Christian/Biblical narrative analogies with real-world African local technology innovation.
-  * Weave standard STEM concepts with Bible story metaphors: e.g. Joshua's Walls of Jericho (loops/iteration), Noah's Ark animal database (arrays/lists/indexes), Moses' rod (variables/states), Tower of Babel (communications/APIs/protocols), Nehemiah's Wall construction (modular/functions/reusability), David's coordinate sling (physics/vectors).
-  * Weave local African tech solutions (Kano solar irrigation smart systems, OPay USSD/ledgers, Lagos BRT ticket systems) alongside Biblical themes.
-  * Frame weekly objectives, classwork, assignments, and capstone projects around Biblical scenarios and local African/Nigerian community-building solutions. Use African/Nigerian student names (Kofi, Chioma, Tunde, Musa, Fatima, Amina).
+- TOPIC NAMES (what learners, parents and schools read on the scheme of work):
+  * Say plainly what is learned, in 3 to 8 everyday words: "Variables: Keeping Score in Games", "Lists: High Scores and Inventories", "Test a Friend's Project and Fix Bugs".
+  * Never put a story, slogan or metaphor in the topic name. The name must make sense to a parent who has never coded.
+  * No unexplained technical words. If one is needed, pair it with what it does.
+- FAITH AND LOCAL LIFE belong inside the lesson, where a teacher tells the story:
+  * We are a Christian STEM and coding academy. Where it truly helps understanding, use a short Bible picture in the teacher's steps or the classwork: the walls of Jericho for loops, Noah's animals for lists, Nehemiah's builders for functions, David's aim for coordinates. At most one in a week, and never force it.
+  * Use Nigerian life in the tasks: market prices, bus tickets, mobile money, solar lamps, farm watering, school registers. Use names such as Chioma, Tunde, Musa, Fatima, Amina and Kofi.
+- PROJECTS solve a small, real problem a learner in that class would recognise.
 `;
 
 function buildSchoolPrompt(
@@ -203,9 +219,9 @@ function buildSchoolPrompt(
       : "";
 
   const continuationBlock = previousTermsContext
-    ? `\nCONTINUATION CONTEXT — Topics already covered (do NOT repeat; build directly and meaningfully beyond these):
+    ? `\nWHERE THIS TERM SITS IN THE COURSE
 ${previousTermsContext}
-All content you generate must be visibly more advanced than everything listed above.`
+`
     : "";
 
   return `You are an expert curriculum designer for Rillcod Technologies — a STEM/Coding academy for Nigerian partner schools (KG–SS3).
@@ -216,22 +232,19 @@ ${continuationBlock}
 Generate term(s):
 ${termLines}
 
-Target weeks per term: ${weeksPerTerm}. Use this as a GUIDE for pacing and assessment placement only — do not pad or cut topics artificially. Content determines length; a term may run ${
-    weeksPerTerm - 1
-  }–${weeksPerTerm + 1} lesson weeks if the subject matter demands it.
-${notes ? `Teacher notes: ${notes}` : ""}
+LEARNERS: ${levelGuide(gradeLevel)}
+Write EXACTLY ${weeksPerTerm} weeks, numbered 1 to ${weeksPerTerm}. Spread the learning so that no week is rushed or padded. Each week uses what the week before taught.
+${notes ? `WHAT THE OFFICE ASKED FOR (follow this first):\n${notes}` : ""}
 
 IMPORTANT: Each term object in your JSON must include "year": ${yearNumber} alongside "term".
-ASSESSMENT placement per term: ~Week 3 → First Assessment · ~Week 6 → Second Assessment · Final week → End-of-Term Exam/Project
-Session types: "lesson" | "assessment" | "examination"
-Duration per lesson: 40 minutes. Use Nigerian real-world contexts (agritech, fintech, education tech, smart systems).
-
-- Ground the curriculum in cutting-edge African/Nigerian tech narratives:
-  * **Agritech Automation**: Irrigation, soil moisture sensors in Northern farms, automated poultry houses.
-  * **Fintech Systems**: API integrations, payment ledgers, fraud detection (inspired by Flutterwave, Paystack, Interswitch).
-  * **Smart City Systems**: Lagos BRT smart cards, solar grid controllers, automated traffic management.
-  * **E-Commerce & Logistics**: Smart warehousing, pathfinding for delivery bikes.
-- Ensure lessons push conceptual intelligence: we don't just teach code syntax; we teach problem-solving and architectural thinking.
+WHERE THE TESTS GO: week 3 is "First Assessment: <what was covered>". Week 6 is "Second Assessment: <what was covered>". Week ${weeksPerTerm} is "End-of-Term Project: <what learners make>" with the examination. Every other week is a lesson.
+Tests cover only what was taught before them.
+Week types: "lesson" | "assessment" | "examination"
+Every week needs 3 to 5 subtopics: short, teachable points in the order they are taught.
+EVERY lesson week also has a short "assessment_plan" ({ type, title, format, sample_questions[2] }): one quick way to see who understood.
+One lesson is 40 minutes and learners may share computers. Use only free tools that work with weak internet, and give an unplugged way to do the activity.
+Keep each lesson plan short enough to teach from: 3 objectives, 4 to 5 steps, one classwork, one small assignment.
+Teach thinking, not only typing: learners plan, predict, test and fix.
 ${CHRISTIAN_AFRICAN_CURRICULUM_GUIDELINE}
 
 ${SHARED_LESSON_PLAN_SCHEMA}
@@ -531,7 +544,7 @@ async function generateCurriculum(prompt: string): Promise<any> {
       "You are an expert curriculum designer for Rillcod Technologies.";
     const geminiResult = await Promise.race([
       geminiGenerateText(SYSTEM_PROMPT, prompt, true),
-      new Promise<null>((resolve) => setTimeout(() => resolve(null), 60_000)),
+      new Promise<null>((resolve) => setTimeout(() => resolve(null), 75_000)),
     ]).catch(() => null);
     if (geminiResult?.text) {
       try {
@@ -997,8 +1010,8 @@ export async function POST(req: NextRequest) {
 
   // For school format: fetch existing curriculum to build progressive context.
   // This covers both cross-year continuity (prior years) and same-year-other-terms.
-  let previousTermsContext: string | undefined;
   let existingCurriculumContent: any = null;
+  let existingCurriculumId: string | null = null;
   // Topics already covered by previously-generated online modules — fed into the
   // module prompt's avoid-list so each new module is genuinely non-overlapping.
   const priorOnlineWeekTopics: string[] = [];
@@ -1010,11 +1023,16 @@ export async function POST(req: NextRequest) {
         .eq("course_id", course_id);
       if (targetSchoolId) existingQ = existingQ.eq("school_id", targetSchoolId);
       else existingQ = existingQ.is("school_id", null);
-      const { data: existingRows } = await existingQ
+      const { data: existingRows, error: existingError } = await existingQ
         .order("created_at", { ascending: false })
         .limit(5);
-      const existing = existingRows?.[0] ?? null;
+      if (existingError) throw existingError;
+      const existing =
+        existingRows?.find((row: any) => row.id === body.curriculum_id) ??
+        existingRows?.[0] ??
+        null;
       existingCurriculumContent = existing?.content ?? null;
+      existingCurriculumId = existing?.id ?? null;
 
       // Online chunk: collect every weekly topic from modules OTHER than the one
       // being generated now, so the model is told exactly what not to repeat.
@@ -1028,67 +1046,13 @@ export async function POST(req: NextRequest) {
         }
       }
 
-      if (format === "school" && existingCurriculumContent?.terms?.length) {
-        const existingTermNums = new Set(termNums);
-        const contextParts: string[] = [];
-
-        // Prior years (all terms from years < resolvedYear)
-        if (resolvedYear > 1) {
-          const priorYearTerms = (existingCurriculumContent.terms as any[])
-            .filter((t: any) => (t.year ?? 1) < resolvedYear)
-            .sort(
-              (a: any, b: any) =>
-                (a.year ?? 1) - (b.year ?? 1) || a.term - b.term
-            );
-          if (priorYearTerms.length > 0) {
-            const priorBlock = priorYearTerms
-              .map((t: any) => {
-                const yr = t.year ?? 1;
-                const topics = (t.weeks ?? [])
-                  .filter((w: any) => w.type === "lesson")
-                  .map((w: any) => `    - ${w.topic}`)
-                  .join("\n");
-                return `Year ${yr}, Term ${t.term} (${
-                  NG_TERM_LABEL[t.term] ?? ""
-                }):\n${topics}`;
-              })
-              .join("\n");
-            contextParts.push(
-              `PRIOR YEAR(S) — all topics already taught across previous year(s):\n${priorBlock}`
-            );
-          }
-        }
-
-        // Same year, terms NOT in the current regeneration batch
-        const sameYearOtherTerms = (existingCurriculumContent.terms as any[])
-          .filter(
-            (t: any) =>
-              (t.year ?? 1) === resolvedYear && !existingTermNums.has(t.term)
-          )
-          .sort((a: any, b: any) => a.term - b.term);
-        if (sameYearOtherTerms.length > 0) {
-          const sameYearBlock = sameYearOtherTerms
-            .map((t: any) => {
-              const topics = (t.weeks ?? [])
-                .filter((w: any) => w.type === "lesson")
-                .map((w: any) => `    - ${w.topic}`)
-                .join("\n");
-              return `Year ${resolvedYear}, Term ${t.term} (${
-                NG_TERM_LABEL[t.term] ?? ""
-              }):\n${topics}`;
-            })
-            .join("\n");
-          contextParts.push(
-            `SAME YEAR, OTHER TERMS already generated:\n${sameYearBlock}`
-          );
-        }
-
-        if (contextParts.length > 0) {
-          previousTermsContext = contextParts.join("\n\n");
-        }
-      }
-    } catch {
-      /* non-fatal — generation continues without context */
+    } catch (error) {
+      // Carrying on would save this term alone and lose every term already written.
+      console.error("[curricula] existing curriculum could not be read:", error);
+      return NextResponse.json(
+        { error: "The terms already written could not be read, so nothing was changed. Please try again." },
+        { status: 503 }
+      );
     }
   }
 
@@ -1097,16 +1061,16 @@ export async function POST(req: NextRequest) {
   // existing `notes` so every prompt builder picks it up without signature changes.
   const sourceMaterial =
     typeof body.source_material === "string"
-      ? body.source_material.slice(0, 8000).trim()
+      ? body.source_material.slice(0, 28_000).trim()
       : "";
   const groundedNotes = sourceMaterial
     ? `${
         notes ? notes + "\n\n" : ""
-      }SOURCE MATERIAL — build the curriculum, weekly topics and lessons STRICTLY from this teacher document; keep the same scope, order and terminology:\n"""\n${sourceMaterial}\n"""`
+      }SOURCE MATERIAL. Build the weekly topics and lessons from this document, in its own order and words. If it covers more than is asked for here, take the part that belongs here and continue from where the earlier topics stop:\n"""\n${sourceMaterial}\n"""`
     : notes;
 
   // moduleIdx / isOnlineChunk computed earlier (before the existing-content load).
-  const prompt = isOnlineChunk
+  const promptFor = (terms: number[], around?: string) => isOnlineChunk
     ? buildOnlineModulePrompt(
         course_name,
         grade_level ?? "General",
@@ -1129,10 +1093,10 @@ export async function POST(req: NextRequest) {
         subject_area ?? "STEM / Coding",
         format,
         {
-          selectedTerms: termNums,
+          selectedTerms: terms,
           weeksPerTerm: wpt,
           programStartTerm: resolvedStartTerm,
-          previousTermsContext,
+          previousTermsContext: around,
           yearNumber: resolvedYear,
           bootcampDurationWeeks: Number(bootcamp_duration_weeks ?? 4),
           bootcampSchedule: bootcamp_schedule ?? "fulltime",
@@ -1144,17 +1108,99 @@ export async function POST(req: NextRequest) {
         }
       );
 
-  const aiContent = await generateCurriculum(
-    prompt + CURRICULUM_UNIQUENESS_RULE
-  );
-  if (!aiContent) {
-    return NextResponse.json(
-      {
-        error:
-          "Syllabus generation failed — all AI models unavailable. Please try again.",
-      },
-      { status: 502 }
-    );
+  const started = Date.now();
+  let aiContent: any = null;
+  /** Small things left over after the second try, for the office to look at. */
+  let attention: TermProblem[] = [];
+
+  if (format === "school") {
+    // One term at a time. Three terms in one answer ran out of room and came back cut short.
+    const written: WrittenTerm[] = [];
+    const saved: any[] = existingCurriculumContent?.terms ?? [];
+    for (const termNumber of termNums) {
+      const label = TERM_NAME[termNumber];
+      const known = [
+        ...saved.filter(
+          (t: any) => (t.year ?? 1) !== resolvedYear || !termNums.includes(Number(t.term))
+        ),
+        ...written,
+      ];
+      const prompt =
+        promptFor(
+          [termNumber],
+          aroundThisTerm(known, {
+            term: termNumber,
+            year: resolvedYear,
+            startTerm: resolvedStartTerm,
+          })
+        ) + CURRICULUM_UNIQUENESS_RULE;
+      const read = (answer: any) => {
+        const found = pickTerm(answer, termNumber, [termNumber]);
+        if (!found) return null;
+        const term = tidyTerm(found, termNumber, resolvedYear);
+        return { answer, term, problems: checkTerm(term, { weeks: wpt, otherTerms: known }) };
+      };
+      const firstAnswer = await generateCurriculum(prompt);
+      if (!firstAnswer) {
+        return NextResponse.json(
+          { error: `The AI is busy, so ${label} was not written. Nothing was changed. Please try again in a minute.` },
+          { status: 502 }
+        );
+      }
+      let best = read(firstAnswer);
+      if ((!best || best.problems.length > 0) && Date.now() - started < 100_000) {
+        const again = await generateCurriculum(
+          best ? prompt + askAgain(best.problems, { terms: [best.term] }) : prompt
+        );
+        const second = again ? read(again) : null;
+        if (second && (!best || problemWeight(second.problems) < problemWeight(best.problems)))
+          best = second;
+      }
+      const stop = best?.problems.find((problem) => problem.blocks);
+      if (!best || stop) {
+        return NextResponse.json(
+          {
+            error: `${label} came back incomplete${stop ? `. ${stop.message}` : "."} Nothing was changed. Please try again.`,
+          },
+          { status: 502 }
+        );
+      }
+      written.push(best.term);
+      attention = [...attention, ...best.problems];
+      aiContent = { ...best.answer, ...(aiContent ?? {}) };
+    }
+    aiContent.terms = written;
+  } else {
+    aiContent = await generateCurriculum(promptFor(termNums) + CURRICULUM_UNIQUENESS_RULE);
+    if (Array.isArray(aiContent?.terms))
+      aiContent.terms = aiContent.terms
+        .filter((t: any) => Array.isArray(t?.weeks) && t.weeks.length > 0)
+        .map((t: any, index: number) =>
+          tidyTerm(t, Number(t.term) || index + 1, Number(t.year) || resolvedYear)
+        );
+    if (!aiContent?.terms?.length) {
+      return NextResponse.json(
+        { error: "The AI is busy, so nothing was written or changed. Please try again in a minute." },
+        { status: 502 }
+      );
+    }
+  }
+
+  // Writing takes a minute or more. Use the curriculum as it is now, so that an edit made
+  // meanwhile is not lost.
+  if (existingCurriculumId) {
+    const { data: latest, error: latestError } = await admin
+      .from("course_curricula")
+      .select("content")
+      .eq("id", existingCurriculumId)
+      .maybeSingle();
+    if (latestError || !latest) {
+      return NextResponse.json(
+        { error: "The terms already written could not be read, so nothing was changed. Please try again." },
+        { status: 503 }
+      );
+    }
+    existingCurriculumContent = latest.content;
   }
 
   // Chunked online: merge this single module into the modules already saved for
@@ -1189,14 +1235,10 @@ export async function POST(req: NextRequest) {
   }
 
   // Stamp year onto every generated term (in case AI omits it) and inject term start dates.
-  // Force term number to align with selected term in termNums to prevent AI schema drifts.
   const termStartDates: Record<string, string> = body.term_start_dates ?? {};
   if (aiContent?.terms && Array.isArray(aiContent.terms)) {
-    aiContent.terms = aiContent.terms.map((term: any, idx: number) => {
-      const resolvedTerm =
-        format === "school" && termNums[idx]
-          ? termNums[idx]
-          : term.term || resolvedStartTerm;
+    aiContent.terms = aiContent.terms.map((term: any) => {
+      const resolvedTerm = term.term || resolvedStartTerm;
       return {
         ...term,
         term: resolvedTerm,
@@ -1258,7 +1300,16 @@ export async function POST(req: NextRequest) {
       (a: any, b: any) => (a.year ?? 1) - (b.year ?? 1) || a.term - b.term
     );
     aiContent.terms = mergedTerms;
+    // A new term does not change what the course is. Keep the words the office already has.
+    if (keptTerms.length > 0) {
+      const { terms: _terms, metadata: _metadata, ...courseWords } = existingCurriculumContent;
+      for (const [key, value] of Object.entries(courseWords)) {
+        if (value != null && value !== "") aiContent[key] = value;
+      }
+    }
   }
+  const description =
+    body.description || existingCurriculumContent?.description || null;
 
   // Update existing or insert new — one live row per (course_id, school_id).
   // Prefer an explicit curriculum_id (open editor), else newest same-scope row.
@@ -1311,7 +1362,7 @@ export async function POST(req: NextRequest) {
       const { data, error } = await admin
         .from("course_curricula")
         .update({
-          content: { ...aiContent, description: body.description || null },
+          content: { ...aiContent, description },
           version: Number((existing as { version: number }).version || 1) + 1,
           updated_at: new Date().toISOString(),
         })
@@ -1336,12 +1387,13 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({
         data,
         consolidated_orphans: consolidated.removed,
+        attention: attention.map((problem) => problem.message),
       });
     }
   }
 
   const insertPayload: Record<string, unknown> = {
-    content: { ...aiContent, description: body.description || null },
+    content: { ...aiContent, description },
     version: 1,
     created_by: user.id,
     is_visible_to_school: body.is_visible_to_school === true,
@@ -1366,7 +1418,10 @@ export async function POST(req: NextRequest) {
     });
   }
 
-  return NextResponse.json({ data }, { status: 201 });
+  return NextResponse.json(
+    { data, attention: attention.map((problem) => problem.message) },
+    { status: 201 }
+  );
 }
 
 export async function DELETE(req: NextRequest) {

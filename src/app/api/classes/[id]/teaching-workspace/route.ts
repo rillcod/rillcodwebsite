@@ -30,6 +30,7 @@ import {
   policyFromClassSchool,
 } from "@/lib/academic/school-programme-standing";
 import { fallbackScheduleRow, readDeliveryPosition } from "@/lib/academic/entry-point";
+import { contentForTerm, readyForTermPlan } from "@/lib/academic/term-turnover";
 import { logAudit } from "@/lib/audit/log";
 import { summarizeTeachingGenerationRuns } from "@/lib/academic/tracked-week-generation";
 import { readSupabaseWithTransientRetry } from "@/lib/supabase/read-retry";
@@ -362,7 +363,7 @@ export async function GET(
         !existingWeeks.some((w: any) => Number(w.week) === 1)
       ) {
         const fullWeeks = mapOfficialCurriculumToCalendarWeeks({
-          content: direction.content,
+          content: contentForTerm(direction.content, klass.academic_terms?.term_number),
           directionAcademicSession: direction.academic_session,
           currentAcademicSession: klass.academic_terms?.academic_year ?? null,
           calendarTerm: klass.academic_terms?.term_number ?? 1,
@@ -725,6 +726,21 @@ export async function POST(
     // One safe read, rather than re-coercing each field at every use below.
     const position = readDeliveryPosition(schedule);
     const sessionsPerWeek = schoolPolicy.sessionsPerWeek;
+    if (hasTerm && !(existing?.plan_data as any)?.weeks?.length) {
+      const notReady = await readyForTermPlan(db, {
+        classId: id,
+        courseId,
+        termId: klass.term_id,
+        termLabel: humanTermLabel(Number(klass.academic_terms.term_number)),
+        termStart: klass.academic_terms.start_date ?? null,
+        periodStart: klass.academic_offering_periods?.starts_on ?? null,
+        enrollmentType: klass.academic_offerings?.enrollment_type ?? null,
+        actorId: user.id,
+        content: direction.content,
+      }).catch((cause: Error) => cause.message);
+      if (notReady)
+        return NextResponse.json({ error: notReady }, { status: 409 });
+    }
     const { data, error } = await db.rpc("ensure_class_teaching_plan", {
       p_class_id: id,
       p_course_id: courseId,
@@ -759,7 +775,7 @@ export async function POST(
       : direction.academic_session;
     const mappedFreshWeeks = expandPlanWeeksForMeetings(
       mapOfficialCurriculumToCalendarWeeks({
-        content: direction.content,
+        content: hasTerm ? contentForTerm(direction.content, calendarTerm) : direction.content,
         directionAcademicSession: direction.academic_session,
         currentAcademicSession: currentSession,
         calendarTerm,

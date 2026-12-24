@@ -14,6 +14,7 @@ import {
   resolveOfficialDeliverySchedule,
 } from "@/lib/curriculum/official-direction";
 import { fallbackScheduleRow } from "@/lib/academic/entry-point";
+import { contentForTerm, matchPeriodToTerm, readyForTermPlan } from "@/lib/academic/term-turnover";
 
 async function getUser() {
   const supabase = await createClient();
@@ -33,6 +34,7 @@ type AcademicTermContext = {
   academic_year?: string | null;
   term_number?: number | null;
   term_label?: string | null;
+  start_date?: string | null;
 };
 
 function canCreateLessonPlan(role: string | undefined) {
@@ -269,12 +271,14 @@ export async function POST(request: Request) {
     let canonicalOfferingPeriodId: string | null = null;
     let classOfferingId: string | null = null;
     let classAcademicTerm: AcademicTermContext | null = null;
+    let classPeriodStart: string | null = null;
+    let classEnrollmentType: string | null = null;
     // Ensure selected class belongs to the chosen school scope.
     if (class_id) {
       const { data: klass } = await db
         .from("classes")
         .select(
-          "id, school_id, program_id, teacher_id, term_id, offering_period_id, academic_offering_id, academic_terms(academic_year,term_number,term_label)"
+          "id, school_id, program_id, teacher_id, term_id, offering_period_id, academic_offering_id, academic_terms(academic_year,term_number,term_label,start_date), academic_offering_periods(starts_on), academic_offerings(enrollment_type)"
         )
         .eq("id", class_id)
         .maybeSingle();
@@ -296,6 +300,9 @@ export async function POST(request: Request) {
         academic_terms: AcademicTermContext | AcademicTermContext[];
       };
       classOfferingId = classContext.academic_offering_id;
+      const linked = (value: any) => (Array.isArray(value) ? value[0] : value);
+      classPeriodStart = linked((klass as any).academic_offering_periods)?.starts_on ?? null;
+      classEnrollmentType = linked((klass as any).academic_offerings)?.enrollment_type ?? null;
       classAcademicTerm = Array.isArray(classContext.academic_terms)
         ? classContext.academic_terms[0] ?? null
         : classContext.academic_terms;
@@ -482,7 +489,7 @@ export async function POST(request: Request) {
         },
         starts_at_week: Number(schedule.entry_week_number ?? 1),
         weeks: mapOfficialCurriculumToCalendarWeeks({
-          content: officialDirection.content,
+          content: classAcademicTerm ? contentForTerm(officialDirection.content, calendarTerm) : officialDirection.content,
           directionAcademicSession: officialDirection.academic_session,
           currentAcademicSession: classAcademicTerm?.academic_year ?? null,
           calendarTerm,
@@ -494,6 +501,26 @@ export async function POST(request: Request) {
     const effectiveSessions = Number.isFinite(parsedSessions)
       ? Math.max(1, Math.floor(parsedSessions))
       : 1;
+    if (canonicalTermId && classAcademicTerm) {
+      const input = {
+        classId: class_id as string,
+        courseId: course_id as string,
+        termId: canonicalTermId,
+        termLabel: classAcademicTerm.term_label ?? "",
+        termStart: classAcademicTerm.start_date ?? null,
+        periodStart: classPeriodStart,
+        enrollmentType: classEnrollmentType,
+        actorId: user.id,
+        content: officialDirection.content,
+      };
+      // Weeks a person wrote are theirs to use; only borrowed topics can repeat.
+      const notReady = await (plan_data?.weeks?.length
+        ? matchPeriodToTerm(db, input).then(() => null)
+        : readyForTermPlan(db, input)
+      ).catch((cause: Error) => cause.message);
+      if (notReady)
+        return NextResponse.json({ error: notReady }, { status: 409 });
+    }
     // The database function owns plan identity and takes an advisory lock.
     // This closes the check-then-insert race that could create two plans when
     // automation and a teacher opened the same class at the same time. It also

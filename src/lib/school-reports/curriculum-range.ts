@@ -1,6 +1,7 @@
 import { allRows } from '@/lib/supabase/fetch-all-rows';
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { inCurriculumRange } from "./calculations";
+import { inSchoolYear, TAUGHT_ROW_YEAR } from "./taught-rows";
 import {
   endWeekForReportWindow,
   normalizeReportingWeeks,
@@ -259,9 +260,13 @@ export async function loadReportCurriculumRangeSuggestion(
 
   const { data: tracking, error: trackingError } = await admin
     .from("curriculum_week_tracking")
-    .select("curriculum_id,term_number,week_number,status")
+    .select(`curriculum_id,term_number,week_number,status,${TAUGHT_ROW_YEAR}`)
     .eq("school_id", schoolId)
     .limit(5000);
+
+  const trackedThisYear = ((tracking ?? []) as any[]).filter((row) =>
+    inSchoolYear(row, academicTerm?.academic_year)
+  );
 
   if (trackingError) {
     const migrationMissing = isMissingRelationError(trackingError.message);
@@ -398,7 +403,7 @@ export async function loadReportCurriculumRangeSuggestion(
 
   const suggestion = suggestReportCurriculumRange({
     academicTermNumber: termNumber,
-    trackingRows: (tracking ?? []) as TrackingRow[],
+    trackingRows: trackedThisYear as TrackingRow[],
     syllabusCount,
     defaultEndWeek: detectedEndWeek,
     checkedAt,
@@ -417,7 +422,7 @@ export async function loadReportCurriculumRangeSuggestion(
   const schoolCourses = buildSchoolCourseDetections({
     scope: schoolScope,
     curricula: scopedCurricula,
-    trackingRows: (tracking ?? []) as any[],
+    trackingRows: trackedThisYear,
     academicTermNumber: termNumber,
     inRange,
   });

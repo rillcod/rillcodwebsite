@@ -78,6 +78,7 @@ import {
 import {
   OfficialDirectionStatus,
   type OfficialRelease,
+  type ReleaseWaiting,
   type OfficialAdoption,
 } from "@/components/curriculum/OfficialDirectionStatus";
 import { extractPdfText } from "@/lib/pdf/extract-text";
@@ -85,7 +86,7 @@ import {
   liveAcademicSession,
   termNumberFromLabel,
 } from "@/lib/reports/academic-period";
-import { getCurriculumGenerationDefaults } from "@/lib/curriculum/generationDefaults";
+import { describeWriting, getCurriculumGenerationDefaults } from "@/lib/curriculum/generationDefaults";
 // One spelling of term and programme wording, shared with the direction API,
 // the readiness sweep and the printed reports.
 import { humanProgrammeYear, humanTermLabel } from "@/lib/curriculum/humanLabels";
@@ -296,6 +297,8 @@ interface WeekTracking {
   teacher_notes?: string;
   actual_date?: string;
   completed_at?: string;
+  /** On the shared curriculum: how many classes have been taught this week. */
+  classes_taught?: number;
 }
 
 interface Course {
@@ -336,7 +339,7 @@ const TRACK_META: Record<
   { label: string; color: string; icon: any }
 > = {
   pending: {
-    label: "Pending",
+    label: "Not taught yet",
     color: "text-muted-foreground",
     icon: ClockIcon,
   },
@@ -382,6 +385,8 @@ const GRADE_LEVEL_OPTIONS = [
 ];
 const GRADE_SCOPE_STORAGE_KEY = "curriculum.gradeByScope.v1";
 
+type WriteState = "waiting" | "writing" | "written" | "failed";
+
 // ── Main Page ────────────────────────────────────────────────────────────────
 export default function CurriculumPage() {
   const { profile, isLoading: authLoading, profileLoading } = useAuth();
@@ -419,6 +424,14 @@ export default function CurriculumPage() {
   const [generating, setGenerating] = useState(false);
   const [genError, setGenError] = useState("");
   const [genProgress, setGenProgress] = useState("");
+  const [writeSteps, setWriteSteps] = useState<{ term: number; state: WriteState }[]>([]);
+  const [writeDone, setWriteDone] = useState<{
+    written: string[];
+    attention: string[];
+    releaseHref: string | null;
+  } | null>(null);
+  const stopWriting = useRef(false);
+  const [stopAsked, setStopAsked] = useState(false);
   const [sourceText, setSourceText] = useState("");
   const [sourceName, setSourceName] = useState("");
   const [extractingPdf, setExtractingPdf] = useState(false);
@@ -498,6 +511,8 @@ export default function CurriculumPage() {
     release: OfficialRelease | null;
     adoption: OfficialAdoption | null;
     isSchoolScoped: boolean;
+    /** What the office has written but schools do not have yet. */
+    waiting?: ReleaseWaiting | null;
   }>({ loading: false, release: null, adoption: null, isSchoolScoped: false });
   // Teacher-controlled "show to school" gate + cross-role preview modal
   const [publishing, setPublishing] = useState(false);
@@ -895,11 +910,17 @@ export default function CurriculumPage() {
   const isCurriculumReader = isTeacher || isSchool;
   const viewMode: "roster" | "inspector" | "builder" = curriculumViewMode;
 
+  const officeCurriculumId =
+    curriculum && !curriculum.school_id ? curriculum.id : null;
   useEffect(() => {
     if (!selectedCourse || learnerMode) return;
     let cancelled = false;
     setOfficialStatus((s) => ({ ...s, loading: true }));
-    fetch(`/api/curricula/official-status?course_id=${selectedCourse.id}`)
+    fetch(
+      `/api/curricula/official-status?course_id=${selectedCourse.id}${
+        isAdmin && officeCurriculumId ? `&curriculum_id=${officeCurriculumId}` : ""
+      }`
+    )
       .then((r) => r.json())
       .then((j) => {
         if (cancelled) return;
@@ -908,6 +929,7 @@ export default function CurriculumPage() {
           release: j.release ?? null,
           adoption: j.adoption ?? null,
           isSchoolScoped: !!j.is_school_scoped,
+          waiting: j.waiting ?? null,
         });
       })
       .catch(() => {
@@ -916,7 +938,8 @@ export default function CurriculumPage() {
     return () => {
       cancelled = true;
     };
-  }, [selectedCourse, learnerMode, isSchool]);
+    // Saving a topic changes the content, and with it what is waiting to be released.
+  }, [selectedCourse, learnerMode, isSchool, isAdmin, officeCurriculumId, curriculum?.content]);
 
   // Reset week content editor when switching weeks
   useEffect(() => {
@@ -1291,7 +1314,7 @@ export default function CurriculumPage() {
       .then((j) => {
         if (j.error && !j.data) {
           setQaTmplErr(
-            typeof j.error === "string" ? j.error : "Template load failed"
+            typeof j.error === "string" ? j.error : "The ready-made weeks could not be loaded"
           );
           setQaTmplMeta(null);
           setQaTmplRows([]);
@@ -1327,7 +1350,7 @@ export default function CurriculumPage() {
         );
       })
       .catch(() => {
-        setQaTmplErr("Network error loading template");
+        setQaTmplErr("The ready-made weeks could not be loaded");
         setQaTmplMeta(null);
         setQaTmplRows([]);
       })
@@ -1517,7 +1540,7 @@ export default function CurriculumPage() {
   const runQaSpinePreview = useCallback(async () => {
     if (!qaClassId) {
       setQaPreviewErr(
-        "Select a class to see how the spine rotates (school + class path)."
+        "Choose a class first."
       );
       setQaPreviewData(null);
       return;
@@ -1543,7 +1566,7 @@ export default function CurriculumPage() {
       // Auto-analyse performance and suggest lane based on resolved lane
       void runLaneSuggest(j.data.lane_index);
     } catch {
-      setQaPreviewErr("Network error");
+      setQaPreviewErr("The connection dropped. Please try again.");
     } finally {
       setQaPreviewLoading(false);
     }
@@ -1592,7 +1615,7 @@ export default function CurriculumPage() {
           toast.error(j?.error || "Failed to delete implementation");
         }
       } catch (err: any) {
-        toast.error(err?.message || "Network error");
+        toast.error(err?.message || "The connection dropped. Please try again.");
       } finally {
         setDeletingImpl(null);
       }
@@ -1604,13 +1627,13 @@ export default function CurriculumPage() {
     if (!curriculum || !selectedCourse) return;
     if (qaClassId && qaNeedsFreshPreview) {
       setQaApplyErr(
-        "Run Preview class path for current class/year/lane before apply."
+        "See the weeks first, then use them."
       );
       return;
     }
     if (qaOverwrite) {
       const ok = window.confirm(
-        "Overwrite is ON. This will replace existing week rows in all terms for this syllabus copy. Continue?"
+        "This writes over the weeks already here, in every term. Continue?"
       );
       if (!ok) return;
     }
@@ -1634,7 +1657,7 @@ export default function CurriculumPage() {
       });
       const j = await res.json();
       if (!res.ok) {
-        setQaApplyErr(j.error || j.hint || "Apply failed");
+        setQaApplyErr(j.error || j.hint || "The weeks could not be added. Please try again.");
         return;
       }
       const listRes = await fetch(
@@ -1652,11 +1675,11 @@ export default function CurriculumPage() {
         // Navigate to Prog.T1 (the national term where the school's programme begins)
         setActiveTerm(effectiveProgramStartTerm);
         toast.success(
-          "Teaching template applied — showing your Programme Term 1"
+          "The suggested weeks are now in this curriculum."
         );
       }
     } catch {
-      setQaApplyErr("Network error");
+      setQaApplyErr("The connection dropped. Please try again.");
     } finally {
       setQaApplyLoading(false);
     }
@@ -1734,7 +1757,7 @@ export default function CurriculumPage() {
         toast.error(j.error || "Failed to inject recovery weeks");
       }
     } catch {
-      toast.error("Network error");
+      toast.error("The connection dropped. Please try again.");
     } finally {
       setQaRecoveryInjecting(false);
     }
@@ -1769,7 +1792,7 @@ export default function CurriculumPage() {
           toast.error(j.error || "Failed to update");
         }
       } catch {
-        toast.error("Network error");
+        toast.error("The connection dropped. Please try again.");
       } finally {
         setSavingProgramStartTerm(false);
       }
@@ -1890,10 +1913,10 @@ export default function CurriculumPage() {
         if (res.ok && j.weeks?.[0]?.topic) {
           setQaPreviewEdits((prev) => ({ ...prev, [key]: j.weeks[0].topic }));
         } else {
-          toast.error(j.error || "Regeneration failed");
+          toast.error(j.error || "A new topic could not be written. Please try again.");
         }
       } catch {
-        toast.error("Network error");
+        toast.error("The connection dropped. Please try again.");
       } finally {
         setQaWeekRegenLoading(null);
       }
@@ -1937,7 +1960,7 @@ export default function CurriculumPage() {
         let failCount = 0;
 
         for (let w = 1; w <= 12; w++) {
-          setQaSpineRegenProgress(`Prog.T${termN} — Week ${w}/12…`);
+          setQaSpineRegenProgress(`Part ${termN}: writing week ${w} of 12…`);
           try {
             const res = await fetch("/api/ai/spine-regen", {
               method: "POST",
@@ -1969,27 +1992,27 @@ export default function CurriculumPage() {
           const successCount = Object.keys(newEdits).length;
           if (failCount > 0) {
             setQaSpineRegenNote(
-              `${successCount} weeks personalised (${failCount} used spine defaults).`
+              `${successCount} weeks written for this class. ${failCount} kept the suggested topic.`
             );
             toast.success(
-              `Prog.T${termN}: ${successCount}/12 weeks personalised`
+              `Part ${termN}: ${successCount} of 12 weeks written`
             );
           } else {
             setQaSpineRegenNote(
-              `All 12 weeks personalised for ${
+              `All 12 weeks written for ${
                 selectedQaClass?.name ?? "this class"
               }.`
             );
             toast.success(
-              `Prog.T${termN} fully personalised — 12 weeks updated`
+              `Part ${termN}: all 12 weeks written`
             );
           }
           return generatedTopics; // caller can use for progressive chaining
         } else {
-          toast.error("AI could not generate topics — try again");
+          toast.error("No topics could be written. Please try again.");
         }
       } catch {
-        toast.error("Network error during generation");
+        toast.error("The connection dropped. Please try again.");
       } finally {
         setQaSpineRegenLoading(false);
         setQaSpineRegenProgress(null);
@@ -2021,7 +2044,7 @@ export default function CurriculumPage() {
           )) ?? [];
         lastTermTopics = (generated as string[]).slice(-3);
       }
-      setQaSpineRegenNote("All 3 terms progressively personalised.");
+      setQaSpineRegenNote("All three terms are written. Each builds on the one before.");
     } finally {
       setQaSpineRegenLoading(false);
       setQaSpineRegenProgress(null);
@@ -2045,7 +2068,7 @@ export default function CurriculumPage() {
           lastTermTopics = (generated as string[]).slice(-3);
         }
         setQaSpineRegenNote(
-          `Adopted Prog.T${fromTermN} — subsequent terms generated progressively.`
+          `Part ${fromTermN} is kept. The later terms now build on it.`
         );
       } finally {
         setQaSpineRegenLoading(false);
@@ -2153,6 +2176,9 @@ export default function CurriculumPage() {
       // First generation: start at the national term that equals Prog.T1 Foundations for this school
       setSelectedTerms([resolvedPst]);
     }
+    setGenError("");
+    setWriteDone(null);
+    setWriteSteps([]);
     setShowGenerate(true);
   }, [
     curriculum,
@@ -2311,7 +2337,7 @@ export default function CurriculumPage() {
             courseId !== clsData.current_course_id
           ) {
             setLoadError(
-              "This course syllabus is not active for your class yet."
+              "This course is not ready for your class yet."
             );
             clearTimeout(timer);
             setLoadingCurr(false);
@@ -2323,7 +2349,7 @@ export default function CurriculumPage() {
       }
       try {
         const res = await fetch(`/api/curricula?course_id=${courseId}`);
-        if (!res.ok) throw new Error("Failed to load syllabus");
+        if (!res.ok) throw new Error("The curriculum could not be loaded");
         const json = await res.json();
         const items: CurriculumDoc[] = json.data ?? [];
         setCurriculumList(items);
@@ -2385,7 +2411,7 @@ export default function CurriculumPage() {
           }
         }
       } catch {
-        setLoadError("Could not load the syllabus — please try again.");
+        setLoadError("The curriculum could not be loaded. Please try again.");
       } finally {
         clearTimeout(timer);
         setLoadingCurr(false);
@@ -2554,7 +2580,7 @@ export default function CurriculumPage() {
     setGenError("");
     setExtractMsg("Reading PDF…");
     try {
-      const text = await extractPdfText(file, 8000, setExtractMsg);
+      const text = await extractPdfText(file, 28_000, setExtractMsg);
       if (!text) {
         setGenError(
           "Could not read any text from that PDF (is it scanned images?)."
@@ -2589,10 +2615,14 @@ export default function CurriculumPage() {
     setGenerating(true);
     setGenError("");
     setGenProgress("");
+    setWriteDone(null);
+    setWriteSteps([]);
+    stopWriting.current = false;
+    setStopAsked(false);
 
-    // Apply a freshly-generated/updated curriculum doc to UI state.
+    // Show a saved curriculum on the page behind this window.
     // One live row per scope: drop same-scope siblings from the local list.
-    const finalizeDoc = (doc: CurriculumDoc, orphansRemoved = 0) => {
+    const showSaved = (doc: CurriculumDoc) => {
       const scope = doc.school_id ? doc.school_id : "platform";
       setCurriculum(doc);
       setGenerateScope(scope);
@@ -2608,29 +2638,28 @@ export default function CurriculumPage() {
         return [doc, ...others];
       });
       setTracking([]);
-      setShowGenerate(false);
-
-      const orphanNote =
-        orphansRemoved > 0
-          ? ` Removed ${orphansRemoved} older same-scope draft${orphansRemoved === 1 ? "" : "s"}.`
-          : "";
-      if (!doc.school_id && isAdmin) {
-        toast.success(`Curriculum updated to v${doc.version}.${orphanNote} Run the academic review next.`);
-        router.push(
-          buildCertifyHref({ curriculumId: doc.id, courseId: doc.course_id })
+    };
+    /** Everything went through: say what was written and offer the next step. */
+    const finish = (doc: CurriculumDoc, written: string[], attention: string[], firstTerm?: number) => {
+      showSaved(doc);
+      const open =
+        firstTerm ??
+        Number(
+          (doc.content?.metadata as { program_start_term?: number } | undefined)
+            ?.program_start_term ?? programStartTerm
         );
-      } else {
-        toast.success(`Curriculum updated to v${doc.version}.${orphanNote}`);
+      if ([1, 2, 3].includes(open)) {
+        setActiveTerm(open);
+        setActiveYear(firstTerm ? programmeYear : 1);
       }
-
-      const newPst = Number(
-        (doc.content?.metadata as { program_start_term?: number } | undefined)
-          ?.program_start_term ?? programStartTerm
-      );
-      if ([1, 2, 3].includes(newPst)) {
-        setActiveTerm(newPst);
-        setActiveYear(1);
-      }
+      setWriteDone({
+        written,
+        attention,
+        releaseHref:
+          !doc.school_id && isAdmin
+            ? buildCertifyHref({ curriculumId: doc.id, courseId: doc.course_id })
+            : null,
+      });
     };
 
     const targetSchoolId =
@@ -2666,10 +2695,9 @@ export default function CurriculumPage() {
         const baseWeeks = Math.max(1, Math.round(weeks / totalModules));
         const priorThemes: string[] = [];
         let lastDoc: CurriculumDoc | null = null;
-        let orphansRemoved = 0;
 
         for (let m = 1; m <= totalModules; m++) {
-          setGenProgress(`Generating module ${m} of ${totalModules}…`);
+          setGenProgress(`Writing part ${m} of ${totalModules}…`);
           const weeksThisModule =
             m < totalModules
               ? baseWeeks
@@ -2691,19 +2719,15 @@ export default function CurriculumPage() {
           const json = await res.json();
           if (!res.ok) {
             setGenError(
-              json.error ||
-                `Module ${m} of ${totalModules} failed${
-                  m > 1 ? ` — ${m - 1} module(s) saved` : ""
-                }`
+              `${json.error || `Part ${m} was not written.`}${
+                m > 1 ? ` The first ${m - 1} ${m === 2 ? "part is" : "parts are"} saved.` : ""
+              }`
             );
             if (m === 1) return; // nothing persisted yet
-            break; // keep the modules already saved
+            showSaved(lastDoc as unknown as CurriculumDoc); // the parts already saved stay
+            return;
           }
           lastDoc = json.data as CurriculumDoc;
-          orphansRemoved = Math.max(
-            orphansRemoved,
-            Number(json.consolidated_orphans ?? 0)
-          );
           const thisTerm = (
             lastDoc.content?.terms as
               | Array<{ term?: number; title?: string }>
@@ -2711,25 +2735,80 @@ export default function CurriculumPage() {
           )?.find((t) => Number(t.term) === m);
           if (thisTerm?.title) priorThemes.push(thisTerm.title);
         }
-        if (lastDoc) finalizeDoc(lastDoc, orphansRemoved);
+        if (lastDoc) finish(lastDoc, [`All ${totalModules} parts`], []);
         return;
       }
 
-      // ── All other formats: single request (unchanged) ──
+      // ── School: one term at a time, so each is complete and stays saved ──
+      if (curriculumFormat === "school") {
+        const order = [...selectedTerms].sort(
+          (a, b) => ((a - programStartTerm + 3) % 3) - ((b - programStartTerm + 3) % 3)
+        );
+        const steps: { term: number; state: WriteState }[] = order.map((term) => ({ term, state: "waiting" }));
+        const mark = (term: number, state: WriteState) => {
+          const step = steps.find((item) => item.term === term);
+          if (step) step.state = state;
+          setWriteSteps(steps.map((item) => ({ ...item })));
+        };
+        let lastDoc: CurriculumDoc | null = null;
+        const attention: string[] = [];
+        for (const term of order) {
+          if (stopWriting.current) break;
+          mark(term, "writing");
+          let json: any = {};
+          let ok = false;
+          try {
+            const res = await fetch("/api/curricula", {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({
+                ...baseBody,
+                ...(lastDoc ? { curriculum_id: lastDoc.id } : {}),
+                selected_terms: [term],
+                weeks_per_term: Number(form.weeks_per_term),
+                program_start_term: programStartTerm,
+                programme_year: programmeYear,
+                ...(Object.keys(termStartDates).length > 0
+                  ? { term_start_dates: termStartDates }
+                  : {}),
+              }),
+            });
+            json = await res.json();
+            ok = res.ok;
+          } catch {
+            json = {
+              error: `The connection dropped while ${TERM_LABEL[term]} was being written. Refresh this page in two minutes to see if it was saved, before you try again.`,
+            };
+          }
+          if (!ok) {
+            mark(term, "failed");
+            setGenError(json.error || `${TERM_LABEL[term]} was not written. Please try again.`);
+            // What is already written is saved. Leave only the rest chosen for the next try.
+            if (lastDoc) showSaved(lastDoc);
+            setSelectedTerms(steps.filter((item) => item.state !== "written").map((item) => item.term).sort((a, b) => a - b));
+            return;
+          }
+          lastDoc = json.data as CurriculumDoc;
+          mark(term, "written");
+          for (const message of (json.attention ?? []) as string[])
+            attention.push(order.length > 1 ? `${TERM_LABEL[term]}: ${message}` : message);
+        }
+        if (lastDoc)
+          finish(
+            lastDoc,
+            steps.filter((item) => item.state === "written").map((item) => TERM_LABEL[item.term]),
+            attention,
+            order[0]
+          );
+        return;
+      }
+
+      // ── Short and self-paced courses: one request ──
       const res = await fetch("/api/curricula", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           ...baseBody,
-          // School
-          ...(curriculumFormat === "school"
-            ? {
-                selected_terms: selectedTerms,
-                weeks_per_term: Number(form.weeks_per_term),
-                program_start_term: programStartTerm,
-                programme_year: programmeYear,
-              }
-            : {}),
           // Bootcamp
           ...(curriculumFormat === "bootcamp"
             ? {
@@ -2744,26 +2823,16 @@ export default function CurriculumPage() {
                 selfpaced_hours_per_module: Number(selfpacedHoursPerModule),
               }
             : {}),
-          // Term start dates (school format only)
-          ...(curriculumFormat === "school" &&
-          Object.keys(termStartDates).length > 0
-            ? {
-                term_start_dates: termStartDates,
-              }
-            : {}),
         }),
       });
       const json = await res.json();
       if (!res.ok) {
-        setGenError(json.error || "Generation failed");
+        setGenError(json.error || "Nothing was written. Please try again.");
         return;
       }
-      finalizeDoc(
-        json.data as CurriculumDoc,
-        Number(json.consolidated_orphans ?? 0)
-      );
+      finish(json.data as CurriculumDoc, ["The course"], json.attention ?? []);
     } catch {
-      setGenError("Network error — please try again");
+      setGenError("The connection dropped. Refresh the page in two minutes to see what was saved, before you try again.");
     } finally {
       setGenerating(false);
       setGenProgress("");
@@ -3148,7 +3217,7 @@ export default function CurriculumPage() {
         next ? "Curriculum shared with school" : "Curriculum made private"
       );
     } catch (e: any) {
-      setLoadError(e.message || "Failed to update syllabus visibility");
+      setLoadError(e.message || "Who can see this could not be changed");
     } finally {
       setPublishing(false);
     }
@@ -3169,7 +3238,7 @@ export default function CurriculumPage() {
 
     if (
       !window.confirm(
-        `Are you sure you want to delete Year ${activeYear} from this syllabus? This will permanently delete all its terms and weeks. This action cannot be undone.`
+        `Are you sure you want to delete Year ${activeYear} and every week in it? This cannot be undone.`
       )
     ) {
       return;
@@ -3257,7 +3326,7 @@ export default function CurriculumPage() {
 
     if (
       !window.confirm(
-        `Are you sure you want to delete Term ${activeTerm} of Year ${activeYear} from this syllabus? This action cannot be undone.`
+        `Are you sure you want to delete Term ${activeTerm} of Year ${activeYear} and every week in it? This cannot be undone.`
       )
     ) {
       return;
@@ -3820,7 +3889,7 @@ export default function CurriculumPage() {
   const linkedLessons: any[] = []; // Default empty array since it's not loaded
   const scopeLabel =
     generateScope === "platform"
-      ? "Master curriculum"
+      ? "All schools"
       : assignedSchools.find((s) => s.id === generateScope)?.name ??
         "Selected school";
   const generationTargetCurriculum = curriculumList.find((item) =>
@@ -3828,6 +3897,14 @@ export default function CurriculumPage() {
       ? item.school_id == null
       : item.school_id === generateScope
   );
+  /** Which terms would be new, written over, or left alone. */
+  const writePlan = describeWriting({
+    terms: generationTargetCurriculum?.content?.terms,
+    format: curriculumFormat,
+    selected: selectedTerms,
+    year: programmeYear,
+    labels: TERM_LABEL,
+  });
 
   // One request annotates the whole catalogue; the per-course loader stays as-is.
   useEffect(() => {
@@ -4285,7 +4362,7 @@ export default function CurriculumPage() {
               <p className="hidden text-xs text-muted-foreground lg:block truncate">
                 {isCurriculumReader
                   ? "Browse weekly guides or full school-calendar alignment, then deliver from Classes."
-                  : "Write the week plan here. Publish on Rollout. Teach from Classes."}
+                  : "Write the topics here, release them to schools, then teach from Classes."}
               </p>
             </div>
 
@@ -4406,9 +4483,9 @@ export default function CurriculumPage() {
                 </>
               ) : (
                 <>
-                  Build the weeks once → publish on{" "}
+                  Write the topics once → release them on{" "}
                   <Link href="/dashboard/academic/rollout" className="font-bold text-primary hover:underline">
-                    Rollout
+                    Release to schools
                   </Link>{" "}
                   → teach from{" "}
                   <Link href="/dashboard/classes" className="font-bold text-primary hover:underline">
@@ -4731,7 +4808,7 @@ export default function CurriculumPage() {
                                     coursesWithCurricula.has(course.id) && (
                                       <span
                                         className="ml-auto flex-shrink-0 w-2 h-2 rounded-full bg-emerald-400 ring-2 ring-emerald-400/20"
-                                        title="Syllabus exists"
+                                        title="Already written"
                                       />
                                     )}
                                   {!isSelected &&
@@ -4921,8 +4998,8 @@ export default function CurriculumPage() {
                             {selectedCourse.title}
                           </h1>
                           <p className="text-sm text-muted-foreground font-medium max-w-xl">
-                            Create the week-by-week plan for this course. You can review
-                            and assign it after the weeks are ready.
+                            Write the topics for each week. You can read and change them
+                            before any school gets them.
                           </p>
                         </div>
                       </div>
@@ -4932,7 +5009,7 @@ export default function CurriculumPage() {
                           onClick={openGenerateModal}
                           className="relative z-10 flex items-center gap-3 px-6 py-3.5 bg-primary hover:bg-primary text-primary-foreground text-[11px] font-black uppercase tracking-[0.2em] transition-all rounded-lg shrink-0"
                         >
-                          <SparklesIcon className="w-4 h-4" /> Create with AI
+                          <SparklesIcon className="w-4 h-4" /> Write the curriculum
                         </button>
                       )}
                     </div>
@@ -4986,7 +5063,7 @@ export default function CurriculumPage() {
                                     setTracking([]);
                                   }
                                   if (failures.length === 0) {
-                                    toast.success("All syllabus copies deleted");
+                                    toast.success("All copies deleted");
                                   } else if (successCount === 0) {
                                     setDeleteError(failures[0]);
                                     toast.error(
@@ -5013,7 +5090,7 @@ export default function CurriculumPage() {
                           {curriculumList.map((c) => {
                             const schoolName = c.school_id
                               ? c.schools?.name ?? "School"
-                              : "Rillcod shared template";
+                              : "For all schools";
                             const terms = c.content?.terms?.length ?? 0;
                             const weeks = (c.content?.terms ?? []).reduce(
                               (sum: number, t: any) =>
@@ -5095,18 +5172,18 @@ export default function CurriculumPage() {
                                         {c.school_id ? (
                                           <span className="inline-flex items-center gap-1 bg-teal-500/10 border border-teal-500/20 text-teal-600 dark:text-teal-400 text-[8px] sm:text-[9px] font-black px-2 py-0.5 rounded-full uppercase tracking-wider">
                                             <BuildingOfficeIcon className="w-2.5 h-2.5 shrink-0" />
-                                            School-Scoped
+                                            One school
                                           </span>
                                         ) : (
                                           <span className="inline-flex items-center gap-1 bg-muted border border-border text-foreground text-[8px] sm:text-[9px] font-black px-2 py-0.5 rounded-full uppercase tracking-wider">
                                             <ShieldCheckIcon className="w-2.5 h-2.5 shrink-0" />
-                                            Platform Template
+                                            All schools
                                           </span>
                                         )}
                                       </div>
                                     </div>
                                     <span className="bg-primary/10 border border-primary/20 text-primary text-[10px] font-black px-2 py-1">
-                                      v{c.version}
+                                      Version {c.version}
                                     </span>
                                   </div>
                                   <div className="flex items-center gap-4 text-[10px] text-muted-foreground font-black uppercase tracking-widest opacity-60">
@@ -5157,7 +5234,7 @@ export default function CurriculumPage() {
                                       }}
                                       disabled={deleting}
                                       className="text-[9px] font-black uppercase tracking-widest text-rose-600/60 dark:text-rose-400/60 hover:text-rose-600 dark:hover:text-rose-400 border border-rose-500/0 hover:border-rose-500/30 px-2 py-1 transition-all hover:bg-rose-500/10 disabled:opacity-50"
-                                      title="Delete this syllabus copy"
+                                      title="Delete this copy"
                                     >
                                       Delete
                                     </button>
@@ -5268,7 +5345,7 @@ export default function CurriculumPage() {
                               </span>
                             )}
                             <span className="inline-flex items-center px-2 py-0.5 rounded-md text-[10px] font-black uppercase tracking-wider bg-primary/10 border border-primary/20 text-primary">
-                              v{curriculum.version}
+                              Version {curriculum.version}
                             </span>
                             {canModifyCurriculum && showAdvancedCurriculumControls && (
                               <button
@@ -5299,24 +5376,24 @@ export default function CurriculumPage() {
                                   className="bg-transparent border-none text-[11px] font-bold text-foreground focus:outline-none cursor-pointer max-w-[180px] truncate py-0.5"
                                 >
                                   {curriculumList.filter((c) => !c.school_id).length > 0 && (
-                                    <optgroup label="Platform template">
+                                    <optgroup label="For all schools">
                                       {curriculumList
                                         .filter((c) => !c.school_id)
                                         .map((c) => (
                                           <option key={c.id} value={c.id}>
-                                            Platform v{c.version}
+                                            All schools, version {c.version}
                                             {c.content?.description ? ` (${c.content.description})` : ""}
                                           </option>
                                         ))}
                                     </optgroup>
                                   )}
                                   {curriculumList.filter((c) => !!c.school_id).length > 0 && (
-                                    <optgroup label="School versions">
+                                    <optgroup label="For one school">
                                       {curriculumList
                                         .filter((c) => !!c.school_id)
                                         .map((c) => (
                                           <option key={c.id} value={c.id}>
-                                            {c.schools?.name ?? "School"} v{c.version}
+                                            {c.schools?.name ?? "School"}, version {c.version}
                                             {c.content?.description ? ` (${c.content.description})` : ""}
                                           </option>
                                         ))}
@@ -5336,7 +5413,7 @@ export default function CurriculumPage() {
                               </div>
                             ) : (
                               <span className="inline-flex items-center gap-1 rounded-md border border-border bg-muted/40 px-2 py-0.5 text-[10px] font-bold text-muted-foreground">
-                                {curriculum.school_id ? curriculum.schools?.name ?? "School copy" : "Official template"}
+                                {curriculum.school_id ? curriculum.schools?.name ?? "School copy" : "For all schools"}
                               </span>
                             )}
                           </div>
@@ -5449,7 +5526,7 @@ export default function CurriculumPage() {
                               onClick={openGenerateModal}
                               className="inline-flex items-center gap-1.5 rounded-xl bg-primary px-3.5 py-2 text-xs font-black uppercase tracking-wider text-primary-foreground hover:opacity-90 shadow-sm"
                             >
-                              <SparklesIcon className="w-3.5 h-3.5" /> Generate
+                              <SparklesIcon className="w-3.5 h-3.5" /> Write more
                             </button>
                           )}
 
@@ -5462,7 +5539,7 @@ export default function CurriculumPage() {
                               className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-700 hover:bg-emerald-800 px-3.5 py-2 text-xs font-black uppercase tracking-wider text-white transition-colors shadow-sm"
                             >
                               <RocketLaunchIcon className="h-3.5 w-3.5" />
-                              {officialStatus.release ? "Rollout" : "Publish"}
+                              Release to schools
                             </Link>
                           )}
 
@@ -5577,6 +5654,7 @@ export default function CurriculumPage() {
                         release={officialStatus.release}
                         adoption={officialStatus.adoption}
                         isSchoolScoped={officialStatus.isSchoolScoped}
+                        waiting={officialStatus.waiting}
                         publishHref={
                           canPublish && curriculum && !curriculum.school_id
                             ? buildCertifyHref({
@@ -5721,14 +5799,7 @@ export default function CurriculumPage() {
                                 (t) => t.term_number === term.term && t.status === "completed"
                               ).length;
                               const isNow = !isCohortFormat && term.term === getCurrentTerm();
-                              const progTermNum = getProgrammeTerm(term.term, effectiveProgramStartTerm);
-                              const nationalLabel = unitLabel(term);
-                              const weekMin = term.weeks?.[0]?.week;
-                              const weekMax = term.weeks?.[term.weeks.length - 1]?.week;
-                              const weekRangeLabel = weekMin && weekMax ? ` · W${weekMin}–${weekMax}` : "";
-                              const tabLabel = isCohortFormat
-                                ? nationalLabel
-                                : `${unitNoun} ${progTermNum}${weekRangeLabel}`;
+                              const tabLabel = unitLabel(term);
                               const isSelected = activeTerm === term.term;
                               return (
                                 <button
@@ -5755,7 +5826,7 @@ export default function CurriculumPage() {
                                   <span>{tabLabel}</span>
                                   {termWeeks > 0 && (
                                     <span className={`text-[10px] ${isSelected ? "opacity-85" : "opacity-60"}`}>
-                                      {termDone}/{termWeeks}
+                                      {termDone > 0 ? `${termDone} of ${termWeeks} taught` : `${termWeeks} weeks`}
                                     </span>
                                   )}
                                 </button>
@@ -5776,7 +5847,7 @@ export default function CurriculumPage() {
                                     : "text-muted-foreground hover:text-foreground hover:bg-muted"
                                 }`}
                               >
-                                All ({orderedWeeks.length}w)
+                                All terms
                               </button>
                             )}
                           </div>
@@ -5871,7 +5942,7 @@ export default function CurriculumPage() {
                               );
                               return (
                                 <span className="text-xs text-muted-foreground">
-                                  · {humanTermLabel(currentTermData.term)} {schoolYear} ({humanProgrammeYear(activeYear)}, Term {pt}{theme ? ` — ${theme}` : ""})
+                                  · {humanTermLabel(currentTermData.term)} {schoolYear} · Year {activeYear}{theme ? `, ${theme.toLowerCase()}` : ""}
                                 </span>
                               );
                             })()}
@@ -6127,7 +6198,7 @@ export default function CurriculumPage() {
                                       className={`flex items-center gap-1 text-[10px] font-bold ${trackMeta.color}`}
                                     >
                                       <TrackIcon className="w-3 h-3" />
-                                      <span>{trackMeta.label}</span>
+                                      <span>{trackMeta.label}{trackRec?.classes_taught ? ` in ${trackRec.classes_taught} ${trackRec.classes_taught === 1 ? "class" : "classes"}` : ""}</span>
                                     </div>
                                   </button>
                                 )}
@@ -6286,7 +6357,7 @@ export default function CurriculumPage() {
                             <BoltIcon className="w-4 h-4 text-cyan-600 dark:text-cyan-400 shrink-0" />
                             <div>
                               <p className="text-xs font-black text-foreground">
-                                Suggested weekly sequence
+                                Ready-made weeks for one class
                               </p>
                               <p className="text-[10px] text-muted-foreground mt-0.5">
                                 Preview a ready-made sequence, then decide
@@ -6526,7 +6597,7 @@ export default function CurriculumPage() {
                                       }
                                     />
                                     <span className="text-[11px] text-muted-foreground">
-                                      Overwrite my existing week topics
+                                      Write over the topics already there
                                     </span>
                                   </label>
 
@@ -6585,34 +6656,14 @@ export default function CurriculumPage() {
                                         Object.keys(qaPreviewEdits).length;
                                       const diffCount =
                                         Object.keys(qaDifficultyFlags).length;
-                                      const progMap = qaPreviewData.terms
-                                        .map((t) => {
-                                          const nat =
-                                            t.national_term === 1
-                                              ? "T1"
-                                              : t.national_term === 2
-                                              ? "T2"
-                                              : "T3";
-                                          const natFull =
-                                            t.national_term === 1
-                                              ? "First"
-                                              : t.national_term === 2
-                                              ? "Second"
-                                              : "Third";
-                                          return `P${t.term}→${nat}`;
-                                        })
-                                        .join(" · ");
                                       return (
                                         <div className="border border-border rounded-xl overflow-hidden shadow-sm">
                                           {/* Header */}
                                           <div className="px-3 py-2 bg-muted/30 border-b border-border flex items-center justify-between gap-2 flex-wrap">
                                             <div className="flex items-center gap-2">
                                               <p className="text-[10px] font-black uppercase text-cyan-700 dark:text-cyan-300 tracking-wide">
-                                                Week Plan Preview
+                                                Suggested weeks
                                               </p>
-                                              <span className="text-[9px] text-muted-foreground/50 font-mono">
-                                                {progMap}
-                                              </span>
                                             </div>
                                             <div className="flex items-center gap-2 flex-wrap">
                                               {!qaSpineRegenLoading && (
@@ -6621,11 +6672,11 @@ export default function CurriculumPage() {
                                                   onClick={() =>
                                                     void regenAllTermsProgressive()
                                                   }
-                                                  title="Personalise all 3 terms with AI — each term builds on the previous"
+                                                  title="Write all three terms for this class"
                                                   className="inline-flex items-center gap-1 text-[9px] font-black text-purple-700 dark:text-purple-300 hover:text-purple-800 dark:hover:text-purple-100 border border-purple-500/30 hover:border-purple-400/50 bg-purple-500/5 hover:bg-purple-500/10 rounded-md px-2 py-1 transition-all"
                                                 >
                                                   <SparklesIcon className="w-3 h-3" />
-                                                  All 3 terms progressive
+                                                  Write all 3 terms
                                                 </button>
                                               )}
                                               {editCount > 0 && (
@@ -6654,16 +6705,10 @@ export default function CurriculumPage() {
                                                 </div>
                                                 <div className="flex-1 min-w-0">
                                                   <p className="text-[10px] font-bold text-amber-700 dark:text-amber-300">
-                                                    No programme-specific
-                                                    template found
+                                                    These are general topics
                                                   </p>
                                                   <p className="text-[9px] text-amber-700/70 dark:text-amber-300/70 mt-0.5">
-                                                    Topics below are generic
-                                                    defaults — not specific to
-                                                    your programme or course.
-                                                    Replace them with
-                                                    AI-generated content
-                                                    tailored to{" "}
+                                                    They were not written for this course. Have new ones written for{" "}
                                                     <strong className="text-amber-800 dark:text-amber-200">
                                                       {selectedCourse?.title ??
                                                         "this course"}
@@ -6681,8 +6726,7 @@ export default function CurriculumPage() {
                                                   className="mt-2 w-full inline-flex items-center justify-center gap-1.5 py-1.5 text-[10px] font-black text-amber-800 dark:text-amber-200 bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/30 rounded-lg transition-all"
                                                 >
                                                   <SparklesIcon className="w-3 h-3" />
-                                                  Fix all 3 terms with AI now
-                                                  (programme-specific)
+                                                  Write all 3 terms for this course
                                                 </button>
                                               )}
                                             </div>
@@ -6702,12 +6746,6 @@ export default function CurriculumPage() {
                                           {/* Terms */}
                                           <div className="divide-y divide-border/40">
                                             {qaPreviewData.terms.map((t) => {
-                                              const natFull =
-                                                t.national_term === 1
-                                                  ? "First Term"
-                                                  : t.national_term === 2
-                                                  ? "Second Term"
-                                                  : "Third Term";
                                               const termWeekTopics =
                                                 t.weeks.map(
                                                   (w) =>
@@ -6739,20 +6777,11 @@ export default function CurriculumPage() {
                                                       <span
                                                         className={`shrink-0 text-[9px] font-black px-2 py-0.5 rounded-full border ${pillCls}`}
                                                       >
-                                                        Prog.T{t.term}
-                                                      </span>
-                                                      <span className="text-[9px] text-muted-foreground">
-                                                        →
-                                                      </span>
-                                                      <span className="text-[9px] font-bold text-foreground/70 truncate">
-                                                        {natFull}
-                                                      </span>
-                                                      <span className="text-[9px] text-muted-foreground/40">
-                                                        (Nat.T{t.national_term})
+                                                        {TERM_LABEL[t.national_term] ?? `Part ${t.term}`}
                                                       </span>
                                                       {aiEditCount > 0 && (
                                                         <span className="shrink-0 text-[8px] font-bold text-cyan-600/80 dark:text-cyan-400/80 bg-cyan-500/10 border border-cyan-500/20 px-1.5 py-px rounded-full">
-                                                          ✓ {aiEditCount} AI
+                                                          {aiEditCount} changed
                                                         </span>
                                                       )}
                                                     </div>
@@ -6766,21 +6795,10 @@ export default function CurriculumPage() {
                                                                 t.term
                                                               )
                                                             }
-                                                            title={`Keep T${
-                                                              t.term
-                                                            } as-is and AI-generate T${
-                                                              t.term + 1
-                                                            }${
-                                                              t.term < 2
-                                                                ? "+T3"
-                                                                : ""
-                                                            } using T${
-                                                              t.term
-                                                            } as context`}
+                                                            title="Keep this term and write the later terms to follow it"
                                                             className="inline-flex items-center gap-1 text-[9px] font-bold text-emerald-600/70 dark:text-emerald-400/70 hover:text-emerald-800 dark:hover:text-emerald-200 hover:bg-emerald-500/10 border border-emerald-500/20 hover:border-emerald-500/40 rounded px-1.5 py-0.5 transition-all"
                                                           >
-                                                            Adopt &amp; continue
-                                                            ↓
+                                                            Keep, write the rest
                                                           </button>
                                                         )}
                                                       <button
@@ -6793,16 +6811,11 @@ export default function CurriculumPage() {
                                                         disabled={
                                                           qaSpineRegenLoading
                                                         }
-                                                        title={`AI-personalise all 12 Prog.T${
-                                                          t.term
-                                                        } weeks for ${
-                                                          selectedQaClass?.name ??
-                                                          "this class"
-                                                        }`}
+                                                        title="Write this term for this class"
                                                         className="inline-flex items-center gap-1 text-[9px] font-bold text-cyan-600/70 dark:text-cyan-400/70 hover:text-cyan-800 dark:hover:text-cyan-200 hover:bg-cyan-500/10 border border-cyan-500/20 hover:border-cyan-500/40 rounded px-1.5 py-0.5 transition-all disabled:opacity-40"
                                                       >
                                                         <SparklesIcon className="w-2.5 h-2.5" />
-                                                        Personalise
+                                                        Write for this class
                                                       </button>
                                                     </div>
                                                   </div>
@@ -6857,7 +6870,7 @@ export default function CurriculumPage() {
                                                           </span>
                                                           {isLocked ? (
                                                             <span
-                                                              title="Completed — will be skipped during AI regen"
+                                                              title="Already taught, so it stays"
                                                               className="shrink-0 text-emerald-600/60 dark:text-emerald-400/60 text-[9px]"
                                                             >
                                                               ✓
@@ -6920,7 +6933,7 @@ export default function CurriculumPage() {
                                                                 weekRegenLoading ||
                                                                 qaSpineRegenLoading
                                                               }
-                                                              title="Regenerate this week with AI"
+                                                              title="Suggest another topic" aria-label="Suggest another topic"
                                                               className="shrink-0 opacity-0 group-hover:opacity-100 p-0.5 rounded text-muted-foreground/40 hover:text-cyan-700 dark:hover:text-cyan-300 hover:bg-cyan-500/10 disabled:opacity-20 transition-all"
                                                             >
                                                               {weekRegenLoading ? (
@@ -6971,18 +6984,18 @@ export default function CurriculumPage() {
                                       );
                                     })()}
 
-                                  {/* ── Lane Intelligence ── */}
+                                  {/* ── How this class is doing ── */}
                                   {(qaLaneSuggestLoading ||
                                     qaLaneSuggestion) && (
                                     <div className="border border-cyan-500/20 rounded-lg overflow-hidden">
                                       <p className="px-3 py-2 text-[9px] font-black uppercase tracking-widest text-cyan-700 dark:text-cyan-300 bg-cyan-500/5 border-b border-cyan-500/10">
-                                        Lane Intelligence
+                                        How this class is doing
                                       </p>
                                       <div className="p-3 space-y-3">
                                         {qaLaneSuggestLoading ? (
                                           <p className="text-[11px] text-muted-foreground flex items-center gap-1.5">
                                             <ArrowPathIcon className="w-3 h-3 animate-spin" />{" "}
-                                            Analysing class performance…
+                                            Looking at this class’s scores…
                                           </p>
                                         ) : qaLaneSuggestion ? (
                                           <>
@@ -7002,7 +7015,7 @@ export default function CurriculumPage() {
                                                   }`}
                                                 >
                                                   {qaLaneSuggestion.avg_score}%
-                                                  avg ·{" "}
+                                                  average from{" "}
                                                   {
                                                     qaLaneSuggestion.submission_count
                                                   }{" "}
@@ -7010,7 +7023,7 @@ export default function CurriculumPage() {
                                                 </span>
                                               ) : (
                                                 <span className="px-2 py-0.5 text-[10px] font-black rounded border border-border text-muted-foreground">
-                                                  No data yet
+                                                  No scores yet
                                                 </span>
                                               )}
                                               {qaLaneSuggestion.direction !==
@@ -7027,11 +7040,7 @@ export default function CurriculumPage() {
                                                   "up"
                                                     ? "↑"
                                                     : "↓"}{" "}
-                                                  Lane{" "}
-                                                  {
-                                                    qaLaneSuggestion.suggested_lane
-                                                  }{" "}
-                                                  suggested
+                                                  {qaLaneSuggestion.direction === "up" ? "Ready for harder topics" : "Needs easier topics"}
                                                 </span>
                                               )}
                                             </div>
@@ -7093,7 +7102,7 @@ export default function CurriculumPage() {
                                               .length > 0 && (
                                               <div>
                                                 <p className="text-[9px] font-black uppercase text-rose-600 dark:text-rose-400 mb-1.5">
-                                                  Topics needing reinforcement
+                                                  Topics to go over again
                                                 </p>
                                                 <ul className="space-y-1">
                                                   {qaLaneSuggestion.weak_topics.map(
@@ -7115,7 +7124,7 @@ export default function CurriculumPage() {
                                                           {t.title}
                                                         </span>
                                                         <span className="text-muted-foreground/40 shrink-0 text-[9px]">
-                                                          {t.count} subs
+                                                          {t.count} marked
                                                         </span>
                                                       </li>
                                                     )
@@ -7167,10 +7176,7 @@ export default function CurriculumPage() {
                                                   }}
                                                   className="px-3 py-1.5 text-[10px] font-black rounded border border-cyan-500/40 text-cyan-800 dark:text-cyan-200 hover:bg-cyan-500/10 transition-colors"
                                                 >
-                                                  Accept → Lane{" "}
-                                                  {
-                                                    qaLaneSuggestion.suggested_lane
-                                                  }
+                                                  {qaLaneSuggestion.direction === "up" ? "Use harder topics" : "Use easier topics"}
                                                 </button>
                                                 <button
                                                   type="button"
@@ -7184,9 +7190,7 @@ export default function CurriculumPage() {
                                               </div>
                                             )}
                                             <p className="text-[9px] text-muted-foreground/40">
-                                              Lane{" "}
-                                              {qaLaneSuggestion.current_lane} —{" "}
-                                              {qaLaneSuggestion.current_label}
+                                              Now: {qaLaneSuggestion.current_label}
                                             </p>
                                           </>
                                         ) : null}
@@ -7203,14 +7207,11 @@ export default function CurriculumPage() {
                                     return (
                                       <div className="p-3 border border-amber-500/30 rounded-lg space-y-2 bg-amber-500/5">
                                         <p className="text-[9px] font-black uppercase tracking-widest text-amber-700 dark:text-amber-300">
-                                          {skipped.length} Missed Topic
-                                          {skipped.length === 1 ? "" : "s"} —
-                                          Recovery Plan
+                                          {skipped.length} missed topic
+                                          {skipped.length === 1 ? "" : "s"}
                                         </p>
                                         <p className="text-[10px] text-muted-foreground">
-                                          Select topics to inject as recovery
-                                          weeks into a future term. You can edit
-                                          topic names first.
+                                          Choose topics to teach in a later term. You can change their names first.
                                         </p>
                                         <ul className="space-y-2">
                                           {skipped.map((t) => {
@@ -7588,19 +7589,23 @@ export default function CurriculumPage() {
                     {canGenerate ? (
                       <>
                         <p className="text-xs mt-1">
-                          Regenerate this week to fill in the missing lesson
-                          content.
+                          This week has a topic but no lesson yet. You can type one in, or have the whole term written again.
                         </p>
                         <button
                           type="button"
                           onClick={() => {
+                            const term = activeTerm;
                             setActiveWeek(null);
-                            setShowGenerate(true);
+                            openGenerateModal();
+                            if (term) {
+                              setSelectedTerms([term]);
+                              setProgrammeYear(activeYear as 1 | 2 | 3);
+                            }
                           }}
                           className="inline-flex items-center gap-2 mt-4 px-4 py-2.5 bg-primary hover:bg-primary/90 text-primary-foreground text-[11px] font-black uppercase tracking-widest transition-colors cursor-pointer"
                         >
                           <SparklesIcon className="w-4 h-4 shrink-0" />
-                          Generate class content
+                          Write this term again
                         </button>
                       </>
                     ) : (
@@ -7669,10 +7674,7 @@ export default function CurriculumPage() {
                 <div>
                   <h2 className="font-black flex items-center gap-2">
                     <SparklesIcon className="w-4 h-4 text-primary" />
-                    {generationTargetCurriculum
-                      ? "Regenerate"
-                      : "Generate"}{" "}
-                    Curriculum
+                    {writeDone ? "Written and saved" : generating ? "Writing…" : generationTargetCurriculum ? "Write more topics" : "Write the curriculum"}
                   </h2>
                   <p className="text-xs text-muted-foreground mt-0.5">
                     {selectedCourse?.title}
@@ -7681,168 +7683,323 @@ export default function CurriculumPage() {
                 <button
                   onClick={() => setShowGenerate(false)}
                   disabled={generating}
+                  aria-label="Close"
                   className="p-1.5 hover:bg-muted rounded-lg min-h-[44px] min-w-[44px] flex items-center justify-center"
                 >
                   <XMarkIcon className="w-5 h-5 text-muted-foreground" />
                 </button>
               </div>
+              {(generating || writeDone) && (
+                <div className="flex-1 space-y-4 overflow-y-auto p-5" aria-live="polite">
+                  {writeDone ? (
+                    <>
+                      <p className="flex gap-2 text-sm leading-6 text-foreground">
+                        <CheckCircleIcon className="mt-0.5 h-5 w-5 shrink-0 text-emerald-600 dark:text-emerald-400" />
+                        <span>
+                          <strong>{writeDone.written.join(" and ")}</strong> {writeDone.written.length === 1 ? "is" : "are"} written.
+                          {writeDone.releaseHref ? " Read the topics and change what you like. Schools get them only when you release them." : " Read the topics and change what you like."}
+                        </span>
+                      </p>
+                      {writeDone.attention.length > 0 && (
+                        <div className="rounded-xl border border-amber-500/30 bg-amber-500/10 p-3 text-sm leading-6 text-amber-800 dark:text-amber-200">
+                          <strong>Please look at {writeDone.attention.length === 1 ? "this" : "these"}:</strong>
+                          <ul className="mt-1 list-disc space-y-1 pl-5">
+                            {writeDone.attention.slice(0, 6).map((message) => (
+                              <li key={message}>{message}</li>
+                            ))}
+                          </ul>
+                          {writeDone.attention.length > 6 && <p className="mt-1">And {writeDone.attention.length - 6} more small things.</p>}
+                        </div>
+                      )}
+                    </>
+                  ) : (
+                    <>
+                      {writeSteps.length > 0 ? (
+                        <ul className="space-y-2">
+                          {writeSteps.map((step) => (
+                            <li key={step.term} className="flex min-h-12 items-center gap-3 rounded-xl border border-border px-3 text-sm">
+                              {step.state === "written" ? (
+                                <CheckCircleIcon className="h-5 w-5 shrink-0 text-emerald-600 dark:text-emerald-400" />
+                              ) : step.state === "writing" ? (
+                                <ArrowPathIcon className="h-5 w-5 shrink-0 animate-spin text-primary" />
+                              ) : (
+                                <ClockIcon className="h-5 w-5 shrink-0 text-muted-foreground" />
+                              )}
+                              <span className="flex-1 font-bold text-foreground">{TERM_LABEL[step.term]}</span>
+                              <span className="text-muted-foreground">
+                                {step.state === "written" ? "Saved" : step.state === "writing" ? "Writing now" : "Next"}
+                              </span>
+                            </li>
+                          ))}
+                        </ul>
+                      ) : (
+                        <p className="flex items-center gap-2 text-sm text-foreground">
+                          <ArrowPathIcon className="h-5 w-5 shrink-0 animate-spin text-primary" />
+                          {genProgress || "Writing the course…"}
+                        </p>
+                      )}
+                      <p className="text-sm leading-6 text-muted-foreground">
+                        {writeSteps.length > 0
+                          ? "Each term can take a minute or two. It is checked for missing weeks and repeated topics, then saved. Please keep this page open."
+                          : "This can take a few minutes. Please keep this page open."}
+                      </p>
+                    </>
+                  )}
+                </div>
+              )}
               {/* Scrollable body */}
-              <div className="p-5 space-y-4 overflow-y-auto flex-1">
-                {generationTargetCurriculum && (
-                  <div className="bg-amber-500/10 border border-amber-500/30 p-3 text-xs text-amber-600 dark:text-amber-400 flex gap-2">
-                    <ExclamationTriangleIcon className="w-4 h-4 shrink-0 mt-0.5" />
+              <div className={`p-5 space-y-5 overflow-y-auto flex-1 ${generating || writeDone ? "hidden" : ""}`}>
+                {/* What this will do, in one line, before any choice. */}
+                <p className="text-sm leading-6 text-foreground">
+                  {curriculumFormat === "school" ? (
+                    <>
+                      Writes <strong>{writePlan.terms}</strong>, {form.weeks_per_term} weeks{selectedTerms.length > 1 ? " each" : ""}, for {form.grade_level}.
+                      {writePlan.kept.length > 0 && <> {writePlan.kept.join(" and ")} {writePlan.kept.length === 1 ? "stays" : "stay"} as {writePlan.kept.length === 1 ? "it is" : "they are"}.</>}
+                    </>
+                  ) : (
+                    <>Writes a full {curriculumFormat === "bootcamp" ? "bootcamp" : curriculumFormat === "online" ? "online" : "self-paced"} course for {form.grade_level}.</>
+                  )}
+                </p>
+                {writePlan.replaced.length > 0 && (
+                  <div role="alert" className="flex gap-2 rounded-xl border border-amber-500/30 bg-amber-500/10 p-3 text-sm leading-6 text-amber-800 dark:text-amber-200">
+                    <ExclamationTriangleIcon className="mt-1 h-4 w-4 shrink-0" />
                     <span>
-                      This will create a new version (v
-                      {(generationTargetCurriculum.version ?? 0) + 1}). Existing
-                      tracking progress will be preserved.
+                      <strong>{writePlan.replaced.join(" and ")}</strong> {writePlan.replaced.length === 1 ? "is" : "are"} already written. This writes over {writePlan.replaced.length === 1 ? "it" : "them"}. Classes keep the copy they are using.
                     </span>
                   </div>
                 )}
-
-                {isAdmin && (
-                  <div className="space-y-1.5">
-                    <label className="text-[10px] font-black uppercase tracking-widest text-muted-foreground">
-                      Where should this curriculum apply?
-                    </label>
-                    <div className="grid gap-2 sm:grid-cols-2">
-                      <button
-                        type="button"
-                        onClick={() => syncScopeToCurriculum("platform")}
-                        className={`rounded-xl border p-3 text-left transition-colors ${
-                          generateScope === "platform"
-                            ? "border-primary/50 bg-primary/10"
-                            : "border-border bg-background hover:bg-muted/40"
-                        }`}
-                      >
-                        <span className="block text-xs font-black text-foreground">
-                          Master curriculum
-                        </span>
-                        <span className="mt-1 block text-[10px] leading-4 text-muted-foreground">
-                          Normal route. Publish once and eligible schools
-                          inherit it automatically.
-                        </span>
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          if (showSchoolScopeException)
-                            syncScopeToCurriculum("platform");
-                          else setShowSchoolScopeException(true);
-                        }}
-                        className={`rounded-xl border p-3 text-left transition-colors ${
-                          showSchoolScopeException
-                            ? "border-amber-500/40 bg-amber-500/5"
-                            : "border-border bg-background hover:bg-muted/40"
-                        }`}
-                      >
-                        <span className="block text-xs font-black text-foreground">
-                          School exception
-                        </span>
-                        <span className="mt-1 block text-[10px] leading-4 text-muted-foreground">
-                          Use only when one school genuinely needs different
-                          content.
-                        </span>
-                      </button>
-                    </div>
-                    <select
-                      value={generateScope}
-                      onChange={(e) => {
-                        if (e.target.value)
-                          syncScopeToCurriculum(
-                            e.target.value === "platform"
-                              ? "platform"
-                              : e.target.value
+                {/* ── Format-specific options ── */}
+                {curriculumFormat === "school" && (
+                  <div className="space-y-3">
+                    <div>
+                      <div className="flex items-center justify-between mb-2">
+                        <label className="text-sm font-semibold text-foreground">
+                          Which terms?
+                        </label>
+                      </div>
+                      <div className="flex gap-2">
+                        {([1, 2, 3] as const).map((t) => {
+                          const isCurrentCalendarTerm = t === getCurrentTerm();
+                          const isSelected = selectedTerms.includes(t);
+                          return (
+                            <button
+                              key={t}
+                              type="button"
+                              onClick={() => toggleTerm(t)}
+                              aria-pressed={isSelected}
+                              className={`min-h-[4.5rem] flex-1 rounded-xl border px-2 py-2.5 text-center transition-colors ${
+                                isSelected
+                                  ? "bg-primary text-primary-foreground border-primary"
+                                  : "bg-background text-foreground border-border hover:border-primary/40"
+                              }`}
+                            >
+                              <span className="block text-sm font-bold">{TERM_LABEL[t]}</span>
+                              <span className="mt-0.5 block text-xs opacity-80">
+                                {generationTargetCurriculum?.content?.terms?.some(
+                                  (row) => row.term === t && (row.year ?? 1) === programmeYear && row.weeks?.length
+                                )
+                                  ? "Written"
+                                  : "Not written"}
+                                {isCurrentCalendarTerm ? ", now" : ""}
+                              </span>
+                            </button>
                           );
-                      }}
-                      className={`${SELECT_CLS} ${
-                        showSchoolScopeException ? "" : "hidden"
-                      }`}
-                    >
-                      <option value="" disabled>
-                        — Select an option —
-                      </option>
-                      {isAdmin && (
-                        <option value="platform">
-                          Master curriculum (central direction)
-                        </option>
-                      )}
-                      {assignedSchools.map((s) => (
-                        <option key={s.id} value={s.id}>
-                          {s.name} (private to this school)
-                        </option>
-                      ))}
-                    </select>
-                    <p className="text-[10px] text-muted-foreground">
-                      {generateScope === "platform"
-                        ? isAdmin
-                          ? // "Visible to all schools" was untrue: a master
-                            // curriculum reaches a school only once it has been
-                            // certified and assigned in the Academic Office.
-                            "Central direction. Schools inherit it only after it is certified and assigned — writing it here does not release it."
-                          : "Viewing the master curriculum. Choose a school to generate a private copy for that school."
-                        : `Saved privately for ${scopeLabel}. It stays with this school and is never released to others.`}
+                        })}
+                      </div>
+                    </div>
+                  </div>
+                )}
+
+                {curriculumFormat === "bootcamp" && (
+                  <div className="space-y-3">
+                    <div className="grid grid-cols-2 gap-3">
+                      <div>
+                        <label className="text-sm font-semibold text-foreground block mb-1.5">
+                          Duration
+                        </label>
+                        <select
+                          value={bootcampDurationWeeks}
+                          onChange={(e) =>
+                            setBootcampDurationWeeks(e.target.value)
+                          }
+                          className={SELECT_CLS}
+                        >
+                          {["1", "2", "3", "4", "6", "8", "10", "12"].map(
+                            (w) => (
+                              <option key={w} value={w}>
+                                {w} week{Number(w) > 1 ? "s" : ""}
+                              </option>
+                            )
+                          )}
+                        </select>
+                      </div>
+                      <div>
+                        <label className="text-sm font-semibold text-foreground block mb-1.5">
+                          Schedule
+                        </label>
+                        <select
+                          value={bootcampSchedule}
+                          onChange={(e) =>
+                            setBootcampSchedule(e.target.value as any)
+                          }
+                          className={SELECT_CLS}
+                        >
+                          <option value="fulltime">
+                            Full-time (5 days/week)
+                          </option>
+                          <option value="parttime">
+                            Part-time (3 days/week)
+                          </option>
+                          <option value="weekend">
+                            Weekend only (Sat + Sun)
+                          </option>
+                          <option value="evening">
+                            Evening (3 evenings/week)
+                          </option>
+                        </select>
+                      </div>
+                    </div>
+                    <p className="text-xs leading-5 text-muted-foreground">
+                      {bootcampDurationWeeks} week
+                      {Number(bootcampDurationWeeks) > 1 ? "s" : ""} ·{" "}
+                      {bootcampSchedule === "fulltime"
+                        ? "5 lessons a week"
+                        : bootcampSchedule === "parttime"
+                        ? "3 lessons a week"
+                        : bootcampSchedule === "weekend"
+                        ? "2 lessons a week"
+                        : "3 evenings a week"}{" "}
+                      ·{" "}
+                      <strong className="text-foreground">
+                        {Number(bootcampDurationWeeks) *
+                          (bootcampSchedule === "fulltime"
+                            ? 5
+                            : bootcampSchedule === "parttime" ||
+                              bootcampSchedule === "evening"
+                            ? 3
+                            : 2)}{" "}
+                        lessons in all
+                      </strong>
+                      . Learners build something every time.
                     </p>
                   </div>
                 )}
 
-                {/* ── Delivery format ── */}
-                <div>
-                  <label className="text-[10px] font-black uppercase tracking-widest text-muted-foreground block mb-2">
-                    Delivery pathway
-                  </label>
-                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
-                    {(
-                      [
-                        {
-                          key: "school",
-                          label: "School",
-                          sub: "Nigerian term calendar",
-                        },
-                        {
-                          key: "bootcamp",
-                          label: "Bootcamp",
-                          sub: "Intensive short course",
-                        },
-                        {
-                          key: "online",
-                          label: "Online",
-                          sub: "Virtual / cohort-based",
-                        },
-                        {
-                          key: "selfpaced",
-                          label: "Self-paced",
-                          sub: "Learner-driven modules",
-                        },
-                      ] as const
-                    ).map(({ key, label, sub }) => (
-                      <button
-                        key={key}
-                        type="button"
-                        onClick={() => setCurriculumFormat(key)}
-                        className={`px-3 py-2.5 border text-left transition-all ${
-                          curriculumFormat === key
-                            ? "bg-primary text-primary-foreground border-primary"
-                            : "bg-background text-muted-foreground border-border hover:border-primary/40 hover:text-foreground"
-                        }`}
-                      >
-                        <div className="text-xs font-black">{label}</div>
-                        <div className="text-[9px] mt-0.5 opacity-75 leading-snug">
-                          {sub}
-                        </div>
-                      </button>
-                    ))}
+                {curriculumFormat === "online" && (
+                  <div className="space-y-3">
+                    <div className="grid grid-cols-2 gap-3">
+                      <div>
+                        <label className="text-sm font-semibold text-foreground block mb-1.5">
+                          Duration
+                        </label>
+                        <select
+                          value={onlineDurationWeeks}
+                          onChange={(e) =>
+                            setOnlineDurationWeeks(e.target.value)
+                          }
+                          className={SELECT_CLS}
+                        >
+                          {["4", "6", "8", "10", "12", "16", "20", "24"].map(
+                            (w) => (
+                              <option key={w} value={w}>
+                                {w} weeks
+                              </option>
+                            )
+                          )}
+                        </select>
+                      </div>
+                      <div>
+                        <label className="text-sm font-semibold text-foreground block mb-1.5">
+                          Lessons a week
+                        </label>
+                        <select
+                          value={onlineSessionsPerWeek}
+                          onChange={(e) =>
+                            setOnlineSessionsPerWeek(e.target.value)
+                          }
+                          className={SELECT_CLS}
+                        >
+                          {["1", "2", "3", "4", "5"].map((n) => (
+                            <option key={n} value={n}>
+                              {n} lesson{Number(n) > 1 ? "s" : ""} a week
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+                    </div>
+                    <p className="text-xs leading-5 text-muted-foreground">
+                      {onlineDurationWeeks} weeks × {onlineSessionsPerWeek}{" "}
+                      lessons ={" "}
+                      <strong className="text-foreground">
+                        {Number(onlineDurationWeeks) *
+                          Number(onlineSessionsPerWeek)}{" "}
+                        lessons in all
+                      </strong>
+                      .
+                    </p>
                   </div>
-                </div>
+                )}
+
+                {curriculumFormat === "selfpaced" && (
+                  <div className="space-y-3">
+                    <div className="grid grid-cols-2 gap-3">
+                      <div>
+                        <label className="text-sm font-semibold text-foreground block mb-1.5">
+                          Number of parts
+                        </label>
+                        <select
+                          value={selfpacedModules}
+                          onChange={(e) => setSelfpacedModules(e.target.value)}
+                          className={SELECT_CLS}
+                        >
+                          {["3", "4", "5", "6", "8", "10", "12"].map((n) => (
+                            <option key={n} value={n}>
+                              {n} parts
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+                      <div>
+                        <label className="text-sm font-semibold text-foreground block mb-1.5">
+                          Hours for each part
+                        </label>
+                        <select
+                          value={selfpacedHoursPerModule}
+                          onChange={(e) =>
+                            setSelfpacedHoursPerModule(e.target.value)
+                          }
+                          className={SELECT_CLS}
+                        >
+                          {["1", "2", "3", "4", "6", "8"].map((h) => (
+                            <option key={h} value={h}>
+                              {h} hour{Number(h) > 1 ? "s" : ""}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+                    </div>
+                    <p className="text-xs leading-5 text-muted-foreground">
+                      {selfpacedModules} parts × {selfpacedHoursPerModule} hours
+                      ={" "}
+                      <strong className="text-foreground">
+                        {Number(selfpacedModules) *
+                          Number(selfpacedHoursPerModule)}{" "}
+                        total hours
+                      </strong>
+                      . Learners go at their own speed.
+                    </p>
+                  </div>
+                )}
 
                 {/* ── Common: grade + topic ── */}
                 <div className="grid grid-cols-2 gap-3">
                   <div>
-                    <label className="text-[10px] font-black uppercase tracking-widest text-muted-foreground block mb-1">
+                    <label className="text-sm font-semibold text-foreground block mb-1.5">
                       {curriculumFormat === "bootcamp" ||
                       curriculumFormat === "online" ||
                       curriculumFormat === "selfpaced"
-                        ? "Audience / Level"
-                        : "Grade Level"}
+                        ? "Who is it for?"
+                        : "Class"}
                     </label>
                     <select
                       value={form.grade_level}
@@ -7859,9 +8016,9 @@ export default function CurriculumPage() {
                     </select>
                   </div>
                   <div>
-                    <label className="text-[10px] font-black uppercase tracking-widest text-muted-foreground block mb-1">
-                      Topic Focus{" "}
-                      <span className="font-normal normal-case">
+                    <label className="text-sm font-semibold text-foreground block mb-1.5">
+                      Main focus{" "}
+                      <span className="font-normal text-muted-foreground">
                         (optional)
                       </span>
                     </label>
@@ -7876,13 +8033,145 @@ export default function CurriculumPage() {
                   </div>
                 </div>
 
-                {/* ── Format-specific options ── */}
-                {curriculumFormat === "school" && (
-                  <div className="space-y-3 p-3 bg-muted/30 border border-border">
+                {/* ── Notes ── */}
+                <div>
+                  <label className="text-sm font-semibold text-foreground block mb-1.5">
+                    Anything to keep in mind{" "}
+                    <span className="font-normal text-muted-foreground">(optional)</span>
+                  </label>
+                  <textarea
+                    value={form.notes}
+                    onChange={(e) =>
+                      setForm((p) => ({ ...p, notes: e.target.value }))
+                    }
+                    placeholder={
+                      curriculumFormat === "bootcamp"
+                        ? "For example: learners bring laptops, parents come on the last day"
+                        : curriculumFormat === "online"
+                        ? "For example: many learners join with a phone"
+                        : curriculumFormat === "selfpaced"
+                        ? "For example: learners are adults who work, add short quizzes"
+                        : "For example: learners share 10 laptops, no lesson in week 5"
+                    }
+                    rows={2}
+                    className={INPUT_CLS + " resize-none"}
+                  />
+                </div>
+
+                {/* Ground generation in a teacher's document */}
+                <div>
+                  <label className="text-sm font-semibold text-foreground block mb-1.5">
+                    Base it on a document{" "}
+                    <span className="font-normal text-muted-foreground">
+                      (optional)
+                    </span>
+                  </label>
+                  {sourceName ? (
+                    <div className="flex items-center gap-2 px-3 py-2 bg-violet-500/10 border border-violet-500/25 rounded-xl">
+                      <span className="text-sm">📄</span>
+                      <span className="text-xs text-violet-700 dark:text-violet-300 font-bold truncate flex-1">
+                        {sourceName}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setSourceText("");
+                          setSourceName("");
+                        }}
+                        className="text-[10px] font-black uppercase text-muted-foreground hover:text-foreground"
+                      >
+                        Remove
+                      </button>
+                    </div>
+                  ) : (
+                    <label
+                      className={`flex items-center justify-center gap-2 px-4 py-2.5 border-2 border-dashed rounded-xl cursor-pointer transition-all text-center ${
+                        extractingPdf
+                          ? "border-violet-500/30 bg-violet-500/5"
+                          : "border-border hover:border-violet-500/40 hover:bg-violet-500/5"
+                      }`}
+                    >
+                      <span className="text-sm">📄</span>
+                      <span className="text-xs font-bold text-muted-foreground">
+                        {extractingPdf
+                          ? extractMsg || "Reading PDF…"
+                          : "Choose a PDF. The topics will follow it."}
+                      </span>
+                      <input
+                        type="file"
+                        className="hidden"
+                        accept="application/pdf"
+                        disabled={extractingPdf}
+                        onChange={(e) => {
+                          handleSourcePdf(e.target.files?.[0] ?? null);
+                          e.currentTarget.value = "";
+                        }}
+                      />
+                    </label>
+                  )}
+                </div>
+
+                <details open={showSchoolScopeException || undefined} className="rounded-xl border border-border">
+                  <summary className="flex min-h-12 cursor-pointer items-center px-4 text-sm font-bold text-foreground">
+                    More options
+                  </summary>
+                  <div className="space-y-4 border-t border-border p-4">
+                {/* ── Delivery format ── */}
+                <div>
+                  <label className="text-sm font-semibold text-foreground block mb-1.5">
+                    Kind of course
+                  </label>
+                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                    {(
+                      [
+                        {
+                          key: "school",
+                          label: "School",
+                          sub: "Follows the school terms",
+                        },
+                        {
+                          key: "bootcamp",
+                          label: "Bootcamp",
+                          sub: "Short holiday course",
+                        },
+                        {
+                          key: "online",
+                          label: "Online",
+                          sub: "Live classes on the internet",
+                        },
+                        {
+                          key: "selfpaced",
+                          label: "Self-paced",
+                          sub: "Learners study alone",
+                        },
+                      ] as const
+                    ).map(({ key, label, sub }) => (
+                      <button
+                        key={key}
+                        type="button"
+                        onClick={() => setCurriculumFormat(key)}
+                        aria-pressed={curriculumFormat === key}
+                        className={`min-h-11 rounded-xl border px-3 py-2.5 text-left transition-colors ${
+                          curriculumFormat === key
+                            ? "bg-primary text-primary-foreground border-primary"
+                            : "bg-background text-muted-foreground border-border hover:border-primary/40 hover:text-foreground"
+                        }`}
+                      >
+                        <div className="text-sm font-bold">{label}</div>
+                        <div className="mt-0.5 text-xs leading-snug opacity-80">
+                          {sub}
+                        </div>
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                    {curriculumFormat === "school" && (
+                      <div className="space-y-3">
                     {/* Programme Year */}
                     <div>
-                      <label className="text-[10px] font-black uppercase tracking-widest text-muted-foreground block mb-1">
-                        Programme Year
+                      <label className="text-sm font-semibold text-foreground block mb-1.5">
+                        Which year of the course?
                       </label>
                       <select
                         value={programmeYear}
@@ -7892,29 +8181,27 @@ export default function CurriculumPage() {
                         className={SELECT_CLS}
                       >
                         <option value={1}>
-                          Year 1 — Foundations (first year of this course)
+                          First year: starting out
                         </option>
                         <option value={2}>
-                          Year 2 — Deeper Practice (second year, builds on Year
-                          1)
+                          Second year: builds on the first
                         </option>
                         <option value={3}>
-                          Year 3 — Mastery (final year, advanced capstone)
+                          Third year: advanced
                         </option>
                       </select>
                       {programmeYear > 1 && (
-                        <p className="text-[9px] text-amber-600 dark:text-amber-400 font-bold mt-1">
-                          Year {programmeYear} content will build directly on
-                          all prior year topics. Prior year terms are preserved
-                          in the curriculum.
+                        <p className="mt-1.5 text-xs leading-5 text-amber-700 dark:text-amber-300">
+                          Year {programmeYear} builds on what learners did before. The
+                          earlier terms stay as they are.
                         </p>
                       )}
                     </div>
 
                     <div className="grid grid-cols-2 gap-3">
                       <div>
-                        <label className="text-[10px] font-black uppercase tracking-widest text-muted-foreground block mb-1">
-                          Weeks / Term
+                        <label className="text-sm font-semibold text-foreground block mb-1.5">
+                          Weeks in a term
                         </label>
                         <select
                           value={form.weeks_per_term}
@@ -7932,14 +8219,14 @@ export default function CurriculumPage() {
                         </select>
                       </div>
                       <div className="flex flex-col justify-end">
-                        <p className="text-[10px] text-muted-foreground">
-                          Assessment: week 3, 6, {form.weeks_per_term}
+                        <p className="text-xs leading-5 text-muted-foreground">
+                          Tests in weeks 3 and 6. Project and exam in week {form.weeks_per_term}.
                         </p>
                       </div>
                     </div>
                     <div>
-                      <label className="text-[10px] font-black uppercase tracking-widest text-muted-foreground block mb-1">
-                        Programme starts in
+                      <label className="text-sm font-semibold text-foreground block mb-1.5">
+                        The course begins in
                       </label>
                       <select
                         value={programStartTerm}
@@ -7952,113 +8239,27 @@ export default function CurriculumPage() {
                         }}
                         className={SELECT_CLS}
                       >
-                        <option value={1}>Term 1 — Sept (default)</option>
+                        <option value={1}>First Term, September (usual)</option>
                         <option value={2}>
-                          Term 2 — Jan (school started coding in January)
+                          Second Term, January
                         </option>
                         <option value={3}>
-                          Term 3 — May (school started coding in May/3rd term)
+                          Third Term, May
                         </option>
                       </select>
                       {programStartTerm !== 1 && (
-                        <p className="text-[9px] text-amber-600 dark:text-amber-400 font-bold mt-1">
-                          Foundations content will be placed in Term{" "}
-                          {programStartTerm} of the national calendar.
+                        <p className="mt-1.5 text-xs leading-5 text-amber-700 dark:text-amber-300">
+                          The first lessons will be in {TERM_LABEL[programStartTerm]}.
                         </p>
                       )}
                     </div>
 
-                    <div>
-                      <div className="flex items-center justify-between mb-2">
-                        <label className="text-[10px] font-black uppercase tracking-widest text-muted-foreground">
-                          Which terms to generate
-                        </label>
-                        <span className="text-[9px] font-black uppercase tracking-widest text-primary/70">
-                          Now: {TERM_LABEL[getCurrentTerm()]}
-                        </span>
-                      </div>
-                      <div className="flex gap-2">
-                        {([1, 2, 3] as const).map((t) => {
-                          const isCurrentCalendarTerm = t === getCurrentTerm();
-                          const isSelected = selectedTerms.includes(t);
-                          const progTerm = getProgrammeTerm(
-                            t,
-                            programStartTerm
-                          );
-                          const PROG_PHASE = [
-                            "Foundations",
-                            "Application",
-                            "Innovation",
-                          ] as const;
-                          const isProgT1 = progTerm === 1;
-                          return (
-                            <button
-                              key={t}
-                              type="button"
-                              onClick={() => toggleTerm(t)}
-                              className={`relative flex-1 px-2 py-2 border text-center transition-all ${
-                                isSelected
-                                  ? "bg-primary text-primary-foreground border-primary"
-                                  : "bg-background text-muted-foreground border-border hover:border-primary/40"
-                              }`}
-                            >
-                              {isCurrentCalendarTerm && (
-                                <span
-                                  className={`absolute -top-1.5 left-1/2 -translate-x-1/2 px-1.5 py-0.5 text-[8px] font-black uppercase tracking-widest rounded-full ${
-                                    isSelected
-                                      ? "bg-white text-primary"
-                                      : "bg-primary text-primary-foreground"
-                                  }`}
-                                >
-                                  Now
-                                </span>
-                              )}
-                              <div className="text-[10px] font-black mt-1">
-                                {TERM_LABEL[t]}
-                              </div>
-                              <div className="text-[9px] opacity-70">
-                                {t === 1
-                                  ? "Sept–Dec"
-                                  : t === 2
-                                  ? "Jan–Apr"
-                                  : "May–Aug"}
-                              </div>
-                              <div
-                                className={`text-[8px] font-black mt-0.5 ${
-                                  isProgT1
-                                    ? isSelected
-                                      ? "text-yellow-700 dark:text-yellow-300"
-                                      : "text-primary"
-                                    : "opacity-50"
-                                }`}
-                              >
-                                P.T{progTerm} {PROG_PHASE[progTerm - 1]}
-                              </div>
-                            </button>
-                          );
-                        })}
-                      </div>
-                      <p className="text-[10px] text-muted-foreground mt-1">
-                        {selectedTerms.length === 3
-                          ? "Full academic year."
-                          : selectedTerms
-                              .map((t) => TERM_LABEL[t])
-                              .join(" + ") + "."}{" "}
-                        {selectedTerms.length} term
-                        {selectedTerms.length > 1 ? "s" : ""} ×{" "}
-                        {form.weeks_per_term} weeks ={" "}
-                        <strong className="text-foreground">
-                          {selectedTerms.length * Number(form.weeks_per_term)}{" "}
-                          total weeks
-                        </strong>
-                        .
-                      </p>
                       {/* Term start dates */}
                       <div className="space-y-2 pt-1">
-                        <label className="text-[10px] font-black uppercase tracking-widest text-muted-foreground">
-                          Term start dates{" "}
-                          <span className="font-normal normal-case opacity-60">
-                            (optional — defaults to Nigerian calendar)
+                        <label className="text-sm font-semibold text-foreground">
+                          When each term starts{" "}
+                          <span className="font-normal text-muted-foreground">
+                            (leave empty to use the school calendar)
                           </span>
                         </label>
                         {[...selectedTerms]
@@ -8088,305 +8289,148 @@ export default function CurriculumPage() {
                             );
                           })}
                       </div>
-                    </div>
-                  </div>
-                )}
-
-                {curriculumFormat === "bootcamp" && (
-                  <div className="space-y-3 p-3 bg-muted/30 border border-border">
-                    <div className="grid grid-cols-2 gap-3">
-                      <div>
-                        <label className="text-[10px] font-black uppercase tracking-widest text-muted-foreground block mb-1">
-                          Duration
-                        </label>
-                        <select
-                          value={bootcampDurationWeeks}
-                          onChange={(e) =>
-                            setBootcampDurationWeeks(e.target.value)
-                          }
-                          className={SELECT_CLS}
-                        >
-                          {["1", "2", "3", "4", "6", "8", "10", "12"].map(
-                            (w) => (
-                              <option key={w} value={w}>
-                                {w} week{Number(w) > 1 ? "s" : ""}
-                              </option>
-                            )
-                          )}
-                        </select>
                       </div>
-                      <div>
-                        <label className="text-[10px] font-black uppercase tracking-widest text-muted-foreground block mb-1">
-                          Schedule
-                        </label>
-                        <select
-                          value={bootcampSchedule}
-                          onChange={(e) =>
-                            setBootcampSchedule(e.target.value as any)
-                          }
-                          className={SELECT_CLS}
-                        >
-                          <option value="fulltime">
-                            Full-time (5 days/week)
-                          </option>
-                          <option value="parttime">
-                            Part-time (3 days/week)
-                          </option>
-                          <option value="weekend">
-                            Weekend only (Sat + Sun)
-                          </option>
-                          <option value="evening">
-                            Evening (3 evenings/week)
-                          </option>
-                        </select>
-                      </div>
-                    </div>
-                    <p className="text-[10px] text-muted-foreground">
-                      {bootcampDurationWeeks} week
-                      {Number(bootcampDurationWeeks) > 1 ? "s" : ""} ·{" "}
-                      {bootcampSchedule === "fulltime"
-                        ? "5 sessions/wk"
-                        : bootcampSchedule === "parttime"
-                        ? "3 sessions/wk"
-                        : bootcampSchedule === "weekend"
-                        ? "2 sessions/wk (Sat+Sun)"
-                        : "3 evenings/wk"}{" "}
-                      ·{" "}
-                      <strong className="text-foreground">
-                        {Number(bootcampDurationWeeks) *
-                          (bootcampSchedule === "fulltime"
-                            ? 5
-                            : bootcampSchedule === "parttime" ||
-                              bootcampSchedule === "evening"
-                            ? 3
-                            : 2)}{" "}
-                        total sessions
-                      </strong>
-                      . Project-driven, hands-on every session.
-                    </p>
-                  </div>
-                )}
-
-                {curriculumFormat === "online" && (
-                  <div className="space-y-3 p-3 bg-muted/30 border border-border">
-                    <div className="grid grid-cols-2 gap-3">
-                      <div>
-                        <label className="text-[10px] font-black uppercase tracking-widest text-muted-foreground block mb-1">
-                          Duration
-                        </label>
-                        <select
-                          value={onlineDurationWeeks}
-                          onChange={(e) =>
-                            setOnlineDurationWeeks(e.target.value)
-                          }
-                          className={SELECT_CLS}
-                        >
-                          {["4", "6", "8", "10", "12", "16", "20", "24"].map(
-                            (w) => (
-                              <option key={w} value={w}>
-                                {w} weeks
-                              </option>
-                            )
-                          )}
-                        </select>
-                      </div>
-                      <div>
-                        <label className="text-[10px] font-black uppercase tracking-widest text-muted-foreground block mb-1">
-                          Sessions / week
-                        </label>
-                        <select
-                          value={onlineSessionsPerWeek}
-                          onChange={(e) =>
-                            setOnlineSessionsPerWeek(e.target.value)
-                          }
-                          className={SELECT_CLS}
-                        >
-                          {["1", "2", "3", "4", "5"].map((n) => (
-                            <option key={n} value={n}>
-                              {n} session{Number(n) > 1 ? "s" : ""}/week
-                            </option>
-                          ))}
-                        </select>
-                      </div>
-                    </div>
-                    <p className="text-[10px] text-muted-foreground">
-                      {onlineDurationWeeks} weeks × {onlineSessionsPerWeek}{" "}
-                      sessions ={" "}
-                      <strong className="text-foreground">
-                        {Number(onlineDurationWeeks) *
-                          Number(onlineSessionsPerWeek)}{" "}
-                        total sessions
-                      </strong>
-                      . Async-friendly, self-contained lessons with resources.
-                    </p>
-                  </div>
-                )}
-
-                {curriculumFormat === "selfpaced" && (
-                  <div className="space-y-3 p-3 bg-muted/30 border border-border">
-                    <div className="grid grid-cols-2 gap-3">
-                      <div>
-                        <label className="text-[10px] font-black uppercase tracking-widest text-muted-foreground block mb-1">
-                          Number of modules
-                        </label>
-                        <select
-                          value={selfpacedModules}
-                          onChange={(e) => setSelfpacedModules(e.target.value)}
-                          className={SELECT_CLS}
-                        >
-                          {["3", "4", "5", "6", "8", "10", "12"].map((n) => (
-                            <option key={n} value={n}>
-                              {n} modules
-                            </option>
-                          ))}
-                        </select>
-                      </div>
-                      <div>
-                        <label className="text-[10px] font-black uppercase tracking-widest text-muted-foreground block mb-1">
-                          Hours / module
-                        </label>
-                        <select
-                          value={selfpacedHoursPerModule}
-                          onChange={(e) =>
-                            setSelfpacedHoursPerModule(e.target.value)
-                          }
-                          className={SELECT_CLS}
-                        >
-                          {["1", "2", "3", "4", "6", "8"].map((h) => (
-                            <option key={h} value={h}>
-                              {h} hour{Number(h) > 1 ? "s" : ""}
-                            </option>
-                          ))}
-                        </select>
-                      </div>
-                    </div>
-                    <p className="text-[10px] text-muted-foreground">
-                      {selfpacedModules} modules × {selfpacedHoursPerModule} hr
-                      ={" "}
-                      <strong className="text-foreground">
-                        {Number(selfpacedModules) *
-                          Number(selfpacedHoursPerModule)}{" "}
-                        total hours
-                      </strong>
-                      . Learner sets their own pace. Each module is
-                      self-contained.
-                    </p>
-                  </div>
-                )}
-
-                {/* ── Notes ── */}
-                <div>
-                  <label className="text-[10px] font-black uppercase tracking-widest text-muted-foreground block mb-1">
-                    Extra context for AI{" "}
-                    <span className="font-normal normal-case">(optional)</span>
-                  </label>
-                  <textarea
-                    value={form.notes}
-                    onChange={(e) =>
-                      setForm((p) => ({ ...p, notes: e.target.value }))
-                    }
-                    placeholder={
-                      curriculumFormat === "bootcamp"
-                        ? "e.g. Participants have laptops, focus on hands-on projects, final day = demo day"
-                        : curriculumFormat === "online"
-                        ? "e.g. Async-first, participants in different time zones, use Zoom for live sessions"
-                        : curriculumFormat === "selfpaced"
-                        ? "e.g. Learners are working professionals, mobile-friendly content, include quizzes"
-                        : "e.g. Students have laptops, follow WAEC syllabus, avoid week 5 (public holiday)"
-                    }
-                    rows={2}
-                    className={INPUT_CLS + " resize-none"}
-                  />
-                </div>
-
-                {/* Ground generation in a teacher's document */}
-                <div>
-                  <label className="block text-xs font-semibold text-muted-foreground uppercase tracking-widest mb-1.5">
-                    Base it on a document{" "}
-                    <span className="normal-case font-normal text-muted-foreground">
-                      (optional — upload a PDF and the AI builds the course from
-                      it)
-                    </span>
-                  </label>
-                  {sourceName ? (
-                    <div className="flex items-center gap-2 px-3 py-2 bg-violet-500/10 border border-violet-500/25 rounded-xl">
-                      <span className="text-sm">📄</span>
-                      <span className="text-xs text-violet-700 dark:text-violet-300 font-bold truncate flex-1">
-                        {sourceName} — grounding the AI
-                      </span>
+                    )}
+                {isAdmin && (
+                  <div className="space-y-1.5">
+                    <label className="text-sm font-semibold text-foreground">
+                      Who is it for?
+                    </label>
+                    <div className="grid gap-2 sm:grid-cols-2">
+                      <button
+                        type="button"
+                        onClick={() => syncScopeToCurriculum("platform")}
+                        className={`rounded-xl border p-3 text-left transition-colors ${
+                          generateScope === "platform"
+                            ? "border-primary/50 bg-primary/10"
+                            : "border-border bg-background hover:bg-muted/40"
+                        }`}
+                      >
+                        <span className="block text-sm font-bold text-foreground">
+                          For all schools
+                        </span>
+                        <span className="mt-1 block text-xs leading-5 text-muted-foreground">
+                          The usual choice. Release it once and every school
+                          gets it.
+                        </span>
+                      </button>
                       <button
                         type="button"
                         onClick={() => {
-                          setSourceText("");
-                          setSourceName("");
+                          if (showSchoolScopeException)
+                            syncScopeToCurriculum("platform");
+                          else setShowSchoolScopeException(true);
                         }}
-                        className="text-[10px] font-black uppercase text-muted-foreground hover:text-foreground"
+                        className={`rounded-xl border p-3 text-left transition-colors ${
+                          showSchoolScopeException
+                            ? "border-amber-500/40 bg-amber-500/5"
+                            : "border-border bg-background hover:bg-muted/40"
+                        }`}
                       >
-                        Remove
+                        <span className="block text-sm font-bold text-foreground">
+                          For one school only
+                        </span>
+                        <span className="mt-1 block text-xs leading-5 text-muted-foreground">
+                          Only when that school needs different topics.
+                        </span>
                       </button>
                     </div>
-                  ) : (
-                    <label
-                      className={`flex items-center justify-center gap-2 px-4 py-2.5 border-2 border-dashed rounded-xl cursor-pointer transition-all text-center ${
-                        extractingPdf
-                          ? "border-violet-500/30 bg-violet-500/5"
-                          : "border-border hover:border-violet-500/40 hover:bg-violet-500/5"
+                    <select
+                      value={generateScope}
+                      onChange={(e) => {
+                        if (e.target.value)
+                          syncScopeToCurriculum(
+                            e.target.value === "platform"
+                              ? "platform"
+                              : e.target.value
+                          );
+                      }}
+                      className={`${SELECT_CLS} ${
+                        showSchoolScopeException ? "" : "hidden"
                       }`}
                     >
-                      <span className="text-sm">📄</span>
-                      <span className="text-xs font-bold text-muted-foreground">
-                        {extractingPdf
-                          ? extractMsg || "Reading PDF…"
-                          : "Upload a PDF to build from"}
-                      </span>
-                      <input
-                        type="file"
-                        className="hidden"
-                        accept="application/pdf"
-                        disabled={extractingPdf}
-                        onChange={(e) => {
-                          handleSourcePdf(e.target.files?.[0] ?? null);
-                          e.currentTarget.value = "";
-                        }}
-                      />
-                    </label>
-                  )}
-                </div>
+                      <option value="" disabled>
+                        — Select an option —
+                      </option>
+                      {isAdmin && (
+                        <option value="platform">
+                          All schools
+                        </option>
+                      )}
+                      {assignedSchools.map((s) => (
+                        <option key={s.id} value={s.id}>
+                          {s.name} (this school only)
+                        </option>
+                      ))}
+                    </select>
+                    <p className="text-xs leading-5 text-muted-foreground">
+                      {generateScope === "platform"
+                        ? isAdmin
+                          ? // "Visible to all schools" was untrue: a master
+                            // curriculum reaches a school only once it has been
+                            // certified and assigned in the Academic Office.
+                            "Schools get it only when you release it. Writing it here does not release it."
+                          : "Choose a school to write a copy for that school."
+                        : `Saved privately for ${scopeLabel}. It stays with this school and is never released to others.`}
+                    </p>
+                  </div>
+                )}
+
+                  </div>
+                </details>
 
                 {genError && (
-                  <p className="text-rose-600 dark:text-rose-400 text-xs">{genError}</p>
-                )}
-                {generating && (
-                  <div className="flex items-center gap-2 text-amber-600 dark:text-amber-400 text-xs">
-                    <SparklesIcon className="w-3.5 h-3.5 animate-spin" />
-                    <span>
-                      {genProgress ||
-                        "Generating complete curriculum with all class content… this takes 60–90 seconds"}
-                    </span>
-                  </div>
+                  <p role="alert" className="rounded-xl border border-rose-500/30 bg-rose-500/10 p-3 text-sm leading-6 text-rose-700 dark:text-rose-300">{genError}</p>
                 )}
               </div>
 
               {/* Sticky footer */}
-              <div className="flex gap-3 p-4 sm:p-5 border-t border-border shrink-0 pb-[max(1rem,env(safe-area-inset-bottom))]">
+              <div className={`flex gap-3 p-4 sm:p-5 border-t border-border shrink-0 pb-[max(1rem,env(safe-area-inset-bottom))] ${generating && !writeSteps.some((step) => step.state === "waiting") ? "hidden" : ""}`}>
+                {writeDone ? (
+                  <>
+                    <button type="button" onClick={() => setShowGenerate(false)} className="min-h-12 flex-1 rounded-xl border border-border bg-background px-3 text-sm font-bold text-foreground transition-colors hover:bg-muted disabled:opacity-50">
+                      Read the topics
+                    </button>
+                    {writeDone.releaseHref && (
+                      <Link href={writeDone.releaseHref} className="min-h-12 flex-1 rounded-xl bg-primary px-3 text-sm font-bold text-primary-foreground transition-opacity hover:opacity-90 disabled:opacity-50 inline-flex items-center justify-center">
+                        Release to schools
+                      </Link>
+                    )}
+                  </>
+                ) : generating ? (
+                  writeSteps.some((step) => step.state === "waiting") ? (
+                    <button
+                      type="button"
+                      disabled={stopAsked}
+                      onClick={() => {
+                        stopWriting.current = true;
+                        setStopAsked(true);
+                      }}
+                      className="min-h-12 flex-1 rounded-xl border border-border bg-background px-3 text-sm font-bold text-foreground transition-colors hover:bg-muted disabled:opacity-50"
+                    >
+                      {stopAsked ? "Stopping after this term" : "Stop after this term"}
+                    </button>
+                  ) : null
+                ) : (
+                  <>
                 <button
+                  type="button"
                   onClick={() => setShowGenerate(false)}
-                  disabled={generating}
-                  className="flex-1 py-2.5 bg-background border border-border text-muted-foreground font-bold text-sm hover:bg-muted transition-colors disabled:opacity-40 min-h-[44px]"
+                  className="min-h-12 flex-1 rounded-xl border border-border bg-background px-3 text-sm font-bold text-foreground transition-colors hover:bg-muted disabled:opacity-50"
                 >
                   Cancel
                 </button>
                 <button
                   onClick={generate}
                   disabled={generating}
-                  className="flex-1 py-2.5 bg-primary hover:bg-primary disabled:opacity-40 text-white font-bold text-sm transition-colors min-h-[44px]"
+                  className="min-h-12 flex-1 rounded-xl bg-primary px-3 text-sm font-bold text-primary-foreground transition-opacity hover:opacity-90 disabled:opacity-50"
                 >
-                  {generating
-                    ? "Generating…"
-                    : generationTargetCurriculum
-                    ? "Regenerate"
-                    : "Generate Curriculum"}
+                  {writePlan.replaced.length
+                    ? "Write over and save"
+                    : "Write it"}
                 </button>
+                  </>
+                )}
               </div>
             </div>
           </div>

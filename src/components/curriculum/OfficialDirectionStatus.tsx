@@ -28,7 +28,11 @@ export type OfficialAdoption = {
   effective_term_number: number | null;
 };
 
+/** What the office still has to do, worked out by the release screen itself. */
+export type ReleaseWaiting = { step: string; title: string };
+
 interface OfficialDirectionStatusProps {
+  waiting?: ReleaseWaiting | null;
   loading: boolean;
   release: OfficialRelease | null;
   adoption: OfficialAdoption | null;
@@ -66,6 +70,7 @@ export function OfficialDirectionStatus({
   release,
   adoption,
   isSchoolScoped,
+  waiting,
   assignHref = "/dashboard/academic/rollout",
   publishHref,
 }: OfficialDirectionStatusProps) {
@@ -75,14 +80,30 @@ export function OfficialDirectionStatus({
     );
   }
 
+  if (release && waiting && !isSchoolScoped) {
+    return (
+      <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-500/25 bg-amber-500/5 px-3.5 py-2 text-xs">
+        <div className="flex min-w-0 items-center gap-2">
+          <ExclamationTriangleIcon className="h-4 w-4 shrink-0 text-amber-600 dark:text-amber-400" />
+          <span className="font-bold text-foreground">{waiting.title}</span>
+        </div>
+        {waiting.step !== "write" && (
+          <Link href={publishHref ?? assignHref} className="shrink-0 font-bold text-primary hover:underline">
+            See and release →
+          </Link>
+        )}
+      </div>
+    );
+  }
+
   if (!release) {
     return (
       <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-border bg-muted/30 px-3.5 py-2 text-xs">
         <div className="flex items-center gap-2 min-w-0">
           <ShieldCheckIcon className="h-4 w-4 shrink-0 text-muted-foreground opacity-60" />
-          <span className="font-bold text-foreground">Draft · not published yet</span>
+          <span className="font-bold text-foreground">Written, not released yet</span>
           <span className="hidden sm:inline text-muted-foreground">
-            — publish on Rollout before classes can teach it
+            — classes can teach it once you release it
           </span>
         </div>
         {publishHref && (
@@ -90,7 +111,7 @@ export function OfficialDirectionStatus({
             href={publishHref}
             className="shrink-0 font-bold text-primary hover:underline"
           >
-            Publish →
+            Release →
           </Link>
         )}
       </div>
@@ -136,7 +157,7 @@ export function OfficialDirectionStatus({
           href={assignHref}
           className="shrink-0 font-bold text-primary hover:underline"
         >
-          Open rollout →
+          Give it to this school →
         </Link>
       </div>
     );
@@ -153,7 +174,7 @@ export function OfficialDirectionStatus({
         href={assignHref}
         className="shrink-0 font-bold text-primary hover:underline"
       >
-        Rollout →
+        See who has it →
       </Link>
     </div>
   );

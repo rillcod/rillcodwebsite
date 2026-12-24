@@ -27,7 +27,7 @@ describe('curriculum overview experience', () => {
   });
 
   it('keeps reuse intelligence in the optional guide instead of crowding the builder', () => {
-    expect(builder).toContain('Build the weeks once');
+    expect(builder).toContain('Write the topics once');
     expect(builder).toContain('copies proven material first');
     expect(builder).toContain('generates only genuine gaps');
   });
