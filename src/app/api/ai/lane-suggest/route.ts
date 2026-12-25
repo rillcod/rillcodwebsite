@@ -52,7 +52,9 @@ async function callAI(prompt: string): Promise<string> {
  * Deep-analyse class performance: per-topic weak spots, score distribution,
  * AI coaching narrative, lane direction.
  *
- * Body: { class_id, lane_index, course_id?, class_name?, year_number? }
+ * lane_index is optional: without it the advice is about the topics only.
+ *
+ * Body: { class_id, lane_index?, course_id?, class_name?, year_number? }
  */
 export async function POST(req: NextRequest) {
   const supabase = await createServerClient();
@@ -71,6 +73,7 @@ export async function POST(req: NextRequest) {
   const body = await req.json().catch(() => ({}));
   const classId: string = body.class_id ?? '';
   const laneIndex: number = Number(body.lane_index ?? 1);
+  const hasLane = Number(body.lane_index) >= 1;
   const courseId: string = body.course_id ?? '';
   const yearNumber: number = Number(body.year_number ?? 1);
 
@@ -203,7 +206,13 @@ export async function POST(req: NextRequest) {
     const weakStr = weakTopics.length > 0
       ? `Low-scoring topics: ${weakTopics.map(t => `"${t.title}" (${t.avg_score}%)`).join(', ')}.`
       : 'No specific weak topics identified.';
-    const dirStr = direction === 'up'
+    const dirStr = !hasLane
+      ? avgScore >= 82 && weakTopics.length === 0
+        ? 'keep going and add a harder challenge'
+        : avgScore <= 55 || weakTopics.length > 0
+          ? 'go over the low-scoring work before the next new topic'
+          : 'keep the present pace'
+      : direction === 'up'
       ? `advance to "${suggestedLabel}"`
       : direction === 'down'
         ? `scale back to "${suggestedLabel}" to consolidate foundations`
@@ -211,14 +220,14 @@ export async function POST(req: NextRequest) {
 
     const prompt = `You are a concise STEM curriculum advisor for Nigerian coding schools.
 
-Class: ${className} | Lane: ${laneLabel} | Year ${yearNumber}
+Class: ${className}${hasLane ? ` | Lane: ${laneLabel}` : ''} | Year ${yearNumber}
 Overall avg: ${avgScore}% (${submissionCount} assessments)
 ${assignmentAvg !== null ? `Assignment avg: ${assignmentAvg}%` : ''}${cbtAvg !== null ? ` | CBT avg: ${cbtAvg}%` : ''}
 Distribution: ${excelling} excelling (≥75%) · ${developing} developing (60–74%) · ${struggling} struggling (<60%)
 ${weakStr}
 Recommendation: ${dirStr}
 
-Write EXACTLY 2 sentences. Sentence 1: describe the class performance clearly. Sentence 2: tell the teacher specifically what to do next, naming weak topics if any. No greeting, no preamble.`;
+Write EXACTLY 2 sentences. Sentence 1: describe the class performance clearly. Sentence 2: tell the teacher specifically what to do next, naming weak topics if any. Use plain everyday words. No greeting, no preamble.`;
 
     narrative = await callAI(prompt);
   }
@@ -226,10 +235,14 @@ Write EXACTLY 2 sentences. Sentence 1: describe the class performance clearly. S
   if (!narrative) {
     if (!avgScore || submissionCount < MIN_SUBS) {
       narrative = submissionCount === 0
-        ? 'No graded assessments found yet — run a few assignments or CBT exams before lane analysis.'
-        : `Only ${submissionCount} submission${submissionCount === 1 ? '' : 's'} so far — need at least ${MIN_SUBS} for a reliable analysis.`;
+        ? 'No graded assessments found yet — mark a few assignments or tests first.'
+        : `Only ${submissionCount} marked piece${submissionCount === 1 ? '' : 's'} of work so far. At least ${MIN_SUBS} are needed to say anything sure.`;
     } else {
-      narrative = direction === 'up'
+      narrative = !hasLane
+        ? weakTopics.length
+          ? `${className} averages ${avgScore}%. Go over ${weakTopics.map((t) => t.title).join(', ')} before the next new topic.`
+          : `${className} averages ${avgScore}%, with nothing scoring low. Carry on.`
+        : direction === 'up'
         ? `${className} is performing strongly at ${avgScore}% average with no significant weak spots — they're ready for the next lane.`
         : direction === 'down'
           ? `${className} is averaging ${avgScore}% with clear gaps — reinforce current content before advancing.`

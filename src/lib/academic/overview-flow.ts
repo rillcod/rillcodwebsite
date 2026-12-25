@@ -1,5 +1,6 @@
 import {
   buildCertifyHref,
+  RELEASE_PATH,
   buildCurriculumHref,
   buildDistributeHref,
   buildTimingHref,
@@ -112,7 +113,7 @@ export function overviewAssetStages(facts: OverviewFacts): StageStatus[] {
               state: "done",
               headline: `All ${facts.certifiedCourses} courses are approved.`,
               actionLabel: "Review approved courses",
-              actionHref: "/dashboard/academic/rollout",
+              actionHref: RELEASE_PATH,
             }
           : {
               id: "certify",
@@ -145,7 +146,7 @@ export function overviewAssetStages(facts: OverviewFacts): StageStatus[] {
                 ? "One school or programme has its curriculum."
                 : `${facts.assignedDirections} schools or programmes have their curriculum.`,
             actionLabel: "Review assignments",
-            actionHref: "/dashboard/academic/rollout",
+            actionHref: RELEASE_PATH,
           };
 
   const time: StageStatus =
@@ -195,7 +196,7 @@ export function overviewDeliveryStages(facts: OverviewFacts): StageStatus[] {
                 ? "One class plan is not linked to an approved curriculum."
                 : `${facts.stuckPlans} class plans are not linked to an approved curriculum.`,
             actionLabel: "Fix assignments",
-            actionHref: "/dashboard/academic/rollout",
+            actionHref: RELEASE_PATH,
           }
         : facts.classesWithPlans < facts.classesTotal
           ? {

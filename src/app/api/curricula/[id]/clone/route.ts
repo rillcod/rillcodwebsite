@@ -96,6 +96,14 @@ export async function POST(
     .limit(1)
     .maybeSingle();
 
+  // That school's own changes would be lost, so writing over them has to be asked for.
+  if (existing && body.replace !== true) {
+    return NextResponse.json(
+      { error: "This school already has its own copy.", existing_id: existing.id },
+      { status: 409 }
+    );
+  }
+
   const nextVersion = existing ? (existing.version as number) + 1 : 1;
 
   // Clone the content — tag description to indicate origin

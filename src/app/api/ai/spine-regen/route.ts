@@ -3,7 +3,10 @@ import { createClient as createServerClient } from '@/lib/supabase/server';
 import { LANE_LABELS } from '@/lib/qa/resolveQaSpineLane';
 import OpenAI from 'openai';
 import { modelQueueFor } from '@/lib/ai/model-policy';
-import { geminiGenerateText } from '@/lib/gemini/client';
+import { geminiGenerateText, hasGeminiKey } from '@/lib/gemini/client';
+import { createAdminClient } from '@/lib/supabase/admin';
+import { readWeekAnswer, weekPrompt, type WeekAsk } from '@/lib/curriculum/week-ai';
+import { findWeek, weekDraft, type WeekDraft } from '@/lib/curriculum/week-edit';
 
 // AI generation is slow on long context (big prompt + dedup retries + model
 // fallback). On a serverless host this would be killed at the ~60s default and
@@ -74,7 +77,7 @@ const YEAR_ARC: Record<number, string> = {
 
 async function callAI(prompt: string, temperature = 0.65): Promise<string> {
   // Direct Google Gemini API priority path — saves 100% of OpenRouter tokens
-  if (process.env.GEMINI_API_KEY) {
+  if (hasGeminiKey()) {
     const SYSTEM_PROMPT = "You are a Nigerian STEM/coding curriculum expert for Rillcod Technologies, a Christian STEM innovation academy. Ground technical topics and subtopics in Biblical story analogies (Noah's Ark, Joshua's Jericho, Moses' rod, David vs Goliath, Nehemiah's wall building) and African local tech context.";
     const geminiResult = await geminiGenerateText(SYSTEM_PROMPT, prompt, true).catch(() => null);
     if (geminiResult?.text) {
@@ -98,6 +101,42 @@ async function callAI(prompt: string, temperature = 0.65): Promise<string> {
     } catch { /* try next model */ }
   }
   return '';
+}
+
+/** One full lesson for one saved week. Nothing is saved here: the office reads it first. */
+async function suggestWeek(body: Record<string, any>) {
+  const place = { year: Number(body.year) || 1, term: Number(body.term), week: Number(body.week) };
+  const ask: WeekAsk = body.ask === 'new' ? 'new' : 'fill';
+  const { data: row } = await createAdminClient()
+    .from('course_curricula')
+    .select('content, courses(title)')
+    .eq('id', String(body.curriculum_id))
+    .maybeSingle();
+  const content = (row?.content ?? null) as Record<string, any> | null;
+  const week = findWeek(content, place);
+  if (!content || !week) {
+    return NextResponse.json({ error: 'That week is no longer in this curriculum. Refresh the page.' }, { status: 404 });
+  }
+  // What is typed on screen but not saved yet counts too.
+  const saved = weekDraft(week);
+  const draft = Object.fromEntries(
+    Object.entries(saved).map(([key, value]) => [key, typeof body.draft?.[key] === 'string' ? body.draft[key].slice(0, 4000) : value]),
+  ) as WeekDraft;
+  const input = { content, place, draft, ask };
+  const course = content.course_title || (row as any)?.courses?.title || 'Course';
+  const prompt = weekPrompt({ ...input, course });
+  const system = 'You write school lessons for a Nigerian coding and robotics academy. Return only the JSON asked for.';
+
+  for (let attempt = 0; attempt < 2; attempt++) {
+    const again = attempt ? '\nYour last answer was not usable: it was incomplete or repeated a topic. Return the full JSON with a topic that is not in the list.' : '';
+    const answer = hasGeminiKey()
+      ? await geminiGenerateText(system, prompt + again, { json: true, reasoning: 'low', maxOutputTokens: 8000, timeoutMs: 45_000 }).catch(() => null)
+      : null;
+    const raw = answer?.text || (await callAI(prompt + again, 0.6));
+    const suggestion = raw ? readWeekAnswer(raw, input) : null;
+    if (suggestion) return NextResponse.json({ suggestion });
+  }
+  return NextResponse.json({ error: 'The AI is busy. Nothing was changed. Please try again in a minute.' }, { status: 502 });
 }
 
 function extractJSON(raw: string): unknown {
@@ -224,7 +263,9 @@ function buildContext(p: {
 /**
  * POST /api/ai/spine-regen
  *
- * Body: {
+ * One lesson for the week window: { curriculum_id, year, term, week, ask: 'fill' | 'new', draft }
+ *
+ * Or a list of topics: {
  *   lane_index, year_number, term_number, national_term_number?,
  *   week_number?,         // single-week mode
  *   class_name?, course_name?, programme_name?,
@@ -252,6 +293,11 @@ export async function POST(req: NextRequest) {
   }
 
   const body = await req.json().catch(() => ({}));
+
+  if (body.curriculum_id) {
+    if (profile.role !== 'admin') return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
+    return suggestWeek(body);
+  }
 
   const laneIndex          = Number(body.lane_index ?? 1);
   const yearNumber         = Math.min(3, Math.max(1, Number(body.year_number ?? 1)));

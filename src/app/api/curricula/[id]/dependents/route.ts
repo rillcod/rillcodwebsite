@@ -9,6 +9,7 @@
  * blockers can be cleared from the app instead of from a SQL console.
  */
 import { NextRequest, NextResponse } from 'next/server';
+import { buildDistributeHref } from '@/lib/curriculum/href';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { createClient } from '@/lib/supabase/server';
 
@@ -180,7 +181,7 @@ export async function GET(_req: NextRequest, ctx: { params: Promise<{ id: string
       detail: [a.status, `Release ${String(a.release_id).slice(0, 8)}…`].filter(Boolean).join(' · '),
       onCleanup: 'deleted',
       safe: false,
-      href: '/dashboard/academic/rollout',
+      href: buildDistributeHref({ courseId: a.course_id }),
     });
   }
 

@@ -1,9 +1,7 @@
 'use client';
 
 import { useState, type ReactNode } from 'react';
-import Link from 'next/link';
 import { ArrowPathIcon, CheckCircleIcon, ExclamationTriangleIcon, SparklesIcon } from '@/lib/icons';
-import { buildCurriculumHref } from '@/lib/curriculum/href';
 import { count, releaseHeadline, type ReleaseTermRow } from '@/lib/curriculum/release-plan';
 import type { ReleaseOverview } from '@/lib/server/release-overview';
 
@@ -37,7 +35,9 @@ function stateOf(row: ReleaseTermRow): { words: string; tone: string } {
   }
 }
 
-function TermRow({ row, courseId }: { row: ReleaseTermRow; courseId: string }) {
+type OpenTopics = (place: { year?: number; term?: number }) => void;
+
+function TermRow({ row, onOpenTopics }: { row: ReleaseTermRow; onOpenTopics: OpenTopics }) {
   const state = stateOf(row);
   const head = (
     <span className="flex min-w-0 flex-1 flex-wrap items-baseline justify-between gap-x-3 gap-y-0.5">
@@ -49,7 +49,7 @@ function TermRow({ row, courseId }: { row: ReleaseTermRow; courseId: string }) {
     return (
       <li className="flex min-h-12 items-center gap-3 px-4 py-2.5">
         {head}
-        <Link href={buildCurriculumHref({ courseId, year: row.year, term: row.term })} className="shrink-0 text-xs font-black text-primary hover:underline">Write it</Link>
+        <button type="button" onClick={() => onOpenTopics({ year: row.year, term: row.term })} className="min-h-11 shrink-0 text-sm font-bold text-primary hover:underline">Write it</button>
       </li>
     );
   }
@@ -90,10 +90,11 @@ function Issue({ issue }: { issue: QualityIssue }) {
  * The whole decision on one card: what is new, who gets it, and one button.
  * Everything shown is worked out by the server from the records classes are set up from.
  */
-export function ReleasePlanCard({ plan, quality, courseId, isAdmin, busy, repairing, repairNote, options, onRelease, onShare, onRepair }: {
+export function ReleasePlanCard({ plan, quality, onOpenTopics, isAdmin, busy, repairing, repairNote, options, onRelease, onShare, onRepair }: {
   plan: ReleaseOverview;
   quality: QualityReport;
-  courseId: string;
+  /** Back to the topics, at the term that needs work. */
+  onOpenTopics: OpenTopics;
   isAdmin: boolean;
   busy: boolean;
   repairing: boolean;
@@ -129,7 +130,7 @@ export function ReleasePlanCard({ plan, quality, courseId, isAdmin, busy, repair
       </div>
 
       <ul className="mt-4 divide-y divide-border rounded-2xl border border-border">
-        {plan.rows.map((row) => <TermRow key={`${row.year}-${row.term}`} row={row} courseId={courseId} />)}
+        {plan.rows.map((row) => <TermRow key={`${row.year}-${row.term}`} row={row} onOpenTopics={onOpenTopics} />)}
       </ul>
 
       {reach.length > 0 && (
@@ -160,7 +161,7 @@ export function ReleasePlanCard({ plan, quality, courseId, isAdmin, busy, repair
                   {repairing ? <ArrowPathIcon className="h-4 w-4 animate-spin" /> : <SparklesIcon className="h-4 w-4" />}{repairing ? 'Improving…' : 'Improve these for me'}
                 </button>
               )}
-              <Link href={buildCurriculumHref({ courseId })} className="inline-flex min-h-11 items-center justify-center rounded-xl border border-border px-4 py-2 text-sm font-bold text-foreground hover:bg-muted">Edit them myself</Link>
+              <button type="button" onClick={() => onOpenTopics({})} className="inline-flex min-h-11 items-center justify-center rounded-xl border border-border px-4 py-2 text-sm font-bold text-foreground hover:bg-muted">Edit them myself</button>
             </div>
           </div>
         </details>
@@ -174,9 +175,9 @@ export function ReleasePlanCard({ plan, quality, courseId, isAdmin, busy, repair
 
       <div className="mt-2">
         {(plan.step === 'write' || plan.step === 'missing') && (
-          <Link href={buildCurriculumHref({ courseId, term: plan.rows.find((row) => row.state === 'missing')?.term ?? plan.term })} className={primary}>
-            {plan.step === 'write' ? `Write ${plan.termLabel}` : 'Open the curriculum'}
-          </Link>
+          <button type="button" onClick={() => onOpenTopics({ term: plan.rows.find((row) => row.state === 'missing')?.term ?? plan.term })} className={primary}>
+            {plan.step === 'write' ? `Write ${plan.termLabel}` : 'Open the topics'}
+          </button>
         )}
         {isAdmin && plan.step === 'release' && (
           <button type="button" onClick={onRelease} disabled={busy || repairing || blocked} className={primary}>

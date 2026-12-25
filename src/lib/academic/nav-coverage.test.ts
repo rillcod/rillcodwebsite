@@ -15,8 +15,8 @@ const NAV = readFileSync(
  */
 describe("navigation covers the academic lanes", () => {
   it("links every stage an admin acts on", () => {
-    // Strip the query AND the anchor: certify/distribute/timing are sections of the
-    // single rollout page, so the nav links the page and the stage deep-links the section.
+    // Strip the query AND the anchor: certify/distribute/timing are the release
+    // part of the builder, so the nav links the page and the stage deep-links the part.
     const missing = stepsForRole("admin")
       .map((stage) => stage.href.split("?")[0].split("#")[0])
       .filter((href, index, all) => all.indexOf(href) === index)

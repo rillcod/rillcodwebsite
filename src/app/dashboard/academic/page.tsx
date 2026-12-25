@@ -321,12 +321,12 @@ export default function AcademicSpinePage() {
     ...(isAdmin
       ? [
           {
-            label: "Approved curricula",
+            label: "Curricula released",
             value:
               overview != null
                 ? `${overview.certified_courses}/${overview.central_courses}`
                 : "—",
-            href: "/dashboard/academic/rollout",
+            href: "/dashboard/academic/build",
           },
         ]
       : []),
@@ -532,7 +532,7 @@ export default function AcademicSpinePage() {
                 {overview.ready_to_certify.length > 0 && (
                   <div>
                     <p className="text-xs font-bold text-muted-foreground">
-                      Ready for approval
+                      Ready to release
                     </p>
                     <ul className="mt-2 space-y-1.5">
                       {overview.ready_to_certify.slice(0, 4).map((course) => (
@@ -547,7 +547,7 @@ export default function AcademicSpinePage() {
                               {course.title}
                             </span>
                             <span className="shrink-0 text-[10px] font-black uppercase tracking-widest text-primary">
-                              Review
+                              Release
                             </span>
                           </Link>
                         </li>

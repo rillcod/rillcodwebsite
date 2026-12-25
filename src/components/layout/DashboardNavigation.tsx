@@ -396,16 +396,10 @@ export default function DashboardNavigation() {
             icon: ShieldCheckIcon,
           },
           {
+            // Writing and releasing are one page: the course, then its Release part.
             name: "Curriculum",
             href: "/dashboard/academic/build",
             icon: BookOpenIcon,
-          },
-          {
-            // Certify, distribute and timing were three pages, but publishing already
-            // performs the rollout — they were never three decisions, only three screens.
-            name: "Approve & assign",
-            href: "/dashboard/academic/rollout",
-            icon: ShieldCheckIcon,
           },
           {
             // Setup, not a step. Programmes and courses are created once and then left alone,

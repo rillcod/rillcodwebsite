@@ -17,10 +17,9 @@ describe("canonical academic product model", () => {
     expect(ACADEMIC_WORKFLOW.map((step) => step.label)).toEqual([
       "Overview",
       "Curriculum",
-      "Approve & assign",
       "Plan & teach",
       "Results",
     ]);
-    expect(ACADEMIC_WORKFLOW.map((step) => step.step)).toEqual([0, 1, 2, 3, 4]);
+    expect(ACADEMIC_WORKFLOW.map((step) => step.step)).toEqual([0, 1, 2, 3]);
   });
 });

@@ -3,73 +3,63 @@
 import { useState, useEffect, useCallback, useMemo, useRef } from "react";
 import { useAuth } from "@/contexts/auth-context";
 import { useAcademicYear } from "@/contexts/academic-year-context";
-import { useRouter, useSearchParams } from "next/navigation";
+import { useSearchParams } from "next/navigation";
 import Link from "next/link";
 import { toast } from "react-hot-toast";
-import { createClient } from "@/lib/supabase/client";
-import { engagementTables } from "@/types/engagement";
 import {
-  BookOpenIcon,
-  SparklesIcon,
-  XMarkIcon,
+  ArrowPathIcon,
+  CalendarDaysIcon,
+  CheckCircleIcon,
   ChevronDownIcon,
   ChevronRightIcon,
-  ClipboardDocumentListIcon,
-  DocumentTextIcon,
-  CheckCircleIcon,
   ClockIcon,
-  AcademicCapIcon,
-  UserGroupIcon,
   ExclamationTriangleIcon,
-  ArrowPathIcon,
-  PrinterIcon,
-  PencilIcon,
-  ChartBarIcon,
-  BoltIcon,
-  InformationCircleIcon,
-  RocketLaunchIcon,
-  ArrowRightIcon,
-  StarIcon,
-  EyeIcon,
-  MagnifyingGlassIcon,
-  PlusIcon,
-  CalendarDaysIcon,
-  TrashIcon,
-  BuildingOfficeIcon,
-  LockClosedIcon,
-  ArrowDownTrayIcon,
-  ShieldCheckIcon,
   DocumentDuplicateIcon,
-  BellIcon,
-  RectangleStackIcon,
+  EyeIcon,
+  LockClosedIcon,
+  MagnifyingGlassIcon,
+  PencilIcon,
+  PrinterIcon,
+  SparklesIcon,
+  TrashIcon,
+  XMarkIcon,
 } from "@/lib/icons";
-import { motion, AnimatePresence } from "framer-motion";
 import BodyPortal from "@/components/ui/BodyPortal";
 import { MOBILE_PAGE_BOTTOM } from "@/components/mobile/mobile-styles";
-import { buildAddLessonQueryFromCurriculum } from "@/lib/curriculum/add-lesson-from-curriculum";
 import {
-  buildCertifyHref,
+  buildReleaseHref,
   buildClassTeachingHref,
   buildCurriculumHref,
 } from "@/lib/curriculum/href";
-import {
-  SyllabusPreview,
-  type SyllabusContent,
-  type SyllabusPreviewRole,
-} from "@/components/curriculum/SyllabusPreview";
 import { MasterCurriculumRoster } from "@/components/curriculum/MasterCurriculumRoster";
 import { CurriculumBuildingBlockInspector } from "@/components/curriculum/CurriculumBuildingBlockInspector";
-import {
-  SchoolAlignedCurriculumRoadmap,
-  type CalendarChildOption,
-  type CalendarSchoolOption,
-} from "@/components/curriculum/SchoolAlignedCurriculumRoadmap";
+import type { CalendarSchoolOption } from "@/components/curriculum/SchoolAlignedCurriculumRoadmap";
 import {
   normalizeSchoolTermCalendar,
   type CanonicalAcademicTermRow,
   type SchoolDeliveryTiming,
 } from "@/lib/curriculum/school-calendar-alignment";
-import { CurriculumPrintDoc } from "@/components/curriculum/CurriculumPrintDoc";
+import { WeekWindow } from "@/components/curriculum/WeekWindow";
+import {
+  applyWeekDraft,
+  findWeek,
+  hasLesson,
+  openingPlace,
+  replaceWeek,
+  weekDraft,
+  weekSections,
+  weekSheetHTML,
+  yearOf,
+  type WeekDraft,
+  type WeekPlace,
+} from "@/lib/curriculum/week-edit";
+import { withReview, type WeekAsk } from "@/lib/curriculum/week-ai";
+import { readyTerm, readyTermText, suggestTrack } from "@/lib/curriculum/ready-topics";
+import { ReadyTopics, useReadyRows } from "@/components/curriculum/ReadyTopics";
+import { ReleaseWorkspace, type ReleaseStart } from "@/components/curriculum/ReleaseWorkspace";
+import { checkCourse } from "@/lib/curriculum/course-check";
+import { ClassProgress } from "@/components/curriculum/ClassProgress";
+import { weekKind } from "@/lib/academic/term-scheme";
 import {
   CurriculumOverviewPrintDoc,
   DEFAULT_PRINT_OPTIONS,
@@ -79,17 +69,14 @@ import {
   OfficialDirectionStatus,
   type OfficialRelease,
   type ReleaseWaiting,
-  type OfficialAdoption,
 } from "@/components/curriculum/OfficialDirectionStatus";
+import { printHtml, printWhenReady } from "@/lib/print/print-document";
 import { extractPdfText } from "@/lib/pdf/extract-text";
 import {
   liveAcademicSession,
   termNumberFromLabel,
 } from "@/lib/reports/academic-period";
 import { describeWriting, getCurriculumGenerationDefaults } from "@/lib/curriculum/generationDefaults";
-// One spelling of term and programme wording, shared with the direction API,
-// the readiness sweep and the printed reports.
-import { humanProgrammeYear, humanTermLabel } from "@/lib/curriculum/humanLabels";
 
 // Nigerian term labels
 const TERM_LABEL: Record<number, string> = {
@@ -106,12 +93,6 @@ function getProgrammeTerm(
 ): number {
   return ((nationalTerm - programStartTerm + 3) % 3) + 1;
 }
-
-const PROGRAMME_TERM_THEME: Record<number, string> = {
-  1: "Foundations",
-  2: "Application",
-  3: "Innovation",
-};
 
 function getCurrentTerm(): number {
   return parseInt(termNumberFromLabel(liveAcademicSession().termLabel), 10);
@@ -181,63 +162,23 @@ function termWeekOneMonday(
   return week1Mon;
 }
 
-// Returns the Mon–Fri date range for a given week number within a term
-function weekDateRange(
-  termNum: string | number,
-  weekNum: number,
-  academicYear: string,
-  termStartDate?: string
-): { start: string; end: string } | null {
-  const week1Mon = termWeekOneMonday(termNum, academicYear, termStartDate);
-  if (!week1Mon) return null;
-  const weekMon = new Date(week1Mon);
-  weekMon.setDate(weekMon.getDate() + (weekNum - 1) * 7);
-  const weekFri = new Date(weekMon);
-  weekFri.setDate(weekFri.getDate() + 4);
-  const fmt = (d: Date) =>
-    d.toLocaleDateString("en-GB", { day: "numeric", month: "short" });
-  return { start: fmt(weekMon), end: fmt(weekFri) };
+/** "18 to 22 Jan", the school days of the week that begins on this Monday. */
+function weekDates(monday: Date): string {
+  const friday = new Date(monday.getFullYear(), monday.getMonth(), monday.getDate() + 4);
+  const month = (d: Date) => d.toLocaleDateString("en-GB", { month: "short" });
+  return month(monday) === month(friday)
+    ? `${monday.getDate()} to ${friday.getDate()} ${month(friday)}`
+    : `${monday.getDate()} ${month(monday)} to ${friday.getDate()} ${month(friday)}`;
 }
 
 // ── Types ────────────────────────────────────────────────────────────────────
-type WeekType = "lesson" | "assessment" | "examination";
-type TrackStatus = "pending" | "in_progress" | "completed" | "skipped";
-
-interface LessonPlan {
-  duration_minutes: number;
-  objectives: string[];
-  teacher_activities: string[];
-  student_activities: string[];
-  classwork: { title: string; instructions: string; materials: string[] };
-  assignment: { title: string; instructions: string; due: string };
-  project: {
-    title: string;
-    description: string;
-    deliverables: string[];
-  } | null;
-  resources: string[];
-  engagement_tips: string[];
-}
-
-interface AssessmentPlan {
-  type: string;
-  title: string;
-  coverage: string[];
-  format: string;
-  duration_minutes: number;
-  scoring_guide: string;
-  teacher_prep: string[];
-  sample_questions?: string[];
-}
-
 interface CurriculumWeek {
   week: number;
-  type: WeekType;
+  type?: string | null;
   topic: string;
   subtopics?: string[];
-  lesson_plan?: LessonPlan;
-  assessment_plan?: AssessmentPlan;
-  termNumber?: number;
+  lesson_plan?: Record<string, any> | null;
+  assessment_plan?: Record<string, any> | null;
 }
 
 interface CurriculumTerm {
@@ -249,13 +190,6 @@ interface CurriculumTerm {
   start_date?: string;
 }
 
-interface NotificationSettings {
-  mode: "all" | "every_n" | "specific" | "none";
-  channels: ("whatsapp" | "email")[];
-  every_n?: number;
-  specific_weeks?: number[];
-}
-
 interface CurriculumContent {
   course_title: string;
   overview: string;
@@ -264,7 +198,6 @@ interface CurriculumContent {
   assessment_strategy: string;
   materials_required: string[];
   recommended_tools: string[];
-  notification_settings?: NotificationSettings;
   description?: string | null;
   metadata?: { program_start_term?: number; [key: string]: unknown };
 }
@@ -275,28 +208,17 @@ interface CurriculumDoc {
   content: CurriculumContent;
   version: number;
   created_at: string;
-  /**
-   * Teacher-controlled publish flag. When true, the curriculum is
-   * visible to the assigned school, its students and their parents.
-   * Default at creation is false so the teacher can review & preview
-   * before sharing.
-   */
+  /** Only used by a copy written for one school. The shared one reaches schools by release. */
   is_visible_to_school?: boolean;
+  /** null = for all schools. */
   school_id?: string | null;
-  /** Joined from schools — which partner this row belongs to (null = platform template). */
   schools?: { id: string; name: string } | null;
-  /** High-level summary of this implementation (e.g. "2026 Innovation Track"). */
-  description?: string | null;
 }
 
 interface WeekTracking {
-  id: string;
   term_number: number;
   week_number: number;
-  status: TrackStatus;
-  teacher_notes?: string;
-  actual_date?: string;
-  completed_at?: string;
+  status: "pending" | "in_progress" | "completed" | "skipped";
   /** On the shared curriculum: how many classes have been taught this week. */
   classes_taught?: number;
 }
@@ -304,61 +226,26 @@ interface WeekTracking {
 interface Course {
   id: string;
   title: string;
-  is_active: boolean;
+  is_active?: boolean;
   program_id?: string | null;
 }
 interface Program {
   id: string;
   name: string;
   courses: Course[];
-  progression_policy?: Record<string, unknown> | null;
 }
 
 // ── Constants ────────────────────────────────────────────────────────────────
-const WEEK_META: Record<WeekType, { label: string; color: string; icon: any }> =
-  {
-    lesson: {
-      label: "Lesson",
-      color: "text-primary bg-primary/10 border-primary/30",
-      icon: BookOpenIcon,
-    },
-    assessment: {
-      label: "Assessment",
-      color: "text-amber-600 dark:text-amber-400  bg-amber-500/10  border-amber-500/30",
-      icon: ClipboardDocumentListIcon,
-    },
-    examination: {
-      label: "Examination",
-      color: "text-rose-600 dark:text-rose-400   bg-rose-500/10   border-rose-500/30",
-      icon: DocumentTextIcon,
-    },
-  };
+const KIND_LABEL: Record<string, string> = { test: "Test", exam: "Exam", project: "Project" };
 
-const TRACK_META: Record<
-  TrackStatus,
-  { label: string; color: string; icon: any }
-> = {
-  pending: {
-    label: "Not taught yet",
-    color: "text-muted-foreground",
-    icon: ClockIcon,
-  },
-  in_progress: {
-    label: "In Progress",
-    color: "text-primary",
-    icon: ArrowPathIcon,
-  },
-  completed: {
-    label: "Completed",
-    color: "text-emerald-600 dark:text-emerald-400",
-    icon: CheckCircleIcon,
-  },
-  skipped: {
-    label: "Skipped",
-    color: "text-muted-foreground",
-    icon: ExclamationTriangleIcon,
-  },
-};
+const LAST_COURSE_KEY = "curriculum.lastCourse.v1";
+
+const BUTTON =
+  "inline-flex min-h-11 items-center justify-center gap-1.5 rounded-xl border border-border bg-background px-3.5 text-sm font-bold text-foreground transition-colors hover:bg-muted disabled:opacity-50";
+const MAIN_BUTTON =
+  "inline-flex min-h-11 items-center justify-center gap-1.5 rounded-xl bg-primary px-4 text-sm font-bold text-primary-foreground transition-opacity hover:opacity-90 disabled:opacity-50";
+const MENU_ITEM =
+  "flex min-h-11 w-full items-center gap-2.5 rounded-lg px-3 text-left text-sm font-bold text-foreground transition-colors hover:bg-muted disabled:opacity-50";
 
 const INPUT_CLS =
   "w-full px-3 py-2.5 text-sm border border-border bg-background text-foreground rounded focus:outline-none focus:border-primary transition-colors placeholder:text-muted-foreground";
@@ -386,38 +273,75 @@ const GRADE_LEVEL_OPTIONS = [
 const GRADE_SCOPE_STORAGE_KEY = "curriculum.gradeByScope.v1";
 
 type WriteState = "waiting" | "writing" | "written" | "failed";
+type Place = { year?: number | null; term?: number | null; week?: number | null };
+
+function rememberedPlace(courseId: string): Place {
+  try {
+    const saved = JSON.parse(window.localStorage.getItem(LAST_COURSE_KEY) || "{}");
+    return saved.courseId === courseId
+      ? { year: saved.activeYear, term: saved.activeTerm, week: saved.activeWeek }
+      : {};
+  } catch {
+    return {};
+  }
+}
 
 // ── Main Page ────────────────────────────────────────────────────────────────
+// Only the Academic Office opens this page. Teachers, schools and families read the
+// same topics from the Scheme of Work, from the edition released to them.
 export default function CurriculumPage() {
   const { profile, isLoading: authLoading, profileLoading } = useAuth();
-  const {
-    academicYear,
-    yearOptions,
-    setAcademicYear: setGlobalAcademicYear,
-    termCalendar,
-  } = useAcademicYear();
-  const router = useRouter();
+  const { academicYear, termCalendar } = useAcademicYear();
   const searchParams = useSearchParams();
+  const isAdmin = profile?.role === "admin";
+
+  // ── What is on the page ──
   const [programs, setPrograms] = useState<Program[]>([]);
-  // Which courses already have a curriculum / official edition, so the catalogue can
-  // show where the gaps are instead of making you open each course to find out.
-  const [coverage, setCoverage] = useState<Record<string, { drafts: number; official: boolean; retiredOnly: boolean }>>({});
-  // Narrow the catalogue to what is actually being worked on right now.
-  const [coverageFilter, setCoverageFilter] = useState<"all" | "written" | "missing">("all");
-  const [expandedPrograms, setExpandedPrograms] = useState<Set<string>>(
-    new Set()
-  );
+  const [loadingPrograms, setLoadingPrograms] = useState(true);
   const [selectedProgram, setSelectedProgram] = useState<Program | null>(null);
   const [selectedCourse, setSelectedCourse] = useState<Course | null>(null);
   const [curriculum, setCurriculum] = useState<CurriculumDoc | null>(null);
+  /** Every copy of this course: the one for all schools, and any written for one school. */
+  const [curriculumList, setCurriculumList] = useState<CurriculumDoc[]>([]);
+  const [allCurricula, setAllCurricula] = useState<any[]>([]);
   const [tracking, setTracking] = useState<WeekTracking[]>([]);
-  const [activeTerm, setActiveTerm] = useState<number>(1);
+  const [implementationList, setImplementationList] = useState<any[]>([]);
   const [activeYear, setActiveYear] = useState<number>(1);
-  const [activeWeek, setActiveWeek] = useState<CurriculumWeek | null>(null);
-  // "Today" is resolved after mount only — reading the clock during render
+  /** 0 = every term of the year. */
+  const [activeTerm, setActiveTerm] = useState<number>(1);
+  const [openWeek, setOpenWeek] = useState<WeekPlace | null>(null);
+  const [view, setView] = useState<"topics" | "release" | "library" | "dates">("topics");
+  /** Which part of the release a link asked for. */
+  const [releaseStart, setReleaseStart] = useState<ReleaseStart>("release");
+  /** Goes up when something was released, so what the page says about it is read again. */
+  const [releaseTurn, setReleaseTurn] = useState(0);
+  const [loadingCurr, setLoadingCurr] = useState(true);
+  const [loadError, setLoadError] = useState("");
+  // "Today" is resolved after mount only: reading the clock during render
   // would make the server and client markup disagree.
   const [todayLocal, setTodayLocal] = useState<Date | null>(null);
-  const [loadingCurr, setLoadingCurr] = useState(false);
+
+  // ── Course list ──
+  const [catalogQuery, setCatalogQuery] = useState("");
+  const [openPrograms, setOpenPrograms] = useState<Set<string>>(new Set());
+  const [coursesOpen, setCoursesOpen] = useState(false);
+
+  // ── Small windows and menus ──
+  const [showMenu, setShowMenu] = useState(false);
+  /** The course details being changed, or null when that form is closed. */
+  const [details, setDetails] = useState<{ title: string; start: number; note: string } | null>(null);
+  /** The school chosen for a copy of its own, or null when that window is closed. */
+  const [copyFor, setCopyFor] = useState<string | null>(null);
+  /** Words waiting in the week window, such as a review of something learners found hard. */
+  const [weekStart, setWeekStart] = useState<WeekDraft | null>(null);
+  /** Which courses schools already have. */
+  const [released, setReleased] = useState<Set<string> | null>(null);
+  const [saving, setSaving] = useState(false);
+  const [showPrintOptions, setShowPrintOptions] = useState(false);
+  const [printOptions, setPrintOptions] = useState<PrintSectionOptions>(DEFAULT_PRINT_OPTIONS);
+  const [exportingPdf, setExportingPdf] = useState(false);
+
+  // ── Writing with AI ──
   const [showGenerate, setShowGenerate] = useState(false);
   const [showSchoolScopeException, setShowSchoolScopeException] =
     useState(false);
@@ -428,102 +352,25 @@ export default function CurriculumPage() {
   const [writeDone, setWriteDone] = useState<{
     written: string[];
     attention: string[];
-    releaseHref: string | null;
+    canRelease: boolean;
   } | null>(null);
   const stopWriting = useRef(false);
   const [stopAsked, setStopAsked] = useState(false);
+  /** Where the topics come from: the assistant's own choice, our library, or a document. */
+  const [startFrom, setStartFrom] = useState<"assistant" | "ready" | "pdf">("assistant");
+  const [track, setTrack] = useState<number | null>(null);
+  const readyRows = useReadyRows(startFrom === "ready" ? track : null);
   const [sourceText, setSourceText] = useState("");
   const [sourceName, setSourceName] = useState("");
   const [extractingPdf, setExtractingPdf] = useState(false);
   const [extractMsg, setExtractMsg] = useState("");
-  const [expandedTerms, setExpandedTerms] = useState<Set<number>>(new Set([1]));
-  const [resettingTerm, setResettingTerm] = useState<number | null>(null);
-  const [resettingAll, setResettingAll] = useState(false);
-  const [showcaseCount, setShowcaseCount] = useState<number | null>(null);
-  const [exportingPdf, setExportingPdf] = useState(false);
-  const [currentCourseId, setCurrentCourseId] = useState<string | null>(null);
 
-  // ── Curriculum list and readable overview state ──
-  const [allCurricula, setAllCurricula] = useState<any[]>([]);
-  const [curriculumViewMode, setCurriculumViewMode] = useState<
-    'roster' | 'inspector' | 'builder'
-  >('builder');
-
-  const loadAllCurricula = useCallback(async () => {
-    try {
-      const res = await fetch('/api/curricula', { cache: 'no-store' });
-      const json = await res.json();
-      if (res.ok && Array.isArray(json.data)) {
-        setAllCurricula(json.data);
-      }
-    } catch (e) {
-      console.error('Failed to load master curricula roster:', e);
-    }
-  }, []);
-
-  useEffect(() => {
-    if (profile) {
-      void loadAllCurricula();
-    }
-  }, [profile, loadAllCurricula]);
-
-  useEffect(() => {
-    if (profile?.role === "student" && profile?.class_id) {
-      const supabase = createClient();
-      supabase
-        .from("classes")
-        .select("current_course_id")
-        .eq("id", profile.class_id)
-        .maybeSingle()
-        .then(({ data }) => {
-          if (data?.current_course_id) {
-            setCurrentCourseId(data.current_course_id);
-          }
-        });
-    }
-  }, [profile]);
-
-  useEffect(() => {
-    if (selectedCourse) {
-      void loadShowcaseCount();
-    }
-  }, [selectedCourse, curriculum?.id]);
-
-  async function loadShowcaseCount() {
-    try {
-      const supabase = createClient();
-      const { count } = await engagementTables
-        .showcase(supabase)
-        .select("*", { count: "exact", head: true })
-        .eq("course_name", selectedCourse?.title || "");
-      setShowcaseCount(count);
-    } catch {
-      setShowcaseCount(0);
-    }
-  }
-  const [creatingCbt, setCreatingCbt] = useState(false);
-  const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false);
-
-  // Official curriculum engine status (release + school adoption) for the
-  // selected course — powers the OfficialDirectionStatus banner.
   const [officialStatus, setOfficialStatus] = useState<{
     loading: boolean;
     release: OfficialRelease | null;
-    adoption: OfficialAdoption | null;
-    isSchoolScoped: boolean;
     /** What the office has written but schools do not have yet. */
     waiting?: ReleaseWaiting | null;
-  }>({ loading: false, release: null, adoption: null, isSchoolScoped: false });
-  // Teacher-controlled "show to school" gate + cross-role preview modal
-  const [publishing, setPublishing] = useState(false);
-  const [showHelp, setShowHelp] = useState(false);
-  const [showAdvancedCurriculumControls, setShowAdvancedCurriculumControls] =
-    useState(false);
-  const [showBuilderMenu, setShowBuilderMenu] = useState(false);
-  const [previewRole, setPreviewRole] = useState<SyllabusPreviewRole | null>(
-    null
-  );
-  const [loadError, setLoadError] = useState("");
+  }>({ loading: false, release: null });
   const [deleting, setDeleting] = useState(false);
   const [deleteError, setDeleteError] = useState("");
   // What is actually holding this copy — itemised, so the blockers can be seen and
@@ -557,69 +404,12 @@ export default function CurriculumPage() {
     };
   } | null>(null);
   const [blockersLoading, setBlockersLoading] = useState(false);
-  const [cloning, setCloning] = useState(false);
-  const [showCloneModal, setShowCloneModal] = useState<{
-    curriculumId: string;
-  } | null>(null);
-  const [cloneTargetSchool, setCloneTargetSchool] = useState("");
 
-  // Term start date state
-  const [termStartDates, setTermStartDates] = useState<Record<number, string>>(
-    {}
-  );
-  const [editingTermDate, setEditingTermDate] = useState<number | null>(null);
-  const [termDateDraft, setTermDateDraft] = useState("");
-  const [savingTermDate, setSavingTermDate] = useState(false);
-
-  // Notification settings state
-  const [showNotifSettings, setShowNotifSettings] = useState(false);
-  const [savingNotifSettings, setSavingNotifSettings] = useState(false);
-  const [notifSettingsDraft, setNotifSettingsDraft] =
-    useState<NotificationSettings>({ mode: "all", channels: ["whatsapp"] });
-
-  // Version edit states
-  const [showEditVersionModal, setShowEditVersionModal] = useState(false);
-  const [editVersionNumber, setEditVersionNumber] = useState<number | string>(
-    ""
-  );
-  const [editVersionDesc, setEditVersionDesc] = useState("");
-  const [savingVersionDetails, setSavingVersionDetails] = useState(false);
-
-  // Term title edit states
-  const [editingTermTitle, setEditingTermTitle] = useState(false);
-  const [editTermTitleVal, setEditTermTitleVal] = useState("");
-  const [savingTermTitle, setSavingTermTitle] = useState(false);
-
-  /** Filter sidebar programs / courses (builder mode). */
-  const [catalogQuery, setCatalogQuery] = useState("");
-  /** All syllabus rows for the selected course (global vs school-scoped, versions). */
-  const [curriculumList, setCurriculumList] = useState<CurriculumDoc[]>([]);
-  /** Last visited course — restored from localStorage so teachers don't lose their place. */
-  const [lastVisited, setLastVisited] = useState<{
-    progId: string;
-    progName: string;
-    courseId: string;
-    courseTitle: string;
-    activeYear?: number;
-    activeTerm?: number;
-    activeWeek?: number | null;
-  } | null>(null);
-  const restoredCurriculumLocation = useRef<string | null>(null);
-  /** Courses that have at least one saved curriculum — tracked per session as courses are loaded. */
-  const [coursesWithCurricula, setCoursesWithCurricula] = useState<Set<string>>(
-    new Set()
-  );
-  /** Schools the teacher (or admin) can scope a new syllabus to — from GET /api/schools */
+  /** Schools a separate copy can be written for. */
   const [assignedSchools, setAssignedSchools] = useState<
     { id: string; name: string }[]
   >([]);
-  const [schoolScopedProgramIds, setSchoolScopedProgramIds] = useState<
-    string[]
-  >([]);
-  /**
-   * POST /api/curricula body: `school_id: null` = platform, else UUID for that school.
-   * One row per (course, school) in the database.
-   */
+  /** `platform` = for all schools, else one school's id. One row per (course, school). */
   const [generateScope, setGenerateScope] = useState<"platform" | string>(
     "platform"
   );
@@ -627,7 +417,6 @@ export default function CurriculumPage() {
   const [gradeByScope, setGradeByScope] = useState<Record<string, string>>({
     platform: "JSS1",
   });
-  // Form state for generation modal
   const [form, setForm] = useState({
     grade_level: "JSS1",
     subject_area: "",
@@ -659,155 +448,12 @@ export default function CurriculumPage() {
     );
   }
 
-  // Content footprint: all existing content for this class/course — passed to AI to prevent repetition
-  const [qaContentFootprint, setQaContentFootprint] = useState<{
-    weekCoverage: {
-      progTerm: number;
-      week: number;
-      topic: string;
-      objectives: string[];
-      assignmentTitle?: string;
-      projectTitle?: string;
-    }[];
-    assignmentTitles: string[];
-    flashcardDeckTitles: string[];
-    lessonTitles: string[];
-  } | null>(null);
-
-  // Optional QA week spine: show DB template + class rotation preview before apply
-  const [qaSpineOpen, setQaSpineOpen] = useState(false);
-  const [implementationList, setImplementationList] = useState<any[]>([]);
-  const [printMode, setPrintMode] = useState<"week" | "overview">("week");
-  const [showPrintOptions, setShowPrintOptions] = useState(false);
-  const [printOptions, setPrintOptions] = useState<PrintSectionOptions>(
-    DEFAULT_PRINT_OPTIONS
-  );
-  // For teachers with multiple classes using this syllabus — which class context to track against
-  const [selectedPlanId, setSelectedPlanId] = useState<string>("");
-  const [deletingImpl, setDeletingImpl] = useState<string | null>(null);
-  const [qaTmplLoading, setQaTmplLoading] = useState(false);
-  const [qaTmplErr, setQaTmplErr] = useState("");
-  const [qaTmplMeta, setQaTmplMeta] = useState<{
-    total: number;
-    weeks_per_lane: Record<string, number>;
-  } | null>(null);
-  const [qaTmplRows, setQaTmplRows] = useState<
-    Array<{
-      week_index: number;
-      lane_index: number;
-      topic: string;
-      year_number?: number;
-      term_number?: number;
-      week_number?: number;
-    }>
-  >([]);
-  const [qaInspectLane, setQaInspectLane] = useState(1);
-  const [qaClassOptions, setQaClassOptions] = useState<
-    {
-      id: string;
-      name: string;
-      program_id: string | null;
-      qa_grade_key?: string | null;
-      qa_track_hint?: string | null;
-      qa_spine_lane?: number | null;
-    }[]
-  >([]);
-  const [qaClassId, setQaClassId] = useState("");
-  const [qaClassGradeMode, setQaClassGradeMode] = useState<
-    "optional" | "compulsory"
-  >("optional");
-  const [qaClassModeSaving, setQaClassModeSaving] = useState(false);
-  const [qaClassModeErr, setQaClassModeErr] = useState("");
-  const [qaYear, setQaYear] = useState(1);
-  const [qaLaneOverride, setQaLaneOverride] = useState(0);
-  const [qaOverwrite, setQaOverwrite] = useState(false);
-  const [qaPreviewLoading, setQaPreviewLoading] = useState(false);
-  const [qaPreviewErr, setQaPreviewErr] = useState("");
-  const [qaPreviewStamp, setQaPreviewStamp] = useState("");
-  const [qaPreviewData, setQaPreviewData] = useState<{
-    path_offset: number;
-    lane_index: number;
-    lane_source: string;
-    program_start_term: number;
-    fallback_used: boolean;
-    used_program_id: string | null;
-    terms: {
-      term: number;
-      national_term: number;
-      weeks: { week: number; topic: string; spine_week: number }[];
-    }[];
-  } | null>(null);
-  const [qaApplyLoading, setQaApplyLoading] = useState(false);
-  const [qaApplyErr, setQaApplyErr] = useState("");
-  // Lane Intelligence: performance-based lane suggestion
-  const [qaLaneSuggestion, setQaLaneSuggestion] = useState<{
-    current_lane: number;
-    current_label: string;
-    suggested_lane: number;
-    suggested_label: string;
-    avg_score: number | null;
-    submission_count: number;
-    assignment_avg: number | null;
-    cbt_avg: number | null;
-    direction: "up" | "down" | "stay";
-    narrative: string;
-    weak_topics: Array<{ title: string; avg_score: number; count: number }>;
-    score_distribution: {
-      excelling: number;
-      developing: number;
-      struggling: number;
-    };
-  } | null>(null);
-  const [qaLaneSuggestLoading, setQaLaneSuggestLoading] = useState(false);
-  // Inline topic edits made in preview before applying
-  const [qaPreviewEdits, setQaPreviewEdits] = useState<Record<string, string>>(
-    {}
-  );
-  // Per-week and full-term AI regeneration
-  const [qaWeekRegenLoading, setQaWeekRegenLoading] = useState<string | null>(
-    null
-  );
-  const [qaSpineRegenLoading, setQaSpineRegenLoading] = useState(false);
-  const [qaSpineRegenNote, setQaSpineRegenNote] = useState("");
-  const [qaSpineRegenProgress, setQaSpineRegenProgress] = useState<
-    string | null
-  >(null);
-  // Missed-topic recovery
-  const [qaRecoveryChecked, setQaRecoveryChecked] = useState<Set<string>>(
-    new Set()
-  );
-  const [qaRecoveryEditTopics, setQaRecoveryEditTopics] = useState<
-    Record<string, string>
-  >({});
-  const [qaRecoveryTargetTerm, setQaRecoveryTargetTerm] = useState(1);
-  const [qaRecoveryInjecting, setQaRecoveryInjecting] = useState(false);
-  const [editingProgramStartTerm, setEditingProgramStartTerm] = useState(false);
-  const [programStartTermDraft, setProgramStartTermDraft] = useState<number>(1);
-  const [savingProgramStartTerm, setSavingProgramStartTerm] = useState(false);
-  const [editingWeekKey, setEditingWeekKey] = useState<string | null>(null); // "termN-weekN"
-  const [editWeekTopic, setEditWeekTopic] = useState("");
-  const [editWeekSubtopics, setEditWeekSubtopics] = useState("");
-  const [savingWeek, setSavingWeek] = useState(false);
-  const [editingWeekContent, setEditingWeekContent] = useState(false);
-  const [weekPlanDraft, setWeekPlanDraft] = useState<LessonPlan | null>(null);
-  const [weekAssessmentDraft, setWeekAssessmentDraft] =
-    useState<AssessmentPlan | null>(null);
-  const [savingWeekContent, setSavingWeekContent] = useState(false);
-  // Stable ref so the programs useEffect can call loadCurriculum before it's declared.
-  const loadCurriculumRef = useRef<
-    ((courseId: string, hintPst?: number) => Promise<void>) | null
-  >(null);
-
-  // Per-school calendar & timing alignment (Admin / multi-school Teacher switcher,
-  // Partner School, Student, and Parent child-scoped school calendar).
+  // ── Dates: the standard calendar, or one school's when it was chosen on the dates view ──
   const [selectedCalendarSchoolId, setSelectedCalendarSchoolId] = useState<string>(
     () => searchParams.get("school_id") || ""
   );
-  const [selectedChildId, setSelectedChildId] = useState<string>("");
-  const [learnerViewTab, setLearnerViewTab] = useState<"roadmap" | "term">("roadmap");
   const [calendarContext, setCalendarContext] = useState<{
     schools: CalendarSchoolOption[];
-    children: CalendarChildOption[];
     selectedSchoolId: string | null;
     selectedSchoolName: string | null;
     academicSession: string;
@@ -817,22 +463,20 @@ export default function CurriculumPage() {
   } | null>(null);
 
   useEffect(() => {
-    if (searchParams.get("view") === "roadmap") {
-      setCurriculumViewMode("inspector");
-    }
-    const qsSchool = searchParams.get("school_id");
-    if (qsSchool) {
-      setSelectedCalendarSchoolId(qsSchool);
+    const wanted = searchParams.get("view");
+    if (wanted === "roadmap") setView("dates");
+    if (wanted === "release" || wanted === "schools" || wanted === "timing") {
+      if (wanted !== "release") setReleaseStart(wanted);
+      setView("release");
     }
   }, [searchParams]);
 
+  const selectedCourseId = selectedCourse?.id;
   useEffect(() => {
-    if (!profile) return;
+    if (!profile || !selectedCourseId) return;
     let cancelled = false;
-    const params = new URLSearchParams();
+    const params = new URLSearchParams({ course_id: selectedCourseId });
     if (selectedCalendarSchoolId) params.set("school_id", selectedCalendarSchoolId);
-    if (selectedChildId) params.set("child_id", selectedChildId);
-    if (selectedCourse?.id) params.set("course_id", selectedCourse.id);
     fetch(`/api/curricula/school-calendar?${params.toString()}`, {
       cache: "no-store",
     })
@@ -842,7 +486,6 @@ export default function CurriculumPage() {
         const d = json.data;
         setCalendarContext({
           schools: d.schools ?? [],
-          children: d.children ?? [],
           selectedSchoolId: d.selectedSchoolId ?? null,
           selectedSchoolName: d.selectedSchoolName ?? null,
           academicSession: d.academicSession || academicYear,
@@ -850,75 +493,69 @@ export default function CurriculumPage() {
           academicTerms: d.academicTerms ?? [],
           schedule: d.schedule ?? null,
         });
-        if (!selectedChildId && Array.isArray(d.children) && d.children[0]?.id) {
-          setSelectedChildId(d.children[0].id);
-        }
       })
       .catch(() => {
-        /* fallback to AcademicYearContext */
+        /* the standard calendar still shows */
       });
     return () => {
       cancelled = true;
     };
-  }, [
-    profile,
-    selectedCalendarSchoolId,
-    selectedChildId,
-    selectedCourse?.id,
-    academicYear,
-  ]);
+  }, [profile, selectedCalendarSchoolId, selectedCourseId, academicYear]);
 
   const effectiveSchoolAcademicYear =
     calendarContext?.academicSession || academicYear;
   const effectiveSchoolTermCalendar =
     (calendarContext?.termCalendar as any) || termCalendar;
 
-  // Programme start term: uses the active school's delivery schedule entryTerm when
-  // viewing a specific school's calendar, otherwise curriculum metadata PST.
+  // The term a course begins in: the school's own delivery plan first, else the curriculum's.
   const effectiveProgramStartTerm = useMemo(() => {
     const schedEntry = Number(calendarContext?.schedule?.entryTerm ?? 0);
-    if ([1, 2, 3].includes(schedEntry)) return schedEntry as 1 | 2 | 3;
-    const contentPst = curriculum?.content?.metadata?.program_start_term;
-    return ([1, 2, 3].includes(Number(contentPst)) ? Number(contentPst) : 1) as
-      | 1
-      | 2
-      | 3;
+    if ([1, 2, 3].includes(schedEntry)) return schedEntry;
+    const contentPst = Number(curriculum?.content?.metadata?.program_start_term);
+    return [1, 2, 3].includes(contentPst) ? contentPst : 1;
   }, [
     calendarContext?.schedule?.entryTerm,
     curriculum?.content?.metadata?.program_start_term,
   ]);
 
-  const isAdmin = profile?.role === "admin";
-  const isTeacher = profile?.role === "teacher";
-  const isStudent = profile?.role === "student";
-  const isParent = profile?.role === "parent";
-  const isSchool = profile?.role === "school";
-  // Authoring the curriculum source is the Academic Office's job: it is one
-  // official edition shared by every school, so a teacher or a partner school
-  // writing into it would change what other schools teach. They adapt delivery
-  // on the class plan instead, which is per class and cannot leak sideways.
-  const canGenerate = isAdmin;
-  const canModifyCurriculum = isAdmin;
-  // Recording what has been taught is delivery, not authoring, so it stays open
-  // to the people doing the teaching.
-  const canTrack = isAdmin || isTeacher || isSchool;
-  const canPublish = isAdmin;
-  // Students & parents get a clean read-only syllabus (no builder chrome).
-  const learnerMode = isStudent || isParent;
-  // Teachers and partner schools read the official weekly curriculum in the same
-  // structured Term → Week → Lesson Guide workspace (with authoring actions gated to Admin).
-  const isCurriculumReader = isTeacher || isSchool;
-  const viewMode: "roster" | "inspector" | "builder" = curriculumViewMode;
+  const loadAllCurricula = useCallback(async () => {
+    try {
+      const res = await fetch("/api/curricula", { cache: "no-store" });
+      const json = await res.json();
+      if (res.ok && Array.isArray(json.data)) setAllCurricula(json.data);
+    } catch {
+      /* the library is a shortcut: the course list still works without it */
+    }
+  }, []);
+  useEffect(() => {
+    if (profile) void loadAllCurricula();
+  }, [profile, loadAllCurricula]);
+
+  useEffect(() => {
+    if (!isAdmin) return;
+    fetch("/api/curricula/coverage")
+      .then((r) => (r.ok ? r.json() : null))
+      .then((json) => {
+        const rows = Object.entries((json?.coverage ?? {}) as Record<string, { official: boolean }>);
+        if (json) setReleased(new Set(rows.filter(([, row]) => row.official).map(([id]) => id)));
+      })
+      .catch(() => undefined);
+  }, [isAdmin, releaseTurn]);
+
+  /** Courses that already have topics. */
+  const writtenCourses = useMemo(
+    () => new Set(allCurricula.map((row) => row.course_id as string)),
+    [allCurricula]
+  );
 
   const officeCurriculumId =
     curriculum && !curriculum.school_id ? curriculum.id : null;
   useEffect(() => {
-    if (!selectedCourse || learnerMode) return;
+    if (!selectedCourseId || !isAdmin) return;
     let cancelled = false;
-    setOfficialStatus((s) => ({ ...s, loading: true }));
     fetch(
-      `/api/curricula/official-status?course_id=${selectedCourse.id}${
-        isAdmin && officeCurriculumId ? `&curriculum_id=${officeCurriculumId}` : ""
+      `/api/curricula/official-status?course_id=${selectedCourseId}${
+        officeCurriculumId ? `&curriculum_id=${officeCurriculumId}` : ""
       }`
     )
       .then((r) => r.json())
@@ -927,8 +564,6 @@ export default function CurriculumPage() {
         setOfficialStatus({
           loading: false,
           release: j.release ?? null,
-          adoption: j.adoption ?? null,
-          isSchoolScoped: !!j.is_school_scoped,
           waiting: j.waiting ?? null,
         });
       })
@@ -939,229 +574,244 @@ export default function CurriculumPage() {
       cancelled = true;
     };
     // Saving a topic changes the content, and with it what is waiting to be released.
-  }, [selectedCourse, learnerMode, isSchool, isAdmin, officeCurriculumId, curriculum?.content]);
+  }, [selectedCourseId, isAdmin, officeCurriculumId, curriculum?.content, releaseTurn]);
 
-  // Reset week content editor when switching weeks
+  // Which classes teach from it, and what they have been taught.
+  const curriculumId = curriculum?.id;
   useEffect(() => {
-    setEditingWeekContent(false);
-    setWeekPlanDraft(null);
-    setWeekAssessmentDraft(null);
-  }, [activeWeek?.week, activeTerm]);
-  const currentScopeKey =
-    generateScope === "platform" ? "platform" : generateScope;
+    setTracking([]);
+    setImplementationList([]);
+    if (!curriculumId || !selectedCourseId) return;
+    let cancelled = false;
+    fetch(`/api/curricula/${curriculumId}/track`)
+      .then((r) => r.json())
+      .then((j) => !cancelled && setTracking(j.data ?? []))
+      .catch(() => undefined);
+    fetch(`/api/lesson-plans?course_id=${selectedCourseId}&curriculum_version_id=${curriculumId}`)
+      .then((r) => r.json())
+      .then((j) => !cancelled && setImplementationList(j.data ?? []))
+      .catch(() => undefined);
+    return () => {
+      cancelled = true;
+    };
+  }, [curriculumId, selectedCourseId]);
 
-  // Coverage narrowing runs before the text search: with 70+ courses the useful view is
-  // "the handful I am building right now", not the whole catalogue.
-  const coverageScoped = useMemo(() => {
-    if (coverageFilter === "all") return programs;
-    return programs
-      .map((p) => {
-        const courses = (p.courses ?? []).filter((c) => {
-          const has = (coverage[c.id]?.drafts ?? 0) > 0;
-          return coverageFilter === "written" ? has : !has;
-        });
-        return courses.length ? { ...p, courses } : null;
-      })
-      .filter(Boolean) as Program[];
-  }, [programs, coverage, coverageFilter]);
+  // ── Opening a course ─────────────────────────────────────────────────────
+  const loadTurn = useRef(0);
+  const viewNow = useRef(view);
+  useEffect(() => {
+    viewNow.current = view;
+  }, [view]);
+  const openCourseId = useRef<string | null>(null);
 
-  const filteredPrograms = useMemo(() => {
-    const q = catalogQuery.trim().toLowerCase();
-    const programs = coverageScoped;
-    if (!q) return programs;
-    return programs
-      .map((p) => {
-        const pn = (p.name || "").toLowerCase();
-        const courseMatch = (p.courses ?? []).filter((c) => {
-          const t = (c.title || "").toLowerCase();
-          return (
-            t.includes(q) ||
-            pn.includes(q) ||
-            t.split(/\s+/).some((w) => w.length > 1 && w.startsWith(q))
-          );
-        });
-        if (pn.includes(q)) return { ...p, courses: p.courses ?? [] };
-        if (courseMatch.length) return { ...p, courses: courseMatch };
-        return null;
-      })
-      .filter(Boolean) as Program[];
-  }, [coverageScoped, catalogQuery]);
+  /** Put a curriculum on the page at the right term, in one step so nothing jumps. */
+  const showCurriculum = useCallback((doc: CurriculumDoc | null, place: Place) => {
+    setCurriculum(doc);
+    if (!doc) return setOpenWeek(null);
+    const at = openingPlace(doc.content, place, getCurrentTerm());
+    setActiveYear(at.year);
+    setActiveTerm(at.term);
+    setOpenWeek(at.week);
+  }, []);
 
-  const quickChooserCourses = useMemo(() => {
-    const hasSchoolScopeFilter = schoolScopedProgramIds.length > 0;
-    return programs
-      .flatMap((prog) =>
-        (prog.courses ?? [])
-          .filter((c) => c.is_active !== false)
-          .filter((c) => {
-            if (
-              profile?.role === "student" &&
-              currentCourseId &&
-              c.id !== currentCourseId
-            ) {
-              return false;
-            }
-            if (!hasSchoolScopeFilter) return true;
-            const pid = c.program_id ?? prog.id;
-            return !!pid && schoolScopedProgramIds.includes(pid);
+  /** The assistant improved the topics from the release part: take the new words, stay where we are. */
+  const refreshTopics = async (id: string) => {
+    const res = await fetch(`/api/curricula/${id}`, { cache: "no-store" }).catch(() => null);
+    const doc = res?.ok ? ((await res.json()).data as CurriculumDoc | undefined) : undefined;
+    if (!doc?.content) return toast.error("The topics changed. Refresh the page before you edit them.");
+    setCurriculum((now) => (now?.id === id ? { ...now, content: doc.content, version: doc.version } : now));
+    setCurriculumList((rows) => rows.map((row) => (row.id === id ? { ...row, content: doc.content, version: doc.version } : row)));
+  };
+
+  const loadCurriculum = useCallback(
+    async (courseId: string, place: Place, wantedId?: string) => {
+      const turn = ++loadTurn.current;
+      setLoadError("");
+      setDeleteError("");
+      setLoadingCurr(true);
+      setCurriculumList([]);
+      showCurriculum(null, {});
+      setOfficialStatus({ loading: true, release: null });
+      try {
+        const res = await fetch(`/api/curricula?course_id=${courseId}`, { cache: "no-store" });
+        if (!res.ok) throw new Error();
+        const items: CurriculumDoc[] = (await res.json()).data ?? [];
+        // A slower answer for a course they have already left must not replace this one.
+        if (turn !== loadTurn.current) return;
+        setCurriculumList(items);
+        const doc =
+          items.find((item) => item.id === wantedId) ??
+          items.find((item) => item.school_id == null) ??
+          items[0] ??
+          null;
+        if (doc) setGenerateScope(doc.school_id ?? "platform");
+        showCurriculum(doc, place);
+      } catch {
+        if (turn === loadTurn.current)
+          setLoadError("The topics could not be loaded. Check the internet and try again.");
+      } finally {
+        if (turn === loadTurn.current) setLoadingCurr(false);
+      }
+    },
+    [showCurriculum]
+  );
+
+  const selectCourse = useCallback(
+    (
+      program: Program | null,
+      course: Course,
+      options: { place?: Place; curriculumId?: string; first?: boolean } = {}
+    ) => {
+      openCourseId.current = course.id;
+      setTrack(null);
+      setStartFrom("assistant");
+      setDetails(null);
+      setWeekStart(null);
+      setSelectedProgram(program);
+      setSelectedCourse(course);
+      if (program) setOpenPrograms((prev) => new Set(prev).add(program.id));
+      setCoursesOpen(false);
+      // Going through several courses to release them keeps the release part open.
+      const releasing = viewNow.current === "release" && !options.place;
+      setReleaseStart((now) => (options.first ? now : "release"));
+      setView((now) => (options.first ? now : releasing ? "release" : "topics"));
+      if (!options.first) {
+        window.history.pushState(
+          null,
+          "",
+          buildCurriculumHref({
+            programId: program?.id,
+            courseId: course.id,
+            ...options.place,
+            view: releasing ? "release" : null,
           })
-          .map((course) => ({ prog, course }))
-      )
-      .slice(0, 24);
-  }, [programs, schoolScopedProgramIds, profile?.role, currentCourseId]);
+        );
+      }
+      void loadCurriculum(course.id, options.place ?? rememberedPlace(course.id), options.curriculumId);
+    },
+    [loadCurriculum]
+  );
 
-  // ── Restore last visited course from localStorage ─────────────────────
-  useEffect(() => {
+  const loadPrograms = useCallback(async () => {
+    setLoadingPrograms(true);
+    setLoadError("");
     try {
-      const saved = window.localStorage.getItem("curriculum.lastCourse.v1");
-      if (saved) setLastVisited(JSON.parse(saved));
+      const res = await fetch("/api/programs?is_active=true");
+      if (!res.ok) throw new Error();
+      setPrograms((await res.json()).data ?? []);
     } catch {
-      /* ignore */
+      setLoadError("The courses could not be loaded. Check the internet and try again.");
+      setLoadingCurr(false);
+    } finally {
+      setLoadingPrograms(false);
     }
   }, []);
-
-  // ── Load programs ────────────────────────────────────────────────────────
-  // Honors both legacy and current deep-link params from other dashboards:
-  // `?program=<id>|program_id=<id>` and `?course=<id>|course_id=<id>`.
   useEffect(() => {
-    const deepProgramId =
-      searchParams.get("program") || searchParams.get("program_id");
-    const deepCourseId =
-      searchParams.get("course") || searchParams.get("course_id");
-    fetch("/api/programs?is_active=true")
-      .then((r) => r.json())
-      .then((j) => {
-        const progs: Program[] = j.data ?? [];
-        setPrograms(progs);
-        // Open every programme by default so teachers can see all courses at a glance
-        // (collapsing only programs is an easy way to scan a long list).
-        setExpandedPrograms(new Set(progs.map((p) => p.id)));
-        // Snap activeTerm to 1 while curriculum loads — loadCurriculum will correct it from
-        // curriculum metadata. Never read programme policy here: PST is per-school-curriculum.
-        function snapPstFromProgram(_p: Program): number {
-          setActiveTerm(1);
-          return 1;
-        }
-        if (deepProgramId) {
-          const p = progs.find((x) => x.id === deepProgramId);
-          if (p) {
-            setExpandedPrograms(new Set([p.id]));
-            setSelectedProgram(p);
-            const hintPst = snapPstFromProgram(p);
-            if (deepCourseId) {
-              const c = (p.courses ?? []).find((x) => x.id === deepCourseId);
-              if (c) {
-                setSelectedCourse(c);
-                loadCurriculumRef.current?.(c.id, hintPst);
-              }
-            }
-            return;
-          }
-        }
-        // Handle ?course=xxx without a program param — search all programs
-        if (deepCourseId) {
-          for (const p of progs) {
-            const c = (p.courses ?? []).find((x) => x.id === deepCourseId);
-            if (c) {
-              setExpandedPrograms(new Set([p.id]));
-              setSelectedProgram(p);
-              setSelectedCourse(c);
-              const hintPst = snapPstFromProgram(p);
-              loadCurriculumRef.current?.(c.id, hintPst);
-              return;
-            }
-          }
-          setLoadError(
-            "Requested curriculum link could not be resolved to a current course. Choose a course from the catalog."
-          );
-        }
-        // No URL params — auto-restore last visited course from localStorage
-        try {
-          const saved = window.localStorage.getItem("curriculum.lastCourse.v1");
-          if (saved) {
-            const recent = JSON.parse(saved) as {
-              progId: string;
-              courseId: string;
-            };
-            for (const p of progs) {
-              const c = (p.courses ?? []).find((x) => x.id === recent.courseId);
-              if (c) {
-                setExpandedPrograms(new Set([p.id]));
-                setSelectedProgram(p);
-                setSelectedCourse(c);
-                const hintPst = snapPstFromProgram(p);
-                loadCurriculumRef.current?.(c.id, hintPst);
-                return;
-              }
-            }
-          }
-        } catch {
-          /* ignore */
-        }
-        // No URL param, no localStorage — auto-select first available course
-        for (const p of progs) {
-          const c = (p.courses ?? []).find((x) => x.is_active !== false);
-          if (c) {
-            setExpandedPrograms(new Set([p.id]));
-            setSelectedProgram(p);
-            setSelectedCourse(c);
-            setMobileSidebarOpen(false);
-            const hintPst = snapPstFromProgram(p);
-            loadCurriculumRef.current?.(c.id, hintPst);
-            return;
-          }
-        }
-        if (progs.length === 1) {
-          setExpandedPrograms(new Set([progs[0].id]));
-        }
-      })
-      .catch(() =>
-        setLoadError("Failed to load programs — please refresh the page.")
+    if (profile) void loadPrograms();
+  }, [profile, loadPrograms]);
+
+  // Open the course in the link. This also answers the browser's Back button. The page
+  // writes its own place into the link as you move, so the course already open is left alone:
+  // loading it again here used to close the week and jump back to the first term.
+  useEffect(() => {
+    if (!profile || programs.length === 0) return;
+    const wanted = searchParams.get("course") || searchParams.get("course_id");
+    if (openCourseId.current && (!wanted || wanted === openCourseId.current)) return;
+    const find = (id: string | null | undefined) => {
+      for (const program of programs) {
+        const course = (program.courses ?? []).find((c) => c.id === id);
+        if (id && course) return { program, course };
+      }
+      return null;
+    };
+    const asked = find(wanted);
+    if (asked) {
+      const number = (key: string) => (searchParams.has(key) ? Number(searchParams.get(key)) : null);
+      const hasPlace = searchParams.has("term") || searchParams.has("year");
+      selectCourse(asked.program, asked.course, {
+        first: true,
+        ...(hasPlace
+          ? { place: { year: number("year") ?? 1, term: number("term"), week: number("week") } }
+          : {}),
+      });
+      return;
+    }
+    if (wanted) toast.error("That course was not found. Here is the last one you opened.");
+    let last: string | null = null;
+    try {
+      last = JSON.parse(window.localStorage.getItem(LAST_COURSE_KEY) || "{}").courseId ?? null;
+    } catch {
+      /* no memory of the last visit */
+    }
+    const fallback =
+      find(last) ??
+      find(
+        programs.flatMap((p) => p.courses ?? []).find((c) => c.is_active !== false)?.id
       );
-  }, [searchParams]);
+    if (fallback) selectCourse(fallback.program, fallback.course, { first: true });
+    else setLoadingCurr(false);
+  }, [profile, programs, searchParams, selectCourse]);
 
-  // Load schools for “syllabus scope” when building / regenerating (admin: all; teacher: assigned)
+  // Keep the link and the memory of this visit on the same place, so a refresh or a
+  // shared link comes back here.
   useEffect(() => {
-    if (!canTrack) return;
-    fetch("/api/schools", { cache: "no-store" })
-      .then((r) => r.json())
-      .then((j) => {
-        const schools = (j.data ?? []) as { id: string; name: string }[];
-        setAssignedSchools(schools);
-        // Single-school teacher → auto-select their school.
-        // Multi-school teachers and admins must pick explicitly (placeholder shown).
-        if (!isAdmin && schools.length === 1) {
-          setGenerateScope(schools[0].id);
-        } else if (!isAdmin && schools.length > 1) {
-          setGenerateScope("platform"); // will show as placeholder until user picks
-        }
-      })
-      .catch(() => setAssignedSchools([]));
-  }, [canTrack, isAdmin]);
+    if (!curriculum || !selectedCourse || curriculum.course_id !== selectedCourse.id) return;
+    const activeWeek = openWeek;
+    const term = activeWeek?.term ?? activeTerm;
+    try {
+      window.localStorage.setItem(
+        LAST_COURSE_KEY,
+        JSON.stringify({
+          courseId: selectedCourse.id,
+          activeYear,
+          activeTerm: term,
+          activeWeek: activeWeek?.week ?? null,
+        })
+      );
+      const href = buildCurriculumHref({
+        programId: selectedProgram?.id,
+        courseId: selectedCourse.id,
+        year: activeYear,
+        term,
+        week: activeWeek?.week ?? null,
+        view: view === "release" ? "release" : null,
+      });
+      if (href !== window.location.pathname + window.location.search)
+        window.history.replaceState(null, "", href);
+    } catch {
+      /* Browser history and local memory are conveniences, never blockers. */
+    }
+  }, [activeTerm, activeYear, openWeek, curriculum, selectedCourse, selectedProgram, view]);
 
-  // Build school-based program scope for the quick chooser grid.
-  // Runs for all roles so learners (students/parents) also see only their
-  // school's courses rather than the full global catalogue.
   useEffect(() => {
-    fetch("/api/classes", { cache: "no-store" })
-      .then((r) => r.json())
-      .then((j) => {
-        const classes = (j.data ?? []) as { program_id?: string | null }[];
-        const ids = Array.from(
-          new Set(
-            classes
-              .map((c) => c.program_id)
-              .filter((x): x is string => typeof x === "string" && x.length > 0)
-          )
-        );
-        setSchoolScopedProgramIds(ids);
-      })
-      .catch(() => setSchoolScopedProgramIds([]));
+    setTodayLocal(new Date());
   }, []);
 
+  useEffect(() => {
+    if (!showMenu && !showPrintOptions && copyFor === null) return;
+    const close = (event: KeyboardEvent) => {
+      if (event.key !== "Escape") return;
+      setShowMenu(false);
+      setShowPrintOptions(false);
+      setCopyFor(null);
+    };
+    document.addEventListener("keydown", close);
+    return () => document.removeEventListener("keydown", close);
+  }, [showMenu, showPrintOptions, copyFor]);
+
+  // Schools a separate copy can be written for.
+  useEffect(() => {
+    if (!isAdmin) return;
+    fetch("/api/schools", { cache: "no-store" })
+      .then((r) => r.json())
+      .then((j) => setAssignedSchools(j.data ?? []))
+      .catch(() => setAssignedSchools([]));
+  }, [isAdmin]);
+
+  const currentScopeKey = generateScope;
   // Restore grade memory from localStorage on first load.
   useEffect(() => {
-    if (!canGenerate) return;
+    if (!isAdmin) return;
     try {
       const raw = window.localStorage.getItem(GRADE_SCOPE_STORAGE_KEY);
       if (!raw) return;
@@ -1182,11 +832,11 @@ export default function CurriculumPage() {
     } catch {
       // Ignore bad storage payloads and keep defaults.
     }
-  }, [canGenerate]); // one-time restore
+  }, [isAdmin]); // one-time restore
 
   // Persist grade memory across refresh/browser restart.
   useEffect(() => {
-    if (!canGenerate) return;
+    if (!isAdmin) return;
     try {
       window.localStorage.setItem(
         GRADE_SCOPE_STORAGE_KEY,
@@ -1195,907 +845,74 @@ export default function CurriculumPage() {
     } catch {
       // Ignore storage quota/security issues.
     }
-  }, [gradeByScope, canGenerate]);
+  }, [gradeByScope, isAdmin]);
 
-  const programIdForQa =
-    selectedCourse?.program_id ?? selectedProgram?.id ?? "";
-
-  const qaSpineSampleRows = useMemo(() => {
-    const lane = Math.min(11, Math.max(1, qaInspectLane));
-    return [...qaTmplRows]
-      .filter((r) => r.lane_index === lane)
-      .sort((a, b) => a.week_index - b.week_index)
-      .slice(0, 14);
-  }, [qaTmplRows, qaInspectLane]);
-
-  const selectedQaClass = useMemo(
-    () => qaClassOptions.find((c) => c.id === qaClassId) ?? null,
-    [qaClassOptions, qaClassId]
-  );
-  const qaSelectionStamp = useMemo(
-    () =>
-      `${qaClassId || "none"}:${programIdForQa || "none"}:${qaYear}:${
-        qaLaneOverride || 0
-      }`,
-    [qaClassId, programIdForQa, qaYear, qaLaneOverride]
-  );
-  const qaNeedsFreshPreview =
-    Boolean(qaClassId) && qaPreviewStamp !== qaSelectionStamp;
-
-  // Client-side difficulty flags: match upcoming preview week topics against known weak areas
-  const qaDifficultyFlags = useMemo(() => {
-    if (!qaPreviewData || !qaLaneSuggestion?.weak_topics?.length)
-      return {} as Record<string, string>;
-    const weakEntries = qaLaneSuggestion.weak_topics.map((t) => ({
-      words: t.title
-        .toLowerCase()
-        .split(/\s+/)
-        .filter((w) => w.length > 4),
-      label: `${t.title} (${t.avg_score}%)`,
-    }));
-    const flags: Record<string, string> = {};
-    for (const term of qaPreviewData.terms) {
-      for (const w of term.weeks) {
-        const topic = (
-          qaPreviewEdits[`t${term.term}-w${w.week}`] ?? w.topic
-        ).toLowerCase();
-        const hit = weakEntries.find((e) =>
-          e.words.some((word) => topic.includes(word))
+  const restoreGradeForScope = useCallback(
+    (scope: "platform" | string) => {
+      const remembered = gradeByScope[scope];
+      if (remembered) {
+        setForm((prev) =>
+          prev.grade_level === remembered
+            ? prev
+            : { ...prev, grade_level: remembered }
         );
-        if (hit)
-          flags[
-            `t${term.term}-w${w.week}`
-          ] = `May be hard — class previously scored low on "${hit.label}"`;
-      }
-    }
-    return flags;
-  }, [qaPreviewData, qaLaneSuggestion?.weak_topics, qaPreviewEdits]);
-
-  const qaInlineSuggestions = useMemo(() => {
-    const tips: string[] = [
-      "Flexible is the safest choice while you are still building. Preview before applying a sequence.",
-      "If the preview does not fit this class, leave the current weeks unchanged and edit them normally.",
-    ];
-    if (!qaClassId) {
-      tips.push(
-        "Choose a class and preview its suggested weeks before applying them."
-      );
-    }
-    if (qaClassId && qaClassGradeMode === "compulsory") {
-      tips.push(
-        "This class is set to follow the suggested sequence exactly. Preview before replacing any weeks."
-      );
-    }
-    if (
-      selectedQaClass?.program_id &&
-      programIdForQa &&
-      selectedQaClass.program_id !== programIdForQa
-    ) {
-      tips.push(
-        "The selected class belongs to another programme. Choose a class in this programme for the best match."
-      );
-    }
-    if (qaOverwrite) {
-      tips.push(
-        "Replace existing weeks is on. Applying will change the saved topics in every term of this curriculum."
-      );
-    }
-    return tips;
-  }, [
-    qaClassId,
-    qaClassGradeMode,
-    qaOverwrite,
-    selectedQaClass?.program_id,
-    programIdForQa,
-  ]);
-
-  useEffect(() => {
-    if (!selectedCourse?.id) {
-      setQaClassId("");
-      setQaPreviewData(null);
-      setQaPreviewStamp("");
-      setQaTmplMeta(null);
-      setQaTmplRows([]);
-      setQaTmplErr("");
-    }
-  }, [selectedCourse?.id]);
-
-  useEffect(() => {
-    if (!qaSpineOpen || !canGenerate) return;
-    setQaTmplLoading(true);
-    setQaTmplErr("");
-    const tmplUrl = programIdForQa
-      ? `/api/platform-syllabus-template?program_id=${encodeURIComponent(
-          programIdForQa
-        )}&catalog_version=qa_spine_v1`
-      : `/api/platform-syllabus-template?catalog_version=qa_spine_v1`;
-    fetch(tmplUrl)
-      .then((r) => r.json())
-      .then((j) => {
-        if (j.error && !j.data) {
-          setQaTmplErr(
-            typeof j.error === "string" ? j.error : "The ready-made weeks could not be loaded"
-          );
-          setQaTmplMeta(null);
-          setQaTmplRows([]);
-          return;
-        }
-        const d = j.data;
-        if (!d) {
-          setQaTmplErr("Unexpected response");
-          return;
-        }
-        setQaTmplMeta({
-          total: d.total ?? 0,
-          weeks_per_lane: d.weeks_per_lane ?? {},
-        });
-        setQaTmplRows(
-          (d.rows ?? []).map(
-            (r: {
-              week_index: number;
-              lane_index: number;
-              topic: string;
-              year_number?: number;
-              term_number?: number;
-              week_number?: number;
-            }) => ({
-              week_index: r.week_index,
-              lane_index: r.lane_index,
-              topic: r.topic,
-              year_number: r.year_number,
-              term_number: r.term_number,
-              week_number: r.week_number,
-            })
-          )
-        );
-      })
-      .catch(() => {
-        setQaTmplErr("The ready-made weeks could not be loaded");
-        setQaTmplMeta(null);
-        setQaTmplRows([]);
-      })
-      .finally(() => setQaTmplLoading(false));
-  }, [qaSpineOpen, canGenerate, programIdForQa]);
-
-  useEffect(() => {
-    if (!qaSpineOpen || !canGenerate) return;
-    fetch("/api/classes", { cache: "no-store" })
-      .then((r) => r.json())
-      .then((j) => {
-        const list = (j.data ?? []) as {
-          id: string;
-          name: string;
-          program_id: string | null;
-          qa_grade_key?: string | null;
-          qa_track_hint?: string | null;
-          qa_spine_lane?: number | null;
-        }[];
-        setQaClassOptions(list);
-      })
-      .catch(() => setQaClassOptions([]));
-  }, [qaSpineOpen, canGenerate]);
-
-  // Build content footprint when spine opens — so AI knows everything already created
-  useEffect(() => {
-    if (!qaSpineOpen || !selectedCourse?.id) {
-      setQaContentFootprint(null);
-      return;
-    }
-    const pst = effectiveProgramStartTerm;
-
-    Promise.all([
-      // Lesson plans already in implementationList — no extra fetch needed
-      Promise.resolve(
-        implementationList.filter(
-          (p) => !curriculum?.id || p.curriculum_version_id === curriculum.id
-        )
-      ),
-      fetch(`/api/flashcards/decks?course_id=${selectedCourse.id}`)
-        .then((r) => r.json())
-        .catch(() => ({ data: [] })),
-      fetch(`/api/lessons?course_id=${selectedCourse.id}`)
-        .then((r) => r.json())
-        .catch(() => ({ data: [] })),
-      fetch(`/api/assignments?limit=80`)
-        .then((r) => r.json())
-        .catch(() => ({ data: [] })),
-    ]).then(([plans, flashRes, lessonsRes, assignRes]) => {
-      // Extract per-week coverage from lesson plans
-      const weekCoverage: typeof qaContentFootprint extends null
-        ? never
-        : NonNullable<typeof qaContentFootprint>["weekCoverage"] = [];
-      for (const plan of plans as any[]) {
-        const natTerm = Number(plan.term ?? 0);
-        const progTerm = natTerm ? ((natTerm - pst + 3) % 3) + 1 : 0;
-        const weeks: any[] = plan.plan_data?.weeks ?? [];
-        for (const w of weeks) {
-          const wNum = Number(w.week_number ?? w.week ?? 0);
-          if (!wNum) continue;
-          weekCoverage.push({
-            progTerm,
-            week: wNum,
-            topic: String(w.topic ?? w.title ?? "").trim(),
-            objectives: Array.isArray(w.objectives)
-              ? w.objectives.slice(0, 3)
-              : [],
-            assignmentTitle: w.assignment?.title ?? undefined,
-            projectTitle: w.project?.title ?? undefined,
-          });
-        }
-      }
-
-      // Collect all assignment titles (from plan_data + from assignments API)
-      const planAssignTitles = weekCoverage
-        .map((w) => w.assignmentTitle)
-        .filter((t): t is string => !!t);
-      const apiAssignTitles = (assignRes.data ?? [])
-        .map((a: any) => a.title)
-        .filter(Boolean)
-        .slice(0, 30) as string[];
-      const assignmentTitles = [
-        ...new Set([...planAssignTitles, ...apiAssignTitles]),
-      ];
-
-      const flashcardDeckTitles = (flashRes.data ?? [])
-        .map((d: any) => d.title)
-        .filter(Boolean)
-        .slice(0, 20) as string[];
-      const lessonTitles = (lessonsRes.data ?? [])
-        .map((l: any) => l.title)
-        .filter(Boolean)
-        .slice(0, 30) as string[];
-
-      setQaContentFootprint({
-        weekCoverage,
-        assignmentTitles,
-        flashcardDeckTitles,
-        lessonTitles,
-      });
-    });
-  }, [
-    qaSpineOpen,
-    selectedCourse?.id,
-    curriculum?.id,
-    implementationList,
-    effectiveProgramStartTerm,
-  ]);
-
-  useEffect(() => {
-    if (!qaClassId) {
-      setQaClassGradeMode("optional");
-      setQaClassModeErr("");
-      setQaPreviewStamp("");
-      return;
-    }
-    fetch(`/api/classes/${encodeURIComponent(qaClassId)}`, {
-      cache: "no-store",
-    })
-      .then((r) => r.json())
-      .then((j) => {
-        const mode = j?.data?.qa_grade_mode;
-        setQaClassGradeMode(mode === "compulsory" ? "compulsory" : "optional");
-      })
-      .catch(() => {
-        setQaClassGradeMode("optional");
-      });
-  }, [qaClassId]);
-
-  const saveQaClassGradeMode = useCallback(
-    async (mode: "optional" | "compulsory") => {
-      if (!qaClassId) return;
-      setQaClassModeSaving(true);
-      setQaClassModeErr("");
-      try {
-        const res = await fetch(
-          `/api/classes/${encodeURIComponent(qaClassId)}`,
-          {
-            method: "PATCH",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ qa_grade_mode: mode }),
-          }
-        );
-        const j = await res.json().catch(() => ({}));
-        if (!res.ok) {
-          setQaClassModeErr(j.error || "Failed to update class policy");
-          return;
-        }
-        setQaClassGradeMode(mode);
-      } catch {
-        setQaClassModeErr("Network error while updating class policy");
-      } finally {
-        setQaClassModeSaving(false);
       }
     },
-    [qaClassId]
+    [gradeByScope]
   );
 
-  const runLaneSuggest = useCallback(
-    async (laneIndex: number) => {
-      if (!qaClassId) return;
-      setQaLaneSuggestLoading(true);
-      setQaLaneSuggestion(null);
-      try {
-        const res = await fetch("/api/ai/lane-suggest", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            class_id: qaClassId,
-            lane_index: laneIndex,
-            course_id: selectedCourse?.id,
-            class_name: selectedQaClass?.name,
-            year_number: qaYear,
-          }),
-        });
-        const j = await res.json();
-        if (res.ok) setQaLaneSuggestion(j);
-      } catch {
-        /* ignore */
-      } finally {
-        setQaLaneSuggestLoading(false);
-      }
+  const setGradeForCurrentScope = useCallback(
+    (grade: string) => {
+      setForm((prev) => ({ ...prev, grade_level: grade }));
+      setGradeByScope((prev) => ({ ...prev, [currentScopeKey]: grade }));
     },
-    [qaClassId, selectedCourse?.id, selectedQaClass?.name, qaYear]
+    [currentScopeKey]
   );
 
-  const runQaSpinePreview = useCallback(async () => {
-    if (!qaClassId) {
-      setQaPreviewErr(
-        "Choose a class first."
-      );
-      setQaPreviewData(null);
-      return;
-    }
-    setQaPreviewLoading(true);
-    setQaPreviewErr("");
-    setQaPreviewData(null);
-    try {
-      const q = new URLSearchParams({ year: String(qaYear) });
-      if (programIdForQa) q.set("program_id", programIdForQa);
-      if (qaLaneOverride > 0) q.set("lane_index", String(qaLaneOverride));
-      q.set("program_start_term", String(effectiveProgramStartTerm));
-      const res = await fetch(
-        `/api/classes/${encodeURIComponent(qaClassId)}/qa-spine-preview?${q}`
-      );
-      const j = await res.json();
-      if (!res.ok) {
-        setQaPreviewErr(j.error || "Preview failed");
-        return;
-      }
-      setQaPreviewData(j.data);
-      setQaPreviewStamp(qaSelectionStamp);
-      // Auto-analyse performance and suggest lane based on resolved lane
-      void runLaneSuggest(j.data.lane_index);
-    } catch {
-      setQaPreviewErr("The connection dropped. Please try again.");
-    } finally {
-      setQaPreviewLoading(false);
-    }
-  }, [
-    qaClassId,
-    programIdForQa,
-    qaYear,
-    qaLaneOverride,
-    qaSelectionStamp,
-    runLaneSuggest,
-    effectiveProgramStartTerm,
-  ]);
-
-  // Auto-load implementations when delivery OR implementations tab active, or course changes
-  useEffect(() => {
-    if (selectedCourse) {
-      const params = new URLSearchParams({ course_id: selectedCourse.id });
-      if (curriculum?.id) params.set("curriculum_version_id", curriculum.id);
-      fetch(`/api/lesson-plans?${params.toString()}`)
-        .then((r) => r.json())
-        .then((j) => setImplementationList(j.data || []))
-        .catch(() => setImplementationList([]));
-    }
-  }, [selectedCourse, curriculum?.id]);
-
-  const deleteImplementation = useCallback(
-    async (id: string, e: React.MouseEvent) => {
-      e.preventDefault();
-      e.stopPropagation();
-      if (
-        !confirm(
-          "Are you sure you want to delete this implementation? All associated teaching progress will be lost."
-        )
-      )
-        return;
-      setDeletingImpl(id);
-      try {
-        const res = await fetch(`/api/lesson-plans/${id}`, {
-          method: "DELETE",
-        });
-        if (res.ok) {
-          setImplementationList((prev) => prev.filter((p) => p.id !== id));
-          toast.success("Implementation deleted");
-        } else {
-          const j = await res.json().catch(() => ({}));
-          toast.error(j?.error || "Failed to delete implementation");
-        }
-      } catch (err: any) {
-        toast.error(err?.message || "The connection dropped. Please try again.");
-      } finally {
-        setDeletingImpl(null);
-      }
-    },
-    []
-  );
-
-  const applyQaSpine = useCallback(async () => {
-    if (!curriculum || !selectedCourse) return;
-    if (qaClassId && qaNeedsFreshPreview) {
-      setQaApplyErr(
-        "See the weeks first, then use them."
-      );
-      return;
-    }
-    if (qaOverwrite) {
-      const ok = window.confirm(
-        "This writes over the weeks already here, in every term. Continue?"
-      );
-      if (!ok) return;
-    }
-    setQaApplyLoading(true);
-    setQaApplyErr("");
-    try {
-      const res = await fetch("/api/curricula/apply-qa-spine", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          curriculum_id: curriculum.id,
-          class_id: qaClassId || undefined,
-          year_number: qaYear,
-          lane_index: qaLaneOverride > 0 ? qaLaneOverride : undefined,
-          catalog_version: "qa_spine_v1",
-          overwrite_existing: qaOverwrite,
-          program_start_term: effectiveProgramStartTerm,
-          week_overrides:
-            Object.keys(qaPreviewEdits).length > 0 ? qaPreviewEdits : undefined,
-        }),
+  const syncScopeToCurriculum = useCallback(
+    (scope: "platform" | string) => {
+      setGenerateScope(scope);
+      setShowSchoolScopeException(scope !== "platform");
+      const matching =
+        scope === "platform"
+          ? curriculumList.find((c) => c.school_id == null)
+          : curriculumList.find((c) => c.school_id === scope);
+      const defaults = getCurriculumGenerationDefaults({
+        content: matching?.content,
+        programmeName: selectedProgram?.name,
+        courseTitle: selectedCourse?.title,
+        rememberedGrade: gradeByScope[scope],
+        officialAudience:
+          officialStatus.release?.audience_label ??
+          officialStatus.release?.grade_key,
       });
-      const j = await res.json();
-      if (!res.ok) {
-        setQaApplyErr(j.error || j.hint || "The weeks could not be added. Please try again.");
-        return;
-      }
-      const listRes = await fetch(
-        `/api/curricula?course_id=${selectedCourse.id}`
-      );
-      const listJ = await listRes.json();
-      const items: CurriculumDoc[] = listJ.data ?? [];
-      const u = items.find((c) => c.id === curriculum.id);
-      if (u) {
-        setCurriculum(u);
-        setCurriculumList(items);
-        const tRes = await fetch(`/api/curricula/${u.id}/track`);
-        const tJson = await tRes.json();
-        setTracking(tJson.data ?? []);
-        // Navigate to Prog.T1 (the national term where the school's programme begins)
-        setActiveTerm(effectiveProgramStartTerm);
-        toast.success(
-          "The suggested weeks are now in this curriculum."
-        );
-      }
-    } catch {
-      setQaApplyErr("The connection dropped. Please try again.");
-    } finally {
-      setQaApplyLoading(false);
-    }
-  }, [
-    curriculum,
-    selectedCourse,
-    qaClassId,
-    qaYear,
-    qaLaneOverride,
-    qaOverwrite,
-    qaNeedsFreshPreview,
-    qaPreviewEdits,
-    effectiveProgramStartTerm,
-  ]);
-
-  const injectRecoveryWeeks = useCallback(async () => {
-    if (!curriculum || qaRecoveryChecked.size === 0) return;
-    setQaRecoveryInjecting(true);
-    try {
-      const skipped = tracking.filter((t) => t.status === "skipped");
-      const selected = skipped.filter((t) =>
-        qaRecoveryChecked.has(`${t.term_number}-${t.week_number}`)
-      );
-      const recoveryWeeks: CurriculumWeek[] = selected.map((t) => {
-        const term = curriculum.content.terms.find(
-          (tm) => tm.term === t.term_number
-        );
-        const week = term?.weeks.find((w) => w.week === t.week_number);
-        const key = `${t.term_number}-${t.week_number}`;
-        const topic =
-          qaRecoveryEditTopics[key] ??
-          week?.topic ??
-          `Review: Week ${t.week_number}`;
-        return {
-          week: 0,
-          type: "lesson" as WeekType,
-          topic: `[Recovery] ${topic}`,
-          subtopics: week?.subtopics,
-        };
-      });
-      const newContent: CurriculumContent = JSON.parse(
-        JSON.stringify(curriculum.content)
-      );
-      const targetTerm = newContent.terms.find(
-        (tm) => tm.term === qaRecoveryTargetTerm
-      );
-      if (targetTerm) {
-        targetTerm.weeks = [...recoveryWeeks, ...targetTerm.weeks].map(
-          (w, i) => ({ ...w, week: i + 1 })
-        );
-      }
-      const res = await fetch(`/api/curricula/${curriculum.id}`, {
-        method: "PATCH",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ content: newContent }),
-      });
-      const j = await res.json();
-      if (res.ok) {
-        setCurriculum((prev) =>
-          prev
-            ? {
-                ...prev,
-                content: j.data?.content ?? newContent,
-                version: j.data?.version ?? prev.version,
-              }
-            : prev
-        );
-        toast.success(
-          `${recoveryWeeks.length} recovery week${
-            recoveryWeeks.length === 1 ? "" : "s"
-          } added to Term ${qaRecoveryTargetTerm}`
-        );
-        setQaRecoveryChecked(new Set());
-      } else {
-        toast.error(j.error || "Failed to inject recovery weeks");
-      }
-    } catch {
-      toast.error("The connection dropped. Please try again.");
-    } finally {
-      setQaRecoveryInjecting(false);
-    }
-  }, [
-    curriculum,
-    tracking,
-    qaRecoveryChecked,
-    qaRecoveryEditTopics,
-    qaRecoveryTargetTerm,
-  ]);
-
-  const saveProgramStartTerm = useCallback(
-    async (pst: number) => {
-      if (!curriculum) return;
-      setSavingProgramStartTerm(true);
-      try {
-        const res = await fetch(`/api/curricula/${curriculum.id}`, {
-          method: "PATCH",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ program_start_term: pst }),
-        });
-        const j = await res.json();
-        if (res.ok) {
-          setCurriculum((prev) =>
-            prev ? { ...prev, content: j.data?.content ?? prev.content } : prev
-          );
-          setEditingProgramStartTerm(false);
-          // Snap activeTerm to the new PST so the view immediately shows Prog.T1 Foundations
-          setActiveTerm(pst);
-          toast.success("Programme start term updated");
-        } else {
-          toast.error(j.error || "Failed to update");
-        }
-      } catch {
-        toast.error("The connection dropped. Please try again.");
-      } finally {
-        setSavingProgramStartTerm(false);
-      }
-    },
-    [curriculum]
-  );
-
-  // Shared context builder — all regen calls use this to assemble rich AI payload fields
-  const buildAiContext = useCallback(
-    (termN: number, extraOverrides: Record<string, unknown> = {}) => {
-      const natTermN =
-        qaPreviewData?.terms.find((t) => t.term === termN)?.national_term ??
-        termN;
-      // Topics already in the curriculum for OTHER programme terms — AI must not repeat them
-      const existingTopics: string[] = [];
-      if (curriculum?.content?.terms) {
-        for (const t of curriculum.content.terms) {
-          const progT = ((t.term - effectiveProgramStartTerm + 3) % 3) + 1;
-          if (progT !== termN) {
-            (t.weeks ?? []).forEach((w: { topic?: string }) => {
-              if (w.topic) existingTopics.push(w.topic);
-            });
-          }
-        }
-      }
-      // Weeks that are completed in tracking — skip regenerating those
-      const lockedWeeks = tracking
-        .filter((tr) => {
-          const termData = curriculum?.content?.terms?.find(
-            (t) => t.term === tr.term_number
-          );
-          if (!termData) return false;
-          const progT =
-            ((termData.term - effectiveProgramStartTerm + 3) % 3) + 1;
-          return progT === termN && tr.status === "completed";
-        })
-        .map((tr) => tr.week_number);
-
-      return {
-        lane_index: qaPreviewData?.lane_index ?? qaLaneOverride ?? 1,
-        year_number: qaYear,
-        term_number: termN,
-        national_term_number: natTermN,
-        class_name: selectedQaClass?.name,
-        course_name: selectedCourse?.title,
-        programme_name: selectedProgram?.name,
-        qa_track_hint: selectedQaClass?.qa_track_hint ?? "",
-        grade_level: selectedQaClass?.qa_grade_key ?? "",
-        academic_year: academicYear,
-        program_start_term: effectiveProgramStartTerm,
-        weak_topics: qaLaneSuggestion?.weak_topics?.map((t) => t.title) ?? [],
-        existing_curriculum_topics: existingTopics,
-        locked_weeks: lockedWeeks,
-        // Content pipeline footprint — AI uses this to avoid repeating anything already built
-        content_footprint: qaContentFootprint
-          ? {
-              week_coverage: qaContentFootprint.weekCoverage
-                .filter((w) => w.topic)
-                .map((w) => ({
-                  prog_term: w.progTerm,
-                  week: w.week,
-                  topic: w.topic,
-                  objectives: w.objectives,
-                  assignment_title: w.assignmentTitle,
-                  project_title: w.projectTitle,
-                })),
-              assignment_titles: qaContentFootprint.assignmentTitles,
-              flashcard_deck_titles: qaContentFootprint.flashcardDeckTitles,
-              lesson_titles: qaContentFootprint.lessonTitles,
-            }
-          : undefined,
-        ...extraOverrides,
-      };
+      setCurriculumFormat(defaults.format);
+      setForm((prev) => ({
+        ...prev,
+        grade_level: defaults.gradeLevel,
+        subject_area: defaults.subjectArea,
+        weeks_per_term: defaults.weeksPerTerm,
+      }));
+      setProgramStartTerm(defaults.programStartTerm);
+      setBootcampDurationWeeks(defaults.bootcampDurationWeeks);
+      setBootcampSchedule(defaults.bootcampSchedule);
+      setOnlineDurationWeeks(defaults.onlineDurationWeeks);
+      setOnlineSessionsPerWeek(defaults.onlineSessionsPerWeek);
+      setSelfpacedModules(defaults.selfpacedModules);
+      setSelfpacedHoursPerModule(defaults.selfpacedHoursPerModule);
     },
     [
-      qaPreviewData,
-      qaLaneOverride,
-      qaYear,
-      selectedQaClass,
-      selectedCourse,
-      selectedProgram,
-      academicYear,
-      effectiveProgramStartTerm,
-      qaLaneSuggestion,
-      curriculum,
-      tracking,
-      qaContentFootprint,
+      curriculumList,
+      selectedProgram?.name,
+      selectedCourse?.title,
+      gradeByScope,
+      officialStatus.release,
     ]
-  );
-
-  // Regenerate a single week topic with AI
-  const regenWeek = useCallback(
-    async (termN: number, weekN: number, prevTopics: string[]) => {
-      const key = `t${termN}-w${weekN}`;
-      setQaWeekRegenLoading(key);
-      try {
-        // Also pass prev_term_topics for cross-term continuity on single-week regen
-        const prevTermWeeks =
-          termN > 1
-            ? qaPreviewData?.terms.find((t) => t.term === termN - 1)?.weeks ??
-              []
-            : [];
-        const prevTermTopics = prevTermWeeks
-          .slice(-3)
-          .map((w) => qaPreviewEdits[`t${termN - 1}-w${w.week}`] ?? w.topic);
-        const res = await fetch("/api/ai/spine-regen", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify(
-            buildAiContext(termN, {
-              week_number: weekN,
-              prev_topics: prevTopics,
-              prev_term_topics: prevTermTopics,
-            })
-          ),
-        });
-        const j = await res.json();
-        if (res.ok && j.weeks?.[0]?.topic) {
-          setQaPreviewEdits((prev) => ({ ...prev, [key]: j.weeks[0].topic }));
-        } else {
-          toast.error(j.error || "A new topic could not be written. Please try again.");
-        }
-      } catch {
-        toast.error("The connection dropped. Please try again.");
-      } finally {
-        setQaWeekRegenLoading(null);
-      }
-    },
-    [buildAiContext, qaPreviewData, qaPreviewEdits]
-  );
-
-  // Regenerate all 12 weeks for a specific term sequentially (one week at a time with growing context)
-  const regenFullTerm = useCallback(
-    async (termN: number, hintPrevTermTopics?: string[]) => {
-      if (!qaPreviewData) return;
-      setQaSpineRegenLoading(true);
-      setQaSpineRegenNote("");
-      setQaSpineRegenProgress(null);
-      try {
-        const skippedTopics = tracking
-          .filter((t) => t.status === "skipped")
-          .map((t) => {
-            const tm = curriculum?.content?.terms?.find(
-              (x) => x.term === t.term_number
-            );
-            return (
-              tm?.weeks?.find((w) => w.week === t.week_number)?.topic ??
-              `Week ${t.week_number}`
-            );
-          })
-          .slice(0, 5);
-        // Prev-term context: caller can supply it (for progressive multi-term), else derive from preview/edits
-        const prevTermWeeks =
-          termN > 1
-            ? qaPreviewData.terms.find((t) => t.term === termN - 1)?.weeks ?? []
-            : [];
-        const prevTermTopics =
-          hintPrevTermTopics ??
-          prevTermWeeks
-            .slice(-3)
-            .map((w) => qaPreviewEdits[`t${termN - 1}-w${w.week}`] ?? w.topic);
-
-        const generatedTopics: string[] = [];
-        const newEdits: Record<string, string> = {};
-        let failCount = 0;
-
-        for (let w = 1; w <= 12; w++) {
-          setQaSpineRegenProgress(`Part ${termN}: writing week ${w} of 12…`);
-          try {
-            const res = await fetch("/api/ai/spine-regen", {
-              method: "POST",
-              headers: { "Content-Type": "application/json" },
-              body: JSON.stringify(
-                buildAiContext(termN, {
-                  week_number: w,
-                  skipped_topics: skippedTopics,
-                  prev_term_topics: prevTermTopics,
-                  prev_topics: generatedTopics.slice(-4),
-                })
-              ),
-            });
-            const j = await res.json();
-            if (res.ok && j.weeks?.[0]?.topic) {
-              const topic = j.weeks[0].topic as string;
-              generatedTopics.push(topic);
-              newEdits[`t${termN}-w${w}`] = topic;
-            } else {
-              failCount++;
-            }
-          } catch {
-            failCount++;
-          }
-        }
-
-        if (Object.keys(newEdits).length > 0) {
-          setQaPreviewEdits((prev) => ({ ...prev, ...newEdits }));
-          const successCount = Object.keys(newEdits).length;
-          if (failCount > 0) {
-            setQaSpineRegenNote(
-              `${successCount} weeks written for this class. ${failCount} kept the suggested topic.`
-            );
-            toast.success(
-              `Part ${termN}: ${successCount} of 12 weeks written`
-            );
-          } else {
-            setQaSpineRegenNote(
-              `All 12 weeks written for ${
-                selectedQaClass?.name ?? "this class"
-              }.`
-            );
-            toast.success(
-              `Part ${termN}: all 12 weeks written`
-            );
-          }
-          return generatedTopics; // caller can use for progressive chaining
-        } else {
-          toast.error("No topics could be written. Please try again.");
-        }
-      } catch {
-        toast.error("The connection dropped. Please try again.");
-      } finally {
-        setQaSpineRegenLoading(false);
-        setQaSpineRegenProgress(null);
-      }
-      return [];
-    },
-    [
-      qaPreviewData,
-      buildAiContext,
-      tracking,
-      curriculum,
-      qaPreviewEdits,
-      selectedQaClass?.name,
-    ]
-  );
-
-  // Regenerate all 3 terms progressively — delegates to regenFullTerm, passing each term's output as next term's context
-  const regenAllTermsProgressive = useCallback(async () => {
-    if (!qaPreviewData) return;
-    setQaSpineRegenLoading(true); // hold loading ON across all 3 terms (regenFullTerm will toggle it too, but this prevents button flash)
-    setQaSpineRegenNote("");
-    let lastTermTopics: string[] = [];
-    try {
-      for (let termN = 1; termN <= 3; termN++) {
-        const generated =
-          (await regenFullTerm(
-            termN,
-            lastTermTopics.length ? lastTermTopics : undefined
-          )) ?? [];
-        lastTermTopics = (generated as string[]).slice(-3);
-      }
-      setQaSpineRegenNote("All three terms are written. Each builds on the one before.");
-    } finally {
-      setQaSpineRegenLoading(false);
-      setQaSpineRegenProgress(null);
-    }
-  }, [qaPreviewData, regenFullTerm]);
-
-  // Adopt current content of fromTermN as baseline; AI-generate subsequent terms progressively from it
-  const adoptAndContinueFrom = useCallback(
-    async (fromTermN: number) => {
-      if (!qaPreviewData) return;
-      setQaSpineRegenLoading(true);
-      setQaSpineRegenNote("");
-      const adoptedWeeks =
-        qaPreviewData.terms.find((t) => t.term === fromTermN)?.weeks ?? [];
-      let lastTermTopics = adoptedWeeks
-        .slice(-3)
-        .map((w) => qaPreviewEdits[`t${fromTermN}-w${w.week}`] ?? w.topic);
-      try {
-        for (let termN = fromTermN + 1; termN <= 3; termN++) {
-          const generated = (await regenFullTerm(termN, lastTermTopics)) ?? [];
-          lastTermTopics = (generated as string[]).slice(-3);
-        }
-        setQaSpineRegenNote(
-          `Part ${fromTermN} is kept. The later terms now build on it.`
-        );
-      } finally {
-        setQaSpineRegenLoading(false);
-        setQaSpineRegenProgress(null);
-      }
-    },
-    [qaPreviewData, regenFullTerm, qaPreviewEdits]
   );
 
   const openGenerateModal = useCallback(() => {
-    let scope: "platform" | string = "platform";
-    if (curriculum) {
-      scope = curriculum.school_id ? curriculum.school_id : "platform";
-    } else if (assignedSchools.length === 0) {
-      scope = "platform";
-    } else if (assignedSchools.length === 1) {
-      scope = assignedSchools[0].id;
-    } else if (isAdmin) {
-      scope = "platform";
-    } else if (
-      profile?.school_id &&
-      assignedSchools.some((s) => s.id === profile.school_id)
-    ) {
-      scope = profile.school_id;
-    } else {
-      scope = assignedSchools[0].id;
-    }
+    // More of what is open. A new course starts with the one for all schools.
+    const scope: "platform" | string = curriculum?.school_id ?? "platform";
     setGenerateScope(scope);
     setShowSchoolScopeException(scope !== "platform");
     const targetCurriculum =
@@ -2176,397 +993,20 @@ export default function CurriculumPage() {
       // First generation: start at the national term that equals Prog.T1 Foundations for this school
       setSelectedTerms([resolvedPst]);
     }
+    setTrack((now) => now ?? suggestTrack(`${selectedCourse?.title ?? ""} ${defaults.subjectArea}`, defaults.gradeLevel));
     setGenError("");
     setWriteDone(null);
     setWriteSteps([]);
     setShowGenerate(true);
   }, [
     curriculum,
-    assignedSchools,
-    isAdmin,
-    profile?.school_id,
     curriculumList,
     gradeByScope,
     selectedCourse?.title,
     selectedProgram?.name,
     officialStatus.release,
-    selectedCourse?.program_id,
-    programs,
   ]);
 
-  // When filtering, expand every programme that still has a visible course
-  useEffect(() => {
-    if (!catalogQuery.trim()) return;
-    setExpandedPrograms(new Set(filteredPrograms.map((p) => p.id)));
-  }, [catalogQuery, filteredPrograms]);
-
-  function pickCurriculumForScope(
-    items: CurriculumDoc[],
-    schoolId: string | null | undefined
-  ) {
-    if (items.length === 0) return null;
-    if (items.length === 1) return items[0];
-    if (schoolId) {
-      const forSchool = items.find((c) => c.school_id === schoolId);
-      if (forSchool) return forSchool;
-    }
-    const globalRow = items.find((c) => c.school_id == null);
-    if (globalRow) return globalRow;
-    return items[0];
-  }
-
-  const selectCurriculumVersion = useCallback(
-    async (id: string) => {
-      const doc = curriculumList.find((c) => c.id === id);
-      if (!doc) return;
-      setCurriculum(doc);
-      setActiveWeek(null);
-      const allTerms: CurriculumTerm[] = doc.content?.terms ?? [];
-      const yearsInDoc = Array.from(
-        new Set(allTerms.map((t) => t.year ?? 1))
-      ).sort((a, b) => a - b);
-      const firstYear = yearsInDoc[0] ?? 1;
-      setActiveYear(firstYear);
-      const termNumsForYear = allTerms
-        .filter((t) => (t.year ?? 1) === firstYear)
-        .map((t) => t.term);
-      if (termNumsForYear.length > 0) {
-        setActiveTerm(termNumsForYear[0]);
-      }
-      try {
-        const tRes = await fetch(`/api/curricula/${id}/track`);
-        const tJson = await tRes.json();
-        setTracking(tJson.data ?? []);
-      } catch {
-        /* keep prior tracking */
-      }
-    },
-    [curriculumList]
-  );
-
-  const restoreGradeForScope = useCallback(
-    (scope: "platform" | string) => {
-      const remembered = gradeByScope[scope];
-      if (remembered) {
-        setForm((prev) =>
-          prev.grade_level === remembered
-            ? prev
-            : { ...prev, grade_level: remembered }
-        );
-      }
-    },
-    [gradeByScope]
-  );
-
-  const setGradeForCurrentScope = useCallback(
-    (grade: string) => {
-      setForm((prev) => ({ ...prev, grade_level: grade }));
-      setGradeByScope((prev) => ({ ...prev, [currentScopeKey]: grade }));
-    },
-    [currentScopeKey]
-  );
-
-  const syncScopeToCurriculum = useCallback(
-    (scope: "platform" | string) => {
-      setGenerateScope(scope);
-      setShowSchoolScopeException(scope !== "platform");
-      const matching =
-        scope === "platform"
-          ? curriculumList.find((c) => c.school_id == null)
-          : curriculumList.find((c) => c.school_id === scope);
-      const defaults = getCurriculumGenerationDefaults({
-        content: matching?.content,
-        programmeName: selectedProgram?.name,
-        courseTitle: selectedCourse?.title,
-        rememberedGrade: gradeByScope[scope],
-        officialAudience:
-          officialStatus.release?.audience_label ??
-          officialStatus.release?.grade_key,
-      });
-      setCurriculumFormat(defaults.format);
-      setForm((prev) => ({
-        ...prev,
-        grade_level: defaults.gradeLevel,
-        subject_area: defaults.subjectArea,
-        weeks_per_term: defaults.weeksPerTerm,
-      }));
-      setProgramStartTerm(defaults.programStartTerm);
-      setBootcampDurationWeeks(defaults.bootcampDurationWeeks);
-      setBootcampSchedule(defaults.bootcampSchedule);
-      setOnlineDurationWeeks(defaults.onlineDurationWeeks);
-      setOnlineSessionsPerWeek(defaults.onlineSessionsPerWeek);
-      setSelfpacedModules(defaults.selfpacedModules);
-      setSelfpacedHoursPerModule(defaults.selfpacedHoursPerModule);
-    },
-    [
-      curriculumList,
-      selectedProgram?.name,
-      selectedCourse?.title,
-      gradeByScope,
-      officialStatus.release,
-    ]
-  );
-
-  // ── Load curriculum for selected course ──────────────────────────────────
-  const loadCurriculum = useCallback(
-    async (courseId: string, hintPst?: number) => {
-      // Only show loading if it takes longer than 150ms
-      const timer: ReturnType<typeof setTimeout> = setTimeout(
-        () => setLoadingCurr(true),
-        150
-      );
-      setLoadError("");
-      // We DON'T clear curriculum immediately to avoid flashing white space
-      // setCurriculum(null);
-      setCurriculumList([]);
-      setTracking([]);
-      setActiveWeek(null);
-      const role = profile?.role;
-      const isLearnerRole = role === "student" || role === "parent";
-
-      if (role === "student" && profile?.class_id) {
-        try {
-          const supabase = createClient();
-          const { data: clsData } = await supabase
-            .from("classes")
-            .select("current_course_id")
-            .eq("id", profile.class_id)
-            .maybeSingle();
-          if (
-            clsData?.current_course_id &&
-            courseId !== clsData.current_course_id
-          ) {
-            setLoadError(
-              "This course is not ready for your class yet."
-            );
-            clearTimeout(timer);
-            setLoadingCurr(false);
-            return;
-          }
-        } catch (err) {
-          console.error("Error checking course lock:", err);
-        }
-      }
-      try {
-        const res = await fetch(`/api/curricula?course_id=${courseId}`);
-        if (!res.ok) throw new Error("The curriculum could not be loaded");
-        const json = await res.json();
-        const items: CurriculumDoc[] = json.data ?? [];
-        setCurriculumList(items);
-        if (items.length > 0) {
-          const curr = pickCurriculumForScope(items, profile?.school_id);
-          if (curr) {
-            const scope = curr.school_id ? curr.school_id : "platform";
-            setGenerateScope(scope);
-            restoreGradeForScope(scope);
-
-            setCurriculum(curr);
-
-            // Snap activeYear + activeTerm to valid values in this curriculum
-            const loadedTerms: CurriculumTerm[] = curr.content?.terms ?? [];
-            const loadedYears = Array.from(
-              new Set(loadedTerms.map((t) => t.year ?? 1))
-            ).sort((a, b) => a - b);
-            const firstLoadedYear = loadedYears[0] ?? 1;
-            setActiveYear(firstLoadedYear);
-            const termNumsForYear = loadedTerms
-              .filter((t) => (t.year ?? 1) === firstLoadedYear)
-              .map((t) => t.term);
-            if (termNumsForYear.length > 0) {
-              // Snap to Prog.T1 (national term = PST). Priority: content metadata > keep existing (set by selectCourse) > first available.
-              const savedPst = (
-                curr.content?.metadata as
-                  | { program_start_term?: number }
-                  | undefined
-              )?.program_start_term;
-              const metaPst = [1, 2, 3].includes(Number(savedPst))
-                ? Number(savedPst)
-                : null;
-              setActiveTerm(() => {
-                // Land on Term 1 (or the first generated term) so users start at Week 1
-                if (termNumsForYear.includes(1)) return 1;
-                if (metaPst && termNumsForYear.includes(metaPst)) return metaPst;
-                return termNumsForYear[0];
-              });
-            }
-
-            // Mark this course as having a curriculum (for sidebar badge)
-            setCoursesWithCurricula((prev) => {
-              const n = new Set(prev);
-              n.add(courseId);
-              return n;
-            });
-
-            // Tracking is a staff-only feature
-            // avoid a 401 that can interfere with session cookie handling.
-            if (!isLearnerRole) {
-              try {
-                const tRes = await fetch(`/api/curricula/${curr.id}/track`);
-                const tJson = await tRes.json();
-                setTracking(tJson.data ?? []);
-              } catch {
-                /* keep empty tracking */
-              }
-            }
-          }
-        }
-      } catch {
-        setLoadError("The curriculum could not be loaded. Please try again.");
-      } finally {
-        clearTimeout(timer);
-        setLoadingCurr(false);
-      }
-    },
-    [
-      profile?.school_id,
-      profile?.role,
-      profile?.class_id,
-      currentCourseId,
-      restoreGradeForScope,
-    ]
-  );
-  loadCurriculumRef.current = loadCurriculum;
-
-  const saveWeekEdit = useCallback(async () => {
-    if (!curriculum || !editingWeekKey) return;
-    const [termPart, weekPart] = editingWeekKey.split("-");
-    const termNum = parseInt(termPart.replace("term", ""), 10);
-    const weekNum = parseInt(weekPart.replace("week", ""), 10);
-    setSavingWeek(true);
-    try {
-      const updatedContent = JSON.parse(JSON.stringify(curriculum.content));
-      const termObj = (updatedContent.terms ?? []).find(
-        (t: any) => t.term === termNum
-      );
-      if (!termObj) return;
-      const weekObj = (termObj.weeks ?? []).find(
-        (w: any) => w.week === weekNum
-      );
-      if (!weekObj) return;
-      weekObj.topic = editWeekTopic.trim() || weekObj.topic;
-      weekObj.subtopics = editWeekSubtopics
-        ? editWeekSubtopics
-            .split(",")
-            .map((s: string) => s.trim())
-            .filter(Boolean)
-        : weekObj.subtopics ?? [];
-      const res = await fetch(`/api/curricula/${curriculum.id}`, {
-        method: "PATCH",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ content: updatedContent }),
-      });
-      const json = await res.json();
-      if (!res.ok) throw new Error(json.error || "Save failed");
-      setCurriculum((prev) =>
-        prev
-          ? {
-              ...prev,
-              content: updatedContent,
-              version: json.data?.version ?? prev.version,
-            }
-          : prev
-      );
-      setEditingWeekKey(null);
-      toast.success("Week updated");
-    } catch (e: any) {
-      toast.error(e.message || "Failed to save");
-    } finally {
-      setSavingWeek(false);
-    }
-  }, [curriculum, editingWeekKey, editWeekTopic, editWeekSubtopics]);
-
-  const saveWeekContent = useCallback(async () => {
-    if (!curriculum || !activeWeek) return;
-    setSavingWeekContent(true);
-    try {
-      const updatedContent: CurriculumContent = JSON.parse(
-        JSON.stringify(curriculum.content)
-      );
-      const termObj = updatedContent.terms.find((t) => t.term === activeTerm);
-      if (!termObj) return;
-      const weekObj = termObj.weeks.find((w) => w.week === activeWeek.week);
-      if (!weekObj) return;
-      if (activeWeek.type === "lesson" && weekPlanDraft) {
-        weekObj.lesson_plan = weekPlanDraft;
-      } else if (weekAssessmentDraft) {
-        weekObj.assessment_plan = weekAssessmentDraft;
-      }
-      const res = await fetch(`/api/curricula/${curriculum.id}`, {
-        method: "PATCH",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ content: updatedContent }),
-      });
-      const json = await res.json();
-      if (!res.ok) throw new Error(json.error || "Save failed");
-      setCurriculum((prev) =>
-        prev
-          ? {
-              ...prev,
-              content: updatedContent,
-              version: json.data?.version ?? prev.version,
-            }
-          : prev
-      );
-      setActiveWeek((prev) =>
-        prev
-          ? {
-              ...prev,
-              lesson_plan:
-                activeWeek.type === "lesson"
-                  ? weekPlanDraft ?? prev.lesson_plan
-                  : prev.lesson_plan,
-              assessment_plan:
-                activeWeek.type !== "lesson"
-                  ? weekAssessmentDraft ?? prev.assessment_plan
-                  : prev.assessment_plan,
-            }
-          : prev
-      );
-      setEditingWeekContent(false);
-      toast.success("Week content saved");
-    } catch (e: any) {
-      toast.error(e.message || "Failed to save");
-    } finally {
-      setSavingWeekContent(false);
-    }
-  }, [curriculum, activeWeek, activeTerm, weekPlanDraft, weekAssessmentDraft]);
-
-  function selectCourse(prog: Program, course: Course) {
-    const visited = {
-      progId: prog.id,
-      progName: prog.name,
-      courseId: course.id,
-      courseTitle: course.title,
-    };
-    try {
-      window.localStorage.setItem(
-        "curriculum.lastCourse.v1",
-        JSON.stringify(visited)
-      );
-    } catch {
-      /* ignore */
-    }
-    setLastVisited(visited);
-    setSelectedProgram(prog);
-    setSelectedCourse(course);
-    // Always snap to 1 while curriculum loads — loadCurriculum will correct it from
-    // curriculum metadata. PST is per-school-curriculum, not per-programme-policy.
-    setActiveTerm(1);
-    setActiveYear(1);
-    setActiveWeek(null);
-    setLoadError("");
-    setMobileSidebarOpen(false);
-    try {
-      window.history.pushState(
-        null,
-        "",
-        buildCurriculumHref({ programId: prog.id, courseId: course.id })
-      );
-    } catch {
-      /* ignore */
-    }
-    loadCurriculum(course.id);
-  }
 
   // ── Generate curriculum ──────────────────────────────────────────────────
   // Extract text from a teacher's PDF to ground AI generation in their real material.
@@ -2600,18 +1040,31 @@ export default function CurriculumPage() {
     }
   }
 
-  async function generate() {
+  /** `asTheyAre` puts the ready topics in without the assistant. */
+  async function generate(asTheyAre = false) {
     if (!selectedCourse) return;
-    // Teachers can't save to platform — auto-redirect to their first school
-    let effectiveScope = generateScope;
-    if (!isAdmin && effectiveScope === "platform") {
-      if (assignedSchools.length === 0) {
-        setGenError("No school assigned to your account. Contact an admin.");
-        return;
-      }
-      effectiveScope = assignedSchools[0].id;
-      setGenerateScope(effectiveScope);
+    const useReady = startFrom === "ready" && curriculumFormat === "school";
+    if (useReady && !readyTerms.every((term) => term.plan)) {
+      setGenError(
+        !track
+          ? "Choose a subject for the ready topics first."
+          : readyRows.rows
+            ? "There are no ready topics for one of these terms. Choose another subject, or let the assistant choose the topics."
+            : "The ready topics are still loading. Please wait a moment."
+      );
+      return;
     }
+    if (startFrom === "pdf" && !sourceText) {
+      setGenError("Choose the PDF first, or let the assistant choose the topics.");
+      return;
+    }
+    if (
+      asTheyAre &&
+      writePlan.replaced.length > 0 &&
+      !window.confirm(`${writePlan.replaced.join(" and ")} will be replaced by topic names only. The lessons already written there will be lost. Go on?`)
+    )
+      return;
+    const effectiveScope = generateScope;
     setGenerating(true);
     setGenError("");
     setGenProgress("");
@@ -2623,6 +1076,7 @@ export default function CurriculumPage() {
     // Show a saved curriculum on the page behind this window.
     // One live row per scope: drop same-scope siblings from the local list.
     const showSaved = (doc: CurriculumDoc) => {
+      if (doc.course_id !== openCourseId.current) return;
       const scope = doc.school_id ? doc.school_id : "platform";
       setCurriculum(doc);
       setGenerateScope(scope);
@@ -2637,7 +1091,6 @@ export default function CurriculumPage() {
         });
         return [doc, ...others];
       });
-      setTracking([]);
     };
     /** Everything went through: say what was written and offer the next step. */
     const finish = (doc: CurriculumDoc, written: string[], attention: string[], firstTerm?: number) => {
@@ -2651,14 +1104,13 @@ export default function CurriculumPage() {
       if ([1, 2, 3].includes(open)) {
         setActiveTerm(open);
         setActiveYear(firstTerm ? programmeYear : 1);
+        setOpenWeek(null);
       }
+      void loadAllCurricula();
       setWriteDone({
         written,
         attention,
-        releaseHref:
-          !doc.school_id && isAdmin
-            ? buildCertifyHref({ curriculumId: doc.id, courseId: doc.course_id })
-            : null,
+        canRelease: !doc.school_id && isAdmin,
       });
     };
 
@@ -2678,7 +1130,7 @@ export default function CurriculumPage() {
       subject_area: form.subject_area,
       notes: form.notes,
       format: curriculumFormat,
-      ...(sourceText ? { source_material: sourceText } : {}),
+      ...(startFrom === "pdf" && sourceText ? { source_material: sourceText } : {}),
       is_visible_to_school: effectiveScope !== "platform",
     };
 
@@ -2750,6 +1202,14 @@ export default function CurriculumPage() {
           if (step) step.state = state;
           setWriteSteps(steps.map((item) => ({ ...item })));
         };
+        /** The library's topics for this term: to follow, or to put in as they are. */
+        const readyPart = (term: number) => {
+          const plan = useReady ? readyTerms.find((row) => row.term === term)?.plan : null;
+          if (!plan) return {};
+          return asTheyAre
+            ? { ready_weeks: plan.weeks, ready_goals: plan.goals }
+            : { source_material: readyTermText(plan, TERM_LABEL[term]) };
+        };
         let lastDoc: CurriculumDoc | null = null;
         const attention: string[] = [];
         for (const term of order) {
@@ -2768,9 +1228,7 @@ export default function CurriculumPage() {
                 weeks_per_term: Number(form.weeks_per_term),
                 program_start_term: programStartTerm,
                 programme_year: programmeYear,
-                ...(Object.keys(termStartDates).length > 0
-                  ? { term_start_dates: termStartDates }
-                  : {}),
+                ...readyPart(term),
               }),
             });
             json = await res.json();
@@ -2839,91 +1297,197 @@ export default function CurriculumPage() {
     }
   }
 
-  // ── Track week ───────────────────────────────────────────────────────────
-  function getTracking(
-    termNum: number,
-    weekNum: number
-  ): WeekTracking | undefined {
-    return tracking.find(
-      (t) => t.term_number === termNum && t.week_number === weekNum
-    );
-  }
-
-  // ── Save term start date ─────────────────────────────────────────────────
-  async function saveTermDate(termNum: number, dateStr: string) {
-    if (!curriculum) return;
-    setSavingTermDate(true);
+  // ── Changing what is written ─────────────────────────────────────────────
+  /**
+   * Every change is made to the copy saved right now, not the one this page loaded a while
+   * ago, so a change made in another tab or by the AI is not lost.
+   */
+  async function changeContent(
+    change: (content: CurriculumContent) => CurriculumContent | null,
+    done: string
+  ): Promise<CurriculumContent | null> {
+    if (!curriculum) return null;
+    const id = curriculum.id;
+    setSaving(true);
     try {
-      const res = await fetch(`/api/curricula/${curriculum.id}`, {
+      const now = await fetch(`/api/curricula/${id}`, { cache: "no-store" });
+      const latest = await now.json().catch(() => ({}));
+      if (!now.ok) throw new Error(latest.error);
+      const next = change(latest.data.content);
+      if (!next) throw new Error("That part is no longer in this curriculum. Refresh the page to see what is there now.");
+      const res = await fetch(`/api/curricula/${id}`, {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ term_start_dates: { [termNum]: dateStr } }),
+        body: JSON.stringify({ content: next }),
       });
-      if (!res.ok) throw new Error("Failed to save date");
-      setCurriculum((prev) => {
-        if (!prev) return prev;
-        const terms = (prev.content.terms ?? []).map((t) =>
-          t.term === termNum ? { ...t, start_date: dateStr } : t
-        );
-        return { ...prev, content: { ...prev.content, terms } };
-      });
-      setEditingTermDate(null);
-      toast.success("Term date updated");
-    } catch {
-      toast.error("Failed to save term date");
-    } finally {
-      setSavingTermDate(false);
-    }
-  }
-
-  // ── Save notification settings ───────────────────────────────────────────
-  async function saveNotifSettings(settings: NotificationSettings) {
-    if (!curriculum) return;
-    setSavingNotifSettings(true);
-    try {
-      const res = await fetch(`/api/curricula/${curriculum.id}`, {
-        method: "PATCH",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ notification_settings: settings }),
-      });
-      if (!res.ok) throw new Error("Save failed");
-      setCurriculum((prev) =>
-        prev
-          ? {
-              ...prev,
-              content: { ...prev.content, notification_settings: settings },
-            }
-          : prev
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(json.error);
+      const content: CurriculumContent = json.data?.content ?? next;
+      const put = <T extends { id: string; content: any; version: number }>(row: T): T =>
+        row.id === id ? { ...row, content, version: json.data?.version ?? row.version } : row;
+      setCurriculum((prev) => (prev ? put(prev) : prev));
+      setCurriculumList((prev) => prev.map(put));
+      setAllCurricula((prev) => prev.map(put));
+      toast.success(
+        officialStatus.release && !curriculum.school_id
+          ? `${done} Schools get it when you release it.`
+          : done
       );
-      setShowNotifSettings(false);
-      toast.success("Notification settings saved");
-    } catch {
-      toast.error("Failed to save notification settings");
+      return content;
+    } catch (e: any) {
+      toast.error(
+        e?.message && !/fetch|network/i.test(e.message)
+          ? e.message
+          : "It was not saved. Check the internet and try again."
+      );
+      return null;
     } finally {
-      setSavingNotifSettings(false);
+      setSaving(false);
     }
   }
 
-  // ── Print functions ────────────────────────────────────────────────────────
-  function printWeek() {
-    setPrintMode("week");
-    setTimeout(() => window.print(), 50);
-  }
+  const saveWeek = async (place: WeekPlace, draft: WeekDraft) =>
+    !!(await changeContent(
+      (content) => replaceWeek(content, place, (week) => applyWeekDraft(week, draft)),
+      "Week saved."
+    ));
 
-  function printOverview() {
-    setPrintMode("overview");
-    setTimeout(() => window.print(), 50);
-  }
-
-  function openPrintOptions() {
-    // Pre-populate the term list from available terms in the curriculum
-    const availableTerms = (curriculum?.content?.terms ?? []).map(
-      (t) => t.term
+  async function saveDetails() {
+    if (!details) return;
+    const title = details.title.trim();
+    const saved = await changeContent(
+      (content) => ({
+        ...content,
+        description: details.note.trim() || null,
+        metadata: { ...content.metadata, program_start_term: details.start },
+        terms: content.terms.map((t) =>
+          title && yearOf(t) === activeYear && t.term === activeTerm ? { ...t, title } : t
+        ),
+      }),
+      "Saved."
     );
-    setPrintOptions((o) => ({
-      ...o,
-      terms: availableTerms.length ? availableTerms : [1, 2, 3],
-    }));
+    if (saved) setDetails(null);
+  }
+
+  /** The assistant's words for one week. They only fill the boxes; the person saves them. */
+  async function askForWeek(place: WeekPlace, draft: WeekDraft, ask: WeekAsk): Promise<Partial<WeekDraft> | null> {
+    if (!curriculum) return null;
+    try {
+      const res = await fetch("/api/ai/spine-regen", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ curriculum_id: curriculum.id, ...place, ask, draft }),
+      });
+      const json = await res.json().catch(() => ({}));
+      if (res.ok && json.suggestion) return json.suggestion;
+      toast.error(json.error || "The assistant could not help just now. Please try again.");
+    } catch {
+      toast.error("The connection dropped. Please try again.");
+    }
+    return null;
+  }
+
+  /** Open the next lesson nobody has been taught, with a short review waiting to be saved. */
+  function reviewInNextLesson(topics: string[]) {
+    const today = todayLocal?.getTime() ?? 0;
+    const entry = orderedWeeks.find(
+      (row) =>
+        !KIND_LABEL[weekKind(row.week as any, row.week.topic ?? "")] &&
+        !taughtLabel(row.term, row.week.week) &&
+        (row.starts === null || row.starts > today)
+    );
+    if (!entry) {
+      toast.error("There is no lesson left to add it to. Write the next term first.");
+      return;
+    }
+    setWeekStart(withReview(weekDraft(entry.week), topics));
+    goToWeekEntry(entry);
+  }
+
+  /** A school's own copy, which can then differ from the one every school shares. */
+  async function makeCopy() {
+    if (!curriculum || !copyFor) return;
+    setSaving(true);
+    try {
+      const res = await fetch(`/api/curricula/${curriculum.id}/clone`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ school_id: copyFor }),
+      });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok && res.status !== 409) throw new Error(json.error);
+      const id: string = res.status === 409 ? json.existing_id : json.data.id;
+      setCopyFor(null);
+      await loadCurriculum(curriculum.course_id, { year: activeYear, term: activeTerm }, id);
+      void loadAllCurricula();
+      toast.success(res.status === 409 ? "That school already has its own copy. Here it is." : "The copy is ready. The school sees it when you choose Show it to the school.");
+    } catch (e: any) {
+      toast.error(e?.message && !/fetch|network/i.test(e.message) ? e.message : "The copy was not made. Please try again.");
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  async function removeClassPlan(plan: { id: string }, name: string) {
+    if (!window.confirm(`Remove the plan for ${name}?\n\nIts lessons and teaching record for this term go with it. Work learners handed in is kept. This cannot be undone.`)) return;
+    try {
+      const res = await fetch(`/api/lesson-plans/${plan.id}`, { method: "DELETE" });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(json.error);
+      setImplementationList((prev) => prev.filter((row) => row.id !== plan.id));
+      toast.success("The class plan is removed.");
+    } catch (e: any) {
+      toast.error(e?.message && !/fetch|network/i.test(e.message) ? e.message : "It was not removed. Please try again.");
+    }
+  }
+
+  /** Take out one term, or every term of a year. */
+  async function removeTerms(what: "term" | "year") {
+    setShowMenu(false);
+    if (!curriculum) return;
+    const goes = (t: CurriculumTerm) =>
+      yearOf(t) === activeYear && (what === "year" || t.term === activeTerm);
+    const going = allTerms.filter(goes);
+    const count = going.reduce((sum, t) => sum + (t.weeks?.length ?? 0), 0);
+    const name = what === "year" ? `Year ${activeYear}` : unitLabel(going[0]);
+    if (
+      !window.confirm(
+        `Remove ${name} and its ${count} weeks?\n\nClasses keep the copy they are using. This cannot be undone.`
+      )
+    )
+      return;
+    const saved = await changeContent((content) => {
+      const terms = content.terms.filter((t) => !goes(t));
+      return terms.length ? { ...content, terms } : null;
+    }, `${name} is removed.`);
+    if (saved) showCurriculum({ ...curriculum, content: saved }, { year: activeYear });
+  }
+
+  /** Only a copy written for one school is shared here. The shared one is released. */
+  async function shareCopy(next: boolean) {
+    setShowMenu(false);
+    if (!curriculum) return;
+    setSaving(true);
+    try {
+      const res = await fetch(`/api/curricula/${curriculum.id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ is_visible_to_school: next }),
+      });
+      if (!res.ok) throw new Error();
+      setCurriculum((prev) => (prev ? { ...prev, is_visible_to_school: next } : prev));
+      toast.success(next ? "The school can see it now." : "The school can no longer see it.");
+    } catch {
+      toast.error("That was not changed. Please try again.");
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  // ── Printing ─────────────────────────────────────────────────────────────
+  function openPrintOptions() {
+    const written = Array.from(new Set(allTerms.map((t) => t.term)));
+    setPrintOptions((o) => ({ ...o, terms: written.length ? written : [1, 2, 3] }));
     setShowPrintOptions(true);
   }
 
@@ -2958,35 +1522,14 @@ export default function CurriculumPage() {
       const pageHeight = doc.internal.pageSize.getHeight();
       let y = margin;
 
-      // Theme-aware PDF colors
-      const isDark =
-        typeof document !== "undefined" &&
-        document.documentElement.classList.contains("dark");
-      const primaryRgb: [number, number, number] = isDark
-        ? [26, 58, 143]
-        : [59, 111, 232];
-      const bodyBg: [number, number, number] = isDark
-        ? [10, 10, 20]
-        : [255, 255, 255];
-      const bodyText: [number, number, number] = isDark
-        ? [229, 231, 235]
-        : [17, 24, 39];
-      const mutedText: [number, number, number] = isDark
-        ? [107, 114, 128]
-        : [75, 85, 99];
-
-      if (isDark) {
-        doc.setFillColor(...bodyBg);
-        doc.rect(0, 0, pageWidth, pageHeight, "F");
-      }
+      // Always dark words on white paper, whatever colours the screen is using.
+      const primaryRgb: [number, number, number] = [59, 111, 232];
+      const bodyText: [number, number, number] = [17, 24, 39];
+      const mutedText: [number, number, number] = [75, 85, 99];
 
       const addPageIfNeeded = (needed = 12) => {
         if (y + needed > pageHeight - margin) {
           doc.addPage();
-          if (isDark) {
-            doc.setFillColor(...bodyBg);
-            doc.rect(0, 0, pageWidth, pageHeight, "F");
-          }
           y = margin;
         }
       };
@@ -3025,16 +1568,6 @@ export default function CurriculumPage() {
       const content = curriculum.content;
       const course =
         content?.course_title || selectedCourse?.title || "Curriculum";
-      const school = curriculum.schools?.name || "Rillcod Managed Academy";
-      // Format-aware unit naming for the export (Term vs Module vs Week).
-      const pdfFormat: string = (content as any)?.metadata?.format ?? "school";
-      const pdfUnitLabel = (t: { term: number; title?: string }): string => {
-        if (pdfFormat === "school")
-          return TERM_LABEL[t.term] ?? `Term ${t.term}`;
-        const noun = pdfFormat === "bootcamp" ? "Week" : "Module";
-        return t.title?.trim() || `${noun} ${t.term}`;
-      };
-
       doc.setTextColor(...bodyText);
       doc.setFont("helvetica", "bold");
       doc.setFontSize(18);
@@ -3042,7 +1575,7 @@ export default function CurriculumPage() {
       y += 7;
       doc.setFontSize(9);
       doc.setTextColor(...mutedText);
-      doc.text("Official Curriculum Export", margin, y);
+      doc.text("Curriculum", margin, y);
       y += 8;
       doc.setDrawColor(...primaryRgb);
       doc.line(margin, y, pageWidth - margin, y);
@@ -3050,134 +1583,61 @@ export default function CurriculumPage() {
 
       text(
         mode === "week" && activeWeek
-          ? `Week ${activeWeek.week}: ${activeWeek.topic}`
+          ? activeWeek.topic
           : course,
         15,
         "bold"
       );
-      text(`Programme: ${selectedProgram?.name || "Rillcod STEM Path"}`, 9);
-      text(`School: ${school}`, 9);
-      text(
-        `Version: ${
-          curriculum.version ?? 1
-        } | Exported: ${new Date().toLocaleDateString("en-GB")}`,
-        9
-      );
+      text([selectedProgram?.name, curriculum.school_id ? curriculum.schools?.name : "For all schools"].filter(Boolean).join(", "), 9);
+      if (mode === "week" && activeWeekIndex >= 0) text(`${course}, ${placeName(orderedWeeks[activeWeekIndex])}`, 10);
 
       if (mode === "week" && activeWeek) {
-        heading("Week Plan");
-        const activeTermForPdf = (content?.terms ?? []).find(
-          (t) => t.term === activeTerm
-        );
-        text(
-          `${
-            pdfFormat === "school"
-              ? "Term"
-              : pdfFormat === "bootcamp"
-              ? "Week"
-              : "Module"
-          }: ${pdfUnitLabel({
-            term: activeTerm,
-            title: activeTermForPdf?.title,
-          })}`,
-          10,
-          "bold"
-        );
-        text(
-          `Type: ${WEEK_META[activeWeek.type]?.label ?? activeWeek.type}`,
-          9
-        );
-        text(`Topic: ${activeWeek.topic}`, 10, "bold");
-        if (activeWeek.subtopics?.length) {
-          text("Subtopics", 10, "bold");
-          bullets(activeWeek.subtopics);
-        }
-        const plan = activeWeek.lesson_plan;
-        const assessment = activeWeek.assessment_plan;
-        if (plan) {
-          heading("Lesson Details");
-          text(`Duration: ${plan.duration_minutes ?? "-"} minutes`, 9);
-          text("Objectives", 10, "bold");
-          bullets(plan.objectives);
-          text("Teacher Activities", 10, "bold");
-          bullets(plan.teacher_activities);
-          text("Student Activities", 10, "bold");
-          bullets(plan.student_activities);
-          if (plan.classwork)
-            text(
-              `Classwork: ${plan.classwork.title || ""}\n${
-                plan.classwork.instructions || ""
-              }`,
-              9
-            );
-          if (plan.assignment)
-            text(
-              `Assignment: ${plan.assignment.title || ""}\n${
-                plan.assignment.instructions || ""
-              }`,
-              9
-            );
-          if (plan.project)
-            text(
-              `Project: ${plan.project.title || ""}\n${
-                plan.project.description || ""
-              }`,
-              9
-            );
-        }
-        if (assessment) {
-          heading("Assessment Details");
-          text(`Title: ${assessment.title || "-"}`, 10, "bold");
-          text(`Format: ${assessment.format || "-"}`, 9);
-          text(`Scoring Guide: ${assessment.scoring_guide || "-"}`, 9);
-          text("Coverage", 10, "bold");
-          bullets(assessment.coverage);
+        for (const section of weekSections(weekDraft(activeWeek))) {
+          text(section.title, 11, "bold");
+          section.lines.forEach((line, i) =>
+            text(section.kind === "list" ? `- ${line}` : section.kind === "steps" ? `${i + 1}. ${line}` : line, 10)
+          );
+          y += 2;
         }
       } else {
         if (printOptions.showOverview && content?.overview) {
-          heading("Overview");
+          heading("About this course");
           text(content.overview, 9);
         }
         if (
           printOptions.showLearningOutcomes &&
           content?.learning_outcomes?.length
         ) {
-          heading("Learning Outcomes");
+          heading("What learners will be able to do");
           bullets(content.learning_outcomes);
         }
         (content?.terms ?? [])
           .filter((term) => printOptions.terms.includes(term.term))
           .forEach((term) => {
-            heading(
-              `${pdfUnitLabel(term)}${
-                term.title && pdfFormat === "school" ? `: ${term.title}` : ""
-              }`
-            );
+            heading(`${yearsAvailable.length > 1 ? `Year ${yearOf(term)}, ` : ""}${unitLabel(term)}`);
             if (term.objectives?.length) {
-              text("Term Objectives", 10, "bold");
+              text("What learners gain", 10, "bold");
               bullets(term.objectives);
             }
             (term.weeks ?? []).forEach((week) => {
               addPageIfNeeded(18);
               text(`Week ${week.week}: ${week.topic}`, 10, "bold");
-              text(`Type: ${WEEK_META[week.type]?.label ?? week.type}`, 8);
-              if (week.subtopics?.length)
-                text(`Coverage: ${week.subtopics.join(", ")}`, 8);
+              if (week.subtopics?.length) text(week.subtopics.join("; "), 9);
             });
           });
         if (
           printOptions.showAssessmentStrategy &&
           content?.assessment_strategy
         ) {
-          heading("Assessment Strategy");
+          heading("How learners are checked");
           text(content.assessment_strategy, 9);
         }
         if (printOptions.showMaterials && content?.materials_required?.length) {
-          heading("Materials Required");
+          heading("Things needed");
           bullets(content.materials_required);
         }
         if (printOptions.showTools && content?.recommended_tools?.length) {
-          heading("Recommended Tools");
+          heading("Tools");
           bullets(content.recommended_tools);
         }
       }
@@ -3185,223 +1645,14 @@ export default function CurriculumPage() {
       const name = pdfFileName(
         mode === "week" && activeWeek
           ? `${course}-week-${activeWeek.week}`
-          : `${course}-syllabus`
+          : `${course}-topics`
       );
       doc.save(name);
-      toast.success("PDF exported");
-    } catch (e: any) {
-      toast.error(e.message || "Could not export PDF");
+      toast.success("The PDF is in your downloads.");
+    } catch {
+      toast.error("The PDF could not be made. Please try again.");
     } finally {
       setExportingPdf(false);
-    }
-  }
-
-  // ── Teacher: publish / unpublish the syllabus to school, students & parents ──
-  async function togglePublish(next: boolean) {
-    if (!curriculum) return;
-    setPublishing(true);
-    try {
-      const res = await fetch(`/api/curricula/${curriculum.id}`, {
-        method: "PATCH",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ is_visible_to_school: next }),
-      });
-      if (!res.ok) {
-        const j = await res.json().catch(() => ({}));
-        throw new Error(j.error || "Could not update visibility");
-      }
-      setCurriculum((prev) =>
-        prev ? { ...prev, is_visible_to_school: next } : prev
-      );
-      toast.success(
-        next ? "Curriculum shared with school" : "Curriculum made private"
-      );
-    } catch (e: any) {
-      setLoadError(e.message || "Who can see this could not be changed");
-    } finally {
-      setPublishing(false);
-    }
-  }
-
-  // ── Delete active Year (and all its terms) from this syllabus version ─────
-  async function handleDeleteActiveYear() {
-    if (!curriculum) return;
-    const allTerms = curriculum.content?.terms ?? [];
-    const remainingTerms = allTerms.filter((t) => (t.year ?? 1) !== activeYear);
-
-    if (remainingTerms.length === 0) {
-      toast.error(
-        "You cannot delete the only remaining year in this curriculum. If you want to delete the entire curriculum, use the main Delete button."
-      );
-      return;
-    }
-
-    if (
-      !window.confirm(
-        `Are you sure you want to delete Year ${activeYear} and every week in it? This cannot be undone.`
-      )
-    ) {
-      return;
-    }
-
-    setDeleting(true);
-    try {
-      const nextContent = {
-        ...curriculum.content,
-        terms: remainingTerms,
-      };
-
-      const res = await fetch(`/api/curricula/${curriculum.id}`, {
-        method: "PATCH",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ content: nextContent }),
-      });
-
-      if (!res.ok) {
-        const j = await res.json().catch(() => ({}));
-        throw new Error(j.error || "Failed to delete year");
-      }
-
-      const { data: updated } = await res.json();
-      if (!updated) throw new Error("Failed to update curriculum");
-
-      // Update curriculum state
-      const nextCurriculum = {
-        ...curriculum,
-        content: updated.content,
-        version: updated.version,
-      };
-      setCurriculum(nextCurriculum);
-
-      // Update curriculumList state
-      setCurriculumList((prev) =>
-        prev.map((c) =>
-          c.id === curriculum.id
-            ? { ...c, content: updated.content, version: updated.version }
-            : c
-        )
-      );
-
-      // Reset activeYear to one of the remaining years
-      const remainingYears = Array.from(
-        new Set(remainingTerms.map((t) => t.year ?? 1))
-      ).sort((a, b) => a - b);
-      const nextYear = remainingYears[0] ?? 1;
-      setActiveYear(nextYear);
-
-      // Snap activeTerm
-      const termsInNewYear = remainingTerms
-        .filter((t) => (t.year ?? 1) === nextYear)
-        .map((t) => t.term);
-      if (termsInNewYear.length > 0) {
-        const progT1 = effectiveProgramStartTerm;
-        setActiveTerm(
-          termsInNewYear.includes(progT1) ? progT1 : termsInNewYear[0]
-        );
-      }
-      setActiveWeek(null);
-
-      toast.success(`Year ${activeYear} successfully deleted`);
-    } catch (e: any) {
-      toast.error(e.message || "Failed to delete year");
-    } finally {
-      setDeleting(false);
-    }
-  }
-
-  // ── Delete active Term from this syllabus version ────────────────────────
-  async function handleDeleteActiveTerm() {
-    if (!curriculum) return;
-    const allTerms = curriculum.content?.terms ?? [];
-    const remainingTerms = allTerms.filter(
-      (t) => (t.year ?? 1) !== activeYear || t.term !== activeTerm
-    );
-
-    if (remainingTerms.length === 0) {
-      toast.error(
-        "You cannot delete the only remaining term in this curriculum. If you want to delete the entire curriculum, use the main Delete button."
-      );
-      return;
-    }
-
-    if (
-      !window.confirm(
-        `Are you sure you want to delete Term ${activeTerm} of Year ${activeYear} and every week in it? This cannot be undone.`
-      )
-    ) {
-      return;
-    }
-
-    setDeleting(true);
-    try {
-      // 1. Delete tracking rows for this term in the database
-      await fetch(`/api/curricula/${curriculum.id}/track?term=${activeTerm}`, {
-        method: "DELETE",
-      }).catch(() => {});
-
-      // 2. PATCH the curriculum content
-      const nextContent = {
-        ...curriculum.content,
-        terms: remainingTerms,
-      };
-
-      const res = await fetch(`/api/curricula/${curriculum.id}`, {
-        method: "PATCH",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ content: nextContent }),
-      });
-
-      if (!res.ok) {
-        const j = await res.json().catch(() => ({}));
-        throw new Error(j.error || "Failed to delete term");
-      }
-
-      const { data: updated } = await res.json();
-      if (!updated) throw new Error("Failed to update curriculum");
-
-      // Update curriculum state
-      const nextCurriculum = {
-        ...curriculum,
-        content: updated.content,
-        version: updated.version,
-      };
-      setCurriculum(nextCurriculum);
-
-      // Update curriculumList state
-      setCurriculumList((prev) =>
-        prev.map((c) =>
-          c.id === curriculum.id
-            ? { ...c, content: updated.content, version: updated.version }
-            : c
-        )
-      );
-
-      // Reset activeYear and activeTerm
-      const remainingYears = Array.from(
-        new Set(remainingTerms.map((t) => t.year ?? 1))
-      ).sort((a, b) => a - b);
-      let nextYear = activeYear;
-      if (!remainingYears.includes(activeYear)) {
-        nextYear = remainingYears[0] ?? 1;
-        setActiveYear(nextYear);
-      }
-
-      const termsInYear = remainingTerms
-        .filter((t) => (t.year ?? 1) === nextYear)
-        .map((t) => t.term);
-      if (termsInYear.length > 0) {
-        const progT1 = effectiveProgramStartTerm;
-        setActiveTerm(termsInYear.includes(progT1) ? progT1 : termsInYear[0]);
-      }
-      setActiveWeek(null);
-
-      toast.success(
-        `Term ${activeTerm} of Year ${activeYear} successfully deleted`
-      );
-    } catch (e: any) {
-      toast.error(e.message || "Failed to delete term");
-    } finally {
-      setDeleting(false);
     }
   }
 
@@ -3409,14 +1660,10 @@ export default function CurriculumPage() {
   async function handleDeleteCurriculum(targetId?: string, opts?: { force?: boolean }) {
     const id = targetId || curriculum?.id;
     if (!id) return;
-    const label =
-      curriculumList.find((c) => c.id === id)?.content?.description ||
-      `version ${curriculumList.find((c) => c.id === id)?.version ?? ""}`;
-
     if (!opts?.force) {
       if (
         !window.confirm(
-          `Delete this curriculum copy (${label})?\n\nIf something still uses it, you will see the blockers listed and can force-clean them (including linked editions, schedules, and tracking).`
+          `Delete every topic of ${curriculum?.content?.course_title || selectedCourse?.title || "this course"}?\n\nIf a class or a release still uses it, you will see which ones first.`
         )
       )
         return;
@@ -3450,16 +1697,16 @@ export default function CurriculumPage() {
         }
         throw new Error(j.error || "Failed to delete curriculum");
       }
-      toast.success(opts?.force ? "Copy cleaned up and deleted" : "Curriculum version deleted");
+      toast.success("The curriculum is deleted.");
 
       const newList = curriculumList.filter((c) => c.id !== id);
       setCurriculumList(newList);
       if (curriculum?.id === id) {
-        if (newList.length > 0) setCurriculum(newList[0]);
-        else setCurriculum(null);
-        setTracking([]);
+        showCurriculum(newList[0] ?? null, {});
       }
+      setBlockers(null);
       setDeleteError("");
+      void loadAllCurricula();
     } catch (e: any) {
       const msg = e.message || "Deletion failed";
       setDeleteError(msg);
@@ -3472,421 +1719,175 @@ export default function CurriculumPage() {
     }
   }
 
-  // ── Save curriculum version number and description details ─────────────────
-  async function handleSaveVersionDetails() {
-    if (!curriculum) return;
-    if (!editVersionNumber || isNaN(Number(editVersionNumber))) {
-      toast.error("Please enter a valid version number");
-      return;
-    }
-
-    setSavingVersionDetails(true);
-    try {
-      const res = await fetch(`/api/curricula/${curriculum.id}`, {
-        method: "PATCH",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          version: Number(editVersionNumber),
-          description: editVersionDesc,
-        }),
-      });
-
-      const json = await res.json();
-      if (!res.ok)
-        throw new Error(json.error || "Failed to update version details");
-
-      const updated = json.data as CurriculumDoc;
-
-      // Update active curriculum state
-      const nextCurriculum = {
-        ...curriculum,
-        version: updated.version,
-        content: {
-          ...curriculum.content,
-          description: updated.content?.description,
-        },
-      };
-      setCurriculum(nextCurriculum);
-
-      // Update curriculumList state
-      setCurriculumList((prev) =>
-        prev.map((c) => (c.id === curriculum.id ? nextCurriculum : c))
-      );
-
-      toast.success("Version details updated successfully");
-      setShowEditVersionModal(false);
-    } catch (e: any) {
-      toast.error(e.message || "Failed to save version details");
-    } finally {
-      setSavingVersionDetails(false);
-    }
-  }
-
-  // ── Save curriculum term title ───────────────────────────────────────────
-  async function saveTermTitle(termNum: number, newTitle: string) {
-    if (!curriculum) return;
-    if (!newTitle.trim()) {
-      toast.error("Please enter a valid term title");
-      return;
-    }
-
-    setSavingTermTitle(true);
-    try {
-      const updatedTerms = (curriculum.content.terms ?? []).map((t) => {
-        if (t.term === termNum) {
-          return { ...t, title: newTitle };
-        }
-        return t;
-      });
-
-      const nextContent = { ...curriculum.content, terms: updatedTerms };
-
-      const res = await fetch(`/api/curricula/${curriculum.id}`, {
-        method: "PATCH",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ content: nextContent }),
-      });
-
-      const json = await res.json();
-      if (!res.ok) throw new Error(json.error || "Failed to update term title");
-
-      const updated = json.data as CurriculumDoc;
-
-      // Update local states
-      const nextCurriculum = { ...curriculum, content: updated.content };
-      setCurriculum(nextCurriculum);
-      setCurriculumList((prev) =>
-        prev.map((c) => (c.id === curriculum.id ? nextCurriculum : c))
-      );
-
-      toast.success("Term title updated successfully");
-      setEditingTermTitle(false);
-    } catch (e: any) {
-      toast.error(e.message || "Failed to update term title");
-    } finally {
-      setSavingTermTitle(false);
-    }
-  }
-
-  // ── Clone curriculum ─────────────────────────────────────────────────────
-  async function handleClone(curriculumId: string, schoolId?: string) {
-    // If teacher has multiple schools and no target chosen yet, show the modal
-    const targetSchool =
-      schoolId ?? (assignedSchools.length === 1 ? assignedSchools[0].id : "");
-    if (!targetSchool) {
-      setCloneTargetSchool("");
-      setShowCloneModal({ curriculumId });
-      return;
-    }
-    setCloning(true);
-    try {
-      const res = await fetch(`/api/curricula/${curriculumId}/clone`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ school_id: targetSchool }),
-      });
-      const json = await res.json();
-      if (!res.ok) throw new Error(json.error || "Clone failed");
-      toast.success(
-        `Cloned to ${json.data?.schools?.name ?? "your school"} — v${
-          json.data?.version
-        }`
-      );
-      // Add to list and open the new curriculum
-      const newCurr = json.data as CurriculumDoc;
-      setCurriculumList((prev) => [newCurr, ...prev]);
-      setCurriculum(newCurr);
-      setTracking([]);
-      setShowCloneModal(null);
-    } catch (e: any) {
-      toast.error(e.message || "Clone failed");
-    } finally {
-      setCloning(false);
-    }
-  }
-
-  // ── Derived ──────────────────────────────────────────────────────────────
-  const allTerms: CurriculumTerm[] = curriculum?.content?.terms ?? [];
-  // Format-aware unit naming. School curricula run on the Nigerian 3-term calendar;
-  // online / bootcamp / self-paced are cohort-based and run on Modules / Weeks — they
-  // must NOT be labelled "Term". The format is stamped into content.metadata.format.
-  const loadedFormat: string =
-    (curriculum?.content as any)?.metadata?.format ?? "school";
-  const isCohortFormat =
-    loadedFormat === "online" ||
-    loadedFormat === "bootcamp" ||
-    loadedFormat === "selfpaced";
-  const unitNoun =
-    loadedFormat === "bootcamp"
-      ? "Phase"
-      : loadedFormat === "online" || loadedFormat === "selfpaced"
-      ? "Module"
-      : "Term";
-  const unitLabel = (term: { term: number; title?: string }): string => {
-    if (loadedFormat === "school")
-      return TERM_LABEL[term.term] ?? `Term ${term.term}`;
-    const title = term.title?.trim();
-    if (loadedFormat === "bootcamp" && title) {
-      const phaseTitle = title.replace(/^Week\s+\d+\s*\W+\s*/i, "");
-      return phaseTitle
-        ? `Phase ${term.term} — ${phaseTitle}`
-        : `Phase ${term.term}`;
-    }
-    return title || `${unitNoun} ${term.term}`;
-  };
-  const yearsAvailable = useMemo(() => {
-    const yrs = Array.from(new Set(allTerms.map((t) => t.year ?? 1)));
-    return yrs.sort((a, b) => a - b);
-  }, [allTerms]);
-  const termsForActiveYear = useMemo(
-    () => allTerms.filter((t) => (t.year ?? 1) === activeYear),
-    [allTerms, activeYear]
+  // ── Worked out from what is loaded ───────────────────────────────────────
+  const allTerms: CurriculumTerm[] = useMemo(
+    () => curriculum?.content?.terms ?? [],
+    [curriculum?.content?.terms]
   );
-  const currentTermData = activeTerm === 0
-    ? {
-        term: 0,
-        year: activeYear,
-        title: "Full Curriculum (All Terms)",
-        start_date: termsForActiveYear[0]?.start_date,
-        weeks: termsForActiveYear.flatMap((t) => t.weeks || []),
-        objectives: Array.from(new Set(termsForActiveYear.flatMap((t) => t.objectives || []))),
-      }
-    : termsForActiveYear.find((t) => t.term === activeTerm);
-  const termCount = allTerms.length;
-  const allWeeks = allTerms.flatMap((t) => t.weeks) ?? [];
-  const completedCount = tracking.filter(
-    (t) => t.status === "completed"
-  ).length;
-  const progressPct = allWeeks.length
-    ? Math.round((completedCount / allWeeks.length) * 100)
-    : 0;
-  const weeks = currentTermData?.weeks ?? [];
-
-  // ── One continuous week sequence ─────────────────────────────────────────
-  // Weeks are stored per term, but they are taught as one run. The view used to
-  // open on whichever term the calendar says it is and offer no way forward or
-  // back except a 9px term dropdown, so earlier terms read as unreachable.
-  // Flattening the year in teaching order gives the panel something to step
-  // through, and gives All-Terms mode a way to answer "which term owns this
-  // week?" — without that, activeTerm is 0, matches no tracking row, and every
-  // progress badge silently disappears.
+  // School courses follow the three school terms. Online, bootcamp and self-paced courses
+  // have parts of their own and must not be called terms.
+  const loadedFormat = String(curriculum?.content?.metadata?.format ?? "school");
+  const isCohortFormat = ["online", "bootcamp", "selfpaced"].includes(loadedFormat);
+  const unitNoun = isCohortFormat ? "Part" : "Term";
+  const unitLabel = (term: { term: number; title?: string }): string => {
+    if (!isCohortFormat) return TERM_LABEL[term.term] ?? `Term ${term.term}`;
+    const title = term.title?.trim().replace(/^(Week|Module|Part|Phase)\s+\d+\s*\W+\s*/i, "");
+    return title ? `Part ${term.term}: ${title}` : `Part ${term.term}`;
+  };
+  const yearsAvailable = useMemo(
+    () => Array.from(new Set(allTerms.map(yearOf))).sort((a, b) => a - b),
+    [allTerms]
+  );
+  // Terms in the order they are taught: a course that begins in January runs January, May,
+  // then September.
   const orderedTerms = useMemo(
     () =>
-      [...termsForActiveYear].sort(
-        (a, b) =>
-          getProgrammeTerm(a.term, effectiveProgramStartTerm) -
-          getProgrammeTerm(b.term, effectiveProgramStartTerm)
-      ),
-    [termsForActiveYear, effectiveProgramStartTerm]
+      allTerms
+        .filter((t) => yearOf(t) === activeYear)
+        .sort((a, b) =>
+          isCohortFormat
+            ? a.term - b.term
+            : getProgrammeTerm(a.term, effectiveProgramStartTerm) -
+              getProgrammeTerm(b.term, effectiveProgramStartTerm)
+        ),
+    [allTerms, activeYear, effectiveProgramStartTerm, isCohortFormat]
   );
+  const weekTotal = allTerms.reduce((sum, t) => sum + (t.weeks?.length ?? 0), 0);
+  const shownTerms = activeTerm === 0 ? orderedTerms : orderedTerms.filter((t) => t.term === activeTerm);
+  const currentTermData = shownTerms.length === 1 ? shownTerms[0] : null;
+
+  // One continuous run of weeks, so Previous and Next cross from one term to the next.
+  // Dates go by the week's position in its term: some courses number weeks from 1 each
+  // term and some straight through the year.
   const orderedWeeks = useMemo(
     () =>
-      orderedTerms.flatMap((t) =>
-        [...(t.weeks ?? [])]
+      orderedTerms.flatMap((t) => {
+        const session = effectiveAcademicYearForTerm(t.term, effectiveProgramStartTerm, effectiveSchoolAcademicYear);
+        const begins = termWeekOneMonday(
+          t.term,
+          session,
+          t.start_date || resolveTermDates(t.term, session, effectiveSchoolTermCalendar)?.start
+        );
+        const later =
+          t.term === effectiveProgramStartTerm
+            ? Math.max(0, Math.trunc(Number(calendarContext?.schedule?.entryWeek ?? 1) || 1) - 1)
+            : 0;
+        return [...(t.weeks ?? [])]
           .sort((a, b) => a.week - b.week)
-          .map((w, indexInTerm) => ({
-            term: t.term,
-            termTitle: t.title,
-            indexInTerm,
-            week: w,
-          }))
-      ),
-    [orderedTerms]
-  );
-
-  // Return to the exact course location instead of making staff find the term
-  // and week again. URL values win so shared links are deterministic; local
-  // memory is only the fallback for an ordinary return visit.
-  useEffect(() => {
-    if (!curriculum || !selectedCourse || allTerms.length === 0) return;
-    const restoreKey = `${curriculum.id}:${selectedCourse.id}`;
-    if (restoredCurriculumLocation.current === restoreKey) return;
-
-    let remembered: {
-      courseId?: string;
-      activeYear?: number;
-      activeTerm?: number;
-      activeWeek?: number | null;
-    } = {};
-    try {
-      remembered = JSON.parse(
-        window.localStorage.getItem("curriculum.lastCourse.v1") || "{}"
-      );
-    } catch {
-      remembered = {};
-    }
-
-    const queryYear = Number(searchParams.get("year"));
-    const queryTerm = Number(searchParams.get("term"));
-    const queryWeek = Number(searchParams.get("week"));
-    const canUseMemory = remembered.courseId === selectedCourse.id;
-    const requestedYear =
-      Number.isInteger(queryYear) && queryYear > 0
-        ? queryYear
-        : canUseMemory && Number.isInteger(remembered.activeYear)
-          ? Number(remembered.activeYear)
-          : allTerms[0]?.year ?? 1;
-    const year = allTerms.some((term) => (term.year ?? 1) === requestedYear)
-      ? requestedYear
-      : allTerms[0]?.year ?? 1;
-    const requestedTerm =
-      searchParams.has("term") && Number.isInteger(queryTerm)
-        ? queryTerm
-        : canUseMemory && Number.isInteger(remembered.activeTerm)
-          ? Number(remembered.activeTerm)
-          : allTerms.find((term) => (term.year ?? 1) === year)?.term ?? 1;
-    const term =
-      requestedTerm === 0 ||
-      allTerms.some(
-        (candidate) =>
-          (candidate.year ?? 1) === year && candidate.term === requestedTerm
-      )
-        ? requestedTerm
-        : allTerms.find((candidate) => (candidate.year ?? 1) === year)?.term ?? 1;
-    const requestedWeek =
-      Number.isInteger(queryWeek) && queryWeek > 0
-        ? queryWeek
-        : canUseMemory && Number.isInteger(remembered.activeWeek)
-          ? Number(remembered.activeWeek)
-          : null;
-    const week =
-      requestedWeek == null
-        ? null
-        : allTerms
-            .filter(
-              (candidate) =>
-                (candidate.year ?? 1) === year &&
-                (term === 0 || candidate.term === term)
-            )
-            .flatMap((candidate) => candidate.weeks ?? [])
-            .find((candidate) => candidate.week === requestedWeek) ?? null;
-
-    restoredCurriculumLocation.current = restoreKey;
-    setActiveYear(year);
-    setActiveTerm(term);
-    setActiveWeek(week);
-  }, [allTerms, curriculum, searchParams, selectedCourse]);
-
-  useEffect(() => {
-    if (!curriculum || !selectedCourse || !selectedProgram) return;
-    const restoreKey = `${curriculum.id}:${selectedCourse.id}`;
-    if (restoredCurriculumLocation.current !== restoreKey) return;
-    const visited = {
-      progId: selectedProgram.id,
-      progName: selectedProgram.name,
-      courseId: selectedCourse.id,
-      courseTitle: selectedCourse.title,
+          .map((week, index) => {
+            // Dates belong to the first year. Later years depend on when each class gets there.
+            const monday =
+              begins && !isCohortFormat && activeYear === 1
+                ? new Date(begins.getFullYear(), begins.getMonth(), begins.getDate() + (index + later) * 7)
+                : null;
+            const after = monday && new Date(monday.getFullYear(), monday.getMonth(), monday.getDate() + 7);
+            return {
+              term: t.term,
+              week,
+              dates: monday ? weekDates(monday) : "",
+              starts: monday ? monday.getTime() : null,
+              isNow: !!(todayLocal && monday && after && todayLocal >= monday && todayLocal < after),
+            };
+          });
+      }),
+    [
+      orderedTerms,
+      effectiveProgramStartTerm,
+      effectiveSchoolAcademicYear,
+      effectiveSchoolTermCalendar,
+      calendarContext?.schedule?.entryWeek,
+      isCohortFormat,
       activeYear,
-      activeTerm,
-      activeWeek: activeWeek?.week ?? null,
-    };
-    try {
-      window.localStorage.setItem(
-        "curriculum.lastCourse.v1",
-        JSON.stringify(visited)
-      );
-      window.history.replaceState(
-        null,
-        "",
-        buildCurriculumHref({
-          programId: selectedProgram.id,
-          courseId: selectedCourse.id,
-          year: activeYear,
-          term: activeTerm,
-          week: activeWeek?.week ?? null,
-        })
-      );
-    } catch {
-      /* Browser history and local memory are conveniences, never blockers. */
-    }
-    setLastVisited(visited);
-  }, [
-    activeTerm,
-    activeWeek?.week,
-    activeYear,
-    curriculum,
-    selectedCourse,
-    selectedProgram,
-  ]);
+      todayLocal,
+    ]
+  );
+  const currentWeekEntry = orderedWeeks.find((entry) => entry.isNow) ?? null;
 
-  // Term that actually owns a week number — activeTerm is 0 in All-Terms mode.
-  const termOwning = (weekNum: number) =>
-    activeTerm !== 0
-      ? activeTerm
-      : orderedWeeks.find((e) => e.week.week === weekNum)?.term ?? activeTerm;
-
-  useEffect(() => {
-    setTodayLocal(new Date());
-  }, []);
-
-  // The week whose Mon–Fri span contains today. Measured by the week's position
-  // inside its term rather than its printed number, because curricula differ on
-  // whether numbering restarts each term or runs straight through the year.
-  const currentWeekEntry = useMemo(() => {
-    if (!todayLocal || isCohortFormat) return null;
-    const entryWeekShift = Math.max(
-      0,
-      Math.trunc(Number(calendarContext?.schedule?.entryWeek ?? 1) || 1) - 1
-    );
-    for (const term of orderedTerms) {
-      const termAcYear = effectiveAcademicYearForTerm(
-        term.term,
-        effectiveProgramStartTerm,
-        effectiveSchoolAcademicYear
-      );
-      const week1Mon = termWeekOneMonday(
-        term.term,
-        termAcYear,
-        term.start_date ??
-          resolveTermDates(term.term, termAcYear, effectiveSchoolTermCalendar)
-            ?.start
-      );
-      if (!week1Mon) continue;
-      const isEntryTerm = term.term === effectiveProgramStartTerm;
-      const elapsedWeeks =
-        Math.floor(
-          (todayLocal.getTime() - week1Mon.getTime()) / (7 * 24 * 60 * 60 * 1000)
-        ) - (isEntryTerm ? entryWeekShift : 0);
-      if (elapsedWeeks < 0) continue;
-      const match = orderedWeeks.find(
-        (e) => e.term === term.term && e.indexInTerm === elapsedWeeks
-      );
-      if (match) return match;
-    }
-    return null;
-  }, [
-    todayLocal,
-    isCohortFormat,
-    orderedTerms,
-    orderedWeeks,
-    effectiveProgramStartTerm,
-    effectiveSchoolAcademicYear,
-    effectiveSchoolTermCalendar,
-    calendarContext?.schedule?.entryWeek,
-  ]);
-
-  // Step to any week in the year, switching term underneath when the step
-  // crosses a term boundary. In All-Terms mode the term stays at 0.
-  const activeWeekIndex = activeWeek
-    ? orderedWeeks.findIndex(
-        (e) =>
-          e.week.week === activeWeek.week &&
-          (activeTerm === 0 || e.term === activeTerm)
-      )
+  const activeWeek = openWeek ? (findWeek(curriculum?.content, openWeek) as CurriculumWeek | null) : null;
+  const activeWeekIndex = openWeek
+    ? orderedWeeks.findIndex((e) => e.term === openWeek.term && e.week.week === openWeek.week)
     : -1;
-  const prevWeekEntry =
-    activeWeekIndex > 0 ? orderedWeeks[activeWeekIndex - 1] : null;
-  const nextWeekEntry =
-    activeWeekIndex >= 0 && activeWeekIndex < orderedWeeks.length - 1
-      ? orderedWeeks[activeWeekIndex + 1]
-      : null;
-  const goToWeekEntry = (entry: (typeof orderedWeeks)[number] | null) => {
+  const goToWeekEntry = (entry: (typeof orderedWeeks)[number] | undefined | null) => {
     if (!entry) return;
-    if (activeTerm !== 0 && entry.term !== activeTerm) setActiveTerm(entry.term);
-    setActiveWeek(entry.week);
+    if (activeTerm !== 0) setActiveTerm(entry.term);
+    setOpenWeek({ year: activeYear, term: entry.term, week: entry.week.week });
+  };
+  const placeName = (entry: (typeof orderedWeeks)[number], withDates = true) => {
+    const t = orderedTerms.find((row) => row.term === entry.term);
+    return `${t ? unitLabel(t) : ""}, week ${entry.week.week}${withDates && entry.dates ? `, ${entry.dates}` : ""}`;
   };
 
-  const linkedLessons: any[] = []; // Default empty array since it's not loaded
+  /** From the release part to the topics that need work, or to writing them when there are none. */
+  const openTopicsAt = (place: { year?: number; term?: number }) => {
+    setView("topics");
+    if (!place.term) return;
+    const year = place.year ?? 1;
+    showCurriculum(curriculum, { year, term: place.term });
+    if (allTerms.some((t) => t.term === place.term && yearOf(t) === year)) return;
+    openGenerateModal();
+    setSelectedTerms([place.term]);
+    setProgrammeYear(year as 1 | 2 | 3);
+  };
+  const openRelease = () => {
+    setReleaseStart("release");
+    setView("release");
+  };
+  /** A school's own copy is shown to that school, not released to everyone. */
+  const releasing = view === "release" && !!curriculum && !curriculum.school_id;
+
+  /** "Taught in 3 classes", or nothing: a week nobody has reached is not worth a label. */
+  const taughtLabel = (term: number, week: number): string => {
+    // Teaching records carry no course year, so they are only certain for the first.
+    if (activeYear !== 1) return "";
+    const row = tracking.find((t) => t.term_number === term && t.week_number === week);
+    if (row?.status === "completed")
+      return row.classes_taught
+        ? `Taught in ${row.classes_taught} ${row.classes_taught === 1 ? "class" : "classes"}`
+        : "Taught";
+    return row?.status === "skipped" ? "Skipped" : "";
+  };
+  const skippedWeeks = tracking.flatMap((row) => {
+    if (row.status !== "skipped") return [];
+    const week = findWeek(curriculum?.content, { year: 1, term: row.term_number, week: row.week_number });
+    return week?.topic ? [String(week.topic)] : [];
+  });
+  const thingsToCheck = checkCourse(curriculum?.content, (place) => {
+    const part = isCohortFormat ? `Part ${place.term}` : TERM_LABEL[place.term] ?? `Term ${place.term}`;
+    return `${place.year > 1 ? `Year ${place.year}, ` : ""}${part}, week ${place.week}`;
+  });
+  const taughtCount = tracking.filter((t) => t.status === "completed").length;
+
+  const facts = [
+    curriculum?.school_id
+      ? `Only for ${curriculum.schools?.name ?? "one school"}`
+      : "For all schools",
+    yearsAvailable.length > 1 ? `${yearsAvailable.length} years` : "",
+    `${allTerms.length} ${unitNoun.toLowerCase()}${allTerms.length === 1 ? "" : "s"}, ${weekTotal} weeks`,
+    taughtCount > 0 ? `${taughtCount} ${taughtCount === 1 ? "week" : "weeks"} taught` : "",
+  ].filter(Boolean);
+
+  const coursesShown = useMemo(() => {
+    const q = catalogQuery.trim().toLowerCase();
+    return programs
+      .map((program) => ({
+        program,
+        courses: (program.courses ?? []).filter(
+          (c) =>
+            c.is_active !== false &&
+            (!q || c.title.toLowerCase().includes(q) || program.name.toLowerCase().includes(q))
+        ),
+      }))
+      .filter((row) => row.courses.length > 0);
+  }, [programs, catalogQuery]);
+  const writtenShown = coursesShown.flatMap(({ program, courses }) =>
+    courses.filter((c) => writtenCourses.has(c.id)).map((course) => ({ program, course }))
+  );
+
+  /** Everything else: each course is in one list only. */
+  const unwrittenShown = coursesShown
+    .map((row) => ({ ...row, courses: row.courses.filter((c) => !writtenCourses.has(c.id)) }))
+    .filter((row) => row.courses.length > 0);
+
   const scopeLabel =
     generateScope === "platform"
       ? "All schools"
@@ -3906,342 +1907,93 @@ export default function CurriculumPage() {
     labels: TERM_LABEL,
   });
 
-  // One request annotates the whole catalogue; the per-course loader stays as-is.
-  useEffect(() => {
-    let cancelled = false;
-    (async () => {
-      try {
-        const res = await fetch("/api/curricula/coverage");
-        if (!res.ok) return;
-        const json = await res.json();
-        if (cancelled || !json?.coverage) return;
-        setCoverage(json.coverage);
-        // The sidebar dot used to fill in only as each course was opened, so on load it
-        // said "no syllabus" for everything. Seed it from the same response.
-        setCoursesWithCurricula((prev) => {
-          const next = new Set(prev);
-          for (const [courseId, c] of Object.entries(json.coverage as Record<string, { drafts: number }>)) {
-            if (c.drafts > 0) next.add(courseId);
-          }
-          return next;
-        });
-      } catch {
-        /* coverage is an annotation — the builder still works without it */
-      }
-    })();
-    return () => {
-      cancelled = true;
-    };
-  }, [curriculumList.length]);
+  const readyTerms = selectedTerms.map((term) => ({
+    term,
+    name: programmeYear > 1 ? `Year ${programmeYear}, ${TERM_LABEL[term]}` : TERM_LABEL[term],
+    plan: readyRows.rows
+      ? readyTerm(readyRows.rows, {
+          programId: selectedProgram?.id,
+          year: programmeYear,
+          position: getProgrammeTerm(term, programStartTerm),
+          weeks: Number(form.weeks_per_term) || 8,
+        })
+      : null,
+  }));
 
-  const expandAllPrograms = useCallback(() => {
-    setExpandedPrograms(new Set(programs.map((p) => p.id)));
-  }, [programs]);
-
-  // ── Auth loading guard — prevents role-based flash ──────────────────────
   if (authLoading || (profileLoading && !profile)) {
     return (
-      <div className="flex items-center justify-center min-h-screen bg-background mobile-page-root">
-        <div className="w-8 h-8 border-4 border-primary border-t-transparent rounded-full animate-spin" />
+      <div className="flex min-h-[60vh] items-center justify-center bg-background">
+        <div className="h-8 w-8 animate-spin rounded-full border-4 border-primary border-t-transparent" />
       </div>
     );
   }
 
-  // ── Learner (Student & Parent) full-scope calendar-aligned layout ───────
-  if (learnerMode) {
+  if (!isAdmin) {
     return (
-      <div className="flex flex-col bg-background text-foreground mobile-page-root">
-        <div className="shrink-0 border-b border-border bg-card px-4 py-3">
-          <div className="max-w-5xl mx-auto flex flex-wrap items-center justify-between gap-3">
-            <div className="min-w-0">
-              <p className="text-sm font-black text-foreground">
-                {isParent ? "Child Course Curriculum & School Calendar" : "My Course Curriculum & School Calendar"}
-              </p>
-              <p className="mt-0.5 text-xs text-muted-foreground truncate">
-                {selectedCourse
-                  ? `${selectedCourse.title}${calendarContext?.selectedSchoolName ? ` · ${calendarContext.selectedSchoolName}` : ""}`
-                  : "Select a course to view its full multi-term curriculum"}
-              </p>
-            </div>
-
-            {selectedCourse && curriculum && (
-              <div className="flex flex-wrap items-center gap-2 shrink-0">
-                <div className="inline-flex items-center gap-1 rounded-xl border border-border bg-background p-1">
-                  <button
-                    type="button"
-                    onClick={() => setLearnerViewTab("roadmap")}
-                    className={`px-3 py-1 text-[11px] font-black uppercase tracking-wider rounded-lg transition-colors ${
-                      learnerViewTab === "roadmap"
-                        ? "bg-primary text-primary-foreground shadow-sm"
-                        : "text-muted-foreground hover:text-foreground"
-                    }`}
-                  >
-                    Full Calendar Scope
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setLearnerViewTab("term")}
-                    className={`px-3 py-1 text-[11px] font-black uppercase tracking-wider rounded-lg transition-colors ${
-                      learnerViewTab === "term"
-                        ? "bg-primary text-primary-foreground shadow-sm"
-                        : "text-muted-foreground hover:text-foreground"
-                    }`}
-                  >
-                    Term Focus
-                  </button>
-                </div>
-
-                <button
-                  type="button"
-                  disabled={exportingPdf}
-                  onClick={() => void exportCurriculumPdf("overview")}
-                  className="inline-flex items-center gap-1.5 rounded-xl border border-border bg-background hover:bg-muted px-3 py-1.5 text-xs font-bold text-foreground disabled:opacity-50"
-                >
-                  <ArrowDownTrayIcon className="w-3.5 h-3.5 text-muted-foreground" />
-                  {exportingPdf ? "Exporting…" : "Download PDF"}
-                </button>
-              </div>
-            )}
-          </div>
-        </div>
-
-        <div className="flex-1 px-4 py-5 max-w-5xl mx-auto w-full">
-          {!selectedCourse ? (
-            <div className="space-y-4">
-              {programs.length === 0 ? (
-                <div className="flex flex-col items-center justify-center py-20 text-center gap-3">
-                  <BookOpenIcon className="w-10 h-10 text-muted-foreground/30" />
-                  <p className="text-sm text-muted-foreground">
-                    No courses available for your school yet.
-                  </p>
-                </div>
-              ) : (
-                <>
-                  <p className="text-xs text-muted-foreground">
-                    {quickChooserCourses.length} course
-                    {quickChooserCourses.length !== 1 ? "s" : ""} available
-                  </p>
-                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
-                    {quickChooserCourses.map(({ prog, course }) => (
-                      <button
-                        key={course.id}
-                        type="button"
-                        onClick={() => selectCourse(prog, course)}
-                        className="text-left rounded-2xl border border-border bg-card hover:border-primary/40 hover:bg-muted/20 p-4 space-y-1.5 transition-colors"
-                      >
-                        <p className="text-[10px] uppercase tracking-widest text-muted-foreground font-black truncate">
-                          {prog.name}
-                        </p>
-                        <p className="text-sm font-bold text-foreground line-clamp-2">
-                          {course.title}
-                        </p>
-                        <p className="text-[10px] font-black uppercase tracking-widest text-primary">
-                          Open full curriculum →
-                        </p>
-                      </button>
-                    ))}
-                  </div>
-                </>
-              )}
-            </div>
-          ) : loadingCurr ? (
-            <div className="flex items-center justify-center h-64">
-              <div className="w-8 h-8 border-4 border-primary border-t-transparent rounded-full animate-spin" />
-            </div>
-          ) : loadError ? (
-            <div className="flex flex-col items-center justify-center h-64 gap-3 text-center">
-              <p className="text-sm text-rose-600 dark:text-rose-400">{loadError}</p>
-              <button
-                onClick={() => setSelectedCourse(null)}
-                className="text-xs text-muted-foreground rounded-xl border border-border px-3 py-1.5 hover:bg-muted/30"
-              >
-                ← Back to courses
-              </button>
-            </div>
-          ) : !curriculum ? (
-            <div className="flex flex-col items-center justify-center h-64 text-center space-y-3">
-              <BookOpenIcon className="w-12 h-12 text-muted-foreground/30" />
-              <div>
-                <p className="font-bold text-sm">{selectedCourse.title}</p>
-                <p className="text-muted-foreground text-sm mt-1">
-                  Curriculum not available yet — check back soon.
-                </p>
-              </div>
-              <button
-                onClick={() => setSelectedCourse(null)}
-                className="text-xs text-primary rounded-xl border border-primary/30 px-3 py-1.5 hover:bg-primary/10"
-              >
-                ← Back to courses
-              </button>
-            </div>
-          ) : (
-            <div className="space-y-4">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <div className="flex flex-wrap items-center gap-2">
-                  {quickChooserCourses.length > 1 && (
-                    <>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setSelectedCourse(null);
-                          setCurriculum(null);
-                        }}
-                        className="text-xs font-bold text-muted-foreground hover:text-foreground transition-colors"
-                      >
-                        ← All courses ({quickChooserCourses.length})
-                      </button>
-                      <span className="text-muted-foreground/40">›</span>
-                    </>
-                  )}
-                  <span className="text-sm font-black text-foreground">
-                    {curriculum.content.course_title || selectedCourse.title}
-                  </span>
-                </div>
-              </div>
-
-              {(curriculum.content.overview ||
-                (curriculum.content.learning_outcomes?.length ?? 0) > 0) && (
-                <details className="group rounded-2xl border border-border bg-card overflow-hidden">
-                  <summary className="flex cursor-pointer list-none items-center justify-between gap-3 px-4 py-3 text-xs font-black text-foreground hover:bg-muted/30 [&::-webkit-details-marker]:hidden">
-                    <span>About this course &amp; what learners achieve</span>
-                    <span className="text-primary group-open:hidden">Show</span>
-                    <span className="hidden text-primary group-open:inline">Hide</span>
-                  </summary>
-                  <div className="border-t border-border p-4 space-y-3">
-                    {curriculum.content.overview && (
-                      <p className="text-xs sm:text-sm text-muted-foreground leading-relaxed whitespace-pre-line">
-                        {curriculum.content.overview}
-                      </p>
-                    )}
-                    {curriculum.content.learning_outcomes?.length > 0 && (
-                      <ul className="grid grid-cols-1 sm:grid-cols-2 gap-1.5 text-xs sm:text-sm">
-                        {curriculum.content.learning_outcomes.map((o, i) => (
-                          <li key={i} className="flex items-start gap-2">
-                            <CheckCircleIcon className="w-4 h-4 text-emerald-600 dark:text-emerald-400 mt-0.5 shrink-0" />
-                            <span>{o}</span>
-                          </li>
-                        ))}
-                      </ul>
-                    )}
-                  </div>
-                </details>
-              )}
-
-              {learnerViewTab === "roadmap" ? (
-                <SchoolAlignedCurriculumRoadmap
-                  content={curriculum.content}
-                  academicSession={effectiveSchoolAcademicYear}
-                  termCalendar={effectiveSchoolTermCalendar}
-                  academicTerms={calendarContext?.academicTerms}
-                  schedule={calendarContext?.schedule}
-                  schoolName={
-                    curriculum.schools?.name || calendarContext?.selectedSchoolName
-                  }
-                  selectedSchoolId={calendarContext?.selectedSchoolId}
-                  childrenList={isParent ? calendarContext?.children : undefined}
-                  selectedChildId={selectedChildId}
-                  onChangeChildId={
-                    isParent
-                      ? (cid) => {
-                          setSelectedChildId(cid);
-                          const child = calendarContext?.children.find(
-                            (c) => c.id === cid
-                          );
-                          if (child?.current_course_id && child.current_course_id !== selectedCourse.id) {
-                            for (const p of programs) {
-                              const found = (p.courses ?? []).find(
-                                (x) => x.id === child.current_course_id
-                              );
-                              if (found) {
-                                selectCourse(p, found);
-                                break;
-                              }
-                            }
-                          }
-                        }
-                      : undefined
-                  }
-                  audienceIsLearner
-                />
-              ) : (
-                <div className="space-y-4">
-                  {yearsAvailable.length > 1 && (
-                    <div className="flex flex-wrap items-center gap-1.5">
-                      {yearsAvailable.map((yr) => (
-                        <button
-                          key={yr}
-                          type="button"
-                          onClick={() => setActiveYear(yr)}
-                          className={`rounded-lg px-3 py-1 text-xs font-bold transition-colors ${
-                            activeYear === yr
-                              ? "bg-primary text-primary-foreground"
-                              : "border border-border bg-card text-muted-foreground hover:text-foreground"
-                          }`}
-                        >
-                          Year {yr}
-                        </button>
-                      ))}
-                    </div>
-                  )}
-                  <SyllabusPreview
-                    content={
-                      {
-                        ...curriculum.content,
-                        terms: termsForActiveYear,
-                      } as unknown as SyllabusContent
-                    }
-                    courseTitle={selectedCourse.title}
-                    audienceIsLearner
-                    hideCourseHeader={true}
-                  />
-                </div>
-              )}
-            </div>
-          )}
-        </div>
+      <div className="mx-auto max-w-md space-y-3 px-4 py-16 text-center">
+        <h1 className="text-lg font-bold text-foreground">The Academic Office writes the topics here</h1>
+        <p className="text-sm leading-6 text-muted-foreground">
+          What each class learns this term is on the Scheme of Work page.
+        </p>
+        <Link href="/dashboard/scheme-of-work" className={MAIN_BUTTON}>
+          Open the Scheme of Work
+        </Link>
       </div>
     );
   }
 
-  // ── Render (staff: admin / teacher / partner school) ────────────────────
+  const courseButton = (program: Program, course: Course, showProgram: boolean) => {
+    const isSelected = selectedCourse?.id === course.id;
+    return (
+      <button
+        key={course.id}
+        type="button"
+        aria-current={isSelected ? "true" : undefined}
+        onClick={() => selectCourse(program, course)}
+        className={`flex min-h-11 w-full items-center gap-2 rounded-lg px-3 py-2 text-left transition-colors ${
+          isSelected ? "bg-primary/10 text-primary" : "text-foreground hover:bg-muted"
+        }`}
+      >
+        <span className="min-w-0 flex-1">
+          <span className={`block text-sm leading-5 ${isSelected ? "font-bold" : ""}`}>{course.title}</span>
+          {showProgram && (
+            <span className="block text-xs text-muted-foreground">
+              {program.name}
+              {released && !released.has(course.id) && " · not released yet"}
+            </span>
+          )}
+        </span>
+      </button>
+    );
+  };
+
   return (
     <>
-      {/* Official print documents — hidden in UI, revealed only by window.print() */}
-      <div className="hidden print:block" style={{ display: printMode === "week" ? undefined : "none" }}>
-        <CurriculumPrintDoc
-          curriculum={curriculum as any}
-          activeWeek={activeWeek}
-          activeTerm={activeTerm}
-          courseTitle={selectedCourse?.title}
-          programName={selectedProgram?.name}
-          teacherName={profile?.full_name ?? undefined}
-        />
-      </div>
-      <div className="hidden print:block" style={{ display: printMode === "overview" ? undefined : "none" }}>
+      <div className="hidden print:block">
         <CurriculumOverviewPrintDoc
           curriculum={curriculum as any}
           programName={selectedProgram?.name}
-          isActive={printMode === "overview"}
+          isActive
           options={printOptions}
         />
       </div>
       {/* Print Options Modal */}
       {showPrintOptions && curriculum && (
         <BodyPortal>
-        <div className="fixed inset-0 z-[200] flex items-end sm:items-center justify-center bg-black/70 backdrop-blur-sm print:hidden">
-          <div role="dialog" aria-modal="true" className="bg-card border border-border rounded-t-2xl sm:rounded-2xl p-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] w-full sm:max-w-sm shadow-2xl max-h-[90dvh] overflow-y-auto">
+        <div className="fixed inset-0 z-[200] flex items-end sm:items-center justify-center bg-black/50 print:hidden">
+          <div className="absolute inset-0" onClick={() => setShowPrintOptions(false)} />
+          <div role="dialog" aria-modal="true" aria-label="Print the topics" className="relative bg-card border border-border rounded-t-2xl sm:rounded-2xl p-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] w-full sm:max-w-sm shadow-2xl max-h-[90dvh] overflow-y-auto">
             <div className="flex items-start justify-between gap-2 mb-4">
               <div>
-                <h3 className="text-sm font-black uppercase tracking-widest">
-                  Print / Export
-                </h3>
-                <p className="text-xs text-muted-foreground mt-0.5">
-                  Choose sections to include.
+                <h3 className="text-base font-bold text-foreground">Print the topics</h3>
+                <p className="text-sm text-muted-foreground mt-0.5">
+                  Choose what goes on the paper.
                 </p>
               </div>
               <button
                 onClick={() => setShowPrintOptions(false)}
-                className="text-muted-foreground hover:text-foreground p-1 -mt-1 -mr-1"
+                aria-label="Close"
+                className="-mr-2 -mt-2 flex h-11 w-11 items-center justify-center rounded-xl text-muted-foreground hover:bg-muted hover:text-foreground"
               >
                 <XMarkIcon className="w-5 h-5" />
               </button>
@@ -4249,16 +2001,17 @@ export default function CurriculumPage() {
 
             {/* Terms */}
             <div className="space-y-2 mb-4">
-              <p className="text-[10px] font-black text-muted-foreground uppercase tracking-wider">
-                {unitNoun}s to include
+              <p className="text-sm font-bold text-foreground">
+                {isCohortFormat ? "Which parts" : "Which terms"}
               </p>
               <div className="flex flex-wrap gap-3">
-                {(curriculum.content?.terms ?? [])
+                {allTerms
+                  .filter((t, i) => allTerms.findIndex((x) => x.term === t.term) === i)
                   .sort((a, b) => a.term - b.term)
                   .map((t) => (
                     <label
                       key={t.term}
-                      className="flex items-center gap-2 text-xs font-bold cursor-pointer select-none"
+                      className="flex min-h-9 cursor-pointer select-none items-center gap-2 text-sm text-foreground"
                     >
                       <input
                         type="checkbox"
@@ -4281,29 +2034,29 @@ export default function CurriculumPage() {
 
             {/* Sections */}
             <div className="space-y-2 mb-6">
-              <p className="text-[10px] font-black text-muted-foreground uppercase tracking-wider">
-                Sections
+              <p className="text-sm font-bold text-foreground">
+                Also add
               </p>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-y-3 gap-x-4">
                 {(
                   [
-                    { key: "showOverview", label: "Overview" },
-                    { key: "showLearningOutcomes", label: "Learning Outcomes" },
+                    { key: "showOverview", label: "About the course" },
+                    { key: "showLearningOutcomes", label: "What learners can do" },
                     {
                       key: "showAssessmentStrategy",
-                      label: "Assessment Strategy",
+                      label: "How they are checked",
                     },
-                    { key: "showMaterials", label: "Materials Required" },
-                    { key: "showTools", label: "Recommended Tools" },
+                    { key: "showMaterials", label: "Things needed" },
+                    { key: "showTools", label: "Tools" },
                     {
                       key: "showApprovalSection",
-                      label: "Approval Signatures",
+                      label: "Space for signatures",
                     },
                   ] as { key: keyof PrintSectionOptions; label: string }[]
                 ).map(({ key, label }) => (
                   <label
                     key={key}
-                    className="flex items-center gap-2 text-xs font-bold cursor-pointer select-none"
+                    className="flex min-h-9 cursor-pointer select-none items-center gap-2 text-sm text-foreground"
                   >
                     <input
                       type="checkbox"
@@ -4326,20 +2079,22 @@ export default function CurriculumPage() {
               <button
                 onClick={() => {
                   setShowPrintOptions(false);
-                  printOverview();
+                  void printWhenReady(window);
                 }}
-                className="py-3 bg-primary text-primary-foreground text-xs font-black uppercase tracking-widest rounded-xl"
+                disabled={printOptions.terms.length === 0}
+                className={MAIN_BUTTON}
               >
                 Print
               </button>
               <button
                 onClick={() => {
                   setShowPrintOptions(false);
-                  exportCurriculumPdf("overview");
+                  void exportCurriculumPdf("overview");
                 }}
-                className="py-3 border border-border text-xs font-black uppercase tracking-widest rounded-xl hover:bg-muted transition-colors"
+                disabled={printOptions.terms.length === 0}
+                className={BUTTON}
               >
-                Export PDF
+                Save as PDF
               </button>
             </div>
           </div>
@@ -4347,193 +2102,78 @@ export default function CurriculumPage() {
         </BodyPortal>
       )}
 
-      {/* No min-h-screen / nested overflow on mobile — DashboardShell (.app-shell-scroll)
-          is the only scrollport (PWA + browser). Nested overflow-y-auto + min-h-screen
-          traps touch scroll and hides the page under sticky chrome. */}
+      {/* No min-h-screen or inner scrolling on phones: the dashboard shell is the only
+          thing that scrolls there. A second scroll area traps touch. */}
       <div className={`flex flex-col bg-background text-foreground print:hidden mobile-page-root md:min-h-0 ${MOBILE_PAGE_BOTTOM}`}>
-        {/* Single compact workspace bar — works cleanly for Teachers, Partner Schools, and Admins */}
-        <div className="shrink-0 border-b border-border bg-card z-20">
-          <div className="px-4 py-2 md:min-h-12 max-w-[1800px] mx-auto flex flex-wrap items-center justify-between gap-2 md:gap-3">
-            <div className="flex items-center gap-2.5 min-w-0">
-              <p className="text-sm font-black text-foreground shrink-0">
-                {isCurriculumReader ? "Official curriculum" : "Curriculum builder"}
-              </p>
-              <span className="hidden lg:inline text-muted-foreground/40">·</span>
-              <p className="hidden text-xs text-muted-foreground lg:block truncate">
-                {isCurriculumReader
-                  ? "Browse weekly guides or full school-calendar alignment, then deliver from Classes."
-                  : "Write the topics here, release them to schools, then teach from Classes."}
+        <div className="shrink-0 border-b border-border bg-card">
+          <div className="mx-auto flex max-w-[1800px] flex-wrap items-center justify-between gap-x-4 gap-y-2 px-4 py-2.5">
+            <div className="min-w-0">
+              <p className="text-base font-bold text-foreground">Curriculum builder</p>
+              <p className="hidden text-sm text-muted-foreground sm:block">
+                Write the topics once, release them to schools, then teach from Classes.
               </p>
             </div>
-
-            <div className="flex flex-wrap items-center gap-2">
-              {((isAdmin && (calendarContext?.schools?.length ?? 0) > 0) ||
-                (!isAdmin && (calendarContext?.schools?.length ?? 0) > 1)) && (
-                <div className="inline-flex items-center gap-1.5 rounded-xl border border-border bg-background px-2.5 py-1">
-                  <CalendarDaysIcon className="w-3.5 h-3.5 text-primary shrink-0" />
-                  <select
-                    aria-label="Align curriculum to school calendar"
-                    value={
-                      selectedCalendarSchoolId ||
-                      calendarContext?.selectedSchoolId ||
-                      (isAdmin ? "platform" : "")
-                    }
-                    onChange={(e) =>
-                      setSelectedCalendarSchoolId(
-                        e.target.value === "platform" ? "" : e.target.value
-                      )
-                    }
-                    className="bg-transparent text-[11px] font-bold text-foreground focus:outline-none max-w-[190px] truncate py-0.5 cursor-pointer"
-                  >
-                    {isAdmin && (
-                      <option value="platform">Calendar: Standard NG</option>
-                    )}
-                    {(calendarContext?.schools ?? []).map((s) => (
-                      <option key={s.id} value={s.id}>
-                        Calendar: {s.name}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-              )}
-
-              {!isAdmin &&
-                (calendarContext?.schools?.length ?? 0) === 1 &&
-                calendarContext?.selectedSchoolName && (
-                  <span className="hidden sm:inline-flex items-center gap-1.5 rounded-xl border border-border bg-background px-2.5 py-1 text-[11px] font-bold text-muted-foreground">
-                    <CalendarDaysIcon className="w-3.5 h-3.5 text-primary shrink-0" />
-                    {calendarContext.selectedSchoolName} · {effectiveSchoolAcademicYear}
-                  </span>
-                )}
-
-              {["admin", "teacher", "school"].includes(profile?.role || "") && (
-                <div className="inline-flex max-w-full items-center gap-1 rounded-xl border border-border bg-background p-1">
+            <div className="flex items-center gap-2">
+              {view === "topics" || view === "release" ? (
                   <button
                     type="button"
-                    onClick={() => setCurriculumViewMode("builder")}
-                    className={`px-3 py-1 text-[11px] font-black uppercase tracking-wider rounded-lg transition-colors ${
-                      viewMode === "builder"
-                        ? "bg-primary text-primary-foreground shadow-sm"
-                        : "text-muted-foreground hover:text-foreground hover:bg-muted/40"
-                    }`}
+                    aria-expanded={coursesOpen}
+                    aria-controls="curriculum-course-picker"
+                    onClick={() => setCoursesOpen((v) => !v)}
+                    className={`md:hidden ${BUTTON}`}
                   >
-                    {isAdmin ? "Build" : "Weekly guide"}
+                    {coursesOpen ? "Close" : "Courses"}
                   </button>
-                  <button
-                    type="button"
-                    onClick={() => setCurriculumViewMode("inspector")}
-                    className={`px-3 py-1 text-[11px] font-black uppercase tracking-wider rounded-lg transition-colors ${
-                      viewMode === "inspector"
-                        ? "bg-primary text-primary-foreground shadow-sm"
-                        : "text-muted-foreground hover:text-foreground hover:bg-muted/40"
-                    }`}
-                  >
-                    Course map
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setCurriculumViewMode("roster")}
-                    className={`px-3 py-1 text-[11px] font-black uppercase tracking-wider rounded-lg transition-colors ${
-                      viewMode === "roster"
-                        ? "bg-primary text-primary-foreground shadow-sm"
-                        : "text-muted-foreground hover:text-foreground hover:bg-muted/40"
-                    }`}
-                  >
-                    {isAdmin ? <>Library ({allCurricula.length})</> : <>All ({allCurricula.length})</>}
-                  </button>
-                </div>
+              ) : (
+                <button type="button" onClick={() => setView("topics")} className={BUTTON}>
+                  Back to the topics
+                </button>
               )}
-
-              {isCurriculumReader && (
-                <Link
-                  href="/dashboard/classes"
-                  className="rounded-xl bg-primary px-3 py-1.5 text-[11px] font-black uppercase tracking-wider text-primary-foreground hover:opacity-90"
-                >
-                  Open My Classes
-                </Link>
-              )}
-
-              <button
-                type="button"
-                onClick={() => setShowHelp((h) => !h)}
-                title={showHelp ? "Hide guide" : "How it works"}
-                aria-label="Toggle curriculum workflow guide"
-                className={`p-2 rounded-lg transition-colors shrink-0 ${
-                  showHelp
-                    ? "text-primary bg-primary/10"
-                    : "text-muted-foreground hover:text-foreground hover:bg-muted/30"
-                }`}
-              >
-                <InformationCircleIcon className="w-4 h-4" />
-              </button>
             </div>
           </div>
         </div>
 
-        {showHelp && (
-          <div className="shrink-0 border-b border-border bg-muted/40 px-4 py-3">
-            <p className="mx-auto max-w-[1800px] text-sm text-muted-foreground">
-              {isCurriculumReader ? (
-                <>
-                  This list is the official weeks. Teach them from{" "}
-                  <Link href="/dashboard/classes" className="font-bold text-primary hover:underline">
-                    My Classes
-                  </Link>
-                  .
-                </>
-              ) : (
-                <>
-                  Write the topics once → release them on{" "}
-                  <Link href="/dashboard/academic/rollout" className="font-bold text-primary hover:underline">
-                    Release to schools
-                  </Link>{" "}
-                  → teach from{" "}
-                  <Link href="/dashboard/classes" className="font-bold text-primary hover:underline">
-                    Classes
-                  </Link>
-                  . Class plans then reuse that approved version. The assistant copies proven material first and generates only genuine gaps.
-                </>
-              )}
-            </p>
-          </div>
-        )}
-
-        {/* View Mode 1: Master Curriculum Roster */}
-        {viewMode === "roster" && ["admin", "teacher", "school"].includes(profile?.role || "") && (
-          <div className="p-4 sm:p-6 max-w-[1800px] mx-auto w-full">
+        {view === "library" && (
+          <div className="mx-auto w-full max-w-[1800px] p-4 sm:p-6">
             <MasterCurriculumRoster
               curricula={allCurricula}
-              isAdmin={profile?.role === "admin"}
-              onRefresh={loadAllCurricula}
+              isAdmin
+              onRefresh={() => {
+                void loadAllCurricula();
+                if (selectedCourse) void loadCurriculum(selectedCourse.id, rememberedPlace(selectedCourse.id));
+              }}
               onCreateCurriculum={() => {
-                setCurriculumViewMode("builder");
-                requestAnimationFrame(() => {
-                  document.getElementById("curriculum-course-picker")?.scrollIntoView({
-                    behavior: "smooth",
-                    block: "start",
-                  });
-                });
+                setView("topics");
+                setCoursesOpen(true);
               }}
               onSelectCurriculum={(item) => {
-                const prog = programs.find((p) =>
-                  (p.courses ?? []).some((c) => c.id === item.course_id)
+                const program = programs.find((p) => (p.courses ?? []).some((c) => c.id === item.course_id));
+                const course = program?.courses.find((c) => c.id === item.course_id);
+                selectCourse(
+                  program ?? null,
+                  course ?? {
+                    id: item.course_id,
+                    title: item.content?.course_title || item.courses?.title || "Course",
+                  },
+                  { curriculumId: item.id }
                 );
-                const course = prog?.courses?.find((c) => c.id === item.course_id);
-                if (prog && course) {
-                  setSelectedProgram(prog);
-                  setSelectedCourse(course);
-                }
-                setCurriculum(item);
-                setCurriculumViewMode("builder");
               }}
             />
           </div>
         )}
 
-        {/* View Mode 2: Full curriculum & school calendar roadmap */}
-        {viewMode === "inspector" && ["admin", "teacher", "school"].includes(profile?.role || "") && (
-          <div className="p-4 sm:p-6 max-w-[1800px] mx-auto w-full">
+        {/* Course map: the whole course laid out on the dates of one school */}
+        {view === "dates" && (
+          <div className="mx-auto w-full max-w-[1800px] p-4 sm:p-6">
+            <p className="mb-3 text-sm text-muted-foreground">
+              These dates come from the school calendar.{" "}
+              <Link href="/dashboard/settings?tab=academic-rules" className="font-bold text-primary hover:underline">
+                Change the term dates
+              </Link>
+            </p>
             <CurriculumBuildingBlockInspector
+              key={selectedCourse?.id ?? "none"}
+              startCourseId={selectedCourse?.id}
               programs={programs}
               courses={programs.flatMap((p) => (p.courses ?? []).map((c) => ({ ...c, program_id: p.id })))}
               curricula={allCurricula}
@@ -4544,728 +2184,139 @@ export default function CurriculumPage() {
               schoolName={calendarContext?.selectedSchoolName}
               selectedSchoolId={calendarContext?.selectedSchoolId}
               schools={calendarContext?.schools ?? []}
-              allowPlatformOption={isAdmin}
-              onChangeSchoolId={(sid) =>
-                setSelectedCalendarSchoolId(sid === "platform" ? "" : sid)
+              allowPlatformOption
+              onChangeSchoolId={(sid) => setSelectedCalendarSchoolId(sid === "platform" ? "" : sid)}
+              onSelectCourse={(program, course, place) =>
+                selectCourse(program, course, place ? { place } : {})
               }
-              onSelectCourse={(prog, course, loc) => {
-                setSelectedProgram(prog);
-                setSelectedCourse(course);
-                setCurriculumViewMode("builder");
-                if (loc) {
-                  setActiveYear(loc.year);
-                  setActiveTerm(loc.term);
-                  const targetCurr = allCurricula.find((c) => c.course_id === course.id);
-                  if (targetCurr) {
-                    setCurriculum(targetCurr);
-                    const matchedWeek = (targetCurr.content?.terms ?? [])
-                      .find(
-                        (t: any) =>
-                          (t.year ?? 1) === loc.year && t.term === loc.term
-                      )
-                      ?.weeks?.find((w: any) => w.week === loc.week);
-                    if (matchedWeek) setActiveWeek(matchedWeek);
-                  }
-                } else {
-                  loadCurriculum(course.id);
-                }
-              }}
             />
           </div>
         )}
 
-        {/* View Mode 3: Traditional Builder & Generator View */}
-        {(viewMode === "builder" || learnerMode) && (
-          <div className="flex flex-col md:flex-row flex-1 min-h-0 w-full">
-          {/* ── Mobile scope bar — not sticky. Sticky top-0 pinned under the fixed
-             app header (and fought LaneChrome), so the curriculum title looked
-             “cut off” and touch scroll felt stuck in the PWA. ── */}
-          <div className="md:hidden border-b border-border bg-card">
-            <div className="flex items-center justify-between gap-2 px-4 py-2.5">
-              <div className="min-w-0 flex-1">
-                {selectedProgram ? (
-                  <p className="text-[11px] font-black uppercase tracking-widest text-muted-foreground truncate">
-                    {selectedProgram.name}
-                    {selectedCourse && (
-                      <>
-                        <span className="text-muted-foreground/40 mx-1">›</span>
-                        <span className="text-primary">
-                          {selectedCourse.title}
-                        </span>
-                      </>
-                    )}
-                  </p>
-                ) : (
-                  <p className="text-[11px] font-black uppercase tracking-widest text-muted-foreground">
-                    Course & Curriculum
-                  </p>
-                )}
-              </div>
-              <div className="flex items-center gap-1.5 shrink-0">
-                <button
-                  onClick={() => setMobileSidebarOpen((v) => !v)}
-                  className="flex items-center gap-1 text-[10px] font-black uppercase tracking-widest text-brand-red-600 border border-primary/30 px-2 py-1.5"
-                >
-                  <BookOpenIcon className="w-3.5 h-3.5" />
-                  {mobileSidebarOpen ? "Close" : "Courses"}
-                </button>
-              </div>
-            </div>
-          </div>
-
-          {/* ── Left Sidebar — Programs & Courses ── */}
-          <aside
-            id="curriculum-course-picker"
-            tabIndex={-1}
-            className={`
-        ${mobileSidebarOpen ? "flex" : "hidden"} md:flex
-        flex-col w-full md:w-64 lg:w-72 shrink-0
-        border-b md:border-b-0 md:border-r border-border
-        bg-card md:overflow-y-auto md:h-[calc(100dvh-var(--app-header-height,0px))] outline-none
-        ${mobileSidebarOpen ? "max-h-[min(70dvh,28rem)] overflow-y-auto" : ""}
-      `}
-          >
-            <div className="px-4 pt-4 pb-3 border-b border-border space-y-3">
-              <div className="flex items-center gap-2">
-                <SparklesIcon className="w-4 h-4 text-primary" />
-                <h2 className="text-xs font-black uppercase tracking-widest text-foreground flex-1">
-                  Catalog
-                </h2>
-              </div>
-              <div className="relative">
-                <MagnifyingGlassIcon className="absolute left-2.5 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-muted-foreground pointer-events-none" />
+        {(view === "topics" || view === "release") && (
+          <div className="flex w-full flex-1 flex-col md:min-h-0 md:flex-row">
+            {/* ── Courses ── */}
+            <aside
+              id="curriculum-course-picker"
+              aria-label="Courses"
+              className={`${coursesOpen ? "flex max-h-[70dvh]" : "hidden"} w-full shrink-0 flex-col border-b border-border bg-card md:flex md:h-[calc(100dvh-var(--app-header-height,0px))] md:max-h-none md:w-64 md:border-b-0 md:border-r lg:w-72`}
+            >
+              <div className="relative p-3">
+                <MagnifyingGlassIcon className="pointer-events-none absolute left-6 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
                 <input
                   type="search"
                   value={catalogQuery}
                   onChange={(e) => setCatalogQuery(e.target.value)}
-                  placeholder="Search…"
-                  className="w-full pl-8 pr-3 py-1.5 text-xs bg-muted/30 border border-border text-foreground placeholder:text-muted-foreground focus:outline-none focus:border-primary/50 rounded-md"
-                  aria-label="Filter programmes and courses"
+                  placeholder="Find a course"
+                  aria-label="Find a course"
+                  className="min-h-11 w-full rounded-xl border border-border bg-background pl-9 pr-3 text-base text-foreground placeholder:text-muted-foreground focus:border-primary focus:outline-none sm:text-sm"
                 />
               </div>
-              {/* Narrow the catalogue to the courses actually being built right now,
-                  rather than scrolling the whole programme list every time. */}
-              <div className="mt-2 flex gap-1" role="group" aria-label="Filter by curriculum coverage">
-                {([
-                  { key: "all", label: "All" },
-                  { key: "written", label: "Written" },
-                  { key: "missing", label: "Not written" },
-                ] as const).map((opt) => {
-                  const active = coverageFilter === opt.key;
-                  const n =
-                    opt.key === "all"
-                      ? null
-                      : programs.reduce(
-                          (sum, p) =>
-                            sum +
-                            (p.courses ?? []).filter((c) => {
-                              const has = (coverage[c.id]?.drafts ?? 0) > 0;
-                              return opt.key === "written" ? has : !has;
-                            }).length,
-                          0
-                        );
-                  return (
-                    <button
-                      key={opt.key}
-                      type="button"
-                      onClick={() => setCoverageFilter(opt.key)}
-                      aria-pressed={active}
-                      className={`flex-1 rounded-md border px-2 py-1 text-[9px] font-black uppercase tracking-wider transition-colors ${
-                        active
-                          ? "border-primary bg-primary/10 text-primary"
-                          : "border-border text-muted-foreground hover:text-foreground hover:bg-muted"
-                      }`}
-                    >
-                      {opt.label}
-                      {n !== null && <span className="ml-1 opacity-70">{n}</span>}
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
-
-            <div className="flex-1 overflow-y-auto py-2">
-              {programs.length === 0 ? (
-                <div className="px-6 py-12 text-center">
-                  <div className="w-8 h-8 border-2 border-dashed border-border flex items-center justify-center mx-auto mb-4">
-                    <AcademicCapIcon className="w-4 h-4 text-muted-foreground/30" />
+              <div className="flex-1 space-y-4 overflow-y-auto px-2 pb-4">
+                {coursesShown.length === 0 && !loadingPrograms && (
+                  <p className="px-3 py-6 text-sm text-muted-foreground">
+                    {catalogQuery.trim() ? `No course matches “${catalogQuery.trim()}”.` : "There are no courses yet."}
+                  </p>
+                )}
+                {writtenShown.length > 0 && (
+                  <div>
+                    <p className="px-3 pb-1 text-xs font-bold text-muted-foreground">Written</p>
+                    {writtenShown.map(({ program, course }) => courseButton(program, course, true))}
                   </div>
-                  <p className="text-[10px] font-black uppercase tracking-widest text-muted-foreground px-4">
-                    No programmes found
-                  </p>
-                </div>
-              ) : filteredPrograms.length === 0 ? (
-                <div className="px-4 py-8 text-center space-y-2">
-                  <p className="text-xs text-muted-foreground">
-                    No programmes or courses match &ldquo;{catalogQuery.trim()}
-                    &rdquo;.
-                  </p>
+                )}
+                {unwrittenShown.length > 0 && (
+                  <div>
+                    <p className="px-3 pb-1 text-xs font-bold text-muted-foreground">Not written yet</p>
+                    {unwrittenShown.map(({ program, courses }) => {
+                      const open = openPrograms.has(program.id) || !!catalogQuery.trim();
+                      return (
+                        <div key={program.id}>
+                          <button
+                            type="button"
+                            aria-expanded={open}
+                            onClick={() =>
+                              setOpenPrograms((prev) => {
+                                const next = new Set(prev);
+                                if (!next.delete(program.id)) next.add(program.id);
+                                return next;
+                              })
+                            }
+                            className="flex min-h-11 w-full items-center gap-2 rounded-lg px-3 text-left text-sm font-bold text-foreground hover:bg-muted"
+                          >
+                            <ChevronRightIcon className={`h-4 w-4 shrink-0 text-muted-foreground transition-transform ${open ? "rotate-90" : ""}`} />
+                            <span className="min-w-0 flex-1">{program.name}</span>
+                            <span className="text-xs font-normal text-muted-foreground">{courses.length}</span>
+                          </button>
+                          {open && <div className="pl-4">{courses.map((course) => courseButton(program, course, false))}</div>}
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+              <div className="shrink-0 border-t border-border p-2">
+                <button type="button" onClick={() => setView("library")} className="min-h-11 w-full rounded-lg px-3 text-left text-sm font-bold text-primary hover:bg-muted">
+                  Manage everything written ({allCurricula.length})
+                </button>
+              </div>
+            </aside>
+
+            {/* ── The course ── */}
+            <main className="flex-1 md:h-[calc(100dvh-var(--app-header-height,0px))] md:overflow-y-auto">
+              {loadError ? (
+                <div className="flex flex-col items-center gap-4 px-4 py-16 text-center">
+                  <ExclamationTriangleIcon className="h-8 w-8 text-rose-600 dark:text-rose-400" />
+                  <p className="text-sm text-foreground">{loadError}</p>
                   <button
                     type="button"
-                    onClick={() => setCatalogQuery("")}
-                    className="text-[10px] font-black uppercase tracking-widest text-brand-red-600 border border-primary/30 px-2 py-1"
+                    onClick={() =>
+                      selectedCourse
+                        ? void loadCurriculum(selectedCourse.id, rememberedPlace(selectedCourse.id))
+                        : void loadPrograms()
+                    }
+                    className={BUTTON}
                   >
-                    Clear search
+                    Try again
+                  </button>
+                </div>
+              ) : loadingCurr || loadingPrograms ? (
+                <div className="mx-auto w-full max-w-4xl space-y-4 px-3 py-4 sm:px-6 sm:py-5" aria-busy="true">
+                  <h1 className="text-xl font-bold text-foreground sm:text-2xl">{selectedCourse?.title ?? "Opening…"}</h1>
+                  <div className="h-24 animate-pulse rounded-2xl bg-muted" />
+                  <div className="h-96 animate-pulse rounded-2xl bg-muted" />
+                </div>
+              ) : !selectedCourse ? (
+                <p className="px-4 py-16 text-center text-sm text-muted-foreground">Choose a course to begin.</p>
+              ) : !curriculum || weekTotal === 0 ? (
+                <div className="mx-auto max-w-xl space-y-4 px-4 py-12 text-center sm:py-20">
+                  <p className="text-sm text-muted-foreground">{selectedProgram?.name}</p>
+                  <h1 className="text-2xl font-bold text-foreground">{selectedCourse.title}</h1>
+                  <p className="text-sm leading-6 text-muted-foreground">
+                    No topics yet. The assistant writes them week by week. You can read and
+                    change them before any school gets them.
+                  </p>
+                  <button type="button" onClick={openGenerateModal} className={MAIN_BUTTON}>
+                    <SparklesIcon className="h-4 w-4" /> Write the curriculum
                   </button>
                 </div>
               ) : (
-                filteredPrograms.map((prog) => {
-                  const isExpanded = expandedPrograms.has(prog.id);
-                  let activeCourses =
-                    prog.courses?.filter((c) => c.is_active !== false) ?? [];
-                  if (profile?.role === "student" && currentCourseId) {
-                    activeCourses = activeCourses.filter(
-                      (c) => c.id === currentCourseId
-                    );
-                  }
-                  if (
-                    profile?.role === "student" &&
-                    activeCourses.length === 0
-                  ) {
-                    return null;
-                  }
-                  return (
-                    <div
-                      key={prog.id}
-                      className="border-b border-border/50 last:border-0"
-                    >
-                      <button
-                        onClick={() =>
-                          setExpandedPrograms((prev) => {
-                            const next = new Set(prev);
-                            if (next.has(prog.id)) next.delete(prog.id);
-                            else next.add(prog.id);
-                            return next;
-                          })
-                        }
-                        className={`w-full flex items-center gap-2 px-4 py-4 text-left transition-all ${
-                          isExpanded ? "bg-muted/30" : "hover:bg-muted/20"
-                        }`}
-                      >
-                        {isExpanded ? (
-                          <ChevronDownIcon className="w-4 h-4 text-primary shrink-0" />
-                        ) : (
-                          <ChevronRightIcon className="w-4 h-4 text-muted-foreground shrink-0" />
-                        )}
-                        <span className="text-[10px] font-black uppercase tracking-[0.15em] text-foreground truncate">
-                          {prog.name || (prog as any).title}
-                        </span>
-                        {(() => {
-                          // Show only what needs doing. A running "0/71" on every row is a number,
-                          // not a task — it says the same thing whether or not anyone can act on it.
-                          // A finished programme needs no badge at all; silence is the good state.
-                          const written = activeCourses.filter(
-                            (c) => (coverage[c.id]?.drafts ?? 0) > 0
-                          ).length;
-                          const remaining = activeCourses.length - written;
-                          if (activeCourses.length === 0 || remaining === 0) return null;
-                          return (
-                            <span
-                              title={`${remaining} of ${activeCourses.length} courses in this programme still need a curriculum`}
-                              className="ml-auto px-1.5 py-0.5 text-[9px] font-black shrink-0 bg-amber-500/15 text-amber-800 dark:text-amber-200"
-                            >
-                              {remaining} to write
-                            </span>
-                          );
-                        })()}
-                      </button>
-
-                      <AnimatePresence>
-                        {isExpanded && (
-                          <motion.div
-                            initial={{ height: 0, opacity: 0 }}
-                            animate={{ height: "auto", opacity: 1 }}
-                            exit={{ height: 0, opacity: 0 }}
-                            className="overflow-hidden bg-muted/10"
-                          >
-                            {activeCourses.map((course) => {
-                              const isSelected =
-                                selectedCourse?.id === course.id;
-                              return (
-                                <button
-                                  key={course.id}
-                                  onClick={() => selectCourse(prog, course)}
-                                  className={`w-full flex items-center gap-3 pl-10 pr-4 py-3.5 text-left transition-all relative group ${
-                                    isSelected
-                                      ? "text-primary bg-primary/10"
-                                      : "text-muted-foreground hover:text-foreground hover:bg-muted"
-                                  }`}
-                                >
-                                  {isSelected && (
-                                    <motion.div
-                                      layoutId="course-active-pill"
-                                      className="absolute left-0 top-2 bottom-2 w-1 bg-primary rounded-r-full shadow-[0_0_10px_rgba(255,107,0,0.4)]"
-                                    />
-                                  )}
-                                  <span
-                                    className={`text-[13px] ${
-                                      isSelected ? "font-black" : "font-medium"
-                                    } truncate tracking-tight flex-1`}
-                                  >
-                                    {course.title}
-                                  </span>
-                                  {!isSelected &&
-                                    coursesWithCurricula.has(course.id) && (
-                                      <span
-                                        className="ml-auto flex-shrink-0 w-2 h-2 rounded-full bg-emerald-400 ring-2 ring-emerald-400/20"
-                                        title="Already written"
-                                      />
-                                    )}
-                                  {!isSelected &&
-                                    !coursesWithCurricula.has(course.id) && (
-                                      <div className="ml-auto opacity-0 group-hover:opacity-100 transition-opacity flex-shrink-0">
-                                        <ArrowRightIcon className="w-3 h-3 text-muted-foreground" />
-                                      </div>
-                                    )}
-                                </button>
-                              );
-                            })}
-                          </motion.div>
-                        )}
-                      </AnimatePresence>
-                    </div>
-                  );
-                })
-              )}
-            </div>
-          </aside>
-
-          {/* ── Main Content — shell scrolls on mobile; desktop keeps pane scroll ── */}
-          <main className="flex flex-1 flex-col md:min-h-0 md:overflow-y-auto">
-            {/* Syllabus (always shown) */}
-            {
-              <motion.div
-                initial={{ opacity: 0, y: 10 }}
-                animate={{ opacity: 1, y: 0 }}
-                exit={{ opacity: 0, y: -10 }}
-                transition={{ duration: 0.3, ease: "easeOut" }}
-                className="flex-1"
-              >
-                {!selectedCourse ? (
-                  /* Empty state */
-                  <div className="h-full min-h-[60vh] px-4 py-8">
-                    <div className="mx-auto max-w-3xl space-y-8">
-                      {lastVisited ? (
-                        <div className="space-y-3 rounded-2xl border border-border bg-card p-6">
-                          <p className="text-xs font-bold uppercase tracking-wider text-muted-foreground">
-                            Continue
-                          </p>
-                          <div>
-                            <p className="text-lg font-black text-foreground">
-                              {lastVisited.courseTitle}
-                            </p>
-                            {lastVisited.progName && (
-                              <p className="mt-0.5 text-sm text-muted-foreground">
-                                {lastVisited.progName}
-                              </p>
-                            )}
-                          </div>
-                          <button
-                            type="button"
-                            onClick={() => {
-                              const prog = programs.find(
-                                (p) => p.id === lastVisited.progId
-                              );
-                              const course = prog?.courses?.find(
-                                (c) => c.id === lastVisited.courseId
-                              );
-                              if (prog && course) {
-                                selectCourse(prog, course);
-                                return;
-                              }
-                              setSelectedCourse({
-                                id: lastVisited.courseId,
-                                title: lastVisited.courseTitle,
-                                is_active: true,
-                              });
-                              loadCurriculum(lastVisited.courseId);
-                            }}
-                            className="inline-flex items-center gap-2 rounded-xl bg-primary px-5 py-2.5 text-sm font-black text-primary-foreground"
-                          >
-                            Open course
-                            <ArrowRightIcon className="h-4 w-4" />
-                          </button>
-                        </div>
-                      ) : (
-                        <div className="space-y-4 text-center">
-                          <h2 className="text-2xl font-black tracking-tight text-foreground">
-                            Start with a course
-                          </h2>
-                          <p className="text-sm leading-relaxed text-muted-foreground">
-                            Choose a course below, then build week 1. One course at a time.
-                          </p>
-                        </div>
-                      )}
-
-                      <div className="space-y-4">
-                        <div className="flex items-baseline justify-between gap-3">
-                          <h3 className="text-sm font-black text-foreground">Courses</h3>
-                          {(isTeacher || isSchool) && (
-                            <p className="text-xs text-muted-foreground">
-                              Linked to your assigned classes
-                            </p>
-                          )}
-                        </div>
-                        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
-                          {quickChooserCourses.map(({ prog, course }) => (
-                            <button
-                              key={course.id}
-                              type="button"
-                              onClick={() => selectCourse(prog, course)}
-                              className="rounded-xl border border-border bg-card p-4 text-left transition-colors hover:border-primary/40"
-                            >
-                              <p className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground">
-                                {prog.name}
-                              </p>
-                              <p className="mt-1 line-clamp-2 text-sm font-black text-foreground">
-                                {course.title}
-                              </p>
-                            </button>
-                          ))}
-                        </div>
-                        {quickChooserCourses.length === 0 && (
-                          <p className="text-sm text-muted-foreground">
-                            No courses in this scope yet. Add or assign classes first, or use the sidebar.
-                          </p>
-                        )}
-                        <p className="text-sm text-muted-foreground">
-                          Teaching happens in{" "}
-                          <Link
-                            href="/dashboard/classes"
-                            className="font-bold text-primary hover:underline"
-                          >
-                            Classes
-                          </Link>
-                          .
-                        </p>
-                      </div>
-                    </div>
-                  </div>
-                ) : loadingCurr || !programs.length ? (
-                  <div className="flex-1 px-4 md:px-6 py-8 space-y-12 animate-pulse">
-                    {/* Skeleton Header mirroring the real one */}
-                    <div className="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-6 pb-8 border-b border-border relative">
-                      <div className="space-y-4">
-                        <div className="flex items-center gap-2">
-                          <div className="w-24 h-6 bg-muted rounded-lg" />
-                          <div className="w-16 h-6 bg-muted rounded-lg opacity-50" />
-                        </div>
-                        <div className="space-y-2">
-                          <div className="h-10 w-64 bg-muted rounded-xl" />
-                          <div className="h-4 w-96 bg-muted rounded-lg opacity-60" />
-                        </div>
-                      </div>
-                      <div className="w-32 h-12 bg-muted rounded-xl" />
-                    </div>
-                    {/* Skeleton Grid */}
-                    <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                      <div className="h-48 bg-muted rounded-2xl" />
-                      <div className="h-48 bg-muted rounded-2xl" />
-                    </div>
-                  </div>
-                ) : loadError ? (
-                  <div className="flex flex-col items-center justify-center h-64 gap-4 px-4 text-center">
-                    <ExclamationTriangleIcon className="w-10 h-10 text-rose-600 dark:text-rose-400" />
-                    <p className="text-sm text-rose-600 dark:text-rose-400 font-bold">
-                      {loadError}
-                    </p>
-                    <button
-                      onClick={() =>
-                        selectedCourse && loadCurriculum(selectedCourse.id)
-                      }
-                      className="px-4 py-2 text-xs font-bold border border-rose-500/30 text-rose-600 dark:text-rose-400 hover:bg-rose-500/10 transition-colors"
-                    >
-                      Try Again
-                    </button>
-                  </div>
-                ) : !curriculum ? (
-                  /* No curriculum yet — staff empty state unified with premium aesthetics */
-                  <div className="px-4 md:px-6 py-8 space-y-12 max-w-5xl">
-                    <div className="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-6 pb-8 border-b border-border relative">
-                      <div className="absolute -top-6 -left-6 w-32 h-32 bg-primary/5 rounded-full blur-3xl pointer-events-none" />
-                      <div className="space-y-4 relative z-10">
-                        <div className="flex flex-wrap items-center gap-2 text-primary">
-                          <div className="flex items-center gap-1.5 px-2.5 py-1 bg-muted border border-border rounded-lg text-[10px] font-black uppercase tracking-[0.2em]">
-                            <InformationCircleIcon className="w-3 h-3" /> Curriculum
-                          </div>
-                          <span className="text-[10px] font-black uppercase tracking-widest text-muted-foreground opacity-60">
-                            Not started
-                          </span>
-                        </div>
-
-                        <div className="space-y-1">
-                          <h1 className="text-2xl sm:text-4xl font-black leading-tight tracking-tighter text-foreground">
-                            {selectedCourse.title}
-                          </h1>
-                          <p className="text-sm text-muted-foreground font-medium max-w-xl">
-                            Write the topics for each week. You can read and change them
-                            before any school gets them.
-                          </p>
-                        </div>
-                      </div>
-
-                      {canGenerate && (
-                        <button
-                          onClick={openGenerateModal}
-                          className="relative z-10 flex items-center gap-3 px-6 py-3.5 bg-primary hover:bg-primary text-primary-foreground text-[11px] font-black uppercase tracking-[0.2em] transition-all rounded-lg shrink-0"
-                        >
-                          <SparklesIcon className="w-4 h-4" /> Write the curriculum
-                        </button>
-                      )}
-                    </div>
-                    {curriculumList.length > 0 && (
-                      <div className="space-y-4">
-                        <div className="flex items-center justify-between gap-2">
-                          <div className="flex items-center gap-2 text-primary">
-                            <ClockIcon className="w-4 h-4" />
-                            <span className="text-[10px] font-black uppercase tracking-[0.2em]">
-                              Curriculum history
-                            </span>
-                          </div>
-                          {isAdmin && curriculumList.length > 1 && (
-                            <button
-                              onClick={async () => {
-                                if (
-                                  !confirm(
-                                    `Delete ALL ${curriculumList.length} visible copies for "${selectedCourse?.title}"?\n\nEach copy is force-cleaned: linked editions, delivery schedules, adoptions, draft plans, and week tracking are removed. Failures are listed if anything remains.`
-                                  )
-                                )
-                                  return;
-                                setDeleting(true);
-                                setDeleteError("");
-                                try {
-                                  let successCount = 0;
-                                  const failedIds = new Set<string>();
-                                  const failures: string[] = [];
-                                  for (const c of [...curriculumList]) {
-                                    const res = await fetch(
-                                      `/api/curricula/${c.id}?force=1`,
-                                      { method: "DELETE" }
-                                    );
-                                    if (res.ok) {
-                                      successCount++;
-                                    } else {
-                                      failedIds.add(c.id);
-                                      const j = await res.json().catch(() => ({}));
-                                      failures.push(
-                                        `${c.content?.description || `Version ${c.version}`}: ${
-                                          j?.error || `HTTP ${res.status}`
-                                        }`
-                                      );
-                                    }
-                                  }
-                                  if (successCount > 0) {
-                                    const remaining = curriculumList.filter((c) =>
-                                      failedIds.has(c.id)
-                                    );
-                                    setCurriculumList(remaining);
-                                    setCurriculum(remaining[0] ?? null);
-                                    setTracking([]);
-                                  }
-                                  if (failures.length === 0) {
-                                    toast.success("All copies deleted");
-                                  } else if (successCount === 0) {
-                                    setDeleteError(failures[0]);
-                                    toast.error(
-                                      `Could not delete any version. ${failures[0]}`
-                                    );
-                                  } else {
-                                    setDeleteError(failures[0]);
-                                    toast.error(
-                                      `Deleted ${successCount} version(s), but ${failures.length} failed. ${failures[0]}`
-                                    );
-                                  }
-                                } finally {
-                                  setDeleting(false);
-                                }
-                              }}
-                              disabled={deleting}
-                              className="text-[10px] font-black uppercase tracking-widest text-rose-600 dark:text-rose-400 border border-rose-500/30 px-3 py-1.5 hover:bg-rose-500/10 transition-colors"
-                            >
-                              Delete All
-                            </button>
-                          )}
-                        </div>
-                        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                          {curriculumList.map((c) => {
-                            const schoolName = c.school_id
-                              ? c.schools?.name ?? "School"
-                              : "For all schools";
-                            const terms = c.content?.terms?.length ?? 0;
-                            const weeks = (c.content?.terms ?? []).reduce(
-                              (sum: number, t: any) =>
-                                sum + (t?.weeks ?? []).length,
-                              0
-                            );
-                            return (
-                              <div
-                                key={c.id}
-                                className="group relative bg-card border border-border hover:border-primary/40 transition-all duration-300 hover:shadow-2xl hover:shadow-primary/5"
-                              >
-                                <button
-                                  onClick={() => {
-                                    void selectCurriculumVersion(c.id);
-                                  }}
-                                  className="w-full text-left p-5 space-y-4"
-                                >
-                                  <div className="flex items-start justify-between gap-3">
-                                    <div className="min-w-0 space-y-2">
-                                      <p className="text-[10px] font-black uppercase tracking-widest text-primary mb-1">
-                                        {schoolName}
-                                      </p>
-                                      <h3 className="text-sm font-black text-foreground group-hover:text-primary transition-colors">
-                                        {c.content?.description ||
-                                          `Version ${c.version}`}
-                                      </h3>
-
-                                      {/* Premium Badges */}
-                                      <div className="flex flex-wrap items-center gap-1.5 pt-1">
-                                        {/* Christian STEM Badge */}
-                                        {c.content?.metadata?.christian_stem !==
-                                          false && (
-                                          <span className="inline-flex items-center gap-1 bg-amber-500/10 border border-amber-500/20 text-amber-600 dark:text-amber-400 text-[8px] sm:text-[9px] font-black px-2 py-0.5 rounded-full uppercase tracking-wider">
-                                            <StarIcon className="w-2.5 h-2.5 shrink-0" />
-                                            Christian STEM
-                                          </span>
-                                        )}
-
-                                        {/* Format Badge */}
-                                        {(() => {
-                                          const fmt =
-                                            c.content?.metadata?.format ||
-                                            "school";
-                                          let config = {
-                                            label: "School Plan",
-                                            style:
-                                              "bg-emerald-500/10 border-emerald-500/20 text-emerald-600 dark:text-emerald-400",
-                                          };
-                                          if (fmt === "bootcamp") {
-                                            config = {
-                                              label: "Bootcamp",
-                                              style:
-                                                "bg-blue-500/10 border-blue-500/20 text-blue-600 dark:text-blue-400",
-                                            };
-                                          } else if (fmt === "online") {
-                                            config = {
-                                              label: "Online Course",
-                                              style:
-                                                "bg-purple-500/10 border-purple-500/20 text-purple-600 dark:text-purple-400",
-                                            };
-                                          } else if (fmt === "selfpaced") {
-                                            config = {
-                                              label: "Self-Paced",
-                                              style:
-                                                "bg-orange-500/10 border-orange-500/20 text-orange-600 dark:text-orange-400",
-                                            };
-                                          }
-
-                                          return (
-                                            <span
-                                              className={`inline-flex items-center gap-1 text-[8px] sm:text-[9px] font-black px-2 py-0.5 rounded-full uppercase tracking-wider ${config.style}`}
-                                            >
-                                              {config.label}
-                                            </span>
-                                          );
-                                        })()}
-
-                                        {/* Scope Badge */}
-                                        {c.school_id ? (
-                                          <span className="inline-flex items-center gap-1 bg-teal-500/10 border border-teal-500/20 text-teal-600 dark:text-teal-400 text-[8px] sm:text-[9px] font-black px-2 py-0.5 rounded-full uppercase tracking-wider">
-                                            <BuildingOfficeIcon className="w-2.5 h-2.5 shrink-0" />
-                                            One school
-                                          </span>
-                                        ) : (
-                                          <span className="inline-flex items-center gap-1 bg-muted border border-border text-foreground text-[8px] sm:text-[9px] font-black px-2 py-0.5 rounded-full uppercase tracking-wider">
-                                            <ShieldCheckIcon className="w-2.5 h-2.5 shrink-0" />
-                                            All schools
-                                          </span>
-                                        )}
-                                      </div>
-                                    </div>
-                                    <span className="bg-primary/10 border border-primary/20 text-primary text-[10px] font-black px-2 py-1">
-                                      Version {c.version}
-                                    </span>
-                                  </div>
-                                  <div className="flex items-center gap-4 text-[10px] text-muted-foreground font-black uppercase tracking-widest opacity-60">
-                                    <span className="flex items-center gap-1.5">
-                                      <CalendarDaysIcon className="w-3.5 h-3.5" />{" "}
-                                      {new Date(
-                                        c.created_at
-                                      ).toLocaleDateString()}
-                                    </span>
-                                    <span className="flex items-center gap-1.5">
-                                      <BookOpenIcon className="w-3.5 h-3.5" />{" "}
-                                      {terms} Terms · {weeks} Weeks
-                                    </span>
-                                  </div>
-                                  <div className="pt-1 flex items-center justify-between">
-                                    <span className="text-[10px] font-black uppercase tracking-widest text-primary opacity-0 group-hover:opacity-100 transition-opacity">
-                                      Open curriculum →
-                                    </span>
-                                  </div>
-                                </button>
-                                {/* Bottom action row: clone (platform only, teachers) + delete */}
-                                <div className="absolute bottom-3 right-3 flex items-center gap-1.5">
-                                  {/* Clone to My School — platform cards only, teachers */}
-                                  {isAdmin && !c.school_id && (
-                                    <button
-                                      onClick={(e) => {
-                                        e.stopPropagation();
-                                        handleClone(c.id);
-                                      }}
-                                      disabled={cloning}
-                                      className="flex items-center gap-1 text-[9px] font-black uppercase tracking-widest text-emerald-600/70 dark:text-emerald-400/70 hover:text-emerald-600 dark:hover:text-emerald-400 border border-emerald-500/0 hover:border-emerald-500/30 px-2 py-1 transition-all hover:bg-emerald-500/10 disabled:opacity-50"
-                                      title="Clone to my school"
-                                    >
-                                      {cloning ? (
-                                        <ArrowPathIcon className="w-3 h-3 animate-spin" />
-                                      ) : (
-                                        <DocumentDuplicateIcon className="w-3 h-3" />
-                                      )}
-                                      Clone
-                                    </button>
-                                  )}
-                                  {/* Delete — school curricula only (admin always, teacher only their own) */}
-                                  {isAdmin && (
-                                    <button
-                                      onClick={(e) => {
-                                        e.stopPropagation();
-                                        void handleDeleteCurriculum(c.id);
-                                      }}
-                                      disabled={deleting}
-                                      className="text-[9px] font-black uppercase tracking-widest text-rose-600/60 dark:text-rose-400/60 hover:text-rose-600 dark:hover:text-rose-400 border border-rose-500/0 hover:border-rose-500/30 px-2 py-1 transition-all hover:bg-rose-500/10 disabled:opacity-50"
-                                      title="Delete this copy"
-                                    >
-                                      Delete
-                                    </button>
-                                  )}
-                                </div>
-                              </div>
-                            );
-                          })}
-                        </div>
-                      </div>
-                    )}
-                  </div>
-                ) : (
-                  /* Curriculum content — clean, single-header structure for Teachers and Admins */
-                  <div className="px-3 sm:px-6 py-4 sm:py-5 space-y-4 max-w-5xl mx-auto w-full">
+                <div className="mx-auto w-full max-w-4xl space-y-4 px-3 py-4 sm:px-6 sm:py-5">
                     {deleteError && (
                       <div
                         role="alert"
                         className="rounded-2xl border border-rose-500/30 bg-rose-500/10 p-4 text-sm text-rose-800 dark:text-rose-200"
                       >
-                        <p className="font-bold">Delete blocked</p>
-                        <p className="mt-1 text-xs leading-5">{deleteError}</p>
+                        <p className="font-bold">It cannot be deleted yet</p>
+                        <p className="mt-1 text-sm leading-6">{deleteError}</p>
 
                         {blockersLoading && (
-                          <p className="mt-3 text-xs italic opacity-80">Finding what is holding it…</p>
+                          <p className="mt-3 text-xs italic opacity-80">Looking for what still uses it…</p>
                         )}
 
                         {blockers && blockers.dependents.length > 0 && (
                           <div className="mt-3 space-y-2">
-                            <p className="text-[10px] font-black uppercase tracking-widest opacity-80">
-                              Holding this copy ({blockers.summary.total})
+                            <p className="text-sm font-bold">
+                              Still using it ({blockers.summary.total})
                             </p>
                             {blockers.dependents.map((d) => (
                               <div
@@ -5278,7 +2329,7 @@ export default function CurriculumPage() {
                                     <p className="mt-0.5 break-words text-[11px] text-muted-foreground">{d.detail}</p>
                                   </div>
                                   <span
-                                    className={`shrink-0 rounded-full px-2 py-0.5 text-[9px] font-black uppercase tracking-wider ${
+                                    className={`shrink-0 rounded-full px-2 py-0.5 text-xs font-bold ${
                                       d.onCleanup === "unlinked"
                                         ? "bg-sky-500/15 text-sky-700 dark:text-sky-300"
                                         : d.onCleanup === "detached"
@@ -5287,10 +2338,10 @@ export default function CurriculumPage() {
                                     }`}
                                   >
                                     {d.onCleanup === "unlinked"
-                                      ? "stays published"
+                                      ? "stays released"
                                       : d.onCleanup === "detached"
-                                        ? "kept, unlinked"
-                                        : "will be removed"}
+                                        ? "kept"
+                                        : "will be deleted"}
                                   </span>
                                 </div>
                                 {d.href && (
@@ -5299,11 +2350,11 @@ export default function CurriculumPage() {
                                     className="mt-2 inline-block text-[11px] font-bold text-primary hover:underline"
                                   >
                                     {d.kind === "official_edition"
-                                      ? "Open in the builder →"
+                                      ? "Open it →"
                                       : d.kind === "teaching_plan"
                                         ? "Open this plan →"
                                         : d.kind === "school_adoption"
-                                          ? "Open rollout →"
+                                          ? "Open the release page →"
                                           : "Open this class →"}
                                   </Link>
                                 )}
@@ -5311,2358 +2362,563 @@ export default function CurriculumPage() {
                             ))}
                             <p className="text-[11px] leading-5 opacity-90">
                               {blockers.summary.fully_safe
-                                ? "Nothing irreversible here — force cleanup can remove these blockers and delete this copy."
-                                : "Some of these are real delivery history or live editions. Review them before cleaning up — force delete removes editions and schedules tied to this copy."}
+                                ? "Nothing taught will be lost. You can delete all of it."
+                                : "Some of these hold real teaching records or topics schools are using now. Look at each one first. Deleting removes them too."}
                             </p>
                           </div>
                         )}
 
-                        {isAdmin && (
-                          <button
+                                                  <button
                             type="button"
                             disabled={deleting}
                             onClick={() =>
-                              void handleDeleteCurriculum(curriculum.id, {
-                                force: true,
-                              })
+                              {
+                              if (window.confirm("Delete the curriculum and everything listed here? This cannot be undone."))
+                                void handleDeleteCurriculum(curriculum.id, { force: true });
                             }
-                            className="mt-3 rounded-xl border border-rose-400/40 px-3 py-2 text-[10px] font-black uppercase tracking-widest text-rose-800 dark:text-rose-200 hover:bg-rose-500/10 disabled:opacity-50"
+                            }
+                            className="mt-3 min-h-11 rounded-xl border border-rose-400/40 px-3 text-sm font-bold text-rose-800 dark:text-rose-200 hover:bg-rose-500/10 disabled:opacity-50"
                           >
-                            Clean blockers and delete this draft
+                            Delete all of it
                           </button>
-                        )}
                       </div>
                     )}
 
-                    {/* ── 1. Unified Course Identity & Actions Card (replaces 5 stacked header blocks) ── */}
-                    <section className="rounded-2xl border border-border bg-card p-4 sm:p-5 space-y-3">
-                      <div className="flex flex-col lg:flex-row lg:items-start lg:justify-between gap-3">
-                        <div className="min-w-0 space-y-1.5">
-                          <div className="flex flex-wrap items-center gap-2">
-                            {selectedProgram?.name && (
-                              <span className="text-[10px] font-black uppercase tracking-widest text-primary">
-                                {selectedProgram.name}
-                              </span>
-                            )}
-                            <span className="inline-flex items-center px-2 py-0.5 rounded-md text-[10px] font-black uppercase tracking-wider bg-primary/10 border border-primary/20 text-primary">
-                              Version {curriculum.version}
-                            </span>
-                            {canModifyCurriculum && showAdvancedCurriculumControls && (
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  setEditVersionNumber(curriculum.version);
-                                  setEditVersionDesc(curriculum.content.description ?? "");
-                                  setShowEditVersionModal(true);
-                                }}
-                                className="inline-flex items-center justify-center w-6 h-6 rounded-md border border-border hover:border-primary/40 bg-muted hover:bg-primary/10 text-muted-foreground hover:text-primary transition-colors"
-                                title="Edit version details"
-                              >
-                                <PencilIcon className="w-3 h-3" />
-                              </button>
-                            )}
-                            {/* Edition / Scope Switcher */}
-                            {curriculumList.length > 1 ? (
-                              <div className="inline-flex items-center gap-1 rounded-lg border border-border bg-background px-2 py-0.5">
-                                {curriculum.school_id ? (
-                                  <BuildingOfficeIcon className="w-3 h-3 text-emerald-600 dark:text-emerald-400 shrink-0" />
-                                ) : (
-                                  <ShieldCheckIcon className="w-3 h-3 text-primary shrink-0" />
-                                )}
-                                <select
-                                  value={curriculum.id}
-                                  onChange={(e) => selectCurriculumVersion(e.target.value)}
-                                  aria-label="Select curriculum copy"
-                                  className="bg-transparent border-none text-[11px] font-bold text-foreground focus:outline-none cursor-pointer max-w-[180px] truncate py-0.5"
-                                >
-                                  {curriculumList.filter((c) => !c.school_id).length > 0 && (
-                                    <optgroup label="For all schools">
-                                      {curriculumList
-                                        .filter((c) => !c.school_id)
-                                        .map((c) => (
-                                          <option key={c.id} value={c.id}>
-                                            All schools, version {c.version}
-                                            {c.content?.description ? ` (${c.content.description})` : ""}
-                                          </option>
-                                        ))}
-                                    </optgroup>
-                                  )}
-                                  {curriculumList.filter((c) => !!c.school_id).length > 0 && (
-                                    <optgroup label="For one school">
-                                      {curriculumList
-                                        .filter((c) => !!c.school_id)
-                                        .map((c) => (
-                                          <option key={c.id} value={c.id}>
-                                            {c.schools?.name ?? "School"}, version {c.version}
-                                            {c.content?.description ? ` (${c.content.description})` : ""}
-                                          </option>
-                                        ))}
-                                    </optgroup>
-                                  )}
-                                </select>
-                                {isAdmin && (
-                                  <button
-                                    type="button"
-                                    onClick={() => setCurriculum(null)}
-                                    className="ml-1 pl-1.5 border-l border-border text-[10px] font-black uppercase tracking-wider text-muted-foreground hover:text-primary"
-                                    title="Manage all versions"
-                                  >
-                                    All ({curriculumList.length})
-                                  </button>
-                                )}
-                              </div>
-                            ) : (
-                              <span className="inline-flex items-center gap-1 rounded-md border border-border bg-muted/40 px-2 py-0.5 text-[10px] font-bold text-muted-foreground">
-                                {curriculum.school_id ? curriculum.schools?.name ?? "School copy" : "For all schools"}
-                              </span>
-                            )}
-                          </div>
-
-                          <h1 className="text-xl sm:text-2xl font-black leading-tight tracking-tight text-foreground">
-                            {curriculum.content.course_title || selectedCourse.title}
-                          </h1>
-
-                          {curriculum.content.description && (
-                            <p className="text-xs text-muted-foreground leading-relaxed max-w-2xl">
-                              {curriculum.content.description}
-                            </p>
-                          )}
-
-                          <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-xs text-muted-foreground pt-0.5">
-                            <span>
-                              {yearsAvailable.length > 1 ? `${yearsAvailable.length} Years · ` : ""}
-                              {termCount} {unitNoun}{termCount === 1 ? "" : "s"} · {allWeeks.length} Weeks
-                            </span>
-                            {allWeeks.length > 0 && completedCount > 0 && (
-                              <>
-                                <span className="text-muted-foreground/40">·</span>
-                                <span className="text-emerald-700 dark:text-emerald-400 font-bold">
-                                  {completedCount}/{allWeeks.length} taught ({progressPct}%)
-                                </span>
-                              </>
-                            )}
-                            {canModifyCurriculum && showAdvancedCurriculumControls && (
-                              <>
-                                <span className="text-muted-foreground/40">·</span>
-                                <Link
-                                  href="/dashboard/learner-progress?view=rules&tab=academic-rules&sub=platform"
-                                  className="font-bold text-primary hover:underline"
-                                  title="Academic year — click to change in Settings"
-                                >
-                                  Session {academicYear}
-                                </Link>
-                                {editingProgramStartTerm ? (
-                                  <span className="inline-flex items-center gap-1.5">
-                                    <select
-                                      value={programStartTermDraft}
-                                      onChange={(e) => setProgramStartTermDraft(Number(e.target.value))}
-                                      className="text-[11px] font-bold bg-background border border-border rounded px-2 py-0.5 text-foreground"
-                                    >
-                                      <option value={1}>Starts Term 1 (Sept)</option>
-                                      <option value={2}>Starts Term 2 (Jan)</option>
-                                      <option value={3}>Starts Term 3 (May)</option>
-                                    </select>
-                                    <button
-                                      type="button"
-                                      onClick={() => void saveProgramStartTerm(programStartTermDraft)}
-                                      disabled={savingProgramStartTerm}
-                                      className="px-2 py-0.5 text-[10px] font-black bg-primary text-primary-foreground rounded"
-                                    >
-                                      {savingProgramStartTerm ? "…" : "Save"}
-                                    </button>
-                                    <button
-                                      type="button"
-                                      onClick={() => setEditingProgramStartTerm(false)}
-                                      className="text-xs text-muted-foreground hover:text-foreground"
-                                    >
-                                      ✕
-                                    </button>
-                                  </span>
-                                ) : (
-                                  <button
-                                    type="button"
-                                    onClick={() => {
-                                      setProgramStartTermDraft(effectiveProgramStartTerm);
-                                      setEditingProgramStartTerm(true);
-                                    }}
-                                    className="inline-flex items-center gap-1 rounded-full border border-border bg-muted/50 px-2 py-0.5 text-[10px] font-bold text-foreground hover:bg-muted"
-                                    title="Change which national term is Programme Term 1"
-                                  >
-                                    Starts T{effectiveProgramStartTerm}
-                                    <PencilIcon className="w-2.5 h-2.5 opacity-70" />
-                                  </button>
-                                )}
-                              </>
-                            )}
-                          </div>
-                        </div>
-
-                        {/* Right: Clean, role-focused action bar */}
-                        <div className="flex flex-wrap items-center gap-2 shrink-0">
-                          {isCurriculumReader && (
-                            <Link
-                              href={
-                                implementationList.length === 1
-                                  ? (() => {
-                                      const k = Array.isArray(implementationList[0].classes)
-                                        ? implementationList[0].classes[0]
-                                        : implementationList[0].classes;
-                                      return k?.id
-                                        ? buildClassTeachingHref({ classId: k.id, courseId: curriculum.course_id })
-                                        : "/dashboard/classes";
-                                    })()
-                                  : "/dashboard/classes"
-                              }
-                              className="inline-flex items-center gap-1.5 rounded-xl bg-primary px-3.5 py-2 text-xs font-black uppercase tracking-wider text-primary-foreground hover:opacity-90 shadow-sm"
-                            >
-                              <AcademicCapIcon className="w-3.5 h-3.5" />
-                              Teach in Class
-                            </Link>
-                          )}
-
-                          {canGenerate && (
-                            <button
-                              type="button"
-                              onClick={openGenerateModal}
-                              className="inline-flex items-center gap-1.5 rounded-xl bg-primary px-3.5 py-2 text-xs font-black uppercase tracking-wider text-primary-foreground hover:opacity-90 shadow-sm"
-                            >
-                              <SparklesIcon className="w-3.5 h-3.5" /> Write more
-                            </button>
-                          )}
-
-                          {canPublish && !curriculum.school_id && (
-                            <Link
-                              href={buildCertifyHref({
-                                curriculumId: curriculum.id,
-                                courseId: curriculum.course_id,
-                              })}
-                              className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-700 hover:bg-emerald-800 px-3.5 py-2 text-xs font-black uppercase tracking-wider text-white transition-colors shadow-sm"
-                            >
-                              <RocketLaunchIcon className="h-3.5 w-3.5" />
-                              Release to schools
-                            </Link>
-                          )}
-
+                  <section className="space-y-3">
+                    <div className="flex flex-col gap-3 lg:flex-row lg:items-start lg:justify-between">
+                      <div className="min-w-0">
+                        <p className="text-sm text-muted-foreground">{selectedProgram?.name}</p>
+                        <h1 className="text-xl font-bold leading-tight text-foreground sm:text-2xl">
+                          {curriculum.content.course_title || selectedCourse.title}
+                        </h1>
+                        <p className="mt-1 text-sm text-muted-foreground">{facts.join(" · ")}</p>
+                      </div>
+                      <div className="flex shrink-0 gap-2">
+                        <button type="button" onClick={openGenerateModal} className={`flex-1 sm:flex-none ${releasing ? BUTTON : MAIN_BUTTON}`}>
+                          <SparklesIcon className="h-4 w-4" /> Write more
+                        </button>
+                        <button type="button" onClick={openPrintOptions} className={BUTTON}>
+                          <PrinterIcon className="h-4 w-4" /> Print
+                        </button>
+                        <div className="relative">
                           <button
                             type="button"
-                            onClick={() => openPrintOptions()}
-                            className="inline-flex items-center gap-1.5 rounded-xl border border-border bg-background hover:bg-muted px-3 py-2 text-xs font-bold text-foreground transition-colors"
-                            title="Print or export curriculum PDF"
+                            aria-haspopup="menu"
+                            aria-expanded={showMenu}
+                            onClick={() => setShowMenu((v) => !v)}
+                            className={BUTTON}
                           >
-                            <PrinterIcon className="w-3.5 h-3.5 text-muted-foreground" />
-                            Print / PDF
+                            More
+                            <ChevronDownIcon className={`h-4 w-4 transition-transform ${showMenu ? "rotate-180" : ""}`} />
                           </button>
-
-                          {isAdmin && (
-                            <div className="relative">
-                              <button
-                                type="button"
-                                onClick={() => setShowBuilderMenu((v) => !v)}
-                                className="inline-flex items-center gap-1 rounded-xl border border-border bg-background px-3 py-2 text-xs font-bold text-muted-foreground hover:bg-muted hover:text-foreground transition-colors"
-                              >
-                                More
-                                <ChevronDownIcon className={`w-3.5 h-3.5 transition-transform ${showBuilderMenu ? "rotate-180" : ""}`} />
-                              </button>
-                              {showBuilderMenu && (
-                                <>
-                                  <div className="fixed inset-0 z-40" onClick={() => setShowBuilderMenu(false)} />
-                                  <div className="absolute right-0 top-full mt-1 z-50 w-56 bg-card border border-border rounded-xl shadow-2xl p-1.5 space-y-0.5">
-                                    {canModifyCurriculum && (
-                                      <button
-                                        type="button"
-                                        onClick={() => {
-                                          setShowBuilderMenu(false);
-                                          setShowAdvancedCurriculumControls((v) => !v);
-                                        }}
-                                        className="flex items-center gap-2.5 w-full px-3 py-2 text-xs font-bold text-foreground rounded-lg hover:bg-muted/60 transition-colors"
-                                      >
-                                        <BoltIcon className="w-4 h-4 text-muted-foreground" />
-                                        {showAdvancedCurriculumControls ? "Hide advanced tools" : "Advanced tools"}
-                                      </button>
+                          {showMenu && (
+                            <>
+                              <div className="fixed inset-0 z-40" onClick={() => setShowMenu(false)} />
+                              <div role="menu" className="absolute right-0 top-full z-50 mt-1 w-64 rounded-xl border border-border bg-card p-1.5 shadow-2xl">
+                                {!isCohortFormat && (
+                                  <button
+                                    type="button"
+                                    role="menuitem"
+                                    onClick={() => {
+                                      setShowMenu(false);
+                                      setView("dates");
+                                    }}
+                                    className={MENU_ITEM}
+                                  >
+                                    <CalendarDaysIcon className="h-4 w-4 shrink-0 text-muted-foreground" />
+                                    See the dates for a school
+                                  </button>
+                                )}
+                                <button
+                                  type="button"
+                                  role="menuitem"
+                                  onClick={() => {
+                                    setShowMenu(false);
+                                    const start = Number(curriculum.content.metadata?.program_start_term);
+                                    setDetails({
+                                      title: currentTermData?.title || (currentTermData ? unitLabel(currentTermData) : ""),
+                                      start: [1, 2, 3].includes(start) ? start : 1,
+                                      note: curriculum.content.description ?? "",
+                                    });
+                                  }}
+                                  className={MENU_ITEM}
+                                >
+                                  <PencilIcon className="h-4 w-4 shrink-0 text-muted-foreground" />
+                                  Change names and notes
+                                </button>
+                                {!curriculum.school_id && (
+                                  <button
+                                    type="button"
+                                    role="menuitem"
+                                    onClick={() => {
+                                      setShowMenu(false);
+                                      setCopyFor("");
+                                    }}
+                                    className={MENU_ITEM}
+                                  >
+                                    <DocumentDuplicateIcon className="h-4 w-4 shrink-0 text-muted-foreground" />
+                                    Make a copy for one school
+                                  </button>
+                                )}
+                                {!!curriculum.school_id && (
+                                  <button
+                                    type="button"
+                                    role="menuitem"
+                                    disabled={saving}
+                                    onClick={() => void shareCopy(!curriculum.is_visible_to_school)}
+                                    className={MENU_ITEM}
+                                  >
+                                    {curriculum.is_visible_to_school ? (
+                                      <LockClosedIcon className="h-4 w-4 shrink-0 text-muted-foreground" />
+                                    ) : (
+                                      <EyeIcon className="h-4 w-4 shrink-0 text-muted-foreground" />
                                     )}
-                                    {canModifyCurriculum && showAdvancedCurriculumControls && (
-                                      <button
-                                        type="button"
-                                        onClick={() => {
-                                          setShowBuilderMenu(false);
-                                          setNotifSettingsDraft(
-                                            curriculum.content.notification_settings ?? {
-                                              mode: "all",
-                                              channels: ["whatsapp"],
-                                            }
-                                          );
-                                          setShowNotifSettings(true);
-                                        }}
-                                        className="flex items-center gap-2.5 w-full px-3 py-2 text-xs font-bold text-foreground rounded-lg hover:bg-muted/60 transition-colors"
-                                      >
-                                        <BellIcon className="w-4 h-4 text-muted-foreground" />
-                                        Notifications
-                                      </button>
-                                    )}
-                                    {canPublish && !!curriculum.school_id && showAdvancedCurriculumControls && (
-                                      <button
-                                        type="button"
-                                        onClick={() => {
-                                          setShowBuilderMenu(false);
-                                          togglePublish(!curriculum.is_visible_to_school);
-                                        }}
-                                        disabled={publishing}
-                                        className="flex items-center gap-2.5 w-full px-3 py-2 text-xs font-bold text-foreground rounded-lg hover:bg-muted/60 transition-colors disabled:opacity-50"
-                                      >
-                                        {curriculum.is_visible_to_school ? (
-                                          <>
-                                            <PencilIcon className="w-4 h-4 text-amber-600 dark:text-amber-400" /> Make Private
-                                          </>
-                                        ) : (
-                                          <>
-                                            <CheckCircleIcon className="w-4 h-4 text-emerald-600 dark:text-emerald-400" /> Share with School
-                                          </>
-                                        )}
-                                      </button>
-                                    )}
-                                    <Link
-                                      href="/dashboard/classes"
-                                      onClick={() => setShowBuilderMenu(false)}
-                                      className="flex items-center gap-2.5 w-full px-3 py-2 text-xs font-bold text-foreground rounded-lg hover:bg-muted/60 transition-colors"
-                                    >
-                                      <ChartBarIcon className="w-4 h-4 text-muted-foreground" />
-                                      Open classes
-                                    </Link>
-                                    <button
-                                      type="button"
-                                      onClick={() => {
-                                        setShowBuilderMenu(false);
-                                        void handleDeleteCurriculum();
-                                      }}
-                                      disabled={deleting}
-                                      className="flex items-center gap-2.5 w-full px-3 py-2 text-xs font-bold text-rose-600 dark:text-rose-400 rounded-lg hover:bg-rose-500/10 transition-colors disabled:opacity-50"
-                                    >
-                                      {deleting ? <ArrowPathIcon className="w-4 h-4 animate-spin" /> : <TrashIcon className="w-4 h-4" />}
-                                      Delete copy
-                                    </button>
-                                  </div>
-                                </>
-                              )}
-                            </div>
+                                    {curriculum.is_visible_to_school ? "Hide it from the school" : "Show it to the school"}
+                                  </button>
+                                )}
+                                <div className="my-1 border-t border-border" />
+                                {currentTermData && allTerms.length > 1 && (
+                                  <button type="button" role="menuitem" disabled={saving} onClick={() => void removeTerms("term")} className={`${MENU_ITEM} text-rose-700 dark:text-rose-300`}>
+                                    <TrashIcon className="h-4 w-4 shrink-0" /> Remove {isCohortFormat ? `Part ${activeTerm}` : unitLabel(currentTermData)}
+                                  </button>
+                                )}
+                                {yearsAvailable.length > 1 && (
+                                  <button type="button" role="menuitem" disabled={saving} onClick={() => void removeTerms("year")} className={`${MENU_ITEM} text-rose-700 dark:text-rose-300`}>
+                                    <TrashIcon className="h-4 w-4 shrink-0" /> Remove Year {activeYear}
+                                  </button>
+                                )}
+                                <button
+                                  type="button"
+                                  role="menuitem"
+                                  disabled={deleting}
+                                  onClick={() => {
+                                    setShowMenu(false);
+                                    void handleDeleteCurriculum();
+                                  }}
+                                  className={`${MENU_ITEM} text-rose-700 dark:text-rose-300`}
+                                >
+                                  <TrashIcon className="h-4 w-4 shrink-0" /> Delete the whole curriculum
+                                </button>
+                              </div>
+                            </>
                           )}
                         </div>
                       </div>
+                    </div>
 
-                      {/* Quiet 1-line Official Status */}
+                    {curriculumList.length > 1 && (
+                      <label className="flex flex-wrap items-center gap-2 text-sm text-muted-foreground">
+                        Showing the topics
+                        <select
+                          value={curriculum.id}
+                          onChange={(e) => {
+                            const doc = curriculumList.find((c) => c.id === e.target.value);
+                            if (!doc) return;
+                            setGenerateScope(doc.school_id ?? "platform");
+                            showCurriculum(doc, { year: activeYear, term: activeTerm });
+                          }}
+                          className="min-h-11 rounded-xl border border-border bg-background px-3 text-sm font-bold text-foreground"
+                        >
+                          {curriculumList.map((c) => (
+                            <option key={c.id} value={c.id}>
+                              {c.school_id ? `only for ${c.schools?.name ?? "one school"}` : "for all schools"}
+                            </option>
+                          ))}
+                        </select>
+                      </label>
+                    )}
+
+                    {!curriculum.school_id && (
+                      <div role="tablist" aria-label="Topics or release" className="flex gap-5 border-b border-border">
+                        {([["topics", "Topics"], ["release", "Release"]] as const).map(([part, label]) => (
+                          <button
+                            key={part}
+                            type="button"
+                            role="tab"
+                            aria-selected={releasing === (part === "release")}
+                            onClick={() => (part === "release" ? openRelease() : setView("topics"))}
+                            className={`-mb-px min-h-11 border-b-2 px-1 text-sm font-bold transition-colors ${
+                              releasing === (part === "release")
+                                ? "border-primary text-primary"
+                                : "border-transparent text-muted-foreground hover:text-foreground"
+                            }`}
+                          >
+                            {label}
+                          </button>
+                        ))}
+                      </div>
+                    )}
+
+                    {!releasing && (!curriculum.school_id || thingsToCheck.length > 0 || implementationList.length > 0 || skippedWeeks.length > 0) && (
+                    <div className="divide-y divide-border overflow-hidden rounded-2xl border border-border bg-card">
+                    {!curriculum.school_id && (
                       <OfficialDirectionStatus
                         loading={officialStatus.loading}
                         release={officialStatus.release}
-                        adoption={officialStatus.adoption}
-                        isSchoolScoped={officialStatus.isSchoolScoped}
                         waiting={officialStatus.waiting}
-                        publishHref={
-                          canPublish && curriculum && !curriculum.school_id
-                            ? buildCertifyHref({
-                                curriculumId: curriculum.id,
-                                courseId: curriculum.course_id,
-                              })
-                            : undefined
-                        }
+                        onOpen={openRelease}
+                        onWrite={openGenerateModal}
                       />
-
-                      {/* Classes using this curriculum — direct teacher jump chips vs collapsible admin drawer */}
-                      {implementationList.length > 0 && (
-                        isCurriculumReader ? (
-                          <div className="flex flex-wrap items-center gap-2 pt-1 border-t border-border/60">
-                            <span className="text-[11px] font-bold text-muted-foreground">
-                              Your classes on this course:
-                            </span>
-                            {implementationList.map((impl: any) => {
-                              const klass = Array.isArray(impl.classes) ? impl.classes[0] : impl.classes;
-                              if (!klass?.id) return null;
-                              return (
-                                <Link
-                                  key={impl.id}
-                                  href={buildClassTeachingHref({
-                                    classId: klass.id,
-                                    courseId: curriculum?.course_id,
-                                  })}
-                                  className="inline-flex items-center gap-1.5 rounded-lg border border-primary/30 bg-primary/5 hover:bg-primary/10 px-2.5 py-1 text-xs font-bold text-primary transition-colors"
-                                >
-                                  {klass.name ?? "Class"} →
-                                </Link>
-                              );
-                            })}
-                          </div>
-                        ) : (
-                          <details className="group rounded-xl border border-border bg-background/60 px-3.5 py-2">
-                            <summary className="flex cursor-pointer list-none items-center justify-between gap-2 text-xs font-bold text-muted-foreground hover:text-foreground [&::-webkit-details-marker]:hidden">
-                              <span>
-                                Used by {implementationList.length} class{implementationList.length === 1 ? "" : "es"}
-                              </span>
-                              <span className="text-primary group-open:hidden">Show classes</span>
-                              <span className="hidden text-primary group-open:inline">Hide</span>
-                            </summary>
-                            <div className="mt-3 grid gap-2 sm:grid-cols-2 border-t border-border pt-3">
-                              {implementationList.map((impl: any) => {
-                                const klass = Array.isArray(impl.classes) ? impl.classes[0] : impl.classes;
-                                return (
-                                  <div
-                                    key={impl.id}
-                                    className="flex items-center justify-between gap-2 rounded-xl border border-border bg-card p-2.5 text-xs"
-                                  >
-                                    <span className="min-w-0">
-                                      <span className="block truncate font-bold text-foreground">
-                                        {klass?.name ?? "Unassigned class"}
-                                      </span>
-                                      <span className="block text-[11px] text-muted-foreground">
-                                        {impl.term || "No term"} · {impl.status || "draft"}
-                                      </span>
-                                    </span>
-                                    <div className="flex shrink-0 items-center gap-2">
-                                      {klass?.id && (
-                                        <Link
-                                          href={buildClassTeachingHref({
-                                            classId: klass.id,
-                                            courseId: curriculum?.course_id,
-                                          })}
-                                          className="text-[10px] font-black uppercase tracking-wider text-primary hover:underline"
-                                        >
-                                          Teach
-                                        </Link>
-                                      )}
-                                      {canTrack && (
-                                        <button
-                                          type="button"
-                                          disabled={deletingImpl === impl.id}
-                                          onClick={(e) => void deleteImplementation(impl.id, e)}
-                                          className="text-[10px] font-black uppercase tracking-wider text-rose-600 dark:text-rose-400 hover:underline disabled:opacity-50"
-                                        >
-                                          {deletingImpl === impl.id ? "…" : "Remove"}
-                                        </button>
-                                      )}
-                                    </div>
-                                  </div>
-                                );
-                              })}
-                            </div>
-                          </details>
-                        )
-                      )}
-                    </section>
-
-                    {/* ── 2. Unified Year & Term Switcher Bar (no duplicate jump pills below) ── */}
-                    {termCount > 0 && (
-                      <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-border bg-card p-2">
-                        <div className="flex flex-wrap items-center gap-2 min-w-0">
-                          {yearsAvailable.length > 1 && (
-                            <div className="inline-flex items-center h-9 rounded-lg border border-border bg-background overflow-hidden">
-                              <span className="px-2.5 text-[10px] font-black uppercase tracking-wider text-muted-foreground border-r border-border">
-                                Year
-                              </span>
-                              <select
-                                value={activeYear}
-                                onChange={(e) => {
-                                  const yr = Number(e.target.value);
-                                  setActiveYear(yr);
-                                  setActiveWeek(null);
-                                  const termsInYear = allTerms
-                                    .filter((t) => (t.year ?? 1) === yr)
-                                    .map((t) => t.term);
-                                  if (termsInYear.length > 0) {
-                                    const progT1 = effectiveProgramStartTerm;
-                                    setActiveTerm(termsInYear.includes(progT1) ? progT1 : termsInYear[0]);
-                                  }
-                                }}
-                                aria-label="Select programme year"
-                                className="bg-transparent border-none text-xs font-black text-foreground focus:outline-none px-2.5 h-full cursor-pointer"
-                              >
-                                {yearsAvailable.map((yr) => (
-                                  <option key={yr} value={yr}>
-                                    Year {yr}
-                                  </option>
-                                ))}
-                              </select>
-                              {canModifyCurriculum && showAdvancedCurriculumControls && (
-                                <button
-                                  type="button"
-                                  onClick={handleDeleteActiveYear}
-                                  disabled={deleting}
-                                  className="flex items-center justify-center w-8 h-full border-l border-border hover:bg-rose-500/10 text-rose-600 dark:text-rose-400 disabled:opacity-50"
-                                  title={`Delete Year ${activeYear} and all its terms`}
-                                >
-                                  <TrashIcon className="w-3.5 h-3.5" />
-                                </button>
-                              )}
-                            </div>
-                          )}
-
-                          <div className="flex items-center gap-1 overflow-x-auto no-scrollbar" role="tablist" aria-label="Curriculum terms">
-                            {orderedTerms.map((term) => {
-                              const termWeeks = term.weeks?.length ?? 0;
-                              const termDone = tracking.filter(
-                                (t) => t.term_number === term.term && t.status === "completed"
-                              ).length;
-                              const isNow = !isCohortFormat && term.term === getCurrentTerm();
-                              const tabLabel = unitLabel(term);
-                              const isSelected = activeTerm === term.term;
-                              return (
-                                <button
-                                  key={term.term}
-                                  type="button"
-                                  role="tab"
-                                  aria-selected={isSelected}
-                                  onClick={() => {
-                                    setActiveTerm(term.term);
-                                    setActiveWeek(null);
-                                  }}
-                                  className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-bold whitespace-nowrap transition-colors ${
-                                    isSelected
-                                      ? "bg-primary text-primary-foreground shadow-sm"
-                                      : "text-muted-foreground hover:text-foreground hover:bg-muted"
-                                  }`}
-                                >
-                                  {isNow && (
-                                    <span
-                                      className={`w-1.5 h-1.5 rounded-full shrink-0 ${isSelected ? "bg-primary-foreground" : "bg-emerald-500"}`}
-                                      aria-label="Current term"
-                                    />
-                                  )}
-                                  <span>{tabLabel}</span>
-                                  {termWeeks > 0 && (
-                                    <span className={`text-[10px] ${isSelected ? "opacity-85" : "opacity-60"}`}>
-                                      {termDone > 0 ? `${termDone} of ${termWeeks} taught` : `${termWeeks} weeks`}
-                                    </span>
-                                  )}
-                                </button>
-                              );
-                            })}
-                            {termsForActiveYear.length > 1 && (
-                              <button
-                                type="button"
-                                role="tab"
-                                aria-selected={activeTerm === 0}
-                                onClick={() => {
-                                  setActiveTerm(0);
-                                  setActiveWeek(null);
-                                }}
-                                className={`inline-flex items-center gap-1 rounded-lg px-3 py-1.5 text-xs font-bold whitespace-nowrap transition-colors ${
-                                  activeTerm === 0
-                                    ? "bg-primary text-primary-foreground shadow-sm"
-                                    : "text-muted-foreground hover:text-foreground hover:bg-muted"
-                                }`}
-                              >
-                                All terms
+                    )}
+                    {thingsToCheck.length > 0 && (
+                      <details className="group">
+                        <summary className="flex min-h-12 cursor-pointer list-none items-center justify-between gap-2 px-3.5 text-sm text-foreground [&::-webkit-details-marker]:hidden">
+                          <span>
+                            {thingsToCheck.length} {thingsToCheck.length === 1 ? "thing" : "things"} to check in the topics
+                          </span>
+                          <span className="font-bold text-primary group-open:hidden">Show</span>
+                          <span className="hidden font-bold text-primary group-open:inline">Hide</span>
+                        </summary>
+                        <ul className="divide-y divide-border border-t border-border">
+                          {thingsToCheck.map((row, index) => (
+                            <li key={`${index}-${row.words}`}>
+                              <button type="button" onClick={() => showCurriculum(curriculum, row.place)} className="flex min-h-11 w-full items-center justify-between gap-3 px-3.5 py-2 text-left text-sm text-foreground hover:bg-muted">
+                                {row.words}
+                                <ChevronRightIcon className="h-4 w-4 shrink-0 text-muted-foreground" />
                               </button>
-                            )}
-                          </div>
-
-                          {canModifyCurriculum && showAdvancedCurriculumControls && allTerms.length > 1 && activeTerm !== 0 && (
-                            <button
-                              type="button"
-                              onClick={handleDeleteActiveTerm}
-                              disabled={deleting}
-                              className="inline-flex items-center justify-center h-8 w-8 rounded-lg border border-rose-500/30 text-rose-600 dark:text-rose-400 hover:bg-rose-500/10 disabled:opacity-50"
-                              title={`Delete Term ${activeTerm} of Year ${activeYear}`}
-                            >
-                              <TrashIcon className="w-3.5 h-3.5" />
-                            </button>
-                          )}
-                        </div>
-
-                        {currentWeekEntry && (
-                          <button
-                            type="button"
-                            onClick={() => goToWeekEntry(currentWeekEntry)}
-                            className="inline-flex items-center gap-1.5 rounded-full border border-emerald-500/30 bg-emerald-500/10 px-3 py-1 text-[11px] font-bold text-emerald-700 dark:text-emerald-300 hover:bg-emerald-500/20 transition-colors"
-                          >
-                            <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 shrink-0" />
-                            This week (W{currentWeekEntry.week.week})
-                          </button>
-                        )}
-                      </div>
+                            </li>
+                          ))}
+                        </ul>
+                      </details>
                     )}
 
-                    {/* ── 3. Compact Active Term Context Row ── */}
-                    {currentTermData && (
-                      <div className="space-y-2">
-                        <div className="flex flex-wrap items-center justify-between gap-2 px-1">
-                          <div className="flex flex-wrap items-center gap-2">
-                            {editingTermTitle ? (
-                              <div className="flex items-center gap-2">
-                                <input
-                                  type="text"
-                                  value={editTermTitleVal}
-                                  onChange={(e) => setEditTermTitleVal(e.target.value)}
-                                  className="text-xs bg-background border border-primary rounded-lg px-2.5 py-1 text-foreground focus:outline-none w-60 font-bold"
-                                  placeholder="Rename Term Title"
-                                  autoFocus
-                                />
-                                <button
-                                  type="button"
-                                  onClick={() => void saveTermTitle(activeTerm, editTermTitleVal)}
-                                  disabled={savingTermTitle || !editTermTitleVal.trim()}
-                                  className="px-2.5 py-1 text-[10px] font-black bg-primary text-primary-foreground rounded-lg disabled:opacity-50"
-                                >
-                                  {savingTermTitle ? "…" : "Save"}
-                                </button>
-                                <button
-                                  type="button"
-                                  onClick={() => setEditingTermTitle(false)}
-                                  className="px-2.5 py-1 text-[10px] font-bold text-muted-foreground hover:text-foreground border border-border rounded-lg"
-                                >
-                                  Cancel
-                                </button>
-                              </div>
-                            ) : (
-                              <div className="flex items-center gap-1.5">
-                                <h2 className="text-base font-black text-foreground">
-                                  {isCohortFormat
-                                    ? unitLabel(currentTermData)
-                                    : currentTermData.title || unitLabel(currentTermData)}
-                                </h2>
-                                {canModifyCurriculum && activeTerm !== 0 && (
-                                  <button
-                                    type="button"
-                                    onClick={() => {
-                                      setEditTermTitleVal(currentTermData.title || unitLabel(currentTermData));
-                                      setEditingTermTitle(true);
-                                    }}
-                                    className="inline-flex items-center justify-center w-5 h-5 rounded border border-border hover:border-primary/40 bg-muted text-muted-foreground hover:text-primary"
-                                    title="Edit term title"
-                                  >
-                                    <PencilIcon className="w-3 h-3" />
-                                  </button>
-                                )}
-                              </div>
-                            )}
-
-                            {!isCohortFormat && activeTerm !== 0 && (() => {
-                              const pt = getProgrammeTerm(currentTermData.term, effectiveProgramStartTerm);
-                              const theme = PROGRAMME_TERM_THEME[pt] ?? "";
-                              const schoolYear = effectiveAcademicYearForTerm(
-                                currentTermData.term,
-                                effectiveProgramStartTerm,
-                                effectiveSchoolAcademicYear
-                              );
-                              return (
-                                <span className="text-xs text-muted-foreground">
-                                  · {humanTermLabel(currentTermData.term)} {schoolYear} · Year {activeYear}{theme ? `, ${theme.toLowerCase()}` : ""}
-                                </span>
-                              );
-                            })()}
-                          </div>
-
-                          {!isCohortFormat && activeTerm !== 0 && (() => {
-                            const termAcYear = effectiveAcademicYearForTerm(
-                              activeTerm,
-                              effectiveProgramStartTerm,
-                              effectiveSchoolAcademicYear
-                            );
-                            const customStart = currentTermData.start_date;
-                            const td = customStart
-                              ? {
-                                  start: customStart,
-                                  end: resolveTermDates(activeTerm, termAcYear, effectiveSchoolTermCalendar)?.end ?? "",
-                                }
-                              : resolveTermDates(activeTerm, termAcYear, effectiveSchoolTermCalendar);
-                            if (!td) return null;
+                    {implementationList.length > 0 && (
+                      <details className="group">
+                        <summary className="flex min-h-12 cursor-pointer list-none items-center justify-between gap-2 px-3.5 text-sm text-foreground [&::-webkit-details-marker]:hidden">
+                          <span>
+                            {implementationList.length} class{implementationList.length === 1 ? " uses" : "es use"} these topics
+                          </span>
+                          <span className="font-bold text-primary group-open:hidden">Show</span>
+                          <span className="hidden font-bold text-primary group-open:inline">Hide</span>
+                        </summary>
+                        <ul className="divide-y divide-border border-t border-border">
+                          {implementationList.map((plan: any) => {
+                            const klass = Array.isArray(plan.classes) ? plan.classes[0] : plan.classes;
+                            const name = klass?.name ?? "No class chosen";
                             return (
-                              <div className="flex items-center gap-1.5 text-xs text-muted-foreground">
-                                {editingTermDate === activeTerm ? (
-                                  <div className="flex items-center gap-2">
-                                    <input
-                                      type="date"
-                                      defaultValue={
-                                        currentTermData.start_date ??
-                                        resolveTermDates(activeTerm, termAcYear, effectiveSchoolTermCalendar)?.start ??
-                                        ""
-                                      }
-                                      onBlur={(e) => {
-                                        if (e.target.value) saveTermDate(activeTerm, e.target.value);
-                                        else setEditingTermDate(null);
-                                      }}
-                                      autoFocus
-                                      className="text-xs bg-background border border-primary rounded px-2 py-0.5 text-foreground"
-                                    />
-                                    {savingTermDate && <ArrowPathIcon className="w-3 h-3 animate-spin" />}
-                                  </div>
-                                ) : (
-                                  <>
-                                    <span>
-                                      {new Date(td.start).toLocaleDateString("en-GB", {
-                                        day: "numeric",
-                                        month: "short",
-                                        year: "numeric",
-                                      })}
-                                      {td.end
-                                        ? ` – ${new Date(td.end).toLocaleDateString("en-GB", {
-                                            day: "numeric",
-                                            month: "short",
-                                            year: "numeric",
-                                          })}`
-                                        : ""}
-                                    </span>
-                                    {canModifyCurriculum && (
-                                      <button
-                                        type="button"
-                                        onClick={() => {
-                                          setEditingTermDate(activeTerm);
-                                          setTermDateDraft(
-                                            currentTermData.start_date ??
-                                              resolveTermDates(activeTerm, termAcYear, effectiveSchoolTermCalendar)?.start ??
-                                              ""
-                                          );
-                                        }}
-                                        className="p-0.5 text-muted-foreground/60 hover:text-foreground"
-                                        title="Edit term start date"
-                                      >
-                                        <PencilIcon className="w-3 h-3" />
-                                      </button>
-                                    )}
-                                  </>
-                                )}
-                              </div>
+                              <ClassProgress
+                                key={plan.id}
+                                classId={klass?.id ?? null}
+                                name={name}
+                                term={plan.term}
+                                courseId={curriculum.course_id}
+                                href={klass?.id ? buildClassTeachingHref({ classId: klass.id, courseId: curriculum.course_id }) : null}
+                                onReview={reviewInNextLesson}
+                                onRemove={() => void removeClassPlan(plan, name)}
+                              />
                             );
-                          })()}
-                        </div>
+                          })}
+                        </ul>
+                      </details>
+                    )}
 
-                        {currentTermData.objectives?.length > 0 && (
-                          <details className="group rounded-xl border border-border bg-card/50 px-3.5 py-2">
-                            <summary className="flex cursor-pointer list-none items-center justify-between gap-2 text-xs font-bold text-muted-foreground hover:text-foreground [&::-webkit-details-marker]:hidden">
-                              <span>Term learning goals ({currentTermData.objectives.length})</span>
-                              <span className="text-primary group-open:hidden">Show</span>
-                              <span className="hidden text-primary group-open:inline">Hide</span>
+                    {skippedWeeks.length > 0 && (
+                      <div className="flex flex-wrap items-center justify-between gap-x-4 px-3.5 py-1.5 text-sm">
+                        <p className="min-w-0 flex-1 basis-60 py-1.5 leading-6 text-foreground">
+                          <strong>Skipped so far:</strong> {skippedWeeks.join(", ")}
+                        </p>
+                        <button type="button" onClick={() => reviewInNextLesson(skippedWeeks)} className="min-h-11 font-bold text-primary hover:underline">
+                          Add to the next lesson
+                        </button>
+                      </div>
+                    )}
+                    </div>
+                    )}
+                  </section>
+
+                  {releasing ? (
+                    <ReleaseWorkspace
+                      key={`${curriculum.id}-${releaseStart}`}
+                      curriculumId={curriculum.id}
+                      courseId={curriculum.course_id}
+                      isAdmin={isAdmin}
+                      courseTitle={curriculum.content.course_title || selectedCourse.title}
+                      start={releaseStart}
+                      onOpenTopics={openTopicsAt}
+                      onReleased={() => setReleaseTurn((turn) => turn + 1)}
+                      onTopicsChanged={() => void refreshTopics(curriculum.id)}
+                    />
+                  ) : (
+                  <>
+
+                  {/* ── Which term ── */}
+                  <div className="flex flex-wrap items-center gap-2">
+                    {yearsAvailable.length > 1 && (
+                      <select
+                        value={activeYear}
+                        onChange={(e) => showCurriculum(curriculum, { year: Number(e.target.value) })}
+                        aria-label="Year of the course"
+                        className="min-h-11 rounded-xl border border-border bg-background px-3 text-sm font-bold text-foreground"
+                      >
+                        {yearsAvailable.map((year) => (
+                          <option key={year} value={year}>
+                            Year {year}
+                          </option>
+                        ))}
+                      </select>
+                    )}
+                    <div role="tablist" aria-label="Terms" className="flex min-w-0 max-w-full overflow-x-auto rounded-xl bg-muted p-1 [scrollbar-width:none] sm:gap-1 [&::-webkit-scrollbar]:hidden">
+                      {[...orderedTerms.map((t) => ({ term: t.term, label: unitLabel(t) })), ...(orderedTerms.length > 1 ? [{ term: 0, label: isCohortFormat ? "All" : "Whole year" }] : [])].map((tab) => (
+                        <button
+                          key={tab.term}
+                          type="button"
+                          role="tab"
+                          aria-selected={activeTerm === tab.term}
+                          onClick={() => {
+                            setActiveTerm(tab.term);
+                            setDetails(null);
+                          }}
+                          className={`min-h-10 whitespace-nowrap rounded-lg px-2 text-[13px] sm:px-3 sm:text-sm font-bold transition-colors ${
+                            activeTerm === tab.term
+                              ? "bg-card text-foreground shadow-sm"
+                              : "text-muted-foreground hover:text-foreground"
+                          }`}
+                        >
+                          {tab.label}
+                        </button>
+                      ))}
+                    </div>
+                    {currentWeekEntry && (
+                      <button type="button" onClick={() => goToWeekEntry(currentWeekEntry)} className="min-h-11 px-2 text-sm font-bold text-primary hover:underline">
+                        Open this week
+                      </button>
+                    )}
+                  </div>
+
+                  {details && (
+                    <form
+                      onSubmit={(e) => {
+                        e.preventDefault();
+                        void saveDetails();
+                      }}
+                      className="grid gap-3 rounded-2xl border border-border bg-card p-4 sm:grid-cols-2"
+                    >
+                      {currentTermData && (
+                        <label className="text-sm font-bold text-foreground">
+                          Name of this {unitNoun.toLowerCase()}
+                          <input
+                            autoFocus
+                            value={details.title}
+                            onChange={(e) => setDetails({ ...details, title: e.target.value })}
+                            className={`mt-1.5 min-h-11 font-normal ${INPUT_CLS}`}
+                          />
+                        </label>
+                      )}
+                      {!isCohortFormat && (
+                        <label className="text-sm font-bold text-foreground">
+                          The course begins in
+                          <select
+                            value={details.start}
+                            onChange={(e) => setDetails({ ...details, start: Number(e.target.value) })}
+                            className={`mt-1.5 min-h-11 font-normal ${SELECT_CLS}`}
+                          >
+                            {[1, 2, 3].map((term) => (
+                              <option key={term} value={term}>
+                                {TERM_LABEL[term]}
+                              </option>
+                            ))}
+                          </select>
+                        </label>
+                      )}
+                      <label className="text-sm font-bold text-foreground sm:col-span-2">
+                        Office note
+                        <textarea
+                          rows={2}
+                          value={details.note}
+                          placeholder="For example: what changed, and why"
+                          onChange={(e) => setDetails({ ...details, note: e.target.value })}
+                          className={`mt-1.5 font-normal ${INPUT_CLS}`}
+                        />
+                      </label>
+                      <div className="flex justify-end gap-2 sm:col-span-2">
+                        <button type="button" onClick={() => setDetails(null)} className={BUTTON}>
+                          Cancel
+                        </button>
+                        <button type="submit" disabled={saving} className={MAIN_BUTTON}>
+                          {saving ? "Saving…" : "Save"}
+                        </button>
+                      </div>
+                    </form>
+                  )}
+
+                  {/* ── The weeks. One tap opens a week to read or change it. ── */}
+                  {shownTerms.map((term) => {
+                    const own = term.title?.trim();
+                    const heading = activeTerm === 0 ? unitLabel(term) : "";
+                    const name = own && own !== unitLabel(term) && !isCohortFormat ? own : "";
+                    return (
+                      <section key={`${activeYear}-${term.term}`} className="space-y-2">
+                        {(heading || name) && (
+                          <h2 className="px-1 text-base font-bold text-foreground">
+                            {heading}
+                            {heading && name ? ": " : ""}
+                            {name}
+                          </h2>
+                        )}
+                        {term.objectives?.length > 0 && activeTerm !== 0 && (
+                          <details className="group px-1 text-sm">
+                            <summary className="flex min-h-9 cursor-pointer list-none items-center gap-1 text-muted-foreground [&::-webkit-details-marker]:hidden">
+                              What learners gain this {unitNoun.toLowerCase()}{" "}
+                              <span className="font-bold text-primary group-open:hidden">Show</span>
+                              <span className="hidden font-bold text-primary group-open:inline">Hide</span>
                             </summary>
-                            <ul className="mt-2.5 flex flex-wrap gap-1.5 border-t border-border pt-2.5">
-                              {currentTermData.objectives.map((o, i) => (
-                                <li
-                                  key={i}
-                                  className="text-[11px] bg-muted text-foreground/85 px-2.5 py-1 rounded-lg border border-border font-medium"
-                                >
-                                  {o}
-                                </li>
+                            <ul className="mt-1.5 list-disc space-y-1 pl-5 leading-6 text-foreground/85">
+                              {term.objectives.map((goal, i) => (
+                                <li key={i}>{goal}</li>
                               ))}
                             </ul>
                           </details>
                         )}
-                      </div>
-                    )}
-
-                    {/* Week grid */}
-                    {currentTermData?.weeks && (
-                      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
-                        {[...currentTermData.weeks]
-                          .sort((a, b) => a.week - b.week)
-                          .map((week) => {
-                            const meta =
-                              WEEK_META[week.type] ?? WEEK_META.lesson;
-                            // All-Terms mode has no single active term, so tracking
-                            // and dates resolve against the term that owns the week.
-                            const weekTerm = termOwning(week.week);
-                            const trackRec = getTracking(weekTerm, week.week);
-                            const trackMeta =
-                              TRACK_META[trackRec?.status ?? "pending"];
-                            const TrackIcon = trackMeta.icon;
-                            const WeekIcon = meta.icon;
-                            const isActive = activeWeek?.week === week.week;
-                            const isThisWeek =
-                              currentWeekEntry?.week.week === week.week &&
-                              currentWeekEntry?.term === weekTerm;
-                            const termAcYear = effectiveAcademicYearForTerm(
-                              weekTerm,
-                              effectiveProgramStartTerm,
-                              effectiveSchoolAcademicYear
-                            );
-                            const entryWeekOffset =
-                              activeYear === 1 && weekTerm === effectiveProgramStartTerm
-                                ? Math.max(0, Math.trunc(Number(calendarContext?.schedule?.entryWeek ?? 1) || 1) - 1)
-                                : 0;
-                            const explicitTermStart =
-                              activeTerm === 0
-                                ? orderedTerms.find((t) => t.term === weekTerm)?.start_date
-                                : currentTermData?.start_date;
-                            const dateRange = weekDateRange(
-                              weekTerm,
-                              week.week + entryWeekOffset,
-                              termAcYear,
-                              explicitTermStart ??
-                                resolveTermDates(weekTerm, termAcYear, effectiveSchoolTermCalendar)?.start
-                            );
-
-                            return (
-                              <div
-                                key={`t${weekTerm}-w${week.week}`}
-                                className={`group relative border transition-all duration-500 ${
-                                  isActive
-                                    ? "border-primary/50 bg-primary/5 shadow-[0_0_30px_rgba(255,107,0,0.1)]"
-                                    : isThisWeek
-                                    ? "border-emerald-500/40 bg-emerald-500/5 hover:bg-emerald-500/10"
-                                    : "border-border bg-card/40 hover:border-border hover:bg-card/60 hover:shadow-xl"
-                                }`}
-                              >
-                                <div
-                                  className={`absolute top-0 left-0 w-1 h-full transition-colors ${
-                                    isActive
-                                      ? "bg-primary"
-                                      : "bg-transparent group-hover:bg-primary/20"
-                                  }`}
-                                />
-                                {editingWeekKey ===
-                                `term${activeTerm}-week${week.week}` ? (
-                                  <div
-                                    className="p-3 space-y-2"
-                                    onClick={(e) => e.stopPropagation()}
-                                  >
-                                    <p className="text-[10px] font-black uppercase tracking-widest text-brand-red-600">
-                                      Week {week.week} · Edit
-                                    </p>
-                                    <input
-                                      autoFocus
-                                      value={editWeekTopic}
-                                      onChange={(e) =>
-                                        setEditWeekTopic(e.target.value)
-                                      }
-                                      placeholder="Week topic"
-                                      className="w-full px-2 py-1.5 text-sm bg-muted/30 border border-border text-foreground rounded focus:outline-none focus:border-primary/50"
-                                    />
-                                    <input
-                                      value={editWeekSubtopics}
-                                      onChange={(e) =>
-                                        setEditWeekSubtopics(e.target.value)
-                                      }
-                                      placeholder="Subtopics, comma-separated"
-                                      className="w-full px-2 py-1.5 text-xs bg-muted/30 border border-border text-foreground rounded focus:outline-none focus:border-primary/50"
-                                    />
-                                    <div className="flex gap-2 pt-1">
-                                      <button
-                                        onClick={saveWeekEdit}
-                                        disabled={savingWeek}
-                                        className="flex-1 py-1.5 text-xs font-black bg-primary hover:bg-primary/90 text-primary-foreground rounded transition-colors disabled:opacity-50"
-                                      >
-                                        {savingWeek ? "…" : "Save"}
-                                      </button>
-                                      <button
-                                        onClick={() => setEditingWeekKey(null)}
-                                        className="px-3 py-1.5 text-xs font-bold text-muted-foreground hover:text-foreground border border-border rounded transition-colors"
-                                      >
-                                        Cancel
-                                      </button>
-                                    </div>
-                                  </div>
-                                ) : (
+                        <ol className="divide-y divide-border overflow-hidden rounded-2xl border border-border bg-card">
+                          {orderedWeeks
+                            .filter((entry) => entry.term === term.term)
+                            .map((entry) => {
+                              const { week } = entry;
+                              const kind = KIND_LABEL[weekKind(week as any, week.topic ?? "")];
+                              const taught = taughtLabel(entry.term, week.week);
+                              const points = week.subtopics ?? [];
+                              return (
+                                <li key={week.week}>
                                   <button
-                                    className="text-left p-5 w-full space-y-3"
-                                    onClick={() => setActiveWeek(week)}
+                                    type="button"
+                                    onClick={() => goToWeekEntry(entry)}
+                                    className={`flex w-full items-start gap-3 px-3.5 py-3 text-left transition-colors hover:bg-muted/60 sm:px-4 ${entry.isNow ? "bg-emerald-500/10" : ""}`}
                                   >
-                                    {/* Week number + type badge */}
-                                    <div className="flex items-center justify-between gap-1">
-                                      <div>
-                                        <span className="text-[11px] font-black text-muted-foreground uppercase tracking-[0.2em] opacity-60">
-                                          Week {week.week}
-                                        </span>
-                                        {dateRange && (
-                                          <p className="text-[9px] text-muted-foreground/50 font-bold mt-0.5 leading-none">
-                                            {dateRange.start} – {dateRange.end}
-                                          </p>
-                                        )}
-                                      </div>
-                                      <span
-                                        className={`text-[10px] font-black uppercase tracking-widest px-2 py-0.5 border ${meta.color}`}
-                                      >
-                                        {meta.label}
-                                      </span>
-                                    </div>
-
-                                    <div className="flex items-start gap-3">
-                                      <div
-                                        className={`p-2 rounded-lg bg-muted border border-border group-hover:border-border transition-colors`}
-                                      >
-                                        <WeekIcon
-                                          className={`w-4 h-4 ${
-                                            meta.color.split(" ")[0]
-                                          }`}
-                                        />
-                                      </div>
-                                      <h3 className="text-[13px] font-black text-foreground leading-tight group-hover:text-primary transition-colors line-clamp-2 min-h-[2.5em]">
-                                        {week.topic}
-                                      </h3>
-                                    </div>
-
-                                    {/* Subtopics preview */}
-                                    {(week.subtopics ?? []).length > 0 && (
-                                      <p className="text-[10px] text-muted-foreground truncate">
-                                        {(week.subtopics ?? [])
-                                          .slice(0, 2)
-                                          .join(" · ")}
-                                      </p>
-                                    )}
-
-                                    {/* Status */}
-                                    <div
-                                      className={`flex items-center gap-1 text-[10px] font-bold ${trackMeta.color}`}
+                                    <span
+                                      aria-label={`Week ${week.week}`}
+                                      className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-muted text-sm font-bold text-foreground"
                                     >
-                                      <TrackIcon className="w-3 h-3" />
-                                      <span>{trackMeta.label}{trackRec?.classes_taught ? ` in ${trackRec.classes_taught} ${trackRec.classes_taught === 1 ? "class" : "classes"}` : ""}</span>
-                                    </div>
-                                  </button>
-                                )}
-                                {canGenerate &&
-                                  editingWeekKey !==
-                                    `term${activeTerm}-week${week.week}` && (
-                                    <button
-                                      onClick={() => {
-                                        setEditingWeekKey(
-                                          `term${activeTerm}-week${week.week}`
-                                        );
-                                        setEditWeekTopic(week.topic);
-                                        setEditWeekSubtopics(
-                                          (week.subtopics ?? []).join(", ")
-                                        );
-                                        setActiveWeek(null);
-                                      }}
-                                      className="w-full flex items-center justify-center gap-1 py-1.5 text-[10px] font-bold text-muted-foreground/50 hover:text-primary hover:bg-primary/5 transition-colors border-t border-border"
-                                      title="Edit week topic"
-                                    >
-                                      <PencilIcon className="w-3 h-3" /> Edit
-                                      topic
-                                    </button>
-                                  )}
-                              </div>
-                            );
-                          })}
-                      </div>
-                    )}
-
-                    {/* Consolidated Course Overview, Outcomes & Materials disclosure */}
-                    {(curriculum.content.overview ||
-                      curriculum.content.learning_outcomes?.length > 0 ||
-                      curriculum.content.materials_required?.length > 0 ||
-                      curriculum.content.recommended_tools?.length > 0) && (
-                      <details className="group rounded-2xl border border-border bg-card overflow-hidden">
-                        <summary className="flex cursor-pointer list-none items-center justify-between gap-3 px-4 py-3.5 hover:bg-muted/30 transition-colors">
-                          <div className="min-w-0">
-                            <p className="text-xs font-black text-foreground">
-                              Course Overview, Learning Outcomes &amp; Materials
-                            </p>
-                            <p className="text-[11px] text-muted-foreground mt-0.5 truncate">
-                              {[
-                                curriculum.content.overview ? "Course summary" : null,
-                                curriculum.content.learning_outcomes?.length
-                                  ? `${curriculum.content.learning_outcomes.length} outcomes`
-                                  : null,
-                                curriculum.content.materials_required?.length
-                                  ? `${curriculum.content.materials_required.length} materials`
-                                  : null,
-                                curriculum.content.recommended_tools?.length
-                                  ? `${curriculum.content.recommended_tools.length} tools`
-                                  : null,
-                              ]
-                                .filter(Boolean)
-                                .join(" · ")}
-                            </p>
-                          </div>
-                          <ChevronDownIcon className="h-4 w-4 shrink-0 text-muted-foreground transition-transform group-open:rotate-180" />
-                        </summary>
-                        <div className="border-t border-border p-4 sm:p-5 space-y-4">
-                          {curriculum.content.overview && (
-                            <div>
-                              <h3 className="text-[10px] font-black uppercase tracking-widest text-primary mb-2">
-                                About this course
-                              </h3>
-                              <p className="text-xs sm:text-sm text-foreground/80 leading-relaxed whitespace-pre-line">
-                                {curriculum.content.overview}
-                              </p>
-                            </div>
-                          )}
-                          {curriculum.content.learning_outcomes?.length > 0 && (
-                            <div>
-                              <h3 className="text-[10px] font-black uppercase tracking-widest text-primary mb-2">
-                                What students will learn
-                              </h3>
-                              <ul className="grid grid-cols-1 md:grid-cols-2 gap-2">
-                                {curriculum.content.learning_outcomes.map(
-                                  (o: string, i: number) => (
-                                    <li
-                                      key={i}
-                                      className="flex gap-2.5 text-xs sm:text-sm text-foreground/80"
-                                    >
-                                      <span className="text-emerald-700 dark:text-emerald-400 font-black shrink-0 text-xs mt-0.5">
-                                        ✓
-                                      </span>
-                                      <span>{o}</span>
-                                    </li>
-                                  )
-                                )}
-                              </ul>
-                            </div>
-                          )}
-                          {(curriculum.content.materials_required?.length > 0 ||
-                            curriculum.content.recommended_tools?.length > 0) && (
-                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 pt-2 border-t border-border/60">
-                              {curriculum.content.materials_required?.length > 0 && (
-                                <div>
-                                  <h3 className="text-[10px] font-black uppercase tracking-widest text-primary mb-2">
-                                    Materials Required
-                                  </h3>
-                                  <ul className="space-y-1">
-                                    {curriculum.content.materials_required.map(
-                                      (m, i) => (
-                                        <li
-                                          key={i}
-                                          className="flex gap-2 text-xs text-foreground/75"
-                                        >
-                                          <span className="text-primary">•</span>
-                                          <span>{m}</span>
-                                        </li>
-                                      )
-                                    )}
-                                  </ul>
-                                </div>
-                              )}
-                              {curriculum.content.recommended_tools?.length > 0 && (
-                                <div>
-                                  <h3 className="text-[10px] font-black uppercase tracking-widest text-primary mb-2">
-                                    Recommended Tools
-                                  </h3>
-                                  <ul className="space-y-1">
-                                    {curriculum.content.recommended_tools.map(
-                                      (t, i) => (
-                                        <li
-                                          key={i}
-                                          className="flex gap-2 text-xs text-foreground/75"
-                                        >
-                                          <span className="text-primary">•</span>
-                                          <span>{t}</span>
-                                        </li>
-                                      )
-                                    )}
-                                  </ul>
-                                </div>
-                              )}
-                            </div>
-                          )}
-                        </div>
-                      </details>
-                    )}
-
-                    {/* ── Smart Teaching Template ── */}
-                    {canGenerate && showAdvancedCurriculumControls && (
-                      <div className="bg-card border border-border rounded-xl overflow-hidden">
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setQaSpineOpen((o) => !o);
-                            setQaApplyErr("");
-                            setQaPreviewErr("");
-                          }}
-                          className="w-full flex items-center justify-between gap-3 px-4 py-3.5 text-left hover:bg-muted/20 transition-colors"
-                        >
-                          <div className="flex items-center gap-2.5 min-w-0">
-                            <BoltIcon className="w-4 h-4 text-cyan-600 dark:text-cyan-400 shrink-0" />
-                            <div>
-                              <p className="text-xs font-black text-foreground">
-                                Ready-made weeks for one class
-                              </p>
-                              <p className="text-[10px] text-muted-foreground mt-0.5">
-                                Preview a ready-made sequence, then decide
-                                whether it fits this class.
-                              </p>
-                            </div>
-                          </div>
-                          {qaSpineOpen ? (
-                            <ChevronDownIcon className="w-4 h-4 text-muted-foreground shrink-0" />
-                          ) : (
-                            <ChevronRightIcon className="w-4 h-4 text-muted-foreground shrink-0" />
-                          )}
-                        </button>
-
-                        <AnimatePresence>
-                          {qaSpineOpen && (
-                            <motion.div
-                              initial={{ height: 0, opacity: 0 }}
-                              animate={{ height: "auto", opacity: 1 }}
-                              exit={{ height: 0, opacity: 0 }}
-                              className="overflow-hidden border-t border-border"
-                            >
-                              <div className="p-4 space-y-4">
-                                <>
-                                  <p className="text-[11px] text-muted-foreground leading-relaxed">
-                                    Choose a class and level, review the suggested
-                                    weeks, then apply only if they fit.
-                                  </p>
-
-                                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                                    <div className="space-y-1.5">
-                                      <label className="text-[9px] font-black uppercase tracking-widest text-muted-foreground block">
-                                        Which class?
-                                      </label>
-                                      <select
-                                        className={SELECT_CLS}
-                                        value={qaClassId}
-                                        onChange={(e) => {
-                                          setQaClassId(e.target.value);
-                                          setQaPreviewData(null);
-                                          setQaPreviewStamp("");
-                                          setQaLaneSuggestion(null);
-                                          setQaPreviewEdits({});
-                                        }}
-                                      >
-                                        <option value="">
-                                          — Pick a class —
-                                        </option>
-                                        {[...qaClassOptions]
-                                          .sort((a, b) => {
-                                            const ap =
-                                              a.program_id === programIdForQa
-                                                ? 0
-                                                : 1;
-                                            const bp =
-                                              b.program_id === programIdForQa
-                                                ? 0
-                                                : 1;
-                                            if (ap !== bp) return ap - bp;
-                                            return (a.name || "").localeCompare(
-                                              b.name || ""
-                                            );
-                                          })
-                                          .map((c) => (
-                                            <option key={c.id} value={c.id}>
-                                              {c.name || c.id}
-                                              {c.program_id &&
-                                              c.program_id !== programIdForQa
-                                                ? " (different programme)"
-                                                : ""}
-                                            </option>
-                                          ))}
-                                      </select>
-                                    </div>
-
-                                    <div className="space-y-1.5">
-                                      <label className="text-[9px] font-black uppercase tracking-widest text-muted-foreground block">
-                                        Student level
-                                      </label>
-                                      <select
-                                        className={SELECT_CLS}
-                                        value={qaYear}
-                                        onChange={(e) => {
-                                          setQaYear(Number(e.target.value));
-                                          setQaPreviewStamp("");
-                                          setQaPreviewData(null);
-                                          setQaPreviewEdits({});
-                                          setQaLaneSuggestion(null);
-                                        }}
-                                      >
-                                        <option value={1}>
-                                          Beginners (Year 1)
-                                        </option>
-                                        <option value={2}>
-                                          Intermediate (Year 2)
-                                        </option>
-                                        <option value={3}>
-                                          Advanced (Year 3)
-                                        </option>
-                                      </select>
-                                    </div>
-                                  </div>
-
-                                  {qaClassId && (
-                                    <div className="space-y-1.5">
-                                      <label className="text-[9px] font-black uppercase tracking-widest text-muted-foreground block">
-                                        How closely should this class follow the sequence?
-                                      </label>
-                                      <div className="flex gap-2 flex-wrap">
-                                        <button
-                                          type="button"
-                                          disabled={
-                                            qaClassGradeMode === "optional" ||
-                                            qaClassModeSaving
-                                          }
-                                          onClick={() =>
-                                            void saveQaClassGradeMode(
-                                              "optional"
-                                            )
-                                          }
-                                          className={`px-3 py-1.5 text-[10px] font-black rounded-lg border transition-colors ${
-                                            qaClassGradeMode === "optional"
-                                              ? "border-cyan-500/40 bg-cyan-500/10 text-cyan-800 dark:text-cyan-200"
-                                              : "border-border text-muted-foreground hover:bg-muted/30"
-                                          } disabled:opacity-60`}
-                                        >
-                                          Flexible — adapt for this class
-                                        </button>
-                                        <button
-                                          type="button"
-                                          disabled={
-                                            qaClassGradeMode === "compulsory" ||
-                                            qaClassModeSaving
-                                          }
-                                          onClick={() =>
-                                            void saveQaClassGradeMode(
-                                              "compulsory"
-                                            )
-                                          }
-                                          className={`px-3 py-1.5 text-[10px] font-black rounded-lg border transition-colors ${
-                                            qaClassGradeMode === "compulsory"
-                                              ? "border-primary/40 bg-primary/10 text-primary"
-                                              : "border-border text-muted-foreground hover:bg-muted/30"
-                                          } disabled:opacity-60`}
-                                        >
-                                          Required — follow exactly
-                                        </button>
-                                        {qaClassModeErr && (
-                                          <p className="text-[10px] text-rose-600 dark:text-rose-400 font-bold w-full">
-                                            {qaClassModeErr}
-                                          </p>
-                                        )}
-                                      </div>
-                                      <p className="text-[10px] leading-4 text-muted-foreground">
-                                        This changes how the suggestion is applied to this class. It does not create another curriculum or change the school&apos;s result pathway.
-                                      </p>
-                                    </div>
-                                  )}
-
-                                  {/* ── Class progress stats ── */}
-                                  {qaClassId &&
-                                    (() => {
-                                      const done = tracking.filter(
-                                        (t) => t.status === "completed"
-                                      ).length;
-                                      const inProg = tracking.filter(
-                                        (t) => t.status === "in_progress"
-                                      ).length;
-                                      const skipped = tracking.filter(
-                                        (t) => t.status === "skipped"
-                                      ).length;
-                                      const avgScoreVal =
-                                        qaLaneSuggestion?.avg_score ?? null;
-                                      const items = [
-                                        {
-                                          label: "Done",
-                                          val: String(done),
-                                          color: "text-emerald-700 dark:text-emerald-300",
-                                        },
-                                        {
-                                          label: "Active",
-                                          val: String(inProg),
-                                          color: "text-primary",
-                                        },
-                                        {
-                                          label: "Skipped",
-                                          val: String(skipped),
-                                          color:
-                                            skipped > 0
-                                              ? "text-amber-700 dark:text-amber-300"
-                                              : "text-muted-foreground",
-                                        },
-                                        {
-                                          label: "Avg",
-                                          val:
-                                            avgScoreVal !== null
-                                              ? `${avgScoreVal}%`
-                                              : "—",
-                                          color:
-                                            avgScoreVal !== null
-                                              ? avgScoreVal >= 75
-                                                ? "text-emerald-700 dark:text-emerald-300"
-                                                : avgScoreVal >= 60
-                                                ? "text-amber-700 dark:text-amber-300"
-                                                : "text-rose-700 dark:text-rose-300"
-                                              : "text-muted-foreground",
-                                        },
-                                      ];
-                                      return (
-                                        <div className="grid grid-cols-4 gap-1.5">
-                                          {items.map((item) => (
-                                            <div
-                                              key={item.label}
-                                              className="bg-muted/10 rounded-lg p-2 text-center border border-border/30"
-                                            >
-                                              <p
-                                                className={`text-[14px] font-black leading-none mb-0.5 ${item.color}`}
-                                              >
-                                                {item.val}
-                                              </p>
-                                              <p className="text-[8px] uppercase tracking-widest text-muted-foreground/70">
-                                                {item.label}
-                                              </p>
-                                            </div>
-                                          ))}
-                                        </div>
-                                      );
-                                    })()}
-
-                                  <label className="flex items-start gap-2 cursor-pointer">
-                                    <input
-                                      type="checkbox"
-                                      className="mt-0.5"
-                                      checked={qaOverwrite}
-                                      onChange={(e) =>
-                                        setQaOverwrite(e.target.checked)
-                                      }
-                                    />
-                                    <span className="text-[11px] text-muted-foreground">
-                                      Write over the topics already there
+                                      {week.week}
                                     </span>
-                                  </label>
-
-                                  <div className="flex gap-2 flex-wrap">
-                                    <button
-                                      type="button"
-                                      onClick={() => void runQaSpinePreview()}
-                                      disabled={!qaClassId || qaPreviewLoading}
-                                      className="inline-flex items-center gap-1.5 px-4 py-2 text-[10px] font-black rounded-lg border border-cyan-500/40 text-cyan-800 dark:text-cyan-200 hover:bg-cyan-500/10 disabled:opacity-50 transition-colors"
-                                    >
-                                      {qaPreviewLoading ? (
-                                        <ArrowPathIcon className="w-3.5 h-3.5 animate-spin" />
-                                      ) : (
-                                        <EyeIcon className="w-3.5 h-3.5" />
+                                    <span className="min-w-0 flex-1">
+                                      <span className="block text-[15px] font-bold leading-5 text-foreground">{week.topic || "No topic yet"}</span>
+                                      {points.length > 0 && (
+                                        <span className="mt-0.5 line-clamp-2 text-sm leading-5 text-muted-foreground">{points.join(" · ")}</span>
                                       )}
-                                      Preview weeks first
-                                    </button>
-                                    <button
-                                      type="button"
-                                      onClick={() => void applyQaSpine()}
-                                      disabled={
-                                        qaApplyLoading ||
-                                        !programIdForQa ||
-                                        qaNeedsFreshPreview
-                                      }
-                                      className="inline-flex items-center gap-1.5 px-4 py-2 text-[10px] font-black rounded-lg border border-primary/40 bg-primary/10 text-primary hover:bg-primary/20 disabled:opacity-50 transition-colors"
-                                    >
-                                      {qaApplyLoading ? (
-                                        <ArrowPathIcon className="w-3.5 h-3.5 animate-spin" />
-                                      ) : (
-                                        <BoltIcon className="w-3.5 h-3.5" />
-                                      )}
-                                      Fill my week topics
-                                    </button>
-                                  </div>
-
-                                  {qaNeedsFreshPreview && (
-                                    <p className="text-amber-600 dark:text-amber-400 text-[10px]">
-                                      Preview first before filling topics.
-                                    </p>
-                                  )}
-                                  {qaPreviewErr && (
-                                    <p className="text-rose-600 dark:text-rose-400 text-[11px] font-bold">
-                                      {qaPreviewErr}
-                                    </p>
-                                  )}
-                                  {qaApplyErr && (
-                                    <p className="text-rose-600 dark:text-rose-400 text-[11px] font-bold">
-                                      {qaApplyErr}
-                                    </p>
-                                  )}
-
-                                  {qaPreviewData &&
-                                    (() => {
-                                      const editCount =
-                                        Object.keys(qaPreviewEdits).length;
-                                      const diffCount =
-                                        Object.keys(qaDifficultyFlags).length;
-                                      return (
-                                        <div className="border border-border rounded-xl overflow-hidden shadow-sm">
-                                          {/* Header */}
-                                          <div className="px-3 py-2 bg-muted/30 border-b border-border flex items-center justify-between gap-2 flex-wrap">
-                                            <div className="flex items-center gap-2">
-                                              <p className="text-[10px] font-black uppercase text-cyan-700 dark:text-cyan-300 tracking-wide">
-                                                Suggested weeks
-                                              </p>
-                                            </div>
-                                            <div className="flex items-center gap-2 flex-wrap">
-                                              {!qaSpineRegenLoading && (
-                                                <button
-                                                  type="button"
-                                                  onClick={() =>
-                                                    void regenAllTermsProgressive()
-                                                  }
-                                                  title="Write all three terms for this class"
-                                                  className="inline-flex items-center gap-1 text-[9px] font-black text-purple-700 dark:text-purple-300 hover:text-purple-800 dark:hover:text-purple-100 border border-purple-500/30 hover:border-purple-400/50 bg-purple-500/5 hover:bg-purple-500/10 rounded-md px-2 py-1 transition-all"
-                                                >
-                                                  <SparklesIcon className="w-3 h-3" />
-                                                  Write all 3 terms
-                                                </button>
-                                              )}
-                                              {editCount > 0 && (
-                                                <button
-                                                  type="button"
-                                                  onClick={() =>
-                                                    setQaPreviewEdits({})
-                                                  }
-                                                  className="text-[9px] text-muted-foreground/60 hover:text-muted-foreground transition-colors"
-                                                >
-                                                  Reset {editCount} edit
-                                                  {editCount === 1 ? "" : "s"}
-                                                </button>
-                                              )}
-                                            </div>
-                                          </div>
-
-                                          {/* Fallback warning — auto-suggest full AI regen */}
-                                          {qaPreviewData.fallback_used && (
-                                            <div className="px-3 py-2.5 bg-amber-500/8 border-b border-amber-500/20">
-                                              <div className="flex items-start gap-2.5">
-                                                <div className="shrink-0 w-4 h-4 rounded-full bg-amber-500/20 flex items-center justify-center mt-0.5">
-                                                  <span className="text-amber-600 dark:text-amber-400 text-[10px] font-black">
-                                                    !
-                                                  </span>
-                                                </div>
-                                                <div className="flex-1 min-w-0">
-                                                  <p className="text-[10px] font-bold text-amber-700 dark:text-amber-300">
-                                                    These are general topics
-                                                  </p>
-                                                  <p className="text-[9px] text-amber-700/70 dark:text-amber-300/70 mt-0.5">
-                                                    They were not written for this course. Have new ones written for{" "}
-                                                    <strong className="text-amber-800 dark:text-amber-200">
-                                                      {selectedCourse?.title ??
-                                                        "this course"}
-                                                    </strong>
-                                                    .
-                                                  </p>
-                                                </div>
-                                              </div>
-                                              {!qaSpineRegenLoading && (
-                                                <button
-                                                  type="button"
-                                                  onClick={() =>
-                                                    void regenAllTermsProgressive()
-                                                  }
-                                                  className="mt-2 w-full inline-flex items-center justify-center gap-1.5 py-1.5 text-[10px] font-black text-amber-800 dark:text-amber-200 bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/30 rounded-lg transition-all"
-                                                >
-                                                  <SparklesIcon className="w-3 h-3" />
-                                                  Write all 3 terms for this course
-                                                </button>
-                                              )}
-                                            </div>
-                                          )}
-
-                                          {/* Progress bar during generation */}
-                                          {qaSpineRegenLoading &&
-                                            qaSpineRegenProgress && (
-                                              <div className="px-3 py-2 bg-cyan-500/5 border-b border-cyan-500/10 flex items-center gap-2">
-                                                <ArrowPathIcon className="w-3 h-3 animate-spin text-cyan-600 dark:text-cyan-400 shrink-0" />
-                                                <p className="text-[10px] text-cyan-700 dark:text-cyan-300">
-                                                  {qaSpineRegenProgress}
-                                                </p>
-                                              </div>
-                                            )}
-
-                                          {/* Terms */}
-                                          <div className="divide-y divide-border/40">
-                                            {qaPreviewData.terms.map((t) => {
-                                              const termWeekTopics =
-                                                t.weeks.map(
-                                                  (w) =>
-                                                    qaPreviewEdits[
-                                                      `t${t.term}-w${w.week}`
-                                                    ] ?? w.topic
-                                                );
-                                              const aiEditCount =
-                                                t.weeks.filter(
-                                                  (w) =>
-                                                    qaPreviewEdits[
-                                                      `t${t.term}-w${w.week}`
-                                                    ]
-                                                ).length;
-                                              const pillCls =
-                                                t.term === 1
-                                                  ? "bg-primary/15 text-primary border-primary/30"
-                                                  : t.term === 2
-                                                  ? "bg-blue-500/15 text-blue-700 dark:text-blue-300 border-blue-500/30"
-                                                  : "bg-purple-500/15 text-purple-700 dark:text-purple-300 border-purple-500/30";
-                                              return (
-                                                <div
-                                                  key={t.term}
-                                                  className="p-3"
-                                                >
-                                                  {/* Term header */}
-                                                  <div className="flex items-center justify-between mb-2">
-                                                    <div className="flex items-center gap-2 min-w-0">
-                                                      <span
-                                                        className={`shrink-0 text-[9px] font-black px-2 py-0.5 rounded-full border ${pillCls}`}
-                                                      >
-                                                        {TERM_LABEL[t.national_term] ?? `Part ${t.term}`}
-                                                      </span>
-                                                      {aiEditCount > 0 && (
-                                                        <span className="shrink-0 text-[8px] font-bold text-cyan-600/80 dark:text-cyan-400/80 bg-cyan-500/10 border border-cyan-500/20 px-1.5 py-px rounded-full">
-                                                          {aiEditCount} changed
-                                                        </span>
-                                                      )}
-                                                    </div>
-                                                    <div className="flex items-center gap-1.5 shrink-0">
-                                                      {t.term < 3 &&
-                                                        !qaSpineRegenLoading && (
-                                                          <button
-                                                            type="button"
-                                                            onClick={() =>
-                                                              void adoptAndContinueFrom(
-                                                                t.term
-                                                              )
-                                                            }
-                                                            title="Keep this term and write the later terms to follow it"
-                                                            className="inline-flex items-center gap-1 text-[9px] font-bold text-emerald-600/70 dark:text-emerald-400/70 hover:text-emerald-800 dark:hover:text-emerald-200 hover:bg-emerald-500/10 border border-emerald-500/20 hover:border-emerald-500/40 rounded px-1.5 py-0.5 transition-all"
-                                                          >
-                                                            Keep, write the rest
-                                                          </button>
-                                                        )}
-                                                      <button
-                                                        type="button"
-                                                        onClick={() =>
-                                                          void regenFullTerm(
-                                                            t.term
-                                                          )
-                                                        }
-                                                        disabled={
-                                                          qaSpineRegenLoading
-                                                        }
-                                                        title="Write this term for this class"
-                                                        className="inline-flex items-center gap-1 text-[9px] font-bold text-cyan-600/70 dark:text-cyan-400/70 hover:text-cyan-800 dark:hover:text-cyan-200 hover:bg-cyan-500/10 border border-cyan-500/20 hover:border-cyan-500/40 rounded px-1.5 py-0.5 transition-all disabled:opacity-40"
-                                                      >
-                                                        <SparklesIcon className="w-2.5 h-2.5" />
-                                                        Write for this class
-                                                      </button>
-                                                    </div>
-                                                  </div>
-
-                                                  {/* Week list */}
-                                                  <ul className="space-y-0.5">
-                                                    {t.weeks.map((w) => {
-                                                      const key = `t${t.term}-w${w.week}`;
-                                                      const edited =
-                                                        qaPreviewEdits[key];
-                                                      const diffFlag =
-                                                        qaDifficultyFlags[key];
-                                                      const weekRegenLoading =
-                                                        qaWeekRegenLoading ===
-                                                        key;
-                                                      // Is this week locked (completed in tracking)?
-                                                      const isLocked =
-                                                        tracking.some((tr) => {
-                                                          const termData =
-                                                            curriculum?.content?.terms?.find(
-                                                              (ct) =>
-                                                                ct.term ===
-                                                                tr.term_number
-                                                            );
-                                                          if (!termData)
-                                                            return false;
-                                                          const progT =
-                                                            ((termData.term -
-                                                              effectiveProgramStartTerm +
-                                                              3) %
-                                                              3) +
-                                                            1;
-                                                          return (
-                                                            progT === t.term &&
-                                                            tr.week_number ===
-                                                              w.week &&
-                                                            tr.status ===
-                                                              "completed"
-                                                          );
-                                                        });
-                                                      return (
-                                                        <li
-                                                          key={w.week}
-                                                          className={`flex items-center gap-1.5 min-w-0 group rounded px-1 py-0.5 transition-colors ${
-                                                            isLocked
-                                                              ? "opacity-50"
-                                                              : "hover:bg-muted/10"
-                                                          }`}
-                                                        >
-                                                          <span className="shrink-0 text-[8px] text-foreground/25 font-mono w-5 text-right">
-                                                            {w.week}
-                                                          </span>
-                                                          {isLocked ? (
-                                                            <span
-                                                              title="Already taught, so it stays"
-                                                              className="shrink-0 text-emerald-600/60 dark:text-emerald-400/60 text-[9px]"
-                                                            >
-                                                              ✓
-                                                            </span>
-                                                          ) : diffFlag ? (
-                                                            <span
-                                                              title={diffFlag}
-                                                              className="shrink-0 text-amber-600 dark:text-amber-400 text-[9px] cursor-help"
-                                                            >
-                                                              ⚠
-                                                            </span>
-                                                          ) : (
-                                                            <span
-                                                              className={`shrink-0 w-1 h-1 rounded-full ${
-                                                                edited
-                                                                  ? "bg-cyan-400"
-                                                                  : "bg-border/40"
-                                                              }`}
-                                                            />
-                                                          )}
-                                                          <input
-                                                            type="text"
-                                                            value={
-                                                              edited ?? w.topic
-                                                            }
-                                                            onChange={(e) =>
-                                                              !isLocked &&
-                                                              setQaPreviewEdits(
-                                                                (prev) => ({
-                                                                  ...prev,
-                                                                  [key]:
-                                                                    e.target
-                                                                      .value,
-                                                                })
-                                                              )
-                                                            }
-                                                            readOnly={isLocked}
-                                                            className={`flex-1 min-w-0 bg-transparent text-[10px] border-b outline-none pb-px transition-colors ${
-                                                              isLocked
-                                                                ? "text-foreground/30 border-transparent cursor-default"
-                                                                : edited
-                                                                ? "text-cyan-800 dark:text-cyan-200 border-cyan-500/30 font-medium"
-                                                                : "text-muted-foreground border-transparent hover:border-border/40 focus:border-primary/60"
-                                                            }`}
-                                                          />
-                                                          {!isLocked && (
-                                                            <button
-                                                              type="button"
-                                                              onClick={() =>
-                                                                void regenWeek(
-                                                                  t.term,
-                                                                  w.week,
-                                                                  termWeekTopics.slice(
-                                                                    0,
-                                                                    w.week - 1
-                                                                  )
-                                                                )
-                                                              }
-                                                              disabled={
-                                                                weekRegenLoading ||
-                                                                qaSpineRegenLoading
-                                                              }
-                                                              title="Suggest another topic" aria-label="Suggest another topic"
-                                                              className="shrink-0 opacity-0 group-hover:opacity-100 p-0.5 rounded text-muted-foreground/40 hover:text-cyan-700 dark:hover:text-cyan-300 hover:bg-cyan-500/10 disabled:opacity-20 transition-all"
-                                                            >
-                                                              {weekRegenLoading ? (
-                                                                <ArrowPathIcon className="w-2.5 h-2.5 animate-spin text-cyan-600 dark:text-cyan-400" />
-                                                              ) : (
-                                                                <SparklesIcon className="w-2.5 h-2.5" />
-                                                              )}
-                                                            </button>
-                                                          )}
-                                                        </li>
-                                                      );
-                                                    })}
-                                                  </ul>
-                                                </div>
-                                              );
-                                            })}
-                                          </div>
-
-                                          {/* Footer summary */}
-                                          {(qaSpineRegenNote ||
-                                            editCount > 0 ||
-                                            diffCount > 0) && (
-                                            <div className="px-3 py-2 bg-muted/10 border-t border-border flex flex-wrap items-center gap-x-3 gap-y-1">
-                                              {qaSpineRegenNote && (
-                                                <p className="text-[9px] text-cyan-600/70 dark:text-cyan-400/70 italic">
-                                                  {qaSpineRegenNote}
-                                                </p>
-                                              )}
-                                              {editCount > 0 && (
-                                                <p className="text-[9px] text-cyan-600/60 dark:text-cyan-400/60">
-                                                  {editCount} topic
-                                                  {editCount === 1
-                                                    ? ""
-                                                    : "s"}{" "}
-                                                  edited — will apply when you
-                                                  fill week topics
-                                                </p>
-                                              )}
-                                              {diffCount > 0 && (
-                                                <p className="text-[9px] text-amber-600/50 dark:text-amber-400/50">
-                                                  ⚠ = may be challenging based
-                                                  on class performance
-                                                </p>
-                                              )}
-                                            </div>
-                                          )}
-                                        </div>
-                                      );
-                                    })()}
-
-                                  {/* ── How this class is doing ── */}
-                                  {(qaLaneSuggestLoading ||
-                                    qaLaneSuggestion) && (
-                                    <div className="border border-cyan-500/20 rounded-lg overflow-hidden">
-                                      <p className="px-3 py-2 text-[9px] font-black uppercase tracking-widest text-cyan-700 dark:text-cyan-300 bg-cyan-500/5 border-b border-cyan-500/10">
-                                        How this class is doing
-                                      </p>
-                                      <div className="p-3 space-y-3">
-                                        {qaLaneSuggestLoading ? (
-                                          <p className="text-[11px] text-muted-foreground flex items-center gap-1.5">
-                                            <ArrowPathIcon className="w-3 h-3 animate-spin" />{" "}
-                                            Looking at this class’s scores…
-                                          </p>
-                                        ) : qaLaneSuggestion ? (
-                                          <>
-                                            {/* Score badges */}
-                                            <div className="flex items-center gap-2 flex-wrap">
-                                              {qaLaneSuggestion.avg_score !==
-                                              null ? (
-                                                <span
-                                                  className={`px-2 py-0.5 text-[10px] font-black rounded border ${
-                                                    qaLaneSuggestion.avg_score >=
-                                                    75
-                                                      ? "border-emerald-500/40 text-emerald-700 dark:text-emerald-300 bg-emerald-500/10"
-                                                      : qaLaneSuggestion.avg_score >=
-                                                        60
-                                                      ? "border-amber-500/40 text-amber-700 dark:text-amber-300 bg-amber-500/10"
-                                                      : "border-rose-500/40 text-rose-700 dark:text-rose-300 bg-rose-500/10"
-                                                  }`}
-                                                >
-                                                  {qaLaneSuggestion.avg_score}%
-                                                  average from{" "}
-                                                  {
-                                                    qaLaneSuggestion.submission_count
-                                                  }{" "}
-                                                  assessments
-                                                </span>
-                                              ) : (
-                                                <span className="px-2 py-0.5 text-[10px] font-black rounded border border-border text-muted-foreground">
-                                                  No scores yet
-                                                </span>
-                                              )}
-                                              {qaLaneSuggestion.direction !==
-                                                "stay" && (
-                                                <span
-                                                  className={`px-2 py-0.5 text-[10px] font-black rounded border ${
-                                                    qaLaneSuggestion.direction ===
-                                                    "up"
-                                                      ? "border-emerald-500/40 text-emerald-800 dark:text-emerald-200 bg-emerald-500/5"
-                                                      : "border-amber-500/40 text-amber-800 dark:text-amber-200 bg-amber-500/5"
-                                                  }`}
-                                                >
-                                                  {qaLaneSuggestion.direction ===
-                                                  "up"
-                                                    ? "↑"
-                                                    : "↓"}{" "}
-                                                  {qaLaneSuggestion.direction === "up" ? "Ready for harder topics" : "Needs easier topics"}
-                                                </span>
-                                              )}
-                                            </div>
-
-                                            {/* AI narrative */}
-                                            <p className="text-[10px] text-foreground/80 leading-relaxed">
-                                              {qaLaneSuggestion.narrative}
-                                            </p>
-
-                                            {/* Score distribution */}
-                                            {qaLaneSuggestion.avg_score !==
-                                              null &&
-                                              qaLaneSuggestion.submission_count >=
-                                                3 && (
-                                                <div className="grid grid-cols-3 gap-1.5">
-                                                  {[
-                                                    {
-                                                      label: "Excelling",
-                                                      count:
-                                                        qaLaneSuggestion
-                                                          .score_distribution
-                                                          .excelling,
-                                                      cls: "bg-emerald-500/10 text-emerald-700 dark:text-emerald-300",
-                                                    },
-                                                    {
-                                                      label: "Developing",
-                                                      count:
-                                                        qaLaneSuggestion
-                                                          .score_distribution
-                                                          .developing,
-                                                      cls: "bg-amber-500/10 text-amber-700 dark:text-amber-300",
-                                                    },
-                                                    {
-                                                      label: "Struggling",
-                                                      count:
-                                                        qaLaneSuggestion
-                                                          .score_distribution
-                                                          .struggling,
-                                                      cls: "bg-rose-500/10 text-rose-700 dark:text-rose-300",
-                                                    },
-                                                  ].map((d) => (
-                                                    <div
-                                                      key={d.label}
-                                                      className={`${d.cls} rounded p-1.5 text-center`}
-                                                    >
-                                                      <p className="text-[13px] font-black">
-                                                        {d.count}
-                                                      </p>
-                                                      <p className="text-[8px] uppercase tracking-widest opacity-70">
-                                                        {d.label}
-                                                      </p>
-                                                    </div>
-                                                  ))}
-                                                </div>
-                                              )}
-
-                                            {/* Weak topics */}
-                                            {qaLaneSuggestion.weak_topics
-                                              .length > 0 && (
-                                              <div>
-                                                <p className="text-[9px] font-black uppercase text-rose-600 dark:text-rose-400 mb-1.5">
-                                                  Topics to go over again
-                                                </p>
-                                                <ul className="space-y-1">
-                                                  {qaLaneSuggestion.weak_topics.map(
-                                                    (t) => (
-                                                      <li
-                                                        key={t.title}
-                                                        className="flex items-center gap-2 text-[10px]"
-                                                      >
-                                                        <span
-                                                          className={`w-8 text-right font-black shrink-0 ${
-                                                            t.avg_score < 50
-                                                              ? "text-rose-600 dark:text-rose-400"
-                                                              : "text-amber-600 dark:text-amber-400"
-                                                          }`}
-                                                        >
-                                                          {t.avg_score}%
-                                                        </span>
-                                                        <span className="text-muted-foreground truncate">
-                                                          {t.title}
-                                                        </span>
-                                                        <span className="text-muted-foreground/40 shrink-0 text-[9px]">
-                                                          {t.count} marked
-                                                        </span>
-                                                      </li>
-                                                    )
-                                                  )}
-                                                </ul>
-                                              </div>
-                                            )}
-
-                                            {/* Per-source breakdown */}
-                                            {(qaLaneSuggestion.assignment_avg !==
-                                              null ||
-                                              qaLaneSuggestion.cbt_avg !==
-                                                null) && (
-                                              <div className="flex gap-3 text-[9px] text-muted-foreground/60">
-                                                {qaLaneSuggestion.assignment_avg !==
-                                                  null && (
-                                                  <span>
-                                                    Assignments:{" "}
-                                                    {
-                                                      qaLaneSuggestion.assignment_avg
-                                                    }
-                                                    %
-                                                  </span>
-                                                )}
-                                                {qaLaneSuggestion.cbt_avg !==
-                                                  null && (
-                                                  <span>
-                                                    CBT:{" "}
-                                                    {qaLaneSuggestion.cbt_avg}%
-                                                  </span>
-                                                )}
-                                              </div>
-                                            )}
-
-                                            {/* Accept / dismiss */}
-                                            {qaLaneSuggestion.direction !==
-                                              "stay" && (
-                                              <div className="flex gap-2 flex-wrap">
-                                                <button
-                                                  type="button"
-                                                  onClick={() => {
-                                                    setQaLaneOverride(
-                                                      qaLaneSuggestion.suggested_lane
-                                                    );
-                                                    setQaPreviewData(null);
-                                                    setQaPreviewStamp("");
-                                                    setQaPreviewEdits({});
-                                                    setQaLaneSuggestion(null);
-                                                  }}
-                                                  className="px-3 py-1.5 text-[10px] font-black rounded border border-cyan-500/40 text-cyan-800 dark:text-cyan-200 hover:bg-cyan-500/10 transition-colors"
-                                                >
-                                                  {qaLaneSuggestion.direction === "up" ? "Use harder topics" : "Use easier topics"}
-                                                </button>
-                                                <button
-                                                  type="button"
-                                                  onClick={() =>
-                                                    setQaLaneSuggestion(null)
-                                                  }
-                                                  className="px-3 py-1.5 text-[10px] font-black rounded border border-border text-muted-foreground hover:bg-muted/20 transition-colors"
-                                                >
-                                                  Keep current
-                                                </button>
-                                              </div>
-                                            )}
-                                            <p className="text-[9px] text-muted-foreground/40">
-                                              Now: {qaLaneSuggestion.current_label}
-                                            </p>
-                                          </>
-                                        ) : null}
-                                      </div>
-                                    </div>
-                                  )}
-
-                                  {/* ── Missed Topics Recovery ── */}
-                                  {(() => {
-                                    const skipped = tracking.filter(
-                                      (t) => t.status === "skipped"
-                                    );
-                                    if (skipped.length === 0) return null;
-                                    return (
-                                      <div className="p-3 border border-amber-500/30 rounded-lg space-y-2 bg-amber-500/5">
-                                        <p className="text-[9px] font-black uppercase tracking-widest text-amber-700 dark:text-amber-300">
-                                          {skipped.length} missed topic
-                                          {skipped.length === 1 ? "" : "s"}
-                                        </p>
-                                        <p className="text-[10px] text-muted-foreground">
-                                          Choose topics to teach in a later term. You can change their names first.
-                                        </p>
-                                        <ul className="space-y-2">
-                                          {skipped.map((t) => {
-                                            const key = `${t.term_number}-${t.week_number}`;
-                                            const termObj =
-                                              curriculum?.content?.terms?.find(
-                                                (tm) =>
-                                                  tm.term === t.term_number
-                                              );
-                                            const weekObj =
-                                              termObj?.weeks?.find(
-                                                (w) => w.week === t.week_number
-                                              );
-                                            const displayTopic =
-                                              qaRecoveryEditTopics[key] ??
-                                              weekObj?.topic ??
-                                              `Term ${t.term_number} Week ${t.week_number}`;
-                                            return (
-                                              <li
-                                                key={key}
-                                                className="flex items-start gap-2"
-                                              >
-                                                <input
-                                                  type="checkbox"
-                                                  checked={qaRecoveryChecked.has(
-                                                    key
-                                                  )}
-                                                  onChange={(e) =>
-                                                    setQaRecoveryChecked(
-                                                      (prev) => {
-                                                        const n = new Set(prev);
-                                                        if (e.target.checked) {
-                                                          n.add(key);
-                                                        } else {
-                                                          n.delete(key);
-                                                        }
-                                                        return n;
-                                                      }
-                                                    )
-                                                  }
-                                                  className="mt-0.5 shrink-0"
-                                                />
-                                                <div className="flex-1 min-w-0">
-                                                  <p className="text-[9px] text-muted-foreground mb-0.5">
-                                                    Term {t.term_number} · Week{" "}
-                                                    {t.week_number}
-                                                  </p>
-                                                  <input
-                                                    type="text"
-                                                    value={displayTopic}
-                                                    onChange={(e) =>
-                                                      setQaRecoveryEditTopics(
-                                                        (prev) => ({
-                                                          ...prev,
-                                                          [key]: e.target.value,
-                                                        })
-                                                      )
-                                                    }
-                                                    className="w-full bg-transparent text-[11px] text-foreground border-b border-border/60 focus:border-amber-400 outline-none pb-0.5"
-                                                  />
-                                                </div>
-                                              </li>
-                                            );
-                                          })}
-                                        </ul>
-                                        {qaRecoveryChecked.size > 0 && (
-                                          <div className="flex items-center gap-2 pt-1 flex-wrap">
-                                            <span className="text-[10px] text-muted-foreground">
-                                              Inject into
-                                            </span>
-                                            <select
-                                              value={qaRecoveryTargetTerm}
-                                              onChange={(e) =>
-                                                setQaRecoveryTargetTerm(
-                                                  Number(e.target.value)
-                                                )
-                                              }
-                                              className={SELECT_CLS}
-                                            >
-                                              <option value={1}>
-                                                First Term
-                                              </option>
-                                              <option value={2}>
-                                                Second Term
-                                              </option>
-                                              <option value={3}>
-                                                Third Term
-                                              </option>
-                                            </select>
-                                            <button
-                                              type="button"
-                                              onClick={() =>
-                                                void injectRecoveryWeeks()
-                                              }
-                                              disabled={qaRecoveryInjecting}
-                                              className="inline-flex items-center gap-1.5 px-3 py-1 text-[10px] font-black rounded border border-amber-500/40 text-amber-800 dark:text-amber-200 hover:bg-amber-500/10 disabled:opacity-50 transition-colors"
-                                            >
-                                              {qaRecoveryInjecting && (
-                                                <ArrowPathIcon className="w-3 h-3 animate-spin" />
-                                              )}
-                                              Inject {qaRecoveryChecked.size}{" "}
-                                              week
-                                              {qaRecoveryChecked.size === 1
-                                                ? ""
-                                                : "s"}{" "}
-                                              →
-                                            </button>
-                                          </div>
+                                      <span className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted-foreground empty:hidden">
+                                        {entry.isNow && <strong className="text-emerald-700 dark:text-emerald-400">This week</strong>}
+                                        {entry.dates && <span>{entry.dates}</span>}
+                                        {kind && <span className="rounded-full bg-amber-500/20 px-2 py-0.5 font-bold text-amber-950 dark:text-amber-100">{kind}</span>}
+                                        {taught && (
+                                          <span className={`font-bold ${taught === "Skipped" ? "text-amber-800 dark:text-amber-300" : "text-emerald-700 dark:text-emerald-400"}`}>{taught}</span>
                                         )}
-                                      </div>
-                                    );
-                                  })()}
-                                </>
-                              </div>
-                            </motion.div>
-                          )}
-                        </AnimatePresence>
-                      </div>
-                    )}
-
-                    {/* ── Teach this course ──
-                       A term plan belongs to one class, term and course, and is
-                       started from inside the class so it inherits the official
-                       edition assigned to that class's pathway. There is no
-                       second way to create one from here. */}
-                    {canTrack && (
-                      <div className="flex flex-col sm:flex-row items-start sm:items-center gap-4 px-4 py-4 bg-primary/10 border border-primary/20">
-                        <div className="flex-1 min-w-0">
-                          <p className="text-sm font-black text-foreground">
-                            Teach this course
-                          </p>
-                          <p className="text-[11px] text-muted-foreground mt-0.5">
-                            Open the class and start its class plan there.
-                            The class pathway applies the correct official
-                            curriculum and delivery period automatically.
-                          </p>
-                        </div>
-                        <Link
-                          href="/dashboard/classes"
-                          className="inline-flex shrink-0 items-center gap-2 px-5 py-2.5 bg-primary hover:bg-primary/90 text-primary-foreground text-[11px] font-black uppercase tracking-widest transition-all"
-                        >
-                          <RocketLaunchIcon className="w-4 h-4 shrink-0" />
-                          Open Classes
-                        </Link>
-                      </div>
-                    )}
-                  </div>
-                )}
-              </motion.div>
-            }
-          </main>
-        </div>
-        )}
-
-        {/* ── Week Detail Panel ── */}
-        {activeWeek && (
-          <BodyPortal>
-          {/* Mobile: bottom sheet (slide up, max 92dvh)
-           Desktop md+: right side panel (max-w-2xl) */}
-          <div className="fixed inset-0 z-[200] flex flex-col justify-end md:flex-row md:justify-end">
-            <div
-              className="absolute inset-0 bg-black/50"
-              onClick={() => setActiveWeek(null)}
-            />
-            <div className="relative w-full md:max-w-2xl bg-background md:border-l border-t md:border-t-0 border-border flex flex-col max-h-[92dvh] md:h-full overflow-hidden shadow-2xl rounded-t-2xl md:rounded-xl pb-[max(0.5rem,env(safe-area-inset-bottom))]">
-              {/* Drag handle on mobile */}
-              <div className="md:hidden flex justify-center pt-2.5 pb-1 shrink-0">
-                <div className="w-10 h-1 rounded-full bg-border" />
-              </div>
-
-              {/* Panel header */}
-              <div className="flex items-start justify-between px-5 py-4 border-b border-border bg-card shrink-0">
-                <div className="flex-1 min-w-0 mr-3">
-                  <div className="flex items-center gap-2 mb-1 flex-wrap">
-                    <span
-                      className={`text-[9px] font-black uppercase tracking-wider px-2 py-0.5 border ${
-                        WEEK_META[activeWeek.type]?.color
-                      }`}
-                    >
-                      Week {activeWeek.week} ·{" "}
-                      {WEEK_META[activeWeek.type]?.label}
-                    </span>
-                    {getTracking(
-                      termOwning(activeWeek.week),
-                      activeWeek.week
-                    ) && (
-                      <span
-                        className={`text-[9px] font-bold ${
-                          TRACK_META[
-                            getTracking(
-                              termOwning(activeWeek.week),
-                              activeWeek.week
-                            )!.status
-                          ].color
-                        }`}
-                      >
-                        {
-                          TRACK_META[
-                            getTracking(
-                              termOwning(activeWeek.week),
-                              activeWeek.week
-                            )!.status
-                          ].label
-                        }
-                      </span>
-                    )}
-                    {activeWeekIndex >= 0 && (
-                      <span className="text-[9px] font-bold text-muted-foreground/60">
-                        {activeWeekIndex + 1} of {orderedWeeks.length}
-                      </span>
-                    )}
-                  </div>
-                  <h2 className="text-base font-black leading-tight">
-                    {activeWeek.topic}
-                  </h2>
-                  {(activeWeek.subtopics ?? []).length > 0 && (
-                    <p className="text-xs text-muted-foreground mt-1 line-clamp-2">
-                      {(activeWeek.subtopics ?? []).join(" · ")}
-                    </p>
-                  )}
-                  {(() => {
-                    const panelTerm = termOwning(activeWeek.week);
-                    const dr = weekDateRange(
-                      panelTerm,
-                      activeWeek.week,
-                      effectiveAcademicYearForTerm(
-                        panelTerm,
-                        effectiveProgramStartTerm,
-                        academicYear
-                      ),
-                      activeTerm === 0
-                        ? orderedTerms.find((t) => t.term === panelTerm)
-                            ?.start_date
-                        : currentTermData?.start_date
-                    );
-                    return dr ? (
-                      <p className="text-[10px] text-muted-foreground/60 font-bold mt-1">
-                        {dr.start} – {dr.end}
-                      </p>
-                    ) : null;
-                  })()}
-                </div>
-                <div className="flex items-center gap-1.5 shrink-0">
-                  {isCurriculumReader && curriculum && (
-                    <Link
-                      href={
-                        implementationList.length === 1
-                          ? (() => {
-                              const k = Array.isArray(implementationList[0].classes)
-                                ? implementationList[0].classes[0]
-                                : implementationList[0].classes;
-                              return k?.id
-                                ? buildClassTeachingHref({
-                                    classId: k.id,
-                                    courseId: curriculum.course_id,
-                                  })
-                                : "/dashboard/classes";
-                            })()
-                          : "/dashboard/classes"
-                      }
-                      className="hidden sm:inline-flex items-center gap-1 rounded-lg bg-primary px-2.5 py-1.5 text-[10px] font-black uppercase tracking-wider text-primary-foreground hover:opacity-90 transition-opacity"
-                      title="Open class teaching workspace"
-                    >
-                      <AcademicCapIcon className="w-3.5 h-3.5" />
-                      Teach
-                    </Link>
-                  )}
-                  <button
-                    type="button"
-                    onClick={() => printWeek()}
-                    className="min-h-[38px] px-2.5 rounded-lg border border-border bg-background hover:bg-muted text-[10px] font-bold text-foreground inline-flex items-center gap-1 transition-colors"
-                    title="Print this week's lesson guide"
-                  >
-                    <PrinterIcon className="w-3.5 h-3.5 text-muted-foreground" />
-                    <span className="hidden sm:inline">Print week</span>
-                  </button>
-                  <button
-                    type="button"
-                    disabled={exportingPdf}
-                    onClick={() => void exportCurriculumPdf("week")}
-                    className="min-h-[38px] px-2.5 rounded-lg border border-border bg-background hover:bg-muted text-[10px] font-bold text-foreground inline-flex items-center gap-1 transition-colors disabled:opacity-50"
-                    title="Download PDF for this week"
-                  >
-                    <span>{exportingPdf ? "…" : "PDF"}</span>
-                  </button>
-                  {canGenerate &&
-                    (activeWeek.lesson_plan || activeWeek.assessment_plan) && (
-                      <button
-                        onClick={() => {
-                          if (editingWeekContent) {
-                            setEditingWeekContent(false);
-                          } else {
-                            setWeekPlanDraft(
-                              activeWeek.lesson_plan
-                                ? JSON.parse(
-                                    JSON.stringify(activeWeek.lesson_plan)
-                                  )
-                                : null
-                            );
-                            setWeekAssessmentDraft(
-                              activeWeek.assessment_plan
-                                ? JSON.parse(
-                                    JSON.stringify(activeWeek.assessment_plan)
-                                  )
-                                : null
-                            );
-                            setEditingWeekContent(true);
-                          }
-                        }}
-                        className={`min-h-[44px] min-w-[44px] flex items-center justify-center transition-colors ${
-                          editingWeekContent
-                            ? "text-primary"
-                            : "text-muted-foreground hover:text-foreground"
-                        }`}
-                        title={
-                          editingWeekContent
-                            ? "Cancel editing"
-                            : "Edit week content"
-                        }
-                      >
-                        <PencilIcon className="w-4 h-4" />
-                      </button>
-                    )}
-                  <button
-                    onClick={() => setActiveWeek(null)}
-                    className="text-muted-foreground hover:text-foreground transition-colors min-h-[44px] min-w-[44px] flex items-center justify-center"
-                    aria-label="Close week guide"
-                  >
-                    <XMarkIcon className="w-5 h-5" />
-                  </button>
-                </div>
-              </div>
-
-              {/* Panel body — overflow-x-hidden prevents horizontal panning */}
-              <div className="flex-1 overflow-y-auto overflow-x-hidden p-4 sm:p-5 space-y-6">
-                {/* LESSON WEEK */}
-                {activeWeek.type === "lesson" &&
-                  activeWeek.lesson_plan &&
-                  (editingWeekContent && weekPlanDraft ? (
-                    <EditableLessonPlan
-                      plan={weekPlanDraft}
-                      onChange={setWeekPlanDraft}
-                      onSave={saveWeekContent}
-                      onCancel={() => setEditingWeekContent(false)}
-                      saving={savingWeekContent}
-                    />
-                  ) : (
-                    <LessonPlanView plan={activeWeek.lesson_plan} />
-                  ))}
-
-                {/* ASSESSMENT / EXAMINATION WEEK */}
-                {(activeWeek.type === "assessment" ||
-                  activeWeek.type === "examination") &&
-                  activeWeek.assessment_plan &&
-                  (editingWeekContent && weekAssessmentDraft ? (
-                    <EditableAssessmentPlan
-                      plan={weekAssessmentDraft}
-                      onChange={setWeekAssessmentDraft}
-                      onSave={saveWeekContent}
-                      onCancel={() => setEditingWeekContent(false)}
-                      saving={savingWeekContent}
-                    />
-                  ) : (
-                    <AssessmentPlanView
-                      plan={activeWeek.assessment_plan}
-                      type={activeWeek.type}
-                    />
-                  ))}
-
-                {/* No plan generated — the old copy said "try regenerating" and
-                    stopped there, which is a dead end for whoever can't. */}
-                {activeWeek.type === "lesson" && !activeWeek.lesson_plan && (
-                  <div className="text-center py-10 text-muted-foreground text-sm">
-                    <p>No lesson content found for this week.</p>
-                    {canGenerate ? (
-                      <>
-                        <p className="text-xs mt-1">
-                          This week has a topic but no lesson yet. You can type one in, or have the whole term written again.
-                        </p>
-                        <button
-                          type="button"
-                          onClick={() => {
-                            const term = activeTerm;
-                            setActiveWeek(null);
-                            openGenerateModal();
-                            if (term) {
-                              setSelectedTerms([term]);
-                              setProgrammeYear(activeYear as 1 | 2 | 3);
-                            }
-                          }}
-                          className="inline-flex items-center gap-2 mt-4 px-4 py-2.5 bg-primary hover:bg-primary/90 text-primary-foreground text-[11px] font-black uppercase tracking-widest transition-colors cursor-pointer"
-                        >
-                          <SparklesIcon className="w-4 h-4 shrink-0" />
-                          Write this term again
-                        </button>
-                      </>
-                    ) : (
-                      <p className="text-xs mt-1">
-                        Curriculum content is authored centrally — ask an
-                        academic admin to generate this week&apos;s plan.
-                      </p>
-                    )}
-                  </div>
-                )}
-              </div>
-
-              {/* Step through the year — crossing into the previous or next term
-                  when you reach the edge of this one. Without this the only way
-                  to reach Week 1 from the current term was the term control. */}
-              {(prevWeekEntry || nextWeekEntry) && (
-                <div className="flex items-stretch gap-2 border-t border-border bg-card px-3 py-2.5 shrink-0">
-                  {[
-                    { entry: prevWeekEntry, dir: "prev" as const },
-                    { entry: nextWeekEntry, dir: "next" as const },
-                  ].map(({ entry, dir }) => {
-                    const crossesTerm =
-                      !!entry && activeTerm !== 0 && entry.term !== activeTerm;
-                    return (
-                      <button
-                        key={dir}
-                        type="button"
-                        disabled={!entry}
-                        onClick={() => goToWeekEntry(entry)}
-                        className={`flex-1 min-w-0 min-h-[44px] flex flex-col justify-center px-3 py-1.5 border border-border rounded-lg transition-colors ${
-                          dir === "next" ? "text-right items-end" : "items-start"
-                        } ${
-                          entry
-                            ? "hover:border-primary/40 hover:bg-primary/5 cursor-pointer"
-                            : "opacity-40 cursor-not-allowed"
-                        }`}
-                      >
-                        <span className="text-[9px] font-black uppercase tracking-widest text-muted-foreground">
-                          {dir === "prev" ? "← Previous" : "Next →"}
-                          {crossesTerm && entry
-                            ? ` · ${unitNoun} ${entry.term}`
-                            : ""}
-                        </span>
-                        <span className="w-full truncate text-[11px] font-bold text-foreground">
-                          {entry
-                            ? `Week ${entry.week.week} · ${entry.week.topic}`
-                            : dir === "prev"
-                            ? "Start of year"
-                            : "End of year"}
-                        </span>
-                      </button>
+                                        {!hasLesson(week) && <span className="font-bold text-amber-800 dark:text-amber-300">No lesson yet</span>}
+                                      </span>
+                                    </span>
+                                    <ChevronRightIcon className="mt-2 h-4 w-4 shrink-0 text-muted-foreground" />
+                                  </button>
+                                </li>
+                              );
+                            })}
+                        </ol>
+                      </section>
                     );
                   })}
+
+                  {(
+                    <details className="group rounded-2xl border border-border bg-card">
+                      <summary className="flex min-h-12 cursor-pointer list-none items-center justify-between gap-3 px-4 text-sm font-bold text-foreground [&::-webkit-details-marker]:hidden">
+                        About this course
+                        <ChevronDownIcon className="h-4 w-4 shrink-0 text-muted-foreground transition-transform group-open:rotate-180" />
+                      </summary>
+                      <div className="space-y-4 border-t border-border p-4 text-sm leading-6 text-foreground/85">
+                        <p className="text-muted-foreground">
+                          Saved {curriculum.version} {curriculum.version === 1 ? "time" : "times"}.
+                          {curriculum.content.description && <> Office note: {curriculum.content.description}</>}
+                        </p>
+                        {curriculum.content.overview && <p className="whitespace-pre-line">{curriculum.content.overview}</p>}
+                        {(
+                          [
+                            ["What learners will be able to do", curriculum.content.learning_outcomes],
+                            ["Things needed", [...(curriculum.content.materials_required ?? []), ...(curriculum.content.recommended_tools ?? [])]],
+                          ] as [string, string[] | undefined][]
+                        ).map(
+                          ([title, items]) =>
+                            !!items?.length && (
+                              <div key={title}>
+                                <h3 className="font-bold text-foreground">{title}</h3>
+                                <ul className="mt-1 list-disc space-y-1 pl-5">
+                                  {Array.from(new Set(items)).map((item) => (
+                                    <li key={item}>{item}</li>
+                                  ))}
+                                </ul>
+                              </div>
+                            )
+                        )}
+                      </div>
+                    </details>
+                  )}
+                  </>
+                  )}
                 </div>
               )}
-            </div>
+            </main>
           </div>
+        )}
+
+        {activeWeek && openWeek && activeWeekIndex >= 0 && view === "topics" && (() => {
+          const entry = orderedWeeks[activeWeekIndex];
+          const before = orderedWeeks[activeWeekIndex - 1];
+          const after = orderedWeeks[activeWeekIndex + 1];
+          const course = curriculum?.content.course_title || selectedCourse?.title || "Course";
+          return (
+            <WeekWindow
+              week={activeWeek}
+              where={placeName(entry)}
+              taught={taughtLabel(entry.term, activeWeek.week)}
+              canEdit={isAdmin}
+              onSave={(draft) => saveWeek(openWeek, draft)}
+              onAskAI={(draft, ask) => askForWeek(openWeek, draft, ask)}
+              start={weekStart}
+              onWriteTerm={() => {
+                setOpenWeek(null);
+                setWeekStart(null);
+                openGenerateModal();
+                setSelectedTerms([entry.term]);
+                setProgrammeYear(activeYear as 1 | 2 | 3);
+              }}
+              onClose={() => {
+                setOpenWeek(null);
+                setWeekStart(null);
+              }}
+              onPrint={() => printHtml(weekSheetHTML({ course, where: placeName(entry), week: activeWeek }))}
+              onPdf={() => void exportCurriculumPdf("week")}
+              pdfBusy={exportingPdf}
+              previous={before ? { label: placeName(before, false), topic: before.week.topic } : null}
+              next={after ? { label: placeName(after, false), topic: after.week.topic, draft: weekDraft(after.week) } : null}
+              onStep={(direction) => goToWeekEntry(direction === "next" ? after : before)}
+            />
+          );
+        })()}
+
+        {copyFor !== null && curriculum && (
+          <BodyPortal>
+            <div className="fixed inset-0 z-[200] flex items-end justify-center bg-black/50 sm:items-center print:hidden">
+              <div className="absolute inset-0" onClick={() => !saving && setCopyFor(null)} />
+              <div role="dialog" aria-modal="true" aria-label="Make a copy for one school" className="relative w-full space-y-4 rounded-t-2xl border border-border bg-card p-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] sm:max-w-md sm:rounded-2xl">
+                <h2 className="text-base font-bold text-foreground">Make a copy for one school</h2>
+                <p className="text-sm leading-6 text-muted-foreground">
+                  Only when a school needs different topics. The copy stays separate, so later changes to the shared topics do not reach it.
+                </p>
+                <select autoFocus aria-label="School" value={copyFor} onChange={(e) => setCopyFor(e.target.value)} className={`min-h-11 ${SELECT_CLS}`}>
+                  <option value="">Choose the school</option>
+                  {assignedSchools.map((school) => (
+                    <option key={school.id} value={school.id}>
+                      {school.name}
+                      {curriculumList.some((c) => c.school_id === school.id) ? " (has its own copy)" : ""}
+                    </option>
+                  ))}
+                </select>
+                <div className="grid grid-cols-2 gap-2">
+                  <button type="button" disabled={saving} onClick={() => setCopyFor(null)} className={BUTTON}>
+                    Cancel
+                  </button>
+                  <button type="button" disabled={saving || !copyFor} onClick={() => void makeCopy()} className={MAIN_BUTTON}>
+                    {curriculumList.some((c) => c.school_id === copyFor) ? "Open its copy" : saving ? "Copying…" : "Make the copy"}
+                  </button>
+                </div>
+              </div>
+            </div>
           </BodyPortal>
         )}
 
@@ -7697,7 +2953,7 @@ export default function CurriculumPage() {
                         <CheckCircleIcon className="mt-0.5 h-5 w-5 shrink-0 text-emerald-600 dark:text-emerald-400" />
                         <span>
                           <strong>{writeDone.written.join(" and ")}</strong> {writeDone.written.length === 1 ? "is" : "are"} written.
-                          {writeDone.releaseHref ? " Read the topics and change what you like. Schools get them only when you release them." : " Read the topics and change what you like."}
+                          {writeDone.canRelease ? " Read the topics and change what you like. Schools get them only when you release them." : " Read the topics and change what you like."}
                         </span>
                       </p>
                       {writeDone.attention.length > 0 && (
@@ -8058,15 +3314,52 @@ export default function CurriculumPage() {
                   />
                 </div>
 
-                {/* Ground generation in a teacher's document */}
-                <div>
-                  <label className="text-sm font-semibold text-foreground block mb-1.5">
-                    Base it on a document{" "}
-                    <span className="font-normal text-muted-foreground">
-                      (optional)
-                    </span>
-                  </label>
-                  {sourceName ? (
+                {/* ── Where the topics come from ── */}
+                <div className="space-y-3">
+                  <p className="text-sm font-semibold text-foreground">Where should the topics come from?</p>
+                  <div className="grid grid-cols-3 gap-2">
+                    {(
+                      [
+                        ["assistant", "The assistant"],
+                        ["ready", "Our ready topics"],
+                        ["pdf", "My document"],
+                      ] as const
+                    )
+                      .filter(([key]) => key !== "ready" || curriculumFormat === "school")
+                      .map(([key, label]) => (
+                        <button
+                          key={key}
+                          type="button"
+                          aria-pressed={startFrom === key}
+                          onClick={() => {
+                            setStartFrom(key);
+                            setGenError("");
+                          }}
+                          className={`min-h-12 rounded-xl border px-2 text-sm font-bold leading-5 transition-colors ${
+                            startFrom === key
+                              ? "border-primary bg-primary text-primary-foreground"
+                              : "border-border bg-background text-foreground hover:border-primary/40"
+                          }`}
+                        >
+                          {label}
+                        </button>
+                      ))}
+                  </div>
+                  {startFrom === "ready" && curriculumFormat === "school" && (
+                    <ReadyTopics
+                      track={track}
+                      onTrack={(next) => {
+                        setTrack(next);
+                        setGenError("");
+                      }}
+                      terms={readyTerms}
+                      loading={!readyRows.rows && !readyRows.failed && track !== null}
+                      failed={readyRows.failed}
+                      onRetry={readyRows.retry}
+                      onUse={() => void generate(true)}
+                    />
+                  )}
+                  {startFrom === "pdf" && (sourceName ? (
                     <div className="flex items-center gap-2 px-3 py-2 bg-violet-500/10 border border-violet-500/25 rounded-xl">
                       <span className="text-sm">📄</span>
                       <span className="text-xs text-violet-700 dark:text-violet-300 font-bold truncate flex-1">
@@ -8078,7 +3371,7 @@ export default function CurriculumPage() {
                           setSourceText("");
                           setSourceName("");
                         }}
-                        className="text-[10px] font-black uppercase text-muted-foreground hover:text-foreground"
+                        className="min-h-11 px-2 text-sm font-bold text-primary hover:underline"
                       >
                         Remove
                       </button>
@@ -8108,7 +3401,7 @@ export default function CurriculumPage() {
                         }}
                       />
                     </label>
-                  )}
+                  ))}
                 </div>
 
                 <details open={showSchoolScopeException || undefined} className="rounded-xl border border-border">
@@ -8254,41 +3547,6 @@ export default function CurriculumPage() {
                       )}
                     </div>
 
-                      {/* Term start dates */}
-                      <div className="space-y-2 pt-1">
-                        <label className="text-sm font-semibold text-foreground">
-                          When each term starts{" "}
-                          <span className="font-normal text-muted-foreground">
-                            (leave empty to use the school calendar)
-                          </span>
-                        </label>
-                        {[...selectedTerms]
-                          .sort((a, b) => a - b)
-                          .map((t) => {
-                            const fallback =
-                              resolveTermDates(t, academicYear, termCalendar)
-                                ?.start ?? "";
-                            return (
-                              <div key={t} className="flex items-center gap-3">
-                                <span className="text-[10px] font-black text-muted-foreground w-24 shrink-0">
-                                  {TERM_LABEL[t]}
-                                </span>
-                                <input
-                                  type="date"
-                                  value={termStartDates[t] ?? ""}
-                                  placeholder={fallback}
-                                  onChange={(e) =>
-                                    setTermStartDates((prev) => ({
-                                      ...prev,
-                                      [t]: e.target.value,
-                                    }))
-                                  }
-                                  className={INPUT_CLS + " flex-1 text-xs"}
-                                />
-                              </div>
-                            );
-                          })}
-                      </div>
                       </div>
                     )}
                 {isAdmin && (
@@ -8391,10 +3649,16 @@ export default function CurriculumPage() {
                     <button type="button" onClick={() => setShowGenerate(false)} className="min-h-12 flex-1 rounded-xl border border-border bg-background px-3 text-sm font-bold text-foreground transition-colors hover:bg-muted disabled:opacity-50">
                       Read the topics
                     </button>
-                    {writeDone.releaseHref && (
-                      <Link href={writeDone.releaseHref} className="min-h-12 flex-1 rounded-xl bg-primary px-3 text-sm font-bold text-primary-foreground transition-opacity hover:opacity-90 disabled:opacity-50 inline-flex items-center justify-center">
-                        Release to schools
-                      </Link>
+                    {writeDone.canRelease && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setShowGenerate(false);
+                          openRelease();
+                        }}
+                        className="min-h-12 flex-1 rounded-xl bg-primary px-3 text-sm font-bold text-primary-foreground transition-opacity hover:opacity-90 disabled:opacity-50 inline-flex items-center justify-center">
+                        Look and release
+                      </button>
                     )}
                   </>
                 ) : generating ? (
@@ -8421,7 +3685,7 @@ export default function CurriculumPage() {
                   Cancel
                 </button>
                 <button
-                  onClick={generate}
+                  onClick={() => void generate()}
                   disabled={generating}
                   className="min-h-12 flex-1 rounded-xl bg-primary px-3 text-sm font-bold text-primary-foreground transition-opacity hover:opacity-90 disabled:opacity-50"
                 >
@@ -8435,1125 +3699,7 @@ export default function CurriculumPage() {
             </div>
           </div>
         )}
-
-        {/* ── Notification Settings Modal ── */}
-        {showNotifSettings && curriculum && canModifyCurriculum && (
-          <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/60 p-0 sm:p-4">
-            <div role="dialog" aria-modal="true" className="bg-card border border-border w-full sm:max-w-md sm:rounded-xl rounded-t-2xl">
-              <div className="flex items-center justify-between p-5 border-b border-border">
-                <h2 className="font-black text-sm flex items-center gap-2">
-                  <BellIcon className="w-4 h-4 text-primary" /> Parent
-                  Notifications
-                </h2>
-                <button
-                  onClick={() => setShowNotifSettings(false)}
-                  className="p-2 hover:bg-muted/50 rounded-lg"
-                >
-                  <XMarkIcon className="w-4 h-4" />
-                </button>
-              </div>
-              <div className="p-5 space-y-5">
-                {/* Channel selection */}
-                <div>
-                  <label className="text-[10px] font-black uppercase tracking-widest text-muted-foreground block mb-2">
-                    Channels
-                  </label>
-                  <div className="flex gap-2">
-                    {(["whatsapp", "email"] as const).map((ch) => (
-                      <button
-                        key={ch}
-                        onClick={() =>
-                          setNotifSettingsDraft((prev) => ({
-                            ...prev,
-                            channels: prev.channels.includes(ch)
-                              ? prev.channels.filter((c) => c !== ch)
-                              : [...prev.channels, ch],
-                          }))
-                        }
-                        className={`flex-1 py-2 border text-xs font-black uppercase tracking-widest transition-all rounded-lg ${
-                          notifSettingsDraft.channels.includes(ch)
-                            ? "bg-primary text-primary-foreground border-primary"
-                            : "bg-background text-muted-foreground border-border hover:border-primary/40"
-                        }`}
-                      >
-                        {ch === "whatsapp" ? "📱 WhatsApp" : "📧 Email"}
-                      </button>
-                    ))}
-                  </div>
-                </div>
-                {/* When to notify */}
-                <div>
-                  <label className="text-[10px] font-black uppercase tracking-widest text-muted-foreground block mb-2">
-                    When to notify
-                  </label>
-                  <div className="space-y-1.5">
-                    {(
-                      [
-                        { value: "all", label: "Every completed week" },
-                        { value: "every_n", label: "Every N weeks" },
-                        { value: "specific", label: "Specific weeks only" },
-                        { value: "none", label: "Never (off)" },
-                      ] as const
-                    ).map(({ value, label }) => (
-                      <button
-                        key={value}
-                        onClick={() =>
-                          setNotifSettingsDraft((prev) => ({
-                            ...prev,
-                            mode: value,
-                          }))
-                        }
-                        className={`w-full flex items-center gap-3 px-3 py-2.5 border rounded-lg text-xs font-bold text-left transition-all ${
-                          notifSettingsDraft.mode === value
-                            ? "border-primary bg-primary/10 text-foreground"
-                            : "border-border text-muted-foreground hover:border-foreground/30"
-                        }`}
-                      >
-                        <div
-                          className={`w-3 h-3 rounded-full border-2 flex-shrink-0 ${
-                            notifSettingsDraft.mode === value
-                              ? "bg-primary border-primary"
-                              : "border-muted-foreground"
-                          }`}
-                        />
-                        {label}
-                      </button>
-                    ))}
-                  </div>
-                  {notifSettingsDraft.mode === "every_n" && (
-                    <div className="mt-3 flex items-center gap-3">
-                      <span className="text-xs text-muted-foreground">
-                        Notify every
-                      </span>
-                      <input
-                        type="number"
-                        min={1}
-                        max={12}
-                        value={notifSettingsDraft.every_n ?? 4}
-                        onChange={(e) =>
-                          setNotifSettingsDraft((prev) => ({
-                            ...prev,
-                            every_n: Number(e.target.value),
-                          }))
-                        }
-                        className="w-16 px-2 py-1.5 bg-background border border-border text-foreground text-xs rounded-lg text-center"
-                      />
-                      <span className="text-xs text-muted-foreground">
-                        weeks
-                      </span>
-                    </div>
-                  )}
-                  {notifSettingsDraft.mode === "specific" && (
-                    <div className="mt-3">
-                      <label className="text-[10px] font-black uppercase tracking-widest text-muted-foreground block mb-2">
-                        Tap the week numbers to notify parents
-                      </label>
-                      <div className="grid grid-cols-6 gap-1.5">
-                        {Array.from({ length: 13 }, (_, i) => i + 1).map(
-                          (wk) => {
-                            const selected = (
-                              notifSettingsDraft.specific_weeks ?? []
-                            ).includes(wk);
-                            return (
-                              <button
-                                key={wk}
-                                type="button"
-                                onClick={() =>
-                                  setNotifSettingsDraft((prev) => ({
-                                    ...prev,
-                                    specific_weeks: selected
-                                      ? (prev.specific_weeks ?? []).filter(
-                                          (w) => w !== wk
-                                        )
-                                      : [
-                                          ...(prev.specific_weeks ?? []),
-                                          wk,
-                                        ].sort((a, b) => a - b),
-                                  }))
-                                }
-                                className={`py-2 rounded-lg text-xs font-black border transition-all ${
-                                  selected
-                                    ? "bg-primary text-primary-foreground border-primary shadow-sm shadow-primary/30"
-                                    : "bg-background text-muted-foreground border-border hover:border-primary/40 hover:text-foreground"
-                                }`}
-                              >
-                                {wk}
-                              </button>
-                            );
-                          }
-                        )}
-                      </div>
-                      {(notifSettingsDraft.specific_weeks ?? []).length > 0 && (
-                        <p className="text-[10px] text-muted-foreground mt-2">
-                          Notifying after week
-                          {(notifSettingsDraft.specific_weeks ?? []).length > 1
-                            ? "s"
-                            : ""}
-                          :{" "}
-                          <span className="text-primary font-black">
-                            {(notifSettingsDraft.specific_weeks ?? []).join(
-                              ", "
-                            )}
-                          </span>
-                        </p>
-                      )}
-                    </div>
-                  )}
-                </div>
-              </div>
-              <div className="p-5 border-t border-border flex gap-2">
-                <button
-                  onClick={() => setShowNotifSettings(false)}
-                  className="flex-1 py-2.5 border border-border text-xs font-bold rounded-lg hover:bg-muted/50 transition-colors"
-                >
-                  Cancel
-                </button>
-                <button
-                  onClick={() => saveNotifSettings(notifSettingsDraft)}
-                  disabled={
-                    savingNotifSettings ||
-                    notifSettingsDraft.channels.length === 0
-                  }
-                  className="flex-1 py-2.5 bg-primary hover:bg-primary/90 text-primary-foreground text-xs font-black rounded-lg transition-all disabled:opacity-50"
-                >
-                  {savingNotifSettings ? "Saving…" : "Save Settings"}
-                </button>
-              </div>
-            </div>
-          </div>
-        )}
-
-        {/* ── Clone Modal — school picker for multi-school teachers ── */}
-        {showCloneModal && (
-          <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/60 p-0 sm:p-4">
-            <div role="dialog" aria-modal="true" className="bg-card border border-border w-full sm:max-w-sm sm:rounded-xl rounded-t-2xl">
-              {/* Header */}
-              <div className="flex items-center justify-between p-5 border-b border-border">
-                <div>
-                  <h2 className="font-black flex items-center gap-2 text-sm">
-                    <DocumentDuplicateIcon className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
-                    Clone to My School
-                  </h2>
-                  <p className="text-xs text-muted-foreground mt-0.5">
-                    Choose which school to copy this template to
-                  </p>
-                </div>
-                <button
-                  onClick={() => setShowCloneModal(null)}
-                  className="p-2 hover:bg-muted/50 rounded-lg transition-colors"
-                >
-                  <XMarkIcon className="w-4 h-4" />
-                </button>
-              </div>
-
-              {/* School list */}
-              <div className="p-5 space-y-2">
-                {assignedSchools.map((school) => (
-                  <button
-                    key={school.id}
-                    onClick={() =>
-                      handleClone(showCloneModal.curriculumId, school.id)
-                    }
-                    disabled={cloning}
-                    className="w-full flex items-center gap-3 p-4 bg-background border border-border hover:border-emerald-500/40 hover:bg-emerald-500/5 rounded-xl transition-all text-left group disabled:opacity-50"
-                  >
-                    <div className="w-9 h-9 rounded-lg bg-emerald-500/10 border border-emerald-500/20 flex items-center justify-center shrink-0">
-                      <BuildingOfficeIcon className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
-                    </div>
-                    <div className="flex-1 min-w-0">
-                      <p className="text-sm font-black truncate group-hover:text-emerald-600 dark:group-hover:text-emerald-400 transition-colors">
-                        {school.name}
-                      </p>
-                      <p className="text-[10px] text-muted-foreground uppercase tracking-wider font-bold">
-                        Click to clone here
-                      </p>
-                    </div>
-                    {cloning ? (
-                      <ArrowPathIcon className="w-4 h-4 text-muted-foreground animate-spin shrink-0" />
-                    ) : (
-                      <DocumentDuplicateIcon className="w-4 h-4 text-muted-foreground group-hover:text-emerald-600 dark:group-hover:text-emerald-400 transition-colors shrink-0" />
-                    )}
-                  </button>
-                ))}
-              </div>
-
-              {/* Info footer */}
-              <div className="px-5 pb-5">
-                <p className="text-[10px] text-muted-foreground leading-relaxed">
-                  The cloned copy will be private to your school. You can edit,
-                  customise, and regenerate it without affecting the platform
-                  template.
-                </p>
-              </div>
-            </div>
-          </div>
-        )}
-        {/* ── Edit Version Modal ── */}
-        {showEditVersionModal && curriculum && canModifyCurriculum && (
-          <div className="fixed inset-0 z-[60] flex items-end sm:items-center justify-center bg-black/70 backdrop-blur-sm p-0 sm:p-4">
-            <div role="dialog" aria-modal="true" className="bg-card border border-border w-full sm:max-w-md sm:rounded-2xl rounded-t-3xl shadow-2xl overflow-hidden relative">
-              <div className="absolute top-0 inset-x-0 h-1 bg-primary" />
-              <div className="flex items-center justify-between px-6 py-5 border-b border-border bg-white/[0.01]">
-                <h2 className="font-black text-sm flex items-center gap-2 tracking-wide uppercase text-foreground">
-                  <PencilIcon className="w-4 h-4 text-primary" /> Edit
-                  Curriculum Version
-                </h2>
-                <button
-                  onClick={() => setShowEditVersionModal(false)}
-                  className="p-1.5 hover:bg-muted text-muted-foreground hover:text-foreground rounded-lg transition-colors"
-                >
-                  <XMarkIcon className="w-4 h-4" />
-                </button>
-              </div>
-              <div className="p-6 space-y-5">
-                {/* Version Number Input */}
-                <div className="space-y-1.5">
-                  <label className="text-[10px] font-black uppercase tracking-widest text-muted-foreground block">
-                    Version Number
-                  </label>
-                  <div className="relative">
-                    <span className="absolute left-3.5 top-1/2 -translate-y-1/2 text-xs font-bold text-muted-foreground/60 select-none">
-                      v
-                    </span>
-                    <input
-                      type="number"
-                      step="0.1"
-                      min="0.1"
-                      value={editVersionNumber}
-                      onChange={(e) => setEditVersionNumber(e.target.value)}
-                      placeholder="1.0"
-                      className="w-full pl-7 pr-4 py-2 bg-[#0d0d0d] border border-border focus:border-primary/50 text-foreground rounded-xl focus:outline-none focus:ring-0 transition-all font-bold placeholder:text-muted-foreground/30 text-sm"
-                    />
-                  </div>
-                  <p className="text-[10px] text-muted-foreground/60 leading-normal">
-                    E.g.,{" "}
-                    <span className="font-semibold text-primary/95">1.0</span>{" "}
-                    or{" "}
-                    <span className="font-semibold text-primary/95">1.1</span>.
-                    Bumping the version tracks a complete set of terms (Term 1,
-                    2, and 3 complete), not just individual regenerations.
-                  </p>
-                </div>
-
-                {/* Version Description/Label Input */}
-                <div className="space-y-1.5">
-                  <label className="text-[10px] font-black uppercase tracking-widest text-muted-foreground block">
-                    Version Label / Description
-                  </label>
-                  <input
-                    type="text"
-                    value={editVersionDesc}
-                    onChange={(e) => setEditVersionDesc(e.target.value)}
-                    placeholder="e.g., Initial curriculum approved, 2026 core"
-                    maxLength={100}
-                    className="w-full px-4 py-2 bg-[#0d0d0d] border border-border focus:border-primary/50 text-foreground rounded-xl focus:outline-none focus:ring-0 transition-all font-semibold placeholder:text-muted-foreground/30 text-sm"
-                  />
-                  <p className="text-[10px] text-muted-foreground/60 leading-normal">
-                    Provide a brief tag to identify this curriculum version for
-                    other teachers and admins.
-                  </p>
-                </div>
-              </div>
-              <div className="px-6 py-5 border-t border-border bg-white/[0.01] flex gap-3">
-                <button
-                  onClick={() => setShowEditVersionModal(false)}
-                  className="flex-1 py-2.5 border border-border text-xs font-black uppercase tracking-wider rounded-xl text-muted-foreground hover:text-foreground hover:bg-muted transition-all"
-                >
-                  Cancel
-                </button>
-                <button
-                  onClick={handleSaveVersionDetails}
-                  disabled={savingVersionDetails || !editVersionNumber}
-                  className="flex-1 py-2.5 bg-primary hover:bg-primary/90 text-primary-foreground text-xs font-black uppercase tracking-wider rounded-xl transition-all shadow-lg shadow-primary/20 disabled:opacity-50 disabled:shadow-none flex items-center justify-center gap-2 cursor-pointer"
-                >
-                  {savingVersionDetails ? (
-                    <>
-                      <ArrowPathIcon className="w-3.5 h-3.5 animate-spin" />{" "}
-                      Saving...
-                    </>
-                  ) : (
-                    "Save Changes"
-                  )}
-                </button>
-              </div>
-            </div>
-          </div>
-        )}
       </div>
     </>
-  );
-}
-
-function Section({
-  label,
-  color,
-  children,
-  icon: Icon,
-}: {
-  label: string;
-  color: string;
-  children: React.ReactNode;
-  icon?: any;
-}) {
-  return (
-    <div className="bg-card/50 border border-border p-5 space-y-4 hover:border-border/80 transition-colors relative group overflow-hidden">
-      <div
-        className={`absolute top-0 left-0 w-1 h-full ${color.replace(
-          "text-",
-          "bg-"
-        )}`}
-      />
-      <div className="flex items-center justify-between">
-        <h3
-          className={`text-[10px] font-black uppercase tracking-[0.2em] ${color} flex items-center gap-2`}
-        >
-          {Icon && <Icon className="w-3 h-3" />}
-          {label}
-        </h3>
-      </div>
-      <div className="relative z-10">{children}</div>
-    </div>
-  );
-}
-
-// ── Lesson Plan View Component ───────────────────────────────────────────────
-function LessonPlanView({ plan }: { plan: LessonPlan }) {
-  return (
-    <div className="space-y-6 text-sm min-w-0">
-      {/* Duration badge */}
-      <div className="inline-flex items-center gap-3 px-4 py-2 bg-muted/30 border border-border max-w-full">
-        <ClockIcon className="w-4 h-4 text-primary shrink-0" />
-        <span className="text-[10px] text-muted-foreground font-black uppercase tracking-widest truncate">
-          {plan.duration_minutes} Minute Session
-        </span>
-      </div>
-
-      {/* Objectives */}
-      {plan.objectives?.length > 0 && (
-        <Section
-          label="Learning Objectives"
-          color="text-primary"
-          icon={BoltIcon}
-        >
-          <ol className="space-y-2">
-            {plan.objectives.map((o, i) => (
-              <li key={i} className="flex gap-3 text-sm text-foreground/80">
-                <span className="text-primary font-black shrink-0 w-5 flex items-center justify-center bg-primary/10 text-[10px] h-5 border border-primary/20">
-                  {i + 1}
-                </span>
-                <span className="leading-snug">{o}</span>
-              </li>
-            ))}
-          </ol>
-        </Section>
-      )}
-
-      {/* Teacher + Student Activities side by side */}
-      {(plan.teacher_activities?.length > 0 ||
-        plan.student_activities?.length > 0) && (
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-          {plan.teacher_activities?.length > 0 && (
-            <Section
-              label="Teacher Protocol"
-              color="text-primary"
-              icon={UserGroupIcon}
-            >
-              <ol className="space-y-3">
-                {plan.teacher_activities.map((a, i) => (
-                  <li
-                    key={i}
-                    className="flex gap-3 text-xs text-foreground/80 leading-relaxed"
-                  >
-                    <span className="text-primary font-black shrink-0 w-4">
-                      {i + 1}.
-                    </span>
-                    <span>{a}</span>
-                  </li>
-                ))}
-              </ol>
-            </Section>
-          )}
-          {plan.student_activities?.length > 0 && (
-            <Section
-              label="Student Interaction"
-              color="text-primary"
-              icon={AcademicCapIcon}
-            >
-              <ul className="space-y-2">
-                {plan.student_activities.map((a, i) => (
-                  <li
-                    key={i}
-                    className="flex gap-3 text-xs text-foreground/80 leading-relaxed"
-                  >
-                    <span className="text-primary shrink-0 select-none opacity-50">
-                      #
-                    </span>
-                    <span>{a}</span>
-                  </li>
-                ))}
-              </ul>
-            </Section>
-          )}
-        </div>
-      )}
-
-      {/* Classwork */}
-      {plan.classwork?.title && (
-        <Section
-          label="In-Class Assessment"
-          color="text-emerald-600 dark:text-emerald-400"
-          icon={ClipboardDocumentListIcon}
-        >
-          <div className="space-y-3">
-            <p className="font-black uppercase tracking-tight text-foreground/90 italic">
-              {plan.classwork.title}
-            </p>
-            <p className="text-xs text-foreground/70 leading-relaxed border-l-2 border-emerald-500/20 pl-3 py-1">
-              {plan.classwork.instructions}
-            </p>
-            {plan.classwork.materials?.length > 0 && (
-              <div className="pt-2">
-                <ul className="flex flex-wrap gap-2">
-                  {plan.classwork.materials.map((m, i) => (
-                    <li
-                      key={i}
-                      className="text-[9px] bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-500/20 px-2 py-1 font-black uppercase tracking-widest"
-                    >
-                      {m}
-                    </li>
-                  ))}
-                </ul>
-              </div>
-            )}
-          </div>
-        </Section>
-      )}
-
-      {/* Assignment */}
-      {plan.assignment?.title && (
-        <Section
-          label="Post-Session Mission"
-          color="text-amber-600 dark:text-amber-400"
-          icon={DocumentTextIcon}
-        >
-          <div className="space-y-2">
-            <p className="font-black uppercase tracking-tight text-foreground/90 italic">
-              {plan.assignment.title}
-            </p>
-            <p className="text-xs text-foreground/70 leading-relaxed">
-              {plan.assignment.instructions}
-            </p>
-            <div className="inline-flex items-center gap-2 text-[10px] text-amber-600 dark:text-amber-400 font-black uppercase tracking-widest bg-amber-400/5 max-w-full px-2 py-1 border border-amber-400/10 overflow-hidden">
-              <ClockIcon className="w-3 h-3 shrink-0" />
-              <span className="truncate">Deadline: {plan.assignment.due}</span>
-            </div>
-          </div>
-        </Section>
-      )}
-
-      {/* Project */}
-      {plan.project && (
-        <Section
-          label="Neural Project: Milestone"
-          color="text-rose-600 dark:text-rose-400"
-          icon={RocketLaunchIcon}
-        >
-          <div className="space-y-4">
-            <p className="font-black uppercase tracking-tight text-foreground/90 italic">
-              {plan.project.title}
-            </p>
-            <p className="text-xs text-foreground/70 leading-relaxed border-l-2 border-rose-500/20 pl-3">
-              {plan.project.description}
-            </p>
-            {plan.project.deliverables?.length > 0 && (
-              <div className="bg-muted/30 p-3 border border-border">
-                <p className="text-[10px] font-black text-muted-foreground uppercase tracking-[0.2em] mb-3">
-                  Target Deliverables
-                </p>
-                <ul className="space-y-2">
-                  {plan.project.deliverables.map((d, i) => (
-                    <li
-                      key={i}
-                      className="flex gap-2 text-xs text-foreground/70"
-                    >
-                      <span className="text-rose-600 dark:text-rose-400 font-black">›</span>
-                      <span>{d}</span>
-                    </li>
-                  ))}
-                </ul>
-              </div>
-            )}
-          </div>
-        </Section>
-      )}
-
-      {/* Resources */}
-      {plan.resources?.length > 0 && (
-        <Section
-          label="Archives & Tools"
-          color="text-cyan-600 dark:text-cyan-400"
-          icon={DocumentTextIcon}
-        >
-          <ul className="flex flex-wrap gap-2">
-            {plan.resources.map((r, i) => (
-              <li
-                key={i}
-                className="text-[10px] bg-cyan-500/10 text-cyan-600 dark:text-cyan-400 border border-cyan-500/20 px-3 py-1 font-black uppercase tracking-widest"
-              >
-                {r}
-              </li>
-            ))}
-          </ul>
-        </Section>
-      )}
-
-      {/* Engagement tips */}
-      {plan.engagement_tips?.length > 0 && (
-        <Section
-          label="Delivery Strategies"
-          color="text-pink-600 dark:text-pink-400"
-          icon={SparklesIcon}
-        >
-          <ul className="space-y-3">
-            {plan.engagement_tips.map((t, i) => (
-              <li
-                key={i}
-                className="flex gap-3 text-xs text-foreground/80 leading-relaxed"
-              >
-                <span className="text-pink-600 dark:text-pink-400 shrink-0 select-none">💡</span>
-                <span>{t}</span>
-              </li>
-            ))}
-          </ul>
-        </Section>
-      )}
-    </div>
-  );
-}
-
-// ── Assessment Plan View Component ───────────────────────────────────────────
-function AssessmentPlanView({
-  plan,
-  type,
-}: {
-  plan: AssessmentPlan;
-  type: WeekType;
-}) {
-  const typeLabel =
-    type === "examination" ? "End-of-Term Examination" : "Assessment";
-  return (
-    <div className="space-y-6 text-sm min-w-0">
-      <div className="inline-flex items-center gap-3 px-4 py-2 bg-muted/30 border border-border max-w-full">
-        <ClipboardDocumentListIcon className="w-4 h-4 text-primary shrink-0" />
-        <span className="text-[10px] text-muted-foreground font-black uppercase tracking-widest truncate">
-          {typeLabel} · {plan.duration_minutes} Min
-        </span>
-      </div>
-
-      {plan.title && (
-        <Section
-          label="Assessment Title"
-          color="text-primary"
-          icon={DocumentTextIcon}
-        >
-          <p className="font-black uppercase tracking-tight text-foreground/90 italic">
-            {plan.title}
-          </p>
-        </Section>
-      )}
-
-      {plan.format && (
-        <Section
-          label="Format"
-          color="text-amber-600 dark:text-amber-400"
-          icon={ClipboardDocumentListIcon}
-        >
-          <p className="text-xs text-foreground/80 leading-relaxed">
-            {plan.format}
-          </p>
-        </Section>
-      )}
-
-      {plan.coverage?.length > 0 && (
-        <Section label="Topics Covered" color="text-primary" icon={BoltIcon}>
-          <ul className="space-y-2">
-            {plan.coverage.map((c, i) => (
-              <li
-                key={i}
-                className="flex gap-3 text-xs text-foreground/80 leading-relaxed"
-              >
-                <span className="text-primary font-black shrink-0 w-4">
-                  {i + 1}.
-                </span>
-                <span>{c}</span>
-              </li>
-            ))}
-          </ul>
-        </Section>
-      )}
-
-      {plan.scoring_guide && (
-        <Section label="Scoring Guide" color="text-emerald-600 dark:text-emerald-400" icon={StarIcon}>
-          <p className="text-xs text-foreground/70 leading-relaxed border-l-2 border-emerald-500/20 pl-3 py-1">
-            {plan.scoring_guide}
-          </p>
-        </Section>
-      )}
-
-      {plan.teacher_prep?.length > 0 && (
-        <Section
-          label="Teacher Preparation"
-          color="text-cyan-600 dark:text-cyan-400"
-          icon={UserGroupIcon}
-        >
-          <ol className="space-y-2">
-            {plan.teacher_prep.map((s, i) => (
-              <li
-                key={i}
-                className="flex gap-3 text-xs text-foreground/80 leading-relaxed"
-              >
-                <span className="text-cyan-600 dark:text-cyan-400 font-black shrink-0 w-4">
-                  {i + 1}.
-                </span>
-                <span>{s}</span>
-              </li>
-            ))}
-          </ol>
-        </Section>
-      )}
-
-      {plan.sample_questions && plan.sample_questions.length > 0 && (
-        <Section
-          label="Sample Questions"
-          color="text-rose-600 dark:text-rose-400"
-          icon={AcademicCapIcon}
-        >
-          <ol className="space-y-3">
-            {plan.sample_questions.map((q, i) => (
-              <li
-                key={i}
-                className="flex gap-3 text-xs text-foreground/80 leading-relaxed"
-              >
-                <span className="text-rose-600 dark:text-rose-400 font-black shrink-0 w-5 flex items-center justify-center bg-rose-500/10 text-[10px] h-5 border border-rose-500/20">
-                  {i + 1}
-                </span>
-                <span>{q}</span>
-              </li>
-            ))}
-          </ol>
-        </Section>
-      )}
-    </div>
-  );
-}
-
-// ── Editable Lesson Plan Component ───────────────────────────────────────────
-function EditableLessonPlan({
-  plan,
-  onChange,
-  onSave,
-  onCancel,
-  saving,
-}: {
-  plan: LessonPlan;
-  onChange: (p: LessonPlan) => void;
-  onSave: () => void;
-  onCancel: () => void;
-  saving: boolean;
-}) {
-  const inp =
-    "w-full px-3 py-2 text-xs bg-muted/40 border border-border text-foreground focus:outline-none focus:border-primary/60 transition-colors";
-  const ta = inp + " resize-none";
-  const lbl =
-    "text-[10px] font-black uppercase tracking-widest text-muted-foreground";
-  const sec = "space-y-1.5";
-
-  return (
-    <div className="space-y-5 text-sm">
-      <div className="flex items-center justify-between gap-3 pb-2 border-b border-border">
-        <p className="text-[10px] font-black uppercase tracking-widest text-primary">
-          Editing Week Content
-        </p>
-        <div className="flex gap-2">
-          <button
-            onClick={onCancel}
-            className="px-3 py-1.5 text-xs font-bold border border-border text-muted-foreground hover:text-foreground transition-colors"
-          >
-            Cancel
-          </button>
-          <button
-            onClick={onSave}
-            disabled={saving}
-            className="px-3 py-1.5 text-xs font-black bg-primary text-primary-foreground disabled:opacity-50 transition-colors"
-          >
-            {saving ? "Saving…" : "Save"}
-          </button>
-        </div>
-      </div>
-
-      <div className={sec}>
-        <label className={lbl}>Duration (minutes)</label>
-        <input
-          type="number"
-          value={plan.duration_minutes}
-          onChange={(e) =>
-            onChange({ ...plan, duration_minutes: Number(e.target.value) })
-          }
-          className={inp}
-        />
-      </div>
-
-      <div className={sec}>
-        <label className={lbl}>Learning Objectives — one per line</label>
-        <textarea
-          rows={5}
-          value={(plan.objectives ?? []).join("\n")}
-          onChange={(e) =>
-            onChange({ ...plan, objectives: e.target.value.split("\n") })
-          }
-          className={ta}
-        />
-      </div>
-
-      <div className={sec}>
-        <label className={lbl}>Teacher Protocol — one per line</label>
-        <textarea
-          rows={5}
-          value={(plan.teacher_activities ?? []).join("\n")}
-          onChange={(e) =>
-            onChange({
-              ...plan,
-              teacher_activities: e.target.value.split("\n"),
-            })
-          }
-          className={ta}
-        />
-      </div>
-
-      <div className={sec}>
-        <label className={lbl}>Student Interaction — one per line</label>
-        <textarea
-          rows={5}
-          value={(plan.student_activities ?? []).join("\n")}
-          onChange={(e) =>
-            onChange({
-              ...plan,
-              student_activities: e.target.value.split("\n"),
-            })
-          }
-          className={ta}
-        />
-      </div>
-
-      <fieldset className="space-y-2 border border-border p-3">
-        <legend className={lbl + " px-1"}>In-Class Assessment</legend>
-        <div className={sec}>
-          <label className={lbl}>Title</label>
-          <input
-            value={plan.classwork?.title ?? ""}
-            onChange={(e) =>
-              onChange({
-                ...plan,
-                classwork: {
-                  ...(plan.classwork ?? {
-                    title: "",
-                    instructions: "",
-                    materials: [],
-                  }),
-                  title: e.target.value,
-                },
-              })
-            }
-            placeholder="Classwork title"
-            className={inp}
-          />
-        </div>
-        <div className={sec}>
-          <label className={lbl}>Instructions</label>
-          <textarea
-            rows={3}
-            value={plan.classwork?.instructions ?? ""}
-            onChange={(e) =>
-              onChange({
-                ...plan,
-                classwork: {
-                  ...(plan.classwork ?? {
-                    title: "",
-                    instructions: "",
-                    materials: [],
-                  }),
-                  instructions: e.target.value,
-                },
-              })
-            }
-            className={ta}
-          />
-        </div>
-        <div className={sec}>
-          <label className={lbl}>Materials — comma-separated</label>
-          <input
-            value={(plan.classwork?.materials ?? []).join(", ")}
-            onChange={(e) =>
-              onChange({
-                ...plan,
-                classwork: {
-                  ...(plan.classwork ?? {
-                    title: "",
-                    instructions: "",
-                    materials: [],
-                  }),
-                  materials: e.target.value
-                    .split(",")
-                    .map((s) => s.trim())
-                    .filter(Boolean),
-                },
-              })
-            }
-            className={inp}
-          />
-        </div>
-      </fieldset>
-
-      <fieldset className="space-y-2 border border-border p-3">
-        <legend className={lbl + " px-1"}>Post-Session Assignment</legend>
-        <div className={sec}>
-          <label className={lbl}>Title</label>
-          <input
-            value={plan.assignment?.title ?? ""}
-            onChange={(e) =>
-              onChange({
-                ...plan,
-                assignment: {
-                  ...(plan.assignment ?? {
-                    title: "",
-                    instructions: "",
-                    due: "",
-                  }),
-                  title: e.target.value,
-                },
-              })
-            }
-            className={inp}
-          />
-        </div>
-        <div className={sec}>
-          <label className={lbl}>Instructions</label>
-          <textarea
-            rows={3}
-            value={plan.assignment?.instructions ?? ""}
-            onChange={(e) =>
-              onChange({
-                ...plan,
-                assignment: {
-                  ...(plan.assignment ?? {
-                    title: "",
-                    instructions: "",
-                    due: "",
-                  }),
-                  instructions: e.target.value,
-                },
-              })
-            }
-            className={ta}
-          />
-        </div>
-        <div className={sec}>
-          <label className={lbl}>Due / Timeframe</label>
-          <input
-            value={plan.assignment?.due ?? ""}
-            onChange={(e) =>
-              onChange({
-                ...plan,
-                assignment: {
-                  ...(plan.assignment ?? {
-                    title: "",
-                    instructions: "",
-                    due: "",
-                  }),
-                  due: e.target.value,
-                },
-              })
-            }
-            className={inp}
-          />
-        </div>
-      </fieldset>
-
-      <div className={sec}>
-        <label className={lbl}>Resources — one per line</label>
-        <textarea
-          rows={3}
-          value={(plan.resources ?? []).join("\n")}
-          onChange={(e) =>
-            onChange({ ...plan, resources: e.target.value.split("\n") })
-          }
-          className={ta}
-        />
-      </div>
-
-      <div className={sec}>
-        <label className={lbl}>Delivery Strategies — one per line</label>
-        <textarea
-          rows={3}
-          value={(plan.engagement_tips ?? []).join("\n")}
-          onChange={(e) =>
-            onChange({ ...plan, engagement_tips: e.target.value.split("\n") })
-          }
-          className={ta}
-        />
-      </div>
-
-      <div className="flex gap-2 pt-2">
-        <button
-          onClick={onCancel}
-          className="flex-1 py-2.5 text-xs font-bold border border-border text-muted-foreground hover:text-foreground transition-colors"
-        >
-          Cancel
-        </button>
-        <button
-          onClick={onSave}
-          disabled={saving}
-          className="flex-1 py-2.5 text-xs font-black bg-primary text-primary-foreground disabled:opacity-50 transition-colors"
-        >
-          {saving ? "Saving…" : "Save Week Content"}
-        </button>
-      </div>
-    </div>
-  );
-}
-
-// ── Editable Assessment Plan Component ───────────────────────────────────────
-function EditableAssessmentPlan({
-  plan,
-  onChange,
-  onSave,
-  onCancel,
-  saving,
-}: {
-  plan: AssessmentPlan;
-  onChange: (p: AssessmentPlan) => void;
-  onSave: () => void;
-  onCancel: () => void;
-  saving: boolean;
-}) {
-  const inp =
-    "w-full px-3 py-2 text-xs bg-muted/40 border border-border text-foreground focus:outline-none focus:border-primary/60 transition-colors";
-  const ta = inp + " resize-none";
-  const lbl =
-    "text-[10px] font-black uppercase tracking-widest text-muted-foreground";
-  const sec = "space-y-1.5";
-
-  return (
-    <div className="space-y-5 text-sm">
-      <div className="flex items-center justify-between gap-3 pb-2 border-b border-border">
-        <p className="text-[10px] font-black uppercase tracking-widest text-primary">
-          Editing Assessment
-        </p>
-        <div className="flex gap-2">
-          <button
-            onClick={onCancel}
-            className="px-3 py-1.5 text-xs font-bold border border-border text-muted-foreground hover:text-foreground transition-colors"
-          >
-            Cancel
-          </button>
-          <button
-            onClick={onSave}
-            disabled={saving}
-            className="px-3 py-1.5 text-xs font-black bg-primary text-primary-foreground disabled:opacity-50 transition-colors"
-          >
-            {saving ? "Saving…" : "Save"}
-          </button>
-        </div>
-      </div>
-      <div className={sec}>
-        <label className={lbl}>Title</label>
-        <input
-          value={plan.title ?? ""}
-          onChange={(e) => onChange({ ...plan, title: e.target.value })}
-          className={inp}
-        />
-      </div>
-      <div className={sec}>
-        <label className={lbl}>Format</label>
-        <input
-          value={plan.format ?? ""}
-          onChange={(e) => onChange({ ...plan, format: e.target.value })}
-          className={inp}
-        />
-      </div>
-      <div className={sec}>
-        <label className={lbl}>Duration (minutes)</label>
-        <input
-          type="number"
-          value={plan.duration_minutes ?? ""}
-          onChange={(e) =>
-            onChange({ ...plan, duration_minutes: Number(e.target.value) })
-          }
-          className={inp}
-        />
-      </div>
-      <div className={sec}>
-        <label className={lbl}>Coverage — one per line</label>
-        <textarea
-          rows={4}
-          value={(plan.coverage ?? []).join("\n")}
-          onChange={(e) =>
-            onChange({ ...plan, coverage: e.target.value.split("\n") })
-          }
-          className={ta}
-        />
-      </div>
-      <div className={sec}>
-        <label className={lbl}>Scoring Guide</label>
-        <textarea
-          rows={3}
-          value={plan.scoring_guide ?? ""}
-          onChange={(e) => onChange({ ...plan, scoring_guide: e.target.value })}
-          className={ta}
-        />
-      </div>
-      <div className={sec}>
-        <label className={lbl}>Teacher Prep — one per line</label>
-        <textarea
-          rows={4}
-          value={(plan.teacher_prep ?? []).join("\n")}
-          onChange={(e) =>
-            onChange({ ...plan, teacher_prep: e.target.value.split("\n") })
-          }
-          className={ta}
-        />
-      </div>
-      {(plan.sample_questions?.length ?? 0) > 0 && (
-        <div className={sec}>
-          <label className={lbl}>Sample Questions — one per line</label>
-          <textarea
-            rows={5}
-            value={(plan.sample_questions ?? []).join("\n")}
-            onChange={(e) =>
-              onChange({
-                ...plan,
-                sample_questions: e.target.value.split("\n"),
-              })
-            }
-            className={ta}
-          />
-        </div>
-      )}
-      <div className="flex gap-2 pt-2">
-        <button
-          onClick={onCancel}
-          className="flex-1 py-2.5 text-xs font-bold border border-border text-muted-foreground hover:text-foreground transition-colors"
-        >
-          Cancel
-        </button>
-        <button
-          onClick={onSave}
-          disabled={saving}
-          className="flex-1 py-2.5 text-xs font-black bg-primary text-primary-foreground disabled:opacity-50 transition-colors"
-        >
-          {saving ? "Saving…" : "Save Assessment Content"}
-        </button>
-      </div>
-    </div>
   );
 }

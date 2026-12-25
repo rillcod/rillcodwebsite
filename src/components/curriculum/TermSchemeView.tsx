@@ -8,7 +8,7 @@ import {
   byNeed, NEEDS_ATTENTION, shortDay, schemeCoverage, schemeHtml, schemeMessage, schemeRows, schemeSummary, WEEK_KIND_LABELS, weeksToConfirm,
   type CarriedTopic, type CoverageRow, type HeldLesson, type NextTermGap, type SchemeDate, type SchemeWeek, type TermScheme,
 } from '@/lib/academic/term-scheme';
-import { buildClassTeachingHref, buildCurriculumHref, buildSchemeHref, ROLLOUT_PATH } from '@/lib/curriculum/href';
+import { buildClassTeachingHref, buildCurriculumHref, buildReleaseHref, buildSchemeHref } from '@/lib/curriculum/href';
 import { printHtml } from '@/lib/print/print-document';
 import { buildTermBookHTML, termBookCost } from '@/lib/workbook/term-book';
 
@@ -200,10 +200,13 @@ function NextTermNotice({ next }: { next: { label: string; starts: string; gaps:
     <section className="space-y-3 rounded-2xl border border-amber-500/40 bg-amber-500/10 p-4 text-sm sm:px-6">
       <h2 className="font-bold">{next.label} starts {shortDay(next.starts)} and some topics are not released</h2>
       <ul className="list-disc space-y-1 pl-5 leading-6">
-        {next.gaps.map((gap) => <li key={gap.courseTitle}>{gap.courseTitle}: {gap.classes} {gap.classes === 1 ? 'class' : 'classes'}</li>)}
+        {next.gaps.map((gap) => (
+          <li key={gap.courseId}>
+            <Link href={buildReleaseHref({ courseId: gap.courseId })} className="font-bold text-primary hover:underline">{gap.courseTitle}</Link>: {gap.classes} {gap.classes === 1 ? 'class' : 'classes'}
+          </li>
+        ))}
       </ul>
-      <p className="leading-6">Until you release them, these classes will have no topics for {next.label}.</p>
-      <Link href={ROLLOUT_PATH} className={BUTTON}>Open Approve &amp; assign</Link>
+      <p className="leading-6">Tap a course to release it. Until then, these classes will have no topics for {next.label}.</p>
     </section>
   );
 }

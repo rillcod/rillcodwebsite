@@ -108,4 +108,4 @@ export async function readyForTermPlan(db: DbClient, input: {
 }
 
 export const noTopicsYet = (termLabel: string) =>
-  `The released curriculum has no ${termLabel} topics yet. Release them in Approve & assign and this class is set up by itself.`;
+  `The released curriculum has no ${termLabel} topics yet. Release them in the curriculum builder and this class is set up by itself.`;

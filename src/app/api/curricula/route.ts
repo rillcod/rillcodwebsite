@@ -1,5 +1,6 @@
 import { allRows } from '@/lib/supabase/fetch-all-rows';
 import { NextRequest, NextResponse } from "next/server";
+import { releasedCopies } from "@/lib/curriculum/release-plan";
 import { createClient } from "@supabase/supabase-js";
 import { createClient as createServerClient } from "@/lib/supabase/server";
 import OpenAI from "openai";
@@ -759,39 +760,6 @@ export async function GET(req: NextRequest) {
     learnerSchoolIds = [profile.school_id];
   }
 
-  // Resolve published/adopted official curriculum source IDs so schools, students,
-  // and parents receive the official Academic Office curricula assigned to their school
-  // even when the master draft row itself has `is_visible_to_school = false`.
-  let approvedSourceCurriculumIds: string[] = [];
-  if (role === "school" || role === "student" || role === "parent") {
-    const releaseIds = new Set<string>();
-    if (learnerSchoolIds.length > 0) {
-      const { data: adoptions } = await admin
-        .from("academic_curriculum_adoptions")
-        .select("release_id")
-        .in("school_id", learnerSchoolIds)
-        .eq("status", "active");
-      for (const a of adoptions ?? []) {
-        if (a?.release_id) releaseIds.add(String(a.release_id));
-      }
-    }
-    let relQuery = admin
-      .from("academic_curriculum_releases")
-      .select("id, source_curriculum_id, status")
-      .eq("status", "published");
-    if (courseId) relQuery = relQuery.eq("course_id", courseId);
-    const { data: publishedReleases } = await relQuery;
-    const sourceIds = new Set<string>();
-    for (const rel of publishedReleases ?? []) {
-      if (!rel?.source_curriculum_id) continue;
-      // Include all published platform releases (or explicitly adopted ones)
-      if (releaseIds.size === 0 || releaseIds.has(String(rel.id)) || rel.status === "published") {
-        sourceIds.add(String(rel.source_curriculum_id));
-      }
-    }
-    approvedSourceCurriculumIds = Array.from(sourceIds);
-  }
-
   let query = admin
     .from("course_curricula")
     .select(
@@ -831,16 +799,38 @@ export async function GET(req: NextRequest) {
 
   let data = rawRows ?? [];
   if (role === "school" || role === "student" || role === "parent") {
-    const approvedSet = new Set(approvedSourceCurriculumIds);
-    data = data.filter((row: any) => {
-      if (row.is_visible_to_school === true) return true;
-      if (approvedSet.has(String(row.id))) return true;
-      const releases = Array.isArray(row.academic_curriculum_releases)
-        ? row.academic_curriculum_releases
-        : row.academic_curriculum_releases
-          ? [row.academic_curriculum_releases]
-          : [];
-      return releases.some((r: any) => r?.status === "published");
+    // They read what was released to them, never the copy the office is still working on.
+    const sources = data.filter((row: any) => !row.school_id).map((row: any) => row.id);
+    const [releases, adoptions] = await Promise.all([
+      sources.length
+        ? admin
+            .from("academic_curriculum_releases")
+            .select("id, source_curriculum_id, release_number, published_at")
+            .in("source_curriculum_id", sources)
+            .eq("status", "published")
+        : { data: [], error: null },
+      learnerSchoolIds.length
+        ? admin
+            .from("academic_curriculum_adoptions")
+            .select("release_id, effective_term_number")
+            .in("school_id", learnerSchoolIds)
+            .eq("status", "active")
+        : { data: [], error: null },
+    ]);
+    if (releases.error || adoptions.error)
+      return NextResponse.json({ error: "The topics could not be loaded. Please try again." }, { status: 503 });
+    const releaseFor = releasedCopies(releases.data ?? [], adoptions.data ?? []);
+    const wanted = [...releaseFor.values()];
+    const { data: copies, error: copiesError } = wanted.length
+      ? await admin.from("academic_curriculum_releases").select("id, content").in("id", wanted)
+      : { data: [], error: null };
+    if (copiesError)
+      return NextResponse.json({ error: "The topics could not be loaded. Please try again." }, { status: 503 });
+    const contentOf = new Map((copies ?? []).map((row: any) => [row.id, row.content]));
+    data = data.flatMap((row: any) => {
+      if (row.school_id) return row.is_visible_to_school === true ? [row] : [];
+      const content = contentOf.get(releaseFor.get(row.id));
+      return content ? [{ ...row, content }] : [];
     });
   }
 
@@ -1113,7 +1103,35 @@ export async function POST(req: NextRequest) {
   /** Small things left over after the second try, for the office to look at. */
   let attention: TermProblem[] = [];
 
-  if (format === "school") {
+  // Ready-made topics put in as they are. No AI: this works when the AI is busy too.
+  const readyWeeks = (Array.isArray(body.ready_weeks) ? body.ready_weeks : [])
+    .filter((week: any) => typeof week?.topic === "string" && week.topic.trim())
+    .slice(0, 16);
+  if (body.ready_weeks !== undefined && (format !== "school" || termNums.length !== 1 || !readyWeeks.length)) {
+    return NextResponse.json(
+      { error: "Choose one term and a list of topics to put in." },
+      { status: 400 }
+    );
+  }
+
+  if (readyWeeks.length) {
+    const term = tidyTerm(
+      {
+        title: TERM_NAME[termNums[0]],
+        objectives: Array.isArray(body.ready_goals)
+          ? body.ready_goals.filter((goal: unknown) => typeof goal === "string").slice(0, 12)
+          : [],
+        weeks: readyWeeks.map((week: any) => ({
+          topic: week.topic.trim().slice(0, 160),
+          type: week.type === "assessment" ? "assessment" : "lesson",
+          subtopics: Array.isArray(week.subtopics) ? week.subtopics : [],
+        })),
+      },
+      termNums[0],
+      resolvedYear
+    );
+    aiContent = { course_title: course_name, overview: "", learning_outcomes: [], terms: [term] };
+  } else if (format === "school") {
     // One term at a time. Three terms in one answer ran out of room and came back cut short.
     const written: WrittenTerm[] = [];
     const saved: any[] = existingCurriculumContent?.terms ?? [];

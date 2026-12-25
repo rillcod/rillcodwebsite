@@ -16,7 +16,7 @@ describe("academic lane navigation", () => {
     ]);
     expect(navigationStepsInLane("asset")).toMatchObject([
       { step: 1, label: "Write curriculum", stageIds: ["author"] },
-      { step: 2, label: "Approve & assign", stageIds: ["certify", "distribute", "time"] },
+      { step: 2, label: "Release", stageIds: ["certify", "distribute", "time"] },
     ]);
   });
 

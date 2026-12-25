@@ -123,6 +123,30 @@ export function editionInUse(adoptions: readonly { school_id: string; release_id
   return { releaseId: [...votes].sort((a, b) => b[1] - a[1])[0]?.[0] ?? null, bySchool };
 }
 
+/**
+ * The released copy a school or family reads for each shared curriculum: the one their
+ * school was given, or the newest release when none was. No release, nothing to read.
+ */
+export function releasedCopies(
+  releases: readonly { id: string; source_curriculum_id: string | null; release_number: number | null; published_at?: string | null }[],
+  adoptions: readonly { release_id: string; effective_term_number: number | null }[],
+): Map<string, string> {
+  const given = new Map<string, number>();
+  for (const row of adoptions) given.set(row.release_id, Math.max(given.get(row.release_id) ?? 0, Number(row.effective_term_number) || 0));
+  const best = new Map<string, (typeof releases)[number]>();
+  const newer = (a: (typeof releases)[number], b: (typeof releases)[number]) =>
+    Number(given.has(a.id)) - Number(given.has(b.id)) ||
+    (given.get(a.id) ?? 0) - (given.get(b.id) ?? 0) ||
+    String(a.published_at ?? '').localeCompare(String(b.published_at ?? '')) ||
+    Number(a.release_number ?? 0) - Number(b.release_number ?? 0);
+  for (const row of releases) {
+    if (!row.source_curriculum_id) continue;
+    const held = best.get(row.source_curriculum_id);
+    if (!held || newer(row, held) > 0) best.set(row.source_curriculum_id, row);
+  }
+  return new Map([...best].map(([source, row]) => [source, row.id]));
+}
+
 export interface ReleaseSummary {
   termLabel: string; session: string; starts: string | null; running: boolean; step: ReleaseStep; note: string;
   rows: ReleaseTermRow[]; schools: { without: string[] };

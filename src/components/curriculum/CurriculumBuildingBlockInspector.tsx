@@ -25,10 +25,12 @@ interface CurriculumBuildingBlockInspectorProps {
   schools?: CalendarSchoolOption[];
   allowPlatformOption?: boolean;
   onChangeSchoolId?: (schoolId: string) => void;
+  /** The course that was open, so this view starts on it. */
+  startCourseId?: string;
 }
 
 function curriculumCopyLabel(curriculum: any) {
-  const owner = curriculum.schools?.name || 'Shared curriculum';
+  const owner = curriculum.schools?.name || 'For all schools';
   return `${owner} · Version ${curriculum.version ?? 1}`;
 }
 
@@ -46,9 +48,12 @@ export function CurriculumBuildingBlockInspector({
   schools = [],
   allowPlatformOption = false,
   onChangeSchoolId,
+  startCourseId,
 }: CurriculumBuildingBlockInspectorProps) {
-  const [selectedProgramId, setSelectedProgramId] = useState<string | null>(null);
-  const [selectedCourseId, setSelectedCourseId] = useState<string | null>(null);
+  const [selectedProgramId, setSelectedProgramId] = useState<string | null>(
+    () => courses.find((course) => course.id === startCourseId)?.program_id ?? null
+  );
+  const [selectedCourseId, setSelectedCourseId] = useState<string | null>(startCourseId ?? null);
   const [selectedCurriculumId, setSelectedCurriculumId] = useState<string | null>(null);
 
   const activeProgram =
@@ -102,23 +107,23 @@ export function CurriculumBuildingBlockInspector({
       <section className="rounded-2xl border border-border bg-card p-4 sm:p-5 space-y-4">
         <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
           <div>
-            <p className="text-[11px] font-black uppercase tracking-widest text-primary">
+            <p className="text-sm text-muted-foreground">
               Curriculum overview
             </p>
             <h1 className="mt-0.5 text-xl font-black text-foreground">
-              Full course map &amp; school calendar alignment
+              When each topic is taught
             </h1>
             <p className="mt-1 max-w-2xl text-xs sm:text-sm text-muted-foreground">
-              Choose a programme, course, and school calendar to inspect every year, term, and week in chronological teaching order.
+              Pick a school to see every week of the course on that school&apos;s dates.
             </p>
           </div>
           {activeCourse && (
             <button
               type="button"
               onClick={() => onSelectCourse(activeProgram, activeCourse)}
-              className="inline-flex min-h-10 shrink-0 items-center justify-center gap-2 rounded-xl bg-primary px-4 py-2 text-xs font-black uppercase tracking-wider text-primary-foreground"
+              className="inline-flex min-h-10 shrink-0 items-center justify-center gap-2 rounded-xl bg-primary px-4 py-2 text-sm font-bold text-primary-foreground"
             >
-              Open weekly guide
+              Open the topics
             </button>
           )}
         </div>
@@ -185,7 +190,7 @@ export function CurriculumBuildingBlockInspector({
                     : 'bg-amber-500/10 text-amber-700 dark:text-amber-300'
                 }`}
               >
-                {activeCurriculum.is_visible_to_school ? 'Visible to schools' : 'Official edition'}
+                {activeCurriculum.is_visible_to_school ? 'Schools can see it' : 'For all schools'}
               </span>
             </div>
           ) : null}
@@ -199,7 +204,7 @@ export function CurriculumBuildingBlockInspector({
             No curriculum for {activeCourse.title}
           </h2>
           <p className="mt-1 text-sm text-muted-foreground">
-            Open the workspace to create or view its terms and weeks.
+            Nothing is written for this course yet.
           </p>
           <button
             type="button"
@@ -207,7 +212,7 @@ export function CurriculumBuildingBlockInspector({
             className="mt-5 inline-flex min-h-11 items-center gap-2 rounded-xl bg-primary px-5 py-2.5 text-sm font-black text-primary-foreground"
           >
             <SparklesIcon className="h-4 w-4" />
-            Open course workspace
+            Write the topics
           </button>
         </section>
       )}
@@ -217,7 +222,7 @@ export function CurriculumBuildingBlockInspector({
           <details className="group rounded-2xl border border-sky-500/25 bg-sky-500/5 px-4 py-3">
             <summary className="flex cursor-pointer list-none items-center justify-between gap-2 text-xs font-black text-foreground [&::-webkit-details-marker]:hidden">
               <span>How changes reach classes</span>
-              <span className="text-primary group-open:hidden">Show policy</span>
+              <span className="text-primary group-open:hidden">Show</span>
               <span className="hidden text-primary group-open:inline">Hide</span>
             </summary>
             <div className="mt-3 grid gap-3 text-xs sm:text-sm leading-6 text-muted-foreground sm:grid-cols-3 border-t border-sky-500/15 pt-3">

@@ -1,13 +1,6 @@
 "use client";
 
-import Link from "next/link";
-import { ShieldCheckIcon, ExclamationTriangleIcon } from "@/lib/icons";
-
-const TERM_LABEL: Record<number, string> = {
-  1: "First Term",
-  2: "Second Term",
-  3: "Third Term",
-};
+import { CheckCircleIcon, ExclamationTriangleIcon } from "@/lib/icons";
 
 export type OfficialRelease = {
   id: string;
@@ -21,161 +14,51 @@ export type OfficialRelease = {
   grade_key?: string | null;
 };
 
-export type OfficialAdoption = {
-  id: string;
-  release_id: string;
-  academic_session: string | null;
-  effective_term_number: number | null;
-};
-
 /** What the office still has to do, worked out by the release screen itself. */
 export type ReleaseWaiting = { step: string; title: string };
 
-interface OfficialDirectionStatusProps {
-  waiting?: ReleaseWaiting | null;
-  loading: boolean;
-  release: OfficialRelease | null;
-  adoption: OfficialAdoption | null;
-  isSchoolScoped: boolean;
-  assignHref?: string;
-  /** Admin-only: when set, offers a direct publish link from the draft-only state. */
-  publishHref?: string;
-}
-
-function releaseMeta(release: OfficialRelease) {
-  const parts: string[] = [];
-  if (release.release_number) parts.push(`Edition ${release.release_number}`);
-  if (release.academic_session) {
-    const term = release.effective_term_number
-      ? TERM_LABEL[release.effective_term_number] ??
-        `Term ${release.effective_term_number}`
-      : null;
-    parts.push(
-      term ? `${term} ${release.academic_session}` : release.academic_session
-    );
-  }
-  if (release.published_at) {
-    parts.push(
-      `Published ${new Date(release.published_at).toLocaleDateString()}`
-    );
-  }
-  return parts.join(" · ");
-}
-
-/**
- * One quiet status line for a course: draft, published, or needs attention.
- */
+/** One quiet line on the course: the next step, or that there is nothing left to do. */
 export function OfficialDirectionStatus({
   loading,
   release,
-  adoption,
-  isSchoolScoped,
   waiting,
-  assignHref = "/dashboard/academic/rollout",
-  publishHref,
-}: OfficialDirectionStatusProps) {
-  if (loading) {
-    return (
-      <div className="h-9 animate-pulse rounded-xl border border-border bg-muted/40" />
-    );
-  }
+  onOpen,
+  onWrite,
+}: {
+  loading: boolean;
+  release: OfficialRelease | null;
+  waiting?: ReleaseWaiting | null;
+  /** Opens the release part of this course. */
+  onOpen: () => void;
+  /** Opens the window that writes topics. */
+  onWrite: () => void;
+}) {
+  if (loading) return <div className="m-3.5 h-5 animate-pulse rounded bg-muted" />;
 
-  if (release && waiting && !isSchoolScoped) {
-    return (
-      <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-500/25 bg-amber-500/5 px-3.5 py-2 text-xs">
-        <div className="flex min-w-0 items-center gap-2">
-          <ExclamationTriangleIcon className="h-4 w-4 shrink-0 text-amber-600 dark:text-amber-400" />
-          <span className="font-bold text-foreground">{waiting.title}</span>
-        </div>
-        {waiting.step !== "write" && (
-          <Link href={publishHref ?? assignHref} className="shrink-0 font-bold text-primary hover:underline">
-            See and release →
-          </Link>
-        )}
-      </div>
-    );
-  }
-
-  if (!release) {
-    return (
-      <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-border bg-muted/30 px-3.5 py-2 text-xs">
-        <div className="flex items-center gap-2 min-w-0">
-          <ShieldCheckIcon className="h-4 w-4 shrink-0 text-muted-foreground opacity-60" />
-          <span className="font-bold text-foreground">Written, not released yet</span>
-          <span className="hidden sm:inline text-muted-foreground">
-            — classes can teach it once you release it
-          </span>
-        </div>
-        {publishHref && (
-          <Link
-            href={publishHref}
-            className="shrink-0 font-bold text-primary hover:underline"
-          >
-            Release →
-          </Link>
-        )}
-      </div>
-    );
-  }
-
-  const assigned = isSchoolScoped && adoption?.release_id === release.id;
-  const stale =
-    isSchoolScoped && !!adoption && adoption.release_id !== release.id;
-  const unassigned = isSchoolScoped && !adoption;
-
-  if (assigned) {
-    return (
-      <div className="flex flex-wrap items-center gap-2 rounded-xl border border-emerald-500/25 bg-emerald-500/5 px-3.5 py-2 text-xs">
-        <ShieldCheckIcon className="h-4 w-4 shrink-0 text-emerald-600 dark:text-emerald-400" />
-        <span className="font-bold text-foreground">Published · active for this school</span>
-        <span className="truncate text-muted-foreground">· {releaseMeta(release)}</span>
-      </div>
-    );
-  }
-
-  if (stale) {
-    return (
-      <div className="flex flex-wrap items-center gap-2 rounded-xl border border-amber-500/25 bg-amber-500/5 px-3.5 py-2 text-xs">
-        <ExclamationTriangleIcon className="h-4 w-4 shrink-0 text-amber-600 dark:text-amber-400" />
-        <span className="font-bold text-foreground">Newer edition published</span>
-        <span className="text-muted-foreground">
-          · {releaseMeta(release)} — school stays on its current version until updated
-        </span>
-      </div>
-    );
-  }
-
-  if (unassigned) {
-    return (
-      <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-500/25 bg-amber-500/5 px-3.5 py-2 text-xs">
-        <div className="flex items-center gap-2 min-w-0">
-          <ExclamationTriangleIcon className="h-4 w-4 shrink-0 text-amber-600 dark:text-amber-400" />
-          <span className="font-bold text-foreground">Published · not yet assigned to this school</span>
-          <span className="hidden sm:inline truncate text-muted-foreground">· {releaseMeta(release)}</span>
-        </div>
-        <Link
-          href={assignHref}
-          className="shrink-0 font-bold text-primary hover:underline"
-        >
-          Give it to this school →
-        </Link>
-      </div>
-    );
-  }
+  const released = release?.published_at
+    ? new Date(release.published_at).toLocaleDateString("en-GB", { day: "numeric", month: "long" })
+    : "";
+  const line = !release
+    ? { title: "Written, not released yet", more: "Classes can teach it once you release it.", action: "Release it", attention: true }
+    : waiting
+      ? { title: waiting.title, more: "", action: waiting.step === "write" ? "Write it" : waiting.step === "missing" ? "See what is missing" : waiting.step === "share" ? "Give it to them" : "Look and release", attention: true }
+      : { title: "Schools have these topics", more: released && `Released ${released}.`, action: "Who has it", attention: false };
+  const Icon = line.attention ? ExclamationTriangleIcon : CheckCircleIcon;
 
   return (
-    <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-emerald-500/25 bg-emerald-500/5 px-3.5 py-2 text-xs">
-      <div className="flex items-center gap-2 min-w-0">
-        <ShieldCheckIcon className="h-4 w-4 shrink-0 text-emerald-600 dark:text-emerald-400" />
-        <span className="font-bold text-foreground">Published</span>
-        <span className="truncate text-muted-foreground">· {releaseMeta(release)}</span>
-      </div>
-      <Link
-        href={assignHref}
-        className="shrink-0 font-bold text-primary hover:underline"
-      >
-        See who has it →
-      </Link>
+    <div className="flex flex-wrap items-center justify-between gap-x-3 px-3.5 py-1.5 text-sm">
+      <p className="flex min-h-9 min-w-0 flex-1 basis-56 items-center gap-2 leading-5 text-foreground">
+        <Icon className={`h-5 w-5 shrink-0 ${line.attention ? "text-amber-600 dark:text-amber-400" : "text-emerald-600 dark:text-emerald-400"}`} />
+        <span>
+          <strong>{line.title}</strong>
+          {line.more && <span className="text-muted-foreground"> · {line.more}</span>}
+        </span>
+      </p>
+      {line.action && (
+        <button type="button" onClick={release && waiting?.step === "write" ? onWrite : onOpen} className="min-h-11 font-bold text-primary hover:underline">
+          {line.action}
+        </button>
+      )}
     </div>
   );
 }

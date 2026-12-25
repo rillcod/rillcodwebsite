@@ -77,7 +77,7 @@ const list = (value: unknown): string[] =>
     .map((item) => text(item).replace(/^[-•*]\s*/, '')).filter(Boolean);
 
 /** The curriculum's own label wins. Newer editions leave it out, so the topic's words decide. */
-function kindOf(row: Record<string, unknown>, topic: string): SchemeWeekKind {
+export function weekKind(row: Record<string, unknown>, topic: string): SchemeWeekKind {
   const type = text(row.type || row.syllabus_week_type).toLowerCase();
   if (/exam/.test(type)) return 'exam';
   if (/assess|test/.test(type)) return 'test';
@@ -100,7 +100,7 @@ function taskOf(row: Record<string, unknown>): string {
   const asked = text(typeof classwork === 'string' ? classwork : classwork?.instructions);
   const steps = list(lesson?.student_activities);
   // Two or three learner steps say what to do. A longer list is the running order of the whole lesson.
-  const full = asked && steps.length > 3 ? asked : steps.slice(0, 3).map((step) => step.replace(/[.;]?$/, '.')).join(' ') || asked;
+  const full = asked && steps.length > 3 ? asked : steps.slice(0, 3).map((step) => (/[?!]$/.test(step) ? step : step.replace(/[.;]?$/, '.'))).join(' ') || asked;
   if (full.length <= 280) return full;
   const start = full.slice(0, 280);
   const end = Math.max(start.lastIndexOf('. '), start.lastIndexOf('! '), start.lastIndexOf('? '));
@@ -150,7 +150,7 @@ export function schemeWeeks(planData: unknown, termStart: string | null, taughtW
       startsOn = new Date(Date.UTC(+day[1], +day[2] - 1, +day[3] + (week - 1) * 7)).toISOString().slice(0, 10);
     }
     byWeek.set(week, {
-      week, starts: startsOn ? shortDay(startsOn) : '', startsOn, topic, kind: kindOf(row, topic), points, goals, task: taskOf(row),
+      week, starts: startsOn ? shortDay(startsOn) : '', startsOn, topic, kind: weekKind(row, topic), points, goals, task: taskOf(row),
       taught: taught.has(week), carried: carried.has(week), edited: row.is_customized === true,
     });
   });
@@ -255,7 +255,7 @@ export function schemeNotes(input: {
     const names = ['First Term', 'Second Term', 'Third Term'];
     const next = input.termNumber + 1;
     if (next <= 3 && !editionWeeks({ terms: input.adopted.terms }, next).length) {
-      notes.push(`The released curriculum has no ${names[next - 1]} topics. Release them in Approve & assign before ${names[next - 1]}, or this class will have no topics.`);
+      notes.push(`The released curriculum has no ${names[next - 1]} topics. Release them in the curriculum builder before ${names[next - 1]}, or this class will have no topics.`);
     }
     const main = editionWeeks(input.main, input.termNumber);
     const n = adopted.length && main.length ? topicsThatDiffer(adopted, main) : 0;
@@ -369,14 +369,14 @@ export interface CoverageRow {
   coverage: SchemeCoverage;
 }
 /** A course whose released curriculum stops before the next term, and how many classes that holds up. */
-export interface NextTermGap { courseTitle: string; classes: number }
+export interface NextTermGap { courseId: string; courseTitle: string; classes: number }
 
 /** Courses with nothing released for the next term, worst first. */
 export function nextTermGaps(classes: readonly { courseId: string; courseTitle: string; terms: unknown }[], nextTerm: number): NextTermGap[] {
   const gaps = new Map<string, NextTermGap>();
   for (const row of classes) {
     if (editionWeeks({ terms: row.terms }, nextTerm).length) continue;
-    const gap = gaps.get(row.courseId) ?? { courseTitle: row.courseTitle, classes: 0 };
+    const gap = gaps.get(row.courseId) ?? { courseId: row.courseId, courseTitle: row.courseTitle, classes: 0 };
     gap.classes += 1;
     gaps.set(row.courseId, gap);
   }

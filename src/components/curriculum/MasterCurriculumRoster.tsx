@@ -2,13 +2,7 @@
 
 import { useState } from 'react';
 import Link from 'next/link';
-import {
-  TrashIcon, EyeSlashIcon, MagnifyingGlassIcon,
-  ExclamationTriangleIcon, CheckCircleIcon, ArrowPathIcon,
-  BookOpenIcon, SparklesIcon, ChevronDownIcon,
-  ChevronRightIcon, BuildingOfficeIcon,
-  ArrowRightIcon,
-} from '@/lib/icons';
+import { TrashIcon, MagnifyingGlassIcon, ExclamationTriangleIcon, ArrowPathIcon, BookOpenIcon, SparklesIcon } from '@/lib/icons';
 import { toast } from 'react-hot-toast';
 
 interface Dependent {
@@ -60,13 +54,29 @@ interface MasterCurriculumRosterProps {
 }
 
 const KIND_LABEL: Record<string, string> = {
-  official_edition: 'Edition',
+  official_edition: 'Released copy',
   teaching_plan: 'Class plan',
-  delivery_record: 'Delivery weeks',
+  delivery_record: 'Weeks taught',
   delivery_schedule: 'Schedule',
-  school_adoption: 'Adoption',
-  offering_direction: 'Offering direction',
+  school_adoption: 'School using it',
+  offering_direction: 'Course setting',
 };
+
+const editionsOf = (item: any): any[] =>
+  Array.isArray(item.academic_curriculum_releases)
+    ? item.academic_curriculum_releases
+    : item.academic_curriculum_releases
+      ? [item.academic_curriculum_releases]
+      : [];
+const liveEditionOf = (item: any) =>
+  editionsOf(item)
+    .filter((edition) => edition?.status === 'published')
+    .sort((a, b) => String(b.academic_session ?? '').localeCompare(String(a.academic_session ?? '')))[0] ?? null;
+/** Can a school read it? The shared one is released; one school's own copy is shown or hidden. */
+const reaches = (item: any) => (item.school_id ? item.is_visible_to_school === true : !!liveEditionOf(item));
+
+const WHAT_HAPPENS: Record<string, string> = { unlinked: 'stays released', detached: 'kept', deleted: 'will be deleted' };
+const BUTTON = 'min-h-11 rounded-xl border border-border bg-background px-3.5 text-sm font-bold text-foreground hover:bg-muted disabled:opacity-50';
 
 export function MasterCurriculumRoster({
   curricula,
@@ -76,7 +86,7 @@ export function MasterCurriculumRoster({
   onCreateCurriculum,
 }: MasterCurriculumRosterProps) {
   const [search, setSearch] = useState('');
-  const [visibilityFilter, setVisibilityFilter] = useState<'all' | 'visible' | 'hidden'>('all');
+  const [visibilityFilter, setVisibilityFilter] = useState<'all' | 'released' | 'waiting'>('all');
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [deletingId, setDeletingId] = useState<string | null>(null);
   const [showResetModal, setShowResetModal] = useState(false);
@@ -98,7 +108,7 @@ export function MasterCurriculumRoster({
   const filtered = curricula.filter((item) => {
     const title = item.courses?.title || item.content?.description || 'Untitled Curriculum';
     const programName = item.courses?.programs?.name || '';
-    const schoolName = item.schools?.name || 'Platform Shared Template';
+    const schoolName = item.schools?.name || 'For all schools';
     const id = String(item.id || '');
     const q = search.toLowerCase().trim();
     const matchesSearch =
@@ -109,8 +119,7 @@ export function MasterCurriculumRoster({
       id.toLowerCase().includes(q);
 
     if (!matchesSearch) return false;
-    if (visibilityFilter === 'visible' && !item.is_visible_to_school) return false;
-    if (visibilityFilter === 'hidden' && item.is_visible_to_school) return false;
+    if (visibilityFilter !== 'all' && reaches(item) !== (visibilityFilter === 'released')) return false;
 
     return true;
   });
@@ -245,7 +254,7 @@ export function MasterCurriculumRoster({
 
   const handleBulkDeleteSelected = async () => {
     if (selectedIds.length === 0) return;
-    if (!window.confirm(`Delete ${selectedIds.length} selected curricula and everything using them?`)) return;
+    if (!window.confirm(`Delete ${selectedIds.length === 1 ? 'the curriculum you ticked' : `the ${selectedIds.length} curricula you ticked`} and everything using ${selectedIds.length === 1 ? 'it' : 'them'}? This includes class plans and records of weeks taught. This cannot be undone.`)) return;
 
     setIsProcessingBulk(true);
     setLastOpErrors(null);
@@ -352,9 +361,9 @@ export function MasterCurriculumRoster({
       const json = await res.json();
       if (!res.ok) throw new Error(json.error || 'Debris purge failed');
       toast.success(
-        `Purged ${json.purged_releases} orphan edition(s)` +
+        `Cleared ${json.purged_releases} released ${json.purged_releases === 1 ? 'copy' : 'copies'}` +
           (json.teaching_purged
-            ? ` · teaching: ${json.teaching_purged.lesson_plans || 0} plans, ${json.teaching_purged.lessons || 0} lessons, ${json.teaching_purged.assignments || 0} assignments, ${json.teaching_purged.flashcards || 0} flashcards`
+            ? `, ${json.teaching_purged.lesson_plans || 0} plans, ${json.teaching_purged.lessons || 0} lessons, ${json.teaching_purged.assignments || 0} assignments, ${json.teaching_purged.flashcards || 0} flashcards`
             : '')
       );
       setShowPurgeModal(false);
@@ -380,7 +389,7 @@ export function MasterCurriculumRoster({
         const json = await res.json();
         throw new Error(json.error || 'Failed to update visibility');
       }
-      toast.success(newStatus ? 'Curriculum published to school view' : 'Curriculum hidden from school view');
+      toast.success(newStatus ? 'The school can see it now' : 'It is hidden from the school');
       onRefresh();
     } catch (err: any) {
       toast.error(err.message || 'Failed to update visibility');
@@ -388,7 +397,7 @@ export function MasterCurriculumRoster({
   };
 
   const handleUnpublish = async (id: string) => {
-    if (!window.confirm('Unpublish and retire official editions linked to this curriculum?')) return;
+    if (!window.confirm('Take this back from schools?\n\nSchools and families will no longer see it, and no new class can start from it. Classes already teaching keep their plan. You can release it again.')) return;
     try {
       const res = await fetch('/api/curricula/unpublish', {
         method: 'POST',
@@ -396,12 +405,12 @@ export function MasterCurriculumRoster({
         body: JSON.stringify({ curriculum_id: id }),
       });
       const json = await res.json();
-      if (!res.ok) throw new Error(json.error || 'Unpublish failed');
-      toast.success('Curriculum edition unpublished and retired');
+      if (!res.ok) throw new Error(json.error || 'It was not taken back. Please try again.');
+      toast.success('It is taken back from schools');
       onRefresh();
       void loadBlockers(id);
     } catch (err: any) {
-      toast.error(err.message || 'Unpublish failed');
+      toast.error(err.message || 'It was not taken back. Please try again.');
     }
   };
 
@@ -415,57 +424,42 @@ export function MasterCurriculumRoster({
 
   return (
     <div className="space-y-4 animate-in fade-in duration-200">
-      {/* Compact single-surface toolbar (no duplicate hero header below Curriculum Builder bar) */}
-      <div className="rounded-2xl border border-border bg-card p-4 shadow-sm space-y-3">
-        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
-          <div className="relative flex-1 min-w-[220px]">
-            <MagnifyingGlassIcon className="w-4 h-4 text-muted-foreground absolute left-3.5 top-1/2 -translate-y-1/2" />
+      <div>
+        <div className="flex flex-col gap-3 lg:flex-row lg:items-center">
+          <div className="relative flex-1">
+            <MagnifyingGlassIcon className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
             <input
-              type="text"
-              aria-label="Search curricula"
-              placeholder="Search course, programme, or school…"
+              type="search"
+              aria-label="Search the library"
+              placeholder="Find a course or school"
               value={search}
               onChange={(e) => setSearch(e.target.value)}
-              className="w-full pl-10 pr-4 py-2 text-xs bg-background border border-border rounded-xl focus:outline-none focus:border-primary"
+              className="min-h-11 w-full rounded-xl border border-border bg-card pl-10 pr-4 text-base text-foreground placeholder:text-muted-foreground focus:border-primary focus:outline-none sm:text-sm"
             />
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
             {isAdmin && (
-              <div className="inline-flex items-center gap-1 bg-background border border-border rounded-xl p-1">
-                <button
-                  type="button"
-                  onClick={() => setVisibilityFilter('all')}
-                  className={`px-3 py-1.5 text-[10px] font-black uppercase tracking-wider rounded-lg transition-all ${
-                    visibilityFilter === 'all'
-                      ? 'bg-primary text-primary-foreground shadow-sm'
-                      : 'text-muted-foreground hover:text-foreground'
-                  }`}
-                >
-                  All ({curricula.length})
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setVisibilityFilter('visible')}
-                  className={`px-3 py-1.5 text-[10px] font-black uppercase tracking-wider rounded-lg transition-all ${
-                    visibilityFilter === 'visible'
-                      ? 'bg-emerald-700 text-white shadow-sm'
-                      : 'text-muted-foreground hover:text-foreground'
-                  }`}
-                >
-                  Visible ({curricula.filter((c) => c.is_visible_to_school).length})
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setVisibilityFilter('hidden')}
-                  className={`px-3 py-1.5 text-[10px] font-black uppercase tracking-wider rounded-lg transition-all ${
-                    visibilityFilter === 'hidden'
-                      ? 'bg-amber-800 text-white shadow-sm'
-                      : 'text-muted-foreground hover:text-foreground'
-                  }`}
-                >
-                  Hidden ({curricula.filter((c) => !c.is_visible_to_school).length})
-                </button>
+              <div className="flex w-full gap-1 rounded-xl bg-muted p-1 sm:w-auto">
+                {(
+                  [
+                    ['all', 'All', curricula.length],
+                    ['released', 'With schools', curricula.filter(reaches).length],
+                    ['waiting', 'Not yet', curricula.filter((item) => !reaches(item)).length],
+                  ] as const
+                ).map(([key, label, count]) => (
+                  <button
+                    key={key}
+                    type="button"
+                    aria-pressed={visibilityFilter === key}
+                    onClick={() => setVisibilityFilter(key)}
+                    className={`min-h-9 flex-1 whitespace-nowrap rounded-lg px-3 text-sm font-bold ${
+                      visibilityFilter === key ? 'bg-card text-foreground shadow-sm' : 'text-muted-foreground hover:text-foreground'
+                    }`}
+                  >
+                    {label} ({count})
+                  </button>
+                ))}
               </div>
             )}
 
@@ -474,29 +468,29 @@ export function MasterCurriculumRoster({
                 type="button"
                 onClick={handleBulkDeleteSelected}
                 disabled={isProcessingBulk}
-                className="py-2 px-3.5 bg-rose-700 hover:bg-rose-800 text-white font-bold text-xs rounded-xl transition-all shadow-sm flex items-center gap-1.5"
+                className="flex min-h-11 items-center gap-1.5 rounded-xl bg-rose-700 px-3.5 text-sm font-bold text-white hover:bg-rose-800 disabled:opacity-50"
               >
                 <TrashIcon className="w-3.5 h-3.5" />
-                Delete ({selectedIds.length})
+                Delete {selectedIds.length}
               </button>
             )}
 
             <button
               type="button"
               onClick={onRefresh}
-              className="px-3.5 py-2 text-xs font-bold bg-background border border-border text-foreground hover:bg-muted rounded-xl transition-colors flex items-center gap-1.5"
+              className={`flex items-center gap-1.5 ${BUTTON}`}
             >
               <ArrowPathIcon className="w-3.5 h-3.5 text-primary" /> Refresh
             </button>
 
             {isAdmin && (
               <details className="relative">
-                <summary className="cursor-pointer list-none rounded-xl border border-border bg-background px-3.5 py-2 text-xs font-bold text-foreground hover:bg-muted [&::-webkit-details-marker]:hidden">
-                  Maintenance
+                <summary className={`flex cursor-pointer list-none items-center [&::-webkit-details-marker]:hidden ${BUTTON}`}>
+                  Clean up
                 </summary>
-                <div className="absolute right-0 z-30 mt-2 w-64 space-y-2 rounded-2xl border border-border bg-card p-3 shadow-xl">
+                <div className="absolute left-0 z-30 mt-2 w-64 space-y-2 rounded-2xl border border-border bg-card p-3 shadow-xl">
                   <p className="text-xs leading-5 text-muted-foreground">
-                    Rare recovery and deletion tools. Normal curriculum work does not need these.
+                    Rarely needed.
                   </p>
                   <button
                     type="button"
@@ -525,7 +519,7 @@ export function MasterCurriculumRoster({
       {lastOpErrors && lastOpErrors.length > 0 && (
         <div className="rounded-2xl border border-rose-500/40 bg-rose-500/10 p-4 space-y-2">
           <p className="text-xs font-black uppercase tracking-wider text-rose-500">
-            Delete / wipe failures ({lastOpErrors.length})
+            Not deleted ({lastOpErrors.length})
           </p>
           <ul className="space-y-2 max-h-48 overflow-y-auto">
             {lastOpErrors.map((e) => (
@@ -557,14 +551,14 @@ export function MasterCurriculumRoster({
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div>
               <p className="text-xs font-black uppercase tracking-wider text-foreground">
-                Curriculum debris scan
+                Leftover records
               </p>
               <p className="text-xs text-muted-foreground mt-1">
                 {debrisTotal === 0
-                  ? 'No orphan editions or leftover teaching debris found.'
-                  : `${debris.orphan_releases} orphan edition(s), ${debris.delivery_schedules} schedule(s), ${debris.adoptions} adoption(s)` +
+                  ? 'Nothing is left over.'
+                  : `Records whose curriculum was deleted: ${debris.orphan_releases} released copies, ${debris.delivery_schedules} schedules, ${debris.adoptions} school links` +
                     (debris.teaching
-                      ? ` · teaching orphans: ${debris.teaching.lesson_plans} plans, ${debris.teaching.lessons} lessons, ${debris.teaching.assignments} assignments, ${debris.teaching.flashcards} flashcards, ${debris.teaching.exams} exams, ${debris.teaching.cbt_exams} CBT`
+                      ? `, ${debris.teaching.lesson_plans} class plans, ${debris.teaching.lessons} lessons, ${debris.teaching.assignments} assignments, ${debris.teaching.flashcards} practice cards, ${debris.teaching.exams + debris.teaching.cbt_exams} tests`
                       : '')}
               </p>
             </div>
@@ -599,7 +593,7 @@ export function MasterCurriculumRoster({
             debris.teaching_items?.lessons?.length) ? (
             <div className="space-y-2 pt-2 border-t border-border/60">
               <p className="text-[10px] font-black uppercase tracking-widest text-amber-700 dark:text-amber-300">
-                Orphan teaching artifacts
+                Lessons and class work left over
               </p>
               <ul className="space-y-1 max-h-40 overflow-y-auto text-xs">
                 {(debris.teaching_items?.lesson_plans || []).slice(0, 8).map((p: any) => (
@@ -654,320 +648,167 @@ export function MasterCurriculumRoster({
         </div>
       ) : (
         <div className="space-y-4">
-          <div className="flex items-center justify-between px-2">
-            <label className="flex items-center gap-2 text-xs font-bold text-muted-foreground cursor-pointer select-none">
+          {isAdmin && filtered.length > 1 && (
+            <label className="flex min-h-9 w-fit cursor-pointer select-none items-center gap-2.5 px-4 text-sm text-muted-foreground">
               <input
                 type="checkbox"
-                checked={selectedIds.length === filtered.length && filtered.length > 0}
+                checked={selectedIds.length === filtered.length}
                 onChange={toggleSelectAll}
-                className="rounded border-border accent-primary w-4 h-4"
+                className="h-4 w-4 rounded border-border accent-primary"
               />
-              Select All Shown ({filtered.length})
+              Tick all {filtered.length}
             </label>
-            <span className="text-[10px] font-black uppercase tracking-widest text-muted-foreground">
-              Showing {filtered.length} of {curricula.length} Records
-            </span>
-          </div>
+          )}
 
-          <div className="grid grid-cols-1 gap-4">
+          <ul className="space-y-3">
             {filtered.map((item) => {
-              const title = item.courses?.title || item.content?.description || 'Untitled Course Syllabus';
-              const programName = item.courses?.programs?.name || 'General Program';
-              const schoolName = item.schools?.name || 'Platform Shared Template';
-              const isVisible = item.is_visible_to_school;
+              const title = item.courses?.title || item.content?.course_title || 'Course without a name';
+              const programName = item.courses?.programs?.name || '';
               const terms = item.content?.terms ?? [];
+              const weeks = terms.reduce((sum: number, t: any) => sum + (t.weeks?.length ?? 0), 0);
               const isExpanded = expandedId === item.id;
               const isSelected = selectedIds.includes(item.id);
               const blockers = blockersById[item.id];
-
-              // A curriculum is only being taught from once it has a published edition. Until
-              // then it is a draft, however finished it looks — that distinction was invisible,
-              // so a freshly generated syllabus read exactly like a live one.
-              const editions = Array.isArray(item.academic_curriculum_releases)
-                ? item.academic_curriculum_releases
-                : item.academic_curriculum_releases
-                  ? [item.academic_curriculum_releases]
-                  : [];
-              const liveEdition = editions.find((e: any) => e?.status === 'published');
-              const withdrawnCount = editions.filter((e: any) => e?.status !== 'published').length;
+              const live = liveEditionOf(item);
+              const reached = reaches(item);
+              const takenBack = !item.school_id && !live && editionsOf(item).length > 0;
+              const status = item.school_id
+                ? reached
+                  ? 'The school can see it'
+                  : 'Hidden from the school'
+                : live
+                  ? `Released${live.academic_session ? ` for ${live.academic_session}` : ''}`
+                  : takenBack
+                    ? 'Taken back from schools'
+                    : 'Not released yet';
 
               return (
-                <div
-                  key={item.id}
-                  className={`relative overflow-hidden rounded-2xl border transition-all duration-300 ${
-                    isSelected
-                      ? 'bg-primary/5 border-primary shadow-md'
-                      : isVisible
-                      ? 'bg-card border-border hover:border-emerald-500/40 hover:shadow-lg'
-                      : 'bg-card/70 border-amber-500/30 hover:border-amber-500/60 hover:shadow-lg'
-                  }`}
-                >
-                  <div
-                    className={`absolute top-0 left-0 bottom-0 w-1.5 ${
-                      isVisible ? 'bg-gradient-to-b from-emerald-400 to-teal-600' : 'bg-gradient-to-b from-amber-400 to-orange-600'
-                    }`}
-                  />
-
-                  <div className="p-5 pl-7 space-y-4">
-                    <div className="flex flex-col md:flex-row items-start md:items-center justify-between gap-4">
-                      <div className="flex items-start gap-3 min-w-0 flex-1">
-                        {isAdmin && (
+                <li key={item.id} className={`rounded-2xl border bg-card ${isSelected ? 'border-primary' : 'border-border'}`}>
+                  <div className="flex flex-wrap items-center gap-x-3 gap-y-2 p-3 sm:flex-nowrap sm:p-4">
+                    {isAdmin && (
+                      <label className="flex h-11 w-7 shrink-0 cursor-pointer items-center">
                         <input
                           type="checkbox"
+                          aria-label={`Tick ${title}`}
                           checked={isSelected}
                           onChange={() => toggleSelect(item.id)}
-                          className="mt-1 rounded border-border accent-primary w-4 h-4"
+                          className="h-4 w-4 rounded border-border accent-primary"
                         />
-                        )}
-
-                        <div className="space-y-1.5 min-w-0 flex-1">
-                          <div className="flex flex-wrap items-center gap-2">
-                            <span className="text-[10px] font-black uppercase tracking-wider text-primary bg-primary/10 px-2.5 py-0.5 rounded-full border border-primary/20">
-                              {programName}
-                            </span>
-                            <span className="text-[10px] font-black uppercase tracking-wider text-foreground bg-muted px-2.5 py-0.5 rounded-full border border-border">
-                              v{item.version ?? 1}
-                            </span>
-
-                            {/* The one thing you need to know at a glance: is anyone teaching from this? */}
-                            {liveEdition ? (
-                              <span
-                                title={`Published for ${liveEdition.academic_session ?? 'the current session'} — schools can build class plans from it`}
-                                className="text-[10px] font-black uppercase tracking-wider text-emerald-700 dark:text-emerald-400 bg-emerald-500/10 px-2.5 py-0.5 rounded-full border border-emerald-500/30"
-                              >
-                                Published{liveEdition.academic_session ? ` · ${liveEdition.academic_session}` : ''}
-                              </span>
-                            ) : (
-                              <span
-                                title="Not published yet. Classes cannot teach from this until an edition is published."
-                                className="text-[10px] font-black uppercase tracking-wider text-amber-700 dark:text-amber-400 bg-amber-500/10 px-2.5 py-0.5 rounded-full border border-amber-500/30"
-                              >
-                                Draft — not published
-                              </span>
-                            )}
-
-                            {!liveEdition && withdrawnCount > 0 && (
-                              <span
-                                title="An earlier edition was published then withdrawn. Publishing again is allowed."
-                                className="text-[10px] font-black uppercase tracking-wider text-muted-foreground bg-muted px-2.5 py-0.5 rounded-full border border-border"
-                              >
-                                {withdrawnCount === 1 ? '1 withdrawn edition' : `${withdrawnCount} withdrawn editions`}
-                              </span>
-                            )}
-
-                            {isAdmin && (
-                            <button
-                              type="button"
-                              onClick={() => handleToggleVisibility(item)}
-                              className={`text-[9px] font-black uppercase tracking-widest px-3 py-1 rounded-full border transition-all flex items-center gap-1.5 shadow-sm ${
-                                isVisible
-                                  ? 'bg-emerald-500/10 text-emerald-700 dark:text-emerald-400 border-emerald-500/30 hover:bg-emerald-500/20'
-                                  : 'bg-amber-500/10 text-amber-700 dark:text-amber-400 border-amber-500/30 hover:bg-amber-500/20'
-                              }`}
-                            >
-                              <span className={`w-2 h-2 rounded-full ${isVisible ? 'bg-emerald-400 animate-pulse' : 'bg-amber-400'}`} />
-                              {isVisible ? 'Schools can see this' : 'Hidden from schools'}
-                            </button>
-                            )}
-                          </div>
-
-                          <h3 className="text-lg font-black text-foreground tracking-tight truncate">
-                            {title}
-                          </h3>
-
-                          <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
-                            <span className="flex items-center gap-1 font-bold">
-                              <BuildingOfficeIcon className="w-3.5 h-3.5 text-primary" />
-                              {schoolName}
-                            </span>
-                            <span>•</span>
-                            <span className="font-bold text-foreground">{terms.length} Academic Term(s)</span>
-                            <span>•</span>
-                            <span>
-                              Created {new Date(item.created_at).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' })}
-                            </span>
-                          </div>
-
-                        </div>
-                      </div>
-
-                      <div className="flex items-center gap-2 shrink-0 w-full md:w-auto justify-end">
-                        <button
-                          type="button"
-                          onClick={() => onSelectCurriculum(item)}
-                          className="px-4 py-2 bg-primary hover:bg-primary/90 text-primary-foreground font-black text-xs uppercase tracking-wider rounded-xl shadow-sm transition-all flex items-center gap-1.5"
-                        >
-                          <BookOpenIcon className="w-3.5 h-3.5" />
-                          {isAdmin ? 'Open Builder' : 'Open Weekly Guide'}
-                        </button>
-
-                        <button
-                          type="button"
-                          onClick={() => toggleExpand(item.id)}
-                          className="p-2.5 border border-border text-muted-foreground hover:text-foreground bg-muted/20 hover:bg-muted/50 rounded-xl transition-all"
-                          title={isAdmin ? 'Show terms and blockers' : 'Quick preview of terms'}
-                        >
-                          {isExpanded ? <ChevronDownIcon className="w-4 h-4" /> : <ChevronRightIcon className="w-4 h-4" />}
-                        </button>
-
-                        {isAdmin && (
-                          <>
-                            <button
-                              type="button"
-                              onClick={() => handleUnpublish(item.id)}
-                              className="px-3 py-2 bg-amber-700/10 text-amber-700 dark:text-amber-400 hover:bg-amber-800 hover:text-white border border-amber-500/30 font-bold text-xs rounded-xl transition-all flex items-center gap-1"
-                              title="Unpublish & Retire this official release"
-                            >
-                              <EyeSlashIcon className="w-3.5 h-3.5" /> Unpublish
-                            </button>
-
-                            <button
-                              type="button"
-                              onClick={() => handleDeleteItem(item.id)}
-                              disabled={deletingId === item.id}
-                              className="p-2.5 bg-rose-700/10 text-rose-700 dark:text-rose-400 hover:bg-rose-700 hover:text-white border border-rose-500/30 rounded-xl transition-all disabled:opacity-50"
-                              title="Delete this curriculum"
-                            >
-                              <TrashIcon className="w-4 h-4" />
-                            </button>
-                          </>
-                        )}
-                      </div>
-                    </div>
-
-                    {isExpanded && (
-                      <div className="mt-4 pt-4 border-t border-border/60 space-y-4 animate-in fade-in">
-                        <div className="bg-muted/20 rounded-xl p-4 space-y-3">
-                          <p className="text-xs font-black text-foreground uppercase tracking-wider">
-                            Terms and weekly lessons
-                          </p>
-                          <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
-                            {terms.map((t: any) => (
-                              <div key={t.term} className="bg-card border border-border p-3.5 rounded-xl space-y-1.5 shadow-sm">
-                                <div className="flex items-center justify-between">
-                                  <span className="text-[10px] font-black text-brand-red-600 uppercase tracking-widest">
-                                    Term {t.term} {t.title ? `· ${t.title}` : ''}
-                                  </span>
-                                  <CheckCircleIcon className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
-                                </div>
-                                <p className="text-xs font-bold text-foreground truncate">
-                                  {(t.weeks ?? []).length} weeks planned
-                                </p>
-                                <div className="space-y-1 border-t border-border/40 pt-2 text-[11px] text-muted-foreground">
-                                  {(t.weeks ?? []).map((w: any) => (
-                                    <p key={w.week} className="truncate">
-                                      <span className="font-bold text-foreground">W{w.week}:</span> {w.topic || w.type}
-                                    </p>
-                                  ))}
-                                </div>
-                              </div>
-                            ))}
-                          </div>
-                          {!isAdmin && (
-                            <div className="flex flex-wrap items-center gap-3 pt-1">
-                              <button
-                                type="button"
-                                onClick={() => onSelectCurriculum(item)}
-                                className="text-xs font-bold text-primary hover:underline"
-                              >
-                                Open full weekly lesson guides →
-                              </button>
-                              <span className="text-muted-foreground/40">·</span>
-                              <Link
-                                href="/dashboard/classes"
-                                className="inline-flex text-xs font-bold text-muted-foreground hover:text-foreground hover:underline"
-                              >
-                                Teach from My Classes
-                              </Link>
-                            </div>
-                          )}
-                        </div>
-
-                        {(isAdmin || liveEdition) && (
-                          <div className={`rounded-xl p-4 space-y-3 border ${
-                            liveEdition
-                              ? 'bg-muted/20 border-border'
-                              : 'bg-rose-500/5 border-rose-500/20'
-                          }`}>
-                            <div className="flex flex-wrap items-center justify-between gap-2">
-                              <p className={`text-xs font-black uppercase tracking-wider ${
-                                liveEdition ? 'text-foreground' : 'text-rose-500'
-                              }`}>
-                                {liveEdition ? 'Where this is being taught' : 'What is still using this'}
-                              </p>
-                              <button
-                                type="button"
-                                onClick={() => void loadBlockers(item.id)}
-                                className="text-[10px] font-bold uppercase tracking-wider px-2 py-1 border border-border rounded-lg hover:bg-muted"
-                              >
-                                Check again
-                              </button>
-                            </div>
-
-                            {blockers?.loading && (
-                              <p className="text-xs text-muted-foreground">Checking…</p>
-                            )}
-                            {blockers?.error && (
-                              <p className="text-xs text-rose-500">{blockers.error}</p>
-                            )}
-                            {!blockers?.loading && blockers?.dependents?.length === 0 && !blockers?.error && (
-                              liveEdition ? (
-                                <p className="text-xs text-muted-foreground">
-                                  Published, but no class is teaching from it yet. A class picks it up
-                                  once its class plan is prepared for the term.
-                                </p>
-                              ) : (
-                                <p className="text-xs text-emerald-600 font-bold">
-                                  Nothing is using this curriculum. It is safe to delete.
-                                </p>
-                              )
-                            )}
-                            {(blockers?.dependents?.length || 0) > 0 && (
-                              <ul className="space-y-2 max-h-64 overflow-y-auto">
-                                {blockers!.dependents.map((d) => (
-                                  <li
-                                    key={`${d.kind}-${d.id}`}
-                                    className="bg-card border border-border rounded-xl px-3 py-2 text-xs space-y-1"
-                                  >
-                                    <div className="flex flex-wrap items-center gap-2 justify-between">
-                                      <span className="font-bold text-foreground">{d.label}</span>
-                                      <span className="text-[9px] font-black uppercase tracking-wider px-2 py-0.5 rounded-full bg-muted text-muted-foreground">
-                                        {KIND_LABEL[d.kind] || d.kind} · {d.onCleanup}
-                                      </span>
-                                    </div>
-                                    <p className="text-muted-foreground">{d.detail}</p>
-                                    {d.href && (
-                                      <a
-                                        href={d.href}
-                                        className="inline-flex items-center gap-1 text-primary font-bold hover:underline"
-                                      >
-                                        <ArrowRightIcon className="w-3 h-3" /> Open
-                                      </a>
-                                    )}
-                                  </li>
-                                ))}
-                              </ul>
-                            )}
-
-                            {isAdmin && (blockers?.dependents?.length || 0) > 0 && (
-                              <button
-                                type="button"
-                                onClick={() => handleDeleteItem(item.id, true)}
-                                disabled={deletingId === item.id}
-                                className="w-full py-2.5 bg-rose-700 hover:bg-rose-800 text-white text-xs font-black uppercase tracking-wider rounded-xl disabled:opacity-50"
-                              >
-                                {deletingId === item.id ? 'Cleaning…' : 'Clean blockers and delete'}
-                              </button>
-                            )}
-                          </div>
-                        )}
-                      </div>
+                      </label>
                     )}
+                    <div className="min-w-0 flex-1 basis-3/4 sm:basis-auto">
+                      <h3 className="text-base font-bold leading-6 text-foreground">{title}</h3>
+                      <p className="text-sm leading-6 text-muted-foreground">
+                        {[
+                          programName,
+                          item.school_id ? `Only for ${item.schools?.name ?? 'one school'}` : 'For all schools',
+                          `${terms.length} ${terms.length === 1 ? 'term' : 'terms'}, ${weeks} weeks`,
+                        ]
+                          .filter(Boolean)
+                          .join(' · ')}
+                      </p>
+                      <p className={`text-sm font-bold ${reached ? 'text-emerald-700 dark:text-emerald-400' : 'text-amber-800 dark:text-amber-300'}`}>{status}</p>
+                    </div>
+                    <div className="flex w-full gap-2 sm:w-auto">
+                      <button
+                        type="button"
+                        onClick={() => onSelectCurriculum(item)}
+                        className="min-h-11 flex-1 rounded-xl bg-primary px-4 text-sm font-bold text-primary-foreground hover:opacity-90"
+                      >
+                        Open
+                      </button>
+                      <button type="button" aria-expanded={isExpanded} onClick={() => toggleExpand(item.id)} className={`flex-1 ${BUTTON}`}>
+                        {isExpanded ? 'Close' : 'Details'}
+                      </button>
+                    </div>
                   </div>
-                </div>
+
+                  {isExpanded && (
+                    <div className="space-y-4 border-t border-border p-4 text-sm">
+                      <div className="grid gap-3 md:grid-cols-3">
+                        {terms.map((t: any, termIndex: number) => (
+                          <details key={`${t.year ?? 1}-${t.term}-${termIndex}`} className="rounded-xl border border-border p-3">
+                            <summary className="min-h-6 cursor-pointer font-bold text-foreground">
+                              {Number(t.year ?? 1) > 1 ? `Year ${t.year}, ` : ''}
+                              {['', 'First Term', 'Second Term', 'Third Term'][Number(t.term)] ?? `Part ${t.term}`}: {(t.weeks ?? []).length} weeks
+                            </summary>
+                            <ol className="mt-2 space-y-1 leading-5 text-muted-foreground">
+                              {(t.weeks ?? []).map((w: any) => (
+                                <li key={w.week}>
+                                  {w.week}. {w.topic || w.title || 'No topic yet'}
+                                </li>
+                              ))}
+                            </ol>
+                          </details>
+                        ))}
+                      </div>
+
+                      <div className="space-y-2">
+                        <div className="flex items-center justify-between gap-3">
+                          <p className="font-bold text-foreground">Who is using it</p>
+                          <button type="button" onClick={() => void loadBlockers(item.id)} className="min-h-11 font-bold text-primary hover:underline">
+                            Check again
+                          </button>
+                        </div>
+                        {blockers?.loading && <p className="text-muted-foreground">Checking…</p>}
+                        {blockers?.error && <p className="text-rose-700 dark:text-rose-300">{blockers.error}</p>}
+                        {!blockers?.loading && !blockers?.error && blockers?.dependents?.length === 0 && (
+                          <p className="text-muted-foreground">
+                            {live ? 'It is released, but no class is teaching from it yet.' : 'No class or school is using it.'}
+                          </p>
+                        )}
+                        {(blockers?.dependents?.length || 0) > 0 && (
+                          <ul className="max-h-72 divide-y divide-border overflow-y-auto rounded-xl border border-border">
+                            {blockers!.dependents.map((d) => (
+                              <li key={`${d.kind}-${d.id}`} className="flex flex-wrap items-center justify-between gap-x-4 px-3 py-2">
+                                <span className="min-w-0 flex-1 basis-60">
+                                  <span className="font-bold text-foreground">{d.label}</span>
+                                  <span className="block leading-5 text-muted-foreground">
+                                    {KIND_LABEL[d.kind] || 'Record'}: {d.detail}. If you delete the curriculum, this {WHAT_HAPPENS[d.onCleanup] ?? 'may change'}.
+                                  </span>
+                                </span>
+                                {d.href && (
+                                  <Link href={d.href} className="inline-flex min-h-11 items-center font-bold text-primary hover:underline">
+                                    Open
+                                  </Link>
+                                )}
+                              </li>
+                            ))}
+                          </ul>
+                        )}
+                      </div>
+
+                      {isAdmin && (
+                        <div className="flex flex-wrap gap-2 border-t border-border pt-4">
+                          {item.school_id ? (
+                            <button type="button" onClick={() => void handleToggleVisibility(item)} className={BUTTON}>
+                              {reached ? 'Hide it from the school' : 'Show it to the school'}
+                            </button>
+                          ) : (
+                            live && (
+                              <button type="button" onClick={() => void handleUnpublish(item.id)} className={BUTTON}>
+                                Take it back from schools
+                              </button>
+                            )
+                          )}
+                          <button
+                            type="button"
+                            onClick={() => {
+                              if (window.confirm(`Delete ${title}?\n\nIf anything still uses it, you will see what before it goes.`)) void handleDeleteItem(item.id);
+                            }}
+                            disabled={deletingId === item.id}
+                            className="min-h-11 rounded-xl border border-border bg-background px-3.5 text-sm font-bold text-rose-700 hover:bg-muted disabled:opacity-50 dark:text-rose-300"
+                          >
+                            {deletingId === item.id ? 'Deleting…' : 'Delete'}
+                          </button>
+                        </div>
+                      )}
+                    </div>
+                  )}
+                </li>
               );
             })}
-          </div>
+          </ul>
         </div>
       )}
 
@@ -1034,7 +875,7 @@ export function MasterCurriculumRoster({
             <h3 className="text-lg font-black uppercase tracking-tight text-foreground">Clear leftovers</h3>
             <p className="text-xs text-muted-foreground leading-relaxed">
               Removes lessons, assignments, flashcards and exams whose curriculum no longer exists.
-              Nothing still in use is touched.
+              Nothing still in use is touched. Type PURGE to confirm.
             </p>
             <input
               type="text"
@@ -1060,7 +901,7 @@ export function MasterCurriculumRoster({
                 disabled={purgeConfirm.trim() !== 'PURGE' || isProcessingBulk}
                 className="flex-1 py-3 bg-amber-700 hover:bg-amber-700 disabled:opacity-50 text-white text-xs font-black uppercase tracking-wider rounded-xl"
               >
-                {isProcessingBulk ? 'Purging…' : 'Confirm Purge'}
+                {isProcessingBulk ? 'Clearing…' : 'Clear them'}
               </button>
             </div>
           </div>

@@ -1,5 +1,7 @@
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { editionInUse, releaseHeadline, releaseNote, releaseStep, releaseTermRows, termToRelease } from './release-plan';
+import { editionInUse, releaseHeadline, releaseNote, releaseStep, releaseTermRows, releasedCopies, termToRelease } from './release-plan';
 import { describeWriting, getCurriculumGenerationDefaults } from './generationDefaults';
 import { schoolsToCatchUp } from '../server/curriculum-upkeep';
 
@@ -103,5 +105,31 @@ describe('writing more topics', () => {
     const ten = { terms: [{ weeks: Array.from({ length: 10 }) }] };
     expect(getCurriculumGenerationDefaults({ content: ten }).weeksPerTerm).toBe('10');
     expect(getCurriculumGenerationDefaults({}).weeksPerTerm).toBe('8');
+  });
+});
+
+describe('what schools and families read', () => {
+  const release = (id: string, source: string | null, n: number, day: string) => ({ id, source_curriculum_id: source, release_number: n, published_at: day });
+  const releases = [release('old', 'python', 2, '2026-08-02'), release('new', 'python', 3, '2026-08-10'), release('other', 'scratch', 1, '2026-08-01'), release('loose', null, 1, '2026-01-01')];
+
+  it('is the copy their school was given, even when a newer one is out', () => {
+    expect(releasedCopies(releases, [{ release_id: 'old', effective_term_number: 1 }]).get('python')).toBe('old');
+  });
+
+  it('is the newest release when their school was given none', () => {
+    const map = releasedCopies(releases, []);
+    expect(map.get('python')).toBe('new');
+    expect(map.get('scratch')).toBe('other');
+    expect(map.size).toBe(2);
+  });
+
+  it('has nothing for a curriculum the office has not released', () => {
+    expect(releasedCopies(releases, []).has('robots')).toBe(false);
+  });
+
+  it('never sends the working copy from the shared list', () => {
+    const route = readFileSync(join(process.cwd(), 'src/app/api/curricula/route.ts'), 'utf8');
+    expect(route).toContain('const content = contentOf.get(releaseFor.get(row.id));');
+    expect(route).toContain('return content ? [{ ...row, content }] : [];');
   });
 });

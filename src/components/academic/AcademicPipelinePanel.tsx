@@ -8,6 +8,7 @@
  */
 import { useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
+import { RELEASE_PATH } from '@/lib/curriculum/href';
 import { ArrowPathIcon, ExclamationTriangleIcon } from '@/lib/icons';
 
 type Step = { key: string; label: string; count: number; detail: string };
@@ -267,10 +268,10 @@ export function AcademicPipelinePanel({
                 ))}
               </ul>
               <Link
-                href="/dashboard/academic/rollout"
+                href={RELEASE_PATH}
                 className="mt-3 inline-flex rounded-xl bg-primary px-4 py-2 text-xs font-black text-primary-foreground hover:bg-primary/90"
               >
-                Go to rollout
+                Release it
               </Link>
             </div>
           )}

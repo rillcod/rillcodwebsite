@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { RELEASE_PATH } from "@/lib/curriculum/href";
 
 /**
  * The academic approval gates live on different pages. One nav strip so teachers
@@ -31,14 +32,14 @@ export function ApprovalGateNav({
       ? "Release prepared weekly lessons, slides, and homework so students can see them."
       : current === "plans"
         ? "Publish draft class teaching plans so they are active for delivery."
-        : "Certify and roll out official curriculum editions across schools.";
+        : "Release the curriculum to schools.";
 
   return (
     <div className="space-y-1.5">
       <nav aria-label="Approval queues" className="flex flex-wrap gap-2">
         {item("/dashboard/teaching/approvals", "weeks", "Week drafts")}
         {item("/dashboard/lesson-plans/approvals", "plans", "Class plans")}
-        {item("/dashboard/academic/rollout", "editions", "Curriculum editions")}
+        {item(RELEASE_PATH, "editions", "Curriculum release")}
       </nav>
       <p className="text-[11px] text-muted-foreground">{hint}</p>
     </div>

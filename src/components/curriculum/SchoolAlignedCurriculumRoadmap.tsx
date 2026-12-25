@@ -166,34 +166,34 @@ export function SchoolAlignedCurriculumRoadmap({
         <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
           <div className="min-w-0 space-y-1">
             <div className="flex flex-wrap items-center gap-2">
-              <span className="inline-flex items-center gap-1.5 rounded-full border border-primary/25 bg-primary/10 px-2.5 py-0.5 text-[10px] font-black uppercase tracking-wider text-primary">
+              <span className="inline-flex items-center gap-1.5 rounded-full border border-primary/25 bg-primary/10 px-2.5 py-0.5 text-xs font-bold text-primary">
                 <CalendarDaysIcon className="h-3.5 w-3.5" />
-                School Calendar Aligned
+                Dates
               </span>
               <span className="text-xs font-bold text-foreground">
-                {schoolName || 'Standard Academic Calendar'} · {roadmap.baseAcademicSession}
+                {schoolName || 'Usual school calendar'} · {roadmap.baseAcademicSession}
               </span>
               {!roadmap.isCohortFormat && (
                 <span className="rounded-md border border-border bg-muted/50 px-2 py-0.5 text-[11px] font-medium text-muted-foreground">
                   Starts {NG_TERM_NAME[roadmap.entryTerm] ?? `Term ${roadmap.entryTerm}`}
-                  {roadmap.entryWeek > 1 ? `, School Week ${roadmap.entryWeek}` : ''}
+                  {roadmap.entryWeek > 1 ? `, week ${roadmap.entryWeek}` : ''}
                   {roadmap.sessionsPerWeek > 1
-                    ? ` · ${roadmap.sessionsPerWeek} sessions/wk`
+                    ? `, ${roadmap.sessionsPerWeek} lessons a week`
                     : ''}
                 </span>
               )}
             </div>
             <p className="text-xs text-muted-foreground">
-              Full curriculum scope:{' '}
+              The whole course:{' '}
               <strong className="text-foreground">
                 {roadmap.years.length > 1
-                  ? `${roadmap.years.length} Years · `
+                  ? `${roadmap.years.length} years, `
                   : ''}
-                {roadmap.totalTerms} {roadmap.isCohortFormat ? 'Modules' : 'Terms'} ·{' '}
-                {roadmap.totalWeeks} Weeks
+                {roadmap.totalTerms} {roadmap.isCohortFormat ? (roadmap.totalTerms === 1 ? 'part' : 'parts') : roadmap.totalTerms === 1 ? 'term' : 'terms'},{' '}
+                {roadmap.totalWeeks} weeks
               </strong>
               {!roadmap.isCohortFormat &&
-                ' — mapped to each school term and Monday–Friday teaching week.'}
+                ', Monday to Friday of each school week.'}
             </p>
           </div>
 
@@ -224,7 +224,7 @@ export function SchoolAlignedCurriculumRoadmap({
                   className="bg-transparent text-xs font-bold text-foreground focus:outline-none max-w-[220px] truncate py-0.5 cursor-pointer"
                 >
                   {allowPlatformOption && (
-                    <option value="platform">Standard Nigerian Calendar</option>
+                    <option value="platform">Usual school calendar</option>
                   )}
                   {schools.map((s) => (
                     <option key={s.id} value={s.id}>
@@ -239,10 +239,10 @@ export function SchoolAlignedCurriculumRoadmap({
               <button
                 type="button"
                 onClick={jumpToCurrentWeek}
-                className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-700 hover:bg-emerald-800 px-3 py-2 text-xs font-black uppercase tracking-wider text-white transition-colors"
+                className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-700 hover:bg-emerald-800 px-3 py-2 text-sm font-bold text-white transition-colors"
               >
                 <span className="h-1.5 w-1.5 rounded-full bg-white" />
-                This week (W{roadmap.currentFocus.week})
+                Go to this week
               </button>
             )}
           </div>
@@ -281,7 +281,7 @@ export function SchoolAlignedCurriculumRoadmap({
               </>
             ) : (
               <span className="text-xs font-bold text-muted-foreground">
-                Showing complete course sequence ({roadmap.totalWeeks} weeks)
+                All {roadmap.totalWeeks} weeks
               </span>
             )}
           </div>
@@ -291,7 +291,7 @@ export function SchoolAlignedCurriculumRoadmap({
             onClick={() => setExpandAllWeeks((v) => !v)}
             className="text-xs font-bold text-primary hover:underline"
           >
-            {expandAllWeeks ? 'Collapse week details' : 'Expand all week details'}
+            {expandAllWeeks ? 'Close all weeks' : 'Open all weeks'}
           </button>
         </div>
       </section>
@@ -319,14 +319,14 @@ export function SchoolAlignedCurriculumRoadmap({
                   <div className="min-w-0 space-y-1">
                     <div className="flex flex-wrap items-center gap-2">
                       {!roadmap.isCohortFormat && (
-                        <span className="rounded-md bg-primary/10 px-2 py-0.5 text-[10px] font-black uppercase tracking-wider text-primary">
+                        <span className="rounded-md bg-primary/10 px-2 py-0.5 text-xs font-bold text-primary">
                           {humanProgrammeYear(term.programmeYear)} · Term {term.programmeTerm}
                           {term.programmeTheme ? ` (${term.programmeTheme})` : ''}
                         </span>
                       )}
                       {term.isCurrentTerm && (
-                        <span className="rounded-full bg-emerald-700 px-2.5 py-0.5 text-[10px] font-black uppercase tracking-wider text-white">
-                          Current School Term
+                        <span className="rounded-full bg-emerald-700 px-2.5 py-0.5 text-xs font-bold text-white">
+                          This term
                         </span>
                       )}
                       <span className="text-xs font-bold text-muted-foreground">
@@ -352,8 +352,8 @@ export function SchoolAlignedCurriculumRoadmap({
                             }
                           >
                             {missing > 0
-                              ? `${missing} without teaching content`
-                              : 'all weeks have teaching content'}
+                              ? `${missing} with no lesson yet`
+                              : 'every week has a lesson'}
                           </span>
                         </>
                       )}
@@ -370,8 +370,8 @@ export function SchoolAlignedCurriculumRoadmap({
                 <div className="border-t border-border p-3 sm:p-4 space-y-3">
                   {term.objectives.length > 0 && (
                     <div className="rounded-xl border border-border/70 bg-muted/30 px-3.5 py-2.5">
-                      <p className="text-[10px] font-black uppercase tracking-widest text-muted-foreground mb-1.5">
-                        Term learning goals
+                      <p className="text-xs font-bold text-muted-foreground mb-1.5">
+                        What learners gain
                       </p>
                       <ul className="grid gap-1.5 sm:grid-cols-2 text-xs text-foreground/85">
                         {term.objectives.map((obj, idx) => (
@@ -425,7 +425,7 @@ export function SchoolAlignedCurriculumRoadmap({
 
                                 <div className="min-w-0 flex-1">
                                   <div className="flex flex-wrap items-center gap-1.5 mb-0.5">
-                                    <span className="text-[10px] font-black uppercase tracking-wider text-muted-foreground">
+                                    <span className="text-xs font-bold text-muted-foreground">
                                       Week {week.week}
                                     </span>
                                     {week.calendarWeek !== week.week && (
@@ -439,13 +439,13 @@ export function SchoolAlignedCurriculumRoadmap({
                                       </span>
                                     )}
                                     <span
-                                      className={`inline-flex items-center gap-1 rounded border px-1.5 py-0.5 text-[9px] font-black uppercase tracking-wider ${meta.cls}`}
+                                      className={`inline-flex items-center gap-1 rounded border px-1.5 py-0.5 text-xs font-bold ${meta.cls}`}
                                     >
                                       <MetaIcon className="h-3 w-3" />
                                       {meta.label}
                                     </span>
                                     {isCurrent && (
-                                      <span className="rounded-full bg-emerald-700 px-2 py-0.5 text-[9px] font-black uppercase tracking-wider text-white">
+                                      <span className="rounded-full bg-emerald-700 px-2 py-0.5 text-xs font-bold text-white">
                                         This week
                                       </span>
                                     )}
@@ -477,8 +477,8 @@ export function SchoolAlignedCurriculumRoadmap({
                                       aria-label="Plan included"
                                     />
                                   ) : (
-                                    <span className="rounded-md border border-amber-500/40 bg-amber-500/10 px-2 py-0.5 text-[10px] font-black uppercase tracking-wide text-amber-700 dark:text-amber-400">
-                                      No teaching content
+                                    <span className="rounded-md border border-amber-500/40 bg-amber-500/10 px-2 py-0.5 text-xs font-bold text-amber-700 dark:text-amber-400">
+                                      No lesson yet
                                     </span>
                                   )}
                                   {onOpenWeekInBuilder && (
@@ -535,8 +535,8 @@ function WeekFullScopeDetails({
     <div className="border-t border-border/70 bg-card/60 px-3.5 py-3.5 sm:px-5 space-y-3 text-xs sm:text-sm">
       {week.subtopics.length > 0 && (
         <div>
-          <p className="text-[10px] font-black uppercase tracking-widest text-muted-foreground mb-1">
-            Focus areas &amp; subtopics
+          <p className="text-xs font-bold text-muted-foreground mb-1">
+            Points to teach
           </p>
           <div className="flex flex-wrap gap-1.5">
             {week.subtopics.map((sub, i) => (
@@ -555,8 +555,8 @@ function WeekFullScopeDetails({
         <div className="grid gap-3 md:grid-cols-2">
           {lp.objectives && lp.objectives.length > 0 && (
             <div className="rounded-xl border border-border/70 bg-background p-3">
-              <p className="text-[10px] font-black uppercase tracking-widest text-primary mb-1.5">
-                Learning objectives
+              <p className="text-xs font-bold text-primary mb-1.5">
+                Learners will be able to
               </p>
               <ul className="space-y-1 text-xs text-foreground/90">
                 {lp.objectives.map((obj, i) => (
@@ -571,7 +571,7 @@ function WeekFullScopeDetails({
 
           {lp.student_activities && lp.student_activities.length > 0 && (
             <div className="rounded-xl border border-border/70 bg-background p-3">
-              <p className="text-[10px] font-black uppercase tracking-widest text-primary mb-1.5">
+              <p className="text-xs font-bold text-primary mb-1.5">
                 {audienceIsLearner ? 'What you will build & practise' : 'Learner activities'}
               </p>
               <ul className="space-y-1 text-xs text-foreground/90">
@@ -587,8 +587,8 @@ function WeekFullScopeDetails({
 
           {!audienceIsLearner && lp.teacher_activities && lp.teacher_activities.length > 0 && (
             <div className="rounded-xl border border-border/70 bg-background p-3 md:col-span-2">
-              <p className="text-[10px] font-black uppercase tracking-widest text-muted-foreground mb-1.5">
-                Teacher delivery steps
+              <p className="text-xs font-bold text-muted-foreground mb-1.5">
+                What the teacher does
               </p>
               <ul className="grid gap-1 sm:grid-cols-2 text-xs text-foreground/85">
                 {lp.teacher_activities.map((act, i) => (
@@ -603,8 +603,8 @@ function WeekFullScopeDetails({
 
           {lp.classwork && (lp.classwork.title || lp.classwork.instructions) && (
             <div className="rounded-xl border border-border/70 bg-background p-3">
-              <p className="text-[10px] font-black uppercase tracking-widest text-muted-foreground">
-                Hands-on classwork
+              <p className="text-xs font-bold text-muted-foreground">
+                Class work
               </p>
               {lp.classwork.title && (
                 <p className="text-xs font-black text-foreground mt-0.5">{lp.classwork.title}</p>
@@ -617,7 +617,7 @@ function WeekFullScopeDetails({
 
           {lp.assignment && (lp.assignment.title || lp.assignment.instructions) && (
             <div className="rounded-xl border border-sky-500/25 bg-sky-500/5 p-3">
-              <p className="text-[10px] font-black uppercase tracking-widest text-sky-700 dark:text-sky-300">
+              <p className="text-xs font-bold text-sky-700 dark:text-sky-300">
                 Assignment
               </p>
               {lp.assignment.title && (
@@ -633,7 +633,7 @@ function WeekFullScopeDetails({
             <div className="rounded-xl border border-primary/25 bg-primary/5 p-3 md:col-span-2">
               <div className="flex items-center gap-1.5">
                 <AcademicCapIcon className="h-3.5 w-3.5 text-primary" />
-                <p className="text-[10px] font-black uppercase tracking-widest text-primary">
+                <p className="text-xs font-bold text-primary">
                   Practical project
                 </p>
               </div>
@@ -650,7 +650,7 @@ function WeekFullScopeDetails({
 
       {ap && (
         <div className="rounded-xl border border-amber-500/30 bg-amber-500/5 p-3 space-y-1.5">
-          <p className="text-[10px] font-black uppercase tracking-widest text-amber-800 dark:text-amber-300">
+          <p className="text-xs font-bold text-amber-800 dark:text-amber-300">
             {ap.title || 'Assessment checkpoint'}
             {ap.format ? ` · ${ap.format}` : ''}
             {ap.duration_minutes ? ` · ${ap.duration_minutes} mins` : ''}

@@ -75,6 +75,6 @@ describe('looking ahead to next term', () => {
   it('names each course with nothing released, and how many classes wait for it', () => {
     const terms = (...numbers: number[]) => numbers.map((term) => ({ term, weeks: [{ week: 1, topic: 'A' }] }));
     const one = (courseId: string, covered: number[]) => ({ courseId, courseTitle: courseId, terms: terms(...covered) });
-    expect(nextTermGaps([one('Python', [1, 2, 3]), one('Scratch', [1]), one('Scratch', [1])], 2)).toEqual([{ courseTitle: 'Scratch', classes: 2 }]);
+    expect(nextTermGaps([one('Python', [1, 2, 3]), one('Scratch', [1]), one('Scratch', [1])], 2)).toEqual([{ courseId: 'Scratch', courseTitle: 'Scratch', classes: 2 }]);
   });
 });

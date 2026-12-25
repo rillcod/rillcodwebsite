@@ -19,17 +19,25 @@ describe('curriculum overview experience', () => {
   it('uses a plain overview name and removes internal dependency-map language', () => {
     expect(builder).toContain('Overview');
     expect(builder).toContain('Curriculum builder');
-    expect(builder).toContain('Library ({allCurricula.length})');
+    expect(builder).toContain('Manage everything written ({allCurricula.length})');
     expect(builder).toContain('Course map');
     expect(overview).toContain('Curriculum overview');
     expect(overview).not.toContain('Building Block Inspector');
     expect(overview).not.toContain('5-Tier Dependency Map');
   });
 
-  it('keeps reuse intelligence in the optional guide instead of crowding the builder', () => {
+  it('keeps the useful tools inside the job they help with', () => {
     expect(builder).toContain('Write the topics once');
-    expect(builder).toContain('copies proven material first');
-    expect(builder).toContain('generates only genuine gaps');
+    expect(builder).toContain('Our ready topics');
+    expect(builder).toContain('<ClassProgress');
+    expect(builder).toContain('reviewInNextLesson(skippedWeeks)');
+    expect(builder).toContain('Make a copy for one school');
+  });
+
+  it('writes and releases a course in one place, listed once', () => {
+    expect(builder).toContain('<ReleaseWorkspace');
+    expect(builder).toContain('unwrittenShown.map');
+    expect(builder).not.toContain('/dashboard/academic/rollout');
   });
 
   it('shows every curriculum week using the page scroll', () => {

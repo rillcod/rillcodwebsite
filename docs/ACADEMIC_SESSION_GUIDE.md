@@ -238,7 +238,7 @@ Start here, in this order:
 | Terminal version | `scripts/correct-academic-session.ts` |
 | Session identity helpers | `src/lib/reports/academic-period.ts` |
 | Publishing a curriculum | `src/app/api/curriculum-studio/official-directions/route.ts` |
-| Rollout screen | `src/app/dashboard/academic/rollout/page.tsx` |
+| Release part of the builder | `src/components/curriculum/ReleaseWorkspace.tsx` |
 
 `academic_terms` is the single source of truth for every year-and-term pair.
 Nothing should invent its own.

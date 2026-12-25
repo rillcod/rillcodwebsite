@@ -38,10 +38,10 @@ describe("curriculum href helpers", () => {
 
   it("builds academic stage links with context", () => {
     expect(buildCertifyHref({ curriculumId: "cur1", courseId: "c1" })).toBe(
-      "/dashboard/academic/rollout?curriculum_id=cur1&course_id=c1"
+      "/dashboard/academic/build?course=c1&view=release"
     );
     expect(buildDistributeHref({ courseId: "c1" })).toBe(
-      "/dashboard/academic/rollout?course_id=c1"
+      "/dashboard/academic/build?course=c1&view=schools"
     );
   });
 

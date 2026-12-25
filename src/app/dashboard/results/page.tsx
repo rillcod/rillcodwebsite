@@ -61,6 +61,8 @@ import { formatHostMark, formatHostTotalWithPercent, hostLearningEvidence, hostS
 import { printClassMasterBroadsheet } from '@/lib/reports/office-printables';
 import { buildSchoolTermReadiness } from '@/lib/reports/term-readiness';
 import { AdminTermReadinessBoard } from '@/components/reports/AdminTermReadinessBoard';
+import { ResultGradeChart } from '@/components/reports/ResultGradeChart';
+import { gradeBandOf, gradeSpread, type GradeBand } from '@/lib/reports/grade-spread';
 import { resolveReportClassIdentity } from '@/lib/reports/class-identity';
 import { compareClassNames } from '@/lib/cards/exportRoster';
 import { accessCardCodeForStudent, formatAccessCardCodeDisplay } from '@/lib/access-card-code';
@@ -76,16 +78,6 @@ type StudentReport = Database['public']['Tables']['student_progress_reports']['R
 };
 type PortalUser = Database['public']['Tables']['portal_users']['Row'];
 type OrgSettings = Database['public']['Tables']['report_settings']['Row'];
-
-// WAEC tier groups shown in the distribution chart
-const WAEC_TIERS = [
-    { codes: ['A1'],         label: 'A1',    bar: 'from-emerald-500/80 to-emerald-400/40', text: 'text-emerald-600 dark:text-emerald-400' },
-    { codes: ['B2', 'B3'],   label: 'B2/B3', bar: 'from-green-500/80   to-green-400/40',   text: 'text-green-600 dark:text-green-400'   },
-    { codes: ['C4','C5','C6'],label: 'C',    bar: 'from-primary/80    to-primary/40',    text: 'text-primary'    },
-    { codes: ['D7'],         label: 'D7',    bar: 'from-amber-500/80   to-amber-400/40',   text: 'text-amber-600 dark:text-amber-400'   },
-    { codes: ['E8'],         label: 'E8',    bar: 'from-primary/80  to-primary/40',  text: 'text-primary'  },
-    { codes: ['F9'],         label: 'F9',    bar: 'from-rose-500/80    to-rose-400/40',    text: 'text-rose-600 dark:text-rose-400'    },
-];
 
 const REPORT_TERMS = ACADEMIC_TERM_OPTIONS.filter((t) =>
     ['First Term', 'Second Term', 'Third Term', 'Annual'].includes(t),
@@ -109,69 +101,6 @@ function reportBuilderEditHref(
     if (report?.school_id) params.set('school_id', report.school_id);
     else if (schoolId) params.set('school_id', schoolId);
     return `/dashboard/reports/builder?${params.toString()}`;
-}
-
-function GradeDistribution({ students, reportsMap }: { students: PortalUser[], reportsMap: Record<string, any> }) {
-    // Count per WAEC tier
-    const counts = WAEC_TIERS.map(() => 0);
-    let noneCount = 0;
-
-    students.forEach(s => {
-        const grade: string | undefined = reportsMap[s.id]?.overall_grade;
-        if (!grade) { noneCount++; return; }
-        const g = grade.toUpperCase().trim();
-        const idx = WAEC_TIERS.findIndex(t => t.codes.includes(g));
-        if (idx >= 0) counts[idx]++;
-        else {
-            // Legacy single-letter grades (A→A1, B→B2, C→C4, D→D7, F→F9)
-            const legacyMap: Record<string, number> = { A: 0, B: 1, C: 2, D: 3, F: 5 };
-            const ti = legacyMap[g[0]] ?? 5;
-            counts[ti]++;
-        }
-    });
-
-    const totalWithGrades = students.length - noneCount;
-    const max = Math.max(...counts, 1);
-
-    return (
-        <div className="bg-card border border-border p-5 shadow-2xl overflow-hidden relative">
-            <p className="text-[10px] font-black uppercase tracking-[0.3em] text-primary italic leading-none mb-4">
-                WAEC Grade Distribution
-            </p>
-
-            {/* Bars row — fixed height so flex-col justify-end works */}
-            <div className="flex items-end gap-1.5" style={{ height: '80px' }}>
-                {WAEC_TIERS.map((tier, i) => {
-                    const count = counts[i];
-                    const h = max > 0 ? (count / max) * 100 : 0;
-                    return (
-                        <div key={tier.label} className="flex-1 h-full flex flex-col justify-end">
-                            <div
-                                className={`w-full rounded-t bg-gradient-to-t ${tier.bar} transition-all duration-700 ease-out`}
-                                style={{ height: count > 0 ? `${Math.max(h, 5)}%` : '0%' }}
-                            />
-                        </div>
-                    );
-                })}
-            </div>
-
-            {/* Labels row */}
-            <div className="flex gap-1.5 mt-1.5 mb-3">
-                {WAEC_TIERS.map((tier, i) => (
-                    <div key={tier.label} className="flex-1 text-center">
-                        <span className={`block text-[9px] font-black ${tier.text}`}>{tier.label}</span>
-                        <span className="block text-[9px] font-bold text-muted-foreground">{counts[i]}</span>
-                    </div>
-                ))}
-            </div>
-
-            <div className="pt-3 border-t border-border flex items-center justify-between">
-                <span className="text-[9px] font-black text-muted-foreground uppercase tracking-[0.2em]">
-                    {totalWithGrades} graded · {noneCount} pending
-                </span>
-            </div>
-        </div>
-    );
 }
 
 // ─── Inner component ───────────────────────────────────────────────────────────
@@ -225,6 +154,8 @@ function ResultsPageInner() {
     const [filterClass, setFilterClass] = useState(prefClassParam);
     useEffect(() => { if (prefClassParam) setFilterClass(prefClassParam); }, [prefClassParam]);
     const [filterGrade, setFilterGrade] = useState('');
+    // Set by tapping a bar on the grade chart.
+    const [gradeBand, setGradeBand] = useState<GradeBand | null>(null);
     const [filterStatus, setFilterStatus] = useState<'all' | 'has' | 'published' | 'draft' | 'none'>('all');
     const [filterParentEmail, setFilterParentEmail] = useState<'all' | 'has' | 'missing'>('all');
     const [showAllSessionsRoster, setShowAllSessionsRoster] = useState(false);
@@ -303,6 +234,7 @@ function ResultsPageInner() {
             router.replace(qs ? `/dashboard/results?${qs}` : '/dashboard/results', { scroll: false });
         }
         setSelectedIds(new Set());
+        setGradeBand(null);
     };
     const recentQuickSessions = recentSelectableSessions(new Date(), 4);
 
@@ -1008,7 +940,9 @@ function ResultsPageInner() {
         [...schoolScoped.map(s => studentEffectiveGrade(s)), filterGrade].filter(Boolean)
     )].sort() as string[];
 
-    const filtered = students.filter(s => {
+    // Everyone the filters let through. The chart counts these, so its bars keep their
+    // heights while one of them is chosen.
+    const beforeGradeBand = students.filter(s => {
         const r = reportsMap[s.id];
         const classEnrollmentType = (s as any).classes?.academic_offerings?.enrollment_type ?? null;
         const confirmedNow = isStudentInCurrentSession(s as any, currentSessionBoundary, { classEnrollmentType });
@@ -1076,13 +1010,17 @@ function ResultsPageInner() {
         return dir * (a.full_name ?? '').localeCompare(b.full_name ?? '');
     });
 
+    const filtered = gradeBand
+        ? beforeGradeBand.filter(s => gradeBandOf(reportsMap[s.id]) === gradeBand)
+        : beforeGradeBand;
+
     // Filter controls — shared select style + clear-all, so the sidebar stays neat.
     const selectCls = 'w-full min-h-8 px-2.5 py-1.5 bg-card shadow-sm border border-border rounded-lg text-xs text-foreground focus:outline-none focus:border-primary transition-colors';
-    const anyFilterActive = !!(search || filterSchool || filterClass || filterGrade || filterStatus !== 'all' || filterParentEmail !== 'all' || filterTeacher || filterDateFrom || filterDateTo);
+    const anyFilterActive = !!(search || filterSchool || filterClass || filterGrade || filterStatus !== 'all' || filterParentEmail !== 'all' || filterTeacher || filterDateFrom || filterDateTo || gradeBand);
     const clearFilters = () => {
         setSearch(''); setFilterSchool(''); setFilterClass(''); setFilterGrade('');
         setFilterStatus('all'); setFilterParentEmail('all'); setFilterTeacher('');
-        setFilterDateFrom(''); setFilterDateTo('');
+        setFilterDateFrom(''); setFilterDateTo(''); setGradeBand(null);
     };
 
     const stats = {
@@ -2412,10 +2350,17 @@ function ResultsPageInner() {
                                 )}
                             </div>
 
-                            {/* Grade Distribution (desktop sidebar; hidden on mobile so student names start immediately) */}
-                            <div className="hidden lg:block">
-                                <GradeDistribution students={filtered} reportsMap={reportsMap} />
-                            </div>
+                            {/* On every screen size: it was once hidden below laptop width, and people lost it. */}
+                            {!termLoadError && (
+                                <ResultGradeChart
+                                    learnerIds={beforeGradeBand.map(s => s.id)}
+                                    reports={reportsMap}
+                                    title={[filterClass || filterSchool, confirmedPeriod?.term, confirmedPeriod?.year].filter(Boolean).join(' · ')}
+                                    chosen={gradeBand}
+                                    onChoose={setGradeBand}
+                                    incomplete={unloadedGradeIds.size > 0}
+                                />
+                            )}
 
                             {/* Select-all bar */}
                             <div className="flex items-center justify-between rounded-lg border border-border bg-muted/20 px-2.5 py-1.5">
@@ -2502,7 +2447,7 @@ function ResultsPageInner() {
                                             <div className="min-w-0 flex-1">
                                                 <div className="flex items-start gap-2">
                                                     <p className="min-w-0 flex-1 break-words text-sm font-semibold leading-snug text-foreground">{s.full_name ?? 'Unknown'}</p>
-                                                    {r?.overall_grade && (!automaticResultHasNoEvidence(r) || r.is_published) && (
+                                                    {r?.overall_grade && gradeBandOf(r) && (
                                                         <span aria-label={`Grade ${r.overall_grade}`} className="shrink-0 rounded-md border border-primary/25 bg-primary/10 px-2 py-0.5 text-xs font-bold text-primary">{r.overall_grade}</span>
                                                     )}
                                                 </div>
@@ -3178,20 +3123,15 @@ function ResultsPageInner() {
                                   </div>
                               </div>
                               <div style={{ display: 'flex', gap: '10px' }}>
-                                  {WAEC_TIERS.map(tier => {
-                                      const cnt = filtered.filter(s => {
-                                          const g = (reportsMap[s.id]?.overall_grade ?? '').toUpperCase().trim();
-                                          return tier.codes.includes(g) ||
-                                              (g.length === 1 && tier.codes.some(c => c[0] === g));
-                                      }).length;
-                                      const hexMap: Record<string, string> = {
-                                          'A1': '#10b981', 'B2/B3': '#22c55e', 'C': '#60a5fa',
+                                  {gradeSpread(filtered.map(s => s.id), reportsMap).bars.map(({ key, count }) => {
+                                      const hexMap: Record<GradeBand, string> = {
+                                          'A1': '#10b981', 'B2-B3': '#22c55e', 'C4-C6': '#60a5fa',
                                           'D7': '#fbbf24', 'E8': '#fb923c', 'F9': '#f87171',
                                       };
-                                      return cnt > 0 ? (
-                                          <div key={tier.label} style={{ textAlign: 'center', color: '#fff' }}>
-                                              <div style={{ fontSize: '16px', fontWeight: 900, lineHeight: 1 }}>{cnt}</div>
-                                              <div style={{ fontSize: '9px', fontWeight: 700, color: hexMap[tier.label] ?? '#e5e7eb', background: 'rgba(255,255,255,0.15)', borderRadius: '4px', padding: '1px 5px', marginTop: '2px' }}>{tier.label}</div>
+                                      return count > 0 ? (
+                                          <div key={key} style={{ textAlign: 'center', color: '#fff' }}>
+                                              <div style={{ fontSize: '16px', fontWeight: 900, lineHeight: 1 }}>{count}</div>
+                                              <div style={{ fontSize: '9px', fontWeight: 700, color: hexMap[key], background: 'rgba(255,255,255,0.15)', borderRadius: '4px', padding: '1px 5px', marginTop: '2px' }}>{key.replace('-', '–')}</div>
                                           </div>
                                       ) : null;
                                   })}

@@ -1,4 +1,5 @@
 import { allRows } from '@/lib/supabase/fetch-all-rows';
+import { buildReleaseHref } from '@/lib/curriculum/href';
 import { calendarOrder, openTerm } from '@/lib/academic/school-terms';
 import { schemeOverview } from '@/lib/server/scheme-overview';
 import { schoolCalendarDate } from '@/lib/timetable/sessions-from-slots';
@@ -68,7 +69,7 @@ export async function remindOfficeToRelease(db: any, today = schoolCalendarDate(
     if (readError) throw new Error(readError.message);
     if (already?.length || !office?.length) continue;
     const { error: sendError } = await db.from('notifications').insert(office.map((person: any) => ({
-      user_id: person.id, title, type: 'warning', is_read: false, action_url: '/dashboard/academic/rollout',
+      user_id: person.id, title, type: 'warning', is_read: false, action_url: buildReleaseHref({ courseId: gap.courseId }),
       message: `${gap.classes} ${gap.classes === 1 ? 'class has' : 'classes have'} no ${nextTerm.label} topics yet. Release them before the term starts and the classes are set up by themselves.`,
     })));
     if (sendError) throw new Error(sendError.message);

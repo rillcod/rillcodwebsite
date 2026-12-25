@@ -3,7 +3,7 @@ import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 
 const rolloutPage = readFileSync(
-  join(process.cwd(), 'src/app/dashboard/academic/rollout/page.tsx'),
+  join(process.cwd(), 'src/components/curriculum/ReleaseWorkspace.tsx'),
   'utf8',
 );
 

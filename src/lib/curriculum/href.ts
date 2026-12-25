@@ -38,52 +38,41 @@ export function buildCurriculumHref(
 }
 
 /**
- * Certify, distribute and timing are one page.
+ * Releasing sits beside the topics it releases: one course, one page.
  *
- * Publishing already performs the rollout — every eligible school receives the direction
- * in the same action — so these were never three decisions, only three screens. The three
- * builders are kept as distinct names because callers describe intent ("send them to
- * certify"), and they all resolve to the same workspace.
+ * Certify, distribute and timing were three screens for one decision, then a page of their own.
+ * The three builders keep their names because callers describe intent, and all of them open the
+ * release part of the course in the builder.
  */
-export const ROLLOUT_PATH = "/dashboard/academic/rollout";
+export type ReleasePart = "release" | "schools" | "timing";
 
-/** Academic review before publication. */
-export function buildCertifyHref(
-  args: {
-    curriculumId?: string | null;
-    courseId?: string | null;
-  } = {}
+export function buildReleaseHref(
+  args: { courseId?: string | null; part?: ReleasePart } = {}
 ): string {
-  return withQuery(ROLLOUT_PATH, {
-    curriculum_id: args.curriculumId,
-    course_id: args.courseId,
+  return withQuery(BUILDER_PATH, {
+    course: args.courseId,
+    view: args.part ?? "release",
   });
 }
 
-/** Protect and assign an official edition to schools. */
-export function buildDistributeHref(
-  args: {
-    curriculumId?: string | null;
-    courseId?: string | null;
-  } = {}
-): string {
-  return withQuery(ROLLOUT_PATH, {
-    curriculum_id: args.curriculumId,
-    course_id: args.courseId,
-  });
+/** The release part of whichever course was open last. */
+export const RELEASE_PATH = buildReleaseHref();
+
+type StageArgs = { curriculumId?: string | null; courseId?: string | null };
+
+/** Look at what is new and release it. */
+export function buildCertifyHref(args: StageArgs = {}): string {
+  return buildReleaseHref({ courseId: args.courseId });
 }
 
-/** Set real school/class entry points for a published edition. */
-export function buildTimingHref(
-  args: {
-    courseId?: string | null;
-    releaseId?: string | null;
-  } = {}
-): string {
-  return withQuery(ROLLOUT_PATH, {
-    course_id: args.courseId,
-    release_id: args.releaseId,
-  });
+/** Which schools have it. */
+export function buildDistributeHref(args: StageArgs = {}): string {
+  return buildReleaseHref({ courseId: args.courseId, part: "schools" });
+}
+
+/** Where a school or class starts, when it is not the beginning. */
+export function buildTimingHref(args: { courseId?: string | null; releaseId?: string | null } = {}): string {
+  return buildReleaseHref({ courseId: args.courseId, part: "timing" });
 }
 
 /** Open a class on the teaching workspace for a course. */

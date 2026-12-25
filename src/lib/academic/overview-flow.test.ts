@@ -61,7 +61,7 @@ describe("overviewAssetStages", () => {
     });
     const next = nextAction(stages);
     expect(next?.id).toBe("certify");
-    expect(next?.actionHref).toContain("course_id=course-b");
+    expect(next?.actionHref).toContain("course=course-b");
   });
 });
 

@@ -7,25 +7,30 @@ const builder = read("src/app/dashboard/academic/build/page.tsx");
 const classWorkspace = read("src/components/classes/ClassTeachingWorkspace.tsx");
 const classPlanList = read("src/app/dashboard/lesson-plans/page.tsx");
 const classPlanRoute = read("src/app/api/lesson-plans/route.ts");
-const rollout = read("src/app/dashboard/academic/rollout/page.tsx");
+const rollout = read("src/components/curriculum/ReleaseWorkspace.tsx");
 const planSyncRoute = read("src/app/api/admin/academics/sync-plans/route.ts");
 const learnerWorkspace = read("src/app/dashboard/learning/page.tsx");
 
 describe("curriculum to class-plan workflow UX", () => {
   it("returns staff to the exact saved curriculum location", () => {
-    expect(builder).toContain('searchParams.get("year")');
-    expect(builder).toContain('searchParams.get("term")');
-    expect(builder).toContain('searchParams.get("week")');
-    expect(builder).toContain("restoredCurriculumLocation");
+    expect(builder).toContain('year: number("year") ?? 1, term: number("term"), week: number("week")');
+    // The page writes its own place into the link. Reloading the open course because of
+    // that closed the week and jumped back to the first term.
+    expect(builder).toContain("wanted === openCourseId.current)) return;");
     expect(builder).toContain("window.history.replaceState");
     expect(builder).toContain("activeWeek: activeWeek?.week ?? null");
   });
 
-  it("separates a curriculum suggestion from school assessment policy", () => {
-    expect(builder).toContain("Flexible — adapt for this class");
-    expect(builder).toContain("Required — follow exactly");
-    expect(builder).toContain("It does not create another curriculum");
-    expect(builder).toContain("change the school&apos;s result pathway");
+  it("lets the assistant prepare a week but never save it", () => {
+    const weekWindow = read("src/components/curriculum/WeekWindow.tsx");
+    const route = read("src/app/api/ai/spine-regen/route.ts");
+    expect(weekWindow).toContain("setDraft(withAnswer(now, answer, ask));");
+    expect(weekWindow).toContain("Undo");
+    expect(route).not.toMatch(/\.(update|insert|upsert)\(/);
+  });
+
+  it("asks before a school's own copy is written over", () => {
+    expect(read("src/app/api/curricula/[id]/clone/route.ts")).toContain("existing && body.replace !== true");
   });
 
   it("makes the class plan the home of the complete weekly package", () => {
@@ -87,8 +92,8 @@ describe("curriculum to class-plan workflow UX", () => {
 
   it("gives each school an honest future-edition choice", () => {
     expect(rollout).toContain('role="switch"');
-    expect(rollout).toContain('Future editions update automatically');
-    expect(rollout).toContain('Future editions need approval');
+    expect(rollout).toContain('Takes new releases by itself');
+    expect(rollout).toContain('Waits until you say yes');
     expect(rollout).toContain('Existing plans, lessons, submissions and scores never change here.');
     expect(planSyncRoute).not.toContain('force_refresh');
   });

@@ -10,7 +10,7 @@ import { ACADEMIC_WORKFLOW } from "@/lib/academic/object-model";
 
 /**
  * One quiet, end-to-end path for Academic Office work. Detailed business
- * states remain in the kernel; people see only the five places they actually
+ * states remain in the kernel; people see only the four places they actually
  * move through. Teachers and schools enter through Classes instead.
  */
 export function LaneChrome({
@@ -46,7 +46,7 @@ export function LaneChrome({
   if (activeIndex === -1) return null;
 
   const workflowHref = (id: string, href: string) =>
-    lane === "asset" && (id === "curriculum" || id === "approval")
+    lane === "asset" && id === "curriculum"
       ? mergeAssetLaneHref(href, searchParams)
       : href;
 
@@ -99,7 +99,7 @@ export function LaneChrome({
           </ol>
         </nav>
         <p className="hidden shrink-0 text-[11px] font-bold text-muted-foreground md:block">
-          {activeIndex <= 0 ? "Overview" : `Step ${activeIndex} of 4`}
+          {activeIndex <= 0 ? "Overview" : `Step ${activeIndex} of ${ACADEMIC_WORKFLOW.length - 1}`}
         </p>
       </div>
     </div>
