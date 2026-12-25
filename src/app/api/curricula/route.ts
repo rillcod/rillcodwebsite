@@ -1,3 +1,4 @@
+import { STEPS_RULE } from '@/lib/practice/steps';
 import { allRows } from '@/lib/supabase/fetch-all-rows';
 import { NextRequest, NextResponse } from "next/server";
 import { releasedCopies } from "@/lib/curriculum/release-plan";
@@ -176,6 +177,7 @@ const CURRICULUM_UNIQUENESS_RULE = `
 GLOBAL UNIQUENESS (critical — non-negotiable): Across the ENTIRE output — every year, term, module and week — each weekly topic, lesson title, hands-on activity and assessment MUST be distinct. Do NOT repeat, duplicate, restate, or lightly reword any topic, project, or task from one week/term/module to another. If a concept was already introduced, ADVANCE it (go deeper, add a new application, raise the difficulty) instead of re-teaching it. Before finalising, scan all weeks and remove or replace any that overlap. A repeated or paraphrased topic is a failure.`;
 
 const CHRISTIAN_AFRICAN_CURRICULUM_GUIDELINE = `
+HOW EACH IDEA CLIMBS: ${STEPS_RULE}
 - TOPIC NAMES (what learners, parents and schools read on the scheme of work):
   * Say plainly what is learned, in 3 to 8 everyday words: "Variables: Keeping Score in Games", "Lists: High Scores and Inventories", "Test a Friend's Project and Fix Bugs".
   * Never put a story, slogan or metaphor in the topic name. The name must make sense to a parent who has never coded.

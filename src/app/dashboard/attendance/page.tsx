@@ -6,6 +6,7 @@ import React, { useState, useEffect, useRef, useCallback, Suspense } from 'react
 import Link from 'next/link';
 import { useAuth } from '@/contexts/auth-context';
 import { createClient } from '@/lib/supabase/client';
+import { NeedsHelp } from '@/components/attendance/NeedsHelp';
 import { TaughtInLesson, useClassTopics } from '@/components/curriculum/TaughtInLesson';
 import { schemeCoverage } from '@/lib/academic/term-scheme';
 import { TeacherSessionMediaNudge } from '@/components/teaching/TeacherSessionMediaNudge';
@@ -1359,6 +1360,8 @@ function AttendanceContent() {
                 </div>
 
                 {isCanMark && registerTaken && <TaughtInLesson topics={classTopics} classId={selectedClass} sessionId={selectedSession} />}
+                {isCanMark && <NeedsHelp sessions={sessions.slice(currentSessionIndex).map((session) => session.id)} learners={students}
+                  className={currentClass?.name ?? 'your class'} scheme={classTopics.scheme} registerTaken={registerTaken} saved={saved} />}
 
                 {/* ── Session Attendance Stats ── */}
                 {(() => {

@@ -22,6 +22,8 @@ export const APP_UTILITY_ROUTE_PREFIXES = [
     and leaves /partnership and /pay-balance alone.
   */
   '/p',
+  // The home practice game, opened by a child from a WhatsApp link.
+  '/practice',
   '/verify',
   '/forms',
   '/consent',

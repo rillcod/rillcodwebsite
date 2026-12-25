@@ -37,7 +37,7 @@ export type ProposalNarrative = {
 export const AUTHORED_NARRATIVE: ProposalNarrative = {
   headline: 'Technology & Innovation Hub',
   opening:
-    'Ask a parent today why they chose a school and the answer has moved. They are not buying results alone any more — they are buying evidence that their child will be ready for work that does not exist yet. A visible coding and artificial intelligence programme, with real hardware in it, is the clearest signal a school can give that it is preparing them for it, and it is the reason a family chooses you over the school down the road. This proposal sets out how that programme runs in your school from next term, without you hiring a specialist, building a laboratory or writing a line of curriculum.',
+    'Ask a parent today why they chose a school and the answer has moved. They are not buying results alone any more — they are buying evidence that their child will be ready for work that does not exist yet. A visible coding and artificial intelligence programme is the clearest signal a school can give that it is preparing them for it, and it is the reason a family chooses you over the school down the road. This proposal sets out how that programme runs in your school from next term, without you hiring a specialist, building a laboratory or writing a line of curriculum.',
   benefits: [
     {
       title: 'Specialists teach it, your teachers inherit it',
@@ -56,8 +56,8 @@ export const AUTHORED_NARRATIVE: ProposalNarrative = {
       body: 'Every learner keeps a portfolio and finishes each term with a capstone build. Progress is reported to you and to families in writing — so the claim on your prospectus is backed by something a parent can hold at an open day.',
     },
     {
-      title: 'No capital outlay, and no idle laboratory',
-      body: 'Hardware, curriculum, the learning platform and facilitator training are ours, and they arrive with the facilitator. You provide the room and the slot on the timetable. Nothing sits in a store cupboard depreciating between terms.',
+      title: 'No equipment to buy, and no idle laboratory',
+      body: 'The curriculum, the learning platform and the facilitators are ours. Learners build on screen with the computers you already have, and robot boards join as enrolment grows. You provide the room and the slot on the timetable.',
     },
   ],
   // Kept to one sentence on purpose: it prints last on a page that is already
@@ -152,6 +152,8 @@ function buildPrompt(ctx: NarrativeContext): string {
     'Claim coding and applied AI as the core of the programme. Hardware and robotics',
     'are part of it and may be mentioned, but never as the headline and never as a',
     'laboratory or a robotics department — that oversells what a school receives, and',
+    'never say we bring kits or devices from the first lesson: work starts on screen, and',
+    'robot boards join later as enrolment grows. Do not claim any accreditation. Remember that',
     'a proprietor who feels oversold at signature does not renew.',
     '',
     'This document has to win the business, so the copy must persuade — but it persuades',

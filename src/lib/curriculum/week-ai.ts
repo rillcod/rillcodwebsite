@@ -1,4 +1,5 @@
 import { findTerm, weekDraft, yearOf, type WeekDraft, type WeekPlace } from "./week-edit";
+import { STEPS_RULE } from "@/lib/practice/steps";
 import { isCheckWeek, levelGuide, sameTopic } from "./written-term";
 
 /**
@@ -43,6 +44,7 @@ export function weekPrompt(input: { content: Loose; course: string; place: WeekP
     ...(typed.length ? ["Already typed by the office. Agree with it:", ...typed.map(([key, value]) => `  ${key}: ${value.replace(/\n/g, "; ").slice(0, 600)}`)] : []),
     ...(content.materials_required?.length ? [`Things the course has: ${content.materials_required.slice(0, 20).join(", ")}. Do not ask for anything costly beyond these.`] : []),
     "Rules: plain English. A short, plain topic name that says what is learned, with no story in it. Steps a teacher can follow in one lesson. Learners may share computers.",
+    `${STEPS_RULE} In the class task, Level 1 is that task with help and Level 2 is a harder version of the same task to do alone. Name both.`,
     test
       ? 'Return only JSON: {"topic":"","covers":["3 to 6 things tested"],"questions":["5 to 8 questions or tasks"],"check":"how to mark it","prepare":["2 to 3 things"],"minutes":60}'
       : 'Return only JSON: {"topic":"","points":["3 to 5"],"goals":["2 to 3, each starting with a verb"],"teacher":["3 to 5 steps"],"learners":["3 to 5 steps"],"classWork":"the task done in class","materials":["things needed"],"check":"what shows they have learned it","homework":"one small thing at home","minutes":60}',

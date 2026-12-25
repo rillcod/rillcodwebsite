@@ -20,6 +20,7 @@ import {
 import { OperationsHub } from '@/components/finance/ops/OperationsHub';
 import BalanceRemindersPanel from '@/components/finance/BalanceRemindersPanel';
 import MoneyHubPage from '@/components/finance/MoneyHub';
+import WeeklyCheck from '@/components/finance/WeeklyCheck';
 import ParentFinancePortal from '@/components/finance/ParentFinancePortal';
 import IndividualFinancePortal from '@/components/finance/IndividualFinancePortal';
 import { FinanceStickyActions } from '@/components/finance/workspaces/FinanceStickyActions';
@@ -262,6 +263,7 @@ function KpiCard({ label, value, sub, color }: { label: string; value: string; s
 
 // ─── WORKSPACES (Phase 3 shell; legacy ?tab= still accepted) ─────────────────
 type TabKey =
+  | 'weekly'
   | 'today'
   | 'invoices'
   | 'collections'
@@ -291,6 +293,7 @@ type TabDef = {
 
 const ALL_TABS: TabDef[] = [
   { key: 'today', label: 'Today', icon: BanknotesIcon },
+  { key: 'weekly', label: 'Weekly check', icon: CalendarDaysIcon },
   { key: 'invoices', label: 'Invoices', icon: DocumentTextIcon, capability: 'view_student_payment_status' },
   { key: 'collections', label: 'Collections', icon: BoltIcon, capability: 'manage_finance' },
   { key: 'reconciliation', label: 'Reconciliation', icon: BuildingOfficeIcon, capability: 'manage_finance' },
@@ -320,6 +323,8 @@ const LEGACY_TAB_MAP: Record<string, TabKey> = {
 const COLLECTIONS_OPS = new Set(['approvals', 'reminders', 'collect']);
 
 function tabVisible(t: TabDef, role: PortalRole, isAdmin: boolean) {
+  // Adds up every school's money, so it is for the admin alone.
+  if (t.key === 'weekly') return isAdmin;
   if (t.capability && !roleHasCapability(role, t.capability)) return false;
   return true;
 }
@@ -2424,6 +2429,7 @@ export default function FinancePage() {
               )}
             </>
           )}
+          {tab === 'weekly' && isAdmin && <WeeklyCheck />}
           {tab === 'invoices' && (
             <div className="space-y-6">
               <OperationsHub embedded workspace="invoices" defaultTab={pickOpsTab(opsParam, 'invoices')} />

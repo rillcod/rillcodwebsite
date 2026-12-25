@@ -26,6 +26,7 @@ import {
 } from '@/lib/partnerships/issue-document';
 import { MissingPartnershipTermsError } from '@/lib/partnerships/terms';
 import { canPreparePartnershipDocument } from '@/lib/partnerships/permissions';
+import { parseCurriculumView } from '@/lib/partnerships/grouped-tracks';
 import { normaliseStudioConfig } from '@/lib/partnerships/studio-config';
 import { ImpermissibleSplitError, normaliseSchoolSharePercent } from '@/lib/partnerships/split';
 import { notificationsService } from '@/services/notifications.service';
@@ -162,6 +163,7 @@ export async function POST(req: NextRequest) {
           : null,
       // Both kinds: an MoU works the agreed fee through it, a proposal works
       // the uptake scenarios off it.
+      curriculumView: parseCurriculumView(body.curriculum_view),
       illustrativeStudents: Number(body.illustrative_students) || undefined,
       commencement: body.commencement ? String(body.commencement) : null,
       durationLabel: body.duration_label ? String(body.duration_label) : null,
@@ -371,6 +373,7 @@ export async function PUT(req: NextRequest) {
         body.stage === 'primary' || body.stage === 'secondary' || body.stage === 'both'
           ? body.stage
           : null,
+      curriculumView: parseCurriculumView(body.curriculum_view),
       illustrativeStudents: Number(body.illustrative_students) || undefined,
       commencement: body.commencement ? String(body.commencement) : null,
       durationLabel: body.duration_label ? String(body.duration_label) : null,

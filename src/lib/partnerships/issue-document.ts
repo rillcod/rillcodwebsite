@@ -29,6 +29,7 @@ import {
   isUsableNarrative,
   type ProposalNarrative,
 } from './proposal-narrative';
+import type { CurriculumView } from './grouped-tracks';
 import { loadProofPoints } from './proof-points';
 import { PARTNERSHIP_PHOTOS, schoolUpside } from './proposal-sections';
 import { normaliseStudioConfig, type ProposalStudioConfig } from './studio-config';
@@ -103,6 +104,8 @@ export type IssueInput = {
   scopeToOffer?: string | null;
   /** Quote the primary half, the secondary half, or all twelve years. */
   stage?: CurriculumStage | null;
+  /** Every year on its own, or classes taught in groups. Applies to both documents. */
+  curriculumView?: CurriculumView | null;
   /** Headcount used for the MoU's worked example. */
   illustrativeStudents?: number;
   commencement?: string | null;
@@ -701,6 +704,7 @@ async function renderDocument(ctx: {
       durationLabel: input.durationLabel ?? null,
       illustrativeStudents: input.illustrativeStudents ?? school.student_count ?? 0,
       stage: input.stage ?? null,
+      curriculumView: input.curriculumView ?? null,
       accessCode,
       accessQrDataUrl,
       accessPending,
@@ -850,6 +854,7 @@ async function renderDocument(ctx: {
         : (chosen?.code ?? recommendation?.offer.code ?? null),
       recommendationReason: recommendation?.reason ?? null,
       stage: input.stage ?? null,
+      curriculumView: input.curriculumView ?? null,
       accessCode,
       accessQrDataUrl,
       accessPending,

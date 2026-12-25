@@ -23,6 +23,7 @@ import { downloadDocumentPdf, documentFilename } from "@/lib/partnerships/propos
 import { measureIssuedDocumentHeight } from "@/lib/partnerships/document-preview-height";
 import { SignatureModal } from "@/components/partnerships/SignatureModal";
 import { brandContact } from "@/config/brand";
+import { EQUIPMENT } from "@/lib/partnerships/promises";
 // One list, shared with the printed document. Two copies of an answer is how
 // this page ended up promising a video no report card has ever carried.
 import { PROPRIETOR_FAQS } from "@/lib/partnerships/faqs";
@@ -642,37 +643,37 @@ export default function PublicDocumentPage({
             </span>
             <h3 className="text-lg sm:text-xl font-black text-foreground">Why schools partner with us</h3>
             <p className="text-xs text-muted-foreground">
-              Everything needed to run coding and applied AI on your own timetable, without capital outlay.
+              Coding and applied AI on your own timetable, with no equipment to buy.
             </p>
           </div>
 
           <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-3">
             <div className="p-4 rounded-2xl bg-muted/40 border border-border space-y-1.5">
               <BanknotesIcon className="w-6 h-6 text-amber-500" />
-              <p className="text-xs font-black text-foreground">₦0 Upfront CapEx</p>
+              <p className="text-xs font-black text-foreground">{EQUIPMENT.label}</p>
               <p className="text-[11px] text-muted-foreground leading-relaxed">
-                Robotics kits, circuits, and learning hardware arrive with our certified facilitators.
+                {EQUIPMENT.short}
               </p>
             </div>
             <div className="p-4 rounded-2xl bg-muted/40 border border-border space-y-1.5">
               <BuildingOffice2Icon className="w-6 h-6 text-emerald-500" />
-              <p className="text-xs font-black text-foreground">Negotiable Revenue Share</p>
+              <p className="text-xs font-black text-foreground">A share of the fees</p>
               <p className="text-[11px] text-muted-foreground leading-relaxed">
-                Direct profit-sharing settled to your school account at the end of each academic term as agreed.
+                Your school keeps an agreed share of the programme fees each term.
               </p>
             </div>
             <div className="p-4 rounded-2xl bg-muted/40 border border-border space-y-1.5">
               <SparklesIcon className="w-6 h-6 text-primary" />
-              <p className="text-xs font-black text-foreground">12-Year STEM Matrix</p>
+              <p className="text-xs font-black text-foreground">A plan for every class</p>
               <p className="text-[11px] text-muted-foreground leading-relaxed">
-                Accredited ladder from Basic 1 block coding to SS3 full-stack AI, Python &amp; IoT builds.
+                From block coding in Basic 1 to Python, apps and AI in the senior classes.
               </p>
             </div>
             <div className="p-4 rounded-2xl bg-muted/40 border border-border space-y-1.5">
               <DevicePhoneMobileIcon className="w-6 h-6 text-violet-500" />
-              <p className="text-xs font-black text-foreground">Parent Progress Cards</p>
+              <p className="text-xs font-black text-foreground">Reports parents can check</p>
               <p className="text-[11px] text-muted-foreground leading-relaxed">
-                Scan-to-Watch QR codes so parents can see their child demonstrating working code.
+                A written report each term, with a code parents scan to confirm it is real.
               </p>
             </div>
           </div>

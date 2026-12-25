@@ -517,7 +517,7 @@ describe('the money page', () => {
     });
     expect(withDefault).toContain('What a parent would be paying for');
     expect(withDefault).toContain('What the fee actually buys');
-    expect(withDefault).toContain('A specialist in the room, every child on a machine');
+    expect(withDefault).toContain('A specialist in the room, every child building something');
     expect(withDefault).toContain('Your share follows who enrols.');
   });
 });

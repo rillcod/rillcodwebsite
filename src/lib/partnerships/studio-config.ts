@@ -18,6 +18,7 @@
 import { PARTNERSHIP_PHOTOS } from './proposal-sections';
 
 export type ProposalSectionKey =
+  | 'onePage'
   | 'proofBand'
   | 'intro'
   | 'pitch'
@@ -58,6 +59,7 @@ export const SECTION_LABELS: Array<{
   hint: string;
   page: string;
 }> = [
+  { key: 'onePage', label: 'One-page summary', hint: 'The whole offer on one sheet, in front of the cover. It can be printed on its own', page: 'First sheet' },
   { key: 'proofBand', label: 'Proof band on the cover', hint: 'Schools, learners and years, counted live', page: 'Cover' },
   { key: 'intro', label: 'Who you would be partnering with', hint: 'One paragraph introducing the company', page: 'Pitch' },
   { key: 'pitch', label: 'Why this, and why now', hint: 'The opening argument and four reasons', page: 'Pitch' },
@@ -72,7 +74,7 @@ export const SECTION_LABELS: Array<{
   { key: 'sideBySide', label: 'What each side brings', hint: 'Obligations, side by side', page: 'Fees' },
   { key: 'curriculum', label: 'The year-by-year curriculum', hint: 'Every year, its three terms and its capstone', page: 'Curriculum' },
   { key: 'comparison', label: 'Traditional ICT vs Rillcod', hint: 'Why a board sees the difference', page: 'The case' },
-  { key: 'zeroCapex', label: 'Zero-CapEx guarantee', hint: 'What the school never has to buy', page: 'The case' },
+  { key: 'zeroCapex', label: 'What we commit to in writing', hint: 'A named person, and lessons planned around examinations', page: 'The case' },
   /*
     Named for the switch, not for the history of it.
 

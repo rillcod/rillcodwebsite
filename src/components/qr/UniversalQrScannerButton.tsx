@@ -69,7 +69,7 @@ export function UniversalQrScannerButton({ compact = false, floating = false }: 
   // and /login + /result-check have dedicated inline scanners.
   if (
     floating &&
-    (pathname.startsWith('/dashboard') || pathname.startsWith('/login') || pathname.startsWith('/result-check'))
+    (pathname.startsWith('/dashboard') || pathname.startsWith('/login') || pathname.startsWith('/result-check') || pathname.startsWith('/practice/'))
   ) {
     return null;
   }

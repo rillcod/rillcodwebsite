@@ -337,7 +337,7 @@ function skeleton(html: string): string {
     .replace(/(?:Proposal|MoU) — not yet issued/g, '«reference»');
   // Every panel that shows a code or a QR: the proposal's cover and closing
   // cards, and the MoU's running-head and execution cards.
-  for (const block of ['cover-scan', 'end-scan', 'online', 'sign-scan']) out = cutBlock(out, block);
+  for (const block of ['op-foot', 'cover-scan', 'end-scan', 'online', 'sign-scan']) out = cutBlock(out, block);
   return out;
 }
 

@@ -149,6 +149,8 @@ export async function buildDocumentPdf(
   doc: Document,
   grade: PdfQuality = 'download',
   skipFonts = false,
+  /** Which sheets to include. The one-page summary passes its own class. */
+  sheets = '.page',
 ): Promise<import('jspdf').jsPDF> {
   const { default: jsPDF } = await import('jspdf');
 
@@ -161,7 +163,7 @@ export async function buildDocumentPdf(
     // Fallback if fonts.ready API is unsupported
   }
 
-  const pages = Array.from(doc.querySelectorAll<HTMLElement>('.page'));
+  const pages = Array.from(doc.querySelectorAll<HTMLElement>(sheets));
   if (!pages.length) throw new Error('That document has no pages to render.');
 
   // Let any referenced image finish loading, or it captures as a blank box.
@@ -187,8 +189,12 @@ export async function buildDocumentPdf(
 }
 
 /** Save the document to the visitor's machine. */
-export async function downloadDocumentPdf(doc: Document, filename: string): Promise<void> {
-  const pdf = await buildDocumentPdf(doc);
+export async function downloadDocumentPdf(
+  doc: Document,
+  filename: string,
+  sheets?: string,
+): Promise<void> {
+  const pdf = await buildDocumentPdf(doc, 'download', false, sheets);
   pdf.save(filename);
 }
 

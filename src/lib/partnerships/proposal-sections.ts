@@ -57,7 +57,7 @@ export const DISCIPLINES: readonly Discipline[] = [
   { name: 'Web & App Development', body: 'A site or an app a parent can hold on their phone. The prospectus claim, made visible.' },
   { name: 'Data Science & Analysis', body: 'They take numbers from their own school, question them, and present a finding that holds up.' },
   { name: 'UI/UX & Digital Design', body: 'Designing something someone else can use — then watching whether they actually can.' },
-  { name: 'Making it real', body: 'The model they trained, moving something they can hold. The moment a parent stops asking whether this is still computer studies.' },
+  { name: 'Making it real', body: 'They programme a robot board on screen and watch it respond. The same code runs on a real board when boards join the lessons.' },
 ] as const;
 
 export type RolloutPhase = { phase: string; when: string; body: string };
@@ -77,7 +77,7 @@ export const ROLLOUT_PHASES: readonly RolloutPhase[] = [
   {
     phase: 'It is on the timetable',
     when: 'Week 2',
-    body: 'Kits in, slot agreed, your staff introduced. We fit your calendar — including examination weeks. Your teachers do not take this on.',
+    body: 'Slot agreed, class lists ready, your staff introduced. We fit your calendar — including examination weeks. Your teachers do not take this on.',
   },
   {
     phase: 'Parents bring a neighbour',
@@ -154,7 +154,7 @@ export const TRADITIONAL_VS_RILLCOD = [
   {
     area: 'Curriculum Focus',
     traditional: 'Basic typing, MS Word, and passive theory.',
-    rillcod: 'Hands-on coding, applied AI, and hardware projects that make the code real.',
+    rillcod: 'Hands-on coding and applied AI, with robotics added as enrolment grows.',
   },
   {
     area: 'Student Outcomes',

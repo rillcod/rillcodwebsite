@@ -246,6 +246,7 @@ describe('A4 Page-Fit and Overflow Guard', () => {
     same in both directions — present when on, gone when off.
   */
   const SECTION_MARKERS: Record<ProposalSectionKey, string> = {
+    onePage: 'class="page page-one"',
     proofBand: 'Schools partnered',
     intro: 'Who you would be partnering with',
     pitch: 'Why this, and why now',
@@ -361,6 +362,7 @@ describe('A4 Page-Fit and Overflow Guard', () => {
     const sources = [
       ['the proposal', readFileSync(join(__dirname, 'proposal-html.ts'), 'utf8').replace(EXEMPT, '')],
       ['the MoU', readFileSync(join(__dirname, 'mou-html.ts'), 'utf8').replace(EXEMPT, '')],
+      ['the one-page summary', readFileSync(join(__dirname, 'proposal-one-page.ts'), 'utf8')],
     ] as const;
 
     for (const [name, source] of sources) {

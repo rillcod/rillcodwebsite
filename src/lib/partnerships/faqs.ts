@@ -17,16 +17,32 @@
  * The rule these follow is the rule the whole document follows: no figure that
  * belongs to `partnership_terms`, and no claim we cannot keep.
  */
-export type ProprietorFaq = { q: string; a: string };
+import { FIRST_TERM_DEPOSIT_PERCENT } from './promises';
+
+export type ProprietorFaq = {
+  q: string;
+  a: string;
+  /** Page one of the document already answers it, so the printed list leaves it out. */
+  onPageOne?: true;
+};
 
 export const PROPRIETOR_FAQS: readonly ProprietorFaq[] = [
   {
+    q: 'AI can write code now. Why should a child still learn it?',
+    a: 'Because someone must tell AI what to build, notice when it is wrong and fix it. Our learners build things themselves first, then use AI, and must explain every part of what they made.',
+  },
+  {
     q: 'What if our school has no equipped computer laboratory?',
-    a: 'You do not need one. Our facilitators bring the devices and kits to your timetable slot and take them away again. There is nothing for the school to build or buy.',
+    a: 'You can still start. Before the first class we visit, count the computers and tablets you have, and plan the lessons around them. Learners share in pairs or small groups, and some lessons need no computer.',
   },
   {
     q: 'Will this add work for our existing teachers?',
     a: 'No. Our facilitators deliver every session, mark the practical work and write the termly reports. Your staff observe, and co-teach only if they want to.',
+    onPageOne: true,
+  },
+  {
+    q: 'What happens to a learner who is slow?',
+    a: 'They finish the basic task before anything harder. The facilitator sits with them first, and the next lesson starts with what they did not finish. After two, your school gets a message with practice for home, and can ask for an online catch-up lesson.',
   },
   {
     q: 'How is our share worked out and settled?',
@@ -38,6 +54,6 @@ export const PROPRIETOR_FAQS: readonly ProprietorFaq[] = [
   },
   {
     q: 'How soon can teaching start?',
-    a: 'The term after signing, in the slot you choose. Signing early reserves a facilitator before the roster fills.',
+    a: `The term after signing, in the slot you choose. ${FIRST_TERM_DEPOSIT_PERCENT}% of the first term's bill is paid before the first class unless your agreement says otherwise.`,
   },
 ];

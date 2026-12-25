@@ -35,13 +35,13 @@ export async function POST(req: NextRequest) {
 
     let angleContext = '';
     if (angle === 'executive') {
-      angleContext = 'Focus heavily on executive prestige, international-standard STEM accreditation, and academic leadership in the region.';
+      angleContext = 'Focus heavily on the standing of the school and academic leadership in the region.';
     } else if (angle === 'robotics') {
-      angleContext = 'Emphasize physical robotics kits, hands-on circuit prototyping, IoT hardware, and preparation for national youth robotics competitions.';
+      angleContext = 'Emphasize robotics as work that starts on screen and moves to real boards as enrolment grows, and preparation for youth coding competitions.';
     } else if (angle === 'admissions') {
       angleContext = 'Focus on admissions growth, termly PTA capstone project expos, and tangible digital portfolios that parents rave about at open days.';
     } else if (angle === 'zero_capex') {
-      angleContext = 'Emphasize Zero CapEx risk, 100% turnkey equipment supply, dedicated certified instructors, and 30% profit-sharing settled every term.';
+      angleContext = 'Emphasize that the school buys no equipment, hires no specialist and shares in the fees.';
     }
 
     const combinedNotes = [userNotes, angleContext].filter(Boolean).join(' ');

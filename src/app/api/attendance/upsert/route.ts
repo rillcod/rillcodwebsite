@@ -31,7 +31,7 @@ export async function POST(request: NextRequest) {
     }
 
     const { records } = await request.json() as {
-      records: { session_id: string; user_id: string; status: string; notes?: string | null }[];
+      records: { session_id: string; user_id: string; status: string; notes?: string | null; needs_help?: boolean }[];
     };
 
     if (!Array.isArray(records) || records.length === 0) {
@@ -39,7 +39,8 @@ export async function POST(request: NextRequest) {
     }
 
     const validStatuses = new Set(['present', 'absent', 'late', 'excused']);
-    const invalidRecord = records.find(record => !record.session_id || !record.user_id || !validStatuses.has(record.status));
+    const invalidRecord = records.find(record => !record.session_id || !record.user_id || !validStatuses.has(record.status)
+      || (record.needs_help !== undefined && typeof record.needs_help !== 'boolean'));
     if (invalidRecord) {
       return NextResponse.json({ error: 'Each record needs a session, student, and valid status' }, { status: 400 });
     }

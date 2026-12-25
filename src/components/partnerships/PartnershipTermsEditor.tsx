@@ -14,6 +14,7 @@
  * field that caused it — never as the only place the rule lives.
  */
 
+import { FIRST_TERM_DEPOSIT_PERCENT } from "@/lib/partnerships/promises";
 import { useEffect, useMemo, useState } from "react";
 import {
   ArrowPathIcon,
@@ -671,6 +672,10 @@ export function PartnershipTermsEditor({
                 value={draft.deposit_amount}
                 onChange={(e) => set("deposit_amount", e.target.value)}
               />
+              <p className="text-[11px] text-muted-foreground mt-1">
+                The proposal asks for {FIRST_TERM_DEPOSIT_PERCENT}% of the first term&apos;s bill before the first
+                class. Put the agreed amount here so the MoU asks for it too.
+              </p>
             </div>
 
             <div>

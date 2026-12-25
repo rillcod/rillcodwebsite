@@ -2224,6 +2224,7 @@ export type Database = {
           class_term_roster_id: string | null
           created_at: string | null
           id: string
+          needs_help: boolean
           notes: string | null
           recorded_by: string | null
           session_id: string | null
@@ -2238,6 +2239,7 @@ export type Database = {
           class_term_roster_id?: string | null
           created_at?: string | null
           id?: string
+          needs_help?: boolean
           notes?: string | null
           recorded_by?: string | null
           session_id?: string | null
@@ -2251,6 +2253,7 @@ export type Database = {
           class_term_roster_id?: string | null
           created_at?: string | null
           id?: string
+          needs_help?: boolean
           notes?: string | null
           recorded_by?: string | null
           session_id?: string | null
@@ -14963,6 +14966,70 @@ export type Database = {
             isOneToOne: false
             referencedRelation: "student_performance_summary"
             referencedColumns: ["student_id"]
+          },
+        ]
+      }
+      practice_results: {
+        Row: {
+          created_at: string
+          id: string
+          lesson_plan_id: string
+          recorded_by: string | null
+          source: string
+          stars: number
+          step: number | null
+          student_id: string
+          tries: number
+          updated_at: string
+          week_number: number
+        }
+        Insert: {
+          created_at?: string
+          id?: string
+          lesson_plan_id: string
+          recorded_by?: string | null
+          source?: string
+          stars: number
+          step?: number | null
+          student_id: string
+          tries?: number
+          updated_at?: string
+          week_number: number
+        }
+        Update: {
+          created_at?: string
+          id?: string
+          lesson_plan_id?: string
+          recorded_by?: string | null
+          source?: string
+          stars?: number
+          step?: number | null
+          student_id?: string
+          tries?: number
+          updated_at?: string
+          week_number?: number
+        }
+        Relationships: [
+          {
+            foreignKeyName: "practice_results_lesson_plan_id_fkey"
+            columns: ["lesson_plan_id"]
+            isOneToOne: false
+            referencedRelation: "lesson_plans"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "practice_results_recorded_by_fkey"
+            columns: ["recorded_by"]
+            isOneToOne: false
+            referencedRelation: "portal_users"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "practice_results_student_id_fkey"
+            columns: ["student_id"]
+            isOneToOne: false
+            referencedRelation: "portal_users"
+            referencedColumns: ["id"]
           },
         ]
       }

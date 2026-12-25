@@ -1,8 +1,10 @@
 'use client';
 
+import { lessonLevels } from '@/lib/practice/steps';
 import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
 import { useCallback, useEffect, useState } from 'react';
+import { PracticeSheet } from '@/components/curriculum/PracticeSheet';
 import { SchemeDatesForm } from '@/components/curriculum/SchemeDatesForm';
 import {
   byNeed, NEEDS_ATTENTION, shortDay, schemeCoverage, schemeHtml, schemeMessage, schemeRows, schemeSummary, WEEK_KIND_LABELS, weeksToConfirm,
@@ -113,10 +115,11 @@ function SchoolDate({ date }: { date: SchemeDate }) {
   );
 }
 
-function Week({ week, now, staff, busy, onTaught, onCarry }: {
-  week: SchemeWeek; now: boolean; staff?: SchemeStaff; busy: boolean;
-  onTaught: (taught: boolean) => void; onCarry: (carry: boolean) => void;
+function Week({ week, now, staff, className, busy, onTaught, onCarry, onSheet }: {
+  week: SchemeWeek; now: boolean; staff?: SchemeStaff; className: string; busy: boolean;
+  onTaught: (taught: boolean) => void; onCarry: (carry: boolean) => void; onSheet: () => void;
 }) {
+  const levels = staff && week.kind === 'lesson' && !week.carried ? lessonLevels(week.task, className) : null;
   return (
     <li className={`flex gap-3 p-4 sm:gap-5 sm:px-6 ${now ? 'bg-primary/10' : ''}`} aria-current={now ? 'date' : undefined}>
       <div className="w-14 shrink-0 text-center">
@@ -145,14 +148,24 @@ function Week({ week, now, staff, busy, onTaught, onCarry }: {
             </ul>
           </details>
         )}
-        {staff && (
-          <div className="mt-1 flex flex-wrap">
+        {levels && (
+          <details open={now} className="mt-1 text-sm">
+            <summary className="flex min-h-10 cursor-pointer items-center font-semibold text-primary">Level 1 and Level 2 in this lesson</summary>
+            <dl className="grid gap-2 pb-2 leading-6 sm:grid-cols-2">
+              <div className="rounded-xl border border-border bg-card p-3"><dt className="font-bold">Level 1, with help</dt><dd className="break-words">{levels.one}</dd></div>
+              <div className="rounded-xl border border-border bg-card p-3"><dt className="font-bold">Level 2, alone</dt><dd className="break-words">{levels.two}</dd></div>
+            </dl>
+          </details>
+        )}
+        <div className="mt-1 flex flex-wrap empty:hidden">
+          {(now || week.taught) && week.kind === 'lesson' && <button type="button" onClick={onSheet} className={LINK}>Practice sheet</button>}
+          {staff && (<>
             {!week.carried && <button type="button" disabled={busy} onClick={() => onTaught(!week.taught)} className={LINK}>{week.taught ? 'Not taught yet' : 'Mark as taught'}</button>}
             {!week.taught && (staff.hasNextTerm || week.carried) && (
               <button type="button" disabled={busy} onClick={() => onCarry(!week.carried)} className={LINK}>{week.carried ? 'Keep in this term' : 'Move to next term'}</button>
             )}
-          </div>
-        )}
+          </>)}
+        </div>
       </div>
     </li>
   );
@@ -225,6 +238,7 @@ export function TermSchemeView() {
   // Moving to another term keeps the same class open.
   const [follow, setFollow] = useState(asked.get('class') ?? '');
   const [settingDates, setSettingDates] = useState(false);
+  const [sheet, setSheet] = useState<SchemeWeek | null>(null);
   const { data, problem, loading, retry } = useTermScheme(schoolId, term);
   const schemes = data?.schemes ?? [];
   const scheme = schemes.find((item) => item.id === picked) ?? schemes.find((item) => item.classId === follow) ?? schemes[0];
@@ -418,10 +432,12 @@ export function TermSchemeView() {
           <ol className="divide-y divide-border">
             {schemeRows(scheme).map((row) => (row.date
               ? <SchoolDate key={`${row.date.kind}-${row.date.start}`} date={row.date} />
-              : <Week key={row.week.week} week={row.week} now={row.week.week === scheme.currentWeek} staff={scheme.staff} busy={busy || loading}
+              : <Week key={row.week.week} week={row.week} now={row.week.week === scheme.currentWeek} staff={scheme.staff} className={scheme.className} busy={busy || loading}
                   onTaught={(taught) => void change(saveTaught(scheme.classId, scheme.id, [row.week.week], scheme.staff?.sessions ?? 1, taught))}
-                  onCarry={(on) => carry(row.week.week, on)} />))}
+                  onCarry={(on) => carry(row.week.week, on)}
+                  onSheet={() => setSheet(row.week)} />))}
           </ol>
+          {sheet && <PracticeSheet scheme={scheme} week={sheet} planId={scheme.staff ? scheme.id : null} onClose={() => setSheet(null)} />}
         </section>
       )}
     </div>

@@ -7,11 +7,15 @@
  * typed into a template is a figure that was true once.
  *
  * Every count deliberately excludes deleted rows and counts only what the word
- * means: a partner school is an approved, undeleted school, not a lead. If the
+ * means: a partner school is an approved school with a class running today, not
+ * a lead and not a school that stopped. If the
  * counts cannot be read, this returns null and the proposal prints without the
  * band — a quote with no proof band is thinner, a quote with a wrong one is a
  * claim we have to answer for.
  */
+
+/** The school record that holds learners we teach directly. Not a partner. */
+export const isOwnOnlineSchool = (name: unknown): boolean => /^online school$/i.test(String(name ?? '').trim());
 
 export type ProofPoints = {
   partnerSchools: number;
@@ -33,11 +37,11 @@ export async function loadProofPoints(
   try {
     const schoolQuery = db
       .from('schools')
-      .select('id', { count: 'exact', head: true })
+      .select('id, name')
       .eq('status', 'approved')
       .neq('is_deleted', true);
 
-    const [schools, students, levels] = await Promise.all([
+    const [schools, students, levels, classes] = await Promise.all([
       excludeSchoolId ? schoolQuery.neq('id', excludeSchoolId) : schoolQuery,
       db
         .from('portal_users')
@@ -46,9 +50,15 @@ export async function loadProofPoints(
         .eq('is_active', true)
         .neq('is_deleted', true),
       db.from('curriculum_progression_levels').select('id', { count: 'exact', head: true }),
+      db.from('classes').select('school_id').in('status', ['active', 'scheduled']),
     ]);
 
-    const partnerSchools = Number(schools?.count ?? 0);
+    // "Run it today" is what the page says, so an approved school with no class
+    // does not count, and neither does our own online school.
+    const running = new Set((classes?.data ?? []).map((c: { school_id: string | null }) => c.school_id));
+    const partnerSchools = (schools?.data ?? []).filter(
+      (s: { id: string; name: string }) => running.has(s.id) && !isOwnOnlineSchool(s.name),
+    ).length;
     const studentCount = Number(students?.count ?? 0);
     const years = Number(levels?.count ?? 0);
 

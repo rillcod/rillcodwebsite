@@ -14,6 +14,8 @@
  * rather than the proposal's year cards, and no part of it is AI-written.
  */
 import { brandContact } from '@/config/brand';
+import { EQUIPMENT, startingMoney } from '../promises';
+import { capital, groupsForLevels, type CurriculumView } from '../grouped-tracks';
 import { SIGNATURE_SLOT_END, SIGNATURE_SLOT_START, escapeHtml as esc } from '../signing';
 import { assetUrl } from './asset-url';
 import type { CurriculumProgression, CurriculumStage, ProgressionLevel } from '../curriculum';
@@ -69,6 +71,8 @@ export type MouInput = {
    * primary school commits us to delivering them.
    */
   stage?: CurriculumStage | null;
+  /** Must match the proposal the school said yes to. */
+  curriculumView?: CurriculumView | null;
 };
 
 const money = (n: number, currency = 'NGN'): string =>
@@ -93,6 +97,14 @@ export function buildPartnershipMouHTML(input: MouInput): string {
   const { primary, secondary } = curriculum
     ? splitByStage(levelsForStage(curriculum.levels, input.stage))
     : { primary: [], secondary: [] };
+  const start = startingMoney(terms, (n) => `₦${Math.round(n).toLocaleString('en-NG')}`);
+  const afterSigning: Array<[string, string]> = [
+    ['Send us your class lists', 'Names and classes of the learners taking part.'],
+    ['We visit and count the computers', 'Lessons are planned around what you have.'],
+    [start.short ? start.label : 'We send the first bill', start.short ? `${start.short}.` : 'It follows the terms agreed above.'],
+    ['Teaching begins', 'On the day and time we agree with you.'],
+  ];
+  const groups = input.curriculumView === 'grouped' ? groupsForLevels([...primary, ...secondary]) : [];
 
   /*
     Page numbers are counted, not typed.
@@ -413,8 +425,16 @@ export function buildPartnershipMouHTML(input: MouInput): string {
     font-size: 10pt; color: #fca5a5; font-weight: 700; background: rgba(255,255,255,0.12);
     padding: 0.5mm 2.2mm; border-radius: 1.2mm;
   }
-  .foot { border-top: 1px solid #e2e8f0; margin-top: 7mm; padding-top: 3mm;
+  .after { margin-top: 9mm; background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 2.5mm; padding: 5mm 6mm; }
+  .after h3 { margin: 0 0 3mm; font-size: 12.5pt; color: #0f172a; }
+  .after ol { margin: 0; padding: 0; list-style: none; counter-reset: a; display: grid; grid-template-columns: 1fr 1fr; gap: 3.5mm 9mm; font-size: 10pt; line-height: 1.45; color: #475569; }
+  .after li { counter-increment: a; position: relative; padding-left: 8mm; }
+  .after li::before { content: counter(a); position: absolute; left: 0; top: .2mm; width: 5.6mm; height: 5.6mm; border-radius: 50%; background: #991b1b; color: #fff; font-weight: 700; text-align: center; line-height: 5.6mm; }
+  .after b { display: block; color: #0f172a; }
+  .foot { border-top: 1px solid #e2e8f0; margin-top: auto; padding-top: 3mm;
     font-size: 10pt; color: #64748b; display: flex; justify-content: space-between; }
+  .groups td:nth-child(2) { white-space: nowrap; }
+  .groups td { padding-top: 1.3mm; padding-bottom: 1.3mm; }
 </style>
 </head>
 <body>
@@ -503,7 +523,7 @@ export function buildPartnershipMouHTML(input: MouInput): string {
         <ol>
           <li>Trained facilitators to deliver every scheduled session on the school's premises.</li>
           <li>The full curriculum, lesson materials and termly assessments.</li>
-          <li>Robotics kits, devices and consumables required for practical work.</li>
+          <li>${esc(EQUIPMENT.obligation)}</li>
           <li>Learning platform access, student and parent logins, and progress reporting.</li>
           <li>Termly progress reports for the school and for parents.</li>
           <li>Orientation for school staff who wish to observe or co-teach.</li>
@@ -599,9 +619,23 @@ ${
 
   <section>
     <h2><span class="cl">5.0</span> Schedule of Learning — ${esc(curriculum.title)}</h2>
-    <p class="muted">Edition ${esc(curriculum.edition)}. The programme delivered under this Memorandum follows the progression below. Each year carries three termly focuses and a capstone build.</p>
+    <p class="muted">Edition ${esc(curriculum.edition)}. The programme delivered under this Memorandum follows the progression below. ${groups.length ? 'Classes are taught in groups. Each group takes a new plan every year, so no learner repeats one.' : 'Each year carries three termly focuses and a capstone build.'}</p>
+    ${groups.length
+      ? `<table class="groups">
+      <thead><tr><th style="width:16%">Group</th><th style="width:9%">Plan</th><th style="width:47%">Three terms</th><th>Each learner finishes</th></tr></thead>
+      <tbody>${groups
+        .map((g) =>
+          g.plans
+            .map(
+              (p, i) => `<tr><td class="g">${i === 0 ? esc(g.label) : ''}</td><td>Year ${i + 1}</td><td>${esc(p.terms.join('; '))}</td><td class="cap">${esc(capital(p.milestone))}</td></tr>`,
+            )
+            .join(''),
+        )
+        .join('')}</tbody>
+    </table>`
+      : ''}
     ${
-      primary.length
+      primary.length && !groups.length
         ? `<table style="margin-bottom:4mm">
       <thead><tr><th style="width:18%">Year group</th><th style="width:44%">Focus</th><th>Capstone build</th></tr></thead>
       <tbody>${scheduleRows(primary)}</tbody>
@@ -609,7 +643,7 @@ ${
         : ''
     }
     ${
-      secondary.length
+      secondary.length && !groups.length
         ? `<table>
       <thead><tr><th style="width:18%">Year group</th><th style="width:44%">Focus</th><th>Capstone build</th></tr></thead>
       <tbody>${scheduleRows(secondary)}</tbody>
@@ -814,6 +848,12 @@ ${
         ${SIGNATURE_SLOT_END}
       </div>
     </div>
+  </section>
+
+  <!-- What happens next. A guide, not a clause: every line restates something agreed above. -->
+  <section class="after">
+    <h3>After signing</h3>
+    <ol>${afterSigning.map(([title, body]) => `<li><b>${esc(title)}</b>${esc(body)}</li>`).join('')}</ol>
   </section>
 
   <div class="foot">

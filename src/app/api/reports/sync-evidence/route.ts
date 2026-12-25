@@ -135,7 +135,7 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ data: {}, meta: { studentsChecked: 0, studentsWithEvidence: 0 } });
     }
 
-    const [cbtRes, examAttRes, subRes, attRes, labRes, portRes] = await Promise.all([
+    const [cbtRes, examAttRes, subRes, attRes, labRes, portRes, practiceRes] = await Promise.all([
       db
         .from('cbt_sessions')
         .select('id, user_id, score, status, answers, end_time, cbt_exams(id, title, class_id, course_id, program_id, school_id, metadata, term_id)')
@@ -164,6 +164,12 @@ export async function POST(req: NextRequest) {
         .from('portfolio_projects')
         .select('id, user_id')
         .in('user_id', allowedStudentIds),
+      fetchAllReportRows<any>((from, to) => db
+        .from('practice_results')
+        .select('student_id, stars, lesson_plans!inner(term_id)')
+        .in('student_id', allowedStudentIds)
+        .order('id', { ascending: true })
+        .range(from, to)),
     ]);
 
     type RankedPaper = { mark: PulledPaperMark; rank: number; at: number };
@@ -297,6 +303,14 @@ export async function POST(req: NextRequest) {
       const list = subMap.get(uid) ?? [];
       list.push(Math.max(0, Math.min(100, Math.round(g))));
       subMap.set(uid, list);
+    }
+
+    // Home practice counts as homework. Only practice that was done is on record, so a home
+    // with no phone loses nothing. Doing it earns 60 and each star adds 8, so trying never costs a child marks.
+    if (practiceRes.error) console.error('[sync-evidence] home practice', practiceRes.error);
+    for (const row of (practiceRes.data ?? []) as any[]) {
+      if (termId && row.lesson_plans?.term_id !== termId) continue;
+      subMap.set(row.student_id, [...(subMap.get(row.student_id) ?? []), 60 + Math.max(0, Math.min(5, Number(row.stars) || 0)) * 8]);
     }
 
     // 4. Process attendance

@@ -258,7 +258,19 @@ export function IssuedDocumentPreview({
     }
   }
 
-  async function download() {
+  /** Documents issued before the one-page summary existed do not carry it. */
+  const hasOnePage = html.includes('class="page page-one"');
+
+  function printOnePage() {
+    const win = frameRef.current?.contentWindow;
+    const root = frameRef.current?.contentDocument?.documentElement;
+    if (!win || !root) return;
+    root.classList.add('only-one-page');
+    win.addEventListener('afterprint', () => root.classList.remove('only-one-page'), { once: true });
+    win.print();
+  }
+
+  async function download(onePage = false) {
     const doc = frameRef.current?.contentDocument;
     if (!doc) {
       setError("The preview is still loading.");
@@ -267,7 +279,11 @@ export function IssuedDocumentPreview({
     setSaving(true);
     setError("");
     try {
-      await downloadDocumentPdf(doc, documentFilename(kind, reference));
+      await downloadDocumentPdf(
+        doc,
+        documentFilename(kind, onePage ? `${reference}-one-page` : reference),
+        onePage ? '.page-one' : undefined,
+      );
     } catch (e) {
       setError(e instanceof Error ? e.message : "Could not build the PDF.");
     } finally {
@@ -453,7 +469,7 @@ export function IssuedDocumentPreview({
               </button>
             )}
 
-            <button type="button" onClick={download} disabled={saving} className={BTN}>
+            <button type="button" onClick={() => void download()} disabled={saving} className={BTN}>
               {saving ? (
                 <ArrowPathIcon className="w-3.5 h-3.5 animate-spin" />
               ) : (
@@ -470,6 +486,17 @@ export function IssuedDocumentPreview({
               <PrinterIcon className="w-3.5 h-3.5" />
               Print
             </button>
+
+            {hasOnePage && (
+              <>
+                <button type="button" onClick={printOnePage} disabled={loading} className={BTN}>
+                  Print one page
+                </button>
+                <button type="button" onClick={() => void download(true)} disabled={saving} className={BTN}>
+                  One-page PDF
+                </button>
+              </>
+            )}
 
             {publicPath && (
               <>
@@ -577,7 +604,7 @@ export function IssuedDocumentPreview({
                       ? [
                           `Hello *${schoolLabel} Leadership*,`,
                           `Your *Memorandum of Understanding (${reference})* with *${brandContact.displayName}* is ready for review and digital sign-off.`,
-                          `Once signed, we lock in your preferred weekly timetable slot, dedicated facilitator, and full practical learning kit for resumption — with zero capital outlay to the school.`,
+                          `Once signed, we lock in your preferred weekly timetable slot, and a dedicated facilitator for resumption.`,
                           `*Read & sign securely online:*\n${shareUrl(shareToken)}`,
                           accessCode ? `*Access Code:* ${accessCode}` : null,
                           `Happy to jump on a quick call if you have any questions.\nWarm regards,\n*${brandContact.displayName}*`,
@@ -585,7 +612,7 @@ export function IssuedDocumentPreview({
                       : [
                           `Hello *${schoolLabel} Leadership*,`,
                           `We have prepared a tailored *Coding & Applied AI Partnership Proposal (${reference})* for *${schoolLabel}*.`,
-                          `Our facilitators deliver weekly hands-on coding, AI, and practical hardware sessions right on your timetable — complete with student portfolios, verified termly report cards, and zero equipment cost to your school.`,
+                          `Our facilitators deliver weekly hands-on coding and AI lessons on your timetable, with a portfolio and a termly report for every learner, and no equipment for your school to buy.`,
                           `*Open your proposal online:*\n${shareUrl(shareToken)}`,
                           accessCode ? `*Access Code:* ${accessCode}` : null,
                           `Would a quick 10-minute call or a free live demo class suit you this week?\nWarm regards,\n*${brandContact.displayName}*`,
@@ -702,6 +729,16 @@ export function IssuedDocumentPreview({
           >
             Print document
           </button>
+          {hasOnePage && (
+            <button
+              type="button"
+              onClick={() => void download(true)}
+              disabled={loading || saving}
+              className="w-full min-h-[44px] rounded-xl border border-border text-foreground text-xs font-bold disabled:opacity-50"
+            >
+              {saving ? "Building…" : "Save the one page to send"}
+            </button>
+          )}
           <div className="grid grid-cols-2 gap-2">
             {onDelete && stored ? (
               <button

@@ -21,7 +21,12 @@ describe('marketing figures', () => {
 });
 
 /** Mirrors the PostgREST builder: chainable filters, thenable at the end. */
-function db(counts: Record<string, number | null>, throwOn?: string) {
+function db(counts: Record<string, number | null>, throwOn?: string, running?: number) {
+  const ids = (n: number) => Array.from({ length: n }, (_, i) => ({ id: `s${i}`, name: `School ${i}` }));
+  const rows: Record<string, unknown[]> = {
+    schools: ids(counts.schools ?? 0),
+    classes: ids(running ?? counts.schools ?? 0).map((s) => ({ school_id: s.id })),
+  };
   return {
     from(table: string) {
       if (table === throwOn) throw new Error('database is down');
@@ -29,8 +34,9 @@ function db(counts: Record<string, number | null>, throwOn?: string) {
         select: () => chain,
         eq: () => chain,
         neq: () => chain,
-        then: (resolve: (v: { count: number | null }) => unknown) =>
-          resolve({ count: counts[table] ?? null }),
+        in: () => chain,
+        then: (resolve: (v: { count: number | null; data: unknown[] }) => unknown) =>
+          resolve({ count: counts[table] ?? null, data: rows[table] ?? [] }),
       };
       return chain;
     },
@@ -43,6 +49,11 @@ describe('counting our own footprint', () => {
       db({ schools: 29, portal_users: 895, curriculum_progression_levels: 12 }) as any,
     );
     expect(proof).toEqual({ partnerSchools: 29, students: 895, years: 12 });
+  });
+
+  it('counts only schools with a class running, because the page says they run it today', async () => {
+    const proof = await loadProofPoints(db({ schools: 29, portal_users: 895 }, undefined, 22) as any);
+    expect(proof?.partnerSchools).toBe(22);
   });
 
   it('omits the band rather than printing zeros', async () => {
@@ -65,6 +76,7 @@ describe('counting our own footprint', () => {
         const chain: Record<string, unknown> = {
           select: () => chain,
           eq: () => chain,
+          in: () => chain,
           neq: (col: string) => {
             filters.push(col);
             return chain;

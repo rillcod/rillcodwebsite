@@ -40,6 +40,9 @@ import {
   type SchoolUpside,
 } from '../proposal-sections';
 import { describeTerms, type PartnershipTerms } from '../terms';
+import { BUILD_UP_STEPS, LESSON_HOUR, SLOW_LEARNER_STEPS, TERM_TARGETS, VISIT_DAY, capital, groupsForLevels, type CurriculumView, type QuotedGroup } from '../grouped-tracks';
+import { EQUIPMENT, ROBOT_BUILDS_NOTE, startingMoney } from '../promises';
+import { onePageStyles, onePageSummary } from './proposal-one-page';
 // The same five answers the public portal gives, so the sheet a board reads
 // offline cannot say something different from the link a head teacher opened.
 import { PROPRIETOR_FAQS } from '../faqs';
@@ -90,6 +93,11 @@ export type ProposalInput = {
    * school has no use for the SS years, and reading them says we did not look.
    */
   stage?: CurriculumStage | null;
+  /**
+   * Every year on its own, or classes taught in groups. Grouped suits a school
+   * where the subject is compulsory and we visit once a week.
+   */
+  curriculumView?: CurriculumView | null;
   /**
    * How long the quoted fees stand, e.g. "12 November 2026".
    *
@@ -187,6 +195,12 @@ function yearCardHeight(level: ProgressionLevel): number {
   return head + terms + foot;
 }
 
+/** Does this year name work that needs a robot board or a sensor? */
+function namesRobotWork(level: ProgressionLevel): boolean {
+  const text = [level.theme, level.capstone, ...level.terms.map((t) => t.focus)].join(' ');
+  return /robot|micro:?bit|sensor|IoT|smart toy|toy control/i.test(text);
+}
+
 /**
  * How many year-cards share a sheet, decided by what is written on them.
  *
@@ -278,9 +292,9 @@ function pathwayHook(levels: ProgressionLevel[]): string {
  * the words must be the same in both.
  */
 const SUPPLY_US =
-  'Trained facilitators for every session · full curriculum and lesson materials · devices, micro-controllers and hardware kits · the learning platform, logins and reporting · termly progress reports for parents';
+  'Trained facilitators for every session · full curriculum and lesson materials · on-screen building tools · the learning platform, logins and reporting · termly progress reports for parents';
 const SUPPLY_THEM =
-  'A classroom or lab for the session · a slot on the timetable · student registration and parent communication · a staff contact for scheduling';
+  'A classroom or lab, with the computers or tablets already in school · a slot on the timetable · student registration and parent communication · a staff contact for scheduling';
 
 function offerCard(offer: PartnershipOffer, highlighted: boolean): string {
   return `
@@ -379,6 +393,22 @@ export function buildPartnershipProposalHTML(input: ProposalInput): string {
       })
     : [];
   const { primary, secondary } = splitByStage(scopedLevels);
+  const groups: QuotedGroup[] =
+    input.curriculumView === 'grouped' ? groupsForLevels(scopedLevels) : [];
+  /*
+    What the summary blocks read. Grouped, each stop is a group and what it ends
+    with, so the ladder on the programme page and the one behind it agree.
+  */
+  const ladder: ProgressionLevel[] = groups.length
+    ? groups.map((g, i) => ({
+        year_number: i + 1,
+        grade: g.label,
+        theme: g.name,
+        terms: [],
+        capstone: g.plans[g.plans.length - 1].milestone,
+        portfolio: capital(g.plans[i === 0 ? 0 : g.plans.length - 1].milestone),
+      }))
+    : scopedLevels;
 
   const location = [input.school.city, input.school.state].filter(Boolean).join(', ');
   const years = scopedLevels.length;
@@ -395,7 +425,8 @@ export function buildPartnershipProposalHTML(input: ProposalInput): string {
   ): string => {
     if (!on('curriculum') || !levels.length) return '';
     const hook = pathwayHook(levels);
-    return chunkLevels(levels)
+    const sheets = chunkLevels(levels);
+    return sheets
       .map((group, i) => {
         const range = gradeRange(group);
         nextSheetNumber();
@@ -422,9 +453,73 @@ export function buildPartnershipProposalHTML(input: ProposalInput): string {
       : ''
   }
   <div class="years ${group.length > 2 ? 'years-compact' : 'years-stack'}">${group.map(yearCard).join('')}</div>
+  ${i === sheets.length - 1 && levels.some(namesRobotWork) ? `<p class="muted robot-note">${esc(ROBOT_BUILDS_NOTE)}</p>` : ''}
 </div>`;
       })
       .join('\n');
+  };
+
+  /** The grouped curriculum: primary, secondary, then how every learner is kept moving. */
+  const groupPages = (): string => {
+    if (!on('curriculum')) return '';
+    const card = (g: QuotedGroup) => `<article class="year group">
+      <header class="year-head"><span class="year-title">${esc(g.name)}</span><span class="year-grade">${esc(g.label)}</span></header>
+      <table class="group-plan">
+        <thead><tr><th></th>${TERM_NAMES.slice(1).map((t) => `<th>${esc(t)}</th>`).join('')}<th>Each learner finishes</th></tr></thead>
+        <tbody>${g.plans
+          .map((p, i) => `<tr><td>Year ${i + 1}</td>${p.terms.map((t) => `<td>${esc(t)}</td>`).join('')}<td><b>${esc(capital(p.milestone))}</b></td></tr>`)
+          .join('')}</tbody>
+      </table>
+    </article>`;
+    const steps = (list: ReadonlyArray<{ title: string; body: string }>) =>
+      `<ol class="climb">${list.map((s) => `<li><b>${esc(s.title)}</b>${esc(s.body)}</li>`).join('')}</ol>`;
+    const rows = (list: string[][]) =>
+      list.map((r) => `<tr>${r.map((c) => `<td>${esc(c)}</td>`).join('')}</tr>`).join('');
+    const keepUp = sheet(
+      'Every learner',
+      `  <section>
+    <h2>One hour, and no learner left behind</h2>
+    <p class="muted">Children learn at different speeds. This is how one lesson serves all of them.</p>
+    <table class="group-plan hour">
+      <thead><tr><th>Time</th><th>Everyone</th><th>Level 1: needs more help</th><th>Level 2: ready for more</th></tr></thead>
+      <tbody>${rows(LESSON_HOUR.map((h) => [h.time, h.everyone, h.slower, h.faster]))}</tbody>
+    </table>
+  </section>
+  <section>
+    <h2>When a learner falls behind</h2>
+    ${steps(SLOW_LEARNER_STEPS)}
+  </section>
+  <section>
+    <h2>How each learner builds up</h2>
+    ${steps(BUILD_UP_STEPS)}
+  </section>
+  <section>
+    <h2>Results you can check every term</h2>
+    <table class="group-plan targets">
+      <thead><tr><th>We check</th><th>Our target</th><th>If we miss it</th></tr></thead>
+      <tbody>${rows(TERM_TARGETS.map((t) => [t.check, t.target, t.missed]))}</tbody>
+    </table>
+  </section>`,
+      'page page-pathway page-keepup',
+    );
+    const halves = (['primary', 'secondary'] as const)
+      .map((stage) => groups.filter((g) => g.stage === stage))
+      .filter((half) => half.length);
+    const plans = halves
+      .map((half, i) =>
+        sheet(
+          half[0].stage === 'primary' ? 'Primary groups' : 'Secondary groups',
+          `  <section>
+    <h2>${i === 0 ? 'Every class, taught in groups' : 'The secondary groups'}</h2>
+    <p class="muted">${i === 0
+      ? `${esc(VISIT_DAY)} Each group has a new plan every year.`
+      : 'The work moves from code on a screen to products other people use.'}</p>
+  </section>
+  <div class="groups">${half.map(card).join('')}</div>`,
+          'page page-pathway',
+        ),
+      );
+    return [...plans, keepUp].join('\n');
   };
 
   // Once terms are agreed the proposal states the deal instead of the menu —
@@ -622,16 +717,17 @@ export function buildPartnershipProposalHTML(input: ProposalInput): string {
    * still there for whoever wants them.
    */
   const journey = (): string => {
-    if (scopedLevels.length < 2 || !on('journey')) return '';
-    const picks = [0, Math.floor(years / 3), Math.floor((years * 2) / 3), years - 1]
+    if (ladder.length < 2 || !on('journey')) return '';
+    const stops = ladder.length;
+    const picks = [0, Math.floor(stops / 3), Math.floor((stops * 2) / 3), stops - 1]
       .filter((v, i, arr) => arr.indexOf(v) === i)
-      .map((i) => scopedLevels[i])
+      .map((i) => ladder[i])
       .filter(Boolean);
-    return `<div class="journey">${picks
+    return `<div class="journey" style="grid-template-columns: repeat(${picks.length}, 1fr)">${picks
       .map(
         (l) => `<div class="leg">
           <div class="leg-grade">${esc(l.grade)}</div>
-          <div class="leg-what">${esc(l.capstone || l.theme)}</div>
+          <div class="leg-what">${esc(capital(l.capstone || l.theme))}</div>
         </div>`,
       )
       .join('')}</div>`;
@@ -748,7 +844,7 @@ export function buildPartnershipProposalHTML(input: ProposalInput): string {
       <div class="seg seg-school" style="flex:${u.sharePercent}">${u.sharePercent}% to your school</div>
       <div class="seg seg-rc" style="flex:${100 - u.sharePercent}">${100 - u.sharePercent}%</div>
     </div>
-    <p class="muted">Our share covers the facilitators, the devices and hardware kits, the learning platform and the termly reporting. The school's proposed share follows enrolment each ${esc(u.cycle)}.</p>
+    <p class="muted">Our share covers the facilitators, the curriculum, the learning platform and the termly reporting. The school's proposed share follows enrolment each ${esc(u.cycle)}.</p>
   </section>`;
   };
 
@@ -986,7 +1082,7 @@ export function buildPartnershipProposalHTML(input: ProposalInput): string {
     const kicker = input.valueCopy?.kicker?.trim() || 'What the fee actually buys';
     const body =
       input.valueCopy?.body?.trim() ||
-      'A specialist in the room, every child on a machine, and a build they take home at the end of term. That is what a parent is paying for — and what they tell the next parent.';
+      'A specialist in the room, every child building something, and finished work to show at the end of term. That is what a parent is paying for — and what they tell the next parent.';
     const note =
       input.valueCopy?.note?.trim() ||
       'Your share follows who enrols. How it is released would be written into the agreement before anything is signed.';
@@ -1022,25 +1118,19 @@ export function buildPartnershipProposalHTML(input: ProposalInput): string {
    * paragraph on the page.
    *
    * The deposit is the one line that is not a promise but a fact, so it comes
-   * from the terms record rather than from this file. A school with a deposit
-   * agreed reads its own figure; a school without one reads that there is none.
+   * from the terms record rather than from this file. See `startingMoney`.
    */
   const noExtrasBlock = (): string => {
     // Same room test as the scope table: this only exists on a fees page that a
     // recommendation has compressed, which is every proposal actually issued.
     if (!quotedOffer) return '';
-    const deposit = Number(input.agreedTerms?.deposit_amount) || 0;
+    const start = startingMoney(input.agreedTerms, money);
     const items = [
-      ['No registration or joining fee', 'Nothing is payable to start, and nothing on renewal.'],
-      ['No charge for devices or kits', 'Including replacement in normal use. They arrive with the facilitator and leave with them.'],
+      ['No registration or joining fee', 'We do not charge to join, and we do not charge to renew.'],
+      [EQUIPMENT.label, EQUIPMENT.short],
       ['No licence per teacher or classroom', 'The fee is per enrolled learner and nothing else scales with it.'],
       ['No separate platform charge', 'Logins, the learning platform and the termly reports are inside the fee.'],
-      [
-        deposit > 0 ? 'Deposit' : 'No deposit',
-        deposit > 0
-          ? `A deposit of ${money(deposit)} applies, as recorded in your agreed terms.`
-          : 'Nothing is held on account before teaching begins.',
-      ],
+      [start.label, start.body],
     ];
     return `  <section>
     <div class="rule"></div>
@@ -1179,7 +1269,7 @@ export function buildPartnershipProposalHTML(input: ProposalInput): string {
     <div class="rule"></div>
     <h2>Questions we are usually asked</h2>
     <div class="faqs">
-      ${PROPRIETOR_FAQS.map((f) => `
+      ${PROPRIETOR_FAQS.filter((f) => !f.onPageOne).map((f) => `
         <div class="faq">
           <b class="faq-q">${esc(f.q)}</b>
           <p class="faq-a">${esc(f.a)}</p>
@@ -1239,7 +1329,7 @@ export function buildPartnershipProposalHTML(input: ProposalInput): string {
    */
   const portfolioBlock = (): string => {
     if (!on('portfolio')) return '';
-    const withPortfolio = scopedLevels.filter((l) => (l.portfolio ?? "").trim());
+    const withPortfolio = ladder.filter((l) => (l.portfolio ?? "").trim());
     if (withPortfolio.length < 2) return '';
     const first = withPortfolio[0];
     const last = withPortfolio[withPortfolio.length - 1];
@@ -1256,8 +1346,8 @@ export function buildPartnershipProposalHTML(input: ProposalInput): string {
       </div>
       <div>
         <div class="parent-when">Every term after</div>
-        <div class="parent-what">${withPortfolio.length} years of capstone builds</div>
-        <div class="parent-body">Each year closes on something that works — a robot, a game, an app — and a written progress report in the format your school already reports in.</div>
+        <div class="parent-what">${groups.length ? 'One finished piece of work' : `${withPortfolio.length} years of capstone builds`}</div>
+        <div class="parent-body">Something that works, such as a game, a website or an app, and a written progress report in the format your school already reports in.</div>
       </div>
       <div>
         <div class="parent-when">${esc(last.grade)} — leaving</div>
@@ -1945,12 +2035,12 @@ ${body}
   .page-close .ticks li { margin-bottom: 0.8mm; }
 
   /* Same again for the sheet that argues against the alternative. */
-  .page-case > section { margin-bottom: 3.6mm; }
+  .page-case > section { margin-bottom: 2.8mm; }
   .page-case h2 { margin-bottom: 2.2mm; }
   .page-case .comp-table td { padding: 1.2mm 2.6mm; }
   .page-case .comp-table th { padding: 1.6mm 2.6mm; }
   .page-case .guarantee-grid { gap: 2mm 5mm; margin: 1.2mm 0; }
-  .page-case .faqs { gap: 2.2mm 6mm; }
+  .page-case .faqs { gap: 1.8mm 6mm; }
   .page-money > .pagehead { flex: none; margin-bottom: 2mm; }
   /*
     Room to spread, never squeezed. Sections fit cleanly within A4 height
@@ -2160,16 +2250,37 @@ ${body}
   /* Six years on one A4: two columns, compact terms in a row. Fat stacked
      cards at three-to-a-sheet were how Basic 5 and 6 vanished; these are
      short enough that the sixth footer still lands on the page. */
-  .years-compact { gap: 2.6mm; }
+  .years-compact { gap: 2mm 2.6mm; }
   .years-compact .year-head { min-height: 10.2mm; padding: 1.8mm 2.6mm; }
   .years-compact .year-title { font-size: 10pt; }
   .years-compact .year-grade { font-size: 10pt; padding: .5mm 1.6mm; }
-  .years-compact .terms { flex-direction: row; align-items: stretch; gap: 0; padding: 2mm 2.6mm; }
+  .years-compact .terms { flex-direction: row; align-items: stretch; gap: 0; padding: 1.3mm 2.6mm; }
   .years-compact .term { flex: 1; min-width: 0; padding-right: 2.2mm; margin-right: 2.2mm; border-right: 1px solid #e2e8f0; }
   .years-compact .term:last-child { border-right: 0; padding-right: 0; margin-right: 0; }
   .years-compact .term-name { font-size: 10pt; }
   .years-compact .term-focus { font-size: 10pt; line-height: 1.28; }
-  .years-compact .year-foot { flex-direction: row; flex-wrap: wrap; gap: 1.2mm 6mm; padding: 1.6mm 2.6mm; font-size: 10pt; }
+  .years-compact .year-foot { flex-direction: row; flex-wrap: wrap; gap: .6mm 6mm; padding: 1.2mm 2.6mm; line-height: 1.38; font-size: 10pt; }
+  .groups { display: flex; flex-direction: column; justify-content: space-evenly; gap: 5mm; flex: 1; }
+  .group-plan { width: 100%; border-collapse: collapse; margin: 0; font-size: 10pt; line-height: 1.38; }
+  .group-plan th { background: #f8fafc; color: #991b1b; font-size: 10pt; font-weight: 700; text-align: left; padding: 1.8mm 2.6mm; text-transform: none; letter-spacing: 0; }
+  .groups .group-plan td { padding-top: 4mm; padding-bottom: 4mm; }
+  .group-plan td { padding: 2.6mm; border-top: 1px solid #e2e8f0; vertical-align: top; color: #334155; width: 21%; }
+  .group-plan td:first-child { width: 13%; white-space: nowrap; font-weight: 700; color: #0f172a; }
+  .group-plan td:last-child { width: 24%; background: #eff6ff; color: #0f172a; }
+  .hour td:last-child, .targets td:last-child { background: none; color: #334155; }
+  .hour td, .hour td:last-child { width: 29%; }
+  .hour td:nth-child(3) { background: #eff6ff; color: #0f172a; font-weight: 600; }
+  .hour td:first-child { width: 14%; }
+  .targets td, .targets td:last-child { width: 41%; }
+  .targets td:first-child { width: 18%; }
+  .page-keepup { justify-content: space-between; }
+  .page-keepup > section { margin-bottom: 0; }
+  .page-keepup .group-plan td { padding-top: 1.9mm; padding-bottom: 1.9mm; }
+  .page-keepup h2 { margin-bottom: 2.6mm; }
+  .climb { list-style: none; counter-reset: c; margin: 0; padding: 0; display: grid; grid-template-columns: 1fr 1fr; gap: 3mm 8mm; font-size: 10pt; line-height: 1.42; color: #475569; }
+  .climb li { counter-increment: c; position: relative; padding-left: 8.5mm; break-inside: avoid; }
+  .climb li::before { content: counter(c); position: absolute; left: 0; top: .3mm; width: 6mm; height: 6mm; border-radius: 50%; background: #2563eb; color: #fff; font-weight: 800; text-align: center; line-height: 6mm; }
+  .climb b { display: block; color: #0f172a; font-size: 10.6pt; }
   .years-stack { grid-template-columns: 1fr; gap: 4.2mm; }
   .years-stack .terms { flex-direction: row; align-items: stretch; gap: 0; }
   .years-stack .term { flex: 1; min-width: 0; padding-right: 3.2mm; margin-right: 3.2mm; border-right: 1px solid #e2e8f0; }
@@ -2190,7 +2301,9 @@ ${body}
     stretch is conditional on a fifth card being there to share it.
   */
   .page-pathway { display: flex; flex-direction: column; min-height: 297mm; height: auto; }
-  .page-pathway > section { flex: none; }
+  .page-pathway > section { flex: none; margin-bottom: 3mm; }
+  .page-pathway > section h2 { margin-bottom: 3mm; padding-bottom: 2mm; }
+  .page-pathway > .pagehead { margin-bottom: 4mm; }
   /*
     A trailing sheet of one or two years spreads rather than stretches.
 
@@ -2201,7 +2314,9 @@ ${body}
   */
   .page-pathway .years-stack { flex: 1; align-content: space-evenly; }
 
-  .page-pathway .years:has(> .year:nth-child(3)) { flex: 1; grid-auto-rows: 1fr; }
+  /* Rows grow to share spare room but are never made equal: matching every row
+     to the tallest one pushed a full sheet past A4. */
+  .page-pathway .years:has(> .year:nth-child(3)) { flex: 1; grid-auto-rows: auto; }
   .page-pathway .years:has(> .year:nth-child(3)) .year { display: flex; flex-direction: column; }
   .page-pathway .years:has(> .year:nth-child(3)) .terms { flex: 1; }
   /* The three terms sit in a row, so the height the card gained is theirs to
@@ -2242,10 +2357,12 @@ ${body}
 
   .pagehead { display: flex; justify-content: space-between; border-bottom: 2.5px solid #991b1b; padding-bottom: 2.8mm; margin-bottom: 6mm; font-size: 10pt; color: #64748b; }
   .pagehead b { color: #0f172a; font-weight: 700; }
+${onePageStyles}
 </style>
 </head>
 <body>
 
+${on('onePage') ? onePageSummary({ ...input, location, rangeLabel, groupCount: groups.length, offer: quotedOffer }) : ''}
 <!-- Cover -->
 <div class="page cover">
   <div class="cover-top">
@@ -2426,8 +2543,8 @@ ${sheet(
     <div class="rule"></div>
     <h2>What a child walks out with</h2>
     <p class="hook">${esc(
-      scopedLevels.length >= 2
-        ? `From ${scopedLevels[0].grade} to ${scopedLevels[scopedLevels.length - 1].grade}, the work gets harder on purpose. They start by making something run on a screen. They finish having shipped ${scopedLevels[scopedLevels.length - 1].capstone || 'a product a parent can hold'}.`
+      ladder.length >= 2
+        ? `From ${(scopedLevels[0] ?? ladder[0]).grade} to ${(scopedLevels[scopedLevels.length - 1] ?? ladder[ladder.length - 1]).grade}, the work gets harder on purpose. They start by making something run on a screen. They finish having ${groups.length ? 'made' : 'shipped'} ${ladder[ladder.length - 1].capstone || 'a product a parent can hold'}.`
         : 'Every year ends in something built and kept, not a grade on a sheet.',
     )}</p>
     ${journey()}
@@ -2506,14 +2623,15 @@ ${supplySection(false)}
     )}
 
 
-${pathwayPages(
+${groups.length ? groupPages() : ''}
+${groups.length ? '' : pathwayPages(
   'Primary Pathway',
   primary,
   'What a primary child learns, year by year',
   'Scratch that moves because they told it to. By the last primary year, a small model and a page a parent can open.',
 )}
 
-${pathwayPages(
+${groups.length ? '' : pathwayPages(
   'Secondary Pathway',
   secondary,
   'What a secondary student learns, year by year',

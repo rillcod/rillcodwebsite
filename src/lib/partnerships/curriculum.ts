@@ -35,6 +35,28 @@ export type CurriculumProgression = {
   levels: ProgressionLevel[];
 };
 
+/**
+ * Builds a school should not read about, by the name we print instead.
+ *
+ * The published edition names a face recognition camera, a fingerprint system
+ * and a radio-tag library. They need equipment we do not have, and the first two
+ * collect children's faces and fingerprints. The edition itself is left alone;
+ * this is what a school is shown until a new one is published.
+ */
+const PRINTED_BUILD: Record<string, string> = {
+  'Classroom Facial Recognition Security System': 'Picture Sorter using a model they trained',
+  'Automated Library RFID Tracking System': 'Class Library Book Tracker',
+  'Smart School Biometric Management System': 'School Attendance and Records App',
+  '3 Projects + 1 AI Security App': '3 Projects + 1 AI Picture App',
+};
+
+/** A build is a name that goes inside sentences, so its own full stop comes off. */
+const printed = (value: unknown): string | null => {
+  if (value == null) return null;
+  const name = String(value).trim().replace(/\.$/, '');
+  return PRINTED_BUILD[name] ?? name;
+};
+
 function toTerms(raw: unknown): ProgressionTerm[] {
   if (!Array.isArray(raw)) return [];
   return raw
@@ -81,8 +103,8 @@ export async function getPublishedProgression(
       grade: String(l.grade),
       theme: String(l.theme),
       terms: toTerms(l.terms),
-      capstone: (l.capstone as string) ?? null,
-      portfolio: (l.portfolio as string) ?? null,
+      capstone: printed(l.capstone),
+      portfolio: printed(l.portfolio),
     })),
   };
 }

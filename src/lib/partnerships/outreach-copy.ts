@@ -21,6 +21,7 @@
  *   which time the school has told its parents.
  */
 import { brandContact } from '@/config/brand';
+import { EQUIPMENT } from './promises';
 
 export type OutreachAngle = 'cold_pitch' | 'free_demo' | 'check_in' | 'resumption_slot';
 
@@ -117,8 +118,8 @@ export function buildOutreachMessage(angle: OutreachAngle, ctx: OutreachContext)
               body: 'The class teaches a model to tell two things apart using their own examples, then finds the cases it gets wrong.',
             },
             {
-              label: 'Make hardware respond',
-              body: 'A micro-controller is wired to a sensor and programmed to react to it — the point where code stops being abstract.',
+              label: 'Programme a robot board on screen',
+              body: 'The class writes the instructions and watches an on-screen board light up and react — the point where code stops being abstract.',
             },
           ],
         },
@@ -152,10 +153,10 @@ export function buildOutreachMessage(angle: OutreachAngle, ctx: OutreachContext)
         opening: [
           greeting,
           `We are setting facilitator rosters for next term, and I want to make sure ${school} keeps the weekly slot you would prefer rather than what is left.`,
-          'Signing the Memorandum of Understanding reserves a facilitator and the equipment for that slot, so teaching starts in the first weeks of resumption instead of somewhere in the middle of the term.',
+          'Signing the Memorandum of Understanding reserves a facilitator for that slot, so teaching starts in the first weeks of resumption instead of somewhere in the middle of the term.',
         ],
         closing: [
-          'Nothing is payable to reserve it. The equipment arrives with the facilitator, and billing follows the terms set out in the agreement itself.',
+          'The deposit and the billing dates are the ones set out in the agreement itself.',
         ],
         ctaLabel: 'Read and sign the agreement',
       };
@@ -163,12 +164,12 @@ export function buildOutreachMessage(angle: OutreachAngle, ctx: OutreachContext)
     case 'cold_pitch':
     default:
       return {
-        subject: `Coding and AI on the timetable at ${school}, without the capital outlay`,
+        subject: `Coding and AI on the timetable at ${school}, with no equipment to buy`,
         title: `A coding and AI programme for ${school}`,
         opening: [
           greeting,
           'Computer studies as most schools still teach it — word processing, and the names of the parts inside a PC — is not what parents are asking about any more. They want to know whether their child will be able to build something.',
-          `${brandContact.displayName} runs a coding and applied artificial intelligence programme on your own timetable, taught by our facilitators. The curriculum, the learning platform, the devices and the training are ours; the room and the slot are yours.`,
+          `${brandContact.displayName} runs a coding and applied artificial intelligence programme on your own timetable, taught by our facilitators. The curriculum, the learning platform and the training are ours; the room and the slot are yours.`,
         ],
         list: {
           heading: 'What a partnership gives your school',
@@ -182,11 +183,11 @@ export function buildOutreachMessage(angle: OutreachAngle, ctx: OutreachContext)
               body: 'A twelve-year progression, from block-based coding in the lower years to Python and applied AI in the senior years. Every year builds on the one before it.',
             },
             {
-              label: 'Hardware where the year calls for it',
-              body: 'Micro-controllers, sensors and circuits are part of the practical work in the years that use them. They arrive with the facilitator and leave with them; your school buys none of it.',
+              label: 'Robotics that grows with enrolment',
+              body: EQUIPMENT.full,
             },
             {
-              label: 'No capital outlay, and no idle laboratory',
+              label: 'No idle laboratory',
               body: 'There is no room to build out and no equipment to depreciate between terms. You provide the space and the timetable slot.',
             },
             {

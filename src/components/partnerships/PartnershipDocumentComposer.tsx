@@ -29,6 +29,7 @@ import { OFFERABLE_SCHOOL_SHARES, STANDARD_SCHOOL_SHARE_PERCENT } from "@/lib/pa
 import { liveDocumentOfKind } from "@/lib/partnerships/next-action";
 import { termDisplay, useAcademicTerms } from "./useAcademicTerms";
 import type { DocumentKind, IssuedDocument, IssuedDocumentRow, SchoolRow, TermsRow } from "./types";
+import type { CurriculumView } from "@/lib/partnerships/grouped-tracks";
 import type { ProposalStudioConfig } from "@/lib/partnerships/studio-config";
 import type { ProposalNarrative } from "@/lib/partnerships/proposal-narrative";
 import { canDeletePartnershipDocument } from "@/lib/partnerships/document-discard";
@@ -42,7 +43,7 @@ const LABEL = "block text-[11px] font-semibold uppercase tracking-wider text-mut
 export const DEFAULT_VALUE_TITLE = "What a parent would be paying for";
 export const DEFAULT_VALUE_KICKER = "What the fee actually buys";
 export const DEFAULT_VALUE_BODY =
-  "A specialist in the room, every child on a machine, and a build they take home at the end of term. That is what a parent is paying for — and what they tell the next parent.";
+  "A specialist in the room, every child building something, and finished work to show at the end of term. That is what a parent is paying for — and what they tell the next parent.";
 export const DEFAULT_VALUE_NOTE =
   "Your share follows who enrols. How it is released would be written into the agreement before anything is signed.";
 
@@ -98,6 +99,7 @@ export type ComposerRedrawPayload = {
   cadence?: string | null;
   value_copy: ValueSectionCopy | null;
   stage: "primary" | "secondary" | "both" | null;
+  curriculum_view: CurriculumView;
   notes: string | null;
   validity_days: number | null;
   proposed_school_share_percent: number | null;
@@ -164,6 +166,8 @@ export const PartnershipDocumentComposer = forwardRef<ComposerHandle, ComposerPr
   const [valueNote, setValueNote] = useState(DEFAULT_VALUE_NOTE);
   const [showValueEditor, setShowValueEditor] = useState(false);
   const [stage, setStage] = useState<"primary" | "secondary" | "both">("both");
+  // Grouped by default: one weekly visit cannot teach twelve separate years.
+  const [curriculumView, setCurriculumView] = useState<CurriculumView>("grouped");
   const [useAI, setUseAI] = useState(false);
   /*
     The exact copy the last preview rendered, held so Issue can reuse it.
@@ -227,6 +231,7 @@ export const PartnershipDocumentComposer = forwardRef<ComposerHandle, ComposerPr
     setValueNote(DEFAULT_VALUE_NOTE);
     setOfferTouched(false);
     setStage("both");
+    setCurriculumView("grouped");
     setUseAI(false);
     setValidityDays("90");
     setNotes("");
@@ -368,6 +373,7 @@ export const PartnershipDocumentComposer = forwardRef<ComposerHandle, ComposerPr
         note: valueNote.trim() || undefined,
       } : null,
       stage,
+      curriculum_view: curriculumView,
       notes: kind === 'proposal' ? notes.trim() || null : null,
       validity_days: kind === 'proposal' ? Number(validityDays) : null,
       proposed_school_share_percent: kind === 'proposal' ? Number(proposedSchoolShare) : null,
@@ -412,6 +418,7 @@ export const PartnershipDocumentComposer = forwardRef<ComposerHandle, ComposerPr
         cadence: p.cadence,
         value_copy: p.value_copy,
         stage: p.stage,
+        curriculum_view: p.curriculum_view,
         notes: p.notes,
         validity_days: p.validity_days,
         proposed_school_share_percent: p.proposed_school_share_percent,
@@ -678,6 +685,34 @@ export const PartnershipDocumentComposer = forwardRef<ComposerHandle, ComposerPr
             >
               <span className="font-bold">{s.name}</span>
               <span className="block text-[11px] text-muted-foreground mt-0.5">{s.hint}</span>
+            </button>
+          ))}
+        </div>
+      </div>
+
+      {/* The MoU annexes the same plan, so the control belongs to both. */}
+      <div>
+        <span className={LABEL}>How will the classes be taught?</span>
+        <div className="grid sm:grid-cols-2 gap-2">
+          {(
+            [
+              { v: "grouped", name: "In groups", hint: "Best when every class takes it. Four groups, one visit a week" },
+              { v: "yearly", name: "Every year on its own", hint: "A separate plan for each class, which needs more teacher time" },
+            ] as const
+          ).map((o) => (
+            <button
+              key={o.v}
+              type="button"
+              aria-pressed={curriculumView === o.v}
+              onClick={() => setCurriculumView(o.v)}
+              className={`text-left px-3.5 py-3 rounded-xl border text-sm transition-colors touch-manipulation min-h-[44px] flex flex-col justify-center ${
+                curriculumView === o.v
+                  ? "border-primary bg-primary/10 text-foreground"
+                  : "border-border bg-muted/40 text-muted-foreground hover:border-foreground/30"
+              }`}
+            >
+              <span className="font-bold">{o.name}</span>
+              <span className="block text-[11px] text-muted-foreground mt-0.5">{o.hint}</span>
             </button>
           ))}
         </div>

@@ -112,7 +112,7 @@ export const brandContact = {
    * Must be factually defensible from the date of the next proposal issued.
    * Updated here rather than searched-and-replaced across template files.
    */
-  companyClaim: 'We deliver it as a school\'s own technology department — our facilitators, our curriculum, our kits and our platform, running on your site and inside your timetable. We hold the work to one test: a learner should see what is possible, learn the process, and leave with progress they can show anywhere in the world.',
+  companyClaim: 'We deliver it as a school\'s own technology department — our facilitators, our curriculum and our platform, running on your site and inside your timetable. We hold the work to one test: a learner should see what is possible, learn the process, and leave with progress they can show anywhere in the world.',
   /**
    * Geographic reach phrase used in proposals, e.g. "schools across Edo State".
    * Updated here when expansion moves into new states.
