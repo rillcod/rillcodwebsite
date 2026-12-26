@@ -1,11 +1,12 @@
 'use client';
 
 import { useCallback, useEffect, useRef, useState } from 'react';
+import type { Quiz } from '@/lib/practice/code-questions';
 import { buildRounds, ROUNDS, stepReached, type Round } from '@/lib/practice/game';
 import type { Path } from '@/lib/practice/steps';
 import type { PuzzleKind } from '@/lib/workbook/activities';
 
-type Lesson = { topic: string; course: string; week: number; kind: PuzzleKind; points: string[] };
+type Lesson = { topic: string; course: string; week: number; kind: PuzzleKind; points: string[]; page?: { quiz: Quiz } };
 type Player = { learner: string; name: string; path: Path };
 type Saved = { state: 'saving' | 'saved' | 'failed'; best?: number };
 

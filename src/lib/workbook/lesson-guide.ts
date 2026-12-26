@@ -4,13 +4,13 @@
  * The class plan decides the topic, the points and the class task. This says how to teach it.
  */
 import { schemeWeeks, type SchemeWeek, type TermScheme } from '@/lib/academic/term-scheme';
-import { ideaFor } from '@/lib/practice/code-questions';
+import { courseFamily, ideaFor } from '@/lib/practice/code-questions';
 import { classLevel, lessonLevels } from '@/lib/practice/steps';
-import { activityFor, aiTask, filmTask, freshActivity, mixed, type Activity } from './activities';
+import { activityFor, aiTask, filmTask, freshActivity, mixed, writtenActivity, type Activity } from './activities';
 import { codeLines, lineMeaning } from './guided';
 import { ANY_WORK, PUT_RIGHT } from './put-right';
 
-type Lesson = Pick<SchemeWeek, 'topic' | 'points'>;
+type Lesson = Pick<SchemeWeek, 'topic' | 'points' | 'page'>;
 /** The class and the course. The course decides what kind of work it is. */
 export type Place = Partial<Pick<TermScheme, 'className' | 'courseTitle'>>;
 
@@ -21,9 +21,27 @@ function wantedFor(week: Lesson, { className = '', courseTitle = '' }: Place): A
 }
 /** The next lesson's work, given what this class has already done. `used` is added to. */
 export function nextActivity(week: Lesson, place: Place, used: Activity[]): Activity {
-  const activity = freshActivity(wantedFor(week, place), used);
+  const activity = week.page ? writtenActivity(week.page) : freshActivity(wantedFor(week, place), used);
   used.push(activity);
   return activity;
+}
+
+/** Words that say a lesson really is about code. "Making Lists" in Microsoft Word is not a Python list. */
+const CODE = /\b(cod(e|es|ing)|program\w*|develop\w*|innovat\w*|robot\w*|python|scratch|html|css|javascript|sprites?|blocks?|variables?|loops?|functions?|algorithms?|debug\w*|apps?|website|chatbots?)\b/i;
+/**
+ * Lessons whose page would not be about them: the same page again, or a general one. Coding lessons
+ * and film lessons have their own handmade pages.
+ */
+export function lessonsWithoutPage<T extends Lesson & Pick<SchemeWeek, 'kind'>>(weeks: readonly T[], place: Place): T[] {
+  const used: Activity[] = [];
+  return weeks.filter((week) => {
+    if (week.kind !== 'lesson') return false;
+    const seen = used.length;
+    const activity = nextActivity(week, place, used);
+    if (week.page || (/\bfilm\b/i.test(place.courseTitle ?? '') && filmTask(week.topic))) return false;
+    const about = `${place.courseTitle ?? ''} ${week.topic} ${week.points.join(' ')}`;
+    return !activity.guide || (!courseFamily(place.courseTitle) && !CODE.test(about)) || used.slice(0, seen).some((item) => item.title === activity.title);
+  });
 }
 
 type Around = Place & Partial<Pick<TermScheme, 'weeks' | 'carriedIn'>>;
@@ -32,7 +50,7 @@ export function lessonActivity(week: Lesson & { week?: number }, around: Around 
   const used: Activity[] = [];
   const at = around.weeks?.find((item) => item.week === week.week && item.topic === week.topic);
   if (at) {
-    for (const item of around.carriedIn ?? []) if (!item.taught) nextActivity({ topic: item.topic, points: [] }, around, used);
+    for (const item of around.carriedIn ?? []) if (!item.taught) nextActivity({ topic: item.topic, points: [], page: item.page }, around, used);
     for (const item of around.weeks!) {
       if (item === at) break;
       if (item.kind === 'lesson' && !item.carried) nextActivity(item, around, used);
@@ -66,7 +84,7 @@ export function lessonGuide(week: SchemeWeek, around: Around = {}): LessonGuide 
   const written = /\blevel\s*2\b/i.test(week.task ?? '');
   const task = written ? '' : week.task ?? '';
   const { mixed: mixedClass } = classLevel(around.className ?? '');
-  const wrong = PUT_RIGHT[activity.title] ?? ANY_WORK;
+  const wrong = activity.wrong ?? PUT_RIGHT[activity.title] ?? ANY_WORK;
   const steps: GuideStep[] = [{ minutes: 5, title: 'Start', words: `${before ? `Ask two learners what they remember about ${before.topic}. ` : ''}Then say what they will have at the end of today.` }];
   if (guide && second) {
     const next = guide.next!;
@@ -127,7 +145,7 @@ export const withGuide = (anchor: string | undefined, guide: { text: string } | 
 export function lessonBlocks(week: SchemeWeek, around: Around = {}): Array<Record<string, unknown>> {
   const activity = lessonActivity(week, around);
   const { guide } = activity;
-  const wrong = PUT_RIGHT[activity.title] ?? ANY_WORK;
+  const wrong = activity.wrong ?? PUT_RIGHT[activity.title] ?? ANY_WORK;
   const project = activity.use ? ` For our project: ${activity.use}.` : '';
   const instructions = `At the end you will have: ${activity.end} ${activity.why ?? ''}${project}`.trim();
   if (!guide) return [{ type: 'activity', title: activity.title, instructions, is_coding: false, steps: [`Put this right. ${wrong.story} “${wrong.bad}” ${wrong.fix.map(([ask]) => `${ask} ...`).join(' ')}`, activity.see && `Now read this example: ${activity.see}`, activity.ask, 'Let a partner see it. Change one thing they tell you.'].filter(Boolean) }];

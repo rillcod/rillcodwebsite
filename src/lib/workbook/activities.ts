@@ -11,6 +11,8 @@ import { courseFamily, type Idea } from '@/lib/practice/code-questions';
 import type { PlayLevel } from '@/lib/practice/steps';
 import { codeLines, GUIDED, type Guided } from './guided';
 import { PURPOSE, type Purpose } from './purpose';
+import type { BookPage } from './book-page';
+import type { PutRight } from './put-right';
 import { esc, ruledLines } from './workbook-html';
 
 /** The kind of warm-up question the phone practice asks. */
@@ -26,6 +28,8 @@ export type Activity = {
   guide?: Guided;
   /** For a second lesson on the same idea. */
   next?: Activity;
+  /** A page written for this one lesson: its own poor work to put right and its own tests. Its words are plain text. */
+  wrong?: PutRight; tests?: Array<[string, string]>;
 } & Partial<Purpose>;
 
 export const svg = (width: number, height: number, body: string, cls = '') =>
@@ -226,6 +230,19 @@ const guidedActivity = (kind: PuzzleKind, g: Guided): Activity => ({
 });
 
 const yesNo = (question: string) => `<div class="ac-line"><b>${question}</b><i class="ac-dots"></i>${pickOne(['yes', 'no'])}</div>`;
+/** A page written for one lesson, drawn with the same lines and boxes as the others. */
+export function writtenActivity(page: BookPage): Activity {
+  const draw = (key: boolean) => `<div class="ac-steps">${page.steps.map((step, at) => {
+    const answer = key && step.answer ? `<span class="gd-key">${esc(step.answer)}</span>` : '';
+    const under = step.write === 'circle' ? `<p>${pickOne(step.choices.map(esc))} ${answer}</p>`
+      : step.write === 'draw' ? `<div class="ac-box">${answer}</div>`
+      : step.write === 'do' ? answer
+      : answer ? `<p>${answer}</p>` : '<i class="ac-fill"></i>'.repeat(step.write === 'lines' ? 2 : 1);
+    return `<div class="ac-step st-${step.write}"><p><b>${at + 1}.</b> ${esc(step.say)}${step.write === 'do' ? ' <b>▢ done</b>' : ''}</p>${under}</div>`;
+  }).join('')}</div>`;
+  return { kind: 'choice', title: page.title, end: page.end, why: page.why, use: page.use, see: page.see, ask: page.ask, words: page.words, wrong: page.wrong, tests: page.tests, body: draw(false), key: draw(true) };
+}
+
 /** For a third lesson on one coding idea. Each step says exactly what to do. */
 const MORE: readonly Activity[] = [
   { kind: 'choice', title: 'Check a friend’s work', end: 'A friend’s program that works better because of you.', see: 'I typed 0 and it said “Pay 0 naira”. We changed it to ask again.', ask: 'Sit at your partner’s computer. Do each check, then circle yes or no.',
@@ -277,6 +294,7 @@ export function freshActivity(wanted: Activity, used: readonly Activity[]): Acti
 }
 
 export const ACTIVITY_STYLES = `
+  .ac-steps { flex: 1; display: flex; flex-direction: column; justify-content: space-between; gap: 1.2mm; font-size: 11.5pt; } .ac-step { display: flex; flex-direction: column; gap: 1mm; } .ac-step .ac-fill { flex: none; width: 100%; height: 7mm; } .st-draw { flex: 1; } .st-draw .ac-box { margin-top: 1mm; min-height: 20mm; }
   .ac-dots { flex: 1; border-bottom: 1px dotted #999999; height: 4mm; } .ac-eg td, .ac-eg th { background: #eeeeee; font-size: 10.5pt; padding: .8mm 2mm; } .ac-tests tr.ac-eg { height: auto !important; } .ac-tests td { padding: 0 1.5mm; font-size: 10.5pt; line-height: 1.7; } .ac-edit td:nth-child(2) { width: 22mm; } .ac-clips td:nth-child(3) { width: 34mm; }
   .ac-see { font-size: 11pt; line-height: 1.35; background: #eeeeee; border-radius: 3mm; padding: 1.4mm 3mm; }
   .gd { flex: 1; display: grid; grid-template-columns: 1fr 1fr; gap: 7mm; min-height: 0; font-size: 11.5pt; } .gd > div { display: flex; flex-direction: column; gap: 1.1mm; min-width: 0; } .m-body .gd p { font-size: 11pt; line-height: 1.3; } .m-body .gd p:has(.gd-pick) { line-height: 1.6; }

@@ -8,7 +8,9 @@
  *  - .doc, .ppt (legacy binary Office best-effort UTF-16LE / ASCII text recovery)
  */
 
+import { spreadsDown } from '@/lib/finance/table-text';
 import { extractPdfText, renderPdfPages } from '@/lib/pdf/extract-text';
+import { readPictures } from './read-pictures';
 
 export type SupportedDocumentKind = 'pdf' | 'pptx' | 'docx' | 'xlsx' | 'doc' | 'ppt' | 'txt' | 'image';
 export type DocumentContentRole = 'study_material' | 'question_paper' | 'answer_key';
@@ -194,14 +196,19 @@ async function inflateRawBytes(compressed: Uint8Array): Promise<Uint8Array> {
  * Parses ZIP Central Directory entries (works reliably even when ZIP entries use
  * streaming data descriptors, as PowerPoint & Word routinely do).
  */
-async function readZipEntries(
+async function readZipEntries(buffer: ArrayBuffer, filter: (path: string) => boolean): Promise<Map<string, string>> {
+  const decoder = new TextDecoder('utf-8', { fatal: false });
+  return new Map([...(await readZipFiles(buffer, filter))].map(([path, bytes]) => [path, decoder.decode(bytes)]));
+}
+
+async function readZipFiles(
   buffer: ArrayBuffer,
   filter: (path: string) => boolean,
-): Promise<Map<string, string>> {
+): Promise<Map<string, Uint8Array>> {
   const bytes = new Uint8Array(buffer);
   const view = new DataView(buffer);
   const decoder = new TextDecoder('utf-8', { fatal: false });
-  const results = new Map<string, string>();
+  const results = new Map<string, Uint8Array>();
 
   // Locate End of Central Directory record (0x06054b50) scanning backwards
   const minEocdOffset = Math.max(0, bytes.length - 65_557);
@@ -252,10 +259,9 @@ async function readZipEntries(
     const rawSlice = bytes.subarray(dataStart, dataEnd);
     try {
       if (compressionMethod === 0) {
-        results.set(filePath, decoder.decode(rawSlice));
+        results.set(filePath, rawSlice);
       } else if (compressionMethod === 8) {
-        const inflated = await inflateRawBytes(rawSlice);
-        results.set(filePath, decoder.decode(inflated));
+        results.set(filePath, await inflateRawBytes(rawSlice));
       }
     } catch {
       // Skip corrupted individual XML part and continue extracting remaining parts
@@ -353,27 +359,39 @@ async function extractPptxText(file: File, maxChars: number): Promise<string> {
   return sections.join('\n\n').slice(0, maxChars).trim();
 }
 
-async function extractDocxText(file: File, maxChars: number, preserveTables = false): Promise<string> {
+/** Word keeps "Heading 2" as a style on the paragraph. As text it becomes "## ", so the chapters can still be seen. */
+const markHeadings = (xml: string) => xml.replace(/<w:p\b[^>]*>(?:(?!<\/w:p>)[\s\S])*?<w:pStyle w:val="(?:Heading|Title)\s?(\d?)"\s*\/>(?:(?!<\/w:p>)[\s\S])*?<\/w:p>/gi,
+  (para, level: string) => para.replace(/<w:t(\s[^>]*)?>/, (tag) => `${tag}${'#'.repeat(Math.min(3, Number(level) || 1))} `));
+
+async function extractDocxText(file: File, maxChars: number, preserveTables = false, headings = false): Promise<string> {
   const buf = await file.arrayBuffer();
   const entries = await readZipEntries(
     buf,
     (p) => p === 'word/document.xml' || /^word\/header\d*\.xml$/i.test(p),
   );
 
-  const mainXml = entries.get('word/document.xml') ?? '';
-  if (!mainXml) return '';
+  const found = entries.get('word/document.xml') ?? '';
+  if (!found) return '';
+  const mainXml = headings ? markHeadings(found) : found;
 
   if (preserveTables) {
     // Keep every Word table row (<w:tr>) on ONE tab-separated line so tabular registers stay intact
+    // A merged cell takes up all its columns, and a class merged down belongs to every row beside it
+    let above: string[] = [];
     const withTableRows = mainXml.replace(/<w:tr\b[^>]*>([\s\S]*?)<\/w:tr>/gi, (_, rowXml: string) => {
       const cells: string[] = [];
       const cellRegex = /<w:tc\b[^>]*>([\s\S]*?)<\/w:tc>/gi;
       let cm: RegExpExecArray | null;
       while ((cm = cellRegex.exec(rowXml)) !== null) {
-        const cellText = extractXmlTextRuns(cm[1], 'w:t', 'w:p').replace(/\s+/g, ' ').trim();
+        const down = cm[1].match(/<w:vMerge\b([^>]*)\/?>/i);
+        const goesOn = down && !/restart/i.test(down[1]) && spreadsDown(above[cells.length] ?? '');
+        const cellText = goesOn ? above[cells.length] : extractXmlTextRuns(cm[1], 'w:t', 'w:p').replace(/\s+/g, ' ').trim();
         // Blank cells keep their place, or the values after them slide into the wrong column
         cells.push(cellText || '—');
+        const wide = Math.min(50, Number(cm[1].match(/<w:gridSpan\b[^>]*w:val="(\d+)"/i)?.[1]) || 1);
+        for (let i = 1; i < wide; i += 1) cells.push('—');
       }
+      above = cells;
       if (cells.length === 0) return '';
       return `<w:p><w:r><w:t>${cells.join('\t').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')}</w:t></w:r></w:p>`;
     });
@@ -455,6 +473,8 @@ async function extractXlsxText(file: File, maxChars: number): Promise<string> {
     const xml = entries.get(sheet.path) ?? '';
     const sheetTitle = sheet.name;
     const rowLines: string[] = [];
+    // A class merged down several rows is stored only in the first of them
+    const merged = Array.from(xml.matchAll(/<mergeCell\b[^>]*ref="([A-Z]+)(\d+):[A-Z]+(\d+)"/gi)).map((m) => ({ col: colRefToIndex(m[1]), from: Number(m[2]), to: Number(m[3]), value: '' })).filter((m) => m.to > m.from);
 
     // An empty row or cell closes itself (<c r="B2"/>) and must not swallow the one after it
     const rowRegex = /<row\b[^>]*?(?:\/>|>([\s\S]*?)<\/row>)/gi;
@@ -494,6 +514,15 @@ async function extractXlsxText(file: File, maxChars: number): Promise<string> {
         cellsMap[colIdx] = val.replace(/\s+/g, ' ').trim();
       }
 
+      const rowNumber = Number(rm[0].match(/^<row\b[^>]*\br="(\d+)"/i)?.[1]);
+      if (cellsMap.some((c) => c.length > 0)) for (const cell of merged) {
+        if (rowNumber === cell.from && spreadsDown(cellsMap[cell.col] ?? '')) cell.value = cellsMap[cell.col];
+        else if (cell.value && rowNumber > cell.from && rowNumber <= cell.to && !cellsMap[cell.col]) {
+          while (cellsMap.length < cell.col) cellsMap.push('');
+          cellsMap[cell.col] = cell.value;
+        }
+      }
+
       if (cellsMap.some((c) => c.length > 0)) {
         rowLines.push(cellsMap.join('\t'));
       }
@@ -513,7 +542,8 @@ function stripRtf(raw: string): string {
   return raw
     .replace(/\\par[d]?/g, '\n')
     .replace(/\\tab/g, ' ')
-    .replace(/\\'[0-9a-fA-F]{2}/g, '')
+    // Curly quotes and accents are kept as numbers in this kind of file.
+    .replace(/\\'([0-9a-fA-F]{2})/g, (_, code: string) => new TextDecoder('windows-1252').decode(new Uint8Array([parseInt(code, 16)])))
     .replace(/\\[a-z]+-?\d* ?/gi, '')
     .replace(/[{}]/g, '')
     .replace(/\n{3,}/g, '\n\n')
@@ -692,7 +722,7 @@ export async function extractDocumentText(
   file: File,
   maxChars = 28_000,
   onProgress?: (msg: string) => void,
-  options?: { preserveLines?: boolean },
+  options?: { preserveLines?: boolean; /** Mark the headings of a Word file with #, so its chapters can be told apart. */ headings?: boolean },
 ): Promise<{ kind: SupportedDocumentKind; text: string }> {
   const kind = detectDocumentKind(file);
   const lower = file.name.toLowerCase();
@@ -721,27 +751,20 @@ export async function extractDocumentText(
 
   if (kind === 'pptx') {
     onProgress?.(`Reading slides from ${file.name}…`);
-    const rawText = await extractPptxText(file, maxChars);
+    const rawText = await withPictures(file, await extractPptxText(file, maxChars), 'ppt/media/', onProgress);
     return { kind, text: finalize(rawText) };
   }
 
   if (kind === 'image') {
-    onProgress?.(`Running OCR on image ${file.name}…`);
-    const Tesseract = await import('tesseract.js');
-    const result = await Tesseract.recognize(file, 'eng', {
-      logger: (m: any) => {
-        if (m?.status === 'recognizing text' && typeof m?.progress === 'number') {
-          onProgress?.(`OCR ${file.name} (${Math.round(m.progress * 100)}%)…`);
-        }
-      },
-    });
-    const text = finalize(String(result?.data?.text || ''));
+    onProgress?.(`Reading the picture ${file.name}…`);
+    const [words] = await readPictures(1, () => compressImageToDataUrl(file, 1900).then((image) => image || null));
+    const text = finalize(words);
     return { kind, text: text ? `[Page 1]\n${text}` : '' };
   }
 
   if (kind === 'docx') {
     onProgress?.(`Reading Word document ${file.name}…`);
-    const rawText = await extractDocxText(file, maxChars, preserveTablesForKind(preserveLines));
+    const rawText = await withPictures(file, await extractDocxText(file, maxChars, preserveLines, Boolean(options?.headings)), 'word/media/', onProgress);
     return { kind, text: finalize(rawText) };
   }
 
@@ -751,8 +774,21 @@ export async function extractDocumentText(
   return { kind, text: finalize(rawText) };
 }
 
-function preserveTablesForKind(preserveLines: boolean): boolean {
-  return preserveLines;
+/** A Word or PowerPoint file made of scanned pages has hardly any words of its own. Its pictures are read instead. */
+async function withPictures(file: File, words: string, folder: string, onProgress?: (msg: string) => void): Promise<string> {
+  if (words.replace(/\[Slide \d+\]/g, '').trim().length >= 200) return words;
+  const pictures = await readZipFiles(await file.arrayBuffer(), (path) => path.startsWith(folder) && /\.(png|jpe?g|webp)$/i.test(path)).catch(() => new Map<string, Uint8Array>());
+  // A logo or an icon is small. A page is not.
+  const pages = [...pictures].filter(([, bytes]) => bytes.length > 25_000).sort(([a], [b]) => a.localeCompare(b, undefined, { numeric: true })).slice(0, 30);
+  if (!pages.length) return words;
+  let done = 0;
+  const read = await readPictures(pages.length, async (at) => {
+    onProgress?.(`Reading picture ${done += 1} of ${pages.length}…`);
+    const [path, bytes] = pages[at];
+    const type = /png$/i.test(path) ? 'image/png' : /webp$/i.test(path) ? 'image/webp' : 'image/jpeg';
+    return (await compressImageToDataUrl(new File([new Uint8Array(bytes)], path, { type }), 1900)) || null;
+  });
+  return [words, ...read.map((text, at) => text && `[Page ${at + 1}]\n${text}`)].filter(Boolean).join('\n\n');
 }
 
 async function compressImageToDataUrl(file: File, maxDim = 1600): Promise<string> {

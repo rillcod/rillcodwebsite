@@ -624,6 +624,7 @@ export function sanitizeCurriculumForLearner<T extends Record<string, any>>(
                 const {
                   teacher_activities: _ta,
                   engagement_tips: _et,
+                  book_page: _bp,
                   ...safeLessonPlan
                 } = nextWeek.lesson_plan;
                 nextWeek.lesson_plan = safeLessonPlan;

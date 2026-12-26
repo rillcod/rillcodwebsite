@@ -14,7 +14,7 @@ import { ACTIVITY_STYLES, svg, type Activity } from './activities';
 import { lessonActivity, type Place } from './lesson-guide';
 import { esc, monoPage, ruledLines, STYLES } from './workbook-html';
 
-type Lesson = Pick<SchemeWeek, 'topic' | 'points'>;
+type Lesson = Pick<SchemeWeek, 'topic' | 'points' | 'page'>;
 /** The class, the course and, when it is known, the whole scheme, so home and class do the same work. */
 type Around = Place & Partial<Pick<TermScheme, 'weeks' | 'carriedIn'>>;
 
@@ -70,7 +70,7 @@ const inPencil = (text: string) => text.replace(/🍎/gu, 'apple').replace(/prin
   .replace(/[\p{Extended_Pictographic}\uFE0F]/gu, '').split('\n').map((line) => line.replace(/^( *) (?=\S)/, '$1').trimEnd()).filter((line) => line.trim()).join('\n');
 function circleOne(title: string, round: Round, key = false): string {
   const show = inPencil(round.show);
-  return `<div class="ps-q"><p><b>${title}</b> ${esc(round.say.replace(/\bTap\b/g, 'Circle'))}</p>${show ? `<pre>${esc(show)}</pre>` : ''}<div>${round.options.map((item, at) => `<pre${key && at === round.answer ? ' class="ps-right"' : ''}>${esc(inPencil(item))}</pre>`).join('')}</div></div>`;
+  return `<div class="ps-q"><p><b>${title}</b> ${esc(title.startsWith('Fill the gap') && /^fill (in )?the gap\W*$/i.test(round.say) ? 'Circle the missing word.' : round.say.replace(/\bTap\b/g, 'Circle'))}</p>${show ? `<pre>${esc(show)}</pre>` : ''}<div>${round.options.map((item, at) => `<pre${key && at === round.answer ? ' class="ps-right"' : ''}>${esc(inPencil(item))}</pre>`).join('')}</div></div>`;
 }
 
 /** Read it, find it, fill the gap. `rows` is how many of each. The same lesson always prints the same questions. */
@@ -83,7 +83,9 @@ export function levelOne(week: Lesson, place: Place, seed: number, rows = 1, key
   return part('Level 1: read, find, fill', `<div class="ps-climb">${questions}</div>${rows > 1 ? '' : '<div class="ac-line"><b>The hardest one was number</b>&nbsp;1 · 2 · 3&nbsp;<b>because</b><i class="ac-fill"></i></div>'}`);
 }
 
-export const levelTwo = (activity: Activity, key = false) => part(`Level 2: ${esc(activity.title)}`, `${activity.ask ? `<p>${activity.ask}</p>` : ''}${activity.see ? `<div class="ac-see"><b>Example:</b> ${activity.see}</div>` : ''}${key ? activity.key ?? activity.body : activity.body}`, 'ps-main');
+/** Handmade pages hold their own marks. A written page is plain text. */
+const plainOr = (activity: Activity, words: string) => (activity.wrong ? esc(words) : words);
+export const levelTwo = (activity: Activity, key = false) => part(`Level 2: ${esc(activity.title)}`, `${activity.ask ? `<p>${plainOr(activity, activity.ask)}</p>` : ''}${activity.see ? `<div class="ac-see"><b>Example:</b> ${plainOr(activity, activity.see)}</div>` : ''}${key ? activity.key ?? activity.body : activity.body}`, 'ps-main');
 
 /** What the learner will have, why it matters, and what it gives the term project. */
 export const goalOf = (activity: Activity) => `At the end you will have: ${esc(activity.end[0].toLowerCase() + activity.end.slice(1))}`;
@@ -93,7 +95,7 @@ export const reasonOf = (activity: Activity) => [activity.why, activity.use && `
 export function testQuestions(lessons: readonly Lesson[], place: Place, seed: number, key = false): string {
   const { level } = classLevel(place.className ?? '');
   // Lessons we have real questions for. The first, the middle and the last, so all of it is tested.
-  const known = lessons.filter((lesson) => ideaFor({ ...lesson, course: place.courseTitle }, level));
+  const known = lessons.filter((lesson) => lesson.page || ideaFor({ ...lesson, course: place.courseTitle }, level));
   const from = known.length ? known : lessons;
   const picked = from.length <= 3 ? from : [from[0], from[Math.floor(from.length / 2)], from[from.length - 1]];
   const steps: Array<1 | 2 | 3> = level === 'first' ? [1, 2, 2] : [1, 2, 3];

@@ -1,5 +1,7 @@
 import { classifyBillingSection, normalizeCollectionClass } from '@/lib/billing/class-grouping';
+import { plainCell } from './table-text';
 import {
+  isOnlyClass,
   normalizePaymentDate,
   parsePaymentUpload,
   readSessionFromText,
@@ -88,7 +90,9 @@ export function rowsFromText(
   ctx: ExtractContext,
 ): { rows: ExtractedFinanceRow[]; unread: string[] } {
   const parsed = parsePaymentUpload(text);
-  const rows = parsed.rows.map((r): ExtractedFinanceRow => {
+  // Asked for one term, a list with a column for each term gives only that column.
+  const wanted = parsed.rows.filter((r) => !ctx.forcedTerm || !r.own_term_column || r.term_hint === ctx.forcedTerm);
+  const rows = wanted.map((r): ExtractedFinanceRow => {
     const class_label = normalizeCollectionClass(r.class_name);
     return {
       student_name: r.student_name,
@@ -127,14 +131,16 @@ export function parseAiRows(raw: string): { items: Array<Record<string, unknown>
 export function rowsFromAi(raw: string, ctx: ExtractContext): { rows: ExtractedFinanceRow[]; cutShort: boolean } {
   const { items, cutShort } = parseAiRows(raw);
   const rows: ExtractedFinanceRow[] = [];
+  const said = (value: unknown) => plainCell(String(value ?? '')).replace(/\s+/g, ' ').trim();
   for (const r of items) {
-    const student_name = String(r.student_name || r.name || '').replace(/\s+/g, ' ').trim();
-    if (student_name.length < 2 || /^(?:(?:sub\s*|grand\s+)?total|s\/n|name|students?(?:\s+name)?)\b/i.test(student_name)) continue;
+    const student_name = said(r.student_name || r.name);
+    // A class or a phone number in the name's place is not a learner
+    if (student_name.length < 2 || !/\p{L}{2}/u.test(student_name) || isOnlyClass(student_name) || /^(?:(?:sub\s*|grand\s+)?total|s\/n|name|students?(?:\s+name)?)\b/i.test(student_name)) continue;
 
-    const class_label = normalizeCollectionClass(String(r.class_label || r.class_name || ''));
-    const payment_date = normalizePaymentDate(String(r.payment_date || r.date || ''), ctx.defaultYear, true);
-    const amountText = String(r.amount ?? '').trim();
-    let receipt_no = String(r.receipt_no || r.receipt || '').trim();
+    const class_label = normalizeCollectionClass(said(r.class_label || r.class_name));
+    const payment_date = normalizePaymentDate(said(r.payment_date || r.date), ctx.defaultYear, true);
+    const amountText = said(r.amount);
+    let receipt_no = said(r.receipt_no || r.receipt);
     let amount = Number(amountText.replace(/[^0-9.]/g, '')) || 0;
     // A receipt or teller number put in the amount place by mistake
     if (amount > 0 && (/^0\d/.test(amountText) || (!receipt_no && amount % 50 !== 0))) {
@@ -143,14 +149,14 @@ export function rowsFromAi(raw: string, ctx: ExtractContext): { rows: ExtractedF
     }
     const termText = String(r.term_number || '').trim();
     const yearText = String(r.academic_year || '').trim();
-    const said = String(r.section || '');
+    const section = String(r.section || '');
     rows.push({
       student_name,
       class_label,
       // The class decides the section; the AI's own word only counts when there is no class
       section: class_label
         ? classifyBillingSection(class_label)
-        : said === 'junior_secondary' || said === 'senior_secondary' ? said : 'primary',
+        : section === 'junior_secondary' || section === 'senior_secondary' ? section : 'primary',
       ...placeRow({
         term: termText === '1' || termText === '2' || termText === '3' ? termText : null,
         year: readSessionFromText(yearText) ?? (/^20\d{2}$/.test(yearText) ? yearText : null),

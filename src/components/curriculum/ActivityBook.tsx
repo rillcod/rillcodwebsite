@@ -81,11 +81,23 @@ export function ActivityBook({ scheme, onClose }: { scheme: TermScheme; onClose:
             {problem && <div role="alert" className="space-y-2"><p className="font-semibold">{problem} You can still make the book for the part this class is on.</p><button type="button" onClick={() => void load()} className={chip(false)}>Try again</button></div>}
             {!session && !problem && <p role="status">Finding the parts of this course…</p>}
             <fieldset>
-              <legend className="mb-2 font-semibold">Who will print it?</legend>
-              <div className="flex flex-wrap gap-2">{([[false, 'We print it'], [true, 'Parents print it']] as const).map(([on, label]) => <button key={label} type="button" aria-pressed={home === on} disabled={on && !session?.parents} onClick={() => setHome(on)} className={chip(home === on)}>{label}</button>)}</div>
-              {home && <p className="mt-2">Send parents the link. They see this book, with steps for printing at home or at a print shop. They need no password, and there are no answers in it.</p>}
+              <legend className="mb-2 text-base font-bold">Who will print it?</legend>
+              <div className="grid gap-2">{([[false, 'We print it', copies ? `${copies} learner${copies === 1 ? '' : 's'}, about ${naira(cost.perCopy * copies)} in all` : 'At school or at a print shop'], [true, 'Parents print it', 'Send one link. They need no password']] as const).map(([on, label, more]) => <button key={label} type="button" aria-pressed={home === on} disabled={on && !session?.parents} onClick={() => setHome(on)} className={`min-h-16 touch-manipulation rounded-xl border-2 px-4 py-2.5 text-left disabled:opacity-50 ${home === on ? 'border-primary bg-primary/10' : 'border-border bg-card'}`}><span className="block text-[15px] font-bold">{home === on ? '✓ ' : ''}{label}</span><span className="block text-sm text-muted-foreground">{more}</span></button>)}</div>
+              {home && <p className="mt-3 leading-6">Parents see this book with steps for printing at home or at a print shop. It has no answers in it.</p>}
+              {session && !session.parents && <p className="mt-2 text-muted-foreground">Parents can print it after the class plan is published.</p>}
             </fieldset>
-            {!home && <>
+            {!home && (
+              <fieldset>
+                <legend className="mb-2 text-base font-bold">Whose copy?</legend>
+                <div className="flex flex-wrap gap-2">{([[false, 'Learners'], [true, 'Teacher, with answers']] as const).map(([on, label]) => <button key={label} type="button" aria-pressed={teacher === on} onClick={() => setTeacher(on)} className={chip(teacher === on)}>{label}</button>)}</div>
+              </fieldset>
+            )}
+            {!home && <p className="text-muted-foreground">On the printer choose A4, black and white, {sides === 'both' ? 'both sides, flip on long edge' : 'one side'}. Bind on the left.</p>}
+            {!home && drafts.length > 0 && <p className="rounded-xl border border-amber-500/40 bg-amber-500/10 p-3"><strong>{drafts.join(' and ')} is not released yet.</strong> Topics may still change, so release it before you print for learners.</p>}
+            {!home && again.length > 0 && <p className="rounded-xl border border-amber-500/40 bg-amber-500/10 p-3"><strong>{again.join(' and ')} repeats lessons from an earlier part.</strong> Ask the office to release the new topics before you print.</p>}
+            {!home && <details className="rounded-xl border border-border px-3">
+              <summary className="flex min-h-12 cursor-pointer flex-wrap items-center gap-x-2 font-semibold"><span className="text-primary">Change the book</span><span className="font-normal text-muted-foreground">{chosen.length > 1 ? `${chosen.length} parts` : 'This part'}, {sides === 'both' ? 'both sides' : 'one side'}{skip.length ? `, ${skip.length} left out` : ''}</span></summary>
+              <div className="space-y-5 pb-3">
             {terms.length > 0 && (
               <fieldset className="space-y-2">
                 <legend className="mb-2 font-semibold">Which parts?</legend>
@@ -94,14 +106,8 @@ export function ActivityBook({ scheme, onClose }: { scheme: TermScheme; onClose:
                   {ready.length > 1 && <button type="button" aria-pressed={whole} onClick={() => setPicked(whole && now ? [now] : ready)} className={chip(whole)}>{ready.length === 3 ? 'Whole course' : 'All ready parts'}</button>}
                 </div>
                 {terms.some((term) => !ready.includes(term.number)) && <p className="text-muted-foreground">{terms.filter((term) => !ready.includes(term.number)).map((term) => term.label).join(' and ')}: topics are not released yet.</p>}
-                {drafts.length > 0 && <p className="rounded-xl border border-amber-500/40 bg-amber-500/10 p-3"><strong>{drafts.join(' and ')} is not released yet.</strong> Topics may still change, so release it before you print for learners.</p>}
-                {again.length > 0 && <p className="rounded-xl border border-amber-500/40 bg-amber-500/10 p-3"><strong>{again.join(' and ')} repeats lessons from an earlier part.</strong> Ask the office to release the new topics before you print.</p>}
               </fieldset>
             )}
-            <fieldset>
-              <legend className="mb-2 font-semibold">Who is it for?</legend>
-              <div className="flex flex-wrap gap-2">{([[false, 'Learners'], [true, 'Teacher, with answers']] as const).map(([on, label]) => <button key={label} type="button" aria-pressed={teacher === on} onClick={() => setTeacher(on)} className={chip(teacher === on)}>{label}</button>)}</div>
-            </fieldset>
             <fieldset>
               <legend className="mb-2 font-semibold">Pages for each lesson</legend>
               <div className="flex flex-wrap gap-2">{PAGES.map(([key, label]) => <button key={key} type="button" aria-pressed={pages === key} onClick={() => setPages(key)} className={chip(pages === key)}>{label}</button>)}</div>
@@ -125,7 +131,8 @@ export function ActivityBook({ scheme, onClose }: { scheme: TermScheme; onClose:
                 </fieldset>
               ))}
             </details>
-            </>}
+              </div>
+            </details>}
           </div>
           <div ref={frame} className="h-[70dvh] bg-muted lg:h-full">
             {html ? <iframe title="Activity book preview" sandbox="" srcDoc={html.replace('</head>', `<style>body{zoom:${zoom.toFixed(3)}}.page{margin-bottom:12px}body{background:#d4d4d4!important}</style></head>`)} className="h-full w-full border-0 bg-white" />
@@ -135,7 +142,7 @@ export function ActivityBook({ scheme, onClose }: { scheme: TermScheme; onClose:
         <div className="flex flex-wrap items-center justify-between gap-3 border-t border-border p-4 text-sm">
           <p>{empty ? 'No lessons chosen' : home ? `${cost.pages} pages on ${cost.sheets} sheets. Parents pay for their own printing.` : `${cost.pages} pages on ${cost.sheets} sheets. About ${naira(cost.perCopy)} a copy${copies ? `, ${naira(cost.perCopy * copies)} for ${copies} learner${copies === 1 ? '' : 's'}` : ''}, before binding.`}</p>
           {home ? <div className="flex flex-wrap gap-2"><button type="button" onClick={() => void copy()} className={chip(false)}>{copied ? 'Link copied' : 'Copy link'}</button><a href={`https://wa.me/?text=${encodeURIComponent(message)}`} target="_blank" rel="noopener noreferrer" className={chip(true)}>Send on WhatsApp</a></div>
-            : <button type="button" disabled={empty || (!session && !problem)} onClick={() => printHtml(html)} className={`${chip(true)} px-8`}>Print</button>}
+            : <button type="button" disabled={empty || (!session && !problem)} onClick={() => printHtml(html)} className={`${chip(true)} px-8`}>{teacher ? 'Print the teacher’s copy' : 'Print the book'}</button>}
         </div>
       </div>
     </dialog>

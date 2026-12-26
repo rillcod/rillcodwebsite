@@ -4,8 +4,11 @@ import { getTeacherSchoolIds } from '@/lib/auth-utils';
 import { teamLink } from '@/lib/practice/link';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { createClient } from '@/lib/supabase/server';
-import { readProgress, TEAM_KINDS } from '@/lib/teams/teams';
-import { catchingUp, classLessons, clearUnstarted, placeClass, startWithLeaders, stillHere, teamsOf, type TeamRoom } from '@/lib/teams/term-teams';
+import { isClosedClass } from '@/lib/classes/naming';
+import { allRows } from '@/lib/supabase/fetch-all-rows';
+import { nextStep, readProgress, TEAM_KINDS } from '@/lib/teams/teams';
+import { isReady } from '@/lib/teams/team-work';
+import { catchingUp, changeProgress, classLessons, clearUnstarted, placeClass, startWithLeaders, stillHere, teamsOf, type TeamRoom } from '@/lib/teams/term-teams';
 
 export const dynamic = 'force-dynamic';
 const reply = (body: unknown, status = 200) => NextResponse.json(body, { status, headers: { 'Cache-Control': 'no-store' } });
@@ -31,10 +34,45 @@ async function openClass(classId: unknown) {
 type Person = { id: string; full_name: string | null; grade: string | null; classes: { name: string } | null };
 const learnersOf = (db: any, school: string | null) => db.from('portal_users').select('id, full_name, grade, classes!portal_users_class_id_fkey(name)').eq('school_id', school).eq('role', 'student').eq('is_active', true).or('is_deleted.is.null,is_deleted.eq.false');
 
-/** GET ?class — this term's teams, with the link each one opens. With &find, learners of the school by name. */
+/** Every class this person can run teams for, and how far its teams have come. */
+async function overview() {
+  const { data: { user } } = await (await createClient()).auth.getUser();
+  if (!user) return reply({ error: 'Please sign in.' }, 401);
+  const db = createAdminClient() as any;
+  const { data: me } = await db.from('portal_users').select('id, role, school_id, is_active, is_deleted').eq('id', user.id).maybeSingle();
+  if (!me?.is_active || me.is_deleted || !['admin', 'teacher'].includes(me.role)) return reply({ error: 'Only teachers can open class teams.' }, 403);
+  let query = db.from('classes').select('id, name, status, end_date, teacher_id, schools(name), academic_terms!inner(id, is_current, start_date)').not('term_id', 'is', null);
+  if (me.role === 'teacher') {
+    const schools = await getTeacherSchoolIds(me.id, me.school_id);
+    query = schools.length ? query.or(`teacher_id.eq.${me.id},school_id.in.(${schools.join(',')})`) : query.eq('teacher_id', me.id);
+  }
+  const { data: found, error } = await allRows<{ data: any[] | null; error: any }>(query.order('name'));
+  if (error) throw error;
+  const rooms = (found ?? []).filter((room) => !isClosedClass(room));
+  const ids = rooms.map((room) => room.id);
+  if (!ids.length) return reply({ data: [] });
+  const [learners, groups] = await Promise.all([
+    allRows<{ data: any[] | null; error: any }>(db.from('portal_users').select('id, class_id').in('class_id', ids).eq('role', 'student').eq('is_active', true).or('is_deleted.is.null,is_deleted.eq.false')),
+    allRows<{ data: any[] | null; error: any }>(db.from('project_groups').select('id, class_id, term_id, progress').in('class_id', ids).not('term_id', 'is', null)),
+  ]);
+  if (learners.error) throw learners.error;
+  if (groups.error) throw groups.error;
+  return reply({ data: rooms.map((room) => {
+    const teams = (groups.data ?? []).filter((team) => team.class_id === room.id && team.term_id === room.academic_terms.id).map((team) => readProgress(team.progress));
+    const last = teams.length ? teams.reduce((low, team) => (team.done.length < low.done.length ? team : low)) : null;
+    const steps = teams.reduce((sum, team) => sum + TEAM_KINDS[team.kind].steps.length, 0);
+    return {
+      id: room.id, name: room.name, school: room.schools?.name ?? '', mine: room.teacher_id === me.id, learners: (learners.data ?? []).filter((one) => one.class_id === room.id).length,
+      teams: teams.length, percent: steps ? Math.round((teams.reduce((sum, team) => sum + team.done.length, 0) / steps) * 100) : 0, next: last ? nextStep(last) : null, ready: teams.filter(isReady).length,
+    };
+  }).filter((room) => room.learners > 0).sort((a, b) => Number(b.mine) - Number(a.mine) || Number(b.teams > 0) - Number(a.teams > 0) || a.name.localeCompare(b.name, 'en', { numeric: true })) });
+}
+
+/** GET — every class at a glance. GET ?class — this term's teams, with the link each one opens. With &find, learners of the school by name. */
 export async function GET(req: NextRequest) {
   try {
     const params = new URL(req.url).searchParams;
+    if (!params.has('class')) return await overview();
     const { problem, db, room } = await openClass(params.get('class'));
     if (problem) return problem;
     const find = params.get('find')?.replace(/[%_,()\\]/g, ' ').trim();
@@ -101,7 +139,7 @@ export async function PATCH(req: NextRequest) {
   try {
     const body = await req.json().catch(() => ({}));
     if (!isId(body.team)) return reply({ error: 'Choose a team first.' }, 400);
-    const { data: team } = await (createAdminClient() as any).from('project_groups').select('class_id, term_id, progress').eq('id', body.team).maybeSingle();
+    const { data: team } = await (createAdminClient() as any).from('project_groups').select('class_id, term_id').eq('id', body.team).maybeSingle();
     const { problem, db, room } = await openClass(team?.class_id);
     if (problem) return problem;
     if (body.learner !== undefined) {
@@ -130,9 +168,10 @@ export async function PATCH(req: NextRequest) {
       if (!name) return reply({ error: 'Type a name for the team.' }, 400);
       change.name = name;
     } else {
-      const now = readProgress(team.progress);
-      if (!TEAM_KINDS[now.kind].steps.some(([key]) => key === body.step)) return reply({ error: 'Choose a step.' }, 400);
-      change.progress = { ...now, done: body.done ? [...new Set([...now.done, body.step])] : now.done.filter((key) => key !== body.step) };
+      const { problem: stop } = await changeProgress(db, body.team, (now) => (TEAM_KINDS[now.kind].steps.some(([key]) => key === body.step)
+        ? { progress: { ...now, done: body.done ? [...new Set([...now.done, body.step])] : now.done.filter((key) => key !== body.step) } }
+        : { problem: 'Choose a step.' }));
+      return stop ? reply({ error: stop }, 400) : reply({ data: { ok: true } });
     }
     const { error } = await db.from('project_groups').update(change).eq('id', body.team);
     if (error) throw error;

@@ -2,6 +2,7 @@
 
 import { useState } from 'react';
 import { sendTeams, type ClassTeamsData } from '@/components/teams/ClassTeams';
+import { hasBegun } from '@/lib/teams/team-work';
 import { PICKS_EACH, turnFor } from '@/lib/teams/teams';
 
 const NAME = 'min-h-12 touch-manipulation rounded-xl border px-4 text-sm font-semibold disabled:opacity-50';
@@ -13,7 +14,7 @@ const Name = ({ one, on = false }: { one: { name: string; grade: string | null }
 /** Leaders have been chosen and still have turns to take. Read from the teams, so a refresh carries on. */
 export function isChoosing({ teams, waiting }: ClassTeamsData): boolean {
   const picks = teams.reduce((sum, team) => sum + team.members.length - 1, 0);
-  return waiting > 0 && teams.length > 1 && teams.every((team) => team.progress.leader && !team.progress.done.length) && picks < teams.length * PICKS_EACH;
+  return waiting > 0 && teams.length > 1 && teams.every((team) => team.progress.leader && !hasBegun(team.progress)) && picks < teams.length * PICKS_EACH;
 }
 
 /** One phone goes round the class: tap the leaders, then each leader taps a name in turn. */

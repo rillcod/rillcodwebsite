@@ -11,6 +11,8 @@ import type { PlayLevel } from './steps';
 type Climb = { read: Maker[]; find: Maker[]; write: Maker[] };
 /** What is said, what is shown, the right answer, two wrong ones. */
 type Written = readonly [string, string, string, string, string];
+/** Questions written for one lesson: what is said, what is shown, the right answer, two wrong ones. */
+export type Quiz = { read: Written[]; find: Written[]; write: Written[] };
 
 const pick = <T,>(r: Random, list: readonly T[]): T => list[Math.floor(r() * list.length)];
 const some = (list: readonly Written[]): Maker => (r) => { const [say, show, right, a, b] = pick(r, list); return ask(r, say, show, right, [a, b]); };
@@ -327,7 +329,10 @@ export const IDEAS = {
 } satisfies Record<string, Climb>;
 
 export type Idea = keyof typeof IDEAS;
-export type Lesson = { topic: string; points?: readonly string[]; /** The course's own name. */ course?: string };
+export type Lesson = { topic: string; points?: readonly string[]; /** The course's own name. */ course?: string; /** The lesson's own page, when one was written. */ page?: { quiz: Quiz } };
+/** The lesson's own questions, when enough of them passed the check. */
+export const ownQuestions = ({ page }: Lesson): Climb | null =>
+  page && page.quiz.read.length && page.quiz.find.length && page.quiz.write.length ? { read: page.quiz.read.map((item) => some([item])), find: page.quiz.find.map((item) => some([item])), write: page.quiz.write.map((item) => some([item])) } : null;
 
 const AI_AND_MEDIA: ReadonlyArray<[Idea, RegExp]> = [
   ['video', /\b(videos?|films?|movies?|clips?|animat\w+ with ai|storyboards?|veo|sora|capcut)\b/i],

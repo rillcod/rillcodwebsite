@@ -7,7 +7,7 @@
  */
 import type { PuzzleKind } from '@/lib/workbook/activities';
 import { ask, between, numbers, seeded, shuffle, type Maker, type Round } from './ask';
-import { baseIdea, fromPoints, ideaFor, IDEAS, type Lesson } from './code-questions';
+import { baseIdea, fromPoints, ideaFor, IDEAS, ownQuestions, type Lesson } from './code-questions';
 import type { Path, PlayLevel, Step } from './steps';
 
 export type { Round } from './ask';
@@ -125,8 +125,9 @@ const Q: Record<PuzzleKind, Record<PuzzleLevel, Maker[]>> = {
  */
 export function climbRounds(lesson: Lesson, level: PlayLevel, steps: ReadonlyArray<1 | 2 | 3>, seed: number): Round[] {
   const r = seeded(seed);
+  const own = ownQuestions(lesson);
   const idea = ideaFor(lesson, level);
-  const code = idea ? IDEAS[idea] : fromPoints(lesson) ?? IDEAS[baseIdea(lesson, level)];
+  const code = own ?? (idea ? IDEAS[idea] : fromPoints(lesson) ?? IDEAS[baseIdea(lesson, level)]);
   const rounds: Round[] = [];
   for (const step of steps) {
     const makers = shuffle(r, step === 1 ? code.read : step === 2 ? code.find : code.write);
@@ -140,6 +141,8 @@ export function climbRounds(lesson: Lesson, level: PlayLevel, steps: ReadonlyArr
 
 /** Five questions. After two strong weeks the warm-up makes way for one more gap to fill. */
 export function buildRounds(lesson: Lesson & { kind: PuzzleKind }, path: Path, seed: number): Round[] {
+  // A lesson with its own questions has no warm-up from another subject.
+  if (ownQuestions(lesson)) return climbRounds(lesson, path.level, path.harder ? [1, 2, 3, 3, 3] : path.writes ? [1, 1, 2, 3, 3] : [1, 1, 1, 2, 2], seed);
   if (path.harder) return climbRounds(lesson, path.level, [1, 2, 3, 3, 3], seed);
   const r = seeded(seed + 1);
   const puzzles = Q[lesson.kind][path.level === 'first' ? 'young' : path.level === 'older' ? 'older' : 'middle'];

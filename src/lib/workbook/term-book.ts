@@ -27,7 +27,7 @@ import { classLevel, lessonLevels } from '@/lib/practice/steps';
 import { FACES, goalOf, levelOne, levelTwo, part, reasonOf, remember, rememberLine, says, SHEET_STYLES, testQuestions } from './practice-sheet';
 import { colourPage, COVER_WEB, coverTop, doneBox, esc, monoPage, ruledLines, STYLES } from './workbook-html';
 
-type BookWeek = Pick<SchemeWeek, 'topic' | 'kind' | 'points' | 'goals' | 'task'> & { label: string; key: string };
+type BookWeek = Pick<SchemeWeek, 'topic' | 'kind' | 'points' | 'goals' | 'task' | 'page'> & { label: string; key: string };
 
 /** What the teacher or the office chose. Left out, it is this term's book as the scheme has it. */
 export type BookChoice = {
@@ -49,7 +49,7 @@ type BookTerm = { number: number | null; label: string; weeks: BookWeek[] };
 export function bookWeeks(scheme: TermScheme): BookWeek[] {
   return [
     ...(scheme.carriedIn ?? []).filter((item) => !item.taught).map((item) => ({
-      topic: item.topic, kind: 'lesson' as const, points: [], goals: [], label: 'From last term', key: `from:${item.planId}:${item.week}`,
+      topic: item.topic, kind: 'lesson' as const, points: [], goals: [], page: item.page, label: 'From last term', key: `from:${item.planId}:${item.week}`,
     })),
     ...scheme.weeks.filter((week) => !week.carried).map((week) => ({ ...week, label: `Week ${week.week}`, key: `now:${week.week}` })),
   ];
@@ -131,7 +131,7 @@ function understand(activity: Activity, key: boolean): string {
       <table class="tb-lines"><tbody>${lines.map((line, at) => `<tr><td><pre>${esc(line)}</pre></td><td>${key || at === 0 ? `<span class="gd-key">${esc(lineMeaning(line))}</span>` : ''}</td></tr>`).join('')}</tbody></table>
       ${write('The hardest line for me is')}`, 'ps-main');
   }
-  const { story, bad, fix } = PUT_RIGHT[activity.title] ?? ANY_WORK;
+  const { story, bad, fix } = activity.wrong ?? PUT_RIGHT[activity.title] ?? ANY_WORK;
   return part('Put this right', `<p>${esc(story)}</p><p class="tb-bad">${esc(bad)}</p><p><b>Write it better. Fill in these three lines.</b></p>${fix.map(([ask, answer], at) => `<div class="tb-point"><p><b>${at + 1}.</b> ${esc(ask)}</p>${key ? `<span class="gd-key">${esc(answer)}</span>` : '<i class="tb-long"></i>'}</div>`).join('')}`, 'ps-main');
 }
 
@@ -141,9 +141,9 @@ const ROOM = `<div class="tb-room"><b>My own version, from the first line to the
 /** Real things to try, what should happen, and room for what did. */
 function testTable(activity: Activity): string {
   const second = activity.guide && activity.title === activity.guide.next?.title;
-  const rows = !activity.guide ? [['Show it to someone who was not here. Ask: “What is this about?”', 'They tell you the right thing'], ['Ask them: “What did you not understand?”', 'They say “nothing”'], ['Read every word aloud', 'No spelling mistake']]
-    : second ? [['Run it', 'It shows the same as step 1'], ['Move one line to the wrong place', 'It shows something else. Put it back'], ['Run your own version', 'It shows your own words']] : activity.guide.tests;
-  return part(activity.guide ? 'Test it' : 'Try it on a real person', `<table class="tb-test"><thead><tr><th>Try this</th><th>It should do this</th><th>Did it? Circle one</th></tr></thead><tbody>${rows.map(([tried, should]) => `<tr><td>${esc(tried)}</td><td>${esc(should)}</td><td>${pickOne(['yes', 'no, I will fix it'])}</td></tr>`).join('')}</tbody></table>${write(activity.guide ? 'If you circled no, write the line you changed' : 'If you circled no, write what you changed')}`);
+  const rows = activity.tests ?? (!activity.guide ? [['Show it to someone who was not here. Ask: “What is this about?”', 'They tell you the right thing'], ['Ask them: “What did you not understand?”', 'They say “nothing”'], ['Read every word aloud', 'No spelling mistake']]
+    : second ? [['Run it', 'It shows the same as step 1'], ['Move one line to the wrong place', 'It shows something else. Put it back'], ['Run your own version', 'It shows your own words']] : activity.guide.tests);
+  return part(activity.guide || activity.tests ? 'Test it' : 'Try it on a real person', `<table class="tb-test"><thead><tr><th>Try this</th><th>It should do this</th><th>Did it? Circle one</th></tr></thead><tbody>${rows.map(([tried, should]) => `<tr><td>${esc(tried)}</td><td>${esc(should)}</td><td>${pickOne(['yes', 'no, I will fix it'])}</td></tr>`).join('')}</tbody></table>${write(activity.guide ? 'If you circled no, write the line you changed' : 'If you circled no, write what you changed')}`);
 }
 
 /** One page for young classes, two from Basic 4. The class task says what each level does. */

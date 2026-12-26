@@ -36,7 +36,7 @@ export async function GET(_req: NextRequest, { params }: Params) {
   try {
     const open = await openLink((await params).token);
     if (!open) return reply({ error: CLOSED }, 404);
-    return reply({ data: { topic: open.week.topic, week: open.week.week, course: open.plan.courses?.title ?? '', kind: lessonActivity(open.week, { className: open.plan.classes?.name, courseTitle: open.plan.courses?.title }).kind, points: open.week.points.slice(0, 6) } });
+    return reply({ data: { topic: open.week.topic, week: open.week.week, course: open.plan.courses?.title ?? '', kind: lessonActivity(open.week, { className: open.plan.classes?.name, courseTitle: open.plan.courses?.title }).kind, points: open.week.points.slice(0, 6), ...(open.week.page && { page: { quiz: open.week.page.quiz } }) } });
   } catch (error) {
     console.error('[practice]', error);
     return reply({ error: 'The practice could not be opened. Please try again.' }, 500);

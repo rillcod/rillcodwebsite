@@ -4,6 +4,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import BodyPortal, { useOverlayScrollLock } from "@/components/ui/BodyPortal";
 import { ArrowDownTrayIcon, ArrowPathIcon, PencilIcon, PrinterIcon, SparklesIcon, XMarkIcon } from "@/lib/icons";
 import { withAnswer, type WeekAsk } from "@/lib/curriculum/week-ai";
+import { savedPage } from "@/lib/workbook/book-page";
 import { hasLesson, weekDraft, weekSections, type WeekDraft } from "@/lib/curriculum/week-edit";
 
 const SMALL_BUTTON =
@@ -105,6 +106,7 @@ export function WeekWindow({
   canEdit,
   onSave,
   onAskAI,
+  onWritePage,
   start,
   onWriteTerm,
   onClose,
@@ -124,6 +126,8 @@ export function WeekWindow({
   onSave: (draft: WeekDraft) => Promise<boolean>;
   /** The assistant's words for the boxes, or null when it could not help. */
   onAskAI: (draft: WeekDraft, ask: WeekAsk) => Promise<Partial<WeekDraft> | null>;
+  /** Writes this lesson's page in the activity book again. True when it was saved. */
+  onWritePage?: () => Promise<boolean>;
   /** Open already in editing, with these words waiting to be saved. */
   start?: WeekDraft | null;
   onWriteTerm: () => void;
@@ -141,6 +145,8 @@ export function WeekWindow({
   const [beforeAI, setBeforeAI] = useState<WeekDraft | null>(null);
   const [saving, setSaving] = useState(false);
   const closeButton = useRef<HTMLButtonElement>(null);
+  const [writingPage, setWritingPage] = useState(false);
+  const page = useMemo(() => savedPage(week), [week]);
   const editing = draft !== null;
   const dirty = editing && (Object.keys(stored) as (keyof WeekDraft)[]).some((key) => draft[key] !== stored[key]);
 
@@ -277,6 +283,37 @@ export function WeekWindow({
             ) : (
               <div className="space-y-5">
                 <WeekReader draft={stored} />
+                {page && (
+                  <section>
+                    <h3 className="text-sm font-bold text-foreground">Page in the activity book: {page.title}</h3>
+                    <div className="mt-1.5 space-y-1.5 text-sm leading-6 text-foreground/85">
+                      <p>At the end: {page.end}</p>
+                      <p>Example: {page.see}</p>
+                      <ol className="list-decimal space-y-1 pl-5 marker:text-muted-foreground">
+                        {page.steps.map((step, index) => (
+                          <li key={index}>
+                            {step.say}
+                            {step.choices.length > 0 && ` (${step.choices.join(", ")})`}
+                            <span className="block text-muted-foreground">Answer: {step.answer}</span>
+                          </li>
+                        ))}
+                      </ol>
+                    </div>
+                    {canEdit && onWritePage && (
+                      <button
+                        type="button"
+                        disabled={writingPage}
+                        onClick={() => {
+                          setWritingPage(true);
+                          void onWritePage().finally(() => setWritingPage(false));
+                        }}
+                        className={`mt-3 ${SMALL_BUTTON}`}
+                      >
+                        <SparklesIcon className="h-4 w-4" /> {writingPage ? "Writing. About a minute…" : "Write this page again"}
+                      </button>
+                    )}
+                  </section>
+                )}
                 {!hasLesson(week) && (
                   <div className="rounded-xl border border-dashed border-border p-4 text-sm leading-6 text-muted-foreground">
                     There is no lesson for this week yet.

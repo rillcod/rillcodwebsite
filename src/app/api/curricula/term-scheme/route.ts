@@ -161,7 +161,7 @@ const teaches = me.role === 'admin' || (me.role === 'teacher' && row.classes?.te
         ...schemePosition(weeks, start), weeksLeft: weeksLeftInTerm(start, now?.end_date ?? null), learners: learners.get(plan.class_id) ?? [],
         dates: schemeDates(row.plan_data, weeks), carriedIn: left.carriedIn,
 };
-      if (!teaches) return { ...scheme, weeks: weeks.map(({ task: _task, ...week }) => week) };
+      if (!teaches) return { ...scheme, weeks: weeks.map(({ task: _task, page: _page, ...week }) => week), carriedIn: left.carriedIn?.map(({ page: _page, ...item }) => item) };
       const number = Number(now?.term_number) || 0;
       return {
         ...scheme,

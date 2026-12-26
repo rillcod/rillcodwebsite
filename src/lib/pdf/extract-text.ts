@@ -1,3 +1,5 @@
+import { readPictures } from '@/lib/files/read-pictures';
+
 /**
  * Extract readable text from a PDF in the browser, using the same self-hosted
  * pdf.js (legacy build) as the slide viewer. Used to "ground" AI course/lesson
@@ -5,10 +7,8 @@
  *
  * Two passes:
  *  1. Embedded text (fast) — works for normal, text-based PDFs.
- *  2. OCR fallback (Tesseract.js, client-side) — for SCANNED PDFs that have no
- *     embedded text. Each page is rendered to a canvas and recognised. This is
- *     slower and bandwidth-heavy (the OCR engine + language data load on first
- *     use), so it only runs when pass 1 finds essentially nothing.
+ *  2. Scanned pages, one by one, including those between typed pages: drawn as a
+ *     picture and read by readPictures (AI that can see, then OCR in the browser).
  *
  * Returns plain text capped at `maxChars`. `onProgress` reports stage/page so the
  * UI can show a live label during the (slow) OCR pass.
@@ -74,66 +74,59 @@ export async function extractPdfText(
     return pageText ? `[Page ${p}]\n${pageText}` : '';
   };
 
-  const pagesOut: string[] = [];
+  // Page by page, so a scanned page between typed ones is not lost.
+  const pages: string[] = [];
   let totalLen = 0;
   const BATCH_SIZE = 6;
-
-  for (let start = 1; start <= doc.numPages; start += BATCH_SIZE) {
-    if (totalLen >= maxChars) break;
+  for (let start = 1; start <= doc.numPages && totalLen < maxChars; start += BATCH_SIZE) {
     const end = Math.min(doc.numPages, start + BATCH_SIZE - 1);
-    onProgress?.(`Reading PDF pages ${start}–${end} of ${doc.numPages}…`);
-    const batchNums: number[] = [];
-    for (let p = start; p <= end; p++) batchNums.push(p);
-    const batchResults = await Promise.all(batchNums.map((p) => extractSinglePage(p)));
-    for (const block of batchResults) {
-      if (!block) continue;
-      pagesOut.push(block);
-      totalLen += block.length;
-      if (totalLen >= maxChars) break;
-    }
+    onProgress?.(`Reading pages ${start} to ${end} of ${doc.numPages}…`);
+    const batch = await Promise.all(Array.from({ length: end - start + 1 }, (_, at) => extractSinglePage(start + at)));
+    for (const block of batch) { pages.push(block); totalLen += block.length; }
   }
 
-  const text = pagesOut.join('\n\n').trim();
-
-  // Enough embedded text? Done — no OCR needed.
-  if (text.length >= 80 || options?.ocr === false) {
-    try { doc.destroy?.(); } catch { /* ignore */ }
-    return text.slice(0, maxChars).trim();
-  }
-
-  // ── Pass 2: OCR fallback (scanned PDF) ──
-  onProgress?.('Scanned PDF — running OCR (this can take a moment)…');
-  let ocr = '';
   try {
-    const { createWorker } = await import('tesseract.js');
-    const worker = await createWorker('eng');
-    try {
-      const pages = Math.min(doc.numPages, 15); // cap for performance
-      for (let p = 1; p <= pages; p++) {
-        if (ocr.length >= maxChars) break;
-        onProgress?.(`OCR page ${p} of ${pages}…`);
-        const page = await doc.getPage(p);
-        const viewport = page.getViewport({ scale: 2 });
-        const canvas = document.createElement('canvas');
-        canvas.width = viewport.width;
-        canvas.height = viewport.height;
-        const ctx = canvas.getContext('2d');
-        if (!ctx) continue;
-        await page.render({ canvasContext: ctx, viewport }).promise;
-        const { data } = await worker.recognize(canvas);
-        const pageText = (data?.text ?? '').replace(/\s+/g, ' ').trim();
-        if (pageText) ocr += `\n[Slide ${p}] ${pageText}`;
-      }
-    } finally {
-      await worker.terminate();
+    const typed = pages.join('').length;
+    // A page number or a footer is not the page. When the whole file is short, it is as it should be.
+    const blank = options?.ocr === false ? [] : pages.flatMap((block, at) => (block.replace(/^\[Page \d+\]\s*/, '').length < 40 ? [at] : []));
+    if (blank.length && (typed < 80 || blank.length < pages.length)) {
+      let done = 0;
+      const readable = blank.slice(0, MOST_SCANNED);
+      const read = await readPictures(readable.length, async (at) => {
+        const picture = await pageAsPicture(doc, readable[at] + 1);
+        done += 1;
+        onProgress?.(`Reading scanned page ${done} of ${readable.length}…`);
+        return picture;
+      });
+      read.forEach((words, at) => { if (words) pages[readable[at]] = `[Page ${readable[at] + 1}]\n${words}`; });
+      if (blank.length > readable.length) onProgress?.(`Only the first ${MOST_SCANNED} scanned pages were read.`);
     }
-  } catch {
-    /* OCR unavailable — fall through with whatever embedded text we had */
   } finally {
     try { doc.destroy?.(); } catch { /* ignore */ }
   }
+  return pages.filter(Boolean).join('\n\n').slice(0, maxChars).trim();
+}
 
-  return `${text}${ocr}`.slice(0, maxChars).trim();
+const MOST_SCANNED = 40;
+
+/** One page as a picture that is sharp enough to read and small enough to send. Null for a page with nothing on it. */
+async function pageAsPicture(doc: any, number: number): Promise<string | null> {
+  const page = await doc.getPage(number);
+  const base = page.getViewport({ scale: 1 });
+  const viewport = page.getViewport({ scale: 1700 / Math.max(base.width, base.height) });
+  const canvas = document.createElement('canvas');
+  canvas.width = Math.round(viewport.width);
+  canvas.height = Math.round(viewport.height);
+  const ctx = canvas.getContext('2d', { willReadFrequently: true });
+  if (!ctx) return null;
+  ctx.fillStyle = '#ffffff';
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
+  await page.render({ canvasContext: ctx, viewport }).promise;
+  // An empty page is left alone: there is nothing to read, and nothing to pay for.
+  const { data } = ctx.getImageData(0, 0, canvas.width, canvas.height);
+  let ink = 0;
+  for (let at = 0; at < data.length; at += 4 * 37) if (data[at] + data[at + 1] + data[at + 2] < 600) ink += 1;
+  return ink < 25 ? null : canvas.toDataURL('image/jpeg', 0.85);
 }
 
 /** Pages of a scanned PDF as pictures, for a reader that can see rows and columns. */
@@ -151,18 +144,8 @@ export async function renderPdfPages(
     if (doc.numPages > maxPages) onProgress?.(`Only the first ${maxPages} of ${doc.numPages} pages will be read.`);
     for (let p = 1; p <= count; p++) {
       onProgress?.(`Preparing page ${p} of ${count}…`);
-      const page = await doc.getPage(p);
-      const base = page.getViewport({ scale: 1 });
-      const viewport = page.getViewport({ scale: 1700 / Math.max(base.width, base.height) });
-      const canvas = document.createElement('canvas');
-      canvas.width = Math.round(viewport.width);
-      canvas.height = Math.round(viewport.height);
-      const ctx = canvas.getContext('2d');
-      if (!ctx) continue;
-      ctx.fillStyle = '#ffffff';
-      ctx.fillRect(0, 0, canvas.width, canvas.height);
-      await page.render({ canvasContext: ctx, viewport }).promise;
-      pages.push(canvas.toDataURL('image/jpeg', 0.85));
+      const picture = await pageAsPicture(doc, p);
+      if (picture) pages.push(picture);
     }
   } finally {
     try { doc.destroy?.(); } catch { /* ignore */ }

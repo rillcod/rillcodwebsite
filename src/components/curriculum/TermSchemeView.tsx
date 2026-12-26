@@ -105,6 +105,7 @@ function where(scheme: TermScheme): string {
   return '';
 }
 
+const MAIN = 'inline-flex min-h-12 touch-manipulation items-center justify-center rounded-xl bg-primary px-5 text-center text-[15px] font-semibold text-primary-foreground hover:opacity-90';
 const LINK = 'inline-flex min-h-11 items-center rounded-lg pr-4 text-sm font-semibold text-primary disabled:opacity-50';
 
 function SchoolDate({ date }: { date: SchemeDate }) {
@@ -265,6 +266,9 @@ export function TermSchemeView() {
   };
   // Teams belong to the term being taught or about to start.
   const teamSteps = scheme && (scheme.state === 'running' || scheme.state === 'not_started') ? stepsInWeeks(teamKindFor(scheme.courseTitle), scheme.weeks) : [];
+  const lessonCount = scheme?.weeks.filter((week) => week.kind === 'lesson' && !week.carried).length ?? 0;
+  // The step that goes with the next lesson to teach, or the first step still to come.
+  const teamNow = scheme ? teamSteps.flatMap((steps, at) => (scheme.weeks[at].taught ? [] : steps.map((step) => step.label)))[0] ?? '' : '';
   const print = (list: Scheme[]) => void printHtml(schemeHtml(list, window.location.origin));
 
   const change = async (job: Promise<string | null>) => {
@@ -379,7 +383,7 @@ export function TermSchemeView() {
             <div className="min-w-0">
               <h2 className="break-words text-xl font-bold leading-tight">{scheme.courseTitle}</h2>
               <p className="mt-1 break-words text-sm text-muted-foreground">
-                {scheme.learners.length ? `${scheme.learners.join(', ')} · ` : ''}{scheme.className}<br />{scheme.termLabel}{where(scheme) && ` · ${where(scheme)}`}
+                {scheme.learners.length ? `${scheme.learners.join(', ')} · ` : ''}{scheme.staff ? <Link href={buildClassTeachingHref({ classId: scheme.classId, courseId: scheme.staff.courseId })} className="font-semibold text-primary hover:underline">{scheme.className}</Link> : scheme.className}<br />{scheme.termLabel}{where(scheme) && ` · ${where(scheme)}`}
               </p>
               <p className="mt-2 text-sm">{schemeSummary(scheme.weeks)}</p>
             </div>
@@ -392,13 +396,24 @@ export function TermSchemeView() {
           {scheme.staff && (
             <div className="space-y-2 border-b border-border p-4 text-sm sm:px-6">
               {scheme.staff.notes.map((note) => <p key={note} className="leading-6">{note}</p>)}
-              <div className="flex flex-wrap gap-2">
-                {scheme.staff.office && scheme.staff.termStart && <button type="button" aria-expanded={settingDates} onClick={() => setSettingDates((open) => !open)} className={BUTTON}>Start and test dates</button>}
-                {scheme.weeks.length > 0 && <button type="button" onClick={() => setBook(true)} className={BUTTON}>Activity book</button>}
-                <Link href={buildClassTeachingHref({ classId: scheme.classId, courseId: scheme.staff.courseId })} className={BUTTON}>Open class</Link>
-                <Link href={`/dashboard/lesson-plans/${scheme.id}`} className={BUTTON}>Change topics</Link>
-                {teamSteps.length > 0 && <Link href={teamsHref(scheme.classId)} className={BUTTON}>Teams</Link>}
-                {scheme.staff.office && <Link href={buildCurriculumHref({ courseId: scheme.staff.courseId, programId: scheme.staff.programId })} className={BUTTON}>Main curriculum</Link>}
+              <div className="grid gap-3 sm:grid-cols-2">
+                {scheme.weeks.length > 0 && (
+                  <div className="flex flex-col justify-between gap-3 rounded-2xl border border-primary/40 bg-primary/5 p-4">
+                    <div><h3 className="text-base font-bold">Activity book</h3><p className="mt-1 leading-6 text-muted-foreground">Every learner writes in it. {lessonCount === 1 ? 'One lesson is' : `${lessonCount} lessons are`} ready to print.</p></div>
+                    <button type="button" onClick={() => setBook(true)} className={MAIN}>Print or send to parents</button>
+                  </div>
+                )}
+                {teamSteps.length > 0 && (
+                  <div className="flex flex-col justify-between gap-3 rounded-2xl border border-primary/40 bg-primary/5 p-4">
+                    <div><h3 className="text-base font-bold">Project teams</h3><p className="mt-1 leading-6 text-muted-foreground">{teamNow ? <>Teams work on: <strong className="text-foreground">{teamNow}</strong></> : 'Teams build one project, a step after each lesson.'}</p></div>
+                    <Link href={teamsHref(scheme.classId)} className={MAIN}>Open the teams</Link>
+                  </div>
+                )}
+              </div>
+              <div className="flex flex-wrap gap-x-5">
+                <Link href={`/dashboard/lesson-plans/${scheme.id}`} className={LINK}>Change topics</Link>
+                {scheme.staff.office && scheme.staff.termStart && <button type="button" aria-expanded={settingDates} onClick={() => setSettingDates((open) => !open)} className={LINK}>Start and test dates</button>}
+                {scheme.staff.office && <Link href={buildCurriculumHref({ courseId: scheme.staff.courseId, programId: scheme.staff.programId })} className={LINK}>Main curriculum</Link>}
               </div>
               {settingDates && scheme.staff.office && (
                 <SchemeDatesForm key={scheme.id} scheme={scheme} others={schemes.filter((item) => item.id !== scheme.id && item.staff?.termStart)}

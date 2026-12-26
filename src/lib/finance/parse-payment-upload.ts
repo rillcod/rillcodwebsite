@@ -1,3 +1,5 @@
+import { onePaymentALine, plainText, TERM_COLUMN } from './table-text';
+
 export interface ParsedPaymentUploadRow {
   student_name: string;
   class_name: string;
@@ -8,6 +10,8 @@ export interface ParsedPaymentUploadRow {
   term_hint?: '1' | '2' | '3';
   /** First year of the session written on the row or in the heading above it, e.g. "2025" for 2025/2026. */
   session_hint?: string;
+  /** The list has a column for each term and this payment came from that column. */
+  own_term_column?: true;
 }
 
 export interface ParsedPaymentUpload {
@@ -26,6 +30,8 @@ const CLASS_HEADING_REGEX = new RegExp(
   `^(?:class\\s*[:\\-–]?\\s*)?(${CLASS_REGEX.source})\\s*(?:class|pupils?|students?|learners?|list|register)?\\s*[:\\-–]?$`,
   'i',
 );
+/** Only a class, with no learner's name. */
+export const isOnlyClass = (text: string): boolean => CLASS_HEADING_REGEX.test(text.trim());
 const TERM_WORD = '(?:1st|2nd|3rd|first|second|third)';
 const TERM_REGEX = new RegExp(`\\b(${TERM_WORD})\\s+term\\b|\\bterm\\s*[:·-]?\\s*(1st|2nd|3rd|first|second|third|[123]|iii|ii|i)\\b`, 'gi');
 const TERM_PAIR_REGEX = new RegExp(`\\b${TERM_WORD}\\s*(?:&|and|,|/|to|-|–)\\s*${TERM_WORD}\\s+terms?\\b`, 'i');
@@ -245,7 +251,9 @@ function detectHeaderMap(cells: string[]): ColumnMap | null {
   cells.forEach((raw, idx) => {
     const h = raw.toLowerCase().replace(/[^a-z0-9\s]/g, ' ').replace(/\s+/g, ' ').trim();
     if (!h || h.length > 40) return;
-    if (/\b(?:parents?|guardian|phone|address|gender|sex|signature|remarks?|status|email|teacher|balance|outstanding|owing|debt|discount|expected|verified)\b/.test(h)) return;
+    if (/\b(?:parents?|guardian|phone|address|gender|sex|signature|remarks?|status|email|teacher|balance|outstanding|owing|debt|discount|expected|verified|payable|billed)\b/.test(h)) return;
+    // What is due is not what was paid.
+    if (/\bdue\b/.test(h) && !/\bpaid\b/.test(h)) return;
     if (/^(?:s n|sn|serial|no|student id|(?:admission|adm|reg|registration|student|pupil) (?:no|number|id))$/.test(h)) return;
     if (/^(?:surname|last ?name|family name)$/.test(h)) parts.push({ idx, order: 0 });
     else if (/^(?:first ?name|given name)$/.test(h)) parts.push({ idx, order: 1 });
@@ -515,22 +523,8 @@ export function parsePaymentUpload(
   const defaultAmount = Number.isFinite(options?.defaultAmount) ? Math.max(0, Number(options?.defaultAmount)) : 0;
   const defaultDate = options?.defaultDate || '';
 
-  // Strip any raw HTML/CSS blocks first so HTML-based .doc or web exports never leak CSS rules into rows
-  const input = String(rawText || '').replace(/^\uFEFF/, '').replace(/\u00a0/g, ' ');
-  const sanitizedInput = /<(?:style|script|html|table|tr|td|div|body)\b/i.test(input)
-    ? input
-      .replace(/<!--[\s\S]*?-->/g, ' ')
-      .replace(/<style\b[^>]*>[\s\S]*?<\/style>/gi, ' ')
-      .replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi, ' ')
-      .replace(/<head\b[^>]*>[\s\S]*?<\/head>/gi, ' ')
-      .replace(/<\/(?:td|th)>\s*/gi, '\t')
-      .replace(/<\/(?:tr|p|div|li|h[1-6])>/gi, '\n')
-      .replace(/<br\s*\/?>/gi, '\n')
-      .replace(/<[^>]+>/g, ' ')
-      .replace(/&nbsp;/gi, ' ')
-      .replace(/&amp;/gi, '&')
-      .replace(/&#8358;/g, '₦')
-    : input;
+  // Tags and markdown marks go first, so they can never end up in a name or hide an amount.
+  const sanitizedInput = plainText(rawText);
 
   const rawLines = sanitizedInput
     .replace(/\r\n?/g, '\n')
@@ -542,7 +536,7 @@ export function parsePaymentUpload(
   if (rawLines.length === 0) return { rows: [], unread: [] };
 
   const contextYear = inferContextYear(rawLines);
-  const lines = stitchWrappedPdfLines(rawLines);
+  const lines = onePaymentALine(stitchWrappedPdfLines(rawLines), (cells) => detectHeaderMap(cells) !== null);
   let delimiter = detectDelimiter(lines);
   let headerMap: ColumnMap | null = null;
   let headerWidth = 0;
@@ -550,6 +544,8 @@ export function parsePaymentUpload(
   let headingClass = '';
   let term: '1' | '2' | '3' | undefined;
   let session: string | undefined;
+  let columnTerm = false;
+  let termBefore: '1' | '2' | '3' | undefined;
   const rows: ParsedPaymentUploadRow[] = [];
   const unread: string[] = [];
 
@@ -563,6 +559,14 @@ export function parsePaymentUpload(
 
   for (const line of lines) {
     const text = line.trim();
+
+    if (text.startsWith(TERM_COLUMN)) {
+      if (!columnTerm) termBefore = term;
+      const own = text.slice(1);
+      columnTerm = own !== '-';
+      term = own === '1' || own === '2' || own === '3' ? own : termBefore;
+      continue;
+    }
 
     const sheet = text.match(/^\[Sheet:\s*([^\]]+)\]$/i);
     if (sheet) {
@@ -588,6 +592,8 @@ export function parsePaymentUpload(
         break;
       }
     }
+    // Columns made with spaces lose empty cells, so there the values say what they are, not the place.
+    if (!foundHeader && !line.includes('\t') && !/\d/.test(text) && detectHeaderMap(text.split(/\s{2,}/))) foundHeader = true;
     if (foundHeader) {
       skipping = false;
       continue;
@@ -680,6 +686,13 @@ export function parsePaymentUpload(
       }
       receiptNo = at(headerMap.receipt);
       paymentDate = readDateCell(at(headerMap.date), contextYear);
+      // A value typed one column away still says what it is.
+      const misplacedDate = receiptNo && !paymentDate && !/^\d+$/.test(receiptNo) ? readDateCell(receiptNo, contextYear) : '';
+      if (misplacedDate) {
+        paymentDate = misplacedDate;
+        const other = at(headerMap.date);
+        receiptNo = /\d/.test(other) ? other : '';
+      }
       const termCell = at(headerMap.term);
       rowTerm = (termCell && (readTermFromText(termCell) ?? readTermFromText(`term ${termCell}`))) || term;
       rowSession = readSessionFromText(at(headerMap.session)) ?? session;
@@ -720,6 +733,7 @@ export function parsePaymentUpload(
 
     studentName = studentName.replace(/^\d+[.)]\s*/, '').replace(/\s+/g, ' ').trim();
     if (studentName.length < 2 || !/[A-Za-z]/.test(studentName)) {
+      if (cells.some((cell) => SUMMARY_ROW_REGEX.test(clean(cell)))) continue;
       if (amount !== null || receiptNo) unread.push(cells.map(clean).filter(Boolean).join(' · '));
       continue;
     }
@@ -740,6 +754,7 @@ export function parsePaymentUpload(
       payment_date: paymentDate || defaultDate,
       ...(rowTerm ? { term_hint: rowTerm } : {}),
       ...(rowSession ? { session_hint: rowSession } : {}),
+      ...(columnTerm ? { own_term_column: true as const } : {}),
     });
   }
 

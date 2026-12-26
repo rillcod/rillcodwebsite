@@ -72,7 +72,8 @@ import {
   type ReleaseWaiting,
 } from "@/components/curriculum/OfficialDirectionStatus";
 import { printHtml, printWhenReady } from "@/lib/print/print-document";
-import { extractPdfText } from "@/lib/pdf/extract-text";
+import { ACCEPTED_DOCUMENT_EXTENSIONS, extractDocumentText } from "@/lib/files/extract-document-text";
+import { PartBook } from "@/components/curriculum/PartBook";
 import {
   liveAcademicSession,
   termNumberFromLabel,
@@ -273,7 +274,7 @@ const GRADE_LEVEL_OPTIONS = [
 ];
 const GRADE_SCOPE_STORAGE_KEY = "curriculum.gradeByScope.v1";
 
-type WriteState = "waiting" | "writing" | "written" | "failed";
+type WriteState = "waiting" | "writing" | "pages" | "written" | "failed";
 type Place = { year?: number | null; term?: number | null; week?: number | null };
 
 function rememberedPlace(courseId: string): Place {
@@ -1010,34 +1011,49 @@ export default function CurriculumPage() {
 
 
   // ── Generate curriculum ──────────────────────────────────────────────────
-  // Extract text from a teacher's PDF to ground AI generation in their real material.
-  async function handleSourcePdf(file: File | null) {
-    if (!file) {
-      setSourceText("");
-      setSourceName("");
-      return;
-    }
+  // The topics, lessons and activity pages then follow the office's own document, whatever the subject.
+  async function readSource(files: File[]) {
+    if (!files.length) return;
     setExtractingPdf(true);
     setGenError("");
-    setExtractMsg("Reading PDF…");
+    setExtractMsg("Reading…");
+    const read: string[] = [], names: string[] = [], failed: string[] = [];
     try {
-      const text = await extractPdfText(file, 28_000, setExtractMsg);
-      if (!text) {
-        setGenError(
-          "Could not read any text from that PDF (is it scanned images?)."
-        );
-        setSourceName("");
-        setSourceText("");
-      } else {
-        setSourceText(text);
-        setSourceName(file.name);
+      // Photos of a book come in the order of their names.
+      for (const file of [...files].sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true })).slice(0, 30)) {
+        const text = await extractDocumentText(file, 200_000, setExtractMsg, { preserveLines: true, headings: true }).then((found) => found.text.trim(), () => "");
+        if (text.length < 40) failed.push(file.name);
+        else {
+          read.push(text);
+          names.push(file.name);
+        }
       }
-    } catch {
-      setGenError("Could not read that PDF.");
-      setSourceName("");
-      setSourceText("");
+      setSourceText(read.join("\n\n").slice(0, 300_000));
+      setSourceName(names.length > 2 ? `${names.length} files` : names.join(" and "));
+      if (failed.length)
+        setGenError(`No words could be read from ${failed.slice(0, 3).join(", ")}. Try a clearer photo, or save the file as PDF or Word.`);
     } finally {
       setExtractingPdf(false);
+    }
+  }
+
+  /** Writes the activity pages this part still needs. What is written is already saved. */
+  async function writePages(id: string, place: { year: number; term: number; week?: number }): Promise<{ doc: Pick<CurriculumDoc, "content" | "version"> | null; note: string }> {
+    try {
+      const res = await fetch("/api/curricula/activity-pages", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ curriculum_id: id, ...place, ...(startFrom === "pdf" && sourceText ? { source: sourceText } : {}) }),
+      });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok) return { doc: null, note: json.error || "The activity pages were not written. You can write them from the topics page." };
+      const left = (json.data.left ?? []) as Array<{ week: number }>;
+      return {
+        doc: { content: json.data.content, version: json.data.version },
+        note: left.length ? `The activity page for week ${left.map((item) => item.week).join(", ")} was not good enough to keep. Press “Write activity pages” to try again.` : "",
+      };
+    } catch {
+      return { doc: null, note: "The connection dropped while the activity pages were being written. Refresh the page to see what was saved." };
     }
   }
 
@@ -1056,7 +1072,7 @@ export default function CurriculumPage() {
       return;
     }
     if (startFrom === "pdf" && !sourceText) {
-      setGenError("Choose the PDF first, or let the assistant choose the topics.");
+      setGenError("Choose your document first, or let the assistant choose the topics.");
       return;
     }
     if (
@@ -1248,6 +1264,13 @@ export default function CurriculumPage() {
             return;
           }
           lastDoc = json.data as CurriculumDoc;
+          // Ready topics put in as they are have no lessons yet, so their pages come later.
+          if (!asTheyAre) {
+            mark(term, "pages");
+            const pages = await writePages(lastDoc.id, { year: programmeYear, term });
+            if (pages.doc) lastDoc = { ...lastDoc, ...pages.doc };
+            if (pages.note) attention.push(`${TERM_LABEL[term]}: ${pages.note}`);
+          }
           mark(term, "written");
           for (const message of (json.attention ?? []) as string[])
             attention.push(order.length > 1 ? `${TERM_LABEL[term]}: ${message}` : message);
@@ -1345,6 +1368,22 @@ export default function CurriculumPage() {
     } finally {
       setSaving(false);
     }
+  }
+
+  /** Pages for a part or a week that is already written. True when at least one was saved. */
+  async function addPages(place: { year: number; term: number; week?: number }): Promise<boolean> {
+    if (!curriculum) return false;
+    const id = curriculum.id;
+    const { doc, note } = await writePages(id, place);
+    if (doc) {
+      const put = <T extends { id: string; content: any; version: number }>(row: T): T => (row.id === id ? { ...row, ...doc } : row);
+      setCurriculum((prev) => (prev ? put(prev) : prev));
+      setCurriculumList((prev) => prev.map(put));
+      setAllCurricula((prev) => prev.map(put));
+      if (!note) toast.success(officialStatus.release && !curriculum.school_id ? "Saved. Schools get it when you release it." : "Saved.");
+    }
+    if (note) toast.error(note);
+    return !!doc;
   }
 
   const saveWeek = async (place: WeekPlace, draft: WeekDraft) =>
@@ -2720,6 +2759,17 @@ export default function CurriculumPage() {
                     </form>
                   )}
 
+                  {isAdmin && activeTerm !== 0 && currentTermData && (
+                    <PartBook
+                      key={`${activeYear}-${activeTerm}`}
+                      weeks={currentTermData.weeks}
+                      course={selectedCourse.title}
+                      grade={String((curriculum.content.metadata as { grade_level?: string } | undefined)?.grade_level ?? "")}
+                      part={unitLabel(currentTermData)}
+                      onWrite={() => addPages({ year: activeYear, term: activeTerm })}
+                    />
+                  )}
+
                   {/* ── The weeks. One tap opens a week to read or change it. ── */}
                   {shownTerms.map((term) => {
                     const own = term.title?.trim();
@@ -2848,6 +2898,7 @@ export default function CurriculumPage() {
               canEdit={isAdmin}
               onSave={(draft) => saveWeek(openWeek, draft)}
               onAskAI={(draft, ask) => askForWeek(openWeek, draft, ask)}
+              onWritePage={() => addPages(openWeek)}
               start={weekStart}
               onWriteTerm={() => {
                 setOpenWeek(null);
@@ -2955,14 +3006,14 @@ export default function CurriculumPage() {
                             <li key={step.term} className="flex min-h-12 items-center gap-3 rounded-xl border border-border px-3 text-sm">
                               {step.state === "written" ? (
                                 <CheckCircleIcon className="h-5 w-5 shrink-0 text-emerald-600 dark:text-emerald-400" />
-                              ) : step.state === "writing" ? (
+                              ) : step.state === "writing" || step.state === "pages" ? (
                                 <ArrowPathIcon className="h-5 w-5 shrink-0 animate-spin text-primary" />
                               ) : (
                                 <ClockIcon className="h-5 w-5 shrink-0 text-muted-foreground" />
                               )}
                               <span className="flex-1 font-bold text-foreground">{TERM_LABEL[step.term]}</span>
                               <span className="text-muted-foreground">
-                                {step.state === "written" ? "Saved" : step.state === "writing" ? "Writing now" : "Next"}
+                                {step.state === "written" ? "Saved" : step.state === "writing" ? "Writing the lessons" : step.state === "pages" ? "Writing the activity book" : "Next"}
                               </span>
                             </li>
                           ))}
@@ -2975,7 +3026,7 @@ export default function CurriculumPage() {
                       )}
                       <p className="text-sm leading-6 text-muted-foreground">
                         {writeSteps.length > 0
-                          ? "Each term can take a minute or two. It is checked for missing weeks and repeated topics, then saved. Please keep this page open."
+                          ? "Each part can take two or three minutes. It is checked for missing weeks and repeated topics, then saved. Please keep this page open."
                           : "This can take a few minutes. Please keep this page open."}
                       </p>
                     </>
@@ -3366,21 +3417,27 @@ export default function CurriculumPage() {
                       <span className="text-sm">📄</span>
                       <span className="text-xs font-bold text-muted-foreground">
                         {extractingPdf
-                          ? extractMsg || "Reading PDF…"
-                          : "Choose a PDF. The topics will follow it."}
+                          ? extractMsg || "Reading…"
+                          : "Choose a file or photos. The course will follow it."}
                       </span>
                       <input
                         type="file"
                         className="hidden"
-                        accept="application/pdf"
+                        accept={ACCEPTED_DOCUMENT_EXTENSIONS}
+                        multiple
                         disabled={extractingPdf}
                         onChange={(e) => {
-                          handleSourcePdf(e.target.files?.[0] ?? null);
+                          void readSource([...(e.target.files ?? [])]);
                           e.currentTarget.value = "";
                         }}
                       />
                     </label>
                   ))}
+                  {startFrom === "pdf" && !sourceName && (
+                    <p className="text-sm leading-6 text-muted-foreground">
+                      A Word, PDF, PowerPoint or Excel file, a scan, or photos of a book. It works for any subject.
+                    </p>
+                  )}
                 </div>
 
                 <details open={showSchoolScopeException || undefined} className="rounded-xl border border-border">

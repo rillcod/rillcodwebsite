@@ -2,7 +2,8 @@ import 'server-only';
 import { schemeCoverage, schemeWeeks, taughtWeeks } from '@/lib/academic/term-scheme';
 import { allRows, fetchRowsByIds } from '@/lib/supabase/fetch-all-rows';
 import { BEHIND_AFTER, lessonsBehind, type LessonMark } from '@/lib/attendance/behind';
-import { freshNames, placeLearners, stepsInWeeks, teamKindFor, type Teammate } from './teams';
+import { freshNames, placeLearners, stepsInWeeks, teamKindFor, readProgress, type Teammate, type TeamProgress } from './teams';
+import { hasBegun } from '@/lib/teams/team-work';
 
 /**
  * Class teams for one term. The daily job makes them when the term opens and gives each new learner
@@ -87,7 +88,7 @@ export async function startWithLeaders(db: any, room: TeamRoom, leaders: readonl
   if (found.length !== leaders.length) return 'One of the leaders is not in this class now.';
   const started = await db.from('project_groups').select('id, progress').eq('class_id', room.id).eq('term_id', room.term_id);
   if (started.error) throw started.error;
-  if (started.data.some((group: any) => group.progress?.done?.length)) return 'The teams have already started their work, so they stay together until the term ends.';
+  if (started.data.some((group: any) => hasBegun(group.progress))) return 'The teams have already started their work, so they stay together until the term ends.';
   await clearUnstarted(db, room);
   const { data: left, error: leftError } = await db.from('project_groups').select('name').eq('class_id', room.id).eq('term_id', room.term_id);
   if (leftError) throw leftError;
@@ -118,7 +119,7 @@ export async function clearUnstarted(db: any, room: TeamRoom): Promise<void> {
   const { data: learners, error } = await present(db.from('portal_users').select('id').eq('class_id', room.id));
   if (error) throw error;
   const now = await teamsOf(db, learners.map((one: { id: string }) => one.id), room.term_id);
-  const free = [...now.values()].filter((row) => !row.project_groups.progress?.done?.length).map((row) => row.id);
+  const free = [...now.values()].filter((row) => !hasBegun(row.project_groups.progress)).map((row) => row.id);
   if (free.length) { const { error: leave } = await db.from('project_group_members').delete().in('id', free); if (leave) throw leave; }
   const { data: groups, error: groupError } = await db.from('project_groups').select('id, project_group_members(id)').eq('class_id', room.id).eq('term_id', room.term_id);
   if (groupError) throw groupError;
@@ -153,4 +154,22 @@ export async function makeTermTeams(db: any, today: string): Promise<{ classes: 
   const list = [...rooms.values()];
   for (let i = 0; i < list.length; i += 6) await Promise.all(list.slice(i, i + 6).map(one));
   return done;
+}
+
+/**
+ * Changes how far a team has come. A learner's phone and the teacher may save at the same moment, so
+ * a change is written only over what was read, and tried again when somebody else was first.
+ */
+export async function changeProgress(db: any, id: string, change: (now: TeamProgress) => { progress?: TeamProgress; problem?: string }): Promise<{ progress?: TeamProgress; problem?: string }> {
+  for (let attempt = 0; attempt < 5; attempt += 1) {
+    const { data: team, error } = await db.from('project_groups').select('progress, updated_at').eq('id', id).maybeSingle();
+    if (error) throw error;
+    if (!team) return { problem: 'This team is not there any more. Ask your teacher for a new link.' };
+    const next = change(readProgress(team.progress));
+    if (!next.progress) return next;
+    const saved = await db.from('project_groups').update({ progress: next.progress, updated_at: new Date().toISOString() }).eq('id', id).eq('updated_at', team.updated_at).select('id');
+    if (saved.error) throw saved.error;
+    if (saved.data.length) return next;
+  }
+  throw new Error('This team is being saved by too many people at once.');
 }

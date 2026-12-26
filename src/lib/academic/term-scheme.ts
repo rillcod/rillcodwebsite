@@ -6,6 +6,7 @@
 import { brandContact } from '@/config/brand';
 import { partLabel, partOf } from '@/lib/academic/course-part';
 import { calendarHasStarted, currentTermWeek } from '@/lib/academic/delivery-calendar';
+import { savedPage, type BookPage } from '@/lib/workbook/book-page';
 import { parseTermActivities, type TermActivityKind } from '@/lib/academic/school-programme-standing';
 
 export type SchemeWeekKind = 'lesson' | 'test' | 'exam' | 'project';
@@ -20,6 +21,8 @@ export interface SchemeWeek {
   goals: string[];
   /** What learners do in class. Staff only: it goes in the activity book. */
   task?: string;
+  /** The lesson's own activity page, when one was written. Staff only: it has the answers. */
+  page?: BookPage;
   taught: boolean;
   /** The first day of the week, as a date. Null when the term has no dates. */
   startsOn: string | null;
@@ -47,6 +50,7 @@ export interface CarriedTopic {
   topic: string;
   from: string;
   taught: boolean;
+  page?: BookPage;
 }
 
 export interface TermScheme {
@@ -147,15 +151,18 @@ export function schemeWeeks(planData: unknown, termStart: string | null, taughtW
       same.points = [...new Set([...same.points, ...points])];
       same.goals = [...new Set([...same.goals, ...goals])];
       same.task ||= taskOf(row);
+      same.page ??= savedPage(row);
       return;
     }
+    // A plan made before its page was written takes the page from the released course.
+    const page = savedPage(row) ?? savedPage(released.find((item) => sameTopic((item as Record<string, unknown> | null)?.topic, topic)));
     let startsOn: string | null = null;
     const day = termStart?.match(/^(\d{4})-(\d{2})-(\d{2})/);
     if (day) {
       startsOn = new Date(Date.UTC(+day[1], +day[2] - 1, +day[3] + (week - 1) * 7)).toISOString().slice(0, 10);
     }
     byWeek.set(week, {
-      week, starts: startsOn ? shortDay(startsOn) : '', startsOn, topic, kind: weekKind(row, topic), points, goals, task: taskOf(row),
+      week, starts: startsOn ? shortDay(startsOn) : '', startsOn, topic, kind: weekKind(row, topic), points, goals, task: taskOf(row), ...(page && { page }),
       taught: taught.has(week), carried: carried.has(week), edited: row.is_customized === true,
     });
   });
@@ -316,7 +323,7 @@ export function fromLastTerm(plans: readonly { id: string; planData: unknown; ta
   const all = plans.flatMap((plan) => schemeWeeks(plan.planData, null, plan.taught).map((week) => ({ ...week, planId: plan.id })));
   const undecided = all.filter((week) => isTopic(week) && !week.taught && !week.carried).length;
   return {
-    carriedIn: all.filter((week) => week.carried).map((week) => ({ planId: week.planId, week: week.week, topic: week.topic, from, taught: week.taught })),
+    carriedIn: all.filter((week) => week.carried).map((week) => ({ planId: week.planId, week: week.week, topic: week.topic, from, taught: week.taught, ...(week.page && { page: week.page }) })),
     unsettled: undecided ? { topics: undecided, from } : null,
   };
 }

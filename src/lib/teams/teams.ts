@@ -1,14 +1,15 @@
 /**
  * Teams for a class: who is together, whose turn it is to do what, and how far they have come.
  *
- * Nothing here needs a learner to sign in. The teacher ticks the steps and the team opens its own
- * page from a link.
+ * Nothing here needs a learner to sign in. The team does each step on its own page, opened from a
+ * link, and the teacher looks at the work and ticks the step.
  */
 import { courseFamily } from '@/lib/practice/code-questions';
 
 export type TeamKind = 'film' | 'project';
 /** `leader` is the learner who chose the team, when leaders chose. */
-export type TeamProgress = { kind: TeamKind; done: string[]; leader?: string };
+/** `work` is what the team wrote on its page, by step and question. */
+export type TeamProgress = { kind: TeamKind; done: string[]; leader?: string; work?: Record<string, Record<string, string>> };
 export type Teammate = { id: string; full_name: string; grade: string | null };
 
 /** For someone doing it for the first time: what to open, what to do, and how to know it is finished. */
@@ -51,7 +52,11 @@ export function readProgress(value: unknown): TeamProgress {
   const raw = (value ?? {}) as Partial<TeamProgress>;
   const kind: TeamKind = raw.kind === 'film' ? 'film' : 'project';
   const known = TEAM_KINDS[kind].steps.map(([key]) => key);
-  return { kind, done: known.filter((key) => Array.isArray(raw.done) && raw.done.includes(key)), ...(typeof raw.leader === 'string' ? { leader: raw.leader } : {}) };
+  const work = Object.fromEntries(known.flatMap((key) => {
+    const said = Object.entries(raw.work?.[key] ?? {}).filter((entry) => typeof entry[1] === 'string' && entry[1]);
+    return said.length ? [[key, Object.fromEntries(said)]] : [];
+  }));
+  return { kind, done: known.filter((key) => Array.isArray(raw.done) && raw.done.includes(key)), ...(typeof raw.leader === 'string' ? { leader: raw.leader } : {}), ...(Object.keys(work).length ? { work } : {}) };
 }
 const following = ({ kind, done }: TeamProgress) => TEAM_KINDS[kind].steps.find(([key]) => !done.includes(key));
 export const nextStep = (progress: TeamProgress): string | null => following(progress)?.[1] ?? null;

@@ -30,6 +30,7 @@ import {
   type TermProblem,
   type WrittenTerm,
 } from "@/lib/curriculum/written-term";
+import { sourceForPart } from "@/lib/workbook/book-page";
 
 function adminClient() {
   return createClient(
@@ -1030,7 +1031,7 @@ export async function POST(req: NextRequest) {
   // existing `notes` so every prompt builder picks it up without signature changes.
   const sourceMaterial =
     typeof body.source_material === "string"
-      ? body.source_material.slice(0, 28_000).trim()
+      ? sourceForPart(body.source_material.slice(0, 300_000), termNums.length === 1 ? ((termNums[0] - resolvedStartTerm + 3) % 3) + 1 : 1)
       : "";
   const groundedNotes = sourceMaterial
     ? `${

@@ -374,12 +374,12 @@ export default function ProjectsPage() {
         ? [
             { id: 'work' as Tab, label: 'My Work', icon: CodeBracketIcon },
             { id: 'activities' as Tab, label: 'Activities', icon: ClipboardDocumentListIcon },
-            { id: 'groups' as Tab, label: 'My Group', icon: UsersIcon },
+            { id: 'groups' as Tab, label: 'My team', icon: UsersIcon },
         ]
         : [
             { id: 'work' as Tab, label: 'Student Overview', icon: UserGroupIcon },
             { id: 'activities' as Tab, label: 'Activities', icon: ClipboardDocumentListIcon },
-            { id: 'groups' as Tab, label: 'Groups', icon: UsersIcon },
+            { id: 'groups' as Tab, label: 'Teams', icon: UsersIcon },
         ];
 
     function TabBar() {
@@ -1156,19 +1156,15 @@ export default function ProjectsPage() {
 
                 return (
                     <div>
-                        {/* Header */}
-                        <div className="px-6 md:px-10 py-4 border-b border-border bg-card flex items-center justify-between gap-4 flex-wrap">
-                            <div>
-                                <p className="text-sm font-black text-foreground">Project Groups</p>
-                                <p className="text-[11px] text-muted-foreground mt-0.5">Choose a class to see its teams for this term, or create a group yourself</p>
-                            </div>
-                            <button onClick={() => { setShowCreateGroup(true); setGroupsError(null); }}
-                                className="flex items-center gap-2 px-5 py-2.5 bg-primary hover:bg-primarytransition-colors text-white text-xs font-black uppercase tracking-widest">
-                                <PlusIcon className="w-4 h-4" /> Create Group
+                        {role !== 'school' && <ClassTeams />}
+
+                        {/* A group for one task, made by hand. Class teams above need nothing from here. */}
+                        <div className="flex flex-wrap items-center justify-between gap-x-4 px-4 pt-5 sm:px-6 md:px-10">
+                            <p className="text-sm text-muted-foreground">{groups.length ? 'Groups you made yourself' : 'Need a group for one task only?'}</p>
+                            <button type="button" onClick={() => { setShowCreateGroup(true); setGroupsError(null); }} className="inline-flex min-h-11 items-center gap-1.5 text-sm font-semibold text-primary">
+                                <PlusIcon className="h-4 w-4" /> Make a group yourself
                             </button>
                         </div>
-
-                        {role !== 'school' && <ClassTeams />}
 
                         {groupsError && (
                             <div className="mx-6 md:mx-10 mt-4 px-4 py-3 bg-rose-500/10 border border-rose-500/30 text-rose-600 dark:text-rose-400 text-sm rounded-xl">{groupsError}</div>

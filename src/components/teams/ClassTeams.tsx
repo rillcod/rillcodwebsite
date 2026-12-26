@@ -5,11 +5,11 @@ import { useCallback, useEffect, useState } from 'react';
 import { joinNames } from '@/lib/attendance/behind';
 import { buildSchemeHref } from '@/lib/curriculum/href';
 import { isChoosing, PickTeams } from '@/components/teams/PickTeams';
-import { nextGuide, nextStep, teamRoles, TEAM_KINDS, type TeamProgress } from '@/lib/teams/teams';
+import { answersFor, currentStep, hasBegun, isReady } from '@/lib/teams/team-work';
+import { teamRoles, TEAM_KINDS, type TeamProgress } from '@/lib/teams/teams';
 
 type Person = { id: string; name: string; grade: string | null; room: string | null; team: { id: string; name: string } | null };
 type Team = { id: string; name: string; progress: TeamProgress; path: string; members: Array<{ id: string; name: string; grade: string | null; away: boolean }> };
-type Room = { id: string; name: string; schools?: { name: string } | null; courses?: { title: string } | null };
 const FIELD = 'min-h-11 w-full rounded-xl border border-border bg-background px-3 text-sm text-foreground';
 const LINK = 'inline-flex min-h-11 items-center text-sm font-semibold text-primary disabled:opacity-50';
 const problemOf = (error: unknown) => (error instanceof Error && error.message ? error.message : 'Check your internet and try again.');
@@ -50,36 +50,72 @@ function AddMember({ room, team, onPick }: { room: string; team: string; onPick:
 }
 const About = ({ person }: { person: Person }) => <span className="min-w-0 break-words">{person.name}<span className="block text-xs text-muted-foreground">{[person.grade, person.room, person.team && `now in ${person.team.name}`].filter(Boolean).join(' · ')}</span></span>;
 
-/** One class at a time: make the teams, tick what each has finished, and send them their page. */
+type Glance = { id: string; name: string; school: string; mine: boolean; learners: number; teams: number; percent: number; next: string | null; ready?: number };
+const MAIN = 'inline-flex min-h-12 touch-manipulation items-center justify-center rounded-xl bg-primary px-5 text-center text-[15px] font-semibold text-primary-foreground disabled:opacity-50';
+const SIDE = 'inline-flex min-h-12 touch-manipulation items-center justify-center rounded-xl border border-border bg-background px-4 text-center text-[15px] font-semibold text-foreground disabled:opacity-50';
+const plural = (n: number, one: string) => `${n} ${one}${n === 1 ? '' : 's'}`;
+const Bar = ({ percent, label }: { percent: number; label: string }) => <div role="progressbar" aria-label={label} aria-valuenow={percent} aria-valuemin={0} aria-valuemax={100} className="h-2 overflow-hidden rounded-full bg-muted"><div className="h-full rounded-full bg-primary transition-[width]" style={{ width: `${percent}%` }} /></div>;
+
+/** All the classes at a glance: which have teams, how far they are, and one tap to open them. */
+function Classes({ rooms, onOpen }: { rooms: Glance[]; onOpen: (id: string) => void }) {
+  const [words, setWords] = useState('');
+  const shown = rooms.filter((one) => `${one.name} ${one.school}`.toLowerCase().includes(words.trim().toLowerCase()));
+  return (
+    <div className="space-y-3">
+      <div><h2 className="text-xl font-bold">Project teams</h2><p className="mt-1 text-[15px] text-muted-foreground">Teams of about five build one project together, a step after each lesson. Choose a class.</p></div>
+      {rooms.length > 8 && <input aria-label="Find a class" placeholder="Find a class or school" value={words} onChange={(event) => setWords(event.target.value)} className={`${FIELD} lg:max-w-md`} />}
+      {!shown.length && <p className="text-[15px] text-muted-foreground">{rooms.length ? 'No class has that name.' : 'No open class has learners yet. Teams show here when a class has learners.'}</p>}
+      <ul className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
+        {shown.map((one) => (
+          <li key={one.id}>
+            <button type="button" onClick={() => onOpen(one.id)} className="flex h-full w-full flex-col justify-between gap-3 rounded-2xl border border-border bg-card p-4 text-left hover:border-primary">
+              <span><span className="block break-words text-[15px] font-bold">{one.name}</span><span className="block text-sm text-muted-foreground">{[one.school, plural(one.learners, 'learner')].filter(Boolean).join(' · ')}</span></span>
+              {one.teams ? <span className="block w-full space-y-2"><Bar percent={one.percent} label={`Work done by ${one.name}`} /><span className="flex justify-between gap-3 text-sm"><span className="min-w-0 break-words">{one.next ? `Next: ${one.next}` : 'Ready to show'}</span><span className="shrink-0 font-semibold text-primary">{plural(one.teams, 'team')}</span></span></span>
+                : <span className="text-[15px] font-semibold text-primary">{one.learners > 1 ? 'Make the teams' : 'Open'}</span>}
+            </button>
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
+/** One class at a time: what comes next, one button for each team, and the link each team opens. */
 export function ClassTeams() {
-  const [rooms, setRooms] = useState<Room[]>([]);
+  const [rooms, setRooms] = useState<Glance[] | null>(null);
   const [room, setRoom] = useState('');
   const [data, setData] = useState<ClassTeamsData | null>(null);
   const [size, setSize] = useState(5);
   const [busy, setBusy] = useState(false);
   const [note, setNote] = useState('');
   const [picking, setPicking] = useState(false);
+  const [undo, setUndo] = useState<{ team: string; step: string } | null>(null);
 
-  useEffect(() => { ask('/api/classes').then((list: Room[]) => setRooms((list ?? []).filter((one) => one.id && one.name).sort((a, b) => a.name.localeCompare(b.name)))).catch((error) => setNote(problemOf(error))); }, []);
+  const glance = useCallback(async () => { try { setRooms(await ask('/api/project-groups/teams')); } catch (error) { setNote(problemOf(error)); } }, []);
   const load = useCallback(async (id: string) => {
     try { setData(await ask(`/api/project-groups/teams?class=${id}`)); } catch (error) { setNote(problemOf(error)); }
   }, []);
   // Opened from a scheme or a register: ?class=…
-  useEffect(() => { const asked = new URLSearchParams(window.location.search).get('class'); if (asked) { setRoom(asked); void load(asked); } }, [load]);
+  useEffect(() => { void glance(); const asked = new URLSearchParams(window.location.search).get('class'); if (asked) { setRoom(asked); void load(asked); } }, [load, glance]);
   const choose = (id: string) => {
-    setRoom(id); setData(null); setNote(''); setPicking(false);
-    if (id) void load(id);
+    setRoom(id); setData(null); setNote(''); setPicking(false); setUndo(null);
+    // The address follows, so Back, refresh and a shared link open the same class.
+    const url = new URL(window.location.href);
+    url.searchParams.set('tab', 'groups');
+    if (id) url.searchParams.set('class', id); else url.searchParams.delete('class');
+    window.history.replaceState(window.history.state, '', url);
+    if (id) void load(id); else void glance();
   };
   const make = async (again = false) => {
-    if (again && !window.confirm('Mix the teams that have not started? Teams with a ticked step stay as they are.')) return;
+    if (again && !window.confirm('Mix the teams that have not started? Teams that have written or finished something stay as they are.')) return;
     setBusy(true); setNote('');
-    try { const { placed } = await send('POST', { class: room, size, again }); await load(room); setNote(`${placed} learner${placed === 1 ? '' : 's'} placed.`); } catch (error) { setNote(problemOf(error)); } finally { setBusy(false); }
+    try { const { placed } = await send('POST', { class: room, size, again }); await load(room); setNote(`${plural(placed, 'learner')} placed. Now send each team its link.`); } catch (error) { setNote(problemOf(error)); } finally { setBusy(false); }
   };
   const tick = async (team: Team, step: string) => {
     const done = !team.progress.done.includes(step);
     const show = (on: boolean) => setData((old) => old && { ...old, teams: old.teams.map((one) => (one.id === team.id ? { ...one, progress: { ...one.progress, done: on ? [...one.progress.done, step] : one.progress.done.filter((key) => key !== step) } } : one)) });
-    show(done); setNote('');
-    try { await send('PATCH', { team: team.id, step, done }); } catch (error) { show(!done); setNote(problemOf(error)); }
+    show(done); setNote(''); setUndo(done ? { team: team.id, step } : null);
+    try { await send('PATCH', { team: team.id, step, done }); } catch (error) { show(!done); setUndo(null); setNote(problemOf(error)); }
   };
   const member = async (team: Team, learner: string, action: 'add' | 'remove') => {
     setBusy(true); setNote('');
@@ -92,53 +128,115 @@ export function ClassTeams() {
   const copy = async (team: Team) => {
     try { await navigator.clipboard.writeText(`${window.location.origin}${team.path}`); setNote(`Link for ${team.name} copied.`); } catch { setNote('Open the page and copy its address.'); }
   };
-  const share = (team: Team) => `https://wa.me/?text=${encodeURIComponent(`${team.name}: see your roles this week and what to do next. No password needed.\n${window.location.origin}${team.path}`)}`;
+  const whatsapp = (words: string) => `https://wa.me/?text=${encodeURIComponent(words)}`;
+  const linkOf = (team: Team) => `${team.name}: ${window.location.origin}${team.path}`;
+
+  if (!room) return (
+    <section aria-label="Class teams" className="space-y-4 border-b border-border px-4 py-5 sm:px-6 md:px-10">
+      {rooms ? <Classes rooms={rooms} onOpen={choose} /> : !note && <p role="status" className="text-[15px] text-muted-foreground">Finding your classes…</p>}
+      {note && <p role="alert" className="text-[15px] font-medium">{note} <button type="button" onClick={() => { setNote(''); void glance(); }} className={LINK}>Try again</button></p>}
+    </section>
+  );
 
   const choosing = !!data && (picking || isChoosing(data));
+  const teams = data?.teams ?? [];
+  const steps = teams.length ? TEAM_KINDS[teams[0].progress.kind].steps : [];
+  const now = steps.find(([key]) => teams.some((team) => !team.progress.done.includes(key)));
+  const through = now ? teams.filter((team) => team.progress.done.includes(now[0])).length : 0;
+  const waiting = data && !choosing && data.waiting > 0;
+  const name = rooms?.find((one) => one.id === room)?.name ?? 'This class';
   return (
     <section aria-label="Class teams" className="space-y-4 border-b border-border px-4 py-5 sm:px-6 md:px-10">
-      <div className="grid gap-3 sm:grid-cols-2 lg:max-w-2xl">
-        <label className="space-y-1 text-sm font-semibold sm:col-span-2"><span>Class</span><select value={room} onChange={(event) => choose(event.target.value)} className={FIELD}><option value="">Choose a class</option>{rooms.map((one) => <option key={one.id} value={one.id}>{one.name}</option>)}</select></label>
-        {data && !choosing && data.waiting > 0 && <>
-          <label className="space-y-1 text-sm font-semibold"><span>Learners in a team</span><select value={size} onChange={(event) => setSize(Number(event.target.value))} className={FIELD}>{[2, 3, 4, 5, 6].map((n) => <option key={n} value={n}>{n}</option>)}</select></label>
-        </>}
+      <div>
+        <button type="button" onClick={() => choose('')} className={LINK}>‹ All classes</button>
+        <h2 className="break-words text-xl font-bold">{name}</h2>
+        {data && <p className="text-sm text-muted-foreground">{[data.term, plural(data.people.length, 'learner'), teams.length ? plural(teams.length, 'team') : ''].filter(Boolean).join(' · ')}</p>}
       </div>
+      {!data && !note && <p role="status" className="text-[15px] text-muted-foreground">Finding the teams…</p>}
       {data && choosing && <PickTeams room={room} data={data} reload={() => load(room)} onClose={() => setPicking(false)} />}
-      {data && !choosing && data.waiting > 0 && <button type="button" disabled={busy} onClick={() => void make()} className="min-h-11 rounded-xl bg-primary px-6 text-sm font-semibold text-primary-foreground disabled:opacity-50">{busy ? 'Working…' : data.teams.length ? `Place ${data.waiting} learner${data.waiting === 1 ? '' : 's'} without a team` : `Make teams for ${data.waiting} learners`}</button>}
-      {data && !choosing && data.people.length > 3 && <div className="flex flex-wrap gap-x-5">
-        {data.teams.every((team) => !team.progress.done.length) && <button type="button" disabled={busy} onClick={() => setPicking(true)} className={LINK}>Let leaders choose their teams</button>}
-        {data.teams.some((team) => !team.progress.done.length) && <button type="button" disabled={busy} onClick={() => void make(true)} className={LINK}>Mix the teams again</button>}
-      </div>}
-      {data && <p className="text-sm text-muted-foreground">{data.term}. The system makes the teams when a term opens and gives each new learner a team. They stay the same until the term ends.</p>}
-      {data?.lessons && <p className="text-sm">{data.lessons.next ? <><strong>Teach next:</strong> week {data.lessons.next.week}, {data.lessons.next.topic}. </> : 'Every topic is taught. '}<Link href={buildSchemeHref({ classId: room, planId: data.lessons.planId })} className="font-semibold text-primary">Scheme of work</Link></p>}
-      {room && !data && !note && <p role="status" className="text-sm text-muted-foreground">Finding the teams…</p>}
-      {data && !data.teams.length && !data.waiting && <p className="text-sm text-muted-foreground">This class has no learners yet.</p>}
-      {note && <p role="status" className="text-sm font-medium">{note}</p>}
-      {data && !choosing && data.teams.length > 0 && (
+      {waiting && (
+        <div className="space-y-3 rounded-2xl border-2 border-primary bg-card p-4 sm:p-5">
+          <h3 className="text-lg font-bold">{teams.length ? `${plural(data.waiting, 'learner')} still ${data.waiting === 1 ? 'needs' : 'need'} a team` : 'Start the project teams'}</h3>
+          <p className="text-[15px] text-muted-foreground">{teams.length ? 'They join the smallest teams. Nobody else moves.' : 'The system mixes older and younger learners, gives everyone a role and changes the roles each week.'}</p>
+          {!teams.length && <fieldset><legend className="mb-2 text-sm font-semibold">Learners in a team</legend><div className="flex flex-wrap gap-2">{[2, 3, 4, 5, 6].map((n) => <button key={n} type="button" aria-pressed={size === n} onClick={() => setSize(n)} className={`h-12 w-12 rounded-xl border text-[15px] font-semibold ${size === n ? 'border-primary bg-primary text-primary-foreground' : 'border-border bg-background'}`}>{n}</button>)}</div></fieldset>}
+          <div className="flex flex-col gap-2 sm:flex-row"><button type="button" disabled={busy} onClick={() => void make()} className={MAIN}>{busy ? 'Working…' : teams.length ? 'Give them a team' : 'Make the teams for me'}</button>
+            {data.people.length > 3 && !teams.some((team) => team.progress.done.length) && <button type="button" disabled={busy} onClick={() => setPicking(true)} className={SIDE}>Let leaders choose</button>}</div>
+        </div>
+      )}
+      {data && !teams.length && !data.waiting && <p className="text-[15px] text-muted-foreground">This class has no learners yet.</p>}
+      {data && !choosing && teams.length > 0 && (
+        <div className="space-y-3 rounded-2xl border border-border bg-card p-4 sm:p-5">
+          {now ? <>
+            <p className="text-sm font-semibold text-muted-foreground">Step {steps.indexOf(now) + 1} of {steps.length}</p>
+            <h3 className="text-lg font-bold">{now[1]}</h3>
+            <Bar percent={Math.round((through / teams.length) * 100)} label={`Teams that finished: ${now[1]}`} />
+            <p className="text-[15px]">{through ? `${through} of ${plural(teams.length, 'team')} ${through === 1 ? 'has' : 'have'} finished it.` : 'No team has finished it yet.'} It is finished when: {now[2].ready[0].toLowerCase() + now[2].ready.slice(1)}</p>
+          </> : <><h3 className="text-lg font-bold">Every team is ready to show</h3><p className="text-[15px]">Let other people use the projects, then put the best moments online.</p></>}
+          {data.lessons?.next && <p className="text-[15px]"><strong>Teach next:</strong> week {data.lessons.next.week}, {data.lessons.next.topic}. <Link href={buildSchemeHref({ classId: room, planId: data.lessons.planId })} className="font-semibold text-primary">Scheme of work</Link></p>}
+          <div className="flex flex-col gap-2 sm:flex-row">
+            {now ? <a href={whatsapp(`${name}: our project teams. This step: ${now[1]}.\nTap your team to see your role and what to do. No password needed.\n\n${teams.map(linkOf).join('\n')}`)} target="_blank" rel="noopener noreferrer" className={MAIN}>Send every team its link</a>
+              : <Link href={`/dashboard/showcase?class=${room}&add=class`} className={MAIN}>Add to the Showcase</Link>}
+          </div>
+        </div>
+      )}
+      <div aria-live="polite">{note && <p className="text-[15px] font-medium">{note}</p>}</div>
+      {data && !choosing && teams.length > 0 && (
         <ul className="grid gap-4 lg:grid-cols-2">
-          {data.teams.map((team) => {
-            const { steps } = TEAM_KINDS[team.progress.kind];
-            const late = steps.filter(([key]) => data.lessons?.due.includes(key) && !team.progress.done.includes(key));
+          {teams.map((team) => {
+            const all = TEAM_KINDS[team.progress.kind].steps;
+            const next = all.find(([key]) => !team.progress.done.includes(key));
+            const late = all.filter(([key]) => data.lessons?.due.includes(key) && !team.progress.done.includes(key));
             const roles = teamRoles(team.progress.kind, team.members, new Date());
             const away = team.members.filter((one) => one.away).map((one) => one.name);
+            const work = answersFor(team.progress);
+            const written = work.filter((item) => item.answer);
+            const ready = isReady(team.progress);
+            const undoing = undo?.team === team.id ? undo.step : null;
             return (
-              <li key={team.id} className="space-y-3 rounded-2xl border border-border bg-card p-4">
-                <div className="flex items-center justify-between gap-3">
-                  <input key={team.name} aria-label="Team name" defaultValue={team.name} maxLength={40} onBlur={(event) => void rename(team, event.target.value)} className="min-h-11 min-w-0 flex-1 rounded-lg border border-transparent bg-transparent px-2 text-lg font-bold hover:border-border focus:border-primary" />
-                  <span className="shrink-0 text-sm text-muted-foreground">{team.progress.done.length} of {steps.length}</span>
-                </div>
-                <p className="text-sm"><strong>Next:</strong> {nextStep(team.progress) ?? 'Ready to show'}{nextGuide(team.progress) && <span className="block text-muted-foreground">Tick it when: {nextGuide(team.progress)!.ready}</span>}</p>
+              <li key={team.id} className="flex flex-col gap-3 rounded-2xl border border-border bg-card p-4">
+                <div className="flex items-center justify-between gap-3"><h3 className="min-w-0 break-words text-lg font-bold">{team.name}</h3><span className="shrink-0 text-sm text-muted-foreground">{team.progress.done.length} of {all.length} steps</span></div>
+                <Bar percent={Math.round((team.progress.done.length / all.length) * 100)} label={`Steps finished by ${team.name}`} />
+                <ul className="space-y-1 text-[15px]">{team.members.map((one, i) => <li key={one.id} className="flex justify-between gap-3"><span className="min-w-0 break-words">{one.name}{one.id === team.progress.leader && <span className="text-muted-foreground"> · Leader</span>}</span><span className="max-w-[55%] text-right text-muted-foreground">{roles[i]}</span></li>)}</ul>
+                {written.length > 0 && (
+                  <div className={`space-y-2 rounded-xl border p-3 ${ready ? 'border-primary' : 'border-border'}`}>
+                    <p className="font-semibold">{ready ? 'Ready for you to check' : `${written.length} of ${work.length} answered`}</p>
+                    <dl className="space-y-2 text-[15px]">{written.map((item) => <div key={item.key}><dt className="text-sm text-muted-foreground">{item.ask}</dt><dd className="break-words">{item.answer}</dd></div>)}</dl>
+                  </div>
+                )}
+                {next && !written.length && <p className="text-sm text-muted-foreground">Nothing written yet. No phone? Open their page on the class computer.</p>}
                 {late.length > 0 && <p className="text-sm font-semibold text-amber-800 dark:text-amber-300">Taught but not finished: {late.map(([, label]) => label).join(', ')}</p>}
                 {away.length > 0 && <p className="text-sm text-muted-foreground">Do not wait for {joinNames(away)}. They missed or did not finish the last two lessons, so they help until they are back.</p>}
-                <ul className="text-sm">{team.members.map((one, i) => <li key={one.id} className="flex items-center justify-between gap-3"><span className="min-w-0 break-words">{one.name}{(one.grade || one.id === team.progress.leader) && <span className="text-muted-foreground"> · {[one.grade, one.id === team.progress.leader && 'Leader'].filter(Boolean).join(' · ')}</span>}</span><span className="flex max-w-[60%] shrink-0 items-center gap-3 text-right text-muted-foreground">{roles[i]}<button type="button" disabled={busy} aria-label={`Take ${one.name} out of ${team.name}`} onClick={() => void member(team, one.id, 'remove')} className={LINK}>Remove</button></span></li>)}</ul>
-                <AddMember room={room} team={team.id} onPick={(one) => void member(team, one.id, 'add')} />
-                <div className="flex flex-wrap gap-2">{steps.map(([key, label]) => { const done = team.progress.done.includes(key); return <button key={key} type="button" aria-pressed={done} onClick={() => void tick(team, key)} className={`min-h-11 rounded-xl border px-3 text-xs font-semibold ${done ? 'border-primary bg-primary text-primary-foreground' : 'border-border'}`}>{done ? '✓ ' : ''}{label}{data.lessons?.stepWeek[key] ? ` · week ${data.lessons.stepWeek[key]}` : ''}</button>; })}</div>
-                <div className="flex flex-wrap gap-x-5"><a href={share(team)} target="_blank" rel="noopener noreferrer" className={LINK}>Send on WhatsApp</a><button type="button" onClick={() => void copy(team)} className={LINK}>Copy link</button><a href={team.path} target="_blank" rel="noopener" className={LINK}>Open team page</a>{team.progress.kind === 'film' && team.progress.done.includes('film') && <Link href={`/dashboard/showcase?class=${room}`} className={LINK}>Put their film online</Link>}</div>
+                <div className="mt-auto flex flex-col gap-2 pt-1">
+                  {next ? <button type="button" onClick={() => void tick(team, next[0])} className={MAIN}>Finished: {next[1]}</button>
+                    : team.progress.kind === 'film' ? <Link href={`/dashboard/showcase?class=${room}`} className={MAIN}>Put their film online</Link> : <p className="font-semibold">All steps finished. Ready to show.</p>}
+                  <div className="flex flex-wrap items-center justify-between gap-x-5">
+                    <a href={whatsapp(`${team.name}: open our page and do this step together. No password needed.\n${window.location.origin}${team.path}`)} target="_blank" rel="noopener noreferrer" className={LINK}>Send on WhatsApp</a>
+                    {undoing && <button type="button" onClick={() => void tick(team, undoing)} className={LINK}>Undo</button>}
+                    <a href={team.path} target="_blank" rel="noopener" className={LINK}>See their page</a>
+                  </div>
+                </div>
+                <details className="border-t border-border text-sm">
+                  <summary className="flex min-h-11 cursor-pointer items-center font-semibold text-muted-foreground">Change this team</summary>
+                  <div className="space-y-3 pb-2">
+                    <label className="block space-y-1 font-semibold"><span>Team name</span><input key={team.name} defaultValue={team.name} maxLength={40} onBlur={(event) => void rename(team, event.target.value)} className={`${FIELD} font-normal`} /></label>
+                    <ul>{team.members.map((one) => <li key={one.id} className="flex items-center justify-between gap-3"><span className="min-w-0 break-words">{one.name}{one.grade && <span className="text-muted-foreground"> · {one.grade}</span>}</span><button type="button" disabled={busy} aria-label={`Take ${one.name} out of ${team.name}`} onClick={() => void member(team, one.id, 'remove')} className={LINK}>Take out</button></li>)}</ul>
+                    <AddMember room={room} team={team.id} onPick={(one) => void member(team, one.id, 'add')} />
+                    <fieldset><legend className="mb-2 font-semibold">Steps finished</legend><div className="flex flex-wrap gap-2">{all.map(([key, label]) => { const done = team.progress.done.includes(key); return <button key={key} type="button" aria-pressed={done} onClick={() => void tick(team, key)} className={`min-h-11 rounded-xl border px-3 text-sm font-semibold ${done ? 'border-primary bg-primary text-primary-foreground' : 'border-border bg-background'}`}>{done ? '✓ ' : ''}{label}</button>; })}</div></fieldset>
+                    <button type="button" onClick={() => void copy(team)} className={LINK}>Copy link</button>
+                  </div>
+                </details>
               </li>
             );
           })}
         </ul>
       )}
+      {data && !choosing && teams.some((team) => !hasBegun(team.progress)) && data.people.length > 3 && (
+        <div className="flex flex-wrap gap-x-5">
+          <button type="button" disabled={busy} onClick={() => void make(true)} className={LINK}>Mix the teams again</button>
+          {!waiting && teams.every((team) => !hasBegun(team.progress)) && <button type="button" disabled={busy} onClick={() => setPicking(true)} className={LINK}>Let leaders choose their teams</button>}
+        </div>
+      )}
+      {teams.length > 0 && <p className="text-sm text-muted-foreground">New learners get a team by themselves. Teams stay the same until the term ends, then mix again.</p>}
     </section>
   );
 }
