@@ -8,6 +8,7 @@
  */
 
 import { parseScoreAuthority } from "@/lib/reports/complement";
+import { isFinalCbtScore } from "@/lib/cbt/final-score";
 
 export type HostAssessmentKind = "first_test" | "second_test" | "examination";
 
@@ -137,16 +138,6 @@ export type HostMark = {
 
 export type HostPaperMarks = Record<HostAssessmentKind, HostMark | null>;
 
-const HOST_SCORE_READY = new Set([
-  "completed",
-  "passed",
-  "failed",
-  "pending_grading",
-  "graded",
-  "submitted",
-  "auto_submitted",
-  "timed_out",
-]);
 
 export function hostPaperLabel(kind: HostAssessmentKind): string {
   if (kind === "examination") return "Examination";
@@ -343,6 +334,7 @@ export function hostMarksFromCbtSessions(
   rows: Array<{
     score?: unknown;
     status?: unknown;
+    needs_grading?: unknown;
     answers?: unknown;
     end_time?: unknown;
     cbt_exams?: { title?: unknown; metadata?: unknown } | null;
@@ -353,7 +345,8 @@ export function hostMarksFromCbtSessions(
   for (const row of rows) {
     const kind = hostAssessmentKindFromExam(row.cbt_exams ?? {});
     if (!kind) continue;
-    if (!HOST_SCORE_READY.has(String(row.status ?? "").toLowerCase())) continue;
+    // Objective marks alone are not the paper's score while written answers wait.
+    if (!isFinalCbtScore(row)) continue;
     const taggedMax = hostMaxFromExam({ metadata: row.cbt_exams?.metadata });
     const fromPaper = parsePaperMarkAnswers(row.answers);
     const mark =

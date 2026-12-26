@@ -8,6 +8,7 @@ import {
 } from '@/lib/cbt/visibility';
 import { hasCbtAttemptEvidence } from '@/lib/academic/record-retention';
 import { logAudit } from '@/lib/audit/log';
+import { questionProblem } from '@/lib/cbt/question-check';
 import {
   loadCleanupPolicy,
   mayHardDeleteRebuildableContent,
@@ -385,6 +386,11 @@ export async function PATCH(
       assessment_scope: 'class_result',
       result_eligible: true,
     };
+  }
+
+  if (Array.isArray(questions)) {
+    const problem = questionProblem(questions);
+    if (problem) return NextResponse.json({ error: problem }, { status: 422 });
   }
 
   const { error: examErr } = await admin.from('cbt_exams').update(examPayload).eq('id', id);

@@ -32,6 +32,7 @@ import { modelQueueFor } from "@/lib/ai/model-policy";
 import { recordModelFailure, recordModelSuccess } from "@/lib/ai/model-health";
 import { hasHuggingFaceKey } from "@/lib/ai/huggingface";
 import { buildCbtEntrySuggestion } from "@/lib/cbt/predictive-entry";
+import { isFiller, isOnlyHeading } from "@/lib/cbt/question-check";
 import {
   buildAssessmentBlueprint,
   dedupeCbtQuestions,
@@ -355,6 +356,8 @@ function finalizeCbtGeneratedData(parsed: any, req: GenerateRequest): any {
   const open: any[] = [];
 
   for (const q of rawQuestions) {
+    // "Answer all questions." is printed on the paper, not answered by a learner.
+    if (!String(q?.question_text ?? "").trim() || isOnlyHeading(q) || isFiller(q)) continue;
     const type = String(q?.question_type ?? "").trim().toLowerCase();
     const hasOptions = Array.isArray(q?.options) && q.options.filter((o: any) => String(o ?? "").trim()).length >= 2;
     if (["essay", "long_answer", "fill_blank", "fill_in_blank", "short_answer", "subjective", "theory", "coding_blocks", "coding"].includes(type)) {
@@ -366,50 +369,19 @@ function finalizeCbtGeneratedData(parsed: any, req: GenerateRequest): any {
     }
   }
 
-  const fallbackQuestion = (idx: number, kind: "objective" | "open") => {
-    if (kind === "objective") {
-      return {
-        question_text: `Question ${idx}: ${req.topic} - choose the best answer.`,
-        question_type: "multiple_choice",
-        options: ["Option A", "Option B", "Option C", "Option D"],
-        correct_answer: "Option A",
-        points: plan.objectivePoints,
-        section: "objective",
-      };
-    }
-    return {
-      question_text: `Question ${idx}: Explain one important idea from ${req.topic}.`,
-      question_type: "essay",
-      options: [],
-      correct_answer:
-        "Award marks for accurate explanation, correct terminology, and a relevant example.",
-      points: plan.theoryPoints,
-      section: "subjective",
-    };
-  };
-
   const pickedObjective =
     req.cbtMode === "align_premade" && rawQuestions.length > 0
       ? objective
       : objective.slice(0, plan.mcqCount);
-  if (req.cbtMode !== "align_premade" || rawQuestions.length === 0) {
-    while (pickedObjective.length < plan.mcqCount) {
-      pickedObjective.push(
-        fallbackQuestion(pickedObjective.length + 1, "objective")
-      );
-    }
-  }
 
   const pickedOpen =
     req.cbtMode === "align_premade" && rawQuestions.length > 0
       ? open
       : open.slice(0, plan.openCount);
-  if (req.cbtMode !== "align_premade" || rawQuestions.length === 0) {
-    while (pickedOpen.length < plan.openCount) {
-      pickedOpen.push(
-        fallbackQuestion(plan.mcqCount + pickedOpen.length + 1, "open")
-      );
-    }
+
+  // Too few is said plainly. Made-up questions used to fill the gap and learners were marked on them.
+  if (pickedObjective.length + pickedOpen.length === 0) {
+    throw new Error("The AI did not write any usable questions");
   }
 
   const questions = [...pickedObjective, ...pickedOpen].map((q, idx) => {
@@ -453,10 +425,7 @@ function finalizeCbtGeneratedData(parsed: any, req: GenerateRequest): any {
           )
         : []
       : [];
-    const questionText =
-      String(q.question_text ?? "").trim() ||
-      fallbackQuestion(idx + 1, isObjective ? "objective" : "open")
-        .question_text;
+    const questionText = String(q.question_text ?? "").trim();
     const rawMeta =
       q.metadata && typeof q.metadata === "object" && !Array.isArray(q.metadata)
         ? q.metadata
@@ -576,8 +545,8 @@ function finalizeCbtGeneratedData(parsed: any, req: GenerateRequest): any {
       exam_type: plan.examType,
       requested_mcq: plan.requestedMcq,
       requested_theory: plan.requestedOpen,
-      generated_mcq: plan.mcqCount,
-      generated_theory: plan.openCount,
+      generated_mcq: pickedObjective.length,
+      generated_theory: pickedOpen.length,
       max_questions: plan.maxQuestions,
       boundary_note: plan.boundaryNote,
     },

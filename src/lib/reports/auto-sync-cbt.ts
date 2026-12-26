@@ -84,7 +84,17 @@ export async function syncCbtScoreToDraftReport(
 
   const reportTerm = termRow?.term_label || 'First Term';
   const reportPeriod = termRow?.academic_year || `${new Date().getFullYear()}/${new Date().getFullYear() + 1}`;
-  const targetCourseId = examRow.course_id || null;
+  // An exam made for a class carries the class's course when it was not given its own.
+  let targetCourseId = examRow.course_id || null;
+  const examClassId = examRow.class_id || student.class_id || null;
+  if (!targetCourseId && examClassId) {
+    const { data: classRow } = await admin
+      .from('classes')
+      .select('current_course_id')
+      .eq('id', examClassId)
+      .maybeSingle();
+    targetCourseId = classRow?.current_course_id || null;
+  }
 
   // 2. Find existing progress report for this student + term + period (+ course if set)
   let reportQuery = admin
@@ -98,7 +108,8 @@ export async function syncCbtScoreToDraftReport(
     reportQuery = reportQuery.eq('course_id', targetCourseId);
   }
 
-  const { data: existingList } = await reportQuery.limit(1);
+  const { data: existingList, error: existingError } = await reportQuery.limit(1);
+  if (existingError) return { action: 'skipped', reason: existingError.message };
   const existing = Array.isArray(existingList) && existingList.length > 0 ? existingList[0] : null;
 
   // Never touch published reports
@@ -159,16 +170,16 @@ export async function syncCbtScoreToDraftReport(
     return { action: 'updated', paperKind: kind };
   }
 
+  // Without a course the report would sit beside the real one, so the teacher's sheet picks the mark up instead.
+  if (!targetCourseId) return { action: 'skipped', reason: 'no_course', paperKind: kind };
+
   // Create a clean unpublished draft report so it's ready and waiting in Result Builder
-  let courseName = 'STEM Programme';
-  if (targetCourseId) {
-    const { data: courseRow } = await admin
-      .from('courses')
-      .select('title')
-      .eq('id', targetCourseId)
-      .maybeSingle();
-    if (courseRow?.title) courseName = courseRow.title;
-  }
+  const { data: courseRow } = await admin
+    .from('courses')
+    .select('title')
+    .eq('id', targetCourseId)
+    .maybeSingle();
+  if (!courseRow?.title) return { action: 'skipped', reason: 'no_course', paperKind: kind };
 
   const { error: insertErr } = await admin
     .from('student_progress_reports')
@@ -177,10 +188,10 @@ export async function syncCbtScoreToDraftReport(
       student_name: student.full_name || 'Student',
       school_id: student.school_id || examRow.school_id || null,
       school_name: student.school_name || null,
-      class_id: student.class_id || examRow.class_id || null,
+      class_id: examClassId,
       section_class: student.section_class || null,
       course_id: targetCourseId,
-      course_name: courseName,
+      course_name: courseRow.title,
       report_term: reportTerm,
       report_period: reportPeriod,
       theory_score: mergedPapers.examination?.percent ?? overall,

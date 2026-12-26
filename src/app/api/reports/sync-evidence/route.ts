@@ -3,6 +3,8 @@ import { createClient } from '@/lib/supabase/server';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { getTeacherSchoolIds } from '@/lib/auth-utils';
 import { logAudit } from '@/lib/audit/log';
+import { isFinalCbtScore, isInTerm, waitsForMarking } from '@/lib/cbt/final-score';
+import { loadAcademicTermBounds } from '@/lib/cbt/session';
 import { attendanceRate } from '@/lib/attendance/policy';
 import { fetchAllReportRows } from '@/lib/school-reports/paginated-query';
 import {
@@ -16,17 +18,6 @@ import {
 } from '@/lib/academic/host-marks';
 
 export const dynamic = 'force-dynamic';
-
-const READY_CBT_STATUSES = new Set([
-  'completed',
-  'passed',
-  'failed',
-  'pending_grading',
-  'graded',
-  'submitted',
-  'auto_submitted',
-  'timed_out',
-]);
 
 export interface PulledPaperMark {
   earned: number;
@@ -52,6 +43,8 @@ export interface PulledStudentEvidence {
   /** Of those, the lessons attended (present or late). */
   attendanceAttended: number;
   sourcesSummary: string;
+  /** Exam papers handed in but not marked yet. Their score is not finished, so it is not used. */
+  waitingToMark: number;
 }
 
 function examScopeRank(
@@ -135,19 +128,21 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ data: {}, meta: { studentsChecked: 0, studentsWithEvidence: 0 } });
     }
 
+    const term = await loadAcademicTermBounds(db, termId);
+
     const [cbtRes, examAttRes, subRes, attRes, labRes, portRes, practiceRes] = await Promise.all([
       db
         .from('cbt_sessions')
-        .select('id, user_id, score, status, answers, end_time, cbt_exams(id, title, class_id, course_id, program_id, school_id, metadata, term_id)')
+        .select('id, user_id, score, status, needs_grading, answers, end_time, cbt_exams(id, title, class_id, course_id, program_id, school_id, metadata, term_id)')
         .in('user_id', allowedStudentIds),
       db
         .from('exam_attempts')
-        .select('id, portal_user_id, percentage, score, total_points, status, created_at, exams(id, title, course_id, class_id)')
+        .select('id, portal_user_id, percentage, score, total_points, status, created_at, exams(id, title, course_id, class_id, term_id, metadata)')
         .in('portal_user_id', allowedStudentIds)
         .eq('status', 'graded'),
       db
         .from('assignment_submissions')
-        .select('portal_user_id, grade, status')
+        .select('portal_user_id, grade, status, submitted_at, assignments!assignment_id(max_points, class_id, course_id, term_id, metadata)')
         .in('portal_user_id', allowedStudentIds)
         .eq('status', 'graded'),
       // A full class for a term is well over 1,000 rows, so read every page.
@@ -177,6 +172,8 @@ export async function POST(req: NextRequest) {
     const fallbackExamMap = new Map<string, RankedPaper>();
     const cbtCountMap = new Map<string, number>();
     const examCountMap = new Map<string, number>();
+    const waitingMap = new Map<string, number>();
+    const waitingExams = new Map<string, { examId: string; title: string; count: number }>();
 
     const considerPaper = (
       uid: string,
@@ -202,8 +199,8 @@ export async function POST(req: NextRequest) {
     for (const row of (cbtRes.data ?? []) as any[]) {
       const uid = row.user_id as string | undefined;
       if (!uid) continue;
-      const status = String(row.status ?? '').toLowerCase();
-      if (status && !READY_CBT_STATUSES.has(status)) continue;
+      const waiting = waitsForMarking(row);
+      if (!waiting && !isFinalCbtScore(row)) continue;
 
       const rawScore = Number(row.score);
       const fromPaper = parsePaperMarkAnswers(row.answers);
@@ -217,6 +214,18 @@ export async function POST(req: NextRequest) {
 
       // If this exam explicitly belongs to another class AND doesn't match our course, skip it
       if (classId && exam?.class_id && exam.class_id !== classId && (!courseId || exam.course_id !== courseId)) {
+        continue;
+      }
+
+      // Last term's exam is not this term's mark.
+      if (!isInTerm(exam, row.end_time, term)) continue;
+      if (exam?.metadata?.result_eligible === false) continue;
+
+      if (waiting) {
+        waitingMap.set(uid, (waitingMap.get(uid) ?? 0) + 1);
+        const pile = waitingExams.get(exam?.id) ?? { examId: String(exam?.id ?? ''), title, count: 0 };
+        pile.count += 1;
+        waitingExams.set(exam?.id, pile);
         continue;
       }
 
@@ -269,6 +278,7 @@ export async function POST(req: NextRequest) {
       if (classId && exam?.class_id && exam.class_id !== classId && (!courseId || exam.course_id !== courseId)) {
         continue;
       }
+      if (!isInTerm(exam, row.created_at, term)) continue;
       const pct = Number.isFinite(Number(row.percentage))
         ? Number(row.percentage)
         : (Number(row.total_points) > 0 ? Math.round((Number(row.score) / Number(row.total_points)) * 100) : NaN);
@@ -298,8 +308,14 @@ export async function POST(req: NextRequest) {
     const subMap = new Map<string, number[]>();
     for (const row of (subRes.data ?? []) as any[]) {
       const uid = row.portal_user_id as string | undefined;
-      const g = Number(row.grade);
-      if (!uid || !Number.isFinite(g)) continue;
+      const work = Array.isArray(row.assignments) ? row.assignments[0] : row.assignments;
+      if (!uid || row.grade == null || !isInTerm(work, row.submitted_at, term)) continue;
+      if (work?.metadata?.result_eligible === false) continue;
+      if (classId && work?.class_id && work.class_id !== classId && (!courseId || work.course_id !== courseId)) continue;
+      // 8 out of 10 is 80%, not 8%.
+      const outOf = Number(work?.max_points) > 0 ? Number(work.max_points) : 100;
+      const g = (Number(row.grade) / outOf) * 100;
+      if (!Number.isFinite(g)) continue;
       const list = subMap.get(uid) ?? [];
       list.push(Math.max(0, Math.min(100, Math.round(g))));
       subMap.set(uid, list);
@@ -370,6 +386,7 @@ export async function POST(req: NextRequest) {
         attendanceCount: att.counted,
         attendanceAttended: att.attended,
         sourcesSummary: summaryParts.join(' · '),
+        waitingToMark: waitingMap.get(uid) ?? 0,
       };
     }
 
@@ -393,6 +410,7 @@ export async function POST(req: NextRequest) {
       meta: {
         studentsChecked: allowedStudentIds.length,
         studentsWithEvidence,
+        waiting: [...waitingExams.values()].sort((a, b) => b.count - a.count),
       },
     });
   } catch (err: any) {

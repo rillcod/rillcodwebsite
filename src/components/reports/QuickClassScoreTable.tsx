@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useMemo, useRef, useState } from 'react';
+import Link from 'next/link';
 import { createClient } from '@/lib/supabase/client';
 import { getWAECGrade, type ScoreWeights } from '@/lib/grading';
 import {
@@ -114,6 +115,8 @@ export function QuickClassScoreTable({
   }>>({});
   const [loadingExisting, setLoadingExisting] = useState(true);
   const [autoFilling, setAutoFilling] = useState(false);
+  const [waitingExams, setWaitingExams] = useState<Array<{ examId: string; title: string; count: number }>>([]);
+  const filledFor = useRef('');
   const [batchBusy, setBatchBusy] = useState<'save' | 'publish' | null>(null);
   const [progressText, setProgressText] = useState('');
   const [tableError, setTableError] = useState('');
@@ -734,14 +737,15 @@ export function QuickClassScoreTable({
     }
   };
 
-  const runAutoFillRecorded = async (overwrite = false) => {
+  /** `onOpen` is the sheet filling itself: only new learners, only empty boxes, and no fuss when there is nothing. */
+  const runAutoFillRecorded = async (overwrite = false, onOpen = false) => {
     if (autoFilling || batchBusy || students.length === 0) return;
     setAutoFilling(true);
     setTableError('');
     setProgressText(
       overwrite
-        ? 'Re-syncing live CBT exams, written tests, assignments & attendance…'
-        : 'Pulling recorded CBT exams, tests, assignments & attendance into blank cells…',
+        ? 'Bringing in the newest marks…'
+        : 'Looking for marks already recorded…',
     );
     try {
       const studentIds = students
@@ -769,6 +773,7 @@ export function QuickClassScoreTable({
       if (!res.ok) throw new Error(json?.error || 'Could not pull recorded class marks.');
       const pulledMap = (json?.data ?? {}) as typeof pulledEvidenceById;
       setPulledEvidenceById(pulledMap);
+      setWaitingExams(Array.isArray(json?.meta?.waiting) ? json.meta.waiting : []);
 
       let filledStudents = 0;
       setRowsById((prev) => {
@@ -779,6 +784,7 @@ export function QuickClassScoreTable({
           const isSavedDraft = Boolean(cur.existingReport?.id);
           const rowLocked = lockSavedRows && isSavedDraft && !cur.dirty && !unlockedIds.has(stu.id);
           if (overwrite && rowLocked) continue;
+          if (onOpen && isSavedDraft) continue;
 
           const ev = pulledMap[stu.id];
           if (!ev) continue;
@@ -833,18 +839,30 @@ export function QuickClassScoreTable({
       const foundTotal = Number(json?.meta?.studentsWithEvidence ?? 0);
       setProgressText(
         filledStudents > 0
-          ? `${overwrite ? 'Re-synced' : 'Auto-filled'} live CBT & classwork marks for ${filledStudents} student${filledStudents === 1 ? '' : 's'} — review or override any cell, then tap Save Drafts or Save & Publish All.`
-          : foundTotal > 0
-            ? `Found recorded CBT/classwork for ${foundTotal} student${foundTotal === 1 ? '' : 's'}, all already filled. Tap "↻ Re-Sync CBT" (unlock saved rows first) to overwrite existing draft marks.`
-            : 'No recorded CBT exams, written tests, or graded assignments found for this class yet.',
+          ? `Marks already recorded were put in for ${filledStudents} learner${filledStudents === 1 ? '' : 's'}. Check them, then save.`
+          : onOpen
+            ? ''
+            : foundTotal > 0
+              ? 'Every recorded mark is already in.'
+              : 'No exam, assignment or attendance marks are recorded for this class yet.',
       );
     } catch (err: any) {
-      setTableError(err?.message || 'Could not pull recorded class marks.');
+      // Filling itself is a help, not a need: the teacher can still type.
+      if (!onOpen) setTableError(err?.message || 'The recorded marks could not be read. Please try again.');
       setProgressText('');
     } finally {
       setAutoFilling(false);
     }
   };
+
+  useEffect(() => {
+    if (loadingExisting || !studentIdsKey) return;
+    const key = `${keepKey}|${studentIdsKey}`;
+    if (filledFor.current === key) return;
+    filledFor.current = key;
+    void runAutoFillRecorded(false, true);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [loadingExisting, keepKey, studentIdsKey]);
 
   /** Lesson counts for the card, only when the attendance shown really is the register's figure. */
   function registerFor(stuId: string, attendance: string): { attendance_attended: number; attendance_counted: number } | null {
@@ -967,6 +985,13 @@ export function QuickClassScoreTable({
           )}
         </div>
       </div>
+
+      {waitingExams.length > 0 && (
+        <p className="flex flex-wrap items-center justify-between gap-2 border-b border-border bg-amber-500/10 px-3 py-2 text-sm">
+          <span className="min-w-0 break-words">{waitingExams.map((exam) => `${exam.title}: ${exam.count} to mark`).join('. ')}. Their exam boxes stay empty until then.</span>
+          <Link href={`/dashboard/grades${sessionConfig.class_id ? `?class_id=${sessionConfig.class_id}` : ''}`} className="inline-flex min-h-11 items-center font-bold text-primary underline">Mark them</Link>
+        </p>
+      )}
 
       {/* How the marks are shared out, only when someone wants to change it */}
       {showCustomMax && <div className="flex flex-wrap items-center justify-between gap-1.5 border-b border-border bg-card px-3 py-2 text-[11px]">

@@ -11,6 +11,7 @@ import {
   SparklesIcon,
 } from '@/lib/icons';
 import { GradingAssessmentView } from '@/components/grading/GradingAssessmentView';
+import { ClassPaperMarking } from '@/components/grading/ClassPaperMarking';
 import { learnerReportHref } from '@/components/reports/LearnerReportFlowStrip';
 import Link from 'next/link';
 import { fetchJsonWithTimeout } from '@/lib/async-timeout';
@@ -269,6 +270,7 @@ function QueueUnavailable({ label, onRetry }: { label: string; onRetry: () => vo
 export function MarkingDesk({ classId = '' }: { classId?: string }) {
   const { profile } = useAuth();
   const [open, setOpen] = useState<string | null>(null);
+  const [examOpen, setExamOpen] = useState<{ id: string; title: string; where: string } | null>(null);
   const [room, setRoom] = useState(classId);
   const [submissions, setSubmissions] = useState<Submission[]>([]);
   const [cbtSessions, setCbtSessions] = useState<CbtQueueItem[]>([]);
@@ -442,6 +444,11 @@ export function MarkingDesk({ classId = '' }: { classId?: string }) {
     return [...named].sort((a, b) => a[1].localeCompare(b[1]));
   }, [submissions, cbtSessions]);
 
+  const paperNames = useMemo(
+    () => Object.fromEntries(cbtSessions.filter((s) => s.exam_id === examOpen?.id).map((s) => [s.id, s.portal_users?.full_name ?? 'Learner'])),
+    [cbtSessions, examOpen?.id],
+  );
+
   if (!mayGrade) return null;
 
   const here = (id?: string | null) => !room || id === room;
@@ -451,7 +458,7 @@ export function MarkingDesk({ classId = '' }: { classId?: string }) {
       where: classNameFromJoin(s.assignments?.classes) ?? s.assignments?.school_name ?? '', at: s.submitted_at,
     })),
     ...cbtSessions.filter((s) => here(s.cbt_exams?.class_id)).map((s) => ({
-      key: s.exam_id, kind: 'Exam', title: s.cbt_exams?.title ?? 'Exam', where: classNameFromJoin(s.cbt_exams?.classes) ?? s.cbt_exams?.school_name ?? '',
+      key: s.exam_id, examId: s.exam_id, kind: 'Exam', title: s.cbt_exams?.title ?? 'Exam', where: classNameFromJoin(s.cbt_exams?.classes) ?? s.cbt_exams?.school_name ?? '',
       at: s.end_time, href: `/dashboard/cbt/${s.exam_id}/sessions/${s.id}/grade`,
     })),
     ...(room ? [] : writtenAttempts).map((s) => ({
@@ -466,6 +473,13 @@ export function MarkingDesk({ classId = '' }: { classId?: string }) {
   const sub = reviewSubmissions[activeIdx] ?? null;
   const broken = Object.values(sourceErrors).some(Boolean);
   const start = (id: string | null) => { setOpen(id); setActiveIdx(0); setAssignmentView('priority'); };
+
+  if (examOpen) {
+    return (
+      <ClassPaperMarking key={examOpen.id} examId={examOpen.id} title={examOpen.title} where={examOpen.where} names={paperNames}
+        onClose={(changed) => { setExamOpen(null); if (changed) void loadAll(); }} />
+    );
+  }
 
   return (
     <div className="space-y-4">
@@ -524,7 +538,9 @@ export function MarkingDesk({ classId = '' }: { classId?: string }) {
                           <p className="break-words font-bold">{pile.title}</p>
                           <p className="break-words text-sm text-muted-foreground">{[pile.kind, pile.where, pile.since && `waiting since ${new Date(pile.since).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })}`].filter(Boolean).join(' · ')}</p>
                         </div>
-                        {pile.href
+                        {pile.examId
+                          ? <button type="button" onClick={() => setExamOpen({ id: pile.examId!, title: pile.title, where: pile.where })} className={go}>Mark {pile.count}</button>
+                          : pile.href
                           ? <Link href={pile.href} className={go}>Mark {pile.count}</Link>
                           : <button type="button" onClick={() => start(pile.assignmentId ?? null)} className={go}>Mark {pile.count}</button>}
                       </li>

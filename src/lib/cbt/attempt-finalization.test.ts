@@ -3,13 +3,14 @@ import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 
 const route = readFileSync(join(process.cwd(), 'src/app/api/cbt/sessions/route.ts'), 'utf8');
+const finish = readFileSync(join(process.cwd(), 'src/lib/cbt/finish-sitting.ts'), 'utf8');
 const reviewRoute = readFileSync(join(process.cwd(), 'src/app/api/cbt/sessions/[id]/route.ts'), 'utf8');
 const reviewPage = readFileSync(join(process.cwd(), 'src/app/dashboard/cbt/[id]/sessions/[sessionId]/grade/page.tsx'), 'utf8');
 const reviewMigration = readFileSync(join(process.cwd(), 'supabase/migrations/20260929000094_version_cbt_grading_and_moderation.sql'), 'utf8');
 
 describe('CBT attempt finalization authority', () => {
   it('conditions both normal and deadline finalization on the in-progress state', () => {
-    const matches = route.match(/\.eq\('status', 'in_progress'\)/g) ?? [];
+    const matches = (route + finish).match(/\.eq\('status', 'in_progress'\)/g) ?? [];
     expect(matches.length).toBeGreaterThanOrEqual(2);
   });
 

@@ -33,7 +33,7 @@ export function buildGradingReviewQueue<T extends GradingReviewItem>(
   });
 }
 
-type Paper = { key: string; kind: string; title: string; where: string; at: string | null; href?: string; assignmentId?: string };
+type Paper = { key: string; kind: string; title: string; where: string; at: string | null; href?: string; assignmentId?: string; examId?: string };
 export type Pile = Omit<Paper, 'at'> & { count: number; since: string | null };
 
 /** One line for each piece of work, the longest wait first. It opens at the paper that waited longest. */

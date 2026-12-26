@@ -8,6 +8,7 @@ import {
 import { createClient } from '@supabase/supabase-js';
 import { NextRequest, NextResponse } from 'next/server';
 import { logAudit } from '@/lib/audit/log';
+import { questionProblem } from '@/lib/cbt/question-check';
 
 export const dynamic = 'force-dynamic';
 
@@ -354,6 +355,9 @@ export async function POST(request: NextRequest) {
     if (!examPayload.title) {
       return NextResponse.json({ error: 'Exam title is required' }, { status: 400 });
     }
+
+    const problem = questionProblem(questions);
+    if (problem) return NextResponse.json({ error: problem }, { status: 422 });
 
     const { data: exam, error: examErr } = await admin
       .from('cbt_exams')

@@ -7,6 +7,7 @@ import {
   resolveStudentCbtScope,
 } from '@/lib/cbt/visibility';
 import { gradeCbtSubmission } from '@/lib/cbt/grading';
+import { cbtDeadlineMs, finalizeExpiredSession, GRACE_MS, hasAnswers, passScoreToResult } from '@/lib/cbt/finish-sitting';
 import { logAudit } from '@/lib/audit/log';
 import { denyIfMissingCapability } from '@/lib/auth/capabilities';
 import {
@@ -30,97 +31,6 @@ function adminClient() {
 type Caller = { role: string; id: string; school_id: string | null };
 
 const FINAL_CBT_STATUSES = ['completed', 'passed', 'failed', 'pending_grading'] as const;
-
-function cbtDeadlineMs(session: { start_time?: string | null }, exam: { duration_minutes?: number | null; end_date?: string | null }) {
-  const deadlines: number[] = [];
-  if (session.start_time && exam.duration_minutes) {
-    const start = new Date(session.start_time).getTime();
-    if (Number.isFinite(start)) deadlines.push(start + Number(exam.duration_minutes) * 60_000);
-  }
-  if (exam.end_date) {
-    const end = new Date(exam.end_date).getTime();
-    if (Number.isFinite(end)) deadlines.push(end);
-  }
-  return deadlines.sort((a, b) => a - b)[0] ?? null;
-}
-
-function hasAnswers(answers: unknown): answers is Record<string, unknown> {
-  return !!answers && typeof answers === 'object' && !Array.isArray(answers) && Object.keys(answers).length > 0;
-}
-
-async function finalizeExpiredSession(
-  admin: ReturnType<typeof adminClient>,
-  existing: any,
-  examRow: any,
-) {
-  const { data: questionRows, error: questionsErr } = await admin
-    .from('cbt_questions')
-    .select('id, question_type, options, correct_answer, points, metadata')
-    .eq('exam_id', examRow.id)
-    .order('order_index');
-
-  if (questionsErr) throw new Error(questionsErr.message);
-  if (!questionRows || questionRows.length === 0) {
-    throw new Error('This exam has no questions configured');
-  }
-
-  const savedAnswers = hasAnswers(existing.answers) ? existing.answers : {};
-  // Once the deadline has elapsed, only answers persisted by the 10-second
-  // autosave are admissible. Accepting a fresh request body here would allow
-  // answers to be supplied after time expired.
-  const cleanAnswers = hasAnswers(savedAnswers) ? savedAnswers : {};
-  const grading = gradeCbtSubmission(examRow, questionRows, cleanAnswers);
-  const gradingNotes = [
-    grading.needsGrading ? `Awaiting instructor review for ${grading.manualQuestionCount} subjective question(s).` : null,
-    'Auto-finalized by the server when the exam deadline elapsed.',
-  ].filter(Boolean).join(' ');
-
-  const { data, error } = await admin
-    .from('cbt_sessions')
-    .update({
-      end_time: new Date().toISOString(),
-      score: grading.score,
-      status: grading.status,
-      answers: cleanAnswers,
-      manual_scores: grading.manualScores,
-      grading_notes: gradingNotes,
-      needs_grading: grading.needsGrading,
-      updated_at: new Date().toISOString(),
-    })
-    .eq('id', existing.id)
-    .eq('user_id', existing.user_id)
-    .eq('status', 'in_progress')
-    .select('id, score, status, needs_grading, manual_scores, grading_notes, end_time')
-    .maybeSingle();
-
-  if (error) throw new Error(error.message);
-  if (!data) {
-    const { data: finalized, error: finalizedError } = await admin
-      .from('cbt_sessions')
-      .select('id, score, status, needs_grading, manual_scores, grading_notes, end_time')
-      .eq('id', existing.id)
-      .eq('user_id', existing.user_id)
-      .maybeSingle();
-    if (finalizedError) throw new Error(finalizedError.message);
-    if (!finalized) throw new Error('The exam session is no longer available');
-    return { ...finalized, expired: true, alreadyFinalized: true };
-  }
-  await logAudit(admin as any, {
-    action: 'auto_finalize_expired_cbt_session',
-    actorId: existing.user_id,
-    resourceType: 'cbt_session',
-    resourceId: existing.id,
-    tableName: 'cbt_sessions',
-    oldValues: { status: existing.status ?? null },
-    newValues: { status: data.status, score: data.score, needs_grading: data.needs_grading, exam_id: examRow.id },
-  }).catch(() => {});
-  return {
-    ...data,
-    correct: grading.correct,
-    passed: grading.score >= Number(examRow.passing_score ?? 70),
-    expired: true,
-  };
-}
 
 async function callerCanAccessExam(admin: ReturnType<typeof adminClient>, caller: Caller, examId: string) {
   const { data: exam } = await admin
@@ -546,7 +456,6 @@ export async function POST(request: NextRequest) {
     const deadline = cbtDeadlineMs({ start_time: new Date(safeStartMs).toISOString() }, examRow);
     if (deadline) {
       const submittedMs = Date.now();
-      const GRACE_MS = 30_000; // 30-second grace period for network latency
 
       if (submittedMs > deadline + GRACE_MS) {
         const finalized = await finalizeExpiredSession(admin, existing, examRow);
@@ -621,17 +530,7 @@ export async function POST(request: NextRequest) {
       oldValues: { status: existing.status ?? null },
       newValues: { exam_id, status: data.status, score: data.score, needs_grading: data.needs_grading },
     }).catch(() => {});
-    // Auto-sync completed CBT mark into the student's unpublished draft report (best-effort)
-    import('@/lib/reports/auto-sync-cbt')
-      .then(({ syncCbtScoreToDraftReport }) =>
-        syncCbtScoreToDraftReport(admin, {
-          studentId: caller.id,
-          examRow,
-          scorePercent: Number(data.score),
-          answers: cleanAnswers,
-        }),
-      )
-      .catch(() => {});
+    void passScoreToResult(admin, { ...data, user_id: caller.id, answers: cleanAnswers }, examRow);
     return NextResponse.json({
       data: {
         ...data,

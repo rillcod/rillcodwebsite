@@ -101,6 +101,7 @@ import { buildSmartStudentRemarks } from '@/lib/reports/smart-remarks';
 import { habitWordChoices, habitWordsFromScores } from '@/lib/reports/learning-habits';
 import { attendanceRate } from '@/lib/attendance/policy';
 import { convertPapers, recallSplit, rememberSplit, splitFromPreset, splitOfClass } from '@/lib/reports/mark-split';
+import { isFinalCbtScore } from '@/lib/cbt/final-score';
 import { classParentsHref } from '@/lib/parents/class-parents';
 import { QuickClassScoreTable } from '@/components/reports/QuickClassScoreTable';
 import {
@@ -199,10 +200,9 @@ const DURATION_OPTIONS = ['4 weeks', '6 weeks', '8 weeks', '10 weeks', '12 weeks
 // they never go stale (replaces a hardcoded preset list).
 const ACADEMIC_YEAR_OPTIONS = academicYearOptions();
 
-const FINAL_CBT_STATUSES = new Set(['completed', 'passed', 'failed', 'pending_grading']);
 const examMeta = (row: any) => row?.cbt_exams?.metadata && typeof row.cbt_exams.metadata === 'object' ? row.cbt_exams.metadata : {};
 const examTypeOf = (row: any) => String(examMeta(row).exam_type ?? 'examination').toLowerCase();
-const isScoreReadyCbt = (row: any) => row?.score != null && FINAL_CBT_STATUSES.has(String(row?.status ?? '').toLowerCase());
+const isScoreReadyCbt = (row: any) => row?.score != null && isFinalCbtScore(row);
 const cbtScopeRank = (row: any, courseId?: string | null, programId?: string | null, classId?: string | null) => {
     const exam = row?.cbt_exams;
     if (!exam) return !courseId && !programId ? 1 : 0;

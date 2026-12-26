@@ -4,6 +4,7 @@ import { createClient as createServerClient } from '@/lib/supabase/server';
 import { gradeCbtSubmission, gradeCbtWithManualScores } from '@/lib/cbt/grading';
 import { denyIfMissingCapability } from '@/lib/auth/capabilities';
 import { logAudit } from '@/lib/audit/log';
+import { passScoreToResult } from '@/lib/cbt/finish-sitting';
 
 export const dynamic = 'force-dynamic';
 
@@ -187,7 +188,7 @@ export async function PATCH(
     // Fetch session + its exam's school to enforce boundary
     const { data: session } = await admin
       .from('cbt_sessions')
-      .select('id, user_id, exam_id, answers, score, status, manual_scores, grading_notes, needs_grading, cbt_exams(title, school_id, created_by, class_id, passing_score, metadata)')
+      .select('id, user_id, exam_id, answers, score, status, manual_scores, grading_notes, needs_grading, cbt_exams(id, title, school_id, created_by, class_id, course_id, term_id, passing_score, metadata)')
       .eq('id', id)
       .maybeSingle();
 
@@ -394,6 +395,14 @@ export async function PATCH(
       || saved?.status !== (session as any).status
       || JSON.stringify(allowed.manual_scores ?? null) !== JSON.stringify((session as any).manual_scores ?? null)
     );
+    // Marking is finished, so the learner's result gets the whole score now.
+    if (hasManualScores && saved?.needs_grading === false) {
+      await passScoreToResult(
+        admin,
+        { ...saved, user_id: (session as any).user_id, answers: (session as any).answers },
+        (session as any).cbt_exams,
+      );
+    }
     if (resultChanged && saved?.needs_grading === false && (session as any).user_id) {
       const examTitle = (session as any).cbt_exams?.title || 'Assessment';
       await admin.from('notifications').insert({

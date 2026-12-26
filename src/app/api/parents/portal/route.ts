@@ -368,7 +368,8 @@ export async function GET(req: Request) {
           type: 'exam' as const,
           title: r.cbt_exams?.title ?? 'CBT Exam',
           exam_type: r.cbt_exams?.metadata?.exam_type ?? 'examination',
-          grade: r.score,
+          // A half-marked paper looks like a fail, so parents see the score only when it is finished.
+          grade: r.needs_grading ? null : r.score,
           // cbt_sessions.score is stored as a percentage — Math.round((earned/totalPoints)*100)
           // in /api/cbt/sessions/[id]. The denominator is therefore always 100. cbt_exams has no
           // total_marks column, and asking for it failed the whole read, so parents saw no exams.

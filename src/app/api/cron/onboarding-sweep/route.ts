@@ -23,6 +23,7 @@ import { fanoutCrons, fanoutFailures } from '@/lib/server/cron-fanout';
 import { alertFanoutFailures } from '@/lib/server/cron-fanout-alerts';
 import { claimDailyGuard, claimHourlyGuard, recordFanoutResult } from '@/lib/server/cron-daily-guard';
 import { queuePrepareTeaching } from '@/lib/academic/prepare-teaching';
+import { finishForgottenSittings } from '@/lib/cbt/finish-sitting';
 import {
   retryPaidCredentialDelivery,
   retryUnonboardedPaidStudent,
@@ -118,6 +119,16 @@ async function handle(req: NextRequest) {
       }
     } catch (fanErr) {
       console.error('[onboarding-sweep] hourly fan-out failed:', fanErr);
+    }
+  });
+
+  // An exam left open on a phone that went off is closed here, so its teacher can see it.
+  after(async () => {
+    try {
+      const exams = await finishForgottenSittings(admin);
+      if (exams.closed || exams.failed) console.log('[onboarding-sweep] forgotten exams:', exams);
+    } catch (cause) {
+      console.error('[onboarding-sweep] forgotten exams failed:', cause);
     }
   });
 

@@ -8,6 +8,7 @@ import {
 } from '@/lib/cbt/grading';
 import { isPaperCaptureAnswers } from '@/lib/cbt/paper-capture';
 import { logAudit } from '@/lib/audit/log';
+import { passScoreToResult } from '@/lib/cbt/finish-sitting';
 
 export const dynamic = 'force-dynamic';
 
@@ -121,7 +122,7 @@ export async function POST(
 
   const { data: exam, error: examErr } = await admin
     .from('cbt_exams')
-    .select('id, title, passing_score, created_by, class_id, school_id, metadata, cbt_questions(*)')
+    .select('id, title, passing_score, created_by, class_id, course_id, term_id, school_id, metadata, cbt_questions(*)')
     .eq('id', examId)
     .maybeSingle();
 
@@ -280,6 +281,7 @@ export async function POST(
           .update({
             score: newScore,
             status: newStatus,
+            needs_grading: regraded.needsGrading,
           })
           .eq('id', session.id);
 
@@ -290,16 +292,11 @@ export async function POST(
           );
         }
         // Keep unpublished draft progress reports in sync with regraded CBT marks
-        import('@/lib/reports/auto-sync-cbt')
-          .then(({ syncCbtScoreToDraftReport }) =>
-            syncCbtScoreToDraftReport(admin, {
-              studentId: session.user_id,
-              examRow: exam,
-              scorePercent: newScore,
-              answers: session.answers,
-            }),
-          )
-          .catch(() => {});
+        await passScoreToResult(
+          admin,
+          { user_id: session.user_id, score: newScore, status: newStatus, needs_grading: regraded.needsGrading, answers: session.answers },
+          exam,
+        );
       }
 
       const studentName =
