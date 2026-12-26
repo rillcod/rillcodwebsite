@@ -17257,6 +17257,7 @@ export type Database = {
         Row: {
           academic_year: string
           assignment_id: string | null
+          class_id: string | null
           course_name: string | null
           created_at: string
           description: string | null
@@ -17267,7 +17268,7 @@ export type Database = {
           item_type: string
           pinned_by: string | null
           school_id: string | null
-          student_id: string
+          student_id: string | null
           teacher_note: string | null
           term_number: number | null
           thumbnail_url: string | null
@@ -17279,6 +17280,7 @@ export type Database = {
         Insert: {
           academic_year?: string
           assignment_id?: string | null
+          class_id?: string | null
           course_name?: string | null
           created_at?: string
           description?: string | null
@@ -17289,7 +17291,7 @@ export type Database = {
           item_type?: string
           pinned_by?: string | null
           school_id?: string | null
-          student_id: string
+          student_id?: string | null
           teacher_note?: string | null
           term_number?: number | null
           thumbnail_url?: string | null
@@ -17300,6 +17302,7 @@ export type Database = {
         Update: {
           academic_year?: string
           assignment_id?: string | null
+          class_id?: string | null
           course_name?: string | null
           created_at?: string
           description?: string | null
@@ -17310,7 +17313,7 @@ export type Database = {
           item_type?: string
           pinned_by?: string | null
           school_id?: string | null
-          student_id?: string
+          student_id?: string | null
           teacher_note?: string | null
           term_number?: number | null
           thumbnail_url?: string | null
@@ -17319,6 +17322,13 @@ export type Database = {
           views?: number
         }
         Relationships: [
+          {
+            foreignKeyName: "showcase_items_class_id_fkey"
+            columns: ["class_id"]
+            isOneToOne: false
+            referencedRelation: "classes"
+            referencedColumns: ["id"]
+          },
           {
             foreignKeyName: "showcase_items_pinned_by_fkey"
             columns: ["pinned_by"]

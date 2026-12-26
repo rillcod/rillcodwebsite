@@ -9,7 +9,6 @@ import { createClient } from '@/lib/supabase/client';
 import { NeedsHelp } from '@/components/attendance/NeedsHelp';
 import { TaughtInLesson, useClassTopics } from '@/components/curriculum/TaughtInLesson';
 import { schemeCoverage } from '@/lib/academic/term-scheme';
-import { TeacherSessionMediaNudge } from '@/components/teaching/TeacherSessionMediaNudge';
 import {
   ClipboardDocumentCheckIcon, UserGroupIcon, CheckCircleIcon, XCircleIcon,
   ClockIcon, ExclamationCircleIcon, PlusIcon, ChevronDownIcon, CheckIcon,
@@ -946,13 +945,10 @@ function AttendanceContent() {
           the attendance is in and never before.
         */}
         {saved && selectedClassRow?.school_id && (
-          <TeacherSessionMediaNudge
-            schoolId={selectedClassRow.school_id}
-            schoolName={selectedClassRow.school_name ?? undefined}
-            termId={selectedClassTermId ?? undefined}
-            onDismiss={() => setSaved(false)}
-            onUploaded={() => setSaved(false)}
-          />
+          <div className="flex flex-wrap items-center justify-between gap-x-5 gap-y-2 rounded-2xl border border-border bg-card px-5 py-3">
+            <p className="text-[15px] text-foreground">Did you take a photo or video of the class today?</p>
+            <Link href={`/dashboard/showcase?class=${selectedClass}&add=class`} className="inline-flex min-h-11 items-center text-sm font-semibold text-primary">Add it to the class</Link>
+          </div>
         )}
 
         {!isCanMark && (

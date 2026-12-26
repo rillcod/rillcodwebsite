@@ -1,4 +1,5 @@
-import { r2SignedUrl } from '@/lib/r2/client';
+import { clipKey } from '@/lib/lab/site';
+import { r2Delete, r2SignedUrl } from '@/lib/r2/client';
 import type { SchoolGalleryItem } from './gallery-types';
 
 /** How long a signed media URL stays good. Long enough to watch, short enough to expire. */
@@ -28,6 +29,18 @@ export async function withSignedUrl<T extends GalleryRow>(row: T): Promise<T> {
     // describes the media, and the next read signs it again.
     return row;
   }
+}
+
+/** Remove a photo or video for good: the file, its place in the gallery, and any showcase post of it. */
+export async function removeMedia(db: { from: (table: string) => any }, id: string): Promise<void> {
+  const { data, error } = await db.from('school_gallery_media').select('r2_key').eq('id', id).maybeSingle();
+  if (error) throw error;
+  // The file goes first. If that fails, the entry stays and can be deleted again.
+  if (data?.r2_key) await r2Delete(data.r2_key);
+  for (const { error: failed } of [
+    await db.from('showcase_items').delete().in('file_url', [clipKey(id, 'image'), clipKey(id, 'video')]),
+    await db.from('school_gallery_media').delete().eq('id', id),
+  ]) if (failed) throw failed;
 }
 
 /** The same, for a list. Signed in parallel — a term's gallery is not one item. */

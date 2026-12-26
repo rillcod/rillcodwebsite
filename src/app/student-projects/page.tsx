@@ -2,7 +2,7 @@ import type { Metadata } from 'next';
 import Link from 'next/link';
 import { FilmWall } from '@/components/showcase/Films';
 import StudentProjects from '@/components/showcase/StudentProjects';
-import { onlineFilms, onlineSites } from '@/lib/lab/online-sites';
+import { onlineFilms, onlineMoments, onlineSites } from '@/lib/lab/online-sites';
 import { sitePath } from '@/lib/lab/site';
 
 export const revalidate = 300;
@@ -14,8 +14,8 @@ export const metadata: Metadata = {
 
 /** What learners really made comes first. The part is left out until a teacher puts the first one online. */
 export default async function StudentProjectsPage() {
-  const [films, sites] = await Promise.all([onlineFilms(), onlineSites()]);
-  const made = films.length + sites.length > 0 && (
+  const [films, sites, moments] = await Promise.all([onlineFilms(), onlineSites(), onlineMoments()]);
+  const made = films.length + sites.length + moments.length > 0 && (
     <section id="made" className="scroll-mt-20 bg-background py-12 md:py-16">
       <div className="container mx-auto max-w-6xl space-y-10 px-4 md:px-6">
         <div>
@@ -23,6 +23,7 @@ export default async function StudentProjectsPage() {
           <p className="mt-2 text-lg text-foreground">They wrote it, built it and put it here. Press one to see it.</p>
         </div>
         {films.length > 0 && <div><h3 className="mb-4 text-xl font-bold text-foreground">Short dramas and films</h3><FilmWall films={films} /></div>}
+        {moments.length > 0 && <div><h3 className="mb-4 text-xl font-bold text-foreground">In our classes</h3><FilmWall films={moments} /></div>}
         {sites.length > 0 && (
           <div>
             <h3 className="mb-4 text-xl font-bold text-foreground">Websites</h3>

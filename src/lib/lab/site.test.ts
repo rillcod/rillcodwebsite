@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { filmIn, filmKey, isFilmKey, isSiteKey, pageToShow, PICTURE_NAME, siteKey, titleIn } from './site';
+import { clipIn, clipKey, filmIn, filmKey, isFilmKey, isSiteKey, pageToShow, PICTURE_NAME, siteKey, titleIn } from './site';
 
 const ID = '8b2e7811-4cb3-476f-9a2f-a705714ceb1c';
 describe('a learner’s website', () => {
@@ -14,6 +14,10 @@ describe('a learner’s website', () => {
     expect(new Set(keys).size).toBe(1);
     expect(isFilmKey(keys[0])).toBe(true);
     expect(isFilmKey('https://youtu.be/dQw4w9WgXcQ"><script>')).toBe(false);
+  });
+  it('knows a class photo or video, and nothing else', () => {
+    expect(clipIn(clipKey(ID, 'video'))).toEqual({ id: ID, kind: 'video' });
+    for (const key of [`gallery/${ID}`, `gallery/../${ID}/image`, `gallery/${ID}/image/x`, siteKey(ID), null]) expect(clipIn(key)).toBeNull();
   });
   it('takes the name from the page itself', () => {
     expect(titleIn('<html><head><title>\n The Night Market &amp; Me </title></head></html>')).toBe('The Night Market & Me');

@@ -1,15 +1,16 @@
 import 'server-only';
 import type { Film } from '@/components/showcase/Films';
-import { filmIn, isFilmKey, isSiteKey } from '@/lib/lab/site';
+import { clipIn, clipPath, filmIn, isFilmKey, isSiteKey } from '@/lib/lab/site';
 import { createAdminClient } from '@/lib/supabase/admin';
 
 export type OnlineSite = { id: string; title: string; file_url: string; school_id: string | null; schools: { name: string } | null };
+type Row = OnlineSite & { description: string | null };
 
-async function online<Row>(like: string, school?: string): Promise<Row[]> {
+async function online(narrow: (query: any) => any, school?: string, most = 60): Promise<Row[]> {
   try {
-    let query = (createAdminClient() as any).from('showcase_items').select('id, title, description, file_url, school_id, schools(name)').eq('is_published', true).like('file_url', like);
+    let query = narrow((createAdminClient() as any).from('showcase_items').select('id, title, description, file_url, school_id, schools(name)').eq('is_published', true));
     if (school) query = query.eq('school_id', school);
-    const { data, error } = await query.order('is_pinned', { ascending: false }).order('updated_at', { ascending: false }).limit(60);
+    const { data, error } = await query.order('is_pinned', { ascending: false }).order('updated_at', { ascending: false }).limit(most);
     if (error) throw error;
     return data ?? [];
   } catch (error) {
@@ -18,10 +19,18 @@ async function online<Row>(like: string, school?: string): Promise<Row[]> {
   }
 }
 
+const onWall = (row: Row, school?: string): Film => {
+  const clip = clipIn(row.file_url);
+  return { id: row.id, title: row.title, about: row.description ?? '', film: clip ? null : filmIn(row.file_url), clip: clip && { kind: clip.kind, src: clipPath(row.id) }, school: school ? '' : row.schools?.name ?? '' };
+};
+
 /** Learners' websites a teacher has put online, the featured ones first. */
-export const onlineSites = async (school?: string): Promise<OnlineSite[]> => (await online<OnlineSite>('sites/%', school)).filter((site) => isSiteKey(site.file_url));
+export const onlineSites = async (school?: string): Promise<OnlineSite[]> => (await online((query) => query.like('file_url', 'sites/%'), school)).filter((site) => isSiteKey(site.file_url));
 
 /** Learners' films a teacher has put online, the featured ones first. */
 export const onlineFilms = async (school?: string): Promise<Film[]> =>
-  (await online<OnlineSite & { description: string | null }>('https://youtu.be/%', school)).filter((one) => isFilmKey(one.file_url))
-    .map((one) => ({ id: one.id, title: one.title, about: one.description ?? '', film: filmIn(one.file_url)!, school: school ? '' : one.schools?.name ?? '' }));
+  (await online((query) => query.like('file_url', 'https://youtu.be/%').neq('item_type', 'class'), school)).filter((one) => isFilmKey(one.file_url)).map((one) => onWall(one, school));
+
+/** Photos and videos of classes at work. A few only, so the page stays light on a phone. */
+export const onlineMoments = async (school?: string): Promise<Film[]> =>
+  (await online((query) => query.eq('item_type', 'class'), school, 12)).filter((one) => isFilmKey(one.file_url) || clipIn(one.file_url)).map((one) => onWall(one, school));

@@ -22,6 +22,8 @@ export type SchoolGalleryItem = {
   is_capstone_demo: boolean;
   uploaded_by?: string | null;
   created_at: string;
+  /** Opens the page a printed code leads to. */
+  share_token?: string | null;
 };
 
 /**

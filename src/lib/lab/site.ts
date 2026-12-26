@@ -20,6 +20,14 @@ export const filmIn = (html: string): string | null => html.match(FILM)?.[1] ?? 
 export const filmKey = (film: string) => `https://youtu.be/${film}`;
 export const isFilmKey = (key: unknown): key is string => typeof key === 'string' && /^https:\/\/youtu\.be\/[A-Za-z0-9_-]{11}$/.test(key);
 
+/** How a photo or video from the school's gallery is kept in the showcase. */
+export const clipKey = (mediaId: string, kind: 'image' | 'video') => `gallery/${mediaId}/${kind}`;
+export const clipIn = (key: unknown): { id: string; kind: 'image' | 'video' } | null => {
+  const found = typeof key === 'string' ? key.match(/^gallery\/([0-9a-f-]{36})\/(image|video)$/) : null;
+  return found && { id: found[1], kind: found[2] as 'image' | 'video' };
+};
+export const clipPath = (itemId: string) => `/api/showcase/media/${itemId}`;
+
 /** What the learner called the page. */
 export const titleIn = (html: string): string => (html.match(/<title[^>]*>([^<]{1,200})<\/title>/i)?.[1] ?? '').replace(/&amp;/g, '&').replace(/&#39;|&rsquo;/g, '’').replace(/\s+/g, ' ').trim().slice(0, 90);
 

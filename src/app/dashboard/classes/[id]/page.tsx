@@ -15,7 +15,7 @@ import {
   ClipboardDocumentListIcon,
   CloudArrowDownIcon,
   PencilSquareIcon as PencilSquareIconOutline, CheckIcon as CheckIconOutline,
-  CloudArrowUpIcon, UserPlusIcon, MagnifyingGlassIcon, ArrowsRightLeftIcon, PrinterIcon
+  CloudArrowUpIcon, UserPlusIcon, MagnifyingGlassIcon, ArrowsRightLeftIcon, PrinterIcon, CameraIcon
 } from '@/lib/icons';
 import { accessCardCodeForStudent, formatAccessCardCodeDisplay } from '@/lib/access-card-code';
 import {
@@ -2061,6 +2061,15 @@ export default function ClassDetailPage() {
                         <PrinterIcon className="h-3.5 w-3.5 text-indigo-600 dark:text-indigo-400" />
                         ID &amp; Login Cards
                       </Link>
+                      {profile?.role !== 'school' && (
+                      <Link
+                        href={`/dashboard/showcase?class=${id}&add=class`}
+                        className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-xs font-bold text-foreground hover:bg-muted"
+                      >
+                        <CameraIcon className="h-3.5 w-3.5 text-muted-foreground" />
+                        Add a photo or video
+                      </Link>
+                      )}
                       <Link
                         href={`/dashboard/classes/${id}/edit`}
                         className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-xs font-bold text-foreground hover:bg-muted"

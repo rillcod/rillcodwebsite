@@ -16,11 +16,12 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { createClient as createServerClient } from '@/lib/supabase/server';
 import { createAdminClient } from '@/lib/supabase/admin';
-import { r2Upload, r2Delete } from '@/lib/r2/client';
+import { r2Upload } from '@/lib/r2/client';
 import { canAccessSchool } from '@/lib/auth/school-scope';
 import { type MediaCategory } from '@/lib/partnerships/media-library';
 import { GALLERY_CATEGORIES, type SchoolGalleryItem } from '@/lib/schools/gallery-types';
-import { withSignedUrl, withSignedUrls } from '@/lib/schools/gallery-media';
+import { cleanPhoto, hidePlace } from '@/lib/schools/clean-media';
+import { removeMedia, withSignedUrl, withSignedUrls } from '@/lib/schools/gallery-media';
 
 export const dynamic = 'force-dynamic';
 
@@ -154,8 +155,16 @@ export async function POST(
       }
 
       mediaType = accepted.kind;
-      const key = `schools/${schoolId}/gallery/${Date.now()}-${Math.random().toString(36).slice(2, 8)}.${accepted.ext}`;
-      await r2Upload(key, Buffer.from(await file.arrayBuffer()), file.type);
+      const key = `schools/${schoolId}/gallery/${Date.now()}-${Math.random().toString(36).slice(2, 8)}.${mediaType === 'image' ? 'jpg' : accepted.ext}`;
+      // These are children. Where a photo or video was taken is never kept.
+      const raw = Buffer.from(await file.arrayBuffer());
+      let clean: Buffer;
+      try {
+        clean = mediaType === 'image' ? await cleanPhoto(raw) : hidePlace(raw);
+      } catch {
+        return NextResponse.json({ error: 'That photo could not be opened. Please try another one.' }, { status: 400 });
+      }
+      await r2Upload(key, clean, mediaType === 'image' ? 'image/jpeg' : file.type);
       // The key is what is kept.  was stored as a permanent URL
       // and no such route exists in this codebase, so every uploaded file was
       // written to the bucket and then addressed by a 404. Signed on read instead.
@@ -236,28 +245,7 @@ export async function DELETE(
       return NextResponse.json({ error: 'Item not found in school gallery.' }, { status: 404 });
     }
 
-    // Delete from R2 if stored via internal R2 key
-    if (item.url && item.url.includes('/api/storage/r2?key=')) {
-      const keyMatch = item.url.match(/key=([^&]+)/);
-      if (keyMatch?.[1]) {
-        const key = decodeURIComponent(keyMatch[1]);
-        try {
-          await r2Delete(key);
-        } catch (err) {
-          console.warn('[gallery] R2 deletion note:', key, err);
-        }
-      }
-    }
-
-    const { error: deleteError } = await actor.db
-      .from('school_gallery_media')
-      .delete()
-      .eq('id', itemId)
-      .eq('school_id', schoolId);
-
-    if (deleteError) {
-      return NextResponse.json({ error: deleteError.message }, { status: 500 });
-    }
+    await removeMedia(actor.db, item.id);
 
     return NextResponse.json({
       success: true,
