@@ -1,13 +1,13 @@
 import { allRows, fetchRowsByIds } from '@/lib/supabase/fetch-all-rows';
 import { isClosedClass } from '@/lib/classes/naming';
 import { partOfPlan } from '@/lib/academic/course-part';
-import { byNeed, fromLastTerm, nextTermGaps, schemeCoverage, schemePosition, schemeWeeks, taughtWeeks, weeksLeftInTerm, type CoverageRow, type NextTermGap } from '@/lib/academic/term-scheme';
+import { byNeed, fromLastTerm, nextTermGaps, planProgress, schemeCoverage, schemePosition, schemeWeeks, taughtWeeks, weeksLeftInTerm, type CoverageRow, type NextTermGap } from '@/lib/academic/term-scheme';
 
 /**
  * Every open class this term and how much of its scheme is covered, most urgent first.
- * It reads the same plans and the same taught weeks as the scheme itself.
+ * Give school ids to see only those schools. It reads the same plans and the same taught weeks as the scheme itself.
  */
-export async function schemeOverview(admin: any): Promise<{ termLabel: string; rows: CoverageRow[]; nextTerm?: { label: string; starts: string; gaps: NextTermGap[] } | null }> {
+export async function schemeOverview(admin: any, schoolIds: readonly string[] | null = null, want: { nextTerm: boolean } = { nextTerm: true }): Promise<{ termLabel: string; rows: CoverageRow[]; nextTerm?: { label: string; starts: string; gaps: NextTermGap[] } | null }> {
   const { data: terms, error: termError } = await admin.from('academic_terms')
     .select('id, academic_year, term_label, term_number, start_date, end_date, is_current').order('start_date', { ascending: false });
   if (termError) throw termError;
@@ -15,10 +15,10 @@ export async function schemeOverview(admin: any): Promise<{ termLabel: string; r
   if (!now) return { termLabel: '', rows: [] };
   const last = (terms ?? []).find((term: any) => term.academic_year === now.academic_year && term.start_date < now.start_date);
 
-  const next = (terms ?? []).find((term: any) => term.academic_year === now.academic_year && term.term_number === now.term_number + 1);
+  const next = want.nextTerm && (terms ?? []).find((term: any) => term.academic_year === now.academic_year && term.term_number === now.term_number + 1);
 
   const [classes, plans, untimed, drafts, adoptions] = await Promise.all([
-    allRows<any>(admin.from('classes').select('id, name, status, school_id, schools(name, status), teacher:portal_users!classes_teacher_id_fkey(full_name)').order('name')),
+    allRows<any>(admin.from('classes').select('id, name, status, school_id, teacher_id, schools(name, status), teacher:portal_users!classes_teacher_id_fkey(full_name)').order('name')),
     allRows<any>(admin.from('lesson_plans').select('id, class_id, course_id, term_id, term_start, sessions_per_week, courses!lesson_plans_course_id_fkey(title)')
       .eq('status', 'published').not('class_id', 'is', null).in('term_id', [now.id, last?.id].filter(Boolean))),
     // Holiday programmes have topics of their own and do not follow the school terms.
@@ -31,7 +31,7 @@ export async function schemeOverview(admin: any): Promise<{ termLabel: string; r
   if (plans.error) throw plans.error;
   if (untimed.error) throw untimed.error;
   if (drafts.error ?? adoptions.error) throw drafts.error ?? adoptions.error;
-  const open = new Map<string, any>((classes.data ?? []).filter((row: any) => !isClosedClass(row) && row.schools?.status === 'approved').map((row: any) => [row.id, row]));
+  const open = new Map<string, any>((classes.data ?? []).filter((row: any) => !isClosedClass(row) && row.schools?.status === 'approved' && (!schoolIds || schoolIds.includes(row.school_id))).map((row: any) => [row.id, row]));
   const used = (plans.data ?? []).filter((plan: any) => open.has(plan.class_id));
   const ids = used.map((plan: any) => plan.id);
   const [bodies, taught] = await Promise.all([
@@ -46,15 +46,16 @@ export async function schemeOverview(admin: any): Promise<{ termLabel: string; r
   for (const row of taught.data) lessons.set(row.lesson_plan_id, [...(lessons.get(row.lesson_plan_id) ?? []), row]);
   const done = (plan: any) => taughtWeeks(lessons.get(plan.id) ?? [], plan.sessions_per_week);
 
-const about = (cls: any) => ({ classId: cls.id, className: cls.name, schoolId: cls.school_id, schoolName: cls.schools?.name ?? '', teacher: cls.teacher?.full_name ?? '' });
+  const about = (cls: any) => ({ teacherId: cls.teacher_id ?? null, classId: cls.id, className: cls.name, schoolId: cls.school_id, schoolName: cls.schools?.name ?? '', teacher: cls.teacher?.full_name ?? '' });
   const rows: CoverageRow[] = used.filter((plan: any) => plan.term_id === now.id).map((plan: any) => {
     const start = plan.term_start ?? now.start_date ?? null;
     const weeks = schemeWeeks(body.get(plan.id), start, done(plan));
     const earlier = used.filter((old: any) => old.term_id === last?.id && old.class_id === plan.class_id && old.course_id === plan.course_id);
     const left = fromLastTerm(earlier.map((old: any) => ({ id: old.id, planData: body.get(old.id), taught: done(old) })), last?.term_label ?? '');
-return {
-      id: plan.id, ...about(open.get(plan.class_id)), courseTitle: plan.courses?.title ?? '',
-      coverage: schemeCoverage({ weeks, ...schemePosition(weeks, start), weeksLeft: weeksLeftInTerm(start, now.end_date), ...left }),
+    const at = schemePosition(weeks, start);
+    return {
+      id: plan.id, progress: planProgress({ weeks, ...at }, plan.sessions_per_week), ...about(open.get(plan.class_id)), courseTitle: plan.courses?.title ?? '',
+      coverage: schemeCoverage({ weeks, ...at, weeksLeft: weeksLeftInTerm(start, now.end_date), ...left }),
     };
   });
   const planned = new Set([...rows.map((row) => row.classId), ...(untimed.data ?? []).map((plan: any) => plan.class_id)]);

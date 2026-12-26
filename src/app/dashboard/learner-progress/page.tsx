@@ -63,17 +63,17 @@ type ViewId =
 
 const VIEWS = [
   {
+    id: "delivery" as const,
+    label: "Class progress",
+    purpose: "Weeks taught, work marked and results out, class by class",
+    icon: PresentationChartLineIcon,
+    roles: ["admin", "teacher", "school"],
+  },
+  {
     id: "overview" as const,
     label: "Review learner work",
     purpose: "Submissions needing grading and recent outcomes",
     icon: ChartBarIcon,
-    roles: ["admin", "teacher", "school"],
-  },
-  {
-    id: "delivery" as const,
-    label: "Teaching coverage",
-    purpose: "What was planned, taught, missed or moved",
-    icon: PresentationChartLineIcon,
     roles: ["admin", "teacher", "school"],
   },
   {
@@ -128,7 +128,6 @@ const VIEWS = [
 ];
 
 const PRIMARY_VIEW_IDS = new Set<ViewId>([
-  "overview",
   "delivery",
   "curriculum",
   "decisions",
@@ -188,8 +187,8 @@ function LearnerProgressOfficePageContent() {
           title={role === "teacher" ? "Class progress" : "Learner Progress"}
           description={
             role === "teacher"
-              ? "What was taught, and what still needs a mark or a report."
-              : "One flow from teaching evidence to learner outcomes and term decisions."
+              ? "Where each class has reached, and what to do next."
+              : "Where each class has reached, and what to do next."
           }
           icon={ChartBarIcon}
         />

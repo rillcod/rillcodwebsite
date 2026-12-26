@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import { useAuth } from '@/contexts/auth-context';
-import { LearningPathCard } from '@/components/progression/LearningPathCard';
+import { LearningPathCard, type LearningPathCardItem as PathItem } from '@/components/progression/LearningPathCard';
 import { SchoolAlignedCurriculumRoadmap } from '@/components/curriculum/SchoolAlignedCurriculumRoadmap';
 import { exportCurriculumToPdf } from '@/lib/curriculum/export-curriculum-pdf';
 import type {
@@ -18,35 +18,6 @@ import {
   BookOpenIcon,
   CheckCircleIcon,
 } from '@/lib/icons';
-
-type PathItem = {
-  enrollment_id: string;
-  course_title: string;
-  program_name: string;
-  enrollment_status: string;
-  term_label: string;
-  current_term: number;
-  current_week: number;
-  completed_weeks: number;
-  total_weeks: number;
-  completion_pct: number;
-  assignments_completed?: number;
-  assignments_total?: number;
-  assignment_completion_pct?: number;
-  latest_report?: {
-    overall_grade: string | null;
-    overall_score: number | null;
-    is_published: boolean | null;
-    report_term: string | null;
-    report_period: string | null;
-  } | null;
-  is_current_class_course?: boolean | null;
-  last_topic: string | null;
-  status_summary: string;
-  term_statuses: Array<{ key: string; status: string }>;
-  visibility_mode?: 'full' | 'milestone';
-  can_view_full?: boolean;
-};
 
 export default function StudentPathProgressPage() {
   const { profile, loading: authLoading } = useAuth();
@@ -113,7 +84,7 @@ export default function StudentPathProgressPage() {
           });
         }
         if (nextCurrs[0]?.course_id) {
-          const currentPathTitle = nextPaths.find((p) => p.is_current_class_course)?.course_title;
+          const currentPathTitle = nextPaths[0]?.course_title;
           const matchByTitle = currentPathTitle
             ? nextCurrs.find(
                 (c) =>
@@ -199,10 +170,10 @@ export default function StudentPathProgressPage() {
               Back to Learning Center
             </Link>
             <h1 className="text-xl sm:text-2xl font-black text-foreground tracking-tight">
-              My Learning Path &amp; Full Curriculum
+              My course progress
             </h1>
             <p className="text-xs sm:text-sm text-muted-foreground mt-1">
-              Your complete multi-term course roadmap aligned to your school&apos;s academic calendar.
+              What your class has done, what comes next, and the whole course below.
             </p>
           </div>
 
@@ -241,7 +212,7 @@ export default function StudentPathProgressPage() {
       {paths.length > 0 && (
         <section className="space-y-3" aria-label="Active course progress">
           {paths.map((p) => (
-            <LearningPathCard key={p.enrollment_id} path={p} showTermDetails />
+            <LearningPathCard key={p.id} path={p} />
           ))}
         </section>
       )}

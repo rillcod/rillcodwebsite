@@ -368,6 +368,34 @@ export function weeksLeftInTerm(start: string | null, end: string | null, now = 
   return Math.max(0, Math.ceil((day(end) + 86400000 - from) / (7 * 86400000)));
 }
 
+/** How far a class has gone through its topics. Every progress bar in the app is drawn from this. */
+export interface PlanProgress {
+  taught: number;
+  /** Weeks this class is to be taught. Weeks passed on to next term are not counted. */
+  total: number;
+  percent: number;
+  lastTopic: string | null;
+  nextTopic: string | null;
+  /** Weeks already gone by with nothing recorded. */
+  confirm: number[];
+  /** Lessons in each week. */
+  sessions: number;
+}
+
+export function planProgress(scheme: Pick<TermScheme, 'weeks' | 'currentWeek' | 'state'>, sessions: unknown): PlanProgress {
+  const here = scheme.weeks.filter((week) => !week.carried);
+  const taught = here.filter((week) => week.taught);
+  return {
+    taught: taught.length,
+    total: here.length,
+    percent: here.length ? Math.round((taught.length / here.length) * 100) : 0,
+    lastTopic: taught.at(-1)?.topic ?? null,
+    nextTopic: here.find((week) => !week.taught)?.topic ?? null,
+    confirm: weeksToConfirm(scheme),
+    sessions: Math.max(1, Number(sessions) || 1),
+  };
+}
+
 /** One class in the office's list of who needs attention. */
 export interface CoverageRow {
   /** The class plan. Null when the class has none. */
@@ -378,7 +406,9 @@ export interface CoverageRow {
   schoolId: string;
   schoolName: string;
   teacher: string;
+  teacherId?: string | null;
   coverage: SchemeCoverage;
+  progress?: PlanProgress;
 }
 /** A course whose released curriculum stops before the next term, and how many classes that holds up. */
 export interface NextTermGap { courseId: string; courseTitle: string; classes: number }

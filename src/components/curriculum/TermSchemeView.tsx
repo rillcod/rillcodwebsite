@@ -45,7 +45,7 @@ async function send(url: string, method: string, body: unknown): Promise<string 
   }
 }
 export const savePlan = (planId: string, body: unknown) => send(`/api/lesson-plans/${planId}`, 'PATCH', body);
-const saveTaught = (classId: string, planId: string, weeks: number[], sessions: number, taught: boolean) =>
+export const saveTaught = (classId: string, planId: string, weeks: number[], sessions: number, taught: boolean) =>
   send(`/api/classes/${classId}/teaching-workspace`, 'POST', {
     action: 'record_delivery_bulk', lesson_plan_id: planId, status: taught ? 'delivered' : 'planned',
     targets: weeks.flatMap((week) => Array.from({ length: sessions }, (_, i) => ({ week_number: week, session: i + 1 }))),

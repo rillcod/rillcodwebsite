@@ -589,14 +589,7 @@ export default function CoursesPage() {
                         <span>Enrolled {new Date(enr.enrollment_date).toLocaleDateString()}</span>
                         {enr.grade && <span className="text-amber-600 dark:text-amber-400 font-bold">Grade: {enr.grade}</span>}
                       </div>
-                      {enr.progress_pct != null && (
-                        <div className="flex items-center gap-2 mt-2">
-                          <div className="flex-1 h-1.5 bg-card shadow-sm rounded-full overflow-hidden">
-                            <div className="h-full bg-primary rounded-full transition-all" style={{ width: `${enr.progress_pct}%` }} />
-                          </div>
-                          <span className="text-xs text-muted-foreground w-8 text-right">{enr.progress_pct}%</span>
-                        </div>
-                      )}
+                      <Link href="/dashboard/path-progress" className="inline-flex min-h-11 items-center text-sm font-semibold text-primary hover:underline">See my progress</Link>
                     </div>
                     <div className="flex-shrink-0">
                       <Link

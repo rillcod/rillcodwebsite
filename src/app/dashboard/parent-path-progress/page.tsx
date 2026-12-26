@@ -3,7 +3,7 @@
 import { Suspense, useCallback, useEffect, useMemo, useState } from 'react';
 import { useSearchParams } from 'next/navigation';
 import { useAuth } from '@/contexts/auth-context';
-import { LearningPathCard } from '@/components/progression/LearningPathCard';
+import { LearningPathCard, type LearningPathCardItem as PathItem } from '@/components/progression/LearningPathCard';
 import {
   SchoolAlignedCurriculumRoadmap,
   type CalendarChildOption,
@@ -22,28 +22,6 @@ import {
 } from '@/lib/icons';
 
 type ChildOption = { id: string; full_name: string; user_id: string | null };
-type PathItem = {
-  enrollment_id: string;
-  student_id: string;
-  course_title: string;
-  program_name: string;
-  term_label: string;
-  current_term: number;
-  current_week: number;
-  completion_pct: number;
-  assignments_completed?: number;
-  assignments_total?: number;
-  latest_report?: {
-    overall_grade: string | null;
-    is_published: boolean | null;
-  } | null;
-  is_current_class_course?: boolean | null;
-  last_topic: string | null;
-  enrollment_status: string;
-  status_summary: string;
-  visibility_mode?: 'full' | 'milestone';
-};
-
 function ParentPathProgressWorkspace() {
   const { profile, loading: authLoading } = useAuth();
   const searchParams = useSearchParams();
@@ -212,10 +190,10 @@ function ParentPathProgressWorkspace() {
         <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
           <div>
             <h1 className="text-xl sm:text-2xl font-black text-foreground">
-              Child Learning Path &amp; Full Curriculum
+              Course progress
             </h1>
             <p className="text-xs sm:text-sm text-muted-foreground mt-1">
-              Track weekly classroom progress alongside your child&apos;s complete multi-term curriculum aligned to their school calendar.
+              What your child&apos;s class has done, what comes next, and the whole course below.
             </p>
           </div>
 
@@ -280,7 +258,7 @@ function ParentPathProgressWorkspace() {
       {paths.length > 0 && (
         <section className="space-y-3" aria-label="Child progress summary">
           {paths.map((p) => (
-            <LearningPathCard key={p.enrollment_id} path={p} />
+            <LearningPathCard key={p.id} path={p} />
           ))}
         </section>
       )}

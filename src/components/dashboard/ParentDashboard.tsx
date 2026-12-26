@@ -1,5 +1,6 @@
 'use client';
 
+import type { LearnerCourse } from '@/lib/server/learner-courses';
 import { useEffect, useState } from 'react';
 import {
   UserGroupIcon, DocumentChartBarIcon, ClipboardDocumentCheckIcon,
@@ -52,23 +53,12 @@ const QUICK_ACTIONS = [
   { name: 'WhatsApp Inbox', href: '/dashboard/inbox',              icon: EnvelopeIcon,               desc: 'Message teachers & school',     bg: 'from-cyan-600 to-cyan-400',       ring: 'border-cyan-500/30 bg-cyan-500/5 hover:bg-cyan-500/10' },
 ];
 
-interface CurriculumMilestone {
-  child_id: string;
-  child_name: string;
-  school_name: string | null;
-  course_name: string;
-  current_term: number;
-  current_week: number;
-  total_weeks: number;
-  last_topic: string;
-  progress_pct: number;
-}
 
 export default function ParentDashboard({ profile, kids: children, dataLoading, onRefresh }: ParentDashboardProps) {
   const isNativeApp = useIsNativeApp();
   const firstName = profile.full_name?.split(' ')[0] ?? 'Parent';
   const [stats, setStats] = useState<DashStats | null>(null);
-  const [milestones, setMilestones] = useState<CurriculumMilestone[]>([]);
+  const [courses, setCourses] = useState<LearnerCourse[]>([]);
   const [childCockpits, setChildCockpits] = useState<Record<string, {
     avgScore: number;
     lessonsDone: number;
@@ -86,7 +76,7 @@ export default function ParentDashboard({ profile, kids: children, dataLoading, 
 
   const selectedChild = children.find(c => c.id === selectedChildId);
   const selectedCockpit = selectedChildId ? childCockpits[selectedChildId] : null;
-  const selectedMilestone = milestones.find(m => m.child_id === selectedChildId);
+  const childCourse = courses.find((course) => course.student_id === children.find((child) => child.id === selectedChildId)?.user_id);
 
   // Always have a child selected when any exist — so the cockpit section renders
   // (with live stats, or a clear "not activated yet" state) instead of vanishing.
@@ -193,49 +183,11 @@ export default function ParentDashboard({ profile, kids: children, dataLoading, 
       }).catch(err => console.error('Failed to load child stats:', err));
     }
 
-    // ── Curriculum milestone fetch ─────────────────────────────────────────────
-    ;(async () => {
-      try {
-        const { data } = await supabase
-          .from('enrollments')
-          .select('user_id, programs(courses(id, title, course_curricula(id, content, curriculum_week_tracking(term_number, week_number, status))))')
-          .in('user_id', childUserIds)
-          .limit(10);
-        if (!data) return;
-        const ms: CurriculumMilestone[] = [];
-        for (const enr of data) {
-          const child = children.find(c => c.user_id === enr.user_id);
-          if (!child) continue;
-          const courses = (enr as any).programs?.courses ?? [];
-          for (const course of courses) {
-            const curric = (course.course_curricula ?? [])[0];
-            if (!curric?.content) continue;
-            const tracking: any[] = curric.curriculum_week_tracking ?? [];
-            const completed = tracking
-              .filter((t: any) => t.status === 'completed')
-              .sort((a: any, b: any) => b.term_number - a.term_number || b.week_number - a.week_number);
-            const latest = completed[0];
-            const currentTerm = latest?.term_number ?? 1;
-            const currentWeek = latest?.week_number ?? 0;
-            const terms = (curric.content as any)?.terms ?? [];
-            const weekObj = (terms.find((t: any) => t.term === currentTerm)?.weeks ?? [])
-              .find((w: any) => w.week === currentWeek);
-            ms.push({
-              child_id: child.id,
-              child_name: child.full_name,
-              school_name: child.school_name,
-              course_name: course.title ?? 'Course',
-              current_term: currentTerm,
-              current_week: currentWeek,
-              total_weeks: 8,
-              last_topic: weekObj?.topic ?? 'In progress',
-              progress_pct: Math.round((completed.length / 24) * 100),
-            });
-          }
-        }
-        setMilestones(ms);
-      } catch { /* silent */ }
-    })();
+    // ── What each child's class is learning, from the same place as the Course progress page
+    void fetch('/api/progression/path-view', { cache: 'no-store' })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((json) => setCourses(json?.data?.paths ?? []))
+      .catch(() => { /* the card is left out */ });
   }, [profile?.id, children.length]); // eslint-disable-line
 
   const formatCurrency = (amount: number, currency: string) =>
@@ -268,9 +220,7 @@ export default function ParentDashboard({ profile, kids: children, dataLoading, 
     ? selectedCockpit.avgScore > 0
       ? `${selectedCockpit.avgScore}% avg`
       : 'View reports'
-    : selectedMilestone
-      ? `T${selectedMilestone.current_term} · W${selectedMilestone.current_week}`
-      : 'Report cards';
+    : 'Report cards';
 
   return (
     <div className="space-y-5">
@@ -388,24 +338,24 @@ export default function ParentDashboard({ profile, kids: children, dataLoading, 
                 {parentEnrollmentLabel(selectedChild.status)}
               </span>
             </div>
-            {selectedMilestone && selectedMilestone.current_week > 0 && (
+            {childCourse && childCourse.weeks_total > 0 && (
               <Link
                 href="/dashboard/parent-path-progress"
                 className="mt-3 flex items-start justify-between gap-3 rounded-lg border border-border/80 bg-card/60 px-3 py-2.5 transition-colors hover:border-primary/30"
               >
                 <div className="min-w-0">
-                  <p className="text-[10px] font-black uppercase tracking-widest text-muted-foreground">
-                    This week · Term {selectedMilestone.current_term} · Week {selectedMilestone.current_week}
+                  <p className="text-xs font-semibold text-muted-foreground">
+                    {childCourse.weeks_taught} of {childCourse.weeks_total} weeks taught
                   </p>
                   <p className="mt-0.5 truncate text-sm font-bold text-foreground">
-                    {selectedMilestone.last_topic}
+                    {childCourse.course_title}
                   </p>
                   <p className="mt-0.5 truncate text-xs text-muted-foreground">
-                    {selectedMilestone.course_name}
+                    {childCourse.last_topic ? `Last topic: ${childCourse.last_topic}` : childCourse.term_label}
                   </p>
                 </div>
-                <span className="shrink-0 text-[10px] font-black uppercase tracking-widest text-primary">
-                  Path →
+                <span className="shrink-0 text-sm font-semibold text-primary">
+                  Open
                 </span>
               </Link>
             )}
@@ -524,11 +474,6 @@ export default function ParentDashboard({ profile, kids: children, dataLoading, 
                           style={{ width: `${Math.min(100, (selectedCockpit.lessonsDone / selectedCockpit.totalLessons) * 100)}%` }}
                         />
                       </div>
-                      {selectedMilestone && (
-                        <p className="mt-2 text-xs text-muted-foreground">
-                          Term {selectedMilestone.current_term} · Week {selectedMilestone.current_week}
-                        </p>
-                      )}
                     </div>
                     <div className="space-y-2 rounded-2xl border border-border bg-muted/20 p-4">
                       <div>

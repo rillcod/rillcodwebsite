@@ -420,7 +420,7 @@ export async function fetchStudentCourses(portalUserId: string) {
     const { data, error } = await db()
         .from('enrollments')
         .select(`
-      id, status, enrollment_date, grade, progress_pct,
+      id, status, enrollment_date, grade,
       programs ( id, name, description, difficulty_level, duration_weeks )
     `)
         .eq('user_id', portalUserId);
