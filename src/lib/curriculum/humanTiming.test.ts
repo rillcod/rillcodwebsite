@@ -46,7 +46,7 @@ describe('where a school joins, and what that means for the children', () => {
   it('says where teaching picks up when it is not the beginning', () => {
     expect(humanDeliveryStart({
       entryTerm: 1, entryWeek: 3, curriculumYear: 2, curriculumTerm: 2, curriculumWeek: 5,
-    })).toBe('Begins First Term, Week 3 — picking up the curriculum at Programme Year 2, Second Term, Week 5');
+    })).toBe('Begins First Term, Week 3 — picking up the curriculum at Part 5, Week 5');
   });
 
   it('falls back to the entry alone when the curriculum position is unknown', () => {

@@ -27,7 +27,7 @@ describe("checking a written term", () => {
     const problems = checkTerm(tidyTerm({ weeks: [week(1, "Using Variables"), week(2, "Loops"), week(3, "Simple Loops")] }, 2, 1), {
       weeks: 3, otherTerms: [{ term: 1, weeks: [{ week: 4, topic: "Introduction to Variables" }] }],
     }).map((p) => p.message);
-    expect(problems).toContain('Week 1 repeats "Introduction to Variables" from First Term, week 4.');
+    expect(problems).toContain('Week 1 repeats "Introduction to Variables" from Part 1, week 4.');
     expect(problems).toContain('Week 3 repeats week 2, "Loops".');
   });
 

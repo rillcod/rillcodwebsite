@@ -5,6 +5,7 @@
  * An answer used to be saved as long as it held any term at all, so a short term, a
  * blank week or a topic learners had already done went straight into the curriculum.
  */
+import { partName } from "@/lib/academic/course-part";
 import { crammedWeeks } from "./pace";
 
 type Row = Record<string, any>;
@@ -19,7 +20,6 @@ export type TermProblem = {
   message: string;
 };
 
-const TERM_NAMES: Record<number, string> = { 1: "First Term", 2: "Second Term", 3: "Third Term" };
 const EMPTY_TOPIC = /^(tbd|tba|todo|topic|lesson|string|n\/?a|untitled|week\s*\d+|topic\s*\d+)\.?$/i;
 /** Weeks that check or show learning come back every term, so their names may match. */
 const CHECK_WEEK = /\b(assessment|examination|exam|test week|revision|checkpoint|showcase|presentation day|end[- ]of[- ]term|mid[- ]term)\b/i;
@@ -173,8 +173,7 @@ export function askAgain(problems: readonly TermProblem[], answer: unknown): str
   ].join("\n");
 }
 
-const termName = (term: Row) =>
-  `${Number(term.year ?? 1) > 1 ? `Year ${term.year} ` : ""}${TERM_NAMES[Number(term.term)] ?? `Term ${term.term}`}`;
+const termName = (term: Row) => partName(term.term, term.year);
 
 /**
  * What learners do before this term, and what is planned after it.

@@ -14,19 +14,20 @@
  */
 import QRCode from 'qrcode';
 import { brandContact } from '@/config/brand';
+import { partLabel } from '@/lib/academic/course-part';
 import { WEEK_KIND_LABELS, type SchemeWeek, type TermScheme } from '@/lib/academic/term-scheme';
 import { stepsInWeeks, TEAM_KINDS, teamKindFor, type TeamStep } from '@/lib/teams/teams';
 import { PRINT_COST } from './plan';
 import type { SessionTerm } from './session-terms';
 import { pickOne, svg, type Activity } from './activities';
 import { codeLines, lineMeaning } from './guided';
-import { nextActivity, termProject } from './lesson-guide';
+import { lessonEnd, nextActivity, termProject } from './lesson-guide';
 import { ANY_WORK, PUT_RIGHT } from './put-right';
 import { classLevel, lessonLevels } from '@/lib/practice/steps';
 import { FACES, goalOf, levelOne, levelTwo, part, reasonOf, remember, rememberLine, says, SHEET_STYLES, testQuestions } from './practice-sheet';
 import { colourPage, COVER_WEB, coverTop, doneBox, esc, monoPage, ruledLines, STYLES } from './workbook-html';
 
-type BookWeek = Pick<SchemeWeek, 'topic' | 'kind' | 'points' | 'goals' | 'starts' | 'task'> & { label: string; key: string };
+type BookWeek = Pick<SchemeWeek, 'topic' | 'kind' | 'points' | 'goals' | 'task'> & { label: string; key: string };
 
 /** What the teacher or the office chose. Left out, it is this term's book as the scheme has it. */
 export type BookChoice = {
@@ -46,19 +47,22 @@ type BookTerm = { number: number | null; label: string; weeks: BookWeek[] };
 export function bookWeeks(scheme: TermScheme): BookWeek[] {
   return [
     ...(scheme.carriedIn ?? []).filter((item) => !item.taught).map((item) => ({
-      topic: item.topic, kind: 'lesson' as const, points: [], goals: [], starts: '', label: `From ${item.from}`, key: `from:${item.planId}:${item.week}`,
+      topic: item.topic, kind: 'lesson' as const, points: [], goals: [], label: 'From last term', key: `from:${item.planId}:${item.week}`,
     })),
     ...scheme.weeks.filter((week) => !week.carried).map((week) => ({ ...week, label: `Week ${week.week}`, key: `now:${week.week}` })),
   ];
 }
 
-/** The terms in this book. The class's own scheme is always used for the term it is in. */
+/** The part this class is on. A holiday programme has no parts, so it keeps its own name. */
+const here = (scheme: TermScheme) => (scheme.part ? partLabel(scheme.part) : scheme.termLabel);
+
+/** The parts in this book. The class's own scheme is always used for the term it is in. */
 export function bookTerms(scheme: TermScheme, choice: BookChoice = {}): BookTerm[] {
   const now = choice.number ?? null;
   const wanted = choice.terms?.length ? [...choice.terms].sort() : [now];
   const keep = (weeks: BookWeek[]) => weeks.filter((week) => !choice.skip?.includes(week.key));
   return wanted.flatMap((number) => {
-    if (number === now) return [{ number, label: choice.session?.find((term) => term.number === now)?.label ?? scheme.termLabel, weeks: keep(bookWeeks(scheme)) }];
+    if (number === now) return [{ number, label: choice.session?.find((term) => term.number === now)?.label ?? here(scheme), weeks: keep(bookWeeks(scheme)) }];
     const term = choice.session?.find((item) => item.number === number);
     return term?.weeks.length ? [{ number, label: term.label, weeks: keep(term.weeks.filter((week) => !week.carried).map((week) => ({ ...week, label: `Week ${week.week}`, key: `${number}:${week.week}` }))) }] : [];
   }).filter((term) => term.weeks.length > 0);
@@ -146,16 +150,16 @@ function lessonPages(scheme: TermScheme, week: BookWeek, index: number, eyebrow:
   const { pages, teacher: key = false } = choice;
   const square = scanSquare(choice.scan?.[week.key]);
   const activity = nextActivity(week, scheme, used);
-  const goal = says(goalOf(activity), `<div class="ps-why">${reasonOf(activity)}</div>`, square);
+  const goal = says(goalOf({ ...activity, end: lessonEnd(week, activity) }), `<div class="ps-why">${reasonOf(activity)}</div>`, square);
   const levels = lessonLevels(week.task, scheme.className, scheme.courseTitle);
   const written = /\blevel\s*2\b/i.test(week.task ?? '');
   const task = written ? `<p><b>Class task.</b> Level 1: ${esc(levels.one)} Level 2: ${esc(levels.two)}</p>` : week.task ? `<p><b>Class task:</b> ${esc(week.task)}</p>` : '';
   // Different numbers from the home sheet, so nobody can copy one from the other.
   const seed = (index + 1) * 104729;
-  if (!twoPages(scheme, week, pages)) return monoPage(week.topic, eyebrow, `${goal}${rememberLine(week)}${levelOne(week, scheme, seed, 1, key)}${levelTwo(activity, key)}${task}${together(index)}${DONE}`, foot);
+  if (!twoPages(scheme, week, pages)) return monoPage(week.topic, eyebrow, `${goal}${rememberLine(week)}${levelOne(week, scheme, seed, 1, key)}${levelTwo(activity, key)}${task}${written ? '' : together(index)}${DONE}`, foot, true);
   return `${monoPage(week.topic, `${eyebrow} · Learn it`, `${goal}${remember(week, 'What I learned')}${levelOne(week, scheme, seed, 1, key)}${understand(activity, key)}
     ${together(index)}
-    <div class="ps-end"><div><b>How did it go? Colour one.</b><div>${FACES}</div></div><div><b>I still want to ask</b><i></i></div></div>`, foot)}
+    <div class="ps-end"><div><b>How did it go? Colour one.</b><div>${FACES}</div></div><div><b>I still want to ask</b><i></i></div></div>`, foot, true)}
   ${monoPage(week.topic, `${eyebrow} · Make it`, `${(activity.guide ? levelTwo(activity, key).replace(/<\/div>$/, `${ROOM}</div>`) : levelTwo(activity, key))}${task}${testTable(activity)}
     <div class="ac-line"><b>I showed it to</b><i class="ac-fill"></i><b>They said</b><i class="ac-fill" style="flex:2"></i></div>${DONE}`, foot)}`;
 }
@@ -173,10 +177,10 @@ function testPage(scheme: TermScheme, week: BookWeek, made: Made[], index: numbe
   const marks: Array<[string, number]> = guide ? [['It starts and works', 3], ['I made the change by myself', 3], ['I can say what each part does', 3], ['I can say one thing I would add', 2]]
     : [['I can show the finished work', 3], ['I made the change by myself', 3], ['I can say why I made it this way', 3], ['I can say what to do better', 2]];
   return monoPage(week.topic, eyebrow, `<div class="ps-name"><span>Name</span><i></i><span>Date</span><i></i><span class="tb-score">Score&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;/ 20</span></div>
-    ${part('Part 1: circle the right answer (1 mark each, 9 marks)', testQuestions(made.map((item) => item.week), scheme, (index + 1) * 15485863, key))}
-    ${part('Part 2: show your teacher (11 marks)', `<p>Open your work from “${esc(show.title)}”. ${esc(change)}</p>
+    ${part('Section A: circle the right answer (1 mark each, 9 marks)', testQuestions(made.map((item) => item.week), scheme, (index + 1) * 15485863, key))}
+    ${part('Section B: show your teacher (11 marks)', `<p>Open your work from “${esc(show.title)}”. ${esc(change)}</p>
       <table class="tb-marks"><tbody>${marks.map(([item, marks]) => `<td>${item} <b>(${marks}&nbsp;marks)</b></td><td><span class="done-box"></span></td>`).reduce((rows, cell, n) => rows + (n % 2 ? `${cell}</tr>` : `<tr>${cell}`), '')}</tbody></table>${key && show.guide ? `<p class="gd-key">What you should see: ${esc(show.guide.change[1])}</p>` : ''}`)}
-    ${part('What I will practise next', `<p>Circle the lessons you want to do again with a partner.</p>${pick([...new Set(made.slice(-6).map((item) => shortName(item.week)))])}<p>I will practise on: ${pickOne(['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'])}</p>`, 'ps-main')}`, foot);
+    ${part('What I will practise next', `<p>Circle the lessons you want to do again with a partner.</p>${pick([...new Set(made.slice(-6).map((item) => shortName(item.week)))])}<p>I will practise on: ${pickOne(['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'])}</p>`, 'ps-main')}`, foot, true);
 }
 
 /** The term project, built from the pieces the lessons made. */
@@ -186,17 +190,17 @@ function projectPage(week: BookWeek, made: Made[], eyebrow: string, foot: string
     ${part('1. Who is it for?', `${pick(['my family', 'younger children', 'my school', 'a shop', 'my friends'])}<p class="ac-see"><b>Example:</b> Mama Tee forgets who owes her money. Our app helps her by keeping the list.</p>${write('Their problem is')}${write('It helps them by')}`)}
     ${part('2. Which pieces will you use?', `<p>You already made these. Circle at least three, then open them and use them again.</p>${pick([...new Set(made.map((item) => item.activity.title))].slice(-10))}`)}
     ${part('3. Draw it, then build one part at a time', `<p class="ac-see"><b>Example:</b> First I build a box to type a name. It works when I type Ada and see Ada.</p><div class="tb-build"><div class="ac-box"><b>What people will see</b></div><div>${['First I build', 'It works when', 'Then I build', 'It works when', 'Last I build', 'It works when'].map((label) => write(label)).join('')}</div></div>`, 'ps-main')}
-    ${part('4. Test it with a real person', `<table class="tb-test"><thead><tr><th style="width:42%">Try this</th><th style="width:26%">It should do this</th><th>Did it? Circle one</th></tr></thead><tbody><tr><td>Give it to someone. Do not help them.</td><td>They know what to do</td><td>${pickOne(['yes', 'no, I will fix it'])}</td></tr><tr><td>Let them press or type the wrong thing</td><td>It does not stop working</td><td>${pickOne(['yes', 'no, I will fix it'])}</td></tr></tbody></table>${write('What I fixed after that')}`)}${doneBox()}`, foot);
+    ${part('4. Test it with a real person', `<table class="tb-test"><thead><tr><th style="width:42%">Try this</th><th style="width:26%">It should do this</th><th>Did it? Circle one</th></tr></thead><tbody><tr><td>Give it to someone. Do not help them.</td><td>They know what to do</td><td>${pickOne(['yes', 'no, I will fix it'])}</td></tr><tr><td>Let them press or type the wrong thing</td><td>It does not stop working</td><td>${pickOne(['yes', 'no, I will fix it'])}</td></tr></tbody></table>${write('What I fixed after that')}`)}${doneBox()}`, foot, true);
 }
 
 function weekPage(scheme: TermScheme, week: BookWeek, steps: TeamStep[], index: number, foot: string, choice: BookChoice, used: Activity[], made: Made[], since: Made[]): string {
-  const eyebrow = [week.label, week.starts, week.kind === 'lesson' ? '' : WEEK_KIND_LABELS[week.kind], steps.length ? `Team: ${steps.map((step) => step.label).join(', ')}` : ''].filter(Boolean).join(' · ');
+  const eyebrow = [week.label, week.kind === 'lesson' ? '' : WEEK_KIND_LABELS[week.kind], steps.length ? `Team: ${steps.map((step) => step.label).join(', ')}` : ''].filter(Boolean).join(' · ');
   if (week.kind === 'lesson') return lessonPages(scheme, week, index, eyebrow, foot, choice, used);
   // Many terms end with a project in the examination week.
   if (isProject(week)) return projectPage(week, made, eyebrow, foot);
   const taught = week.kind === 'exam' || !since.length ? made : since;
   if (taught.length) return testPage(scheme, week, taught, index, eyebrow, foot, !!choice.teacher);
-  return monoPage(week.topic, eyebrow, `${week.points.length ? `<div class="m-panel"><b>Get ready for these</b>${bullets(week.points, 6)}</div>` : ''}<div class="m-panel"><b>My questions for the teacher</b>${ruledLines(4)}</div>${doneBox()}`, foot);
+  return monoPage(week.topic, eyebrow, `${week.points.length ? `<div class="m-panel"><b>Get ready for these</b>${bullets(week.points, 6)}</div>` : ''}<div class="m-panel"><b>My questions for the teacher</b>${ruledLines(4)}</div>${doneBox()}`, foot, true);
 }
 
 /** The first page of the teacher's copy. The lesson guide on the Scheme of Work follows the same steps. */
@@ -233,31 +237,31 @@ function showPage(name: string, foot: string): string {
     <div class="m-panel tb-goal"><b>What we will change because of what people said</b>${ruledLines(3)}</div>`, foot);
 }
 
-/** The whole course on one page: three terms, one certificate. This book's terms are marked. */
+/** The whole course on one page: three parts, one certificate. This book's parts are marked. */
 function roadPage(scheme: TermScheme, session: readonly SessionTerm[], terms: BookTerm[]): string {
   const legs = session.map((term) => {
-    const here = terms.some((item) => item.number === term.number);
+    const inBook = terms.some((item) => item.number === term.number);
     const topics = term.weeks.filter((week) => week.kind === 'lesson' && !week.carried).map((week) => week.topic);
-    return `<div class="rd-leg"><span class="rd-n">${term.number}</span><div class="rd-body"><h3>${term.label}${here ? '<em>In this book</em>' : ''}</h3>
+    return `<div class="rd-leg"><span class="rd-n">${term.number}</span><div class="rd-body"><h3>${term.label}${inBook ? '<em>In this book</em>' : ''}</h3>
       ${topics.length ? `<ul>${topics.slice(0, 12).map((topic) => `<li>${esc(topic.length > 62 ? `${topic.slice(0, 60).trimEnd()}…` : topic)}</li>`).join('')}</ul>` : '<p>Your teacher will tell you these topics.</p>'}
-      <div class="ac-line"><b>My project this term</b><i class="ac-fill"></i></div>
-      <div class="rd-sign"><span class="done-box"></span><b>Term project shown</b><b>Teacher</b><i class="ac-fill"></i><b>Date</b><i class="ac-fill"></i></div></div></div>`;
+      <div class="ac-line"><b>My project</b><i class="ac-fill"></i></div>
+      <div class="rd-sign"><span class="done-box"></span><b>Project shown</b><b>Teacher</b><i class="ac-fill"></i><b>Date</b><i class="ac-fill"></i></div></div></div>`;
   }).join('');
-  return monoPage('My road to the certificate', scheme.courseTitle, `${says('One course, three terms. Finish each term, show your project and get it signed.')}
-    <div class="rd">${legs}<div class="rd-leg rd-end"><span class="rd-n">★</span><div class="rd-body"><h3>${esc(scheme.courseTitle)} certificate</h3><p>After all three terms are signed, the academy checks my results and my projects.</p></div></div></div>`, scheme.courseTitle);
+  return monoPage('My road to the certificate', scheme.courseTitle, `${says('One course, three parts. Finish each part, show your project and get it signed.')}
+    <div class="rd">${legs}<div class="rd-leg rd-end"><span class="rd-n">★</span><div class="rd-body"><h3>${esc(scheme.courseTitle)} certificate</h3><p>After all three parts are signed, the academy checks my results and my projects.</p></div></div></div>`, scheme.courseTitle);
 }
 
-/** Only in a book that reaches Third Term. It helps the check; it is not the certificate. */
-const readyPage = (scheme: TermScheme) => monoPage('Am I ready for my certificate?', scheme.courseTitle, `
-    <p class="m-lede">Fill this in with your teacher at the end of Third Term.</p>
-    <table class="tb-plan"><tbody>${['My First Term project works and I can explain it', 'My Second Term project works and I can explain it', 'My Third Term project works and I can explain it', 'I can read, find, write with help and write alone', 'My reports for all three terms are ready'].map((item) => `<tr><td colspan="2">${item}</td><td><span class="done-box"></span></td></tr>`).join('')}</tbody></table>
+/** Only in a book that reaches the last part. It helps the check; it is not the certificate. */
+const readyPage = (scheme: TermScheme, session: readonly SessionTerm[]) => monoPage('Am I ready for my certificate?', scheme.courseTitle, `
+    <p class="m-lede">Fill this in with your teacher at the end of ${session[session.length - 1].label}.</p>
+    <table class="tb-plan"><tbody>${[...session.map((term) => `My ${term.label} project works and I can explain it`), 'I can read, find, write with help and write alone', 'My reports for all three parts are ready'].map((item) => `<tr><td colspan="2">${item}</td><td><span class="done-box"></span></td></tr>`).join('')}</tbody></table>
     <table class="plog"><thead><tr><th>My three best projects</th><th>What it does</th><th>Who has used it</th></tr></thead><tbody>${'<tr><td></td><td></td><td></td></tr>'.repeat(3)}</tbody></table>
-    <div class="m-panel tb-goal"><b>What I can do now that I could not do in First Term</b>${ruledLines(4)}</div>
+    <div class="m-panel tb-goal"><b>What I can do now that I could not do when I started</b>${ruledLines(4)}</div>
     <div class="m-panel"><b>For the teacher</b><div class="ac-line"><span>Name and signature</span><i class="ac-fill"></i><span>Date</span><i class="ac-fill" style="flex:.4"></i></div></div>`, scheme.courseTitle);
 
 export function buildTermBookHTML(scheme: TermScheme, choice: BookChoice = {}): string {
   const terms = bookTerms(scheme, choice);
-  const span = terms.length > 1 ? `${terms[0].label} to ${terms[terms.length - 1].label}` : terms[0] && terms[0].number !== (choice.number ?? null) ? terms[0].label : scheme.termLabel;
+  const span = terms.length > 1 ? `${terms[0].label} to ${terms[terms.length - 1].label}` : terms[0] && terms[0].number !== (choice.number ?? null) ? terms[0].label : here(scheme);
   const cover = colourPage(`<div class="cov">
       ${coverTop(span)}
       <div class="cov-mid tb-mid">
@@ -333,6 +337,6 @@ ${cover}
 ${choice.teacher ? teachPage(scheme) : ''}
 ${withRoad(choice) ? roadPage(scheme, choice.session!, terms) : ''}
 ${inside}
-${withRoad(choice) && isLast(terms) ? readyPage(scheme) : ''}
+${withRoad(choice) && isLast(terms) ? readyPage(scheme, choice.session!) : ''}
 </body></html>`;
 }

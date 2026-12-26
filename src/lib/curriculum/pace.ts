@@ -22,7 +22,8 @@ export function crammedWeeks(weeks: readonly Week[], course = ''): { weeks: numb
   for (const row of [...weeks].sort((a, b) => Number(a.week) - Number(b.week))) {
     const topic = String(row.topic ?? row.title ?? '');
     if (!topic || weekKind(row as Record<string, unknown>, topic) !== 'lesson') continue;
-    const found = ideaFor({ topic, course }, 'older');
+    // "Loops Again" is practice, not a new idea.
+    const found = /\b(again|refresher|recap|revision)\b/i.test(topic) ? null : ideaFor({ topic, course }, 'older');
     const idea = found && BIG[found];
     if (idea && !run.some((item) => item.idea === idea)) { run.push({ week: Number(row.week), idea }); continue; }
     if (long()) break;

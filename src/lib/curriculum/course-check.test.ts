@@ -29,6 +29,7 @@ describe("checking a course before schools get it", () => {
 
   it("says when big ideas come one after another with no time to use them", () => {
     const term = (topics: string[]) => [{ term: 1, weeks: topics.map((topic, at) => lesson(at + 1, topic)) }];
+    expect(words(term(["Loops Again: Make a Times Table", "Functions Again: Make a Price Calculator", "Lists", "Lists: Make a Bill"]))).toEqual([]);
     expect(words(term(["Conditionals and Logic", "Loops", "Functions", "Our Quiz App"]))).toEqual([
       "Term 1 week 2: weeks 1, 2 and 3 each start a new big idea: decisions, loops and functions. Give each one two weeks",
     ]);

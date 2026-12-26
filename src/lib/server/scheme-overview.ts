@@ -1,5 +1,6 @@
 import { allRows, fetchRowsByIds } from '@/lib/supabase/fetch-all-rows';
 import { isClosedClass } from '@/lib/classes/naming';
+import { partOfPlan } from '@/lib/academic/course-part';
 import { byNeed, fromLastTerm, nextTermGaps, schemeCoverage, schemePosition, schemeWeeks, taughtWeeks, weeksLeftInTerm, type CoverageRow, type NextTermGap } from '@/lib/academic/term-scheme';
 
 /**
@@ -82,7 +83,8 @@ return {
     const gaps = nextTermGaps(used.filter((plan: any) => plan.term_id === now.id).map((plan: any) => ({
       courseId: plan.course_id, courseTitle: plan.courses?.title ?? 'This course',
       terms: terms.get(adopted.get(`${open.get(plan.class_id).school_id}:${plan.course_id}`)) ?? [],
-    })), next.term_number);
+      nextPart: partOfPlan(body.get(plan.id), now.term_number) + 1,
+    })));
     return { label: next.term_label as string, starts: next.start_date as string, gaps };
   }
 }

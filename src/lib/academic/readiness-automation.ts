@@ -9,7 +9,8 @@ import { humanEntryPoint, humanTermLabel, NOT_READY_REASONS, startPointNotSaved 
 import { DEFAULT_AUTO_GENERATE_SETTINGS } from '@/lib/academic/auto-generate-settings';
 import { decideEntryPoint } from '@/lib/academic/entry-point';
 import { catchUpNewSchools } from '@/lib/server/curriculum-upkeep';
-import { contentForTerm, moveClassesToOpenTerm, readyForTermPlan } from '@/lib/academic/term-turnover';
+import { moveClassesToOpenTerm, readyForTermPlan } from '@/lib/academic/term-turnover';
+import { classPart, contentForPart, partPlace } from '@/lib/academic/course-part';
 import {
   expandPlanWeeksForMeetings,
   policyFromClassSchool,
@@ -220,10 +221,20 @@ export async function runAcademicReadinessAutomation(
         continue;
       }
 
-      if (klass.term_id && !existing?.plan_data?.weeks?.length) {
+      const existingSchedule = await resolveOfficialDeliverySchedule(db, {
+        schoolId: klass.school_id,
+        classId: klass.id,
+        courseId,
+        releaseId: direction.id,
+      });
+      const place = klass.term_id ? await classPart(db, {
+        classId: klass.id, courseId, termId: klass.term_id, term: term ?? {}, planData: existing?.plan_data, schedule: existingSchedule, content: direction.content,
+      }) : null;
+
+      if (klass.term_id && place && !existing?.plan_data?.weeks?.length) {
         const notReady = await readyForTermPlan(db, {
-          classId: klass.id, courseId, termId: klass.term_id, content: direction.content, actorId: teacherId,
-          termLabel: humanTermLabel(Number(term?.term_number) || 1), termStart: term?.start_date ?? null,
+          classId: klass.id, termId: klass.term_id, content: direction.content, actorId: teacherId, place,
+          termStart: term?.start_date ?? null,
           periodStart: period?.starts_on ?? null, enrollmentType: one<any>(klass.academic_offerings)?.enrollment_type ?? null,
         });
         if (notReady) {
@@ -233,13 +244,6 @@ export async function runAcademicReadinessAutomation(
       }
 
       const schoolPolicy = policyFromClassSchool((klass as any).schools);
-
-      const existingSchedule = await resolveOfficialDeliverySchedule(db, {
-        schoolId: klass.school_id,
-        classId: klass.id,
-        courseId,
-        releaseId: direction.id,
-      });
 
       // Record where this school joined, rather than assuming it every run.
       //
@@ -325,7 +329,7 @@ export async function runAcademicReadinessAutomation(
         const currentSession = klass.term_id ? term?.academic_year ?? null : direction.academic_session;
         const mappedWeeks = expandPlanWeeksForMeetings(
           mapOfficialCurriculumToCalendarWeeks({
-            content: klass.term_id ? contentForTerm(direction.content, calendarTerm) : direction.content,
+            content: place ? contentForPart(direction.content, place.part) : direction.content,
             directionAcademicSession: direction.academic_session,
             currentAcademicSession: currentSession,
             calendarTerm,
@@ -342,14 +346,15 @@ export async function runAcademicReadinessAutomation(
           (mappedWeeks[0] as { official_position?: { programme_year?: number } } | undefined)
             ?.official_position?.programme_year,
         );
-        const programmeYear =
-          Number.isInteger(capturedYear) && capturedYear >= 1 ? capturedYear : undefined;
+        const programmeYear = place ? partPlace(place.part).year
+          : Number.isInteger(capturedYear) && capturedYear >= 1 ? capturedYear : undefined;
 
         const { mergePlanWithRelease } = await import('@/lib/academic/plan-from-release');
         const mergedData = mergePlanWithRelease({
           existingPlanData: currentPlanData as any,
           releaseContent: direction.content as any,
-          termLabel,
+          // The part of the course, not the school term: a school may join in any term.
+          termLabel: place ? `Term ${partPlace(place.part).term}` : termLabel,
           programmeYear,
         });
         const weeks = mergedData?.weeks ?? mappedWeeks;
@@ -370,6 +375,7 @@ export async function runAcademicReadinessAutomation(
             },
             starts_at_week: Number(schedule.entry_week_number) || 1,
             ...(programmeYear ? { curriculum_year: programmeYear } : {}),
+            ...(place && { course_part: place.part }),
             weeks,
           },
           metadata: {

@@ -4,7 +4,7 @@ import type { Idea } from '@/lib/practice/code-questions';
 import { mixed } from './activities';
 import { findGreyscaleViolations } from './greyscale';
 import { codeLines, GUIDED, lineMeaning } from './guided';
-import { lessonActivity, lessonBlocks, lessonGuide, planWeekGuide } from './lesson-guide';
+import { lessonActivity, lessonBlocks, lessonEnd, lessonGuide, planWeekGuide } from './lesson-guide';
 import { PUT_RIGHT } from './put-right';
 import { practiceWords } from './practice-sheet';
 import { buildTermBookHTML } from './term-book';
@@ -63,5 +63,13 @@ describe('one guide for a lesson, everywhere', () => {
     expect(teacher.match(/class="ps-right"/g)!.length).toBeGreaterThanOrEqual(9);
     expect(teacher).toContain('range(1, 8) and 7 * 200');
     expect(findGreyscaleViolations(teacher)).toEqual([]);
+  });
+
+  it('ends with what the lesson is named after, when the class task makes it', () => {
+    const activity = lessonActivity({ topic: 'Files: Make a Savings Book That Remembers', points: [] }, { className: 'JSS 2', courseTitle: 'Python for Beginners' });
+    const task = 'Level 1: Finish it. Level 2: Make a menu.';
+    expect(lessonEnd({ topic: 'Files: Make a Savings Book That Remembers', task }, activity)).toBe('A savings book that remembers.');
+    expect(lessonEnd({ topic: 'Bring It Together: Build My Own Catching Game', task }, activity)).toBe('Your own catching game.');
+    expect(lessonEnd({ topic: 'Files: Make a Savings Book That Remembers' }, activity)).toBe(activity.end);
   });
 });

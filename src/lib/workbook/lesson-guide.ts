@@ -45,6 +45,14 @@ export function lessonActivity(week: Lesson & { week?: number }, around: Around 
 export const termProject = (weeks: ReadonlyArray<Pick<SchemeWeek, 'kind' | 'topic'>> = []): string =>
   [...weeks].reverse().find((week) => week.kind === 'project' || /\bprojects?\b/i.test(week.topic))?.topic ?? '';
 
+/** "Files: Make a Savings Book That Remembers" with its own class task ends with that savings book, not with the page's own exercise. */
+export function lessonEnd(week: { topic: string; task?: string }, activity: Activity): string {
+  const made = /\blevel\s*2\b/i.test(week.task ?? '') && /:\s*(?:make|build)\s+((?:an?|my|our|the)\s.+)$/i.exec(week.topic)?.[1];
+  if (!made) return activity.end;
+  const plain = made.replace(/\b(?!AI\b)[A-Z]/g, (letter) => letter.toLowerCase()).replace(/^my\b/, 'your').replace(/^our\b/, 'your');
+  return `${plain[0].toUpperCase()}${plain.slice(1)}.`;
+}
+
 export type GuideStep = { minutes: number; title: string; words: string; code?: string; shows?: string; answer?: string; lines?: Array<[string, string]> };
 export type LessonGuide = { title: string; end: string; why?: string; use?: string; project: string; steps: GuideStep[]; one: string; two: string; stuck?: string };
 
@@ -82,7 +90,7 @@ export function lessonGuide(week: SchemeWeek, around: Around = {}): LessonGuide 
   }
   steps.push({ minutes: 10, title: 'Test and show', words: guide && !second ? 'They swap with a partner and try these. Then tick the books.' : 'They swap with a partner and say one good thing and one thing to change. Then tick the books.', ...(guide && !second && { lines: guide.tests }) });
   return {
-    title: activity.title, end: activity.end, why: activity.why, use: activity.use, project: termProject(around.weeks), steps, stuck: second ? undefined : guide?.stuck,
+    title: activity.title, end: lessonEnd(week, activity), why: activity.why, use: activity.use, project: termProject(around.weeks), steps, stuck: second ? undefined : guide?.stuck,
     one: written ? levels.one : guide ? `Do ${second ? 'step 1' : 'steps 1 to 3'} with help.${mixedClass ? ' Basic 1 stops after step 2.' : ''}` : levels.one,
     two: written ? levels.two : `Do every step alone.${task ? ` Then do the class task: ${task}` : ' Then help a partner without giving the answer.'}`,
   };

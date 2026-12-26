@@ -4,6 +4,7 @@
  * Teacher notes, answers and assignments stay with staff.
  */
 import { brandContact } from '@/config/brand';
+import { partLabel, partOf } from '@/lib/academic/course-part';
 import { calendarHasStarted, currentTermWeek } from '@/lib/academic/delivery-calendar';
 import { parseTermActivities, type TermActivityKind } from '@/lib/academic/school-programme-standing';
 
@@ -55,6 +56,8 @@ export interface TermScheme {
   schoolName: string;
   courseTitle: string;
   termLabel: string;
+  /** The part of the course this class is on. A holiday programme has none. */
+  part?: number;
   /** This week's number; null before the term starts and after the last week. */
   currentWeek: number | null;
   state: 'not_started' | 'running' | 'finished' | 'undated';
@@ -217,10 +220,10 @@ export function schemeSummary(weeks: readonly SchemeWeek[]): string {
 
 type Edition = { id: string; terms: readonly unknown[] } | null | undefined;
 
-/** The topics an edition holds for one term. */
-export function editionWeeks(content: unknown, term: number): Record<string, unknown>[] {
+/** The topics an edition holds for one part of the course. */
+export function editionWeeks(content: unknown, part: number): Record<string, unknown>[] {
   const terms = (content as { terms?: unknown } | null)?.terms;
-  const found = Array.isArray(terms) ? terms.find((row) => Number(row?.term) === term) : null;
+  const found = Array.isArray(terms) ? terms.find((row) => partOf(row?.year, row?.term) === part) : null;
   return Array.isArray(found?.weeks) ? found.weeks : [];
 }
 
@@ -237,7 +240,8 @@ function topicsThatDiffer(mine: readonly unknown[], theirs: readonly unknown[]):
  * the office decides when a curriculum is released, and a class keeps the edition it began with.
  */
 export function schemeNotes(input: {
-  termNumber: number;
+  /** The part of the course this class is on. 0 for a programme with no parts. */
+  part: number;
   weeks: readonly SchemeWeek[];
   planReleaseId: string | null;
   planTopics: readonly unknown[];
@@ -248,20 +252,19 @@ export function schemeNotes(input: {
   const notes: string[] = [];
   const edited = input.weeks.filter((week) => week.edited).map((week) => week.week);
   if (edited.length) notes.push(`Changed for this class only: week ${edited.join(', ')}.`);
-  const adopted = input.adopted ? editionWeeks({ terms: input.adopted.terms }, input.termNumber) : [];
+  const adopted = input.adopted ? editionWeeks({ terms: input.adopted.terms }, input.part) : [];
   if (input.adopted && input.adopted.id !== input.planReleaseId && adopted.length) {
     const n = topicsThatDiffer(input.planTopics, adopted);
     if (n) notes.push(`This class is still on the edition it started the term with. The one your school uses now has ${adopted.length} weeks, and ${n} ${n === 1 ? 'topic is' : 'topics are'} different. It moves to that one when its next term’s plan is made.`);
   }
-  if (input.forOffice && input.adopted && input.termNumber) {
-    const names = ['First Term', 'Second Term', 'Third Term'];
-    const next = input.termNumber + 1;
-    if (next <= 3 && !editionWeeks({ terms: input.adopted.terms }, next).length) {
-      notes.push(`The released curriculum has no ${names[next - 1]} topics. Release them in the curriculum builder before ${names[next - 1]}, or this class will have no topics.`);
+  if (input.forOffice && input.adopted && input.part) {
+    const next = input.part + 1;
+    if (input.part % 3 && !editionWeeks({ terms: input.adopted.terms }, next).length) {
+      notes.push(`The released course has no ${partLabel(next)}. Release it in the curriculum builder before next term, or this class will have no topics.`);
     }
-    const main = editionWeeks(input.main, input.termNumber);
+    const main = editionWeeks(input.main, input.part);
     const n = adopted.length && main.length ? topicsThatDiffer(adopted, main) : 0;
-    if (n) notes.push(`The main curriculum has ${n} ${n === 1 ? 'topic' : 'topics'} for this term that ${n === 1 ? 'is' : 'are'} not released yet. Classes do not see ${n === 1 ? 'it' : 'them'} until you release it.`);
+    if (n) notes.push(`The main curriculum has ${n} ${n === 1 ? 'topic' : 'topics'} for this part that ${n === 1 ? 'is' : 'are'} not released yet. Classes do not see ${n === 1 ? 'it' : 'them'} until you release it.`);
   }
   return notes;
 }
@@ -373,11 +376,11 @@ export interface CoverageRow {
 /** A course whose released curriculum stops before the next term, and how many classes that holds up. */
 export interface NextTermGap { courseId: string; courseTitle: string; classes: number }
 
-/** Courses with nothing released for the next term, worst first. */
-export function nextTermGaps(classes: readonly { courseId: string; courseTitle: string; terms: unknown }[], nextTerm: number): NextTermGap[] {
+/** Courses with nothing released for the part each class does next, worst first. A finished course is not a gap. */
+export function nextTermGaps(classes: readonly { courseId: string; courseTitle: string; terms: unknown; nextPart: number }[]): NextTermGap[] {
   const gaps = new Map<string, NextTermGap>();
   for (const row of classes) {
-    if (editionWeeks({ terms: row.terms }, nextTerm).length) continue;
+    if (row.nextPart % 3 === 1 || editionWeeks({ terms: row.terms }, row.nextPart).length) continue;
     const gap = gaps.get(row.courseId) ?? { courseId: row.courseId, courseTitle: row.courseTitle, classes: 0 };
     gap.classes += 1;
     gaps.set(row.courseId, gap);

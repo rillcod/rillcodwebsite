@@ -14,7 +14,7 @@ describe('what a release would do', () => {
     const rows = releaseTermRows(MAIN, () => content(['Sprites', 'Old loops']), 2);
     expect(rows.map((row) => [row.term, row.state, row.past])).toEqual([[1, 'changed', true], [2, 'new', false], [3, 'new', false]]);
     expect(releaseStep(rows, 2, 0)).toBe('release');
-    expect(releaseNote(rows)).toBe('Second Term: 2 weeks added. Third Term: 1 week added.');
+    expect(releaseNote(rows)).toBe('Part 2: 2 weeks added. Part 3: 1 week added.');
   });
 
   it('asks for nothing when only an earlier term is different', () => {
@@ -28,7 +28,7 @@ describe('what a release would do', () => {
     expect(releaseTermRows({ terms: [{ term: 1, weeks: [{ week: 1, topic: 'Sprites' }] }] }, () => released, 1)[0].state).toBe('same');
     const richer = releaseTermRows({ terms: [{ term: 1, weeks: [{ week: 1, topic: 'Sprites', activity: 'Draw' }] }] }, () => released, 1);
     expect(richer[0]).toMatchObject({ state: 'changed', details: 1, topics: [] });
-    expect(releaseNote(richer)).toBe('First Term: 1 week improved.');
+    expect(releaseNote(richer)).toBe('Part 1: 1 week improved.');
   });
 
   it('stops a release that would take topics away from schools', () => {
@@ -44,13 +44,13 @@ describe('what a release would do', () => {
   it('keeps each year of a longer course apart', () => {
     const main = { terms: [{ year: 1, term: 1, weeks: weeks('A') }, { year: 2, term: 1, weeks: weeks('B') }] };
     const rows = releaseTermRows(main, () => ({ terms: [{ year: 1, term: 1, weeks: weeks('A') }] }), 1);
-    expect(rows.find((row) => row.year === 2)).toMatchObject({ state: 'new', label: 'Year 2, First Term', past: false });
+    expect(rows.find((row) => row.year === 2)).toMatchObject({ state: 'new', label: 'Part 4', past: false });
   });
 
   it('names what is really changing in the headline', () => {
     const rows = releaseTermRows(MAIN, () => content(['Sprites', 'Loops'], ['Games', 'Scores'], ['Old']), 2);
     const base = { termLabel: 'Second Term', session: '2026/2027', starts: '2027-01-08', running: false, note: releaseNote(rows), rows, schools: { without: [] } };
-    expect(releaseHeadline({ ...base, step: 'release' })).toEqual({ title: 'Third Term has changes to release', words: 'Second Term 2026/2027 starts 8 January. Third Term: 1 topic changed.' });
+    expect(releaseHeadline({ ...base, step: 'release' })).toEqual({ title: 'Part 3 has changes to release', words: 'Second Term 2026/2027 starts 8 January. Part 3: 1 topic changed.' });
   });
 });
 

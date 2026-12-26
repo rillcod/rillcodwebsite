@@ -6,14 +6,14 @@ import { bookTerms, buildTermBookHTML, termBookCost } from './term-book';
 
 const weeks = (name: string, n = 3) => Array.from({ length: n }, (_, i) => ({ week: i + 1, topic: `${name} loops ${i + 1}`, subtopics: ['Repeat a step', 'Count the steps'] }));
 const course = { terms: [{ term: 1, weeks: weeks('Released one') }, { term: 2, weeks: weeks('Released two') }, { year: 2, term: 3, weeks: weeks('Next year') }] };
-const base = { year: 1, starts: { 1: '2026-09-07' }, own: [{ term: 1, planData: { weeks: weeks('Own one') } }], released: [course] };
+const base = { year: 1, own: [{ term: 1, planData: { weeks: weeks('Own one') } }], released: [course] };
 
 describe('the terms of one course for a session', () => {
   it('uses the class’s own plan, then the released course, and never another year or term', () => {
     expect(sessionTerms(base).map((term) => [term.source, term.weeks[0]?.topic])).toEqual([['class', 'Own one loops 1'], ['released', 'Released two loops 1'], ['none', undefined]]);
   });
   it('marks a term that is only a draft', () => {
-    expect(sessionTerms({ ...base, draft: { terms: [{ term: 3, weeks: weeks('Draft three') }] } })[2]).toMatchObject({ source: 'draft', label: 'Third Term' });
+    expect(sessionTerms({ ...base, draft: { terms: [{ term: 3, weeks: weeks('Draft three') }] } })[2]).toMatchObject({ source: 'draft', label: 'Part 3' });
   });
 });
 
@@ -39,6 +39,11 @@ describe('choosing a book', () => {
       expect(html).toContain('My road to the certificate');
       expect(findGreyscaleViolations(html)).toEqual([]);
     }
+    // Schools join in any term, so the book names no term and prints no date.
+    const whole = buildTermBookHTML(scheme, { session, number: 1, terms: [1, 2, 3] });
+    expect(whole).not.toMatch(/(First|Second|Third) Term|\b\d{1,2} (Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sept?|Oct|Nov|Dec)\b/);
+    expect(whole).toContain('Due date');
+    expect(whole).toContain('Part 3');
     expect(buildTermBookHTML(scheme, { session, number: 1, terms: [2] })).not.toContain('Week 1: Own one');
   });
   it('leaves out only the lessons that were unticked', () => {

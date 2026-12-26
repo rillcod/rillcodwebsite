@@ -84,10 +84,11 @@ export function doneBox(): string {
 export const coverTop = (label: string) => `<div class="cov-top"><div class="cov-brand"><i class="logo"></i><span>${esc(brandContact.displayName)}<small>${esc(brandContact.tagline)}</small></span></div><div class="cov-year">${esc(label)}</div></div>`;
 export const COVER_WEB = `<p class="cov-web">${esc(brandContact.web)} · ${esc(brandContact.phone)}</p>`;
 
-export function monoPage(title: string, eyebrow: string, body: string, footer: string): string {
+/** `due`: a line for the teacher to write or stamp the due date. No date is printed, so the page fits any school. */
+export function monoPage(title: string, eyebrow: string, body: string, footer: string, due = false): string {
   return `<section class="page page-mono"><i class="logo m-mark"></i>
     <header class="m-head">
-      <span class="m-eyebrow">${esc(eyebrow)}</span>
+      ${due ? `<div class="m-top"><span class="m-eyebrow">${esc(eyebrow)}</span><span class="m-due">Due date<i></i></span></div>` : `<span class="m-eyebrow">${esc(eyebrow)}</span>`}
       <h2 class="m-title">${esc(title)}</h2>
     </header>
     <div class="m-body">${body}</div>
@@ -415,6 +416,7 @@ export const STYLES = `
   .page-mono > .m-mark { position: absolute; left: 50%; top: 50%; width: 105mm; transform: translate(-50%, -50%); opacity: .04; }
   .m-foot b { display: flex; align-items: center; gap: 1.5mm; font-weight: 600; white-space: nowrap; } .m-logo { height: 6mm; margin: -1mm 0; }
   .m-head { border-bottom: 2px solid #000000; padding-bottom: 3mm; margin-bottom: 6mm; }
+  .m-top { display: flex; align-items: flex-end; justify-content: space-between; gap: 4mm; } .m-due { display: flex; align-items: flex-end; gap: 2mm; font-size: 10.5pt; font-weight: 700; white-space: nowrap; } .m-due i { width: 32mm; border-bottom: 1.5px solid #000000; }
   .m-eyebrow {
     display: block; font-size: 10pt; font-weight: 700; letter-spacing: .14em;
     text-transform: uppercase; color: #555555;

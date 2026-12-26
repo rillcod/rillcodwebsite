@@ -71,9 +71,9 @@ describe('scheme of work and the main curriculum', () => {
 
   it('tells the office when the class, the released edition and the main curriculum differ', () => {
     const terms = [{ term: 1, weeks: [{ topic: 'Variables' }, { topic: 'Lists' }] }];
-    const input = { termNumber: 1, weeks: [], planReleaseId: 'old', planTopics: [{ topic: 'Variables' }, { topic: 'Loops' }], adopted: { id: 'new', terms }, main: { terms: [{ term: 1, weeks: [{ topic: 'Sets' }, { topic: 'Lists' }] }] } };
+    const input = { part: 1, weeks: [], planReleaseId: 'old', planTopics: [{ topic: 'Variables' }, { topic: 'Loops' }], adopted: { id: 'new', terms }, main: { terms: [{ term: 1, weeks: [{ topic: 'Sets' }, { topic: 'Lists' }] }] } };
     expect(schemeNotes({ ...input, forOffice: true })).toHaveLength(3);
-    expect(schemeNotes({ ...input, forOffice: true })[1]).toContain('no Second Term topics');
+    expect(schemeNotes({ ...input, forOffice: true })[1]).toContain('no Part 2');
     expect(schemeNotes({ ...input, forOffice: false })).toHaveLength(1);
     expect(schemeNotes({ ...input, planReleaseId: 'new', forOffice: false })).toEqual([]);
   });

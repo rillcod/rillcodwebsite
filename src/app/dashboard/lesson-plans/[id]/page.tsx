@@ -4,6 +4,7 @@
 import { useState, useEffect, useCallback, useMemo } from "react";
 import { useParams, useRouter, useSearchParams } from "next/navigation";
 import Link from "next/link";
+import { partOfPlan, partPlace } from "@/lib/academic/course-part";
 import {
   buildClassTeachingHref,
   buildCurriculumHref,
@@ -169,7 +170,7 @@ function buildPlanWeekCreateLessonUrl(opts: {
   const hasTerms = Array.isArray(content?.terms) && content!.terms!.length > 0;
 
   if (plan.curriculum_version_id && plan.course_id && hasTerms) {
-    const tn = inferTermNumberFromPlanTerm(plan.term);
+    const tn = partPlace(partOfPlan(plan.plan_data, inferTermNumberFromPlanTerm(plan.term))).term;
     const cy = plan.plan_data?.curriculum_year ?? 1;
     const syWeek = findSyllabusWeek(content, tn, w.week, cy);
     const lp = syWeek?.lesson_plan;

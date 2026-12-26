@@ -7,7 +7,7 @@
  */
 import { openTerm, type TurnoverTerm } from '@/lib/academic/school-terms';
 import { isClosedClass } from '@/lib/classes/naming';
-import { planDataForTerm, termNumberFrom, type ReleaseContent } from '@/lib/academic/plan-from-release';
+import { courseHasPart, noPartYet, type ClassPart } from '@/lib/academic/course-part';
 import { allRows } from '@/lib/supabase/fetch-all-rows';
 import { schoolCalendarDate } from '@/lib/timetable/sessions-from-slots';
 
@@ -61,51 +61,17 @@ export async function matchPeriodToTerm(
   if (error) throw new Error(error.message);
 }
 
-/** Whether the released curriculum has topics of its own for this term. */
-export function releaseCoversTerm(content: unknown, termLabel: string, programmeYear?: number | null): boolean {
-  const wanted = termNumberFrom(termLabel);
-  const found = planDataForTerm(content as ReleaseContent, termLabel, programmeYear);
-  return !!found && (wanted === null || found.source_term === undefined || found.source_term === wanted);
-}
-
-/**
- * True when the release has nothing for this term and the class has already been through an
- * earlier one, so filling the gap would teach the same topics twice. A class that is only now
- * starting still begins at the beginning.
- */
-export async function wouldRepeatTopics(
-  db: DbClient,
-  input: { classId: string; courseId: string; termId: string | null; termLabel: string; content: unknown; programmeYear?: number | null },
-): Promise<boolean> {
-  if (!input.termId || releaseCoversTerm(input.content, input.termLabel, input.programmeYear)) return false;
-  const { data, error } = await db.from('lesson_plans').select('id').eq('class_id', input.classId).eq('course_id', input.courseId)
-    .not('term_id', 'is', null).neq('term_id', input.termId).limit(1);
-  if (error) throw new Error(error.message);
-  return (data ?? []).length > 0;
-}
-
-/** Only this term's topics, or the first ones when the class is just starting. */
-export function contentForTerm<T extends Record<string, unknown>>(content: T, termNumber: number | null | undefined): T {
-  const terms = Array.isArray(content?.terms) ? (content.terms as any[]) : [];
-  const filled = terms.filter((term) => Array.isArray(term?.weeks) && term.weeks.length > 0);
-  if (!termNumber || filled.length < 2) return content;
-  const own = filled.filter((term) => Number(term.term) === Number(termNumber));
-  return { ...content, terms: own.length ? own : filled.slice(0, 1) };
-}
-
 /**
  * The one check before any new term plan is made, by the daily job or by a person.
- * Returns why it cannot be made, or null when the class is ready for it.
+ * Returns why it cannot be made, or null when the class is ready for it. A class that has begun
+ * the course is never given old topics to fill a gap; one that is only starting begins at the beginning.
  */
 export async function readyForTermPlan(db: DbClient, input: {
-  classId: string; courseId: string; termId: string | null; termLabel: string; termStart: string | null;
-  periodStart: string | null; enrollmentType: string | null; actorId: string | null; content: unknown;
+  classId: string; termId: string | null; termStart: string | null; periodStart: string | null;
+  enrollmentType: string | null; actorId: string | null; content: unknown; place: ClassPart;
 }): Promise<string | null> {
   if (!input.termId) return null;
-  if (await wouldRepeatTopics(db, input)) return noTopicsYet(input.termLabel);
+  if (input.place.begun && !courseHasPart(input.content, input.place.part)) return noPartYet(input.place.part);
   await matchPeriodToTerm(db, input);
   return null;
 }
-
-export const noTopicsYet = (termLabel: string) =>
-  `The released curriculum has no ${termLabel} topics yet. Release them in the curriculum builder and this class is set up by itself.`;

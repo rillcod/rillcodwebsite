@@ -1,4 +1,5 @@
 import { findTerm, weekDraft, yearOf, type WeekDraft, type WeekPlace } from "./week-edit";
+import { partName } from '@/lib/academic/course-part';
 import { STEPS_RULE } from "@/lib/practice/steps";
 import { isCheckWeek, levelGuide, sameTopic } from "./written-term";
 
@@ -11,7 +12,6 @@ import { isCheckWeek, levelGuide, sameTopic } from "./written-term";
 export type WeekAsk = "fill" | "new";
 
 type Loose = Record<string, any>;
-const TERM = ["", "First Term", "Second Term", "Third Term"];
 const LIST_KEYS = ["points", "goals", "teacher", "learners", "materials", "covers", "questions", "prepare"] as const;
 const TEXT_KEYS = ["classWork", "check", "homework"] as const;
 
@@ -36,7 +36,7 @@ export function weekPrompt(input: { content: Loose; course: string; place: WeekP
   const typed = ask === "fill" ? Object.entries(draft).filter(([key, value]) => key !== "topic" && value.trim()) : [];
   return [
     `Course: ${input.course}. Learners: ${grade || "not said"}. ${levelGuide(grade)}`,
-    `This is Year ${place.year}, ${TERM[place.term] ?? `part ${place.term}`}, week ${place.week}. The weeks of this term:`,
+    `This is ${partName(place.term, place.year)} of the course, week ${place.week}. The weeks of this part:`,
     ...((term?.weeks ?? []) as Loose[]).map((week) => `  Week ${week.week}: ${topicOf(week)}${Number(week.week) === place.week ? "  <- this week" : ""}`),
     ask === "new"
       ? `Choose a DIFFERENT topic for this week instead of "${draft.topic}". It must follow from the week before and lead to the week after. Do not use any of these topics again: ${others.join(" | ") || "none"}.`

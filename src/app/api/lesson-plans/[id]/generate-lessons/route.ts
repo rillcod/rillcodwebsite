@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createClient as createServerClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
+import { partOfPlan, partPlace } from "@/lib/academic/course-part";
 import { canonicalPlanCurriculum } from "@/lib/curriculum/official-direction";
 
 export const dynamic = "force-dynamic";
@@ -258,7 +259,7 @@ export async function POST(
       undefined;
     const courseName =
       (plan!.courses as { title?: string | null } | null)?.title || undefined;
-    const termNum = inferTermNumberFromPlanTerm(plan!.term);
+    const termNum = partPlace(partOfPlan(plan!.plan_data, inferTermNumberFromPlanTerm(plan!.term))).term;
 
     return createSSEResponse(async (emit) => {
       let generated = 0;

@@ -69,18 +69,18 @@ export function ActivityBook({ scheme, onClose }: { scheme: TermScheme; onClose:
         </div>
         <div className="min-h-0 flex-1 overflow-y-auto lg:grid lg:grid-cols-[22rem_1fr] lg:overflow-hidden">
           <div className="space-y-5 p-4 text-sm lg:overflow-y-auto">
-            {problem && <div role="alert" className="space-y-2"><p className="font-semibold">{problem} You can still make this term’s book.</p><button type="button" onClick={() => void load()} className={chip(false)}>Try again</button></div>}
-            {!session && !problem && <p role="status">Finding the terms of this course…</p>}
+            {problem && <div role="alert" className="space-y-2"><p className="font-semibold">{problem} You can still make the book for the part this class is on.</p><button type="button" onClick={() => void load()} className={chip(false)}>Try again</button></div>}
+            {!session && !problem && <p role="status">Finding the parts of this course…</p>}
             {terms.length > 0 && (
               <fieldset className="space-y-2">
-                <legend className="mb-2 font-semibold">Which terms?</legend>
+                <legend className="mb-2 font-semibold">Which parts?</legend>
                 <div className="flex flex-wrap gap-2">
                   {terms.map((term) => <button key={term.number} type="button" aria-pressed={chosen.includes(term.number)} disabled={!ready.includes(term.number)} onClick={() => toggle(term.number)} className={chip(chosen.includes(term.number))}>{term.label}</button>)}
-                  {ready.length > 1 && <button type="button" aria-pressed={whole} onClick={() => setPicked(whole && now ? [now] : ready)} className={chip(whole)}>{ready.length === 3 ? 'Whole session' : 'All ready terms'}</button>}
+                  {ready.length > 1 && <button type="button" aria-pressed={whole} onClick={() => setPicked(whole && now ? [now] : ready)} className={chip(whole)}>{ready.length === 3 ? 'Whole course' : 'All ready parts'}</button>}
                 </div>
                 {terms.some((term) => !ready.includes(term.number)) && <p className="text-muted-foreground">{terms.filter((term) => !ready.includes(term.number)).map((term) => term.label).join(' and ')}: topics are not released yet.</p>}
                 {drafts.length > 0 && <p className="rounded-xl border border-amber-500/40 bg-amber-500/10 p-3"><strong>{drafts.join(' and ')} is not released yet.</strong> Topics may still change, so release it before you print for learners.</p>}
-                {again.length > 0 && <p className="rounded-xl border border-amber-500/40 bg-amber-500/10 p-3"><strong>{again.join(' and ')} repeats lessons from an earlier term.</strong> Ask the office to release the new topics before you print.</p>}
+                {again.length > 0 && <p className="rounded-xl border border-amber-500/40 bg-amber-500/10 p-3"><strong>{again.join(' and ')} repeats lessons from an earlier part.</strong> Ask the office to release the new topics before you print.</p>}
               </fieldset>
             )}
             <fieldset>

@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, useEffect, useCallback, useMemo, useRef } from "react";
+import { partName } from '@/lib/academic/course-part';
 import { useAuth } from "@/contexts/auth-context";
 import { useAcademicYear } from "@/contexts/academic-year-context";
 import { useSearchParams } from "next/navigation";
@@ -80,9 +81,9 @@ import { describeWriting, getCurriculumGenerationDefaults } from "@/lib/curricul
 
 // Nigerian term labels
 const TERM_LABEL: Record<number, string> = {
-  1: "First Term",
-  2: "Second Term",
-  3: "Third Term",
+  1: "Part 1",
+  2: "Part 2",
+  3: "Part 3",
 };
 
 // Returns the programme-internal term number given the national term and the term when the programme started.
@@ -329,7 +330,7 @@ export default function CurriculumPage() {
   // ── Small windows and menus ──
   const [showMenu, setShowMenu] = useState(false);
   /** The course details being changed, or null when that form is closed. */
-  const [details, setDetails] = useState<{ title: string; start: number; note: string } | null>(null);
+  const [details, setDetails] = useState<{ title: string; note: string } | null>(null);
   /** The school chosen for a copy of its own, or null when that window is closed. */
   const [copyFor, setCopyFor] = useState<string | null>(null);
   /** Words waiting in the week window, such as a review of something learners found hard. */
@@ -1359,7 +1360,6 @@ export default function CurriculumPage() {
       (content) => ({
         ...content,
         description: details.note.trim() || null,
-        metadata: { ...content.metadata, program_start_term: details.start },
         terms: content.terms.map((t) =>
           title && yearOf(t) === activeYear && t.term === activeTerm ? { ...t, title } : t
         ),
@@ -1724,13 +1724,11 @@ export default function CurriculumPage() {
     () => curriculum?.content?.terms ?? [],
     [curriculum?.content?.terms]
   );
-  // School courses follow the three school terms. Online, bootcamp and self-paced courses
-  // have parts of their own and must not be called terms.
+  // Every course is counted in parts: a school may join in any term.
   const loadedFormat = String(curriculum?.content?.metadata?.format ?? "school");
   const isCohortFormat = ["online", "bootcamp", "selfpaced"].includes(loadedFormat);
-  const unitNoun = isCohortFormat ? "Part" : "Term";
-  const unitLabel = (term: { term: number; title?: string }): string => {
-    if (!isCohortFormat) return TERM_LABEL[term.term] ?? `Term ${term.term}`;
+    const unitLabel = (term: { term: number; title?: string }): string => {
+    if (!isCohortFormat) return partName(term.term, programmeYear);
     const title = term.title?.trim().replace(/^(Week|Module|Part|Phase)\s+\d+\s*\W+\s*/i, "");
     return title ? `Part ${term.term}: ${title}` : `Part ${term.term}`;
   };
@@ -1852,8 +1850,7 @@ export default function CurriculumPage() {
     return week?.topic ? [String(week.topic)] : [];
   });
   const thingsToCheck = checkCourse(curriculum?.content, (place) => {
-    const part = isCohortFormat ? `Part ${place.term}` : TERM_LABEL[place.term] ?? `Term ${place.term}`;
-    return `${place.year > 1 ? `Year ${place.year}, ` : ""}${part}, week ${place.week}`;
+    return `${isCohortFormat ? `Part ${place.term}` : partName(place.term, place.year)}, week ${place.week}`;
   }, selectedCourse?.title);
   const taughtCount = tracking.filter((t) => t.status === "completed").length;
 
@@ -1862,7 +1859,7 @@ export default function CurriculumPage() {
       ? `Only for ${curriculum.schools?.name ?? "one school"}`
       : "For all schools",
     yearsAvailable.length > 1 ? `${yearsAvailable.length} years` : "",
-    `${allTerms.length} ${unitNoun.toLowerCase()}${allTerms.length === 1 ? "" : "s"}, ${weekTotal} weeks`,
+    `${allTerms.length} part${allTerms.length === 1 ? "" : "s"}, ${weekTotal} weeks`,
     taughtCount > 0 ? `${taughtCount} ${taughtCount === 1 ? "week" : "weeks"} taught` : "",
   ].filter(Boolean);
 
@@ -1909,7 +1906,7 @@ export default function CurriculumPage() {
 
   const readyTerms = selectedTerms.map((term) => ({
     term,
-    name: programmeYear > 1 ? `Year ${programmeYear}, ${TERM_LABEL[term]}` : TERM_LABEL[term],
+    name: partName(term, programmeYear),
     plan: readyRows.rows
       ? readyTerm(readyRows.rows, {
           programId: selectedProgram?.id,
@@ -2434,10 +2431,8 @@ export default function CurriculumPage() {
                                   role="menuitem"
                                   onClick={() => {
                                     setShowMenu(false);
-                                    const start = Number(curriculum.content.metadata?.program_start_term);
                                     setDetails({
                                       title: currentTermData?.title || (currentTermData ? unitLabel(currentTermData) : ""),
-                                      start: [1, 2, 3].includes(start) ? start : 1,
                                       note: curriculum.content.description ?? "",
                                     });
                                   }}
@@ -2695,29 +2690,13 @@ export default function CurriculumPage() {
                     >
                       {currentTermData && (
                         <label className="text-sm font-bold text-foreground">
-                          Name of this {unitNoun.toLowerCase()}
+                          Name of this part
                           <input
                             autoFocus
                             value={details.title}
                             onChange={(e) => setDetails({ ...details, title: e.target.value })}
                             className={`mt-1.5 min-h-11 font-normal ${INPUT_CLS}`}
                           />
-                        </label>
-                      )}
-                      {!isCohortFormat && (
-                        <label className="text-sm font-bold text-foreground">
-                          The course begins in
-                          <select
-                            value={details.start}
-                            onChange={(e) => setDetails({ ...details, start: Number(e.target.value) })}
-                            className={`mt-1.5 min-h-11 font-normal ${SELECT_CLS}`}
-                          >
-                            {[1, 2, 3].map((term) => (
-                              <option key={term} value={term}>
-                                {TERM_LABEL[term]}
-                              </option>
-                            ))}
-                          </select>
                         </label>
                       )}
                       <label className="text-sm font-bold text-foreground sm:col-span-2">
@@ -2758,7 +2737,7 @@ export default function CurriculumPage() {
                         {term.objectives?.length > 0 && activeTerm !== 0 && (
                           <details className="group px-1 text-sm">
                             <summary className="flex min-h-9 cursor-pointer list-none items-center gap-1 text-muted-foreground [&::-webkit-details-marker]:hidden">
-                              What learners gain this {unitNoun.toLowerCase()}{" "}
+                              What learners gain this part{" "}
                               <span className="font-bold text-primary group-open:hidden">Show</span>
                               <span className="hidden font-bold text-primary group-open:inline">Hide</span>
                             </summary>
@@ -3517,36 +3496,6 @@ export default function CurriculumPage() {
                         </p>
                       </div>
                     </div>
-                    <div>
-                      <label className="text-sm font-semibold text-foreground block mb-1.5">
-                        The course begins in
-                      </label>
-                      <select
-                        value={programStartTerm}
-                        onChange={(e) => {
-                          const pst = Number(e.target.value);
-                          setProgramStartTerm(pst);
-                          // For first generation, auto-select the national term that equals Prog.T1 Foundations
-                          if (!curriculum?.content?.terms?.length)
-                            setSelectedTerms([pst]);
-                        }}
-                        className={SELECT_CLS}
-                      >
-                        <option value={1}>First Term, September (usual)</option>
-                        <option value={2}>
-                          Second Term, January
-                        </option>
-                        <option value={3}>
-                          Third Term, May
-                        </option>
-                      </select>
-                      {programStartTerm !== 1 && (
-                        <p className="mt-1.5 text-xs leading-5 text-amber-700 dark:text-amber-300">
-                          The first lessons will be in {TERM_LABEL[programStartTerm]}.
-                        </p>
-                      )}
-                    </div>
-
                       </div>
                     )}
                 {isAdmin && (

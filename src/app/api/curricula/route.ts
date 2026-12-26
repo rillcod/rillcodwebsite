@@ -80,30 +80,14 @@ const CURRICULUM_MODEL_PREFERENCES = [
   "google/gemini-2.0-flash-lite-001", // Emergency fallback
 ];
 
-const TERM_NAME: Record<number, string> = { 1: "First Term", 2: "Second Term", 3: "Third Term" };
+const TERM_NAME: Record<number, string> = { 1: "Part 1", 2: "Part 2", 3: "Part 3" };
 
-const NG_TERM_LABEL: Record<number, string> = {
-  1: "First Term (Sept–Dec)",
-  2: "Second Term (Jan–Apr)",
-  3: "Third Term (May–Aug)",
+// What each part is for. Every class takes them in this order, whichever school term it joins in.
+const PART_THEMES: Record<number, string> = {
+  1: "Foundations — core concepts, vocabulary, and introductory hands-on projects",
+  2: "Application — deeper skills, guided builds, and collaborative projects",
+  3: "Innovation — real-world capstone projects, peer presentations, and independent problem-solving",
 };
-
-// Theme assigned to each national term depends on which term the programme started.
-// programStartTerm is the national term number where "Year 1 begins" for this school.
-function resolveTermThemes(programStartTerm: number): Record<number, string> {
-  const THEMES = [
-    "Foundations — core concepts, vocabulary, and introductory hands-on projects",
-    "Application — deeper skills, guided builds, and collaborative projects",
-    "Innovation — real-world capstone projects, peer presentations, and independent problem-solving",
-  ];
-  // Rotate so that national term `programStartTerm` gets theme index 0 (Foundations)
-  const offset = programStartTerm - 1; // 0-based
-  return {
-    1: THEMES[(3 - offset + 0) % 3],
-    2: THEMES[(3 - offset + 1) % 3],
-    3: THEMES[(3 - offset + 2) % 3],
-  };
-}
 
 type CurriculumFormat = "school" | "bootcamp" | "online" | "selfpaced";
 
@@ -195,25 +179,18 @@ function buildSchoolPrompt(
   subjectArea: string,
   selectedTerms: number[],
   weeksPerTerm: number,
-  programStartTerm: number = 1,
   notes?: string,
   previousTermsContext?: string,
   yearNumber: number = 1
 ): string {
-  const themes = resolveTermThemes(programStartTerm);
   const termLines = selectedTerms
     .map(
       (t) =>
-        `  - Term ${t} — ${NG_TERM_LABEL[t] ?? `Term ${t}`}: ${
-          themes[t] ?? "Progressive content"
+        `  - Part ${t} ("term": ${t}): ${
+          PART_THEMES[t] ?? "Progressive content"
         }`
     )
     .join("\n");
-
-  const startNote =
-    programStartTerm !== 1
-      ? `\nPROGRAMME CALENDAR NOTE: This school's coding programme began in ${NG_TERM_LABEL[programStartTerm]}. That term is Year 1 / Term 1 for this school (Foundations). Content in Term ${programStartTerm} must be foundational and the progression must flow correctly through subsequent national calendar terms.`
-      : "";
 
   const yearBlock =
     yearNumber === 2
@@ -223,17 +200,17 @@ function buildSchoolPrompt(
       : "";
 
   const continuationBlock = previousTermsContext
-    ? `\nWHERE THIS TERM SITS IN THE COURSE
+    ? `\nWHERE THIS PART SITS IN THE COURSE
 ${previousTermsContext}
 `
     : "";
 
   return `You are an expert curriculum designer for Rillcod Technologies — a STEM/Coding academy for Nigerian partner schools (KG–SS3).
 
-DELIVERY FORMAT: Traditional School (Nigerian Academic Calendar)
-Course: "${courseName}" | Grade: ${gradeLevel} | Subject Area: ${subjectArea} | Programme Year: ${yearNumber} of 3${startNote}${yearBlock}
+DELIVERY FORMAT: Partner school in Nigeria, one part of the course each school term. A school may join in any term, so never name a term, month or season.
+Course: "${courseName}" | Grade: ${gradeLevel} | Subject Area: ${subjectArea} | Programme Year: ${yearNumber} of 3${yearBlock}
 ${continuationBlock}
-Generate term(s):
+Generate:
 ${termLines}
 
 LEARNERS: ${levelGuide(gradeLevel)}
@@ -457,7 +434,6 @@ function buildCurriculumPrompt(
   opts: {
     selectedTerms?: number[];
     weeksPerTerm?: number;
-    programStartTerm?: number;
     previousTermsContext?: string;
     yearNumber?: number;
     bootcampDurationWeeks?: number;
@@ -505,7 +481,6 @@ function buildCurriculumPrompt(
         subjectArea,
         opts.selectedTerms ?? [1, 2, 3],
         opts.weeksPerTerm ?? 8,
-        opts.programStartTerm ?? 1,
         notes,
         opts.previousTermsContext,
         opts.yearNumber ?? 1
@@ -1089,7 +1064,6 @@ export async function POST(req: NextRequest) {
         {
           selectedTerms: terms,
           weeksPerTerm: wpt,
-          programStartTerm: resolvedStartTerm,
           previousTermsContext: around,
           yearNumber: resolvedYear,
           bootcampDurationWeeks: Number(bootcamp_duration_weeks ?? 4),
@@ -1113,7 +1087,7 @@ export async function POST(req: NextRequest) {
     .slice(0, 16);
   if (body.ready_weeks !== undefined && (format !== "school" || termNums.length !== 1 || !readyWeeks.length)) {
     return NextResponse.json(
-      { error: "Choose one term and a list of topics to put in." },
+      { error: "Choose one part and a list of topics to put in." },
       { status: 400 }
     );
   }

@@ -1,6 +1,7 @@
 'use client';
 
 import { useState } from 'react';
+import { partName } from '@/lib/academic/course-part';
 import Link from 'next/link';
 import { TrashIcon, MagnifyingGlassIcon, ExclamationTriangleIcon, ArrowPathIcon, BookOpenIcon, SparklesIcon } from '@/lib/icons';
 import { toast } from 'react-hot-toast';
@@ -730,7 +731,7 @@ export function MasterCurriculumRoster({
                           <details key={`${t.year ?? 1}-${t.term}-${termIndex}`} className="rounded-xl border border-border p-3">
                             <summary className="min-h-6 cursor-pointer font-bold text-foreground">
                               {Number(t.year ?? 1) > 1 ? `Year ${t.year}, ` : ''}
-                              {['', 'First Term', 'Second Term', 'Third Term'][Number(t.term)] ?? `Part ${t.term}`}: {(t.weeks ?? []).length} weeks
+                              {partName(t.term, (t as { year?: number }).year)}: {(t.weeks ?? []).length} weeks
                             </summary>
                             <ol className="mt-2 space-y-1 leading-5 text-muted-foreground">
                               {(t.weeks ?? []).map((w: any) => (

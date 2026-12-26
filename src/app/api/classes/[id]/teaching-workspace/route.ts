@@ -30,7 +30,8 @@ import {
   policyFromClassSchool,
 } from "@/lib/academic/school-programme-standing";
 import { fallbackScheduleRow, readDeliveryPosition } from "@/lib/academic/entry-point";
-import { contentForTerm, readyForTermPlan } from "@/lib/academic/term-turnover";
+import { readyForTermPlan } from "@/lib/academic/term-turnover";
+import { classPart, contentForPart, partOfPlan, partPlace } from "@/lib/academic/course-part";
 import { logAudit } from "@/lib/audit/log";
 import { summarizeTeachingGenerationRuns } from "@/lib/academic/tracked-week-generation";
 import { readSupabaseWithTransientRetry } from "@/lib/supabase/read-retry";
@@ -363,7 +364,7 @@ export async function GET(
         !existingWeeks.some((w: any) => Number(w.week) === 1)
       ) {
         const fullWeeks = mapOfficialCurriculumToCalendarWeeks({
-          content: contentForTerm(direction.content, klass.academic_terms?.term_number),
+          content: contentForPart(direction.content, partOfPlan(plan.plan_data, klass.academic_terms?.term_number)),
           directionAcademicSession: direction.academic_session,
           currentAcademicSession: klass.academic_terms?.academic_year ?? null,
           calendarTerm: klass.academic_terms?.term_number ?? 1,
@@ -726,12 +727,19 @@ export async function POST(
     // One safe read, rather than re-coercing each field at every use below.
     const position = readDeliveryPosition(schedule);
     const sessionsPerWeek = schoolPolicy.sessionsPerWeek;
-    if (hasTerm && !(existing?.plan_data as any)?.weeks?.length) {
+    let place: Awaited<ReturnType<typeof classPart>> | null = null;
+    if (hasTerm) {
+      try {
+        place = await classPart(db, { classId: id, courseId, termId: klass.term_id, term: klass.academic_terms, planData: existing?.plan_data, schedule, content: direction.content });
+      } catch (cause) {
+        return NextResponse.json({ error: (cause as Error).message }, { status: 500 });
+      }
+    }
+    if (place && !(existing?.plan_data as any)?.weeks?.length) {
       const notReady = await readyForTermPlan(db, {
         classId: id,
-        courseId,
         termId: klass.term_id,
-        termLabel: humanTermLabel(Number(klass.academic_terms.term_number)),
+        place,
         termStart: klass.academic_terms.start_date ?? null,
         periodStart: klass.academic_offering_periods?.starts_on ?? null,
         enrollmentType: klass.academic_offerings?.enrollment_type ?? null,
@@ -775,7 +783,7 @@ export async function POST(
       : direction.academic_session;
     const mappedFreshWeeks = expandPlanWeeksForMeetings(
       mapOfficialCurriculumToCalendarWeeks({
-        content: hasTerm ? contentForTerm(direction.content, calendarTerm) : direction.content,
+        content: place ? contentForPart(direction.content, place.part) : direction.content,
         directionAcademicSession: direction.academic_session,
         currentAcademicSession: currentSession,
         calendarTerm,
@@ -847,6 +855,7 @@ export async function POST(
               : klass.academic_offering_periods?.label ?? "Delivery period",
           },
           starts_at_week: position.entryWeek,
+          ...(place && { course_part: place.part, curriculum_year: partPlace(place.part).year }),
           ...(weeks ? { weeks } : {}),
         },
         updated_at: new Date().toISOString(),

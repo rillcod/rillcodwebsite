@@ -14,7 +14,8 @@ import {
   resolveOfficialDeliverySchedule,
 } from "@/lib/curriculum/official-direction";
 import { fallbackScheduleRow } from "@/lib/academic/entry-point";
-import { contentForTerm, matchPeriodToTerm, readyForTermPlan } from "@/lib/academic/term-turnover";
+import { matchPeriodToTerm, readyForTermPlan } from "@/lib/academic/term-turnover";
+import { classPart, contentForPart, partPlace, type ClassPart } from "@/lib/academic/course-part";
 
 async function getUser() {
   const supabase = await createClient();
@@ -465,6 +466,7 @@ export async function POST(request: Request) {
     const targetYear =
       typeof body.curriculum_year === "number" ? body.curriculum_year : 1;
     autoPlanData.curriculum_year = targetYear;
+    let place: ClassPart | null = null;
 
     if (!plan_data || !plan_data.weeks?.length) {
       const calendarTerm =
@@ -480,8 +482,16 @@ export async function POST(request: Request) {
           entryTerm: officialDirection.effective_term_number ?? calendarTerm,
           curriculumYear: targetYear,
         });
+      if (canonicalTermId && classAcademicTerm) {
+        try {
+          place = await classPart(db, { classId: class_id as string, courseId: course_id as string, termId: canonicalTermId, term: classAcademicTerm, schedule, content: officialDirection.content });
+        } catch (cause) {
+          return NextResponse.json({ error: (cause as Error).message }, { status: 500 });
+        }
+      }
       autoPlanData = {
         ...autoPlanData,
+        ...(place && { course_part: place.part, curriculum_year: partPlace(place.part).year }),
         academic_direction: {
           release_id: officialDirection.id,
           title: officialDirection.title,
@@ -489,7 +499,7 @@ export async function POST(request: Request) {
         },
         starts_at_week: Number(schedule.entry_week_number ?? 1),
         weeks: mapOfficialCurriculumToCalendarWeeks({
-          content: classAcademicTerm ? contentForTerm(officialDirection.content, calendarTerm) : officialDirection.content,
+          content: place ? contentForPart(officialDirection.content, place.part) : officialDirection.content,
           directionAcademicSession: officialDirection.academic_session,
           currentAcademicSession: classAcademicTerm?.academic_year ?? null,
           calendarTerm,
@@ -504,9 +514,7 @@ export async function POST(request: Request) {
     if (canonicalTermId && classAcademicTerm) {
       const input = {
         classId: class_id as string,
-        courseId: course_id as string,
         termId: canonicalTermId,
-        termLabel: classAcademicTerm.term_label ?? "",
         termStart: classAcademicTerm.start_date ?? null,
         periodStart: classPeriodStart,
         enrollmentType: classEnrollmentType,
@@ -514,9 +522,9 @@ export async function POST(request: Request) {
         content: officialDirection.content,
       };
       // Weeks a person wrote are theirs to use; only borrowed topics can repeat.
-      const notReady = await (plan_data?.weeks?.length
-        ? matchPeriodToTerm(db, input).then(() => null)
-        : readyForTermPlan(db, input)
+      const notReady = await (place
+        ? readyForTermPlan(db, { ...input, place })
+        : matchPeriodToTerm(db, input).then(() => null)
       ).catch((cause: Error) => cause.message);
       if (notReady)
         return NextResponse.json({ error: notReady }, { status: 409 });

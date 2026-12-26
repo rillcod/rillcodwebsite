@@ -1,4 +1,5 @@
 import { createAdminClient } from '@/lib/supabase/admin';
+import { partName } from '@/lib/academic/course-part';
 import { notificationsService } from '@/services/notifications.service';
 
 export type MilestoneDigestInput = {
@@ -65,8 +66,7 @@ export async function triggerWeeklyMilestoneDigest(opts: MilestoneDigestInput): 
     return { success: true, notifiedParentsCount: 0, whatsappQueuedCount: 0, emailsSentCount: 0 };
   }
 
-  const TERM_LABELS: Record<number, string> = { 1: 'First Term', 2: 'Second Term', 3: 'Third Term' };
-  const termLabel = TERM_LABELS[opts.termNumber] ?? `Term ${opts.termNumber}`;
+  const termLabel = partName(opts.termNumber);
   const topicSuffix = opts.weekTopic ? ` — *${opts.weekTopic}*` : '';
   const courseName = opts.courseTitle ?? 'Curriculum';
 

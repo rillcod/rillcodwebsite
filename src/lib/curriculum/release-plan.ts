@@ -5,8 +5,10 @@
  * the two term by term and says which term is next, what is new, and who it reaches. The screen,
  * the builder and the release itself all read the same answer.
  */
+import { partName } from '@/lib/academic/course-part';
 import { calendarOrder, openTerm, type TurnoverTerm } from '@/lib/academic/school-terms';
 
+/** The school calendar. The course itself is counted in parts. */
 export const TERM_NAMES: Record<number, string> = { 1: 'First Term', 2: 'Second Term', 3: 'Third Term' };
 type Week = Record<string, unknown>;
 type Term = { year?: unknown; term?: unknown; weeks?: unknown };
@@ -55,7 +57,6 @@ export function releaseTermRows(main: unknown, inUse: (term: number) => unknown,
     for (const row of termsOf(content)) if (Number(row.term) >= 1) keys.set(`${yearOf(row)}:${Number(row.term)}`, [yearOf(row), Number(row.term)]);
   }
   for (const term of [1, 2, 3]) keys.set(`1:${term}`, [1, term]);
-  const manyYears = [...keys.values()].some(([year]) => year > 1);
   return [...keys.values()].sort((a, b) => a[0] - b[0] || a[1] - b[1]).map(([year, term]) => {
     const mine = weeksOf(main, year, term);
     const theirs = weeksOf(inUse(year > 1 ? startTerm : term), year, term);
@@ -72,7 +73,7 @@ export function releaseTermRows(main: unknown, inUse: (term: number) => unknown,
     return {
       year, term, state, topics, details, written: mine.length, released: theirs.length,
       past: year === 1 && term < startTerm,
-      label: `${manyYears ? `Year ${year}, ` : ''}${TERM_NAMES[term] ?? `Part ${term}`}`,
+      label: partName(term, year),
     };
   });
 }

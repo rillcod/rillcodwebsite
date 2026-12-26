@@ -9,6 +9,7 @@
  */
 
 import React from 'react';
+import { ownTitle, partName } from '@/lib/academic/course-part';
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import { brandContact } from '@/config/brand';
@@ -78,7 +79,7 @@ function docRef(curriculumId: string): string {
 }
 
 function termLabel(n: number): string {
-  return n === 1 ? 'First Term' : n === 2 ? 'Second Term' : n === 3 ? 'Third Term' : `Term ${n}`;
+  return partName(n);
 }
 
 export function CurriculumOverviewPrintDoc({ curriculum, programName, isActive, options }: CurriculumOverviewPrintDocProps) {
@@ -280,12 +281,12 @@ export function CurriculumOverviewPrintDoc({ curriculum, programName, isActive, 
               padding: '8px 14px',
               marginBottom: '12px'
             }}>
-              {termLabel(term.term)}: {term.title}
+              {[termLabel(term.term), ownTitle(term.title)].filter(Boolean).join(': ')}
             </div>
 
             {term.objectives && term.objectives.length > 0 && (
               <div style={{ marginBottom: '10px', paddingLeft: '4px' }}>
-                <div style={{ fontSize: '9px', fontWeight: 800, color: '#6b7280', textTransform: 'uppercase', letterSpacing: '0.8px', marginBottom: '4px' }}>Term Objectives</div>
+                <div style={{ fontSize: '9px', fontWeight: 800, color: '#6b7280', textTransform: 'uppercase', letterSpacing: '0.8px', marginBottom: '4px' }}>What learners gain</div>
                 <ul style={{ paddingLeft: '16px', margin: 0 }}>
                   {term.objectives.map((o, i) => (
                     <li key={i} style={{ fontSize: '9.5px', color: '#374151', marginBottom: '3px', lineHeight: 1.4 }}>{o}</li>

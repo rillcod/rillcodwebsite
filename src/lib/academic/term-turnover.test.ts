@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { mergePlanWithRelease } from './plan-from-release';
-import { classesToMove, contentForTerm, moveClassesToOpenTerm, readyForTermPlan, releaseCoversTerm } from './term-turnover';
+import { contentForPart, courseHasPart } from './course-part';
+import { classesToMove, moveClassesToOpenTerm, readyForTermPlan } from './term-turnover';
 import type { TurnoverTerm } from './school-terms';
 
 const term = (id: string, academic_year: string, term_number: number, start_date: string, end_date: string): TurnoverTerm =>
@@ -44,40 +45,39 @@ describe('when a new term opens', () => {
 
 describe('making the new term plan', () => {
   const calls: string[] = [];
-  const db = (earlier: unknown[]) => {
-    calls.length = 0;
-    const query: any = { select: () => query, eq: () => query, not: () => query, neq: () => query, limit: async () => ({ data: earlier, error: null }) };
-    return { from: () => query, rpc: async (name: string) => { calls.push(name); return { error: null }; } } as any;
-  };
-  const ask = { classId: 'a', courseId: 'c', termId: 't2', termLabel: 'Second Term', termStart: '2027-01-08', periodStart: '2026-09-01', enrollmentType: 'school', actorId: null };
+  const db = { from: () => { throw new Error('not read'); }, rpc: async (name: string) => { calls.push(name); return { error: null }; } } as any;
+  const ask = { classId: 'a', termId: 't2', termStart: '2027-01-08', periodStart: '2026-09-01', enrollmentType: 'school', actorId: null };
 
-  it('does not teach First Term twice when Second Term was never released', async () => {
-    expect(await readyForTermPlan(db([{ id: 'p1' }]), { ...ask, content: FIRST_ONLY })).toContain('no Second Term topics yet');
+  it('does not teach Part 1 twice when Part 2 was never released', async () => {
+    calls.length = 0;
+    expect(await readyForTermPlan(db, { ...ask, content: FIRST_ONLY, place: { part: 2, begun: true } })).toContain('has no Part 2 yet');
     expect(calls).toEqual([]);
   });
   it('lets a class that is only starting begin at the beginning', async () => {
-    expect(await readyForTermPlan(db([]), { ...ask, content: FIRST_ONLY })).toBeNull();
+    expect(await readyForTermPlan(db, { ...ask, content: FIRST_ONLY, place: { part: 1, begun: false } })).toBeNull();
   });
   it('gives the class the new term period, or the database refuses its plan as a copy', async () => {
-    expect(await readyForTermPlan(db([{ id: 'p1' }]), { ...ask, content: BOTH })).toBeNull();
+    calls.length = 0;
+    expect(await readyForTermPlan(db, { ...ask, content: BOTH, place: { part: 2, begun: true } })).toBeNull();
     expect(calls).toEqual(['ensure_class_academic_pathway']);
-    await readyForTermPlan(db([]), { ...ask, periodStart: '2027-01-08', content: BOTH });
+    calls.length = 0;
+    await readyForTermPlan(db, { ...ask, periodStart: '2027-01-08', content: BOTH, place: { part: 1, begun: false } });
     expect(calls).toEqual([]);
   });
-  it('knows which terms an edition covers', () => {
-    expect(releaseCoversTerm(BOTH, 'Second Term')).toBe(true);
-    expect(releaseCoversTerm(FIRST_ONLY, 'Second Term')).toBe(false);
-    expect(releaseCoversTerm({ weeks: topics('Flat') }, 'Second Term')).toBe(true);
-    expect(releaseCoversTerm(null, 'Second Term')).toBe(false);
+  it('knows which parts a course covers', () => {
+    expect(courseHasPart(BOTH, 2)).toBe(true);
+    expect(courseHasPart(FIRST_ONLY, 2)).toBe(false);
+    expect(courseHasPart({ weeks: topics('Flat') }, 2)).toBe(true);
+    expect(courseHasPart(null, 2)).toBe(false);
   });
-  it('puts one term in a class plan, never the whole year', () => {
-    expect(contentForTerm(BOTH, 2).terms).toEqual([BOTH.terms[1]]);
-    expect(contentForTerm(BOTH, 3).terms).toEqual([BOTH.terms[0]]);
-    expect(contentForTerm(BOTH, null)).toBe(BOTH);
+  it('puts one part in a class plan, never the whole year', () => {
+    expect(contentForPart(BOTH, 2).terms).toEqual([BOTH.terms[1]]);
+    expect(contentForPart(BOTH, 3).terms).toEqual([BOTH.terms[0]]);
+    expect(contentForPart(BOTH, null)).toBe(BOTH);
   });
   it('keeps the topics a plan has when an edition holds nothing for its term', () => {
     const mine = { weeks: topics('Games', 'My own topic') };
-    expect(mergePlanWithRelease({ existingPlanData: mine, releaseContent: FIRST_ONLY, termLabel: 'Second Term' })).toBe(mine);
-    expect(mergePlanWithRelease({ existingPlanData: mine, releaseContent: BOTH, termLabel: 'Second Term' })?.weeks).toEqual(topics('Games'));
+    expect(mergePlanWithRelease({ existingPlanData: mine, releaseContent: FIRST_ONLY, termLabel: 'Term 2' })).toBe(mine);
+    expect(mergePlanWithRelease({ existingPlanData: mine, releaseContent: BOTH, termLabel: 'Term 2' })?.weeks).toEqual(topics('Games'));
   });
 });

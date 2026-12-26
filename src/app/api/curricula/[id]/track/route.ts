@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { partName } from '@/lib/academic/course-part';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { createClient } from '@/lib/supabase/server';
 import { notificationsService } from '@/services/notifications.service';
@@ -192,8 +193,7 @@ async function notifyParentsWeekComplete(opts: {
 
   if (!students?.length) return;
 
-  const TERM_LABELS: Record<number, string> = { 1: 'First Term', 2: 'Second Term', 3: 'Third Term' };
-  const termLabel = TERM_LABELS[termNumber] ?? `Term ${termNumber}`;
+  const termLabel = partName(termNumber);
   const topicLine = weekTopic ? ` — *${weekTopic}*` : '';
   const courseLine = courseName ? ` (${courseName})` : '';
   const whatsappBody = `✅ *Rillcod Technologies*\n\nYour child has completed *${termLabel} Week ${weekNumber}*${topicLine}${courseLine}.\n\nKeep encouraging them — great progress! 🎉`;

@@ -10,6 +10,7 @@ import {
   fromLastTerm, taughtWeeks, weeksLeftInTerm, schemeDates, schemeNotes, schemePosition, schemeWeeks,
   type TermScheme,
 } from '@/lib/academic/term-scheme';
+import { partOfPlan } from '@/lib/academic/course-part';
 
 export const dynamic = 'force-dynamic';
 
@@ -152,7 +153,9 @@ const meta = new Map(wanted.map((plan) => [plan.id, plan]));
         .map((old) => ({ id: old.id, planData: old.plan_data, taught: done(old) })), last?.term_label ?? '');
 const teaches = me.role === 'admin' || (me.role === 'teacher' && row.classes?.teacher_id === me.id);
       const adopted = editions.get(adoptions.find((item: any) => item.course_id === row.course_id)?.release_id);
+      const part = known.has(plan.term_id ?? '') ? partOfPlan(row.plan_data, known.get(plan.term_id!)?.term_number) : 0;
       const scheme: TermScheme & Record<string, unknown> = {
+        ...(part && { part }),
         id: row.id, classId: plan.class_id, className: row.classes?.name ?? 'Class', schoolName: row.schools?.name ?? '',
         courseTitle: row.courses?.title ?? '', termLabel: labelOf(keyOf(plan)), weeks,
         ...schemePosition(weeks, start), weeksLeft: weeksLeftInTerm(start, now?.end_date ?? null), learners: learners.get(plan.class_id) ?? [],
@@ -170,7 +173,7 @@ const teaches = me.role === 'admin' || (me.role === 'teacher' && row.classes?.te
           termStart: now?.start_date ?? null, termEnd: now?.end_date ?? null,
           hasNextTerm: number > 0 && number < 3,
           notes: schemeNotes({
-            termNumber: number, weeks, planReleaseId: row.curriculum_release_id, planTopics: row.plan_data?.weeks ?? [],
+            part, weeks, planReleaseId: row.curriculum_release_id, planTopics: row.plan_data?.weeks ?? [],
             adopted: adopted ? { id: adopted.id, terms: adopted.content?.terms ?? [] } : null,
             main: main.get(adopted?.source_curriculum_id), forOffice: me.role === 'admin' && liveTerm,
           }),

@@ -21,6 +21,7 @@ import {
   type SchoolDeliveryTiming,
 } from '@/lib/curriculum/school-calendar-alignment';
 import { humanProgrammeYear } from '@/lib/curriculum/humanLabels';
+import { partName } from '@/lib/academic/course-part';
 
 export interface CalendarSchoolOption {
   id: string;
@@ -320,7 +321,7 @@ export function SchoolAlignedCurriculumRoadmap({
                     <div className="flex flex-wrap items-center gap-2">
                       {!roadmap.isCohortFormat && (
                         <span className="rounded-md bg-primary/10 px-2 py-0.5 text-xs font-bold text-primary">
-                          {humanProgrammeYear(term.programmeYear)} · Term {term.programmeTerm}
+                          {partName(term.programmeTerm, term.programmeYear)}
                           {term.programmeTheme ? ` (${term.programmeTheme})` : ''}
                         </span>
                       )}

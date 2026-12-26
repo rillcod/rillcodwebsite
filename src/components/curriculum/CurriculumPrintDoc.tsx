@@ -12,6 +12,7 @@
  */
 
 import React from 'react';
+import { ownTitle, partName } from '@/lib/academic/course-part';
 import ReactMarkdown from 'react-markdown';
 import { brandContact } from '@/config/brand';
 import remarkGfm from 'remark-gfm';
@@ -97,7 +98,7 @@ function docRef(curriculumId: string, term: number, week: number): string {
 }
 
 function termLabel(n: number): string {
-  return n === 1 ? 'First Term' : n === 2 ? 'Second Term' : n === 3 ? 'Third Term' : `Term ${n}`;
+  return partName(n);
 }
 
 function weekTypeLabel(type: ActiveWeek['type']): string {
@@ -189,7 +190,7 @@ export function CurriculumPrintDoc({
   const academicYear = getCurrentAcademicYear();
   const today = new Date().toLocaleDateString('en-GB', { day: '2-digit', month: 'long', year: 'numeric' });
   const termObj = curriculum.content?.terms?.find(t => t.term === activeTerm);
-  const termTitle = termObj?.title || termLabel(activeTerm);
+  const termTitle = ownTitle(termObj?.title) || termLabel(activeTerm);
   const docType = weekTypeLabel(activeWeek.type);
   const isLesson = activeWeek.type === 'lesson';
 
@@ -300,7 +301,7 @@ export function CurriculumPrintDoc({
           <InfoGrid rows={[
             { label: 'Programme Name', value: programName || 'Rillcod STEM Path' },
             { label: 'Course / Module', value: course },
-            { label: 'Academic Term', value: `${termLabel(activeTerm)} (${termTitle})` },
+            { label: 'Part of the course', value: `${termLabel(activeTerm)} (${termTitle})` },
             { label: 'Target School', value: school || 'Rillcod Managed Academy' },
             { label: 'Instructor / Lead', value: teacherName || 'Authorized Instructor' },
             { label: 'Duration / Session', value: isLesson ? mins(plan?.duration_minutes) : mins(assessment?.duration_minutes) },

@@ -9,6 +9,7 @@
  */
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { partName } from '@/lib/academic/course-part';
 import {
   ArrowPathIcon,
   CheckCircleIcon,
@@ -829,14 +830,14 @@ export function ReleaseWorkspace({ curriculumId, courseId, courseTitle, isAdmin,
 
                 <div className="rounded-xl border border-cyan-500/20 bg-cyan-500/5 p-4">
                   <p className="text-sm font-black">Where should the programme continue from?</p>
-                  <p className="mt-1 text-xs text-muted-foreground">Usually Year 1, First Term, Week 1. Change this only when learners are joining an existing programme.</p>
+                  <p className="mt-1 text-xs text-muted-foreground">Usually Part 1, Week 1: every new school starts at the beginning. Change this only for a school that must start somewhere else.</p>
                   <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-3">
                     <label className="text-xs font-bold">Year
                       <input type="number" min={1} max={MAX_CURRICULUM_YEARS} value={programmeYear} onChange={(e) => setProgrammeYear(Number(e.target.value))} className="mt-1 w-full rounded-lg border border-border bg-background p-2" />
                     </label>
-                    <label className="text-xs font-bold">Term
+                    <label className="text-xs font-bold">Part
                       <select value={programmeTerm} onChange={(e) => setProgrammeTerm(Number(e.target.value))} className="mt-1 w-full rounded-lg border border-border bg-background p-2">
-                        <option value={1}>First</option><option value={2}>Second</option><option value={3}>Third</option>
+                        {[1, 2, 3].map((term) => <option key={term} value={term}>{partName(term, programmeYear)}</option>)}
                       </select>
                     </label>
                     <label className="text-xs font-bold">Week

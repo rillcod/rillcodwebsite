@@ -1,3 +1,4 @@
+import { partName } from '@/lib/academic/course-part';
 import { liveAcademicSession } from '@/lib/reports/academic-period';
 
 const TERM_LABELS: Record<number, string> = { 1: 'First Term', 2: 'Second Term', 3: 'Third Term' };
@@ -117,7 +118,7 @@ export function humanDeliveryStart(input: {
   if (year === 1 && term === 1 && week === 1) {
     return `${begins} — starting the curriculum from the beginning`;
   }
-  return `${begins} — picking up the curriculum at ${humanProgrammeYear(year)}, ${humanTermLabel(term)}, Week ${week}`;
+  return `${begins} — picking up the curriculum at ${partName(term, year)}, Week ${week}`;
 }
 
 export function humanCalendarProgrammeLabel(input: {
