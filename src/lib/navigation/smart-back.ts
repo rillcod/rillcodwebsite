@@ -197,7 +197,7 @@ export function resolveMobileScreenTitle(
   if (clean === '/dashboard/my-card') return 'Digital Access Card';
   if (clean === '/dashboard/notifications') return 'Notifications';
   if (clean === '/dashboard/support') return 'Support Desk';
-  if (clean === '/dashboard/students/resend-credentials') return 'Resend Credentials';
+  if (clean === '/dashboard/students/resend-credentials') return 'Logins';
   if (clean === '/dashboard/students/bulk-register') return 'Bulk Register';
   if (clean === '/dashboard/students/bulk-enroll') return 'Bulk Enrol';
   if (clean === '/dashboard/students/import') return 'Import Students';

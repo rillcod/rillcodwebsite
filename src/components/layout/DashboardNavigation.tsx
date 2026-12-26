@@ -70,6 +70,8 @@ function isNavActive(pathname: string, href: string) {
   const targetPath = href.split("?")[0].replace(/\/$/, "") || "/";
   const currentPath = pathname.replace(/\/$/, "") || "/";
   if (targetPath === "/dashboard") return currentPath === targetPath;
+  // Logins and Accounts are parts of People, not of Students.
+  if (["/dashboard/users", "/dashboard/students/resend-credentials"].includes(currentPath)) return targetPath === "/dashboard/records";
   return currentPath === targetPath || currentPath.startsWith(`${targetPath}/`);
 }
 
@@ -352,7 +354,8 @@ export default function DashboardNavigation() {
           },
           { divider: true, label: "People" },
           {
-            name: "Records",
+            // One place: Everyone, Logins and Accounts are its tabs.
+            name: "People",
             href: "/dashboard/records",
             icon: ClipboardDocumentListIcon,
           },
@@ -372,16 +375,10 @@ export default function DashboardNavigation() {
             icon: UserGroupIcon,
           },
           { name: "Parents", href: "/dashboard/parents", icon: UserPlusIcon },
-          { name: "Users", href: "/dashboard/users", icon: ShieldCheckIcon },
           {
             name: "Approvals",
             href: "/dashboard/approvals",
             icon: ClipboardDocumentCheckIcon,
-          },
-          {
-            name: "Resend Credentials",
-            href: "/dashboard/students/resend-credentials",
-            icon: EnvelopeIcon,
           },
           {
             name: "Card Studio",
@@ -1051,7 +1048,7 @@ export default function DashboardNavigation() {
   const bottomNavByRole: Record<string, string[]> = {
     student: ["Dashboard", "Learning Center", "Assignments", "Grades"],
     school: ["Dashboard", "Classes", "Finance Center", "WhatsApp Inbox"],
-    admin: ["Dashboard", "Office Center", "Records", "Write"],
+    admin: ["Dashboard", "Office Center", "People", "Write"],
     teacher: ["Dashboard", "My Classes", "Mark work", "Results"],
     parent: ["Dashboard", "My Children", "Report Cards", "Finance Center"],
   };

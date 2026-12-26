@@ -2,6 +2,7 @@
 
 import { useState, useEffect, useCallback } from 'react';
 import Link from 'next/link';
+import { PeopleTabs } from '@/components/people/PeopleTabs';
 import { useAuth } from '@/contexts/auth-context';
 import { toast } from 'sonner';
 import {
@@ -65,7 +66,7 @@ export default function ResendCredentialsPage() {
   const searchParams = useSearchParams();
   const [students, setStudents] = useState<StudentRow[]>([]);
   const [loading, setLoading] = useState(true);
-  const [search, setSearch] = useState('');
+  const [search, setSearch] = useState(searchParams.get('search') ?? '');
   const [filter, setFilter] = useState<FilterType>(
     searchParams.get('filter') === 'not_activated' || searchParams.get('filter') === 'activated'
       ? searchParams.get('filter') as FilterType
@@ -620,6 +621,7 @@ export default function ResendCredentialsPage() {
 
   return (
     <div className="max-w-6xl mx-auto py-2 sm:py-6 space-y-6 mobile-page-root">
+      <PeopleTabs />
       {/* Header */}
       <div className="flex items-start justify-between gap-4 flex-wrap">
         <div>

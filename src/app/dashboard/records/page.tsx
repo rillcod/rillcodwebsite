@@ -6,6 +6,7 @@ import { useAuth } from '@/contexts/auth-context';
 import { roleHasCapability } from '@/lib/auth/capabilities';
 import { MagnifyingGlassIcon, ArrowDownTrayIcon, ArrowPathIcon, PrinterIcon, RectangleGroupIcon, UserGroupIcon } from '@/lib/icons';
 import Link from 'next/link';
+import { PeopleTabs } from '@/components/people/PeopleTabs';
 import { toast } from 'sonner';
 import { compareClassNames } from '@/lib/cards/exportRoster';
 import { cardPreviewPage } from '@/lib/cards/preview-page';
@@ -614,6 +615,7 @@ export default function RecordsPage() {
 
   return (
     <div className="space-y-5 p-1 pb-10 mobile-page-root">
+      <PeopleTabs />
       {/* Header */}
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
@@ -1200,6 +1202,12 @@ export default function RecordsPage() {
                 >
                   Open Profile
                 </button>
+                {profile?.role === 'admin' && [
+                  ...(inspectRow.type === 'Student' ? [['Send login', '/dashboard/students/resend-credentials']] : []),
+                  ...(['Student', 'Teacher', 'Parent', 'School'].includes(inspectRow.type) ? [['Account', '/dashboard/users']] : []),
+                ].map(([label, page]) => (
+                  <Link key={page} href={`${page}?search=${encodeURIComponent(inspectRow.email || inspectRow.name)}`} className="px-3 py-2 rounded-xl border border-border bg-card hover:bg-muted text-foreground text-[11px] font-black uppercase tracking-wider">{label}</Link>
+                ))}
                 {inspectRow.type === 'Student' && (
                   <button
                     type="button"

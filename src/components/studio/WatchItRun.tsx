@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import type { PyRun } from '@/lib/lab/python-runner';
 import { scratchSteps } from '@/lib/lab/scratch-steps';
+import { functionJobs } from '@/lib/lab/function-jobs';
 import { lineMeaning } from '@/lib/workbook/guided';
 
 const BUTTON = 'min-h-11 rounded-lg border border-border bg-card px-4 text-sm font-semibold text-foreground disabled:opacity-40';
@@ -91,6 +92,9 @@ export function PythonSteps({ code, run }: { code: string; run: PyRun }) {
   if (!step) return null;
   const lines = code.replace(/\n+$/, '').split('\n');
   const meaning = lineMeaning(lines[step.line - 1] ?? '');
+  const jobs = functionJobs(lines[step.line - 1] ?? '', code);
+  // A line that only prints is already explained.
+  const tellJobs = jobs.length > 1 || (jobs.length === 1 && jobs[0].name !== 'print');
   const failed = at === run.steps.length - 1 && run.error && run.error.line === step.line;
   return (
     <Player total={run.steps.length} at={at} onAt={setAt}>
@@ -105,6 +109,7 @@ export function PythonSteps({ code, run }: { code: string; run: PyRun }) {
         </ol>
         <div className="space-y-3">
           <p aria-live="polite" className="text-sm text-foreground"><strong>Line {step.line}.</strong> {meaning || 'It does this line.'}</p>
+          {tellJobs && <ol className="space-y-1 text-sm text-foreground">{jobs.map((one, order) => <li key={one.name}>{jobs.length > 1 && `${order + 1}. `}<code className="rounded bg-primary/10 px-1.5 py-0.5 font-mono font-semibold">{one.name}()</code> {one.job}.</li>)}</ol>}
           <div className="space-y-1.5"><p className="text-sm font-semibold text-foreground">It remembers</p><Remembered now={step.vars} before={at > 0 ? run.steps[at - 1].vars : []} /></div>
           <div className="space-y-1.5"><p className="text-sm font-semibold text-foreground">On the screen</p><pre className="max-h-40 min-h-11 overflow-auto whitespace-pre-wrap break-words rounded-lg bg-slate-950 px-3 py-2 font-mono text-[13px] leading-6 text-slate-100">{step.out || ' '}</pre></div>
         </div>

@@ -3,6 +3,8 @@
 
 import { useState, useEffect } from 'react';
 import Link from 'next/link';
+import { useSearchParams } from 'next/navigation';
+import { PeopleTabs } from '@/components/people/PeopleTabs';
 import { useAuth } from '@/contexts/auth-context';
 import { roleHasCapability } from '@/lib/auth/capabilities';
 import {
@@ -35,7 +37,7 @@ export default function UsersPage() {
     const [userTotal, setUserTotal] = useState<number | null>(null);
     const [loading, setLoading] = useState(false);
     const [pageError, setPageError] = useState('');
-    const [search, setSearch] = useState('');
+    const [search, setSearch] = useState(useSearchParams().get('search') ?? '');
     const [roleFilter, setRoleFilter] = useState('all');
 
     // Edit modal state
@@ -354,6 +356,7 @@ export default function UsersPage() {
     return (
         <div className="min-h-screen bg-background text-foreground mobile-page-root">
             <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6 space-y-5">
+                <PeopleTabs />
 
                 {/* Compact Modern Header Bar */}
                 <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">

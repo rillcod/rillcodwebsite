@@ -17,7 +17,7 @@ export const PATH_LABELS: Record<string, string> = {
   '/dashboard/teachers': 'Teachers',
   '/dashboard/schools': 'Partner Schools',
   '/dashboard/parents': 'Parents Directory',
-  '/dashboard/users': 'Users & Security',
+  '/dashboard/users': 'Accounts',
   '/dashboard/approvals': 'Pending Approvals',
   '/dashboard/programs': 'Programs & Courses',
   '/dashboard/classes': 'Classes',
