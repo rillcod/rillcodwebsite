@@ -309,11 +309,11 @@ export function ClassAssessmentResultsHub({
               Project
             </Link>
             <Link
-              href={`/dashboard/exams/new?class_id=${classId}${courseId ? `&course_id=${courseId}` : ''}${programId ? `&program_id=${programId}` : ''}`}
+              href={`${buildCbtNewHref({ classId, courseId, programId, schoolId })}&sit=print`}
               className="inline-flex min-h-9 items-center gap-1 rounded-xl border border-border bg-card px-3 py-1.5 text-xs font-bold text-foreground hover:border-primary/40"
             >
               <PlusIcon className="h-3.5 w-3.5 text-primary" />
-              Written Exam
+              Printed exam
             </Link>
           </div>
           {assessmentPolicy?.usesHostEvaluation && (

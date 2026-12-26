@@ -45,18 +45,6 @@ interface CbtQueueItem {
   };
 }
 
-interface WrittenQueueItem {
-  id: string;
-  exam_id: string;
-  status: string | null;
-  score: number | null;
-  total_points: number | null;
-  submitted_at: string | null;
-  tab_switches: number | null;
-  student?: { full_name: string | null; email: string | null } | null;
-  exam?: { title?: string; courses?: { title?: string } | null } | null;
-}
-
 interface Submission {
   id: string;
   portal_user_id: string;
@@ -274,7 +262,6 @@ export function MarkingDesk({ classId = '' }: { classId?: string }) {
   const [room, setRoom] = useState(classId);
   const [submissions, setSubmissions] = useState<Submission[]>([]);
   const [cbtSessions, setCbtSessions] = useState<CbtQueueItem[]>([]);
-  const [writtenAttempts, setWrittenAttempts] = useState<WrittenQueueItem[]>([]);
   const [scope, setScope] = useState<GradingScope | null>(null);
   const [loading, setLoading] = useState(true);
   const [activeIdx, setActiveIdx] = useState(0);
@@ -284,9 +271,8 @@ export function MarkingDesk({ classId = '' }: { classId?: string }) {
   const [saving, setSaving] = useState<string | null>(null);
   const [saved, setSaved] = useState<Set<string>>(new Set());
   const [error, setError] = useState<string | null>(null);
-  const [sourceErrors, setSourceErrors] = useState<Record<'assignments' | 'written' | 'cbt', string | null>>({
+  const [sourceErrors, setSourceErrors] = useState<Record<'assignments' | 'cbt', string | null>>({
     assignments: null,
-    written: null,
     cbt: null,
   });
   const [assignmentView, setAssignmentView] = useState<GradingReviewFilter>('priority');
@@ -296,24 +282,18 @@ export function MarkingDesk({ classId = '' }: { classId?: string }) {
   const loadAll = useCallback(async () => {
     setLoading(true);
     setError(null);
-    const [aJson, cJson, wJson] = await Promise.all([
+    const [aJson, cJson] = await Promise.all([
       fetchAllAssignmentQueue('/api/grading/submissions?status=actionable&all_sessions=1'),
       fetchAllOffsetQueue<CbtQueueItem>(
         '/api/grading/cbt-sessions?all_sessions=1',
         'CBT response queue',
         'CBT sessions timed out.',
       ),
-      fetchAllOffsetQueue<WrittenQueueItem>(
-        '/api/grading/written-attempts',
-        'Written exam queue',
-        'Written exam reviews timed out.',
-      ),
     ]);
 
     const nextSourceErrors = {
       assignments: aJson.error ?? null,
       cbt: cJson.error ?? null,
-      written: wJson.error ?? null,
     };
     setSourceErrors(nextSourceErrors);
     const msgs = Object.values(nextSourceErrors).filter(Boolean);
@@ -322,7 +302,6 @@ export function MarkingDesk({ classId = '' }: { classId?: string }) {
     const subs = (aJson.data ?? []) as Submission[];
     setSubmissions(subs);
     setCbtSessions((cJson.data ?? []) as CbtQueueItem[]);
-    setWrittenAttempts((wJson.data ?? []) as WrittenQueueItem[]);
     setScope(aJson.scope ?? cJson.scope ?? null);
     setActiveIdx(0);
 
@@ -460,9 +439,6 @@ export function MarkingDesk({ classId = '' }: { classId?: string }) {
     ...cbtSessions.filter((s) => here(s.cbt_exams?.class_id)).map((s) => ({
       key: s.exam_id, examId: s.exam_id, kind: 'Exam', title: s.cbt_exams?.title ?? 'Exam', where: classNameFromJoin(s.cbt_exams?.classes) ?? s.cbt_exams?.school_name ?? '',
       at: s.end_time, href: `/dashboard/cbt/${s.exam_id}/sessions/${s.id}/grade`,
-    })),
-    ...(room ? [] : writtenAttempts).map((s) => ({
-      key: s.exam_id, kind: 'Written exam', title: s.exam?.title ?? 'Written exam', where: s.exam?.courses?.title ?? '', at: s.submitted_at, href: `/dashboard/exams/${s.exam_id}/attempts/${s.id}`,
     })),
   ]);
   const total = piles.reduce((sum, pile) => sum + pile.count, 0);

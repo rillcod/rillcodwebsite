@@ -654,7 +654,9 @@ export function QuickClassScoreTable({
   };
   // Marks typed here must already be there when a learner is opened, or the list is shown one by one.
   const typedNotSaved = actionableStudents.filter((s) => rowsById[s.id]?.dirty);
-  useImperativeHandle(saveRef, () => ({ save: () => runBatchSave(false, typedNotSaved) }));
+  // Asked again while a save is on its way, the second press waits for the first instead of doing nothing.
+  const saving = useRef<Promise<boolean> | null>(null);
+  useImperativeHandle(saveRef, () => ({ save: () => (saving.current ??= runBatchSave(false, typedNotSaved).finally(() => { saving.current = null; })) }));
   const openLearner = async (stu: QuickClassStudent) => {
     if (await runBatchSave(false, typedNotSaved.filter((s) => s.id === stu.id))) onOpenStudent(stu);
   };

@@ -713,17 +713,6 @@ export default function ProjectsPage() {
                 {/* STUDENT ACTIVITIES TAB */}
                 {tab === 'activities' && (
                     <div>
-                        {/* Only what the tab bar at the top of this page does not
-                            already offer. This strip used to repeat Assignments and
-                            CBT, so the same two destinations sat on screen twice,
-                            styled as two different kinds of thing. Written Exams is
-                            the one place neither the tab bar nor the sidebar links. */}
-                        <div className="bg-card border-b border-border px-6 md:px-10 py-3 flex items-center gap-2 flex-wrap">
-                            <span className="text-[9px] font-black text-muted-foreground uppercase tracking-[0.2em] flex-shrink-0">Also see:</span>
-                            <Link href="/dashboard/exams" className="flex items-center gap-1.5 px-3 py-1 text-[10px] font-black uppercase tracking-widest border rounded-full flex-shrink-0 text-primary bg-primary/10 border-primary/20 hover:bg-primary/20 transition-all">
-                                <AcademicCapIcon className="w-3 h-3" /> Written Exams
-                            </Link>
-                        </div>
                         {actLoading ? (
                             <div className="flex items-center justify-center py-20"><ArrowPathIcon className="w-8 h-8 text-primary animate-spin" /></div>
                         ) : (
@@ -963,10 +952,6 @@ export default function ProjectsPage() {
                     <Link href="/dashboard/cbt"
                         className="flex items-center gap-2 px-4 py-2 rounded-lg text-muted-foreground hover:text-foreground hover:bg-muted/50 text-sm font-bold transition-all">
                         <CommandLineIcon className="w-4 h-4" /> CBT Exams
-                    </Link>
-                    <Link href="/dashboard/exams"
-                        className="flex items-center gap-2 px-4 py-2 rounded-lg text-muted-foreground hover:text-foreground hover:bg-muted/50 text-sm font-bold transition-all">
-                        <AcademicCapIcon className="w-4 h-4" /> Written Exams
                     </Link>
                     {isStaff && (
                         <>

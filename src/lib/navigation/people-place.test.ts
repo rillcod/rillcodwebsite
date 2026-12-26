@@ -5,7 +5,7 @@ const read = (path: string) => readFileSync(path, 'utf8');
 
 describe('People is one place', () => {
   const menu = read('src/components/layout/DashboardNavigation.tsx');
-  const pages = ['records', 'students/resend-credentials', 'users'];
+  const pages = ['records', 'students', 'parents', 'teachers', 'students/resend-credentials', 'users'];
 
   it('has one menu entry, and every part shows the same tabs', () => {
     expect(menu).toContain('name: "People"');

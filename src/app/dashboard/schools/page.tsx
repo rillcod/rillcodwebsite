@@ -1761,7 +1761,7 @@ function SchoolSelfView() {
                   { label: 'School Overview', href: '/dashboard/school-overview', icon: BuildingOfficeIcon },
                   { label: 'My Students', href: '/dashboard/students', icon: UserGroupIcon },
                   { label: 'Grades & Reports', href: '/dashboard/grades', icon: TrophyIcon },
-                  { label: 'Messages', href: '/dashboard/messages', icon: EnvelopeIcon },
+                  { label: 'Messages', href: '/dashboard/inbox', icon: EnvelopeIcon },
                 ].map(({ label, href, icon: Icon }) => (
                   <Link key={label} href={href}
                     className="flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm text-muted-foreground hover:bg-card shadow-sm hover:text-foreground transition-all group">

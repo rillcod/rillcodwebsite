@@ -3,7 +3,7 @@
 import { useState, useEffect, useCallback } from 'react';
 import Link from 'next/link';
 import { PeopleTabs } from '@/components/people/PeopleTabs';
-import { PeopleTools } from '@/components/people/PeopleList';
+import { PLAIN_BUTTON, PeopleTools } from '@/components/people/PeopleList';
 import { useAuth } from '@/contexts/auth-context';
 import { toast } from 'sonner';
 import { EnvelopeIcon, KeyIcon, ArrowPathIcon, CheckCircleIcon, BoltIcon, ExclamationTriangleIcon, BanknotesIcon, DocumentTextIcon, XMarkIcon, PaperAirplaneIcon, ChatBubbleLeftRightIcon } from '@/lib/icons';
@@ -55,7 +55,6 @@ interface DispatchModalState {
   } | null;
 }
 
-const LOGIN_BUTTON = 'inline-flex min-h-11 items-center justify-center rounded-xl border border-border bg-background px-3 text-sm font-semibold text-foreground hover:bg-muted disabled:opacity-40';
 const HEALTH_LISTS: Array<[string, string, string]> = [
   ['awaitingVerification', 'Payments to check', '/dashboard/prospective-students'],
   ['unonboardedPaid', 'Paid, no login', '/dashboard/students/resend-credentials?filter=not_activated'],
@@ -662,7 +661,7 @@ export default function ResendCredentialsPage() {
       {selectedIds.size > 0 && (
         <div role="status" className="flex flex-wrap items-center gap-2 rounded-xl border border-primary/30 bg-primary/5 px-3 py-2 text-sm font-semibold text-foreground">
           <span className="mr-auto">{selectedIds.size} picked</span>
-          <button type="button" onClick={() => setSelectedIds(new Set())} className={LOGIN_BUTTON}>Clear</button>
+          <button type="button" onClick={() => setSelectedIds(new Set())} className={PLAIN_BUTTON}>Clear</button>
           <button type="button" disabled={bulkResending} onClick={() => void handleBulkResendSelected()} className="min-h-11 rounded-xl bg-primary px-4 text-primary-foreground disabled:opacity-50">{bulkResending ? 'Sending…' : 'Send logins'}</button>
         </div>
       )}
@@ -695,16 +694,16 @@ export default function ResendCredentialsPage() {
                       </p>
                     </div>
                     <div className="mt-2 flex flex-wrap items-start gap-2 sm:mt-0 sm:max-w-md sm:justify-end">
-                      <button type="button" disabled={sending[s.id]} onClick={() => ask(active ? 'resend' : 'activate')} className={active ? LOGIN_BUTTON : 'min-h-11 rounded-xl bg-primary px-4 font-semibold text-primary-foreground disabled:opacity-50'}>{active ? 'New password and send' : 'Make login and send'}</button>
+                      <button type="button" disabled={sending[s.id]} onClick={() => ask(active ? 'resend' : 'activate')} className={active ? PLAIN_BUTTON : 'min-h-11 rounded-xl bg-primary px-4 font-semibold text-primary-foreground disabled:opacity-50'}>{active ? 'New password and send' : 'Make login and send'}</button>
                       <details>
-                        <summary className={`${LOGIN_BUTTON} cursor-pointer list-none`}>More</summary>
+                        <summary className={`${PLAIN_BUTTON} cursor-pointer list-none`}>More</summary>
                         <div className="mt-2 flex flex-wrap gap-2">
-                          <button type="button" disabled={sendingWa[s.id]} onClick={() => ask('whatsapp')} className={LOGIN_BUTTON}>WhatsApp</button>
-                          <button type="button" onClick={() => handleCopyQuick(s)} className={LOGIN_BUTTON}>Copy login</button>
-                          {active && <button type="button" onClick={() => setLastCreatedCredentials({ studentId: s.id, studentName: s.full_name || 'Student', studentEmail: s.student_email || '', parentEmail: s.parent_email || undefined })} className={LOGIN_BUTTON}>See login</button>}
-                          {active && <button type="button" onClick={() => void handlePrintCard(s)} className={LOGIN_BUTTON}>Print card</button>}
-                          {isSpecialEnrollment(s.enrollment_type) && <button type="button" onClick={() => ask('receipt')} className={LOGIN_BUTTON}>Send receipt</button>}
-                          {isSpecialEnrollment(s.enrollment_type) && <button type="button" onClick={() => ask('balance')} className={LOGIN_BUTTON}>Send balance</button>}
+                          <button type="button" disabled={sendingWa[s.id]} onClick={() => ask('whatsapp')} className={PLAIN_BUTTON}>WhatsApp</button>
+                          <button type="button" onClick={() => handleCopyQuick(s)} className={PLAIN_BUTTON}>Copy login</button>
+                          {active && <button type="button" onClick={() => setLastCreatedCredentials({ studentId: s.id, studentName: s.full_name || 'Student', studentEmail: s.student_email || '', parentEmail: s.parent_email || undefined })} className={PLAIN_BUTTON}>See login</button>}
+                          {active && <button type="button" onClick={() => void handlePrintCard(s)} className={PLAIN_BUTTON}>Print card</button>}
+                          {isSpecialEnrollment(s.enrollment_type) && <button type="button" onClick={() => ask('receipt')} className={PLAIN_BUTTON}>Send receipt</button>}
+                          {isSpecialEnrollment(s.enrollment_type) && <button type="button" onClick={() => ask('balance')} className={PLAIN_BUTTON}>Send balance</button>}
                         </div>
                       </details>
                     </div>
@@ -720,7 +719,7 @@ export default function ResendCredentialsPage() {
         <details className="rounded-2xl border border-border bg-card">
           <summary className="flex min-h-12 cursor-pointer items-center gap-2 px-4 text-sm font-semibold text-foreground">Things to put right{healthError ? ' (could not check)' : healthIssueCount > 0 ? ` (${healthIssueCount})` : ''}</summary>
           <div className="space-y-3 border-t border-border p-4">
-            {healthError && <p role="alert" className="flex flex-wrap items-center gap-3 text-sm text-foreground">{healthError}<button type="button" onClick={() => void loadHealth()} className={LOGIN_BUTTON}>Try again</button></p>}
+            {healthError && <p role="alert" className="flex flex-wrap items-center gap-3 text-sm text-foreground">{healthError}<button type="button" onClick={() => void loadHealth()} className={PLAIN_BUTTON}>Try again</button></p>}
             {health && healthIssueCount === 0 && <p className="text-sm text-muted-foreground">Nothing needs you now.</p>}
             {health && <ul className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
               {HEALTH_LISTS.filter(([key]) => (health[key] ?? 0) > 0).map(([key, label, href]) => (
@@ -728,9 +727,9 @@ export default function ResendCredentialsPage() {
               ))}
             </ul>}
             <div className="flex flex-wrap gap-2">
-              <button type="button" onClick={handleRepair} disabled={repairing} className={LOGIN_BUTTON}>{repairing ? 'Working…' : 'Finish half-done registrations'}</button>
-              <button type="button" onClick={handleMigrateParents} disabled={migratingParents} className={LOGIN_BUTTON}>{migratingParents ? 'Working…' : 'Join old parent accounts'}</button>
-              <button type="button" onClick={handleMergeDuplicates} disabled={mergingDupes} className={LOGIN_BUTTON}>{mergingDupes ? 'Working…' : 'Join double learners'}</button>
+              <button type="button" onClick={handleRepair} disabled={repairing} className={PLAIN_BUTTON}>{repairing ? 'Working…' : 'Finish half-done registrations'}</button>
+              <button type="button" onClick={handleMigrateParents} disabled={migratingParents} className={PLAIN_BUTTON}>{migratingParents ? 'Working…' : 'Join old parent accounts'}</button>
+              <button type="button" onClick={handleMergeDuplicates} disabled={mergingDupes} className={PLAIN_BUTTON}>{mergingDupes ? 'Working…' : 'Join double learners'}</button>
             </div>
           </div>
         </details>

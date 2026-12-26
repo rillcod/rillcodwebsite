@@ -46,12 +46,9 @@ describe('assignment submission mutation authority', () => {
 
   it('fails closed on missing review-safety columns instead of silently dropping them', () => {
     const gradingRoute = read('src/app/api/assignment-submissions/[id]/route.ts');
-    const writtenService = read('src/services/grading.service.ts');
 
     expect(gradingRoute).toContain("code: 'ACADEMIC_REVIEW_SCHEMA_REQUIRED'");
     expect(gradingRoute).not.toContain('delete allowed.status_changed_by');
-    expect(writtenService).toContain("{ code: 'ACADEMIC_REVIEW_SCHEMA_REQUIRED' }");
-    expect(writtenService).not.toContain('updateResult = await runUpdate(updateFields, null)');
   });
 
   it('does not let delayed automation overwrite a newer learner or teacher review', () => {

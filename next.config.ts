@@ -165,6 +165,31 @@ const nextConfig: NextConfig = {
         permanent: false,
       },
       {
+        source: '/dashboard/exams/new',
+        destination: '/dashboard/cbt/new?sit=print',
+        permanent: false,
+      },
+      {
+        source: '/dashboard/exams/:path*',
+        destination: '/dashboard/cbt',
+        permanent: false,
+      },
+      {
+        source: '/dashboard/:old(messages|school-teacher-messages)/:path*',
+        destination: '/dashboard/inbox',
+        permanent: false,
+      },
+      {
+        source: '/dashboard/overview',
+        destination: '/dashboard',
+        permanent: false,
+      },
+      {
+        source: '/dashboard/generate-content',
+        destination: '/dashboard/academic/build',
+        permanent: false,
+      },
+      {
         source: '/dashboard/students/bulk-delete',
         destination: '/dashboard/card-studio?type=student',
         permanent: false,

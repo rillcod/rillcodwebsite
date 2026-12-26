@@ -235,7 +235,7 @@ export function buildNotificationUrl(type: NotificationType, resourceId?: string
     case 'consent_form':
       return resourceId ? `/dashboard/consent-forms/${resourceId}` : '/dashboard/consent-forms';
     case 'parent_message':
-      return resourceId ? `/dashboard/messages/${resourceId}` : '/dashboard/messages';
+      return '/dashboard/inbox';
     case 'live_session':
       return resourceId ? `/dashboard/live-sessions` : '/dashboard/live-sessions';
     default:

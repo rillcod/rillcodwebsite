@@ -4,8 +4,9 @@
 import { useState, useEffect } from 'react';
 import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
+import { matchesPerson } from '@/lib/people/search';
 import { PeopleTabs } from '@/components/people/PeopleTabs';
-import { PeopleTools } from '@/components/people/PeopleList';
+import { PLAIN_BUTTON, PeopleTools } from '@/components/people/PeopleList';
 import { useAuth } from '@/contexts/auth-context';
 import { roleHasCapability } from '@/lib/auth/capabilities';
 import { ArrowPathIcon, XMarkIcon, CheckIcon, BoltIcon, ExclamationTriangleIcon, CheckCircleIcon } from '@/lib/icons';
@@ -23,7 +24,6 @@ type PortalUser = {
 };
 
 const ROLE_WORD: Record<string, string> = { admin: 'Office', teacher: 'Teacher', school: 'School', parent: 'Parent', student: 'Learner' };
-const ACCOUNT_BUTTON = 'inline-flex min-h-11 items-center justify-center rounded-xl border border-border bg-background px-3 text-sm font-semibold text-foreground hover:bg-muted disabled:opacity-40';
 const ROLES = ['admin', 'teacher', 'school', 'parent', 'student'];
 
 export default function UsersPage() {
@@ -296,9 +296,7 @@ export default function UsersPage() {
     };
 
     const filtered = users.filter(u => {
-        const matchesSearch =
-            (u.full_name ?? '').toLowerCase().includes(search.toLowerCase()) ||
-            (u.email ?? '').toLowerCase().includes(search.toLowerCase());
+        const matchesSearch = !search.trim() || matchesPerson([u.full_name, u.email, u.phone], search);
         const matchesRole = roleFilter === 'all' || u.role === roleFilter;
         return matchesSearch && matchesRole;
     });
@@ -405,7 +403,7 @@ export default function UsersPage() {
                 )}
 
                 <PeopleTools
-                    search={search} onSearch={setSearch} hint="Name or email"
+                    search={search} onSearch={setSearch} hint="Name, email or phone"
                     kinds={Object.fromEntries(ROLES.map((role) => [role, users.filter((u) => u.role === role).length]).filter(([, n]) => Number(n) > 0))}
                     labels={{ admin: 'Office', teacher: 'Teachers', school: 'Schools', parent: 'Parents', student: 'Learners' }}
                     kind={roleFilter} total={users.length} onKind={(role) => setRoleFilter(roleFilter === role ? 'all' : role)}
@@ -427,10 +425,10 @@ export default function UsersPage() {
                                         <p className="break-all text-muted-foreground">{[u.email, u.phone, `Joined ${new Date(u.created_at).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' })}`].filter(Boolean).join(' · ')}</p>
                                     </div>
                                     <div className="flex flex-wrap gap-2">
-                                        {u.role === 'teacher' && <Link href="/dashboard/teachers" className={ACCOUNT_BUTTON}>Schools</Link>}
-                                        <button type="button" onClick={() => openEdit(u)} className={ACCOUNT_BUTTON}>Edit</button>
-                                        <button type="button" onClick={() => { setResetTarget({ id: u.id, name: u.full_name, email: u.email }); setResetPw(generateTempPassword()); setResetDonePw(null); setResetCopied(false); setResetMsg(null); }} className={ACCOUNT_BUTTON}>New password</button>
-                                        {u.id !== profile?.id && <button type="button" onClick={() => handleDelete(u)} disabled={deleting === u.id} className={`${ACCOUNT_BUTTON} text-rose-700 dark:text-rose-300`}>{deleting === u.id ? 'Removing…' : 'Remove'}</button>}
+                                        {u.role === 'teacher' && <Link href="/dashboard/teachers" className={PLAIN_BUTTON}>Schools</Link>}
+                                        <button type="button" onClick={() => openEdit(u)} className={PLAIN_BUTTON}>Edit</button>
+                                        <button type="button" onClick={() => { setResetTarget({ id: u.id, name: u.full_name, email: u.email }); setResetPw(generateTempPassword()); setResetDonePw(null); setResetCopied(false); setResetMsg(null); }} className={PLAIN_BUTTON}>New password</button>
+                                        {u.id !== profile?.id && <button type="button" onClick={() => handleDelete(u)} disabled={deleting === u.id} className={`${PLAIN_BUTTON} text-rose-700 dark:text-rose-300`}>{deleting === u.id ? 'Removing…' : 'Remove'}</button>}
                                     </div>
                                 </li>
                             ))}
@@ -443,8 +441,8 @@ export default function UsersPage() {
                     <div className="space-y-4 border-t border-border p-4">
                         {!gapCount && !gapError && <p className="text-sm text-muted-foreground">Every account and its login match.</p>}
                         <div className="flex flex-wrap gap-2">
-                            <button type="button" onClick={handleSync} disabled={syncing} className={ACCOUNT_BUTTON}>{syncing ? 'Working…' : 'Repair accounts and logins'}</button>
-                            <button type="button" onClick={handleRemoveOrphans} disabled={syncing} className={`${ACCOUNT_BUTTON} text-rose-700 dark:text-rose-300`}>Clear unused learner records</button>
+                            <button type="button" onClick={handleSync} disabled={syncing} className={PLAIN_BUTTON}>{syncing ? 'Working…' : 'Repair accounts and logins'}</button>
+                            <button type="button" onClick={handleRemoveOrphans} disabled={syncing} className={`${PLAIN_BUTTON} text-rose-700 dark:text-rose-300`}>Clear unused learner records</button>
                         </div>
                         {([['Logins with no account', gapData?.auth_without_portal, false], ['Account and login do not match', gapData?.id_mismatches, true], ['Accounts with no login', gapData?.portal_needing_auth, true]] as Array<[string, any[] | undefined, boolean]>).map(([title, list, removable]) => !!list?.length && (
                             <div key={title}>
@@ -453,7 +451,7 @@ export default function UsersPage() {
                                     {list.map((u: any) => (
                                         <li key={u.id} className="flex flex-wrap items-center justify-between gap-2 py-2 text-sm">
                                             <span className="min-w-0 break-all text-foreground">{u.name || u.email}{u.role ? ` · ${ROLE_WORD[u.role] ?? u.role}` : ''}</span>
-                                            {removable && <button type="button" onClick={() => handleDelete(u)} className={ACCOUNT_BUTTON}>Remove and keep records</button>}
+                                            {removable && <button type="button" onClick={() => handleDelete(u)} className={PLAIN_BUTTON}>Remove and keep records</button>}
                                         </li>
                                     ))}
                                 </ul>

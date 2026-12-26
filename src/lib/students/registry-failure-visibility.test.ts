@@ -9,8 +9,8 @@ const lessonPlan = readFileSync(join(ROOT, 'app/dashboard/lesson-plans/[id]/page
 
 describe('staff workflow failure visibility', () => {
   it('keeps linked registry data failures visible and retryable', () => {
-    expect(registry).toContain('Retry linked data');
-    expect(registry).toContain('Promise.allSettled(fetches)');
+    expect(registry).toContain('void loadPortalStudents()} disabled={portalLoading}');
+    expect(registry).toContain('Classes could not be loaded. Close this and try again.');
     expect(registry).toContain('Existing student records remain visible and unchanged.');
   });
 

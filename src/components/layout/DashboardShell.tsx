@@ -14,8 +14,6 @@ import DesktopTopNavbar from '@/components/layout/DesktopTopNavbar';
 const QR_HIDDEN_PATHS = [
   '/dashboard/inbox',
   '/dashboard/office',
-  '/dashboard/messages',
-  '/dashboard/school-teacher-messages',
   '/dashboard/whatsapp-groups',
   '/dashboard/crm',
   '/dashboard/reports/builder',
@@ -29,8 +27,6 @@ const QR_HIDDEN_PATHS = [
 const FULLSCREEN_PATHS = [
   '/dashboard/inbox',
   '/dashboard/office',
-  '/dashboard/messages',
-  '/dashboard/school-teacher-messages',
   '/dashboard/whatsapp-groups',
   '/dashboard/crm',
   '/dashboard/identity-cards',

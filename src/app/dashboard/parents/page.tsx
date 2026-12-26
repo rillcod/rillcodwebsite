@@ -1,18 +1,14 @@
 'use client';
 
-import { printHtml } from '@/lib/print/print-document';
 import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import Link from 'next/link';
+import { useRouter, useSearchParams } from 'next/navigation';
+import { PeopleTabs } from '@/components/people/PeopleTabs';
+import { PeopleTools, MAIN_BUTTON, PLAIN_BUTTON } from '@/components/people/PeopleList';
+import { ClassListMaker } from '@/components/classes/ClassListMaker';
+import type { ListStudent } from '@/lib/classes/class-list';
 import { useAuth } from '@/contexts/auth-context';
-import {
-  UserGroupIcon, MagnifyingGlassIcon, PlusIcon, XMarkIcon,
-  EnvelopeIcon, PhoneIcon, UserIcon, AcademicCapIcon, CheckCircleIcon,
-  XCircleIcon, PencilSquareIcon, ArrowPathIcon, LinkIcon, HeartIcon,
-  ChevronDownIcon, ChevronUpIcon, BuildingOfficeIcon, EyeIcon, EyeSlashIcon,
-  ClipboardIcon, KeyIcon, PrinterIcon, ArrowUpTrayIcon, CreditCardIcon, TrashIcon,
-  ChatBubbleLeftEllipsisIcon, ClipboardDocumentListIcon,
-  UserPlusIcon, ShieldCheckIcon,
-} from '@/lib/icons';
+import { PlusIcon, XMarkIcon, PencilSquareIcon, ClipboardIcon, KeyIcon, ArrowUpTrayIcon, TrashIcon } from '@/lib/icons';
 
 import {
   Parent,
@@ -216,154 +212,6 @@ function LinkStudentModal({
   );
 }
 
-// ── Print Registry Modal ─────────────────────────────────────────────────────
-function buildRegistryHTML(parents: Parent[], schoolFilter: string): string {
-  const filtered = schoolFilter
-    ? parents.filter(p => p.children.some(c => c.school_name === schoolFilter))
-    : parents;
-  const printDate = new Date().toLocaleDateString('en-GB', { day: '2-digit', month: 'long', year: 'numeric' });
-  const genDate = new Date().toISOString().slice(0, 10);
-
-  const rows = filtered.map((parent, idx) => `
-    <tr style="border-bottom:1px solid #e5e7eb;background:${idx % 2 === 0 ? '#f9fafb' : '#fff'}">
-      <td style="padding:8px 6px;color:#6b7280">${idx + 1}</td>
-      <td style="padding:8px 6px;font-weight:700">${parent.full_name ?? ''}</td>
-      <td style="padding:8px 6px;color:#374151">${parent.email ?? ''}</td>
-      <td style="padding:8px 6px;color:#374151">${parent.phone ?? '—'}</td>
-      <td style="padding:8px 6px;color:#374151">${parent.children.length > 0 ? parent.children.map(c => c.full_name).join(', ') : '—'}</td>
-      <td style="padding:8px 6px">
-        <span style="font-size:9px;font-weight:900;text-transform:uppercase;letter-spacing:0.1em;padding:2px 6px;
-          border:1px solid ${parent.is_active ? '#059669' : '#dc2626'};color:${parent.is_active ? '#059669' : '#dc2626'}">
-          ${parent.is_active ? 'Active' : 'Inactive'}
-        </span>
-      </td>
-    </tr>`).join('');
-
-  return `<!DOCTYPE html><html><head><meta charset="utf-8">
-  <title>Parent Registry</title>
-  <style>
-    *{box-sizing:border-box;margin:0;padding:0}
-    body{font-family:Arial,sans-serif;font-size:12px;color:#111;background:#fff;padding:32px}
-    h1{font-size:22px;font-weight:900;text-transform:uppercase;letter-spacing:0.08em}
-    .meta{font-size:12px;color:#6b7280;margin-top:4px;margin-bottom:24px;padding-bottom:16px;border-bottom:2px solid #1f2937}
-    table{width:100%;border-collapse:collapse}
-    th{text-align:left;padding:8px 6px;font-weight:900;text-transform:uppercase;letter-spacing:0.1em;font-size:10px;border-bottom:2px solid #1f2937}
-    td{vertical-align:top}
-    .footer{margin-top:32px;padding-top:12px;border-top:1px solid #e5e7eb;font-size:10px;color:#9ca3af}
-    @media print{body{padding:16px}}
-  </style>
-</head><body>
-  <h1>Parent Registry</h1>
-  <div class="meta">
-    ${schoolFilter ? `School: ${schoolFilter} &nbsp;·&nbsp; ` : ''}
-    ${filtered.length} parent${filtered.length !== 1 ? 's' : ''} &nbsp;·&nbsp; Printed: ${printDate}
-  </div>
-  <table>
-    <thead>
-      <tr>
-        <th>#</th><th>Parent Name</th><th>Email</th><th>Phone</th><th>Linked Children</th><th>Status</th>
-      </tr>
-    </thead>
-    <tbody>${rows}</tbody>
-  </table>
-  <div class="footer">Rillcod Technologies &nbsp;·&nbsp; Parent Registry &nbsp;·&nbsp; Generated ${genDate}</div>
-</body></html>`;
-}
-
-function PrintRegistryModal({ parents, schoolFilter, onClose }: {
-  parents: Parent[];
-  schoolFilter: string;
-  onClose: () => void;
-}) {
-  const filtered = schoolFilter ? parents.filter(p =>
-    p.children.some(c => c.school_name === schoolFilter)
-  ) : parents;
-
-  const handlePrint = () => {
-    const html = buildRegistryHTML(parents, schoolFilter);
-    printHtml(html, { features: 'width=960,height=800' });
-  };
-
-  return (
-    <div className="fixed inset-0 z-50 flex flex-col bg-background text-foreground" style={{ fontFamily: 'Arial, sans-serif' }}>
-      {/* Header bar */}
-      <div className="flex items-center justify-between px-4 sm:px-6 py-4 bg-muted border-b border-border sticky top-0 z-10">
-        <div>
-          <h2 className="text-sm font-black uppercase tracking-widest">Parent Registry</h2>
-          <p className="text-xs text-muted-foreground mt-0.5">
-            {schoolFilter ? `${schoolFilter} · ` : ''}{filtered.length} parent{filtered.length !== 1 ? 's' : ''}
-          </p>
-        </div>
-        <div className="flex items-center gap-2 sm:gap-3">
-          <button
-            onClick={handlePrint}
-            className="flex items-center gap-2 px-3 sm:px-4 py-2 bg-primary hover:bg-primary text-primary-foreground text-[10px] sm:text-xs font-black uppercase tracking-widest whitespace-nowrap transition-all"
-          >
-            <PrinterIcon className="w-4 h-4 shrink-0" /> Print / Save PDF
-          </button>
-          <button onClick={onClose} className="p-2 hover:bg-muted/80 transition-colors">
-            <XMarkIcon className="w-5 h-5" />
-          </button>
-        </div>
-      </div>
-
-      {/* Preview */}
-      <div className="flex-1 overflow-auto p-4 sm:p-8">
-        <div className="max-w-5xl mx-auto bg-card text-foreground rounded border border-border shadow-sm p-6 sm:p-8">
-          {/* Print header */}
-          <div className="mb-6 pb-4 border-b-2 border-gray-800">
-            <h1 className="text-2xl font-black uppercase tracking-widest">Parent Registry</h1>
-            <p className="text-sm text-muted-foreground mt-1">
-              {schoolFilter ? `School: ${schoolFilter} · ` : ''}
-              {filtered.length} parent{filtered.length !== 1 ? 's' : ''} ·
-              Printed: {new Date().toLocaleDateString('en-GB', { day: '2-digit', month: 'long', year: 'numeric' })}
-            </p>
-          </div>
-
-          <div className="overflow-x-auto">
-            <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '12px' }}>
-              <thead>
-                <tr style={{ borderBottom: '2px solid #1f2937' }}>
-                  {['#', 'Parent Name', 'Email', 'Phone', 'Linked Children', 'Status'].map(h => (
-                    <th key={h} style={{ textAlign: 'left', padding: '8px 6px', fontWeight: 900, textTransform: 'uppercase', letterSpacing: '0.1em', fontSize: '10px' }}>{h}</th>
-                  ))}
-                </tr>
-              </thead>
-              <tbody>
-                {filtered.map((parent, idx) => (
-                  <tr key={parent.id} style={{ borderBottom: '1px solid #e5e7eb', backgroundColor: idx % 2 === 0 ? '#f9fafb' : 'white' }}>
-                    <td style={{ padding: '8px 6px', color: '#6b7280' }}>{idx + 1}</td>
-                    <td style={{ padding: '8px 6px', fontWeight: 700 }}>{parent.full_name}</td>
-                    <td style={{ padding: '8px 6px', color: '#374151' }}>{parent.email}</td>
-                    <td style={{ padding: '8px 6px', color: '#374151' }}>{parent.phone ?? '—'}</td>
-                    <td style={{ padding: '8px 6px', color: '#374151' }}>
-                      {parent.children.length > 0 ? parent.children.map(c => c.full_name).join(', ') : '—'}
-                    </td>
-                    <td style={{ padding: '8px 6px' }}>
-                      <span style={{
-                        fontSize: '9px', fontWeight: 900, textTransform: 'uppercase', letterSpacing: '0.1em',
-                        padding: '2px 6px', border: `1px solid ${parent.is_active ? '#059669' : '#dc2626'}`,
-                        color: parent.is_active ? '#059669' : '#dc2626',
-                      }}>
-                        {parent.is_active ? 'Active' : 'Inactive'}
-                      </span>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-
-          <div style={{ marginTop: '32px', paddingTop: '12px', borderTop: '1px solid #e5e7eb', fontSize: '10px', color: '#9ca3af' }}>
-            Rillcod Technologies · Parent Registry · Generated {new Date().toISOString().slice(0, 10)}
-          </div>
-        </div>
-      </div>
-    </div>
-  );
-}
-
-// ── Bulk Import Modal ─────────────────────────────────────────────────────────
 interface ImportRow { full_name: string; email: string; phone: string; student_name: string; relationship: string }
 
 function BulkImportModal({ onClose, onDone }: { onClose: () => void; onDone: () => void }) {
@@ -604,120 +452,6 @@ function BulkImportModal({ onClose, onDone }: { onClose: () => void; onDone: () 
   );
 }
 
-// ── Access Cards Modal ────────────────────────────────────────────────────────
-function AccessCardsModal({ parents, schoolFilter, onClose }: {
-  parents: Parent[];
-  schoolFilter: string;
-  onClose: () => void;
-}) {
-  const filtered = schoolFilter
-    ? parents.filter(p => p.children.some(c => c.school_name === schoolFilter))
-    : parents;
-
-  return (
-    <div className="fixed inset-0 z-50 bg-card text-foreground" style={{ fontFamily: 'Arial, sans-serif' }}>
-      {/* Screen bar */}
-      <div className="print:hidden flex items-center justify-between px-4 sm:px-6 py-4 bg-muted border-b border-border sticky top-0 z-10">
-        <h2 className="text-[10px] sm:text-sm font-black uppercase tracking-widest truncate">Parent Access Cards</h2>
-        <div className="flex items-center gap-2 sm:gap-3 shrink-0">
-          <p className="hidden md:block text-[10px] text-muted-foreground">{filtered.length} cards · Print on A4</p>
-          <button
-            onClick={() => window.print()}
-            className="flex items-center gap-2 px-3 sm:px-4 py-2 bg-primary text-primary-foreground text-[10px] sm:text-xs font-black uppercase tracking-widest whitespace-nowrap"
-          >
-            <PrinterIcon className="w-4 h-4 shrink-0" /> <span className="hidden sm:inline">Print Cards</span><span className="sm:hidden">Print</span>
-          </button>
-          <button onClick={onClose} className="p-2 hover:bg-muted transition-colors shrink-0">
-            <XMarkIcon className="w-5 h-5" />
-          </button>
-        </div>
-      </div>
-
-      <div className="p-4 sm:p-6 overflow-y-auto max-h-[calc(100vh-64px)]">
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 max-w-[800px] mx-auto print:grid-cols-2">
-          {filtered.map(parent => {
-            const initials = parent.full_name.split(' ').map(n => n[0]).join('').slice(0, 2).toUpperCase();
-            const childrenText = parent.children.map(c => c.full_name).join(', ') || 'No children linked';
-            const school = parent.children[0]?.school_name ?? schoolFilter ?? 'Rillcod Technologies';
-
-            return (
-              <div key={parent.id} style={{
-                border: '1px dashed #d1d5db',
-                borderRadius: '0px',
-                overflow: 'hidden',
-                background: 'white',
-                breakInside: 'avoid',
-              }}>
-                {/* Card header */}
-                <div style={{
-                  background: 'linear-gradient(135deg, #c2410c, #ea580c)',
-                  padding: '16px',
-                  display: 'flex',
-                  alignItems: 'center',
-                  gap: '12px',
-                }}>
-                  <div style={{
-                    width: '44px', height: '44px',
-                    background: 'rgba(255,255,255,0.2)',
-                    borderRadius: '0px',
-                    display: 'flex', alignItems: 'center', justifyContent: 'center',
-                    fontSize: '18px', fontWeight: 900, color: 'white',
-                    flexShrink: 0,
-                  }}>
-                    {initials}
-                  </div>
-                  <div>
-                    <p style={{ fontSize: '14px', fontWeight: 900, color: 'white', margin: 0 }}>{parent.full_name}</p>
-                    <p style={{ fontSize: '9px', fontWeight: 900, color: 'rgba(255,255,255,0.8)', margin: '2px 0 0', textTransform: 'uppercase', letterSpacing: '0.1em' }}>
-                      Parent / Guardian
-                    </p>
-                  </div>
-                </div>
-
-                {/* Card body */}
-                <div style={{ padding: '12px 16px', borderBottom: '1px solid #e5e7eb' }}>
-                  <table style={{ width: '100%', fontSize: '11px', borderCollapse: 'collapse' }}>
-                    <tbody>
-                      <tr>
-                        <td style={{ color: '#6b7280', padding: '3px 0', fontSize: '9px', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.05em', width: '80px' }}>School</td>
-                        <td style={{ color: '#1f2937', padding: '3px 0', fontWeight: 600 }}>{school}</td>
-                      </tr>
-                      <tr>
-                        <td style={{ color: '#6b7280', padding: '3px 0', fontSize: '9px', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.05em' }}>Email</td>
-                        <td style={{ color: '#1f2937', padding: '3px 0', fontSize: '10px' }}>{parent.email}</td>
-                      </tr>
-                      {parent.phone && (
-                        <tr>
-                          <td style={{ color: '#6b7280', padding: '3px 0', fontSize: '9px', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.05em' }}>Phone</td>
-                          <td style={{ color: '#1f2937', padding: '3px 0' }}>{parent.phone}</td>
-                        </tr>
-                      )}
-                      <tr>
-                        <td style={{ color: '#6b7280', padding: '3px 0', fontSize: '9px', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.05em', verticalAlign: 'top' }}>Children</td>
-                        <td style={{ color: '#1f2937', padding: '3px 0', fontSize: '10px' }}>{childrenText}</td>
-                      </tr>
-                    </tbody>
-                  </table>
-                </div>
-
-                {/* Card footer */}
-                <div style={{ padding: '8px 16px', background: '#f9fafb', display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-                  <p style={{ fontSize: '9px', color: '#9ca3af', margin: 0, fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.05em' }}>
-                    Rillcod Technologies
-                  </p>
-                  <p style={{ fontSize: '9px', color: '#9ca3af', margin: 0 }}>
-                    {parent.is_active ? '✓ Active Account' : '✗ Inactive'}
-                  </p>
-                </div>
-              </div>
-            );
-          })}
-        </div>
-      </div>
-    </div>
-  );
-}
-
 // ── Main Page ─────────────────────────────────────────────────────────────────
 export default function ParentsPage() {
   const { profile, loading: authLoading } = useAuth();
@@ -727,13 +461,32 @@ export default function ParentsPage() {
   const [schools, setSchools] = useState<string[]>([]);
   const [classes, setClasses] = useState<{ name: string; school_name: string | null }[]>([]);
   const [loading, setLoading] = useState(true);
-  const [search, setSearch] = useState('');
+  const router = useRouter();
+  const asked = useSearchParams().get('search') ?? '';
+  const [search, setSearch] = useState(asked);
   // Keep refs so `load` always reads the latest values without stale closures
-  const searchRef = useRef('');
+  const searchRef = useRef(asked);
   const schoolFilterRef = useRef('');
   const classFilterRef = useRef('');
   // Debounce search so we don't fire a request on every keystroke
   const searchTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const [opening, setOpening] = useState<string | null>(null);
+  /** Opens this parent's own chat in the Inbox. */
+  const openChat = async (parent: Parent) => {
+    if (!parent.phone) { alert(`${parent.full_name} has no phone number yet. Add one with Edit.`); return; }
+    setOpening(parent.id);
+    try {
+      const res = await fetch('/api/inbox/conversation', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ phone_number: parent.phone, contact_name: parent.full_name, portal_user_id: parent.id }),
+      });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok || !json.data?.id) { alert(json.error || 'The chat could not be opened. Try again.'); return; }
+      router.push(profile?.role === 'admin'
+        ? `/dashboard/office?workspace=inbox&section=chats&conversation=${json.data.id}`
+        : `/dashboard/inbox?conversation=${json.data.id}`);
+    } catch { alert('The chat could not be opened. Check the internet and try again.'); } finally { setOpening(null); }
+  };
   const handleSearchChange = (val: string) => {
     setSearch(val);
     searchRef.current = val;
@@ -749,9 +502,8 @@ export default function ParentsPage() {
   const [linkTarget, setLinkTarget] = useState<Parent | null>(null);
   const [unlinking, setUnlinking] = useState<string | null>(null);
   const [toggling, setToggling] = useState<string | null>(null);
-  const [showPrintRegistry, setShowPrintRegistry] = useState(false);
+  const [listOpen, setListOpen] = useState(false);
   const [showBulkImport, setShowBulkImport] = useState(false);
-  const [showAccessCards, setShowAccessCards] = useState(false);
   const [resetting, setResetting] = useState<string | null>(null);
   // Slide-over drawer for Add / Edit
   const [showSlide, setShowSlide] = useState(false);
@@ -760,8 +512,8 @@ export default function ParentsPage() {
   const [slidePickerLoading, setSlidePickerLoading] = useState(false);
   // Delete confirmation modal
   const [deleteTarget, setDeleteTarget] = useState<Parent | null>(null);
-  // Status filter
-  const [statusFilter, setStatusFilter] = useState<'all' | 'active' | 'inactive'>('all');
+  const [kind, setKind] = useState('all');
+  const [shown, setShown] = useState(30);
   const [resetResult, setResetResult] = useState<{ email: string; password: string } | null>(null);
   const [pickerLoading, setPickerLoading] = useState(false);
   const [pickerLoaded, setPickerLoaded] = useState(false);
@@ -921,11 +673,7 @@ export default function ParentsPage() {
   };
 
   const toggleSelectAll = () => {
-    if (selectedIds.size === parents.length) {
-      setSelectedIds(new Set());
-    } else {
-      setSelectedIds(new Set(parents.map(p => p.id)));
-    }
+    setSelectedIds(allPicked ? new Set() : new Set(visibleParents.map((p) => p.id)));
   };
 
   const handleDeleteParent = async (parent: Parent) => {
@@ -953,7 +701,8 @@ export default function ParentsPage() {
   };
 
   const handleBulkDelete = async () => {
-    const ids = Array.from(selectedIds);
+    // Only people on the screen: nobody hidden by a filter is ever deleted.
+    const ids = pickedParents.map((p) => p.id);
     if (ids.length === 0) return;
     if (!confirm(`Permanently delete ${ids.length} parent account${ids.length !== 1 ? 's' : ''}? This cannot be undone.`)) return;
     setBulkDeleting(true);
@@ -984,15 +733,24 @@ export default function ParentsPage() {
     } catch { alert('Failed to reset password'); } finally { setResetting(null); }
   };
 
-  const visibleParents = statusFilter === 'all'
-    ? parents
-    : parents.filter(p => statusFilter === 'active' ? p.is_active : !p.is_active);
-  const linkedChildrenCount = parents.reduce((n, p) => n + p.children.length, 0);
-  const unlinkedParentsCount = parents.filter(p => p.children.length === 0).length;
-  const childrenWithoutPortalCount = parents.reduce(
-    (n, p) => n + p.children.filter((c: any) => !c.user_id).length,
-    0,
-  );
+  const NEEDS: Record<string, (p: Parent) => boolean> = {
+    nochild: (p) => p.children.length === 0,
+    nologin: (p) => p.children.some((c: any) => !c.user_id),
+    off: (p) => !p.is_active,
+  };
+  const visibleParents = kind === 'all' ? parents : parents.filter(NEEDS[kind]);
+  const pickedParents = visibleParents.filter((p) => selectedIds.has(p.id));
+  const allPicked = visibleParents.length > 0 && pickedParents.length === visibleParents.length;
+  const pickSchool = (value: string) => {
+    schoolFilterRef.current = value; classFilterRef.current = '';
+    setSchoolFilter(value); setClassFilter(''); setPickerLoaded(false); void load(true);
+  };
+  const pickClass = (value: string) => { classFilterRef.current = value; setClassFilter(value); void load(); };
+  const listPeople = (): ListStudent[] => (pickedParents.length ? pickedParents : visibleParents).map((p) => ({
+    id: p.id, full_name: p.full_name, kind: 'Parent', email: p.email || null, contact: p.phone || p.email || null,
+    school_name: [...new Set(p.children.map((c) => c.school_name).filter(Boolean))].join(', ') || null,
+    family: p.children.map((c) => c.full_name).join(', ') || 'No child joined', status: p.is_active ? 'Active' : 'Switched off',
+  }));
 
   if (authLoading) return null;
 
@@ -1006,524 +764,134 @@ export default function ParentsPage() {
 
   return (
     <div className="space-y-5 mobile-page-root">
-      {/* Compact Modern Header Bar */}
-      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+      <PeopleTabs />
+      {listOpen && (
+        <ClassListMaker
+          people={listPeople()}
+          start={{ title: 'Parents', columns: ['name', 'contact', 'login', 'family', 'school'], sort: 'screen', group: 'none' }}
+          session={schoolFilter}
+          onClose={() => setListOpen(false)}
+        />
+      )}
+      <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h1 className="text-2xl sm:text-3xl font-extrabold tracking-tight flex items-center gap-2.5">
-            <UserPlusIcon className="w-7 h-7 text-primary shrink-0" />
-            Parents
-          </h1>
-          <p className="text-muted-foreground text-xs sm:text-sm mt-1">
-            Manage parent accounts and their linked children
-          </p>
+          <h1 className="text-2xl font-bold text-foreground">Parents</h1>
+          <p className="text-sm text-muted-foreground">Tap a name to see the children, reach the parent, or change something.</p>
         </div>
-
-        <div className="flex flex-wrap items-center gap-2">
-          <button
-            type="button"
-            onClick={() => openSlide('add')}
-            className="flex-1 sm:flex-none inline-flex items-center justify-center gap-2 px-4 py-2.5 bg-primary hover:bg-primary/90 disabled:opacity-50 text-primary-foreground text-xs sm:text-sm font-bold rounded-xl shadow-sm transition-colors min-h-[42px]"
-          >
-            <PlusIcon className="w-4 h-4" /> Add Parent
-          </button>
-          <button
-            type="button"
-            onClick={() => setShowPrintRegistry(true)}
-            className="inline-flex items-center gap-1.5 px-3 py-2.5 bg-card hover:bg-muted border border-border rounded-xl text-xs font-bold text-foreground transition-colors min-h-[42px]"
-          >
-            <PrinterIcon className="w-4 h-4 text-muted-foreground" /> Print List
-          </button>
-          <button
-            type="button"
-            onClick={() => setShowAccessCards(true)}
-            className="inline-flex items-center gap-1.5 px-3 py-2.5 bg-card hover:bg-muted border border-border rounded-xl text-xs font-bold text-foreground transition-colors min-h-[42px]"
-          >
-            <CreditCardIcon className="w-4 h-4 text-primary" /> Access Cards
-          </button>
-          {isAdmin && (
-            <button
-              type="button"
-              onClick={() => setShowBulkImport(true)}
-              className="inline-flex items-center gap-1.5 px-3 py-2.5 bg-card hover:bg-muted border border-border rounded-xl text-xs font-bold text-foreground transition-colors min-h-[42px]"
-            >
-              <ArrowUpTrayIcon className="w-4 h-4 text-primary" /> Import
-            </button>
-          )}
-          {isAdmin && (
-            <button
-              type="button"
-              onClick={handleCleanup}
-              disabled={cleaning}
-              className="inline-flex items-center gap-1.5 px-3 py-2.5 border border-amber-500/30 bg-amber-500/10 hover:bg-amber-500/20 text-amber-700 dark:text-amber-300 rounded-xl text-xs font-bold transition-colors disabled:opacity-50 min-h-[42px]"
-              title="Clean up orphaned parent records and stale links"
-            >
-              {cleaning ? 'Cleaning…' : 'Clean Up'}
-            </button>
-          )}
-          <button
-            type="button"
-            onClick={() => load()}
-            className="inline-flex items-center gap-1.5 px-3 py-2.5 bg-card hover:bg-muted border border-border rounded-xl text-xs font-bold text-muted-foreground hover:text-foreground transition-colors min-h-[42px]"
-            title="Refresh"
-          >
-            <ArrowPathIcon className="w-4 h-4" />
-            <span className="hidden sm:inline">Refresh</span>
-          </button>
+        <div className="flex gap-2">
+          {isAdmin && <button type="button" onClick={() => setShowBulkImport(true)} className={PLAIN_BUTTON}>Add many</button>}
+          <button type="button" onClick={() => openSlide('add')} className={MAIN_BUTTON}>Add a parent</button>
         </div>
       </div>
 
-      {/* Compact Parents Sub-Nav */}
-      <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5">
-        <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-primary text-primary-foreground text-xs font-bold whitespace-nowrap">
-          <UserGroupIcon className="w-3.5 h-3.5" /> Directory
-        </span>
-        <Link href="/dashboard/parent-feedback"
-          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-card border border-border text-muted-foreground hover:text-foreground hover:bg-muted text-xs font-bold whitespace-nowrap transition-colors">
-          <ChatBubbleLeftEllipsisIcon className="w-3.5 h-3.5" /> Feedback
-        </Link>
-        <Link href="/dashboard/parent-results"
-          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-card border border-border text-muted-foreground hover:text-foreground hover:bg-muted text-xs font-bold whitespace-nowrap transition-colors">
-          <ClipboardDocumentListIcon className="w-3.5 h-3.5" /> Results
-        </Link>
-        <Link href="/dashboard/parent-grades"
-          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-card border border-border text-muted-foreground hover:text-foreground hover:bg-muted text-xs font-bold whitespace-nowrap transition-colors">
-          <CheckCircleIcon className="w-3.5 h-3.5" /> Grades
-        </Link>
-      </div>
-
-      {/* Filters */}
-      <div className="flex flex-col sm:flex-row gap-3">
-        <div className="relative flex-1 max-w-sm">
-          <MagnifyingGlassIcon className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
-          <input aria-label="Search parents"
-            value={search}
-            onChange={e => handleSearchChange(e.target.value)}
-            onKeyDown={e => { if (e.key === 'Enter') { if (searchTimerRef.current) clearTimeout(searchTimerRef.current); load(); } }}
-            placeholder="Search by name or email…"
-            className="w-full pl-10 pr-4 py-2.5 bg-card border border-border text-sm text-foreground focus:outline-none focus:border-primary transition-colors"
-          />
-        </div>
-
-        {/* School filter */}
-        {(() => {
-          // For teacher: use profile.school_name as immediate fallback so the select
-          // never shows "— Select School —" even before the effect sets schoolFilter state.
-          const teacherSchool = profile?.role === 'teacher' ? (profile.school_name ?? '') : '';
-          const selectValue = schoolFilter || teacherSchool;
-          return (
-            <div className="relative">
-              <BuildingOfficeIcon className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
-              <select
-                value={selectValue}
-                onChange={e => {
-                  const val = e.target.value;
-                  schoolFilterRef.current = val;
-                  classFilterRef.current = '';
-                  setSchoolFilter(val);
-                  setClassFilter('');
-                  setPickerLoaded(false);
-                  // Empty = all schools (admin global coverage)
-                  load();
-                }}
-                disabled={false}
-                className="pl-9 pr-8 py-2.5 bg-card border border-border text-sm text-foreground focus:outline-none focus:border-primary transition-colors min-w-[180px] appearance-none disabled:opacity-70"
-              >
-                <option value="">{isAdmin ? 'All schools' : '— Select School —'}</option>
-                {/* Guarantee teacher's school is always an option before schools[] loads */}
-                {teacherSchool && !schools.includes(teacherSchool) && (
-                  <option value={teacherSchool}>{teacherSchool}</option>
-                )}
-                {schools.map(s => <option key={s} value={s}>{s}</option>)}
-              </select>
+      <PeopleTools
+        search={search} onSearch={handleSearchChange} hint="Parent’s name or email…"
+        kinds={Object.fromEntries(Object.entries(NEEDS).map(([key, is]) => [key, parents.filter(is).length]))}
+        labels={{ nochild: 'No child joined', nologin: 'Child has no login', off: 'Switched off' }}
+        kind={kind} total={parents.length} onKind={(value) => { setKind(kind === value ? 'all' : value); setShown(30); }}
+        filters={[
+          { key: 'school', label: 'School', value: schoolFilter || 'all', choices: [...new Set([...schools, ...(schoolFilter ? [schoolFilter] : [])])].map((value) => ({ value, label: value })), onChange: (value) => pickSchool(value === 'all' ? '' : value) },
+          ...(schoolFilter ? [{ key: 'class', label: 'Class', value: classFilter || 'all', choices: [...new Set(classes.filter((c) => c.school_name?.toLowerCase() === schoolFilter.toLowerCase()).map((c) => c.name))].map((value) => ({ value, label: value })), onChange: (value: string) => pickClass(value === 'all' ? '' : value) }] : []),
+        ]}
+        onClear={() => { setKind('all'); setSearch(''); searchRef.current = ''; if (searchTimerRef.current) clearTimeout(searchTimerRef.current); pickSchool(isAdmin ? '' : profile?.school_name ?? ''); }}
+        onPrint={() => setListOpen(true)} printing={pickedParents.length ? `Print ${pickedParents.length} picked` : 'Print a list'}
+        count={visibleParents.length} onRefresh={() => void load()} busy={loading}
+        more={(
+          <details className="border-t border-border pt-1">
+            <summary className="min-h-11 cursor-pointer py-3 text-sm font-semibold text-foreground">More for parents</summary>
+            <div className="flex flex-wrap gap-2">
+              <Link href="/dashboard/card-studio?type=parent" className={PLAIN_BUTTON}>Parent cards</Link>
+              <Link href="/dashboard/parent-feedback" className={PLAIN_BUTTON}>What parents wrote</Link>
+              {isAdmin && <Link href="/dashboard/parent-claims" className={PLAIN_BUTTON}>Parents who asked to join a child</Link>}
+              {isAdmin && <button type="button" onClick={handleCleanup} disabled={cleaning} className={PLAIN_BUTTON}>{cleaning ? 'Tidying…' : 'Tidy old links'}</button>}
             </div>
-          );
-        })()}
-
-        {/* Class filter — shown only if a school is selected */}
-        {schoolFilter && (
-          <div className="relative">
-            <AcademicCapIcon className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
-            <select
-              value={classFilter}
-              onChange={e => { classFilterRef.current = e.target.value; setClassFilter(e.target.value); load(); }}
-              className="pl-9 pr-8 py-2.5 bg-card border border-border text-sm text-foreground focus:outline-none focus:border-primary transition-colors min-w-[180px] appearance-none"
-            >
-              <option value="">All My Classes</option>
-              {classes
-                .filter(c => !schoolFilter || c.school_name?.toLowerCase() === schoolFilter.toLowerCase())
-                .map(c => <option key={c.name} value={c.name}>{c.name}</option>)}
-            </select>
-          </div>
+          </details>
         )}
+      />
 
-        {(schoolFilter || classFilter) && isAdmin && (
-          <button onClick={() => { schoolFilterRef.current = ''; classFilterRef.current = ''; setSchoolFilter(''); setClassFilter(''); load(); }}
-            className="flex items-center gap-1.5 px-3 py-2.5 border border-border text-xs text-muted-foreground hover:text-foreground transition-colors">
-            <XMarkIcon className="w-3.5 h-3.5" /> Clear Filters
-          </button>
-        )}
-        {classFilter && !isAdmin && (
-          <button onClick={() => { classFilterRef.current = ''; setClassFilter(''); load(); }}
-            className="flex items-center gap-1.5 px-3 py-2.5 border border-border text-xs text-muted-foreground hover:text-foreground transition-colors">
-            <XMarkIcon className="w-3.5 h-3.5" /> Clear Class
-          </button>
-        )}
-      </div>
-
-      {/* Status filter tabs */}
-      <div className="flex items-center gap-1 bg-card border border-border p-1 w-fit">
-        {([
-          { id: 'all' as const, label: 'All', count: parents.length },
-          { id: 'active' as const, label: 'Active', count: parents.filter(p => p.is_active).length },
-          { id: 'inactive' as const, label: 'Inactive', count: parents.filter(p => !p.is_active).length },
-        ]).map(({ id, label, count }) => (
-          <button key={id} onClick={() => setStatusFilter(id)}
-            className={`flex items-center gap-1.5 px-4 py-1.5 text-[10px] font-black uppercase tracking-widest transition-all ${
-              statusFilter === id
-                ? id === 'active' ? 'bg-emerald-500/20 text-emerald-600 dark:text-emerald-400'
-                  : id === 'inactive' ? 'bg-rose-500/20 text-rose-600 dark:text-rose-400'
-                  : 'bg-white/10 text-foreground'
-                : 'text-muted-foreground hover:text-foreground'
-            }`}>
-            {label}
-            <span className={`text-[9px] px-1.5 py-0.5 font-black ${
-              statusFilter === id ? 'bg-white/10' : 'bg-white/5'
-            }`}>{count}</span>
-          </button>
-        ))}
-      </div>
-
-      {/* Stats */}
-      <div className="grid grid-cols-2 lg:grid-cols-5 gap-3">
-        <div className="bg-card border border-border p-4">
-          <p className="text-2xl font-black text-foreground">{parents.length}</p>
-          <p className="text-[10px] font-black uppercase tracking-widest text-muted-foreground mt-1">Total Parents</p>
-        </div>
-        <div className="bg-card border border-border p-4">
-          <p className="text-2xl font-black text-emerald-600 dark:text-emerald-400">{parents.filter(p => p.is_active).length}</p>
-          <p className="text-[10px] font-black uppercase tracking-widest text-muted-foreground mt-1">Active</p>
-        </div>
-        <div className="bg-card border border-border p-4">
-          <p className="text-2xl font-black text-primary">{linkedChildrenCount}</p>
-          <p className="text-[10px] font-black uppercase tracking-widest text-muted-foreground mt-1">Linked Children</p>
-        </div>
-        <div className="bg-card border border-border p-4">
-          <p className={`text-2xl font-black ${unlinkedParentsCount ? 'text-amber-600 dark:text-amber-400' : 'text-emerald-600 dark:text-emerald-400'}`}>{unlinkedParentsCount}</p>
-          <p className="text-[10px] font-black uppercase tracking-widest text-muted-foreground mt-1">Parents To Link</p>
-        </div>
-        <div className="bg-card border border-border p-4">
-          <p className={`text-2xl font-black ${childrenWithoutPortalCount ? 'text-rose-600 dark:text-rose-400' : 'text-emerald-600 dark:text-emerald-400'}`}>{childrenWithoutPortalCount}</p>
-          <p className="text-[10px] font-black uppercase tracking-widest text-muted-foreground mt-1">Children No Login</p>
-        </div>
-      </div>
-
-      {/* School context banner for teachers */}
-      {!isAdmin && profile?.school_name && (
-        <div className="flex items-center gap-2 px-4 py-2.5 bg-primary/5 border border-primary/20 text-xs text-primary">
-          <BuildingOfficeIcon className="w-4 h-4" />
-          Showing parents and students for: <span className="font-black">{profile.school_name}</span>
-        </div>
-      )}
-
-      {/* Prune result banner */}
       {cleanResult && (
-        <div className={`flex items-center justify-between gap-3 px-4 py-3 border text-xs font-bold ${
-          cleanResult.total_cleaned > 0
-            ? 'bg-amber-500/10 border-amber-500/30 text-amber-600 dark:text-amber-400'
-            : 'bg-emerald-500/10 border-emerald-500/30 text-emerald-600 dark:text-emerald-400'
-        }`}>
-          <span>
+        <p role="status" className="flex flex-wrap items-center gap-x-4 rounded-xl border border-border bg-card px-3 text-sm text-foreground">
+          <span className="py-3">
             {cleanResult.total_cleaned > 0
-              ? `Pruned ${cleanResult.total_cleaned} orphaned record${cleanResult.total_cleaned !== 1 ? 's' : ''}: ${
-                  [
-                    cleanResult.stats.soft_deleted_parents_purged     ? `${cleanResult.stats.soft_deleted_parents_purged} deleted accounts` : '',
-                    cleanResult.stats.orphaned_student_parent_emails_cleared ? `${cleanResult.stats.orphaned_student_parent_emails_cleared} stale student links` : '',
-                    cleanResult.stats.orphaned_links_deleted          ? `${cleanResult.stats.orphaned_links_deleted} broken link rows` : '',
-                    cleanResult.stats.stale_lead_parent_refs_cleared  ? `${cleanResult.stats.stale_lead_parent_refs_cleared} stale form refs` : '',
-                  ].filter(Boolean).join(' · ')
-                }`
-              : 'All clean — no orphaned records found.'}
+              ? `Put right: ${[
+                [cleanResult.stats.soft_deleted_parents_purged, 'deleted accounts removed'],
+                [cleanResult.stats.orphaned_student_parent_emails_cleared, 'old parent emails cleared from learners'],
+                [cleanResult.stats.orphaned_links_deleted, 'broken family links removed'],
+                [cleanResult.stats.stale_lead_parent_refs_cleared, 'old form links cleared'],
+              ].filter(([n]) => n).map(([n, words]) => `${n} ${words}`).join(', ')}.`
+              : 'Nothing to tidy.'}
           </span>
-          <button onClick={() => setCleanResult(null)} className="text-muted-foreground hover:text-foreground transition-colors text-base leading-none">×</button>
+          <button type="button" onClick={() => setCleanResult(null)} className="min-h-11 font-semibold text-primary hover:underline">Close</button>
+        </p>
+      )}
+
+      {isAdmin && pickedParents.length > 0 && (
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-2 rounded-xl border border-primary/30 bg-primary/5 px-3 py-1 text-sm font-semibold text-foreground">
+          <span>{pickedParents.length} picked</span>
+          <button type="button" onClick={() => setSelectedIds(new Set())} className="min-h-11 text-primary hover:underline">Clear</button>
+          <button type="button" onClick={handleBulkDelete} disabled={bulkDeleting} className="ml-auto min-h-11 text-rose-700 hover:underline disabled:opacity-50 dark:text-rose-300">{bulkDeleting ? 'Deleting…' : 'Delete these accounts'}</button>
         </div>
       )}
 
-      {/* Bulk action bar — admin only, shown when items are selected */}
-      {isAdmin && selectedIds.size > 0 && (
-        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 px-4 py-3 bg-rose-500/10 border border-rose-500/30">
-          <div className="flex items-center gap-3">
-            <button onClick={toggleSelectAll} className="w-4 h-4 border border-rose-500/50 bg-rose-500/20 flex items-center justify-center text-rose-600 dark:text-rose-400 text-[8px] font-black flex-shrink-0">✓</button>
-            <span className="text-xs font-black text-rose-600 dark:text-rose-400">{selectedIds.size} selected</span>
-            <button onClick={() => setSelectedIds(new Set())} className="text-[10px] text-muted-foreground hover:text-foreground underline">Clear</button>
-          </div>
-          <button
-            onClick={handleBulkDelete}
-            disabled={bulkDeleting}
-            className="flex items-center gap-2 px-4 py-2 bg-destructive hover:bg-destructive/90 disabled:opacity-50 text-destructive-foreground text-[10px] font-black uppercase tracking-widest transition-all">
-            <TrashIcon className="w-3.5 h-3.5" />
-            {bulkDeleting ? 'Deleting…' : `Delete ${selectedIds.size}`}
-          </button>
-        </div>
-      )}
-
-      {/* List */}
-      {loading ? (
-        <div className="space-y-3">
-          {Array.from({ length: 5 }).map((_, i) => (
-            <div key={i} className="bg-card border border-border p-4 animate-pulse h-16" />
-          ))}
-        </div>
-      ) : visibleParents.length === 0 ? (
-        <div className="bg-card border border-border p-12 text-center">
-          <HeartIcon className="w-10 h-10 text-muted-foreground mx-auto mb-3" />
-          <p className="text-sm font-black text-foreground uppercase tracking-wider">
-            {parents.length === 0 ? 'No parent accounts found' : `No ${statusFilter} accounts`}
-          </p>
-          <p className="text-xs text-muted-foreground mt-1">
-            {search || schoolFilter ? 'Try adjusting your filters.' : parents.length === 0 ? 'Click "Add Parent" to create one.' : `All ${parents.length} parents are ${statusFilter === 'active' ? 'inactive' : 'active'}.`}
-          </p>
-        </div>
-      ) : (
-        <div className="bg-card border border-border divide-y divide-border">
-          {/* Select-all header — admin only */}
+      <section aria-label="Parents" className="overflow-hidden rounded-2xl border border-border bg-card">
+        <div className="flex min-h-12 flex-wrap items-center gap-3 border-b border-border bg-muted/40 px-3 text-sm font-semibold text-foreground sm:px-4">
           {isAdmin && visibleParents.length > 0 && (
-            <div className="flex items-center gap-3 px-4 sm:px-5 py-2 border-b border-border bg-background/40">
-              <button
-                type="button"
-                onClick={toggleSelectAll}
-                className={`w-4 h-4 border flex-shrink-0 flex items-center justify-center text-[8px] font-black transition-all ${selectedIds.size === visibleParents.length && visibleParents.length > 0 ? 'bg-rose-500 border-rose-500 text-white' : 'border-border hover:border-rose-500/50'}`}>
-                {selectedIds.size === visibleParents.length && visibleParents.length > 0 ? '✓' : ''}
-              </button>
-              <span className="text-[10px] text-muted-foreground font-bold uppercase tracking-widest">
-                {selectedIds.size === visibleParents.length && visibleParents.length > 0 ? 'Deselect all' : `Select all ${visibleParents.length}`}
-              </span>
-            </div>
+            <label className="flex min-h-11 cursor-pointer items-center gap-3">
+              <input type="checkbox" className="h-5 w-5 accent-primary" checked={allPicked} onChange={toggleSelectAll} />
+              Pick all {visibleParents.length}
+            </label>
           )}
-          {visibleParents.map(parent => (
-            <div key={parent.id}>
-                {/* Parent row */}
-                <div
-                  className={`flex items-center gap-3 sm:gap-4 px-4 sm:px-5 py-3 sm:py-4 hover:bg-white/5 transition-all cursor-pointer ${selectedIds.has(parent.id) ? 'bg-rose-500/5' : ''}`}
-                  onClick={() => setExpanded(expanded === parent.id ? null : parent.id)}
-                >
-                  {/* Checkbox — admin only, stops row expand */}
-                  {isAdmin && (
-                    <button
-                      type="button"
-                      onClick={e => { e.stopPropagation(); toggleSelect(parent.id); }}
-                      className={`w-4 h-4 border flex-shrink-0 flex items-center justify-center text-[8px] font-black transition-all ${selectedIds.has(parent.id) ? 'bg-rose-500 border-rose-500 text-white' : 'border-border hover:border-rose-500/50'}`}>
-                      {selectedIds.has(parent.id) ? '✓' : ''}
-                    </button>
-                  )}
-                  {/* Initials avatar */}
-                  {(() => {
-                    const initials = parent.full_name.split(' ').map((n: string) => n[0]).join('').slice(0, 2).toUpperCase();
-                    return (
-                      <div className="w-9 h-9 sm:w-10 sm:h-10 rounded-sm bg-gradient-to-br from-primary to-primary flex items-center justify-center flex-shrink-0 shadow-sm">
-                        <span className="text-xs sm:text-sm font-black text-foreground">{initials}</span>
-                      </div>
-                    );
-                  })()}
-
-                  {/* Info */}
-                  <div className="flex-1 min-w-0">
-                    <div className="flex items-center gap-2 flex-wrap">
-                      <span className="text-xs sm:text-sm font-bold text-foreground truncate max-w-[140px] sm:max-w-xs">{parent.full_name}</span>
-                      <span className={`text-[8px] font-black uppercase tracking-widest px-1.5 py-0.5 border flex-shrink-0 ${
-                        parent.is_active
-                          ? 'bg-emerald-500/10 border-emerald-500/20 text-emerald-600 dark:text-emerald-400'
-                          : 'bg-rose-500/10 border-rose-500/20 text-rose-600 dark:text-rose-400'
-                      }`}>
-                        {parent.is_active ? 'Active' : 'Inactive'}
-                      </span>
-                    </div>
-                    <div className="flex flex-col sm:flex-row sm:items-center gap-0.5 sm:gap-3 mt-0.5">
-                      <span className="text-[10px] sm:text-xs text-muted-foreground flex items-center gap-1 truncate">
-                        <EnvelopeIcon className="w-3 h-3 shrink-0" /> <span className="truncate">{parent.email}</span>
-                      </span>
-                      {parent.phone && (
-                        <span className="text-[10px] text-muted-foreground flex items-center gap-1 shrink-0">
-                          <PhoneIcon className="w-3 h-3 shrink-0" /> {parent.phone}
-                        </span>
-                      )}
-                    </div>
-                    {/* Children chips — visible in collapsed row on sm+ */}
-                    {parent.children.length > 0 && (
-                      <div className="hidden sm:flex items-center gap-1 mt-1 flex-wrap">
-                        {parent.children.slice(0, 3).map(c => (
-                          <span key={c.id} className="text-[9px] font-bold px-2 py-0.5 bg-white/5 border border-border text-muted-foreground">
-                            {c.full_name.split(' ')[0]}
-                          </span>
-                        ))}
-                        {parent.children.length > 3 && (
-                          <span className="text-[9px] text-muted-foreground">+{parent.children.length - 3} more</span>
-                        )}
-                      </div>
-                    )}
-                  </div>
-
-                  {/* Children count badge */}
-                  <div className="flex items-center gap-1.5 flex-shrink-0">
-                    <div className="flex items-center gap-1 px-2 py-1.5 bg-primary/5 border border-primary/15">
-                      <AcademicCapIcon className="w-3.5 h-3.5 text-primary" />
-                      <span className="text-xs font-black text-primary">{parent.children.length}</span>
-                    </div>
-                  </div>
-
-                  {/* Expand icon */}
-                  <div className="flex-shrink-0 text-muted-foreground ml-1">
-                    {expanded === parent.id ? <ChevronUpIcon className="w-4 h-4" /> : <ChevronDownIcon className="w-4 h-4" />}
-                  </div>
-              </div>
-
-              {/* Expanded detail */}
-              {expanded === parent.id && (
-                <div className="px-4 sm:px-5 pb-6 pt-2 bg-background/50 border-t border-border space-y-5">
-
-                  {/* Linked children */}
-                  <div>
-                    <p className="text-[10px] font-black uppercase tracking-widest text-muted-foreground mb-3">
-                      Linked Children
-                    </p>
-                    {parent.children.length === 0 ? (
-                      <p className="text-xs text-muted-foreground italic">No children linked.</p>
-                    ) : (
-                      <div className="space-y-2">
-                        {parent.children.map(child => (
-                          <div key={child.id} className="flex items-center justify-between bg-card border border-border px-4 py-3">
-                            <div>
-                              <p className="text-xs font-bold text-foreground">{child.full_name}</p>
-                              <p className="text-[10px] text-muted-foreground mt-0.5">
-                                {[child.school_name, (child as any).current_class || (child as any).grade_level || (child as any).section].filter(Boolean).join(' · ') || 'No school/class context'}
-                              </p>
-                            </div>
-                            <div className="flex items-center gap-2">
-                              {!(child as any).user_id && (
-                                <span className="text-[9px] font-black uppercase tracking-widest px-1.5 py-0.5 border bg-rose-500/10 border-rose-500/20 text-rose-600 dark:text-rose-400" title="Student record is linked, but no portal login is attached yet">
-                                  No Login
-                                </span>
-                              )}
-                              <span className={`text-[9px] font-black uppercase tracking-widest px-1.5 py-0.5 border ${
-                                child.status === 'approved' ? 'bg-emerald-500/10 border-emerald-500/20 text-emerald-600 dark:text-emerald-400' :
-                                child.status === 'pending' ? 'bg-amber-500/10 border-amber-500/20 text-amber-600 dark:text-amber-400' :
-                                'bg-muted border-border text-muted-foreground'
-                              }`}>{child.status}</span>
-                              <button
-                                onClick={() => handleUnlink(child.id, parent.id, child.full_name, parent.full_name)}
-                                disabled={unlinking === child.id}
-                                title="Unlink this child from the parent"
-                                className="text-muted-foreground hover:text-rose-600 dark:hover:text-rose-400 transition-colors disabled:opacity-50">
-                                <XMarkIcon className="w-4 h-4" />
-                              </button>
-                            </div>
-                          </div>
-                        ))}
-                      </div>
-                    )}
-                  </div>
-
-                  {/* Action bar */}
-                  <div className="grid grid-cols-2 sm:flex sm:flex-wrap items-center gap-2 pt-3 border-t border-border">
-                    {/* Edit */}
-                    <button
-                      onClick={() => openSlide('edit', parent)}
-                      title="Edit parent profile"
-                      className="group flex items-center justify-center gap-2 px-3 py-2 bg-muted/40 hover:bg-muted border border-border hover:border-foreground/20 transition-all">
-                      <span className="w-6 h-6 rounded-sm bg-primary/20 flex items-center justify-center group-hover:bg-primary/30 transition-colors">
-                        <PencilSquareIcon className="w-3.5 h-3.5 text-primary" />
-                      </span>
-                      <span className="text-[10px] font-black uppercase tracking-widest text-muted-foreground group-hover:text-foreground transition-colors">Edit</span>
-                    </button>
-
-                    {/* Link Student */}
-                    <button
-                      onClick={async () => { await ensurePickerData(); setLinkTarget(parent); }}
-                      title="Link a student to this parent"
-                      className="group flex items-center justify-center gap-2 px-3 py-2 bg-primary/5 hover:bg-primary/10 border border-primary/20 hover:border-primary/50 transition-all">
-                      <span className="w-6 h-6 rounded-sm bg-primary/20 flex items-center justify-center group-hover:bg-primary/30 transition-colors">
-                        <LinkIcon className="w-3.5 h-3.5 text-primary" />
-                      </span>
-                      <span className="text-[10px] font-black uppercase tracking-widest text-brand-red-600">Link</span>
-                    </button>
-
-                    {/* Activate / Deactivate */}
-                    <button
-                      onClick={() => handleToggleActive(parent)}
-                      disabled={toggling === parent.id}
-                      title={parent.is_active ? 'Deactivate account' : 'Activate account'}
-                      className={`group flex items-center justify-center gap-2 px-3 py-2 border transition-all disabled:opacity-50 ${
-                        parent.is_active
-                          ? 'bg-rose-500/5 hover:bg-rose-500/10 border-rose-500/20 hover:border-rose-500/50'
-                          : 'bg-emerald-500/5 hover:bg-emerald-500/10 border-emerald-500/20 hover:border-emerald-500/50'
-                      }`}>
-                      <span className={`w-6 h-6 rounded-sm flex items-center justify-center transition-colors ${
-                        parent.is_active ? 'bg-rose-500/20 group-hover:bg-rose-500/30' : 'bg-emerald-500/20 group-hover:bg-emerald-500/30'
-                      }`}>
-                        {parent.is_active
-                          ? <XCircleIcon className="w-3.5 h-3.5 text-rose-600 dark:text-rose-400" />
-                          : <CheckCircleIcon className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />}
-                      </span>
-                      <span className={`text-[10px] font-black uppercase tracking-widest ${parent.is_active ? 'text-rose-600 dark:text-rose-400' : 'text-emerald-600 dark:text-emerald-400'}`}>
-                        {toggling === parent.id ? '…' : parent.is_active ? 'Deactivate' : 'Activate'}
-                      </span>
-                    </button>
-
-                    {/* Reset Password */}
-                    <button
-                      onClick={() => handleResetPassword(parent)}
-                      disabled={resetting === parent.id}
-                      title="Reset login password"
-                      className="group flex items-center justify-center gap-2 px-3 py-2 bg-amber-500/5 hover:bg-amber-500/10 border border-amber-500/20 hover:border-amber-500/50 transition-all disabled:opacity-50">
-                      <span className="w-6 h-6 rounded-sm bg-amber-500/20 flex items-center justify-center group-hover:bg-amber-500/30 transition-colors">
-                        <KeyIcon className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400" />
-                      </span>
-                      <span className="text-[10px] font-black uppercase tracking-widest text-amber-600 dark:text-amber-400">
-                        {resetting === parent.id ? '…' : 'Reset PW'}
-                      </span>
-                    </button>
-
-                    {/* Message */}
-                    <a href={`/dashboard/messages?to=${parent.id}`}
-                      title="Send message to parent"
-                      className="group flex items-center justify-center gap-2 px-3 py-2 bg-primary/5 hover:bg-primary/10 border border-primary/20 hover:border-primary/50 transition-all">
-                      <span className="w-6 h-6 rounded-sm bg-primary/20 flex items-center justify-center group-hover:bg-primary/30 transition-colors">
-                        <EnvelopeIcon className="w-3.5 h-3.5 text-primary" />
-                      </span>
-                      <span className="text-[10px] font-black uppercase tracking-widest text-primary">Message</span>
-                    </a>
-
-                    {/* Card Studio shortcut */}
-                    <Link
-                      href={`/dashboard/card-studio?mode=issuance&type=parent&q=${encodeURIComponent(parent.full_name || parent.email || '')}`}
-                      title="Open in card studio"
-                      className="group flex items-center justify-center gap-2 px-3 py-2 bg-primary/5 hover:bg-primary/10 border border-primary/20 hover:border-primary/50 transition-all"
-                    >
-                      <span className="w-6 h-6 rounded-sm bg-primary/20 flex items-center justify-center group-hover:bg-primary/30 transition-colors">
-                        <CreditCardIcon className="w-3.5 h-3.5 text-primary" />
-                      </span>
-                      <span className="text-[10px] font-black uppercase tracking-widest text-brand-red-600">Card</span>
-                    </Link>
-
-                    {/* Delete — pushed right */}
-                    <button
-                      onClick={() => setDeleteTarget(parent)}
-                      disabled={deleting === parent.id}
-                      title="Delete parent account"
-                      className="group flex items-center justify-center gap-2 px-3 py-2 bg-rose-500/5 hover:bg-rose-500/10 border border-rose-500/20 hover:border-rose-500/50 transition-all disabled:opacity-50 sm:ml-auto">
-                      <span className="w-6 h-6 rounded-sm bg-rose-500/20 flex items-center justify-center group-hover:bg-rose-500/30 transition-colors">
-                        <TrashIcon className="w-3.5 h-3.5 text-rose-600 dark:text-rose-400" />
-                      </span>
-                      <span className="text-[10px] font-black uppercase tracking-widest text-rose-600 dark:text-rose-400">
-                        {deleting === parent.id ? '…' : 'Delete'}
-                      </span>
-                    </button>
-                  </div>
-                </div>
-              )}
-            </div>
-          ))}
+          <span className="ml-auto font-normal text-muted-foreground">{visibleParents.length} of {parents.length}</span>
         </div>
-      )}
+        {!visibleParents.length ? <p className="px-4 py-12 text-center text-sm text-muted-foreground">{loading ? 'Loading…' : parents.length || search || schoolFilter ? 'Nobody matches. Try fewer letters, or clear the filters.' : 'No parents yet. Use Add a parent.'}</p> : (
+          <ul className="divide-y divide-border">
+            {visibleParents.slice(0, shown).map((parent) => {
+              const open = expanded === parent.id;
+              return (
+                <li key={parent.id} className="px-3 py-2.5 sm:px-4">
+                  <div className="flex items-start gap-3">
+                    {isAdmin && <input type="checkbox" className="mt-2 h-5 w-5 shrink-0 accent-primary" aria-label={`Pick ${parent.full_name}`} checked={selectedIds.has(parent.id)} onChange={() => toggleSelect(parent.id)} />}
+                    <button type="button" aria-expanded={open} onClick={() => setExpanded(open ? null : parent.id)} className="min-h-11 min-w-0 flex-1 text-left">
+                      <span className="block break-words font-bold text-foreground">{parent.full_name}</span>
+                      <span className="block break-words text-sm text-muted-foreground">{parent.phone || parent.email}</span>
+                      <span className={`block break-words text-sm ${parent.children.length ? 'text-foreground' : 'text-amber-900 dark:text-amber-300'}`}>{parent.children.length ? `Children: ${parent.children.map((c) => c.full_name).join(', ')}` : 'No child joined'}</span>
+                      {!parent.is_active && <span className="block text-sm text-rose-700 dark:text-rose-300">Switched off</span>}
+                    </button>
+                  </div>
+                  {open && (
+                    <div className="mt-3 space-y-4 rounded-xl border border-border bg-background p-3 sm:ml-8 sm:p-4">
+                      <p className="break-words text-sm text-foreground">{parent.email}</p>
+                      <ul className="space-y-2">
+                        {parent.children.map((child) => (
+                          <li key={child.id} className="flex items-center gap-3 rounded-xl border border-border bg-card px-3 py-2">
+                            <span className="min-w-0 flex-1 text-sm">
+                              <span className="block break-words font-semibold text-foreground">{child.full_name}</span>
+                              <span className="block break-words text-muted-foreground">{[child.school_name, (child as any).current_class || (child as any).grade_level || (child as any).section].filter(Boolean).join(' · ') || 'No school or class yet'}</span>
+                              {!(child as any).user_id && <span className="block text-amber-900 dark:text-amber-300">No login yet</span>}
+                              {child.status && child.status !== 'approved' && <span className="block text-muted-foreground">{child.status === 'pending' ? 'Waiting for approval' : child.status}</span>}
+                            </span>
+                            <button type="button" onClick={() => handleUnlink(child.id, parent.id, child.full_name, parent.full_name)} disabled={unlinking === child.id} aria-label={`Remove ${child.full_name} from this parent`} className="min-h-11 shrink-0 px-2 text-sm font-semibold text-rose-700 hover:underline disabled:opacity-50 dark:text-rose-300">Remove</button>
+                          </li>
+                        ))}
+                      </ul>
+                      <div className="flex flex-wrap gap-2">
+                        <button type="button" onClick={async () => { await ensurePickerData(); setLinkTarget(parent); }} className={parent.children.length ? PLAIN_BUTTON : MAIN_BUTTON}>Join a child</button>
+                        <button type="button" onClick={() => openChat(parent)} disabled={opening === parent.id} className={PLAIN_BUTTON}>{opening === parent.id ? 'Opening…' : 'Message'}</button>
+                        <button type="button" onClick={() => openSlide('edit', parent)} className={PLAIN_BUTTON}>Edit</button>
+                        <button type="button" onClick={() => handleResetPassword(parent)} disabled={resetting === parent.id} className={PLAIN_BUTTON}>{resetting === parent.id ? 'Making it…' : 'New password'}</button>
+                        <Link href={`/dashboard/card-studio?mode=issuance&type=parent&q=${encodeURIComponent(parent.full_name || parent.email || '')}`} className={PLAIN_BUTTON}>Card</Link>
+                        <button type="button" onClick={() => handleToggleActive(parent)} disabled={toggling === parent.id} className={PLAIN_BUTTON}>{parent.is_active ? 'Switch off' : 'Switch on'}</button>
+                        <button type="button" onClick={() => setDeleteTarget(parent)} disabled={deleting === parent.id} className={`${PLAIN_BUTTON} text-rose-700 dark:text-rose-300`}>Delete</button>
+                      </div>
+                    </div>
+                  )}
+                </li>
+              );
+            })}
+          </ul>
+        )}
+        {visibleParents.length > shown && <button type="button" onClick={() => setShown((n) => n + 30)} className="min-h-12 w-full border-t border-border text-sm font-semibold text-primary hover:bg-muted">Show more, {visibleParents.length - shown} left</button>}
+      </section>
 
       {/* Modals */}
 
@@ -1537,13 +905,6 @@ export default function ParentsPage() {
           defaultSchool={!isAdmin ? (schoolFilter || profile?.school_name || '') : (linkTarget?.children[0]?.school_name ?? schoolFilter)}
           onClose={() => setLinkTarget(null)}
           onSaved={load}
-        />
-      )}
-      {showPrintRegistry && (
-        <PrintRegistryModal
-          parents={parents}
-          schoolFilter={schoolFilter}
-          onClose={() => setShowPrintRegistry(false)}
         />
       )}
       {showBulkImport && (
@@ -1590,14 +951,6 @@ export default function ParentsPage() {
           </div>
         </div>
       )}
-      {showAccessCards && (
-        <AccessCardsModal
-          parents={parents}
-          schoolFilter={schoolFilter}
-          onClose={() => setShowAccessCards(false)}
-        />
-      )}
-
       {/* ── Slide-over drawer: Add / Edit parent ─────────────────────────── */}
       {showSlide && (
         <>

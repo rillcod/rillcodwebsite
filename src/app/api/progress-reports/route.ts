@@ -3,6 +3,7 @@ import { createClient } from '@supabase/supabase-js';
 import { createClient as createServerClient } from '@/lib/supabase/server';
 import type { Database, TablesInsert, TablesUpdate } from '@/types/supabase';
 import { getTeacherClassScope } from '@/lib/server/teacher-class-scope';
+import { offeringOfClass } from '@/lib/reports/class-offering';
 import { generateProgressReportVerificationCode, publishedProgressReportEditIssue } from '@/lib/reports/publication';
 import { assertTeacherReportCourseScope } from '@/lib/reports/scope';
 import { classDuringTerm } from '@/lib/server/class-during-term';
@@ -537,6 +538,7 @@ export async function POST(request: NextRequest) {
         (updatePayload as any).instructor_name = (existingReport as any).instructor_name;
       }
     }
+    Object.assign(updatePayload, await offeringOfClass(admin, updatePayload.class_id));
     let updateQuery = admin
       .from('student_progress_reports')
       .update(updatePayload)

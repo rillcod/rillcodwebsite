@@ -1,3 +1,4 @@
+import { carryClassOffering } from '@/lib/reports/class-offering';
 import { allRows } from '@/lib/supabase/fetch-all-rows';
 import { NextRequest, NextResponse } from 'next/server';
 import { logAudit } from '@/lib/audit/log';
@@ -348,6 +349,7 @@ export async function PATCH(
         p_class_id: id,
         p_enrollment_type: typeof body.enrollment_type === 'string' ? body.enrollment_type : null,
       });
+      await carryClassOffering(admin, id);
     } catch {
       // Non-fatal: class settings already saved
     }

@@ -970,7 +970,7 @@ export default function MyChildrenPage() {
       {!loading && children.length > 0 && (
         <div className="flex items-center gap-2 text-xs text-muted-foreground">
           <span>Not seeing a child?</span>
-          <Link href="/dashboard/messages" className="text-primary hover:text-primary font-bold underline underline-offset-2">
+          <Link href="/dashboard/inbox" className="text-primary hover:text-primary font-bold underline underline-offset-2">
             Message the admin
           </Link>
           <span>to link their account to yours.</span>

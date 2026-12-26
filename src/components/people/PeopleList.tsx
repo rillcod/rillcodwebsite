@@ -13,6 +13,8 @@ export type Choice = { value: string; label: string };
 export type PeopleFilter = { key: string; label: string; value: string; choices: Choice[]; onChange: (value: string) => void };
 
 const FIELD = 'min-h-11 w-full rounded-xl border border-border bg-background px-3 text-sm text-foreground focus:border-primary focus:outline-none';
+export const PLAIN_BUTTON = 'inline-flex min-h-11 items-center justify-center rounded-xl border border-border bg-background px-3 text-sm font-semibold text-foreground hover:bg-muted disabled:opacity-40';
+export const MAIN_BUTTON = 'inline-flex min-h-11 items-center justify-center rounded-xl bg-primary px-4 text-sm font-semibold text-primary-foreground hover:bg-primary/90 disabled:opacity-50';
 const PILL = 'inline-flex items-center rounded-full border px-2.5 py-0.5 text-xs font-semibold';
 const TYPE: Record<string, string> = {
   Student: 'border-violet-500/30 bg-violet-500/15 text-violet-800 dark:text-violet-200',
@@ -44,12 +46,13 @@ export function PeopleTools({ search, onSearch, kinds, labels = MANY, kind, tota
         <button type="button" aria-label="Refresh" disabled={busy} onClick={onRefresh} className="inline-flex min-h-12 w-12 shrink-0 items-center justify-center rounded-xl border border-border text-foreground hover:bg-muted disabled:opacity-50"><ArrowPathIcon aria-hidden="true" className={`h-5 w-5 ${busy ? 'animate-spin' : ''}`} /></button>
         {onPrint && <button type="button" disabled={!count} onClick={onPrint} className="inline-flex min-h-12 shrink-0 items-center gap-2 rounded-xl bg-primary px-4 text-sm font-bold text-primary-foreground disabled:opacity-40"><PrinterIcon aria-hidden="true" className="h-5 w-5" /><span className="max-sm:sr-only">{printing}</span></button>}
       </div>
-      <div role="group" aria-label="Who to show" className="flex flex-wrap gap-2">
+      {/* One choice is not a choice. */}
+      {Object.keys(labels).some((key) => kinds[key]) && <div role="group" aria-label="Who to show" className="flex flex-wrap gap-2">
         {[['all', 'Everyone', total] as const, ...Object.keys(labels).filter((key) => kinds[key]).map((key) => [key, labels[key], kinds[key]] as const)].map(([key, label, n]) => (
           <button key={key} type="button" aria-pressed={kind === key} onClick={() => onKind(key)}
             className={`min-h-11 rounded-full border px-3.5 text-sm font-semibold ${kind === key ? 'border-primary bg-primary text-primary-foreground' : 'border-border bg-background text-foreground hover:bg-muted'}`}>{label} <span className="tabular-nums opacity-80">{n}</span></button>
         ))}
-      </div>
+      </div>}
       {(shown.length > 0 || sorts.length > 0) && <details className="rounded-xl border border-border">
         <summary className="min-h-11 cursor-pointer px-3 py-3 text-sm font-semibold text-foreground">
           {sorts.length ? 'Filters and order' : 'Filters'}

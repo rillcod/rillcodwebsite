@@ -48,7 +48,6 @@ describe('partner school scope', () => {
       '/dashboard/cases',
       '/dashboard/accountability',
       '/dashboard/email-log',
-      '/dashboard/overview',
       '/dashboard/users',
       '/dashboard/schools',
       '/dashboard/platform-operations',
@@ -110,7 +109,6 @@ describe('partner school scope', () => {
     expect(isDashboardPathBlockedForSchool('/dashboard/brand-new-admin-surface')).toBe(true);
     expect(isDashboardPathBlockedForSchool('/dashboard/academic/build')).toBe(true);
     expect(isDashboardPathBlockedForSchool('/dashboard/grading')).toBe(true);
-    expect(isDashboardPathBlockedForSchool('/dashboard/generate-content')).toBe(true);
     expect(isDashboardPathBlockedForSchool('/dashboard/lesson-plans')).toBe(true);
   });
 

@@ -601,12 +601,6 @@ export default function CBTPage() {
           <span className="flex items-center gap-2 px-3 sm:px-4 py-2 rounded-lg bg-primary text-white text-xs sm:text-sm font-black">
             <CommandLineIcon className="w-4 h-4" /> CBT Exams
           </span>
-          <Link
-            href="/dashboard/exams"
-            className="flex items-center gap-2 px-3 sm:px-4 py-2 rounded-lg text-muted-foreground hover:text-foreground hover:bg-muted/50 text-xs sm:text-sm font-bold transition-all"
-          >
-            <DocumentCheckIcon className="w-4 h-4" /> Written Exams
-          </Link>
           {isStaff && (
             <>
               <Link
@@ -919,7 +913,6 @@ export default function CBTPage() {
       </div>
 
       <CopyExamModal
-        kind="cbt"
         exam={copyTarget}
         onClose={() => setCopyTarget(null)}
         onCopied={() => {

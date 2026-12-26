@@ -98,7 +98,6 @@ describe("student workspace UX", () => {
     const studentPages = palette.slice(start, end);
     expect(studentPages).toContain("href: '/dashboard/profile'");
     expect(studentPages).not.toContain("href: '/dashboard/settings'");
-    expect(recs).toContain("`/dashboard/cbt/${ex.id}`");
-    expect(recs).not.toContain("`/dashboard/exams/${ex.id}`");
+    expect(recs).not.toContain("/dashboard/exams");
   });
 });

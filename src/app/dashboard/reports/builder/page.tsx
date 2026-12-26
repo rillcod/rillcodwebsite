@@ -5,6 +5,7 @@ import { useState, useEffect, useRef, useMemo, useCallback, Suspense, useDeferre
 import { useSearchParams, useRouter } from 'next/navigation';
 import Link from 'next/link';
 import { useAuth } from '@/contexts/auth-context';
+import { useStepBack } from '@/hooks/useStepBack';
 import { createClient } from '@/lib/supabase/client';
 import { Database } from '@/types/supabase';
 import { ReportCardByFormat } from '@/components/reports/ReportCardByFormat';
@@ -42,7 +43,7 @@ import {
     smartMilestonesForModule,
 } from '@/lib/reports/builder-suggestions';
 import { SINGLE_GRADES } from '@/lib/classes/naming';
-import {
+import { ChevronDownIcon,
     ArrowLeftIcon, CheckIcon, ArrowPathIcon, ExclamationTriangleIcon,
     EyeIcon, XMarkIcon,
     ArrowUpTrayIcon, PhotoIcon, PrinterIcon,
@@ -884,7 +885,7 @@ function ReportBuilderInner() {
         return () => { if (autoSaveTimer.current) clearTimeout(autoSaveTimer.current); };
     }, [form, isDirty, step, sessionDone, selectedStudent?.id, saving, publishing]); // eslint-disable-line
 
-    // Protect pending report work during browser refresh and Android hardware Back.
+    // Protect pending report work during browser refresh. Back is handled by useStepBack below.
     useEffect(() => {
         if (step !== 'edit' || !selectedStudent || !isDirty) return;
 
@@ -892,20 +893,9 @@ function ReportBuilderInner() {
             event.preventDefault();
             event.returnValue = '';
         };
-        const handleNativeBack = (event: Event) => {
-            if (event.defaultPrevented || showPreview || showSettings || saving || publishing) return;
-            event.preventDefault();
-            void (async () => {
-                const saved = await handleSave(false);
-                if (saved) window.history.back();
-            })();
-        };
-
         window.addEventListener('beforeunload', handleBeforeUnload);
-        window.addEventListener('rillcod:native-back', handleNativeBack);
         return () => {
             window.removeEventListener('beforeunload', handleBeforeUnload);
-            window.removeEventListener('rillcod:native-back', handleNativeBack);
         };
     }, [step, selectedStudent?.id, isDirty, showPreview, showSettings, saving, publishing]); // eslint-disable-line
     // ── Keyboard navigation: ← / → when no input is focused ─────────────────
@@ -3310,11 +3300,11 @@ function ReportBuilderInner() {
     function leaveLearner() {
         ++selectionVersion.current;
         if (fromPrepare) {
-            router.push(returnToPrepareHref);
+            leavePage(() => router.push(returnToPrepareHref));
             return;
         }
         if (fromResults) {
-            router.push(returnToResultsHref);
+            leavePage(() => router.push(returnToResultsHref));
             return;
         }
         skipAutoPickRef.current = true;
@@ -3370,6 +3360,12 @@ function ReportBuilderInner() {
         setSuccessMsg(`Remarks from ${past.report_term || 'previous term'}${past.report_period ? ` (${past.report_period})` : ''} copied into current draft.`);
         if (viewingHistoryReport) setViewingHistoryReport(null);
     };
+
+    /** Marks typed on the whole-class sheet are saved before the class closes. */
+    async function leaveClass() {
+        if (sheet.current && !(await sheet.current.save())) return;
+        prepareNextClass();
+    }
 
     function prepareNextClass() {
         if (openingReport.current) return;
@@ -3559,15 +3555,36 @@ function ReportBuilderInner() {
     };
 
     // ── PDF download ──────────────────────────────────────────────────────────
+    const sharePDF = async () => {
+        if (!pdfRef.current) { setError('The report is still loading. Try again in a moment.'); return; }
+        setIsSharingPdf(true); setError('');
+        try {
+            const name = form.student_name.replace(/\s+/g, '_') || 'Student';
+            const term = sessionConfig.report_term.replace(/\s+/g, '_') || 'Report';
+            const result = await shareReportCard(
+                pdfRef.current,
+                `${name}_${term}.pdf`,
+                `Progress report for ${form.student_name} — ${sessionConfig.report_term} — Rillcod Technologies`,
+            );
+            if (result === 'downloaded') {
+                setSuccessMsg('This browser cannot share directly, so the PDF was saved. Send it from your files.');
+            }
+        } catch (err: unknown) {
+            const msg = err instanceof Error ? err.message : '';
+            if (!msg.toLowerCase().includes('cancel') && !msg.toLowerCase().includes('abort')) {
+                setError('Could not share: ' + msg);
+            }
+        } finally { setIsSharingPdf(false); }
+    };
     async function downloadPDF() {
-        if (!pdfRef.current) { setError('Open Live Preview first, then download.'); return; }
+        if (!pdfRef.current) { setError('The report is still loading. Try again in a moment.'); return; }
         setIsGeneratingPdf(true); setError('');
         try {
             const name = form.student_name.replace(/\s+/g, '_') || 'Student';
             const term = sessionConfig.report_term || 'Term';
             await generateReportPDF(pdfRef.current, `Report_${name}_${term}.pdf`);
         } catch (err: any) {
-            setError('PDF failed: ' + (err?.message ?? 'Try opening Live Preview first.'));
+            setError('PDF failed: ' + (err?.message ?? 'Try again in a moment.'));
         } finally {
             setIsGeneratingPdf(false);
         }
@@ -3638,6 +3655,22 @@ function ReportBuilderInner() {
         [deferredPreviewData, branding, reportStyle, modernTemplateId, cardFormats.rows],
     );
     // The side card is only drawn where there is room to see it.
+    // Back goes up one screen: the full report, the learner, the class, all classes, then the page before.
+    const leavePage = useStepBack(sessionDone || !!selectedStudent || showPreview || showSettings, () => {
+        if (showPreview) setShowPreview(false);
+        else if (showSettings) setShowSettings(false);
+        else if (openingReport.current || saving || publishing) return;
+        else if (selectedStudent) void returnToRoster();
+        else void leaveClass();
+    });
+    const moveTerm = <button type="button" disabled={saving || publishing} onClick={() => setShowMoveTermModal(true)} className={LINK}>Saved under the wrong term? Move it</button>;
+    // On a phone the report is a fold at the end of the page. It is drawn only while open, so typing stays quick.
+    const [reportOpen, setReportOpen] = useState(false);
+    /** The eye opens it and goes there. */
+    const showReport = () => {
+        setReportOpen(true);
+        requestAnimationFrame(() => document.getElementById('learner-report')?.scrollIntoView({ behavior: 'smooth', block: 'start' }));
+    };
     const roomForCard = useSyncExternalStore(watchWideScreen, () => window.matchMedia(WIDE_SCREEN).matches, () => false);
 
     // ── Guards ────────────────────────────────────────────────────────────────
@@ -4118,7 +4151,7 @@ function ReportBuilderInner() {
                         terms={termChoices}
                         term={termValue}
                         onTerm={changeTerm}
-                        onBack={prepareNextClass}
+                        onBack={() => void leaveClass()}
                         classes={isPastBuilderSession ? [] : teacherClasses.map((c) => ({ id: c.id, name: c.name }))}
                         classId={sessionConfig.class_id || ''}
                         onClass={(id) => void openClass(id)}
@@ -4204,7 +4237,7 @@ function ReportBuilderInner() {
                             dirty={isDirty}
                             published={reportIsPublished}
                             started={Boolean(existingReport?.id)}
-                            onPreview={() => setShowPreview(true)}
+                            onPreview={showReport}
                         />
                         {reportIsPublished && (
                             <div className="flex flex-col gap-3 rounded-2xl border border-emerald-500/35 bg-emerald-500/10 p-4 sm:flex-row sm:items-center sm:justify-between">
@@ -4392,20 +4425,33 @@ function ReportBuilderInner() {
                                             <h3 className="font-semibold">Printed on every report of this class</h3>
                                             {reportDetails}
                                         </div>
+                                        {existingReport?.id && <div className="border-t border-border pt-2">{moveTerm}</div>}
                                     </Fold>
                                 )}
-                                {existingReport?.id && (
-                                    <button type="button" disabled={saving || publishing} onClick={() => setShowMoveTermModal(true)} className={LINK}>Saved under the wrong term? Move it</button>
-                                )}
+                                {reportIsPublished && existingReport?.id && <Fold title="Rarely needed">{moveTerm}</Fold>}
                             </div>
 
-                            <aside aria-label="The report as it will print" className="hidden min-w-0 space-y-2 xl:sticky xl:top-32 xl:block">
-                                <div className="flex items-center justify-between gap-3">
-                                    <h2 className="font-semibold">The report</h2>
-                                    <button type="button" onClick={() => setShowPreview(true)} className={LINK}>Full size, print or PDF</button>
-                                </div>
-                                <div className="max-h-[calc(100dvh-14rem)] overflow-y-auto rounded-2xl border border-border bg-muted p-2">
-                                    {roomForCard && <ScaledReportCard report={deferredPreviewData} responsive>{learnerCard}</ScaledReportCard>}
+                            <aside id="learner-report" aria-label="The report as it will print" className="min-w-0 scroll-mt-40 md:scroll-mt-24 space-y-2 xl:sticky xl:top-32">
+                                <h2 className="hidden font-semibold xl:block">The report</h2>
+                                <button type="button" aria-expanded={reportOpen} aria-controls="learner-report-card" onClick={() => (reportOpen ? setReportOpen(false) : showReport())}
+                                    className="flex min-h-14 w-full items-center justify-between gap-3 rounded-2xl border border-border bg-card px-4 py-3 text-left shadow-sm xl:hidden">
+                                    <span><span className="block font-bold">Preview the report</span><span className="block text-sm text-muted-foreground">{reportOpen ? 'Tap to close.' : 'See the whole report, change its look, print or share.'}</span></span>
+                                    <ChevronDownIcon aria-hidden="true" className={`h-5 w-5 shrink-0 text-muted-foreground transition-transform ${reportOpen ? 'rotate-180' : ''}`} />
+                                </button>
+                                <div id="learner-report-card" className={`space-y-3 xl:block ${reportOpen ? '' : 'hidden'}`}>
+                                    <div className="flex flex-wrap items-start gap-2">
+                                        <ReportAppearanceControls template={reportStyle} style={modernTemplateId} onTemplateChange={setReportStyle} onStyleChange={setModernTemplateId}
+                                            everyone={{ ...cardFormats, period: sessionConfig.report_period, term: sessionConfig.report_term, isAdmin }} />
+                                        <div role="group" aria-label="Send or print this report" className="grid w-full grid-cols-4 gap-1.5 sm:flex sm:w-auto sm:gap-2">
+                                            <button type="button" onClick={() => pdfRef.current && printElement(pdfRef.current)} className={`${QUIET} max-sm:px-1`}>Print</button>
+                                            <button type="button" disabled={isGeneratingPdf} onClick={() => void downloadPDF()} className={`${QUIET} max-sm:px-1`}>{isGeneratingPdf ? 'Making…' : 'PDF'}</button>
+                                            <button type="button" disabled={isSharingPdf || !form.student_name} onClick={() => void sharePDF()} className={`${QUIET} max-sm:px-1`}>{isSharingPdf ? 'Sending…' : 'Share'}</button>
+                                            <button type="button" onClick={() => setShowPreview(true)} className={`${QUIET} max-sm:px-1`}>Full size</button>
+                                        </div>
+                                    </div>
+                                    <div className="overflow-hidden rounded-2xl border border-border bg-muted p-1 sm:p-2 xl:max-h-[calc(100dvh-14rem)] xl:overflow-y-auto">
+                                        {(roomForCard || reportOpen) && <ScaledReportCard report={deferredPreviewData} responsive>{learnerCard}</ScaledReportCard>}
+                                    </div>
                                 </div>
                             </aside>
                         </div>
@@ -4588,27 +4634,7 @@ function ReportBuilderInner() {
                                 {/* Share report card PDF via Web Share / WhatsApp */}
                                 <button
                                     disabled={isSharingPdf || !form.student_name}
-                                    onClick={async () => {
-                                        if (!pdfRef.current) { setError('Open Live Preview first, then share.'); return; }
-                                        setIsSharingPdf(true); setError('');
-                                        try {
-                                            const name = form.student_name.replace(/\s+/g, '_') || 'Student';
-                                            const term = sessionConfig.report_term.replace(/\s+/g, '_') || 'Report';
-                                            const result = await shareReportCard(
-                                                pdfRef.current,
-                                                `${name}_${term}.pdf`,
-                                                `Progress report for ${form.student_name} — ${sessionConfig.report_term} — Rillcod Technologies`,
-                                            );
-                                            if (result === 'downloaded') {
-                                                setError('Web Share not supported on this browser — PDF downloaded instead.');
-                                            }
-                                        } catch (err: unknown) {
-                                            const msg = err instanceof Error ? err.message : '';
-                                            if (!msg.toLowerCase().includes('cancel') && !msg.toLowerCase().includes('abort')) {
-                                                setError('Could not share: ' + msg);
-                                            }
-                                        } finally { setIsSharingPdf(false); }
-                                    }}
+                                    onClick={() => void sharePDF()}
                                     className="flex items-center gap-1.5 px-3 sm:px-5 py-2 min-h-10 bg-emerald-700 hover:bg-emerald-800 disabled:opacity-50 text-white text-xs font-black rounded-xl shadow-sm transition-all"
                                 >
                                     {isSharingPdf

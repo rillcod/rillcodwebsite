@@ -4,7 +4,8 @@
 import { allRows } from '@/lib/supabase/fetch-all-rows';
 import { useState, useEffect, useRef } from "react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
+import { PeopleTabs } from "@/components/people/PeopleTabs";
+import { useRouter, useSearchParams } from "next/navigation";
 import { useAuth } from "@/contexts/auth-context";
 import { createClient } from "@/lib/supabase/client";
 import {
@@ -78,7 +79,7 @@ function AdminTeacherView() {
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const hasLoadedRef = useRef(false);
-  const [search, setSearch] = useState("");
+  const [search, setSearch] = useState(useSearchParams().get('search') ?? '');
   const [schoolSearch, setSchoolSearch] = useState("");
   const [schoolFilter, setSchoolFilter] = useState<
     "all" | "unassigned" | string
@@ -453,7 +454,8 @@ function AdminTeacherView() {
     search.trim() !== "" || schoolFilter !== "all" || statusFilter !== "all";
 
   return (
-    <div className="min-h-screen bg-background text-foreground mobile-page-root">
+    <div className="min-h-screen space-y-4 bg-background text-foreground mobile-page-root">
+      <PeopleTabs />
       {/* Credentials Modal */}
       {credentials && (
         <div className="mobile-native-dialog fixed inset-0 z-[60] bg-foreground/35 backdrop-blur-sm flex items-center justify-center p-4">

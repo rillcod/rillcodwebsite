@@ -99,15 +99,10 @@ export default function TeacherDashboard({
     const db = createClient();
     (async () => {
       try {
-        const [classesRes, cbtRes, writtenRes] = await Promise.all([
+        const [classesRes, cbtRes] = await Promise.all([
           fetch('/api/classes?mine=true', { cache: 'no-store' }).then((r) => r.json().catch(() => ({ data: [] }))),
           db
             .from('cbt_exams')
-            .select('id, title, is_active, created_at')
-            .order('created_at', { ascending: false })
-            .limit(4),
-          db
-            .from('exams')
             .select('id, title, is_active, created_at')
             .order('created_at', { ascending: false })
             .limit(4),
@@ -139,14 +134,7 @@ export default function TeacherDashboard({
           status: e.is_active ? 'Live' : 'Draft',
           href: `/dashboard/cbt/${e.id}`,
         }));
-        const writtenItems: RecentExamItem[] = (writtenRes.data ?? []).map((e: any) => ({
-          id: e.id,
-          title: e.title || 'Untitled Written Exam',
-          kind: 'written',
-          status: e.is_active ? 'Active' : 'Draft',
-          href: `/dashboard/exams/${e.id}`,
-        }));
-        setRecentExams([...cbtItems, ...writtenItems].slice(0, 4));
+        setRecentExams(cbtItems);
       } catch {
         // Non-blocking on transient network errors
       } finally {
@@ -424,12 +412,6 @@ export default function TeacherDashboard({
               >
                 All CBT
               </Link>
-              <Link
-                href="/dashboard/exams"
-                className="rounded-lg border border-border bg-background px-2.5 py-1.5 text-[11px] font-bold text-foreground hover:bg-muted transition-colors"
-              >
-                Written Exams
-              </Link>
             </div>
           </div>
 
@@ -514,14 +496,14 @@ export default function TeacherDashboard({
               </Link>
 
               <Link
-                href={`/dashboard/exams/new${examQueryString}`}
+                href={`/dashboard/cbt/new${examQueryString ? `${examQueryString}&` : '?'}sit=print`}
                 className="flex items-center justify-between gap-3 rounded-xl border border-indigo-500/35 bg-indigo-500/10 px-4 py-3 hover:bg-indigo-500/15 transition-colors touch-manipulation"
               >
                 <div className="flex items-center gap-2.5 min-w-0">
                   <DocumentTextIcon className="h-4 w-4 text-indigo-700 dark:text-indigo-300 shrink-0" />
                   <div className="min-w-0">
                     <span className="block text-xs font-black text-indigo-900 dark:text-indigo-200 truncate">
-                      New Written Exam (Printable PDF)
+                      New printed exam (PDF)
                     </span>
                     <span className="block text-[10px] text-indigo-800/80 dark:text-indigo-300/80 truncate">
                       {selectedExamClass ? `Pre-filled for ${selectedExamClass.name}` : 'Paper exam sheet & marking guide'}

@@ -1,27 +1,21 @@
 // @refresh reset
 'use client';
 
-import { printHtml } from '@/lib/print/print-document';
 import { useState, useEffect, useCallback } from 'react';
 import Link from 'next/link';
+import { useSearchParams } from 'next/navigation';
 import { toast } from 'sonner';
 import { useAuth } from '@/contexts/auth-context';
 import { createClient } from '@/lib/supabase/client';
-import {
-  UserGroupIcon, MagnifyingGlassIcon, PlusIcon,
-  CheckCircleIcon, XCircleIcon, ClockIcon, AcademicCapIcon,
-  BuildingOfficeIcon, EnvelopeIcon, PhoneIcon, MapPinIcon,
-  ChevronDownIcon, ChevronUpIcon, ArrowPathIcon, ArrowDownTrayIcon,
-  CalendarIcon, UserIcon, ExclamationTriangleIcon, StarIcon,
-  BookOpenIcon, ClipboardDocumentListIcon, KeyIcon, ShieldCheckIcon,
-  XMarkIcon, ClipboardIcon, PencilSquareIcon, BoltIcon, SparklesIcon,
-  PrinterIcon, UserPlusIcon, EllipsisVerticalIcon, FunnelIcon, TrashIcon,
-} from '@/lib/icons';
+import { UserGroupIcon, CheckCircleIcon, ClockIcon, AcademicCapIcon, ChevronDownIcon, ArrowPathIcon, UserIcon, StarIcon, BookOpenIcon, ClipboardDocumentListIcon, XMarkIcon, SparklesIcon } from '@/lib/icons';
 import { AddStudentModal } from '@/features/students/components/AddStudentModal';
 import { SINGLE_GRADES } from '@/lib/classes/naming';
 import { fetchCardConfig, buildSingleCardHtml, openPrintWindow, holderCode, type CardHolder } from '@/lib/cards/printCard';
 import { compareClassNames } from '@/lib/cards/exportRoster';
 import { ClassListMaker } from '@/components/classes/ClassListMaker';
+import { PeopleTools, PLAIN_BUTTON, MAIN_BUTTON } from '@/components/people/PeopleList';
+import { matchesPerson } from '@/lib/people/search';
+import { cardPreviewPage } from '@/lib/cards/preview-page';
 import { PeopleTabs } from '@/components/people/PeopleTabs';
 import { resultWord, type ListStudent } from '@/lib/classes/class-list';
 import { accessCardCodeForStudent, formatAccessCardCodeDisplay } from '@/lib/access-card-code';
@@ -30,54 +24,9 @@ import { getSessionBoundary, isStudentInCurrentSession } from '@/lib/academic/se
 import { ResultTermPicker, type ResultTerm } from '@/components/reports/ResultTermPicker';
 import { fetchTermStudents, reportFlags, type TermStudent } from '@/lib/reports/term-students';
 
-// ─── Status badge ─────────────────────────────────────────────
-function StatusBadge({ status }: { status: string }) {
-  const map: Record<string, string> = {
-    approved: 'bg-emerald-100 text-emerald-900 border-emerald-300 dark:bg-emerald-500/20 dark:text-emerald-300 dark:border-emerald-500/30',
-    pending: 'bg-amber-100 text-amber-900 border-amber-300 dark:bg-amber-500/20 dark:text-amber-300 dark:border-amber-500/30',
-    rejected: 'bg-rose-100 text-rose-900 border-rose-300 dark:bg-rose-500/20 dark:text-rose-300 dark:border-rose-500/30',
-    active: 'bg-primary/15 text-primary border-primary/30',
-  };
-  return (
-    <span className={`px-2.5 py-0.5 rounded-full text-xs font-bold border capitalize ${map[status] ?? 'bg-muted text-muted-foreground border-border'}`}>
-      {status}
-    </span>
-  );
-}
-
-// ─── Info chip ───────────────────────────────────────────────
-function Chip({ icon: Icon, text }: { icon: any; text: string }) {
-  if (!text) return null;
-  return (
-    <span className="inline-flex items-center gap-1 text-xs text-muted-foreground">
-      <Icon className="w-3 h-3 flex-shrink-0" /> {text}
-    </span>
-  );
-}
-
-// ─── Fee status badge ─────────────────────────────────────────
-function FeeBadge({ entry }: { entry?: { status: string; amount: number; currency: string; dueDate: string | null } }) {
-  if (!entry) return (
-    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[9px] font-black uppercase tracking-wider border bg-muted/50 text-muted-foreground border-border">
-      No invoice
-    </span>
-  );
-  const s = entry.status.toLowerCase();
-  const isOverdue = s === 'overdue' || (s === 'sent' && entry.dueDate && new Date(entry.dueDate) < new Date());
-  const cfg = isOverdue
-    ? { cls: 'bg-rose-100 text-rose-900 border-rose-300 dark:bg-rose-500/15 dark:text-rose-300 dark:border-rose-500/30', label: 'Overdue' }
-    : s === 'paid'
-    ? { cls: 'bg-emerald-100 text-emerald-900 border-emerald-300 dark:bg-emerald-500/15 dark:text-emerald-300 dark:border-emerald-500/30', label: 'Paid' }
-    : s === 'pending' || s === 'sent'
-    ? { cls: 'bg-amber-100 text-amber-900 border-amber-300 dark:bg-amber-500/15 dark:text-amber-300 dark:border-amber-500/30', label: 'Pending' }
-    : { cls: 'bg-muted/50 text-muted-foreground border-border', label: entry.status };
-  return (
-    <span className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[9px] font-black uppercase tracking-wider border ${cfg.cls}`}
-      title={`Fee: ${entry.currency} ${entry.amount.toLocaleString('en-NG')}${entry.dueDate ? ` · Due ${new Date(entry.dueDate).toLocaleDateString('en-GB')}` : ''}`}>
-      {cfg.label === 'Paid' ? '✓' : cfg.label === 'Overdue' ? '⚠' : '·'} {cfg.label}
-    </span>
-  );
-}
+const FIELD = 'min-h-11 w-full rounded-xl border border-border bg-background px-3 text-sm text-foreground';
+const BOX = 'mobile-native-dialog fixed inset-0 z-[90] flex items-center justify-center bg-black/60 p-4';
+const BOX_CARD = 'w-full max-w-md space-y-4 rounded-2xl border border-border bg-card p-5 shadow-2xl';
 
 // ─── Link Parent Modal (inline on students page) ──────────────
 function LinkParentModal({ student, onClose, onSaved }: {
@@ -231,7 +180,6 @@ function EditEnrolledModal({ student, schools, onClose, onSaved }: {
   const [form, setForm] = useState({
     full_name: student.full_name || '',
     phone: student.phone || '',
-    section_class: student.section_class || '',
     grade_level: student.grade || student.grade_level || '',
     school_id: student.school_id || '',
     gender: student.gender || '',
@@ -252,7 +200,6 @@ function EditEnrolledModal({ student, schools, onClose, onSaved }: {
         body: JSON.stringify({
           full_name: form.full_name.trim(),
           phone: form.phone.trim() || null,
-          section_class: form.section_class.trim() || null,
           grade: form.grade_level || null,
           grade_level: form.grade_level || null,
           school_id: form.school_id || null,
@@ -308,12 +255,6 @@ function EditEnrolledModal({ student, schools, onClose, onSaved }: {
               <div className="absolute right-4 bottom-3.5 pointer-events-none text-muted-foreground/60">
                 <ChevronDownIcon className="w-4 h-4" />
               </div>
-            </div>
-            <div>
-              <label className={labelCls}>Section / Class</label>
-              <input value={form.section_class}
-                onChange={e => setForm(f => ({ ...f, section_class: e.target.value }))}
-                placeholder="e.g. Alpha, A" className={fieldCls} />
             </div>
           </div>
 
@@ -382,7 +323,8 @@ export default function StudentsPage() {
   const [students, setStudents] = useState<any[]>([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [search, setSearch] = useState('');
+  const [search, setSearch] = useState(useSearchParams().get('search') ?? '');
+  const [page, setPage] = useState(1);
   const [currentSessionOnly, setCurrentSessionOnly] = useState(true);
   /** When set, the list is "everyone who had a result in this term", in the class they were in then. */
   const [resultTerm, setResultTerm] = useState<ResultTerm | null>(null);
@@ -416,9 +358,6 @@ export default function StudentsPage() {
   const [filter, setFilter] = useState('all');
   const [acting, setActing] = useState<string | null>(null);
   const [expanded, setExpanded] = useState<string | null>(null);
-  const [showToolsMenu, setShowToolsMenu] = useState(false);
-  const [showFilters, setShowFilters] = useState(false);
-  const [openRowMenuId, setOpenRowMenuId] = useState<string | null>(null);
   const [showAdd, setShowAdd] = useState(false);
   const [activating, setActivating] = useState<string | null>(null);
   const [credentials, setCredentials] = useState<{ email: string; tempPassword: string; name: string } | null>(null);
@@ -428,9 +367,6 @@ export default function StudentsPage() {
   const [editEnrolledStudent, setEditEnrolledStudent] = useState<any | null>(null);
   const [deleting, setDeleting] = useState<string | null>(null);
   const [linkParentTarget, setLinkParentTarget] = useState<any | null>(null); // student for inline link-parent form
-  const [gapCount, setGapCount] = useState<number | null>(null);
-  const [syncing, setSyncing] = useState(false);
-  const [syncResult, setSyncResult] = useState<any | null>(null);
   const [resetPwTarget, setResetPwTarget] = useState<{ id: string; name: string } | null>(null);
   const [resetPwValue, setResetPwValue] = useState('');
   const [resettingPw, setResettingPw] = useState(false);
@@ -464,19 +400,12 @@ export default function StudentsPage() {
   const [bulkEnrolError, setBulkEnrolError] = useState<string | null>(null);
 
   // Bulk unenrol
-  const [selectedForUnenrol, setSelectedForUnenrol] = useState<Set<string>>(new Set());
   const [bulkUnenrolling, setBulkUnenrolling] = useState(false);
-  const [showUnenrolModal, setShowUnenrolModal] = useState(false);
   const [classList, setClassList] = useState<any[]>([]);
   const [assigningClass, setAssigningClass] = useState<string | null>(null);
   const [bulkEnrolClassId, setBulkEnrolClassId] = useState('');
   const [bulkEnrolling, setBulkEnrolling] = useState(false);
 
-  // Quick create class inside enrol modal
-  const [bulkEnrolMode, setBulkEnrolMode] = useState<'pick' | 'create'>('pick');
-  const [programsList, setProgramsList] = useState<any[]>([]);
-  const [quickClass, setQuickClass] = useState({ name: '', grade_level: '', program_id: '', school_id: '', max_students: '' });
-  const [creatingClass, setCreatingClass] = useState(false);
 
   const isStaff = profile?.role === 'admin' || profile?.role === 'teacher' || profile?.role === 'school';
 
@@ -604,7 +533,7 @@ export default function StudentsPage() {
     setAssigningClass(studentId);
     try {
       if (!targetClassId) {
-        if (!currentClassId) return;
+        if (!currentClassId || !confirm('Take this learner out of the class? Their login and records stay.')) return;
         const res = await fetch(`/api/classes/${currentClassId}/enroll`, {
           method: 'DELETE',
           headers: { 'Content-Type': 'application/json' },
@@ -638,85 +567,18 @@ export default function StudentsPage() {
   };
 
   // ── Bulk enrol ─────────────────────────────────────────────
-  const openBulkEnrol = async (overrideIds?: string[]) => {
-    const count = overrideIds ? overrideIds.length : selectedForEnrol.size;
-    if (count === 0) return;
-    if (overrideIds) setSelectedForEnrol(new Set(overrideIds));
-    setShowBulkEnrolModal(true);
-    setBulkEnrolMode('pick');
+  const openBulkEnrol = async () => {
+    setBulkEnrolClassId('');
     setBulkEnrolError(null);
-    const fetches: Promise<any>[] = [];
-    if (classList.length === 0) {
-      fetches.push(
-        fetch('/api/classes', { cache: 'no-store' }).then(async response => {
-          const payload = await response.json().catch(() => ({}));
-          if (!response.ok) throw new Error('Classes could not be loaded.');
-          setClassList(payload.data ?? []);
-        })
-      );
-    }
-    if (programsList.length === 0) {
-      fetches.push(
-        fetch('/api/programs?is_active=true', { cache: 'no-store' }).then(async response => {
-          const payload = await response.json().catch(() => ({}));
-          if (!response.ok) throw new Error('Programmes could not be loaded.');
-          setProgramsList(payload.data ?? []);
-        })
-      );
-    }
-    if (fetches.length > 0) {
-      const results = await Promise.allSettled(fetches);
-      const failures = results
-        .filter((result): result is PromiseRejectedResult => result.status === 'rejected')
-        .map(result => result.reason instanceof Error ? result.reason.message : 'Enrolment options could not be loaded.');
-      if (failures.length > 0) setBulkEnrolError([...new Set(failures)].join(' '));
-    }
-  };
-
-  const createAndEnrol = async () => {
-    if ((!quickClass.name.trim() && !quickClass.grade_level) || !quickClass.program_id) {
-      alert('Class name (or grade level) and program are required');
-      return;
-    }
-    setCreatingClass(true);
+    setShowBulkEnrolModal(true);
+    if (classList.length > 0) return;
     try {
-      // 1. Create class
-      // If grade_level chosen, use it as class name; otherwise use the typed name
-      const className = quickClass.grade_level || quickClass.name.trim();
-      const body: any = { name: className, program_id: quickClass.program_id, status: 'active' };
-      if (quickClass.school_id) body.school_id = quickClass.school_id;
-      if (quickClass.max_students) body.max_students = parseInt(quickClass.max_students);
-      const clsRes = await fetch('/api/classes', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(body),
-      });
-      const clsJson = await clsRes.json();
-      if (!clsRes.ok) throw new Error(clsJson.error ?? 'Failed to create class');
-      const classId = clsJson.data.id;
-
-      // 2. Enrol selected students into new class
-      const enrolRes = await fetch(`/api/classes/${classId}/enroll`, {
-        method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ studentIds: [...selectedForEnrol] }),
-      });
-      const enrolJson = await enrolRes.json();
-      if (!enrolRes.ok) throw new Error(enrolJson.error ?? 'Failed to enrol students');
-
-      // 3. Close & refresh
-      setShowBulkEnrolModal(false);
-      setBulkEnrolMode('pick');
-      setSelectedForEnrol(new Set());
-      setBulkEnrolClassId('');
-      setQuickClass({ name: '', grade_level: '', program_id: '', school_id: '', max_students: '' });
-      setClassList([]);      // force refresh next open
-      await loadPortalStudents();
-      alert(`Class "${clsJson.data.name}" created — ${enrolJson.enrolled ?? selectedForEnrol.size} student${(enrolJson.enrolled ?? selectedForEnrol.size) !== 1 ? 's' : ''} enrolled.`);
-    } catch (e: any) {
-      alert(e.message ?? 'Failed to create class and enrol students');
-    } finally {
-      setCreatingClass(false);
+      const response = await fetch('/api/classes', { cache: 'no-store' });
+      const payload = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error();
+      setClassList(payload.data ?? []);
+    } catch {
+      setBulkEnrolError('Classes could not be loaded. Close this and try again.');
     }
   };
 
@@ -732,7 +594,6 @@ export default function StudentsPage() {
       const json = await res.json();
       if (!res.ok) throw new Error(json.error ?? 'Failed to enrol');
       setShowBulkEnrolModal(false);
-      setBulkEnrolMode('pick');
       setSelectedForEnrol(new Set());
       setBulkEnrolClassId('');
       await loadPortalStudents();
@@ -750,14 +611,13 @@ export default function StudentsPage() {
 
   // ── Bulk unenrol ─────────────────────────────────────────────
   const executeBulkUnenrol = async () => {
-    if (selectedForUnenrol.size === 0) return;
+    if (selectedForEnrol.size === 0 || !confirm(`Take ${selectedWithClassCount} learner${selectedWithClassCount === 1 ? '' : 's'} out of their class? Their logins and records stay.`)) return;
     setBulkUnenrolling(true);
-    setShowUnenrolModal(false);
     try {
       // Group selected students by class_id so we can call DELETE per class
       const byClass = new Map<string, string[]>();
       for (const s of portalStudents) {
-        if (selectedForUnenrol.has(s.id) && s.class_id) {
+        if (selectedForEnrol.has(s.id) && s.class_id) {
           if (!byClass.has(s.class_id)) byClass.set(s.class_id, []);
           byClass.get(s.class_id)!.push(s.id);
         }
@@ -765,7 +625,6 @@ export default function StudentsPage() {
       if (byClass.size === 0) {
         // All selected students have no class — nothing to do
         alert('None of the selected students are currently assigned to a class.');
-        setSelectedForUnenrol(new Set());
         return;
       }
       const results = await Promise.allSettled(
@@ -779,7 +638,6 @@ export default function StudentsPage() {
       );
       const failed = results.filter(r => r.status === 'rejected').length;
       const succeeded = results.length - failed;
-      setSelectedForUnenrol(new Set());
       setSelectedForEnrol(new Set());
       await loadPortalStudents();
       if (failed > 0) alert(`${succeeded} class group(s) unenrolled successfully. ${failed} failed — check network or permissions.`);
@@ -790,11 +648,12 @@ export default function StudentsPage() {
     }
   };
 
+  useEffect(() => { setPage(1); }, [search, currentSessionOnly, resultTerm, resultKind, sourceFilter, filter, feeFilter, filterSchoolReg, filterClassReg, filterGradeReg, filterGender]);
+
   useEffect(() => {
     if (authLoading || !profile) return;
     load();
     loadPortalStudents();
-    if (profile?.role === 'admin') checkGaps();
   }, [profile?.id, isStaff, authLoading, load]); // eslint-disable-line
 
   // ── Approve ────────────────────────────────────────────────
@@ -960,38 +819,9 @@ export default function StudentsPage() {
     setShowAdd(true);
   };
 
-  // ── Gap detection & sync ────────────────────────────────────
-  const checkGaps = async () => {
-    try {
-      const res = await fetch('/api/admin/sync-users');
-      const json = await res.json().catch(() => ({}));
-      if (!res.ok) throw new Error('Account readiness check failed.');
-      setGapCount(json.gaps?.students_needing_accounts ?? 0);
-    } catch {
-      setGapCount(null);
-      setPortalError(current => current ?? 'The account readiness check could not be refreshed.');
-    }
-  };
-
-  const handleSync = async () => {
-    if (!confirm('This will create portal accounts for all approved students without one. Continue?')) return;
-    setSyncing(true); setSyncResult(null);
-    try {
-      const res = await fetch('/api/admin/sync-users', { method: 'POST' });
-      const json = await res.json();
-      setSyncResult(json);
-      await load();
-      await checkGaps();
-    } catch (e: any) {
-      setSyncResult({ error: e.message });
-    }
-    setSyncing(false);
-  };
-
   /** The learners on the screen, for the shared list window. */
   const [listOpen, setListOpen] = useState(false);
   const listPeople = (): ListStudent[] => {
-    const programmeOf = new Map(programsList.map((p: any) => [p.id, p.name as string]));
     const classById = new Map(classList.map((c: any) => [c.id, c]));
     return filtered.map((s: any) => {
       const enrolled = s._source === 'enrolled';
@@ -999,7 +829,7 @@ export default function StudentsPage() {
       return {
         id: s.id, full_name: s.full_name || 'Student', email: s.email || s.student_email || null, grade: s.grade_level || s.grade || null, gender: s.gender ?? null,
         date_of_birth: s.date_of_birth ?? null, parent_name: s.parent_name ?? null, parent_phone: s.parent_phone ?? null, parent_email: s.parent_email ?? null,
-        school_name: s.school_name ?? null, class_name: classNameOf(s) || null, programme: classById.get(s.class_id)?.programs?.name ?? programmeOf.get(classById.get(s.class_id)?.program_id) ?? null,
+        school_name: s.school_name ?? null, class_name: classNameOf(s) || null, programme: classById.get(s.class_id)?.programs?.name ?? null,
         // An application has no account yet, so it has no card code.
         rc: account ? formatAccessCardCodeDisplay(accessCardCodeForStudent(account)) : null,
         status: enrolled ? 'Enrolled' : 'Application',
@@ -1029,28 +859,6 @@ export default function StudentsPage() {
       avatar_url: s.avatar_url || null,
     };
     openPrintWindow(await buildSingleCardHtml(holder, cfg, window.location.origin));
-  };
-
-  const handlePrintAllLoginSlips = async () => {
-    const list = filtered.filter(s => s.user_id || s._source === 'enrolled');
-    if (list.length === 0) {
-      alert('No enrolled students in the current filtered view.');
-      return;
-    }
-    const cfg = await fetchCardConfig('student');
-    const holders: CardHolder[] = list.map(s => {
-      const pId = s._source === 'enrolled' ? s.id : (s.user_id || s.id);
-      return {
-        id: pId,
-        full_name: s.full_name || s.name || 'N/A',
-        email: s.email || s.student_email || null,
-        school_name: s.school_name || null,
-        grade: s.grade_level || s.grade || null,
-        section_class: s.section_class || (s.class_id && classMap[s.class_id]) || null,
-      };
-    });
-    const { buildBulkPrintHtml } = await import('@/lib/cards/printCard');
-    openPrintWindow(await buildBulkPrintHtml(holders, cfg, window.location.origin));
   };
 
   // ── Unified combined list ───────────────────────────────────
@@ -1088,20 +896,22 @@ export default function StudentsPage() {
   }));
   const combined = resultTerm ? normalizedEnrolled as any[] : [...normalizedApplications, ...normalizedEnrolled];
 
+  /** One word for a learner's fee: paid, pending, overdue or none. */
+  const feeOf = (id: string): string => {
+    const fee = feeMap[id];
+    if (!fee) return 'none';
+    const status = fee.status.toLowerCase();
+    if (status === 'overdue' || (status === 'sent' && fee.dueDate && new Date(fee.dueDate) < new Date())) return 'overdue';
+    return status === 'paid' ? 'paid' : 'pending';
+  };
+
   const filtered = combined.filter(s => {
     const q = search.toLowerCase();
     if (currentSessionOnly && !resultTerm && q.length < 2 && !isStudentInCurrentSession(s as any, sessionBoundary)) {
       return false;
     }
-    const ms = (s.full_name ?? '').toLowerCase().includes(q) ||
-      (s.parent_email ?? '').toLowerCase().includes(q) ||
-      (s.student_email ?? '').toLowerCase().includes(q) ||
-      (s.email ?? '').toLowerCase().includes(q) ||
-      (s.parent_name ?? '').toLowerCase().includes(q) ||
-      (s.school_name ?? '').toLowerCase().includes(q) ||
-      (s.city ?? '').toLowerCase().includes(q) ||
-      (s.section_class ?? '').toLowerCase().includes(q) ||
-      `rc-${String(s.id ?? '').slice(0, 8)}`.toLowerCase().includes(q);
+    const code = s._source === 'enrolled' ? s.id : s.user_id;
+    const ms = !q.trim() || matchesPerson([s.full_name, s.parent_name, s.parent_email, s.parent_phone, s.student_email, s.email, s.phone, s.school_name, s.city, classNameOf(s), code && accessCardCodeForStudent(code)], q);
     const matchSource = sourceFilter === 'all' ||
       (sourceFilter === 'enrolled' && s._source === 'enrolled') ||
       (sourceFilter === 'applications' && s._source === 'application') ||
@@ -1116,19 +926,11 @@ export default function StudentsPage() {
        studentClass === filterClassReg);
     const matchGradeReg = !filterGradeReg || (s.grade_level ?? '') === filterGradeReg;
     const matchGender = !filterGender || (s.gender ?? '').toLowerCase() === filterGender;
-    const matchFee = feeFilter === 'all' || (() => {
-      if (s._source !== 'enrolled') return true;
-      const fe = feeMap[s.id];
-      if (feeFilter === 'none') return !fe;
-      if (!fe) return false;
-      const isOv = fe.status.toLowerCase() === 'overdue' || (fe.status === 'sent' && fe.dueDate && new Date(fe.dueDate) < new Date());
-      if (feeFilter === 'overdue') return !!isOv;
-      if (feeFilter === 'paid') return fe.status.toLowerCase() === 'paid';
-      if (feeFilter === 'pending') return !isOv && ['pending', 'sent'].includes(fe.status.toLowerCase());
-      return true;
-    })();
+    const matchFee = feeFilter === 'all' || (s._source === 'enrolled' && feeOf(s.id) === feeFilter);
     return ms && matchSource && matchStatus && matchSchoolReg && matchClassReg && matchGradeReg && matchFee && matchGender;
   });
+
+  const { visibleRecords, pageCount, currentPage } = cardPreviewPage(filtered, page);
 
   // Distinct values for registry filter dropdowns (classes smartly scope to selected school)
   const distinctSchoolsReg = [...new Set(combined.map(s => s.school_name).filter(Boolean))].sort() as string[];
@@ -1154,23 +956,7 @@ export default function StudentsPage() {
 
   const pending = scopedApplications.filter(s => s.status === 'pending').length;
 
-  // Fee stats computed from session-scoped enrolled students
-  const feeStats = {
-    paid: scopedEnrolled.filter(s => feeMap[s.id]?.status === 'paid').length,
-    overdue: scopedEnrolled.filter(s => {
-      const fe = feeMap[s.id];
-      if (!fe) return false;
-      return fe.status.toLowerCase() === 'overdue' || (fe.status === 'sent' && fe.dueDate && new Date(fe.dueDate) < new Date());
-    }).length,
-    pending: scopedEnrolled.filter(s => {
-      const fe = feeMap[s.id];
-      if (!fe) return false;
-      const isOv = fe.status.toLowerCase() === 'overdue' || (fe.status === 'sent' && fe.dueDate && new Date(fe.dueDate) < new Date());
-      return !isOv && ['pending', 'sent'].includes(fe.status.toLowerCase());
-    }).length,
-    none: scopedEnrolled.filter(s => !feeMap[s.id]).length,
-  };
-
+  const canManage = profile?.role === 'admin' || profile?.role === 'teacher';
   // ── Calculate age ──────────────────────────────────────────
   const calcAge = (dob?: string) => {
     if (!dob) return null;
@@ -1215,1302 +1001,249 @@ export default function StudentsPage() {
           onClose={() => setListOpen(false)}
         />
       )}
-      {/* ── Bulk Enrol Modal ────────────────────────────── */}
-      {showBulkEnrolModal && (
-        <div className="mobile-native-dialog fixed inset-0 z-[80] flex items-center justify-center p-4 bg-black/70 backdrop-blur-sm">
-          <div role="dialog" aria-modal="true" className="bg-background border border-border rounded-xl w-full max-w-lg shadow-2xl max-h-[90vh] flex flex-col">
-
-            {/* Header */}
-            <div className="p-6 border-b border-border flex items-center justify-between flex-shrink-0">
-              <div>
-                <h2 className="font-bold text-foreground">Enrol Students</h2>
-                <p className="text-xs text-muted-foreground mt-0.5">{selectedForEnrol.size} student{selectedForEnrol.size !== 1 ? 's' : ''} selected</p>
-              </div>
-              <button onClick={() => { setShowBulkEnrolModal(false); setBulkEnrolMode('pick'); }} className="p-2 hover:bg-muted rounded-xl text-muted-foreground hover:text-foreground transition-all">
-                <XMarkIcon className="w-5 h-5" />
-              </button>
-            </div>
-
-            {/* Mode tabs */}
-            <div className="px-6 pt-5 pb-1 flex gap-2 flex-shrink-0">
-              <button
-                onClick={() => setBulkEnrolMode('pick')}
-                className={`flex-1 py-2.5 rounded-xl text-xs font-bold transition-all ${bulkEnrolMode === 'pick' ? 'bg-primary text-white shadow-lg shadow-primary/30' : 'bg-card shadow-sm text-muted-foreground hover:bg-muted border border-border'}`}
-              >
-                Pick Existing Class
-              </button>
-              <button
-                onClick={() => setBulkEnrolMode('create')}
-                className={`flex-1 py-2.5 rounded-xl text-xs font-bold transition-all ${bulkEnrolMode === 'create' ? 'bg-emerald-600 text-white shadow-lg shadow-emerald-900/30' : 'bg-card shadow-sm text-muted-foreground hover:bg-muted border border-border'}`}
-              >
-                + Create New Class
-              </button>
-            </div>
-
-            {/* Body */}
-            <div className="p-6 space-y-4 overflow-y-auto flex-1">
-
-              {bulkEnrolError && (
-                <div className="rounded-xl border border-amber-500/30 bg-amber-500/10 p-3 text-xs font-semibold text-amber-700 dark:text-amber-300">
-                  {bulkEnrolError} Retry loading before choosing a class or programme.
-                </div>
-              )}
-
-              {bulkEnrolMode === 'pick' ? (() => {
-                // Filter classes to only schools of selected students (match by school_id OR school name)
-                const selectedStudentObjs = portalStudents.filter(s => selectedForEnrol.has(s.id));
-                const relevantSchoolIds = new Set(selectedStudentObjs.map(s => s.school_id).filter(Boolean));
-                const relevantSchoolNames = new Set(selectedStudentObjs.map(s => s.school_name).filter(Boolean));
-                const scopedClasses = classList.length === 0 ? [] :
-                  (relevantSchoolIds.size > 0 || relevantSchoolNames.size > 0)
-                    ? classList.filter((c: any) => {
-                      if (c.school_id && relevantSchoolIds.has(c.school_id)) return true;
-                      const cName = c.schools?.name;
-                      if (cName && relevantSchoolNames.has(cName)) return true;
-                      return false;
-                    })
-                    : classList;
-                // Group by school name, sorted A→Z
-                const groups: Record<string, any[]> = {};
-                scopedClasses.forEach((c: any) => {
-                  const key = c.schools?.name ?? '— No School —';
-                  if (!groups[key]) groups[key] = [];
-                  groups[key].push(c);
-                });
-                const groupEntries = Object.entries(groups).sort(([a], [b]) => a.localeCompare(b));
-                return (
-                  <>
-                    {scopedClasses.length === 0 ? (
-                      <div className="py-10 text-center space-y-3">
-                        <AcademicCapIcon className="w-10 h-10 mx-auto text-muted-foreground" />
-                        <p className="text-sm text-muted-foreground">
-                          {classList.length === 0 ? 'No classes found.' : 'No classes match the selected students\' school.'}
-                        </p>
-                        <button onClick={() => setBulkEnrolMode('create')} className="text-xs font-bold text-primary hover:text-primary transition-colors">
-                          Create a new class →
-                        </button>
-                      </div>
-                    ) : (
-                      <div className="space-y-4 max-h-72 overflow-y-auto pr-1">
-                        {groupEntries.map(([schoolName, classes]) => (
-                          <div key={schoolName}>
-                            <p className="text-[10px] font-black text-primary/60 uppercase tracking-widest mb-2 px-1">{schoolName}</p>
-                            <div className="space-y-1.5">
-                              {classes.map((c: any) => {
-                                const isFull = c.max_students > 0 && (c.current_students ?? 0) >= c.max_students;
-                                const nearFull = !isFull && c.max_students > 0 && (c.current_students ?? 0) / c.max_students >= 0.9;
-                                return (
-                                  <div
-                                    key={c.id}
-                                    onClick={() => !isFull && setBulkEnrolClassId(c.id)}
-                                    className={`flex items-center gap-3 p-3.5 border rounded-xl transition-all ${isFull ? 'opacity-50 cursor-not-allowed bg-rose-500/5 border-rose-500/20' : bulkEnrolClassId === c.id ? 'cursor-pointer bg-primary/15 border-primary/40' : 'cursor-pointer bg-card shadow-sm border-border hover:border-primary/20 hover:bg-white/[0.07]'}`}
-                                  >
-                                    <div className={`w-4 h-4 rounded-full border-2 flex items-center justify-center flex-shrink-0 transition-all ${bulkEnrolClassId === c.id ? 'border-primary bg-primary' : 'border-border'}`}>
-                                      {bulkEnrolClassId === c.id && <div className="w-1.5 h-1.5 rounded-full bg-card" />}
-                                    </div>
-                                    <div className="min-w-0 flex-1">
-                                      <p className="text-sm font-semibold text-foreground truncate">{c.name}</p>
-                                      {c.programs?.name && (
-                                        <p className="text-[9px] text-muted-foreground mt-0.5">{c.programs.name}</p>
-                                      )}
-                                    </div>
-                                    <div className="flex items-center gap-2 flex-shrink-0">
-                                      {isFull && (
-                                        <span className="text-[9px] font-black uppercase tracking-widest px-2 py-0.5 bg-rose-500/20 text-rose-600 dark:text-rose-400 border border-rose-500/30">FULL</span>
-                                      )}
-                                      <span className={`text-[10px] font-bold tabular-nums ${isFull ? 'text-rose-600 dark:text-rose-400' : nearFull ? 'text-amber-600 dark:text-amber-400' : 'text-muted-foreground'}`}>
-                                        {c.current_students ?? 0}{c.max_students ? `/${c.max_students}` : ''} <span className="text-muted-foreground">students</span>
-                                      </span>
-                                    </div>
-                                  </div>
-                                );
-                              })}
-                            </div>
-                          </div>
-                        ))}
-                      </div>
-                    )}
-                    <div className="bg-amber-500/10 border border-amber-500/20 rounded-xl p-3 text-xs text-amber-700 dark:text-amber-300">
-                      Students already in another class will be <strong>reassigned</strong>. Students outside your school boundary will be skipped.
-                    </div>
-                    <button
-                      onClick={executeBulkEnrol}
-                      disabled={!bulkEnrolClassId || bulkEnrolling}
-                      className="w-full py-3 bg-primary hover:bg-primary disabled:opacity-40 text-foreground font-bold rounded-xl transition-all flex items-center justify-center gap-2"
-                    >
-                      {bulkEnrolling
-                        ? <><ArrowPathIcon className="w-4 h-4 animate-spin" /> Enrolling…</>
-                        : `Enrol ${selectedForEnrol.size} Student${selectedForEnrol.size !== 1 ? 's' : ''}`}
-                    </button>
-                  </>
-                );
-              })() : (
-                <>
-                  <p className="text-xs text-muted-foreground leading-relaxed">
-                    Register a new class and immediately enrol the {selectedForEnrol.size} selected student{selectedForEnrol.size !== 1 ? 's' : ''} into it.
-                  </p>
-                  <div className="space-y-3">
-                    {/* Grade / Section preset — sets the class name automatically */}
-                    <select
-                      value={quickClass.grade_level}
-                      onChange={e => setQuickClass(q => ({ ...q, grade_level: e.target.value, name: e.target.value ? '' : q.name }))}
-                      className="w-full px-4 py-3 bg-card shadow-sm border border-border rounded-xl text-sm text-foreground focus:outline-none focus:border-emerald-500 cursor-pointer transition-colors"
-                    >
-                      <option value="">— Grade / Section (pick or type below) —</option>
-                      {['BASIC 1', 'BASIC 2', 'BASIC 3', 'BASIC 4', 'BASIC 5', 'BASIC 6',
-                        'JSS 1', 'JSS 2', 'JSS 3', 'SS 1', 'SS 2', 'SS 3',
-                        'Cohort A', 'Cohort B', 'Cohort C'].map(g => (
-                          <option key={g} value={g}>{g}</option>
-                        ))}
-                    </select>
-                    <input
-                      type="text"
-                      placeholder={quickClass.grade_level ? `Custom name (or use "${quickClass.grade_level}" above)` : 'Custom class name *'}
-                      value={quickClass.name}
-                      onChange={e => setQuickClass(q => ({ ...q, name: e.target.value, grade_level: e.target.value ? '' : q.grade_level }))}
-                      className="w-full px-4 py-3 bg-card shadow-sm border border-border rounded-xl text-sm text-foreground placeholder:text-muted-foreground focus:outline-none focus:border-emerald-500 transition-colors"
-                    />
-                    <select
-                      value={quickClass.program_id}
-                      onChange={e => setQuickClass(q => ({ ...q, program_id: e.target.value }))}
-                      className="w-full px-4 py-3 bg-card shadow-sm border border-border rounded-xl text-sm text-foreground focus:outline-none focus:border-emerald-500 cursor-pointer transition-colors"
-                    >
-                      <option value="">— Programme *—</option>
-                      {programsList.map((p: any) => <option key={p.id} value={p.id}>{p.name}</option>)}
-                    </select>
-                    <select
-                      value={quickClass.school_id}
-                      onChange={e => setQuickClass(q => ({ ...q, school_id: e.target.value }))}
-                      className="w-full px-4 py-3 bg-card shadow-sm border border-border rounded-xl text-sm text-foreground focus:outline-none focus:border-emerald-500 cursor-pointer transition-colors"
-                    >
-                      <option value="">— School (optional) —</option>
-                      {schoolList.map((s: any) => <option key={s.id} value={s.id}>{s.name}</option>)}
-                    </select>
-                    <input
-                      type="number"
-                      placeholder="Max students (optional)"
-                      value={quickClass.max_students}
-                      onChange={e => setQuickClass(q => ({ ...q, max_students: e.target.value }))}
-                      className="w-full px-4 py-3 bg-card shadow-sm border border-border rounded-xl text-sm text-foreground placeholder:text-muted-foreground focus:outline-none focus:border-emerald-500 transition-colors"
-                    />
-                  </div>
-                  <button
-                    onClick={createAndEnrol}
-                    disabled={creatingClass || (!quickClass.name.trim() && !quickClass.grade_level) || !quickClass.program_id}
-                    className="w-full py-3 bg-emerald-600 hover:bg-emerald-500 disabled:opacity-40 text-foreground font-bold rounded-xl transition-all flex items-center justify-center gap-2"
-                  >
-                    {creatingClass
-                      ? <><ArrowPathIcon className="w-4 h-4 animate-spin" /> Creating & Enrolling…</>
-                      : `Create Class & Enrol ${selectedForEnrol.size} Student${selectedForEnrol.size !== 1 ? 's' : ''}`}
-                  </button>
-                </>
-              )}
-
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* ── Sync Result Modal ────────────────────────────── */}
-      {syncResult && (
-        <div className="mobile-native-dialog fixed inset-0 z-[70] flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm">
-          <div role="dialog" aria-modal="true" className="bg-background border border-border rounded-xl w-full max-w-lg shadow-2xl max-h-[80vh] flex flex-col">
-            <div className="flex items-center justify-between p-6 border-b border-border flex-shrink-0">
-              <div className="flex items-center gap-3">
-                <BoltIcon className="w-5 h-5 text-amber-600 dark:text-amber-400" />
-                <h2 className="text-lg font-extrabold text-foreground">Student Sync Complete</h2>
-              </div>
-              <button onClick={() => setSyncResult(null)} className="p-2 rounded-xl hover:bg-muted text-muted-foreground hover:text-foreground transition-all">
-                <XMarkIcon className="w-5 h-5" />
-              </button>
-            </div>
-            <div className="p-6 overflow-y-auto space-y-4">
-              {syncResult.error ? (
-                <div className="flex items-center gap-3 bg-rose-500/10 border border-rose-500/20 rounded-xl p-4">
-                  <ExclamationTriangleIcon className="w-5 h-5 text-rose-600 dark:text-rose-400 flex-shrink-0" />
-                  <p className="text-rose-600 dark:text-rose-400 text-sm">{syncResult.error}</p>
-                </div>
-              ) : (
-                <>
-                  <div className="grid grid-cols-2 gap-3">
-                    {[
-                      { label: 'Students Fixed', value: syncResult.summary?.students_fixed ?? 0, color: 'text-emerald-600 dark:text-emerald-400' },
-                      { label: 'Errors', value: syncResult.summary?.errors ?? 0, color: 'text-rose-600 dark:text-rose-400' },
-                    ].map(s => (
-                      <div key={s.label} className="bg-card shadow-sm border border-border rounded-xl p-3 text-center">
-                        <p className={`text-2xl font-black ${s.color}`}>{s.value}</p>
-                        <p className="text-[10px] text-muted-foreground mt-0.5">{s.label}</p>
-                      </div>
-                    ))}
-                  </div>
-                  {syncResult.credentials?.filter((c: any) => c.password && !c.password.includes('existing')).length > 0 && (
-                    <div className="space-y-4">
-                      <div className="flex items-center justify-between">
-                        <p className="text-xs font-bold text-muted-foreground uppercase tracking-widest">New Credentials Package</p>
-                        <button
-                          onClick={() => {
-                            const dateStr = new Date().toLocaleDateString('en-GB');
-                            const html = `
-                              <html><head><title>Registry Credentials - ${dateStr}</title>
-                              <style>
-                                body { font-family: system-ui, sans-serif; padding: 40px; background: #fff; }
-                                .card { border: 1px solid #e5e7eb; padding: 20px; margin-bottom: 20px; page-break-inside: avoid; }
-                                .brand { font-weight: 900; font-size: 16px; font-style: italic; margin-bottom: 10px; }
-                                .name { font-size: 14px; font-weight: 700; border-bottom: 1px solid #f3f4f6; padding-bottom: 8px; margin-bottom: 12px; }
-                                .row { margin-bottom: 8px; font-size: 12px; }
-                                .label { color: #6b7280; font-weight: 900; text-transform: uppercase; font-size: 9px; margin-bottom: 2px; }
-                                .value { font-weight: 700; font-family: monospace; }
-                              </style>
-                              </head><body>
-                              ${syncResult.credentials.filter((c: any) => c.password && !c.password.includes('existing')).map((c: any) => `
-                                <div class="card">
-                                  <div class="brand">RILLCOD</div>
-                                  <div class="name">${c.name}</div>
-                                  <div class="row"><div class="label">Email</div><div class="value">${c.email}</div></div>
-                                  <div class="row"><div class="label">Temporary Password</div><div class="value">${c.password}</div></div>
-                                  <div style="font-size:8px;color:#9ca3af;margin-top:10px;">URL: rillcod.com/student/login</div>
-                                </div>
-                              `).join('')}
-                              <script>window.onload = () => { window.print(); }</script>
-                              </body></html>
-                            `;
-                            printHtml(html);
-                          }}
-                          className="flex items-center gap-2 px-3 py-1 bg-emerald-500/10 border border-emerald-500/20 text-emerald-600 dark:text-emerald-400 text-[10px] font-black uppercase tracking-widest rounded-xl hover:bg-emerald-500/20 transition-all"
-                        >
-                          <PrinterIcon className="w-3.5 h-3.5" /> Print All Slips
-                        </button>
-                      </div>
-                      <div className="space-y-2 max-h-48 overflow-y-auto pr-2 custom-scrollbar">
-                        {syncResult.credentials.map((c: any, i: number) => (
-                          <div key={i} className="bg-card shadow-sm border border-border rounded-xl p-3 font-mono text-xs">
-                            <p className="text-foreground font-bold">{c.name}</p>
-                            <p className="text-muted-foreground mt-0.5">{c.email}</p>
-                            <p className="text-emerald-600 dark:text-emerald-400 font-bold mt-0.5">pw: {c.password}</p>
-                          </div>
-                        ))}
-                      </div>
-                    </div>
-                  )}
-                  {syncResult.errors?.length > 0 && (
-                    <div>
-                      <p className="text-xs font-bold text-rose-600/60 dark:text-rose-400/60 uppercase tracking-widest mb-2">Errors ({syncResult.errors.length})</p>
-                      <div className="space-y-1 text-xs text-rose-600/80 dark:text-rose-400/80 bg-rose-500/5 border border-rose-500/20 rounded-xl p-3">
-                        {syncResult.errors.map((e: string, i: number) => <p key={i}>• {e}</p>)}
-                      </div>
-                    </div>
-                  )}
-                </>
-              )}
-            </div>
-            <div className="p-4 border-t border-border flex-shrink-0">
-              <button onClick={() => setSyncResult(null)} className="w-full py-2.5 bg-primary hover:bg-primary text-white font-bold rounded-xl text-sm transition-all">
-                Done
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* ── Reset Password Modal ──────────────────────────── */}
-      {resetPwTarget && (
-        <div className="mobile-native-dialog fixed inset-0 z-[100] bg-black/80 backdrop-blur-md flex items-center justify-center p-4 animate-in fade-in duration-300">
-          <div role="dialog" aria-modal="true" className="bg-[#0d1526]/95 border border-white/5 w-full max-w-sm shadow-2xl rounded-2xl overflow-hidden backdrop-blur-md shadow-primary/5 animate-in zoom-in-95 duration-200">
-            <div className="flex items-center justify-between px-6 py-5 border-b border-white/5 bg-white/[0.01]">
-              <div className="flex items-center gap-3">
-                <div className="w-8 h-8 rounded-lg bg-primary/10 border border-primary/20 flex items-center justify-center">
-                  <KeyIcon className="w-4 h-4 text-primary" />
-                </div>
-                <h3 className="font-black text-foreground text-sm uppercase tracking-widest">Reset Password</h3>
-              </div>
-              <button onClick={() => { setResetPwTarget(null); setResetPwMsg(null); }} className="text-muted-foreground hover:text-foreground w-8 h-8 rounded-lg hover:bg-white/5 flex items-center justify-center transition-colors">
-                <XMarkIcon className="w-5 h-5" />
-              </button>
-            </div>
-            <div className="p-6 space-y-4">
-              <p className="text-xs text-muted-foreground font-semibold uppercase tracking-wider">
-                Set a new temporary password for <span className="text-foreground font-extrabold">{resetPwTarget.name}</span>.
-              </p>
-              {resetPwMsg && (
-                <p className={`text-xs px-3 py-2 border rounded-xl font-medium ${
-                  resetPwMsg.ok ? 'text-emerald-600 dark:text-emerald-400 bg-emerald-500/10 border-emerald-500/20' : 'text-rose-600 dark:text-rose-400 bg-rose-500/10 border-rose-500/20'
-                }`}>
-                  {resetPwMsg.text}
-                </p>
-              )}
-              <input
-                type="password"
-                placeholder="New password (min 8 chars)"
-                value={resetPwValue}
-                onChange={e => setResetPwValue(e.target.value)}
-                className="w-full px-4 py-2.5 bg-[#080d19] border border-white/5 text-sm text-foreground placeholder:text-muted-foreground/30 focus:outline-none focus:border-primary/50 transition-colors font-medium rounded-xl"
-              />
-              <div className="flex gap-3 pt-3 border-t border-white/5 mt-4">
-                <button onClick={() => { setResetPwTarget(null); setResetPwMsg(null); }}
-                  className="flex-1 px-4 py-2.5 bg-white/5 hover:bg-white/10 text-[10px] font-black uppercase tracking-widest text-muted-foreground hover:text-foreground rounded-xl transition-all">
-                  Cancel
-                </button>
-                <button onClick={handleResetStudentPw} disabled={resettingPw || resetPwValue.length < 8}
-                  className="flex-1 px-4 py-2.5 bg-primary hover:bg-primary/95 disabled:opacity-40 text-primary-foreground text-[10px] font-black uppercase tracking-widest rounded-xl transition-all shadow-lg shadow-primary/10">
-                  {resettingPw ? 'Saving…' : 'Reset'}
-                </button>
-              </div>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* ── Credentials Modal ─────────────────────────────── */}
-      {credentials && (
-        <div className="mobile-native-dialog fixed inset-0 z-[100] bg-black/75 backdrop-blur-md flex items-center justify-center p-4">
-          <div role="dialog" aria-modal="true" className="bg-card border-l-8 border-l-emerald-600 border border-border rounded-xl w-full max-w-md shadow-2xl overflow-hidden">
-            <div className="p-8 border-b border-border flex items-center justify-between">
-              <div className="flex items-center gap-4">
-                <div className="w-12 h-12 bg-emerald-500/10 border border-emerald-500/20 rounded-xl flex items-center justify-center rotate-3">
-                  <ShieldCheckIcon className="w-6 h-6 text-emerald-600 dark:text-emerald-400" />
-                </div>
-                <div>
-                  <h3 className="font-black text-foreground uppercase tracking-tight italic">Account Created</h3>
-                  <p className="text-[10px] font-black text-muted-foreground uppercase tracking-widest">Credentials for {credentials.name}</p>
-                </div>
-              </div>
-              <button onClick={() => { setCredentials(null); load(); }} className="p-2 hover:bg-card shadow-sm rounded-xl transition-colors border border-border">
-                <XMarkIcon className="w-5 h-5 text-muted-foreground" />
-              </button>
-            </div>
-
-            <div className="p-8 space-y-6">
-              <div className="bg-amber-500/5 border border-amber-500/20 rounded-xl p-4 text-[10px] font-bold text-amber-600/80 dark:text-amber-400/80 italic leading-relaxed uppercase tracking-widest">
-                <div className="flex items-start gap-3">
-                  <ExclamationTriangleIcon className="w-4 h-4 flex-shrink-0" />
-                  <span>Save these credentials now. The student must update their password on first login.</span>
-                </div>
-              </div>
-
-              {[
-                { label: 'Email', value: credentials.email },
-                { label: 'Temporary Password', value: credentials.tempPassword },
-              ].map(({ label, value }) => (
-                <div key={label}>
-                  <p className="text-[9px] font-black text-muted-foreground uppercase tracking-[0.3em] mb-2">{label}</p>
-                  <div className="flex items-center gap-px">
-                    <div className="flex-1 px-5 py-3.5 bg-muted border border-border rounded-xl text-foreground font-mono text-sm select-all">
-                      {value}
-                    </div>
-                    <button
-                      onClick={() => navigator.clipboard.writeText(value)}
-                      className="p-3.5 bg-emerald-700 text-white hover:bg-emerald-800 transition-colors rounded-xl"
-                      title="Copy">
-                      <ClipboardIcon className="w-5 h-5" />
-                    </button>
-                  </div>
-                </div>
-              ))}
-
-              <button
-                onClick={() => {
-                  navigator.clipboard.writeText(
-                    `Email: ${credentials.email}\nPassword: ${credentials.tempPassword}`
-                  );
-                  alert('Bulk credentials copied to clipboard.');
-                }}
-                className="w-full flex items-center justify-center gap-3 py-4 bg-card shadow-sm border border-border text-foreground text-[10px] font-black uppercase tracking-[0.4em] rounded-xl hover:bg-muted transition-all mt-4">
-                <ClipboardIcon className="w-4 h-4" /> Copy Credentials
-              </button>
-
-              <button
-                onClick={() => { setCredentials(null); load(); }}
-                className="w-full py-5 bg-emerald-700 text-white font-black text-xs uppercase tracking-[0.5em] rounded-xl hover:bg-emerald-800 transition-all">
-                Done
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
-
-      <div className="min-h-screen bg-background text-foreground mobile-page-root">
-        <div className="px-3 pt-3 sm:px-6"><PeopleTabs /></div>
-        <div className="space-y-4 sm:space-y-5">
-
-          {/* ── Compact Modern Header Bar ───────────────────── */}
-          <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 print:hidden">
-            <div>
-              <h1 className="text-2xl sm:text-3xl font-extrabold tracking-tight flex items-center gap-2.5">
-                <UserGroupIcon className="w-7 h-7 text-primary shrink-0" />
-                Students
-              </h1>
-              <p className="text-muted-foreground text-xs sm:text-sm mt-1 flex flex-wrap items-center gap-x-2 gap-y-0.5">
-                <span>{scopedCombined.length} total</span>
-                <span>·</span>
-                <span className="text-emerald-600 dark:text-emerald-400 font-semibold">{scopedEnrolled.length} enrolled</span>
-                {pending > 0 && (
-                  <>
-                    <span>·</span>
-                    <button
-                      type="button"
-                      onClick={() => { setSourceFilter('applications'); setFilter('pending'); }}
-                      className="text-amber-600 dark:text-amber-400 font-semibold underline decoration-amber-500/40 underline-offset-2"
-                    >
-                      {pending} pending approval
-                    </button>
-                  </>
-                )}
-              </p>
-            </div>
-
-            {/* Clean Primary + Tools Menu (replaces 6 header buttons + giant 6-card hub) */}
-            <div className="flex flex-wrap items-center gap-2">
-              <button
-                type="button"
-                onClick={() => { setEditingStudent(null); setShowAdd(true); }}
-                className="flex-1 sm:flex-none inline-flex items-center justify-center gap-2 px-4 py-2.5 bg-primary hover:bg-primary/90 text-primary-foreground text-xs sm:text-sm font-bold rounded-xl shadow-sm transition-colors min-h-[42px]"
-              >
-                <PlusIcon className="w-4 h-4" /> Register Student
-              </button>
-
-              {/* Unified Tools Dropdown */}
-              <div className="relative">
-                <button
-                  type="button"
-                  onClick={() => setShowToolsMenu(v => !v)}
-                  className="inline-flex items-center gap-1.5 px-3.5 py-2.5 bg-card hover:bg-muted border border-border text-xs sm:text-sm font-bold text-foreground rounded-xl transition-colors min-h-[42px]"
-                >
-                  Tools
-                  {gapCount ? (
-                    <span className="px-1.5 py-0.5 rounded-full bg-amber-500/20 text-amber-700 dark:text-amber-300 text-[10px] font-black">
-                      {gapCount}
-                    </span>
-                  ) : null}
-                  <ChevronDownIcon className="w-4 h-4 text-muted-foreground" />
-                </button>
-                {showToolsMenu && (
-                  <>
-                    <div className="fixed inset-0 z-30" onClick={() => setShowToolsMenu(false)} />
-                    <div className="absolute right-0 mt-2 w-60 rounded-2xl border border-border bg-background shadow-2xl py-2 z-40">
-                      {(profile?.role === 'admin' || profile?.role === 'teacher') && (
-                        <>
-                          <p className="px-3.5 py-1 text-[10px] font-black uppercase tracking-wider text-muted-foreground">Bulk &amp; Enrolment</p>
-                          <Link href="/dashboard/students/bulk-register" onClick={() => setShowToolsMenu(false)}
-                            className="flex items-center gap-2.5 px-3.5 py-2.5 text-xs font-semibold text-foreground hover:bg-muted transition-colors">
-                            <UserPlusIcon className="w-4 h-4 text-emerald-600 dark:text-emerald-400" /> Bulk Register Students
-                          </Link>
-                          <Link href="/dashboard/classes" onClick={() => setShowToolsMenu(false)}
-                            className="flex items-center gap-2.5 px-3.5 py-2.5 text-xs font-semibold text-foreground hover:bg-muted transition-colors">
-                            <UserGroupIcon className="w-4 h-4 text-cyan-600 dark:text-cyan-400" /> Manage Classes
-                          </Link>
-                          <div className="my-1.5 border-t border-border" />
-                          <p className="px-3.5 py-1 text-[10px] font-black uppercase tracking-wider text-muted-foreground">Print &amp; Sync</p>
-                          <button type="button" onClick={() => { setShowToolsMenu(false); setListOpen(true); }}
-                            className="w-full flex items-center gap-2.5 px-3.5 py-2.5 text-xs font-semibold text-foreground hover:bg-muted transition-colors text-left">
-                            <PrinterIcon className="w-4 h-4 text-muted-foreground" /> Print a list
-                          </button>
-                          <button type="button" onClick={() => { setShowToolsMenu(false); handlePrintAllLoginSlips(); }}
-                            className="w-full flex items-center gap-2.5 px-3.5 py-2.5 text-xs font-semibold text-foreground hover:bg-muted transition-colors text-left">
-                            <KeyIcon className="w-4 h-4 text-primary" /> Print All Access Cards
-                          </button>
-                          <button type="button" disabled={syncing} onClick={() => { setShowToolsMenu(false); handleSync(); }}
-                            className="w-full flex items-center gap-2.5 px-3.5 py-2.5 text-xs font-semibold text-foreground hover:bg-muted transition-colors text-left disabled:opacity-50">
-                            <BoltIcon className="w-4 h-4 text-amber-600 dark:text-amber-400" />
-                            {syncing ? 'Syncing Logins…' : gapCount ? `Sync Missing Logins (${gapCount})` : 'Sync Portal Logins'}
-                          </button>
-                          <div className="my-1.5 border-t border-border" />
-                        </>
-                      )}
-                      <Link href="/dashboard/card-studio?mode=issuance&type=student" onClick={() => setShowToolsMenu(false)}
-                        className="flex items-center gap-2.5 px-3.5 py-2.5 text-xs font-semibold text-foreground hover:bg-muted transition-colors">
-                        <ClipboardIcon className="w-4 h-4 text-primary" /> Card Studio
-                      </Link>
-                      {profile?.role === 'admin' && (
-                        <>
-                          <div className="my-1.5 border-t border-border" />
-                          <Link href="/dashboard/card-studio?type=student" onClick={() => setShowToolsMenu(false)}
-                            className="flex items-center gap-2.5 px-3.5 py-2.5 text-xs font-bold text-rose-600 dark:text-rose-400 hover:bg-rose-500/10 transition-colors">
-                            <ExclamationTriangleIcon className="w-4 h-4" /> Delete accounts
-                          </Link>
-                        </>
-                      )}
-                    </div>
-                  </>
-                )}
-              </div>
-
-              <button
-                type="button"
-                onClick={() => { load(); loadPortalStudents(); }}
-                title="Refresh"
-                aria-label="Refresh students"
-                disabled={loading || portalLoading}
-                className="inline-flex items-center gap-1.5 px-3 py-2.5 bg-card hover:bg-muted border border-border rounded-xl text-xs font-bold text-muted-foreground hover:text-foreground transition-colors disabled:opacity-50 min-h-[42px]"
-              >
-                <ArrowPathIcon className={`w-4 h-4 ${loading || portalLoading ? 'animate-spin' : ''}`} />
-                <span className="hidden sm:inline">Refresh</span>
-              </button>
-            </div>
-          </div>
-
-          {/* ── Error / Warning Banners ─────────────────────── */}
-          {error && (
-            <div className="flex items-center gap-3 bg-rose-500/10 border border-rose-500/20 rounded-xl p-4">
-              <ExclamationTriangleIcon className="w-5 h-5 text-rose-600 dark:text-rose-400 shrink-0" />
-              <p className="text-rose-600 dark:text-rose-400 text-sm font-semibold">{error}</p>
-            </div>
-          )}
-
-          {portalError && (
-            <div className="flex flex-col gap-3 rounded-xl border border-amber-500/25 bg-amber-500/10 p-4 sm:flex-row sm:items-center">
-              <div className="min-w-0 flex-1">
-                <p className="text-sm font-bold text-amber-700 dark:text-amber-300">Some connected student data needs attention</p>
-                <p className="mt-0.5 text-xs text-muted-foreground">{portalError} Existing student records remain visible and unchanged.</p>
-              </div>
-              <button
-                type="button"
-                onClick={() => void loadPortalStudents()}
-                disabled={portalLoading}
-                className="inline-flex min-h-10 items-center justify-center gap-2 rounded-xl border border-amber-500/30 bg-background px-4 py-2 text-xs font-bold text-amber-700 transition-colors hover:bg-amber-500/10 disabled:opacity-50 dark:text-amber-300"
-              >
-                <ArrowPathIcon className={`h-4 w-4 ${portalLoading ? 'animate-spin' : ''}`} />
-                {portalLoading ? 'Retrying…' : 'Retry linked data'}
-              </button>
-            </div>
-          )}
-
-          {/* Print Header (Only visible when printing) */}
-          <div className="hidden print:block mb-8">
-            <h1 className="text-2xl font-black text-foreground print:text-black">Student List</h1>
-            <p className="text-sm text-muted-foreground">
-              {profile?.school_name || 'School Report'} · {new Date().toLocaleDateString()}
-            </p>
-          </div>
-
-          {/* ── Quick Scope Tabs + Search & Collapsible Filters ── */}
-          {(() => {
-            const activeFilterCount =
-              (filter !== 'all' ? 1 : 0) +
-              (filterGender ? 1 : 0) +
-              (filterSchoolReg ? 1 : 0) +
-              (filterGradeReg ? 1 : 0) +
-              (filterClassReg ? 1 : 0) +
-              (feeFilter !== 'all' ? 1 : 0);
-            return (
-              <div className="rounded-2xl border border-border bg-card p-3 sm:p-4 space-y-3 print:hidden">
-                {/* Horizontal scrollable scope tabs (replaces 4 giant stat cards) */}
-                <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5 no-scrollbar">
-                  {([
-                    { key: 'all', label: 'All', count: scopedCombined.length, active: sourceFilter === 'all' && filter === 'all', onClick: () => { setSourceFilter('all'); setFilter('all'); setFeeFilter('all'); } },
-                    { key: 'enrolled', label: 'Enrolled', count: scopedEnrolled.length, active: sourceFilter === 'enrolled' && filter === 'all', onClick: () => { setSourceFilter('enrolled'); setFilter('all'); } },
-                    { key: 'applications', label: 'Applications', count: scopedApplications.length, active: sourceFilter === 'applications' && filter === 'all', onClick: () => { setSourceFilter('applications'); setFilter('all'); } },
-                    { key: 'pending', label: 'Pending', count: pending, active: filter === 'pending', onClick: () => { setSourceFilter('applications'); setFilter(filter === 'pending' ? 'all' : 'pending'); } },
-                    { key: 'special', label: 'Special / Summer', count: null, active: sourceFilter === 'special', onClick: () => { setSourceFilter(sourceFilter === 'special' ? 'all' : 'special'); setFilter('all'); } },
-                  ]).map(tab => (
-                    <button
-                      key={tab.key}
-                      type="button"
-                      onClick={tab.onClick}
-                      className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold whitespace-nowrap transition-colors min-h-[34px] ${
-                        tab.active
-                          ? 'bg-primary text-primary-foreground shadow-sm'
-                          : 'bg-muted/50 text-muted-foreground hover:text-foreground hover:bg-muted'
-                      }`}
-                    >
-                      <span>{tab.label}</span>
-                      {tab.count !== null && (
-                        <span className={`px-1.5 py-0.5 rounded-full text-[10px] font-black tabular-nums ${
-                          tab.active ? 'bg-white/20 text-white' : 'bg-background text-foreground'
-                        }`}>
-                          {tab.count}
-                        </span>
-                      )}
-                    </button>
+      {showBulkEnrolModal && (() => {
+        const picked = portalStudents.filter((s) => selectedForEnrol.has(s.id));
+        const ids = new Set(picked.map((s) => s.school_id).filter(Boolean));
+        const names = new Set(picked.map((s) => s.school_name).filter(Boolean));
+        const offered = classList.filter((c: any) => (!ids.size && !names.size) || ids.has(c.school_id) || names.has(c.schools?.name));
+        const schools = [...new Set(offered.map((c: any) => c.schools?.name ?? 'No school'))].sort() as string[];
+        return (
+          <div className={BOX}>
+            <div role="dialog" aria-modal="true" aria-label="Put in a class" className={BOX_CARD}>
+              <h2 className="text-lg font-bold text-foreground">Put {picked.length} learner{picked.length === 1 ? '' : 's'} in a class</h2>
+              {bulkEnrolError && <p role="alert" className="text-sm text-rose-700 dark:text-rose-300">{bulkEnrolError}</p>}
+              <label className="block space-y-1 text-sm font-semibold text-foreground">Class
+                <select value={bulkEnrolClassId} onChange={(e) => setBulkEnrolClassId(e.target.value)} className={FIELD}>
+                  <option value="">Choose a class</option>
+                  {schools.map((school) => (
+                    <optgroup key={school} label={school}>
+                      {offered.filter((c: any) => (c.schools?.name ?? 'No school') === school).map((c: any) => {
+                        const full = c.max_students > 0 && (c.current_students ?? 0) >= c.max_students;
+                        return <option key={c.id} value={c.id} disabled={full}>{c.name} ({c.current_students ?? 0}{full ? ', full' : ''})</option>;
+                      })}
+                    </optgroup>
                   ))}
-                </div>
+                </select>
+              </label>
+              <p className="text-sm text-muted-foreground">Anyone already in another class moves to this one. <Link href="/dashboard/classes" className="font-semibold text-primary hover:underline">Make a new class</Link></p>
+              <div className="flex justify-end gap-2">
+                <button type="button" onClick={() => setShowBulkEnrolModal(false)} className={PLAIN_BUTTON}>Cancel</button>
+                <button type="button" onClick={executeBulkEnrol} disabled={!bulkEnrolClassId || bulkEnrolling} className={MAIN_BUTTON}>{bulkEnrolling ? 'Saving…' : 'Put in class'}</button>
+              </div>
+            </div>
+          </div>
+        );
+      })()}
 
-                {/* Search + Session + Filters Toggle */}
-                <div className="flex flex-col sm:flex-row gap-2">
-                  <div className="relative flex-1">
-                    <MagnifyingGlassIcon className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
-                    <input
-                      aria-label="Search students"
-                      type="text"
-                      placeholder="Search student name, email, school, class…"
-                      value={search}
-                      onChange={e => setSearch(e.target.value)}
-                      className="w-full pl-10 pr-4 py-2.5 bg-background border border-border rounded-xl text-sm text-foreground placeholder-muted-foreground focus:outline-none focus:border-primary transition-colors min-h-[42px]"
-                    />
-                  </div>
-                  <div className="flex items-center gap-2">
-                    <button
-                      type="button"
-                      disabled={!!resultTerm}
-                      onClick={() => setCurrentSessionOnly(v => !v)}
-                      className={`flex-1 sm:flex-none px-3.5 py-2.5 rounded-xl border text-xs font-bold whitespace-nowrap transition-colors min-h-[42px] disabled:hidden ${
-                        currentSessionOnly
-                          ? 'border-emerald-600/40 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300'
-                          : 'border-border bg-background text-muted-foreground hover:text-foreground'
-                      }`}
-                    >
-                      {currentSessionOnly ? `Session ${sessionBoundary.periodLabel}` : 'All Sessions'}
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setShowFilters(v => !v)}
-                      className={`inline-flex items-center justify-center gap-1.5 px-3.5 py-2.5 rounded-xl border text-xs font-bold whitespace-nowrap transition-colors min-h-[42px] ${
-                        showFilters || activeFilterCount > 0
-                          ? 'border-primary/40 bg-primary/10 text-primary'
-                          : 'border-border bg-background text-muted-foreground hover:text-foreground'
-                      }`}
-                    >
-                      <FunnelIcon className="w-4 h-4" />
-                      <span>Filters</span>
-                      {activeFilterCount > 0 && (
-                        <span className="px-1.5 py-0.5 rounded-full bg-primary text-primary-foreground text-[10px] font-black">
-                          {activeFilterCount}
+      {/* ── Reset Password Modal ── */}
+      {resetPwTarget && (
+        <div className={BOX}>
+          <div role="dialog" aria-modal="true" aria-label="New password" className={BOX_CARD}>
+            <h2 className="text-lg font-bold text-foreground">New password for {resetPwTarget.name}</h2>
+            <input type="text" autoComplete="off" aria-label="New password" placeholder="At least 8 letters or numbers" value={resetPwValue} onChange={(e) => setResetPwValue(e.target.value)} className={FIELD} />
+            {resetPwMsg && <p role="status" className={`text-sm font-semibold ${resetPwMsg.ok ? 'text-emerald-700 dark:text-emerald-300' : 'text-rose-700 dark:text-rose-300'}`}>{resetPwMsg.text}</p>}
+            <div className="flex justify-end gap-2">
+              <button type="button" onClick={() => { setResetPwTarget(null); setResetPwMsg(null); }} className={PLAIN_BUTTON}>Cancel</button>
+              <button type="button" onClick={handleResetStudentPw} disabled={resettingPw || resetPwValue.length < 8} className={MAIN_BUTTON}>{resettingPw ? 'Saving…' : 'Save'}</button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* ── Credentials Modal ── */}
+      {credentials && (
+        <div className={BOX}>
+          <div role="dialog" aria-modal="true" aria-label="New login" className={BOX_CARD}>
+            <h2 className="text-lg font-bold text-foreground">Login for {credentials.name}</h2>
+            <p className="break-all text-sm text-foreground">Email: <strong>{credentials.email}</strong><br />Password: <strong>{credentials.tempPassword}</strong></p>
+            <p className="text-sm text-muted-foreground">Copy it now. They choose their own password when they first log in.</p>
+            <div className="flex justify-end gap-2">
+              <button type="button" onClick={() => { void navigator.clipboard.writeText(`Email: ${credentials.email}\nPassword: ${credentials.tempPassword}`).then(() => toast.success('Copied'), () => toast.error('Could not copy')); }} className={PLAIN_BUTTON}>Copy</button>
+              <button type="button" onClick={() => { setCredentials(null); load(); }} className={MAIN_BUTTON}>Done</button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      <div className="min-h-screen space-y-4 bg-background text-foreground mobile-page-root">
+        <PeopleTabs />
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h1 className="text-2xl font-bold text-foreground">Students</h1>
+            <p className="text-sm text-muted-foreground">Tap a name to see everything and act on it.</p>
+          </div>
+          <div className="flex flex-wrap gap-2">
+            {canManage && <Link href="/dashboard/students/bulk-register" className={PLAIN_BUTTON}>Add many</Link>}
+            <button type="button" onClick={() => { setEditingStudent(null); setShowAdd(true); }} className={MAIN_BUTTON}>Add a student</button>
+          </div>
+        </div>
+
+        {error && <p role="alert" className="rounded-xl border border-rose-500/30 bg-rose-500/10 px-4 py-3 text-sm text-foreground">{error}</p>}
+        {portalError && (
+          <div role="alert" className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-500/30 bg-amber-500/10 px-4 py-3 text-sm text-foreground">
+            <span>{portalError} Existing student records remain visible and unchanged.</span>
+            <button type="button" onClick={() => void loadPortalStudents()} disabled={portalLoading} className={PLAIN_BUTTON}>{portalLoading ? 'Trying…' : 'Try again'}</button>
+          </div>
+        )}
+
+        <PeopleTools
+          search={search} onSearch={setSearch}
+          labels={{ enrolled: 'In the school', pending: 'Waiting for approval', applications: 'Applications', special: 'Special or summer' }}
+          kinds={{ enrolled: scopedEnrolled.length, pending, applications: scopedApplications.length, special: scopedCombined.filter((s: any) => isSpecialEnrollment(s.enrollment_type)).length }}
+          kind={filter === 'pending' && sourceFilter === 'applications' ? 'pending' : sourceFilter} total={scopedCombined.length}
+          onKind={(kind) => { setSourceFilter((kind === 'pending' ? 'applications' : kind) as typeof sourceFilter); setFilter(kind === 'pending' ? 'pending' : 'all'); }}
+          filters={[
+            { key: 'school', label: 'School', value: filterSchoolReg || 'all', choices: distinctSchoolsReg.map((v) => ({ value: v, label: v })), onChange: (v) => { setFilterSchoolReg(v === 'all' ? '' : v); setFilterClassReg(''); } },
+            { key: 'grade', label: 'Grade', value: filterGradeReg || 'all', choices: distinctGradesReg.map((v) => ({ value: v, label: v })), onChange: (v) => setFilterGradeReg(v === 'all' ? '' : v) },
+            { key: 'class', label: 'Class', value: filterClassReg || 'all', choices: [{ value: '__unassigned__', label: `No class (${unassignedEnrolledCount})` }, { value: '__assigned__', label: `In a class (${assignedEnrolledCount})` }, ...distinctClassesReg.map((v) => ({ value: v, label: v }))], onChange: (v) => setFilterClassReg(v === 'all' ? '' : v) },
+            { key: 'gender', label: 'Boys or girls', value: filterGender || 'all', choices: [{ value: 'male', label: 'Boys' }, { value: 'female', label: 'Girls' }], onChange: (v) => setFilterGender(v === 'all' ? '' : v) },
+            { key: 'status', label: 'Status', value: filter, choices: [{ value: 'active', label: 'Active' }, { value: 'inactive', label: 'Switched off' }, { value: 'pending', label: 'Waiting for approval' }, { value: 'approved', label: 'Approved' }, { value: 'rejected', label: 'Turned down' }], onChange: setFilter },
+            { key: 'fee', label: 'Fees', value: feeFilter, choices: [{ value: 'paid', label: 'Paid' }, { value: 'pending', label: 'Not yet paid' }, { value: 'overdue', label: 'Overdue' }, { value: 'none', label: 'No invoice' }], onChange: (v) => setFeeFilter(v as typeof feeFilter) },
+          ]}
+          onClear={() => { setSearch(''); setSourceFilter('all'); setFilter('all'); setFilterGender(''); setFilterSchoolReg(''); setFilterGradeReg(''); setFilterClassReg(''); setFeeFilter('all'); }}
+          onPrint={() => setListOpen(true)} printing="Print a list" count={filtered.length}
+          onRefresh={() => { void load(); void loadPortalStudents(); }} busy={loading || portalLoading}
+          more={(
+            <div className="grid gap-2 border-t border-border pt-3 sm:grid-cols-2 lg:grid-cols-3">
+              <ResultTermPicker value={resultTerm} onChange={chooseResultTerm} busy={termBusy} emptyLabel="Today's classes" className={FIELD} />
+              {resultTerm ? (
+                <select aria-label="Published or draft results" value={resultKind} onChange={(e) => setResultKind(e.target.value as typeof resultKind)} className={FIELD}>
+                  <option value="all">Published and draft</option>
+                  <option value="published">Has a published result</option>
+                  <option value="draft">Has a draft</option>
+                </select>
+              ) : (
+                <select aria-label="Which school year" value={currentSessionOnly ? 'now' : 'all'} onChange={(e) => setCurrentSessionOnly(e.target.value === 'now')} className={FIELD}>
+                  <option value="now">This school year, {sessionBoundary.periodLabel}</option>
+                  <option value="all">Every school year</option>
+                </select>
+              )}
+              {resultTerm && !termError && <p role="status" className="self-center text-sm text-muted-foreground">{termBusy ? 'Loading that term…' : `${termStudents.length} learners, in the class they were in then.`}</p>}
+              {termError && <p role="alert" className="flex flex-wrap items-center gap-2 text-sm text-foreground">{termError}<button type="button" onClick={() => setTermTick((n) => n + 1)} className={PLAIN_BUTTON}>Try again</button></p>}
+            </div>
+          )}
+        />
+
+        <section aria-label="Students" className="overflow-hidden rounded-2xl border border-border bg-card">
+          <div className="flex min-h-12 flex-wrap items-center gap-3 border-b border-border bg-muted/40 px-3 text-sm font-semibold text-foreground sm:px-4">
+            {visibleEnrolledIds.length > 0 && (
+              <label className="flex min-h-11 cursor-pointer items-center gap-3">
+                <input type="checkbox" className="h-5 w-5 accent-primary" checked={allVisibleEnrolledSelected} onChange={() => setSelectedForEnrol((prev) => { const next = new Set(prev); visibleEnrolledIds.forEach((id) => { if (allVisibleEnrolledSelected) next.delete(id); else next.add(id); }); return next; })} />
+                Pick all {visibleEnrolledIds.length}
+              </label>
+            )}
+            <span className="ml-auto font-normal text-muted-foreground">{filtered.length} of {combined.length}</span>
+          </div>
+          {!filtered.length ? <p className="px-4 py-12 text-center text-sm text-muted-foreground">{loading || portalLoading || termBusy ? 'Loading…' : 'Nobody matches. Try fewer letters, or clear the filters.'}</p> : (
+            <ul className="divide-y divide-border">
+              {visibleRecords.map((s: any) => {
+                const enrolled = s._source === 'enrolled';
+                const account = enrolled ? s.id : s.user_id;
+                const open = expanded === s.id;
+                const fee = enrolled ? feeOf(s.id) : 'none';
+                const state = enrolled ? (s.is_active ? '' : 'Switched off') : s.status === 'pending' ? 'Waiting for approval' : s.status === 'rejected' ? 'Turned down' : s.user_id ? 'Approved' : 'Approved, no login yet';
+                const result = s._term?.drafts > 0 ? 'Draft result' : s.has_published_report ? 'Result out' : '';
+                return (
+                  <li key={`${s._source}-${s.id}`} className="px-3 py-2.5 sm:px-4">
+                    <div className="flex flex-wrap items-start gap-3 sm:flex-nowrap">
+                      {enrolled
+                        ? <input type="checkbox" className="mt-2 h-5 w-5 shrink-0 accent-primary" aria-label={`Pick ${s.full_name}`} checked={selectedForEnrol.has(s.id)} onChange={() => setSelectedForEnrol((prev) => { const next = new Set(prev); if (next.has(s.id)) next.delete(s.id); else next.add(s.id); return next; })} />
+                        : <span className="w-5 shrink-0" />}
+                      <button type="button" aria-expanded={open} onClick={() => setExpanded(open ? null : s.id)} className="min-h-11 min-w-0 flex-1 text-left">
+                        <span className="block break-words text-base font-bold text-foreground">{s.full_name || 'No name'}</span>
+                        <span className="block break-words text-sm text-muted-foreground">{[classNameOf(s) || (enrolled ? '' : s.grade_level), s.school_name].filter(Boolean).join(' · ') || 'No school'}</span>
+                        <span className="flex flex-wrap gap-x-3 text-sm font-semibold text-muted-foreground">
+                          {state && <span className="text-amber-800 dark:text-amber-300">{state}</span>}
+                          {enrolled && !classNameOf(s) && <span className="text-amber-800 dark:text-amber-300">No class</span>}
+                          {fee !== 'none' && <span className={fee === 'overdue' ? 'text-rose-700 dark:text-rose-300' : ''}>{fee === 'paid' ? 'Fee paid' : fee === 'overdue' ? 'Fee overdue' : 'Fee not yet paid'}</span>}
+                          {result && <span>{result}</span>}
+                          {s._term?.moved_to && <span>Now in {s._term.moved_to}</span>}
+                          {isSpecialEnrollment(s.enrollment_type) && <span>Special programme</span>}
+                        </span>
+                      </button>
+                      {!enrolled && s.status === 'pending' && canManage && (
+                        <span className="flex w-full shrink-0 gap-2 pl-8 sm:w-auto sm:pl-0">
+                          <button type="button" onClick={() => approve(s.id)} disabled={acting === s.id} className={MAIN_BUTTON}>{acting === s.id ? 'Saving…' : 'Approve'}</button>
+                          <button type="button" onClick={() => reject(s.id)} disabled={acting === s.id} className={PLAIN_BUTTON}>Turn down</button>
                         </span>
                       )}
-                    </button>
-                    {(activeFilterCount > 0 || search) && (
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setSearch('');
-                          setFilter('all');
-                          setFilterGender('');
-                          setFilterSchoolReg('');
-                          setFilterGradeReg('');
-                          setFilterClassReg('');
-                          setFeeFilter('all');
-                        }}
-                        className="px-3 py-2.5 rounded-xl border border-border bg-background text-xs font-bold text-muted-foreground hover:text-foreground min-h-[42px]"
-                      >
-                        Clear
-                      </button>
-                    )}
-                  </div>
-                </div>
-
-                <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
-                  <ResultTermPicker
-                    value={resultTerm}
-                    onChange={chooseResultTerm}
-                    busy={termBusy}
-                    emptyLabel="Students: today's classes"
-                    className="min-h-[44px] w-full rounded-xl border border-border bg-background px-3 text-sm font-semibold text-foreground sm:w-auto"
-                  />
-                  {resultTerm && (
-                    <select
-                      aria-label="Published or draft results"
-                      value={resultKind}
-                      onChange={(e) => setResultKind(e.target.value as typeof resultKind)}
-                      className="min-h-[44px] w-full rounded-xl border border-border bg-background px-3 text-sm text-foreground sm:w-auto"
-                    >
-                      <option value="all">Published and draft</option>
-                      <option value="published">Has a published result</option>
-                      <option value="draft">Has a draft</option>
-                    </select>
-                  )}
-                  {resultTerm && !termError && (
-                    <p className="text-xs text-muted-foreground" aria-live="polite">
-                      {termBusy ? 'Loading that term…' : `${termStudents.length} students, shown in the class they were in that term.`}
-                    </p>
-                  )}
-                </div>
-                {termError && (
-                  <div role="alert" className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-rose-500/30 bg-rose-500/10 p-3 text-sm">
-                    <span>{termError}</span>
-                    <button type="button" onClick={() => setTermTick(n => n + 1)} className="min-h-10 rounded-lg border border-border bg-card px-3 text-xs font-bold">Try again</button>
-                  </div>
-                )}
-
-                {/* Collapsible Filter Drawer */}
-                {showFilters && (
-                  <div className="pt-3 border-t border-border space-y-3">
-                    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-2">
-                      <select title="Filter by school" value={filterSchoolReg} onChange={e => setFilterSchoolReg(e.target.value)}
-                        className="px-3 py-2.5 bg-background border border-border rounded-xl text-sm text-foreground focus:outline-none focus:border-primary min-h-[42px]">
-                        <option value="">All Schools</option>
-                        {distinctSchoolsReg.map(s => <option key={s} value={s}>{s}</option>)}
-                      </select>
-                      <select title="Filter by grade" value={filterGradeReg} onChange={e => setFilterGradeReg(e.target.value)}
-                        className="px-3 py-2.5 bg-background border border-border rounded-xl text-sm text-foreground focus:outline-none focus:border-primary min-h-[42px]">
-                        <option value="">All Grades</option>
-                        {distinctGradesReg.map(g => <option key={g} value={g}>{g}</option>)}
-                      </select>
-                      <select title="Filter by class" value={filterClassReg} onChange={e => setFilterClassReg(e.target.value)}
-                        className="px-3 py-2.5 bg-background border border-border rounded-xl text-sm text-foreground focus:outline-none focus:border-primary min-h-[42px]">
-                        <option value="">All Classes</option>
-                        <option value="__unassigned__">No Class ({unassignedEnrolledCount})</option>
-                        <option value="__assigned__">In a Class ({assignedEnrolledCount})</option>
-                        {distinctClassesReg.map(c => <option key={c} value={c}>{c}</option>)}
-                      </select>
-                      <select title="Filter by status" value={filter} onChange={e => setFilter(e.target.value)}
-                        className="px-3 py-2.5 bg-background border border-border rounded-xl text-sm text-foreground focus:outline-none focus:border-primary min-h-[42px]">
-                        <option value="all">All Status</option>
-                        <option value="active">Active</option>
-                        <option value="pending">Pending</option>
-                        <option value="approved">Approved</option>
-                        <option value="rejected">Rejected</option>
-                      </select>
-                      <select title="Filter by gender" value={filterGender} onChange={e => setFilterGender(e.target.value)}
-                        className="px-3 py-2.5 bg-background border border-border rounded-xl text-sm text-foreground focus:outline-none focus:border-primary min-h-[42px]">
-                        <option value="">All Genders</option>
-                        <option value="male">Male</option>
-                        <option value="female">Female</option>
-                      </select>
                     </div>
 
-                    {normalizedEnrolled.length > 0 && (profile?.role === 'admin' || profile?.role === 'teacher' || profile?.role === 'school') && (
-                      <div className="flex flex-wrap items-center gap-1.5">
-                        <span className="text-[11px] font-bold text-muted-foreground mr-1">Fees:</span>
-                        {([
-                          { key: 'all', label: 'All', count: scopedEnrolled.length },
-                          { key: 'paid', label: 'Paid', count: feeStats.paid },
-                          { key: 'pending', label: 'Pending', count: feeStats.pending },
-                          { key: 'overdue', label: 'Overdue', count: feeStats.overdue },
-                          { key: 'none', label: 'No Invoice', count: feeStats.none },
-                        ] as const).map(({ key, label, count }) => (
-                          <button
-                            key={key}
-                            type="button"
-                            onClick={() => { setFeeFilter(key); if (key !== 'all') setSourceFilter('enrolled'); }}
-                            className={`px-2.5 py-1 rounded-lg border text-xs font-semibold transition-colors ${
-                              feeFilter === key
-                                ? 'border-primary bg-primary/10 text-primary'
-                                : 'border-border bg-background text-muted-foreground hover:text-foreground'
-                            }`}
-                          >
-                            {label} ({count})
-                          </button>
-                        ))}
+                    {open && (
+                      <div className="mt-3 space-y-4 rounded-xl border border-border bg-background p-3 text-sm sm:ml-8 sm:p-4">
+                        <dl className="grid gap-x-6 gap-y-2 sm:grid-cols-2 lg:grid-cols-3">
+                          {([
+                            ['Card code', account ? formatAccessCardCodeDisplay(accessCardCodeForStudent(account)) : null],
+                            ['Email', s.email || s.student_email], ['Grade', s.grade_level || s.grade], ['Gender', s.gender],
+                            ['Age', calcAge(s.date_of_birth) ? `${calcAge(s.date_of_birth)} years` : null],
+                            ['Parent', [s.parent_name, s.parent_relationship].filter(Boolean).join(', ')], ['Parent phone', s.parent_phone], ['Parent email', s.parent_email],
+                            ['Lives in', [s.city, s.state].filter(Boolean).join(', ')],
+                            ...(enrolled ? [] : [
+                              ['Wants to learn', s.course_interest || s.interests], ['Best time', s.preferred_schedule],
+                              ['Applied', s.created_at ? new Date(s.created_at).toLocaleDateString('en-GB') : null], ['Approved', s.approved_at ? new Date(s.approved_at).toLocaleDateString('en-GB') : null],
+                              ['Registration fee', s.registration_payment_at ? `Paid ${new Date(s.registration_payment_at).toLocaleDateString('en-GB')}` : 'Not paid'], ['Payment number', s.registration_paystack_reference],
+                            ]),
+                          ] as Array<[string, string | null | undefined]>).filter(([, value]) => value).map(([label, value]) => (
+                            <div key={label}><dt className="text-muted-foreground">{label}</dt><dd className="break-words font-semibold text-foreground">{value}</dd></div>
+                          ))}
+                        </dl>
+
+                        {enrolled && profile?.role !== 'school' && (
+                          <div className="grid gap-3 sm:grid-cols-2">
+                            <label className="space-y-1 font-semibold text-foreground">Class now
+                              <select value={s.class_id ?? ''} disabled={assigningClass === s.id} onChange={(e) => void assignStudentClass(s.id, e.target.value, s.class_id)} className={`${FIELD} font-normal`}>
+                                <option value="">No class</option>
+                                {classList.filter((c: any) => c.id === s.class_id || !s.school_id || !c.school_id || c.school_id === s.school_id).map((c: any) => <option key={c.id} value={c.id}>{c.name}</option>)}
+                              </select>
+                            </label>
+                            <label className="space-y-1 font-semibold text-foreground">School
+                              <select value={s.school_id ?? ''} disabled={assigningSchool === s.id} onChange={(e) => assignStudentSchool(s.id, e.target.value)} className={`${FIELD} font-normal`}>
+                                <option value="">No school</option>
+                                {schoolList.map((school) => <option key={school.id} value={school.id}>{school.name}</option>)}
+                              </select>
+                            </label>
+                          </div>
+                        )}
+
+                        {!enrolled && s.status === 'approved' && !s.user_id && (activatePending?.id === s.id ? (
+                          <div className="flex flex-wrap items-end gap-2">
+                            <label className="min-w-48 flex-1 space-y-1 font-semibold text-foreground">Class (you can choose later)
+                              <select value={activateClassId} onChange={(e) => setActivateClassId(e.target.value)} className={`${FIELD} font-normal`}>
+                                <option value="">No class yet</option>
+                                {classList.filter((c: any) => !activatePending?.school_id || c.school_id === activatePending?.school_id).map((c: any) => <option key={c.id} value={c.id}>{c.name}</option>)}
+                              </select>
+                            </label>
+                            <button type="button" onClick={() => activatePortalAccount(s.id, s.full_name, activateClassId || undefined)} disabled={activating === s.id} className={MAIN_BUTTON}>{activating === s.id ? 'Making…' : 'Make login'}</button>
+                            <button type="button" onClick={() => setActivatePending(null)} className={PLAIN_BUTTON}>Cancel</button>
+                          </div>
+                        ) : <button type="button" onClick={() => openActivatePicker(s)} disabled={activating === s.id} className={MAIN_BUTTON}>{activating === s.id ? 'Making…' : 'Make login'}</button>)}
+
+                        <div className="flex flex-wrap gap-2">
+                          {(!enrolled || canManage) && <button type="button" onClick={() => enrolled ? setEditEnrolledStudent(s) : startEdit(s)} className={PLAIN_BUTTON}>Edit</button>}
+                          {canManage && <button type="button" onClick={() => setLinkParentTarget(s)} className={PLAIN_BUTTON}>{s.parent_email ? 'Edit parent' : 'Add parent'}</button>}
+                          {account && <button type="button" onClick={() => void handlePrintLoginSlip(s)} className={PLAIN_BUTTON}>Print card</button>}
+                          {enrolled && s.class_id && <Link href={`/dashboard/classes/${s.class_id}?operation=roster`} className={PLAIN_BUTTON}>Open class</Link>}
+                          {enrolled && canManage && <button type="button" onClick={() => { setResetPwTarget({ id: s.id, name: s.full_name ?? 'Student' }); setResetPwValue(''); setResetPwMsg(null); }} className={PLAIN_BUTTON}>New password</button>}
+                          {!enrolled && <Link href={`/dashboard/students/${s.id}/report`} className={PLAIN_BUTTON}>Report</Link>}
+                          {(s.parent_email || (enrolled && s.email)) && <a href={`mailto:${s.parent_email || s.email}`} className={PLAIN_BUTTON}>{s.parent_email ? 'Email parent' : 'Email learner'}</a>}
+                          {(!enrolled || canManage) && <button type="button" disabled={deleting === s.id} onClick={() => enrolled ? handleDeleteEnrolledStudent(s.id, s.full_name ?? 'this student') : handleDeleteStudent(s.id)} className={`${PLAIN_BUTTON} text-rose-700 dark:text-rose-300`}>{deleting === s.id ? 'Deleting…' : 'Delete'}</button>}
+                        </div>
                       </div>
                     )}
-                  </div>
-                )}
-              </div>
-            );
-          })()}
-
-          {/* ── Empty ───────────────────────────────────────── */}
-          {filtered.length === 0 && !error && (
-            <div className="text-center py-20 bg-card shadow-sm border border-border rounded-xl">
-              <UserGroupIcon className="w-14 h-14 mx-auto text-muted-foreground mb-4" />
-              <p className="text-lg font-semibold text-muted-foreground">No students found</p>
-              <p className="text-sm text-muted-foreground mt-1">
-                {search ? 'Try a different search term' : 'Students will appear here once they register or enrol'}
-              </p>
-            </div>
+                  </li>
+                );
+              })}
+            </ul>
           )}
-
-          {/* ── Unified Student List ──────────────────────────── */}
-          {filtered.length > 0 && (
-            <div className="bg-card shadow-sm border border-border rounded-2xl overflow-hidden">
-              <div className="px-4 py-3 border-b border-border flex flex-wrap items-center justify-between gap-2 bg-muted/20">
-                <div className="flex flex-wrap items-center gap-2.5">
-                  {visibleEnrolledIds.length > 0 && isStaff && (
-                    <label className="inline-flex cursor-pointer select-none items-center gap-2 rounded-xl border border-border bg-background px-3 py-1.5 text-xs font-bold text-foreground hover:border-primary/40 min-h-[36px]">
-                      <input
-                        type="checkbox"
-                        checked={allVisibleEnrolledSelected}
-                        onChange={() => {
-                          setSelectedForEnrol(prev => {
-                            const next = new Set(prev);
-                            if (allVisibleEnrolledSelected) visibleEnrolledIds.forEach(id => next.delete(id));
-                            else visibleEnrolledIds.forEach(id => next.add(id));
-                            return next;
-                          });
-                        }}
-                        className="h-4 w-4 accent-primary cursor-pointer"
-                      />
-                      <span>
-                        {selectedForEnrol.size > 0
-                          ? `${selectedForEnrol.size} selected`
-                          : `Select all (${visibleEnrolledIds.length})`}
-                      </span>
-                    </label>
-                  )}
-                  <span className="text-xs font-semibold text-muted-foreground">
-                    Showing {filtered.length} of {combined.length}
-                  </span>
-                </div>
-              </div>
-
-              <div className="divide-y divide-border">
-                {filtered.map((s: any) => {
-                  const isExpanded = expanded === s.id;
-                  const isEnrolled = s._source === 'enrolled';
-                  const age = calcAge(s.date_of_birth);
-                  const canManage = profile?.role === 'admin' || profile?.role === 'teacher';
-                  return (
-                    <div key={`${s._source}-${s.id}`} className="transition-colors hover:bg-muted/20">
-                      {/* ── Modern Mobile-Compliant Student Card ─── */}
-                      <div className="p-4 sm:p-5 space-y-3">
-                        <div className="flex items-start gap-3">
-                          {/* Selection checkbox (enrolled students) */}
-                          {isEnrolled && isStaff && (
-                            <button
-                              type="button"
-                              onClick={() => setSelectedForEnrol(prev => { const n = new Set(prev); if (n.has(s.id)) n.delete(s.id); else n.add(s.id); return n; })}
-                              aria-label={`Select ${s.full_name}`}
-                              className={`flex-shrink-0 w-5 h-5 mt-1.5 rounded border-2 flex items-center justify-center transition-colors ${selectedForEnrol.has(s.id) ? 'bg-primary border-primary' : 'border-border hover:border-primary'}`}
-                            >
-                              {selectedForEnrol.has(s.id) && <CheckCircleIcon className="w-3.5 h-3.5 text-white" />}
-                            </button>
-                          )}
-
-                          {/* Avatar */}
-                          <div className={`w-10 h-10 rounded-xl flex items-center justify-center text-xs font-black flex-shrink-0 ${isEnrolled ? 'bg-primary/15 text-primary' : 'bg-amber-500/15 text-amber-700 dark:text-amber-300'}`}>
-                            {(s.full_name ?? '?').split(' ').map((n: string) => n[0]).join('').slice(0, 2).toUpperCase()}
-                          </div>
-
-                          {/* Identity & Metadata */}
-                          <div className="flex-1 min-w-0">
-                            <div className="flex items-center gap-2 flex-wrap">
-                              <span className="font-bold text-foreground text-base leading-snug break-words">
-                                {s.full_name}
-                              </span>
-                              {(s as any).has_published_report !== undefined && (
-                                <span
-                                  title={`${(s as any).has_published_report ? 'Progress report published' : 'No published progress report'} ${resultTerm ? `in ${resultTerm.term}` : 'this term'}`}
-                                  className={`w-2 h-2 rounded-full flex-shrink-0 ${(s as any).has_published_report ? 'bg-emerald-500' : 'bg-amber-400'}`}
-                                />
-                              )}
-                              <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full border ${isEnrolled ? 'bg-emerald-500/10 text-emerald-700 dark:text-emerald-400 border-emerald-500/20' : 'bg-primary/10 text-primary border-primary/20'}`}>
-                                {isEnrolled ? 'Enrolled' : 'Application'}
-                              </span>
-                              <StatusBadge status={s.status} />
-                              {s._term?.drafts > 0 && (
-                                <span className="text-[10px] font-bold px-2 py-0.5 rounded-full border bg-amber-500/15 text-amber-800 dark:text-amber-300 border-amber-500/30">
-                                  {s._term.drafts === 1 ? 'Draft result' : `${s._term.drafts} draft results`}
-                                </span>
-                              )}
-                              {s._term?.moved_to && (
-                                <span className="text-[10px] font-bold px-2 py-0.5 rounded-full border bg-sky-500/10 text-sky-800 dark:text-sky-300 border-sky-500/30">
-                                  Now in {s._term.moved_to}
-                                </span>
-                              )}
-                              {isSpecialEnrollment(s.enrollment_type) && (
-                                <span className="text-[10px] font-bold px-2 py-0.5 rounded-full border bg-amber-500/15 text-amber-700 dark:text-amber-300 border-amber-500/30">
-                                  Special
-                                </span>
-                              )}
-                              {isEnrolled && (
-                                <span className="text-[10px] font-bold font-mono px-2 py-0.5 rounded-md bg-muted text-muted-foreground select-all" title="Student Access Code">
-                                  RC-{s.id.slice(0, 8).toUpperCase()}
-                                </span>
-                              )}
-                            </div>
-
-                            {/* Scannable metadata row */}
-                            <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 mt-2">
-                              <Chip icon={BuildingOfficeIcon} text={s.school_name} />
-                              {isEnrolled ? (
-                                <>
-                                  <Chip icon={AcademicCapIcon} text={s.grade_level || s.grade} />
-                                  {s.class_id && !s._term ? (
-                                    <Link
-                                      href={`/dashboard/classes/${s.class_id}?operation=roster`}
-                                      className="inline-flex items-center gap-1 rounded-lg border border-primary/25 bg-primary/10 px-2 py-0.5 text-xs font-bold text-primary hover:bg-primary/20 transition-colors"
-                                    >
-                                      <BookOpenIcon className="w-3.5 h-3.5 flex-shrink-0" />
-                                      <span className="truncate max-w-[180px]">{classMap[s.class_id] || s.section_class || 'Class'}</span>
-                                    </Link>
-                                  ) : s.section_class ? (
-                                    <span className="inline-flex items-center gap-1 rounded-lg border border-cyan-500/25 bg-cyan-500/10 px-2 py-0.5 text-xs font-bold text-cyan-700 dark:text-cyan-300">
-                                      <BookOpenIcon className="w-3.5 h-3.5 flex-shrink-0" />
-                                      {s.section_class}
-                                    </span>
-                                  ) : canManage ? (
-                                    <button
-                                      type="button"
-                                      onClick={() => void openBulkEnrol([s.id])}
-                                      className="inline-flex items-center gap-1 rounded-lg border border-amber-500/30 bg-amber-500/10 px-2.5 py-0.5 text-xs font-bold text-amber-700 dark:text-amber-300 hover:bg-amber-500/20 transition-colors"
-                                    >
-                                      <PlusIcon className="w-3.5 h-3.5" /> Assign Class
-                                    </button>
-                                  ) : (
-                                    <span className="text-xs font-semibold text-amber-600 dark:text-amber-400">No class</span>
-                                  )}
-                                  <Chip icon={EnvelopeIcon} text={s.email} />
-                                  <FeeBadge entry={feeMap[s.id]} />
-                                </>
-                              ) : (
-                                <>
-                                  <Chip icon={AcademicCapIcon} text={s.grade_level} />
-                                  <Chip icon={MapPinIcon} text={[s.city, s.state].filter(Boolean).join(', ')} />
-                                  {s.parent_name && (
-                                    <Chip icon={UserIcon} text={`${s.parent_name}${s.parent_phone ? ` · ${s.parent_phone}` : ''}`} />
-                                  )}
-                                  <Chip icon={CalendarIcon} text={s.created_at ? new Date(s.created_at).toLocaleDateString('en-GB') : ''} />
-                                </>
-                              )}
-                            </div>
-                          </div>
-                        </div>
-
-                        {/* Clear, Labeled, Touch-Friendly Action Bar (Words on Mobile & Desktop) */}
-                        <div className="flex flex-wrap items-center gap-2 pt-2.5 border-t border-border/60 print:hidden">
-                          {!isEnrolled && s.status === 'pending' && canManage && (
-                            <>
-                              <button
-                                type="button"
-                                onClick={() => approve(s.id)}
-                                disabled={acting === s.id}
-                                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-bold transition-colors disabled:opacity-50 min-h-[38px]"
-                              >
-                                <CheckCircleIcon className="w-4 h-4" />
-                                {acting === s.id ? 'Approving…' : 'Approve'}
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => reject(s.id)}
-                                disabled={acting === s.id}
-                                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-rose-500/10 hover:bg-rose-500/20 border border-rose-500/25 text-rose-700 dark:text-rose-300 text-xs font-bold transition-colors disabled:opacity-50 min-h-[38px]"
-                              >
-                                <XCircleIcon className="w-4 h-4" />
-                                Reject
-                              </button>
-                            </>
-                          )}
-
-                          {(!isEnrolled || canManage) && (
-                            <button
-                              type="button"
-                              onClick={() => isEnrolled ? setEditEnrolledStudent(s) : startEdit(s)}
-                              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-border bg-background hover:bg-muted text-xs font-bold text-foreground transition-colors min-h-[38px]"
-                            >
-                              <PencilSquareIcon className="w-3.5 h-3.5 text-primary" />
-                              Edit
-                            </button>
-                          )}
-
-                          {isEnrolled && (
-                            <button
-                              type="button"
-                              onClick={() => void handlePrintLoginSlip(s)}
-                              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-emerald-500/25 bg-emerald-500/10 hover:bg-emerald-500/20 text-emerald-700 dark:text-emerald-300 text-xs font-bold transition-colors min-h-[38px]"
-                            >
-                              <PrinterIcon className="w-3.5 h-3.5" />
-                              Access Card
-                            </button>
-                          )}
-
-                          <button
-                            type="button"
-                            onClick={() => setExpanded(isExpanded ? null : s.id)}
-                            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-border bg-background hover:bg-muted text-xs font-bold text-muted-foreground hover:text-foreground transition-colors min-h-[38px]"
-                          >
-                            {isExpanded ? <ChevronUpIcon className="w-3.5 h-3.5" /> : <ChevronDownIcon className="w-3.5 h-3.5" />}
-                            {isExpanded ? 'Hide Details' : 'Details'}
-                          </button>
-
-                          {/* Secondary / Destructive Actions Menu (Zero mystery X icons!) */}
-                          {((!isEnrolled) || (isEnrolled && canManage)) && (
-                            <div className="relative ml-auto">
-                              <button
-                                type="button"
-                                onClick={() => setOpenRowMenuId(prev => prev === s.id ? null : s.id)}
-                                className="inline-flex items-center gap-1 px-3 py-2 rounded-xl border border-border bg-background hover:bg-muted text-xs font-bold text-muted-foreground hover:text-foreground transition-colors min-h-[38px]"
-                                aria-label={`More actions for ${s.full_name}`}
-                              >
-                                <EllipsisVerticalIcon className="w-4 h-4" />
-                                <span>More</span>
-                              </button>
-                              {openRowMenuId === s.id && (
-                                <>
-                                  <div className="fixed inset-0 z-30" onClick={() => setOpenRowMenuId(null)} />
-                                  <div className="absolute right-0 bottom-11 sm:bottom-auto sm:top-11 z-40 w-52 rounded-xl border border-border bg-background shadow-2xl py-1.5 text-left">
-                                    {isEnrolled && canManage && (
-                                      <button
-                                        type="button"
-                                        onClick={() => {
-                                          setOpenRowMenuId(null);
-                                          setResetPwTarget({ id: s.id, name: s.full_name ?? 'Student' });
-                                          setResetPwValue('');
-                                          setResetPwMsg(null);
-                                        }}
-                                        className="w-full flex items-center gap-2 px-3.5 py-2.5 text-xs font-semibold text-foreground hover:bg-muted transition-colors"
-                                      >
-                                        <KeyIcon className="w-4 h-4 text-amber-600 dark:text-amber-400" />
-                                        Reset Password
-                                      </button>
-                                    )}
-                                    {isEnrolled && s.class_id && (
-                                      <button
-                                        type="button"
-                                        onClick={async () => {
-                                          setOpenRowMenuId(null);
-                                          const className = classMap[s.class_id] ?? 'their class';
-                                          if (!confirm(`Remove ${s.full_name} from ${className}?\n\nTheir portal account will remain active.`)) return;
-                                          const res = await fetch(`/api/classes/${s.class_id}/enroll`, {
-                                            method: 'DELETE',
-                                            headers: { 'Content-Type': 'application/json' },
-                                            body: JSON.stringify({ studentId: s.id }),
-                                          });
-                                          if (!res.ok) { const j = await res.json(); alert(j.error || 'Failed to unenrol'); return; }
-                                          setPortalStudents(prev => prev.map(p => p.id === s.id ? { ...p, class_id: null, section_class: null } : p));
-                                        }}
-                                        className="w-full flex items-center gap-2 px-3.5 py-2.5 text-xs font-semibold text-amber-700 dark:text-amber-300 hover:bg-amber-500/10 transition-colors"
-                                      >
-                                        <XCircleIcon className="w-4 h-4" />
-                                        Remove from Class
-                                      </button>
-                                    )}
-                                    <button
-                                      type="button"
-                                      disabled={deleting === s.id}
-                                      onClick={() => {
-                                        setOpenRowMenuId(null);
-                                        if (isEnrolled) {
-                                          handleDeleteEnrolledStudent(s.id, s.full_name ?? 'this student');
-                                        } else {
-                                          handleDeleteStudent(s.id);
-                                        }
-                                      }}
-                                      className="w-full flex items-center gap-2 px-3.5 py-2.5 text-xs font-bold text-rose-600 dark:text-rose-400 hover:bg-rose-500/10 transition-colors disabled:opacity-50"
-                                    >
-                                      <TrashIcon className="w-4 h-4" />
-                                      {deleting === s.id ? 'Removing…' : 'Delete Student'}
-                                    </button>
-                                  </div>
-                                </>
-                              )}
-                            </div>
-                          )}
-                        </div>
-                      </div>
-
-                      {/* ── Expanded Detail Panel ─── */}
-                      {isExpanded && (
-                        <div className="bg-white/[0.03] border-t border-border p-4 sm:p-8">
-                          {isEnrolled ? (
-                            /* Enrolled student detail */
-                            <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-                              <div className="bg-card shadow-sm rounded-xl p-5 border border-border">
-                                <p className="text-[10px] font-black text-muted-foreground uppercase tracking-[0.2em] mb-4 flex items-center gap-3">
-                                  <AcademicCapIcon className="w-4 h-4 text-emerald-600 dark:text-emerald-400" /> Portal Account
-                                </p>
-                                <div className="space-y-3.5">
-                                  <InfoRow label="Email" value={s.email} icon={<EnvelopeIcon className="w-3 h-3 text-muted-foreground" />} />
-                                  <InfoRow label="School" value={s.school_name} />
-                                  <InfoRow label="Grade" value={s.grade_level || s.grade} />
-                                  <InfoRow label="Class" value={(s.class_id && classMap[s.class_id]) || s.section_class} />
-                                  <InfoRow label="Status" value={s.is_active ? 'Active' : 'Inactive'} />
-                                </div>
-                              </div>
-                              {profile?.role !== 'school' && (
-                                <div className="bg-card shadow-sm rounded-xl p-5 border border-border space-y-4">
-                                  <div>
-                                    <p className="text-[10px] font-black text-muted-foreground uppercase tracking-[0.2em] mb-2">Assign / Move Class</p>
-                                    <select
-                                      value={s.class_id ?? ''}
-                                      disabled={assigningClass === s.id}
-                                      onChange={e => void assignStudentClass(s.id, e.target.value, s.class_id)}
-                                      className="w-full px-3 py-2.5 bg-card shadow-sm border border-border rounded-xl text-sm text-foreground focus:outline-none focus:border-primary cursor-pointer disabled:opacity-40"
-                                    >
-                                      <option value="">— No Class Assigned —</option>
-                                      {classList
-                                        .filter((c: any) => !s.school_id || !c.school_id || c.school_id === s.school_id)
-                                        .map((c: any) => (
-                                          <option key={c.id} value={c.id}>
-                                            {c.name}{c.schools?.name ? ` · ${c.schools.name}` : ''}
-                                          </option>
-                                        ))}
-                                    </select>
-                                    {assigningClass === s.id && (
-                                      <p className="mt-1.5 text-[10px] text-muted-foreground">Updating class placement…</p>
-                                    )}
-                                  </div>
-                                  <div>
-                                    <p className="text-[10px] font-black text-muted-foreground uppercase tracking-[0.2em] mb-2">Assign School</p>
-                                    <select
-                                      value={s.school_id ?? ''}
-                                      disabled={assigningSchool === s.id}
-                                      onChange={e => assignStudentSchool(s.id, e.target.value)}
-                                      className="w-full px-3 py-2.5 bg-card shadow-sm border border-border rounded-xl text-sm text-foreground focus:outline-none focus:border-primary cursor-pointer disabled:opacity-40"
-                                    >
-                                      <option value="">— No School —</option>
-                                      {schoolList.map(sc => (
-                                        <option key={sc.id} value={sc.id}>{sc.name}</option>
-                                      ))}
-                                    </select>
-                                    {assigningSchool === s.id && (
-                                      <p className="mt-1.5 text-[10px] text-muted-foreground">Saving…</p>
-                                    )}
-                                  </div>
-                                </div>
-                              )}
-                            </div>
-                          ) : (
-                            /* Application student detail */
-                            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6 sm:gap-8">
-                              <div className="bg-card shadow-sm rounded-xl p-5 sm:p-6 border border-border shadow-2xl">
-                                <p className="text-[10px] font-black text-muted-foreground uppercase tracking-[0.2em] mb-4 flex items-center gap-3">
-                                  <UserIcon className="w-4 h-4 text-primary" /> Parent / Guardian
-                                </p>
-                                <div className="space-y-3.5">
-                                  <InfoRow label="Name" value={s.parent_name} />
-                                  <InfoRow label="Relationship" value={s.parent_relationship} />
-                                  <InfoRow label="Phone" value={s.parent_phone} icon={<PhoneIcon className="w-3 h-3 text-muted-foreground" />} />
-                                  <InfoRow label="Email" value={s.parent_email} icon={<EnvelopeIcon className="w-3 h-3 text-muted-foreground" />} />
-                                </div>
-                              </div>
-                              <div className="bg-card shadow-sm rounded-xl p-5 sm:p-6 border border-border shadow-2xl">
-                                <p className="text-[10px] font-black text-muted-foreground uppercase tracking-[0.2em] mb-4 flex items-center gap-3">
-                                  <AcademicCapIcon className="w-4 h-4 text-primary" /> Identity
-                                </p>
-                                <div className="space-y-3.5">
-                                  <InfoRow label="Full Name" value={s.full_name} />
-                                  <InfoRow label="Gender" value={s.gender} />
-                                  <InfoRow label="Age" value={age ? `${age} yrs` : undefined} />
-                                  <InfoRow label="Grade" value={s.grade_level} />
-                                  <InfoRow label="School" value={s.school_name} />
-                                  <InfoRow label="Location" value={[s.city, s.state].filter(Boolean).join(', ')} />
-                                </div>
-                              </div>
-                              <div className="bg-background rounded-xl p-5 sm:p-6 border border-border shadow-2xl">
-                                <p className="text-[10px] font-black text-muted-foreground uppercase tracking-[0.2em] mb-4 flex items-center gap-3">
-                                  <BookOpenIcon className="w-4 h-4 text-emerald-600 dark:text-emerald-400" /> Programme
-                                </p>
-                                <div className="space-y-3.5">
-                                  <InfoRow label="Interests" value={s.interests} />
-                                  <InfoRow label="Course Interest" value={s.course_interest} />
-                                  <InfoRow label="Schedule" value={s.preferred_schedule} />
-                                  <InfoRow label="Enrollment" value={s.enrollment_type} />
-                                  <InfoRow label="Applied" value={new Date(s.created_at).toLocaleDateString('en-GB')} />
-                                  {s.approved_at && (
-                                    <InfoRow label="Approved" value={new Date(s.approved_at).toLocaleDateString('en-GB')} />
-                                  )}
-                                  {/* Registration Payment Status */}
-                                  <InfoRow
-                                    label="Reg. Payment"
-                                    value={s.registration_payment_at
-                                      ? new Date(s.registration_payment_at).toLocaleDateString('en-GB')
-                                      : 'Not paid'}
-                                    icon={s.registration_payment_at
-                                      ? <CheckCircleIcon className="w-3 h-3 text-emerald-600 dark:text-emerald-400" />
-                                      : <ClockIcon className="w-3 h-3 text-amber-600 dark:text-amber-400" />}
-                                  />
-                                  {s.registration_paystack_reference && (
-                                    <InfoRow label="Ref" value={s.registration_paystack_reference} />
-                                  )}
-                                </div>
-                              </div>
-                            </div>
-                          )}
-
-                          {/* Action bar at bottom of expanded */}
-                          <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-4 mt-8 pt-8 border-t border-border">
-                            {!isEnrolled && s.status === 'pending' && (profile?.role === 'admin' || profile?.role === 'teacher') && (
-                              <div className="flex items-center gap-3">
-                                <button onClick={() => approve(s.id)} disabled={acting === s.id}
-                                  className="flex-1 sm:flex-none flex items-center justify-center gap-2 px-6 py-3 bg-emerald-600 hover:bg-emerald-500 text-foreground text-[10px] font-black uppercase tracking-widest rounded-xl transition-all disabled:opacity-50 shadow-2xl shadow-emerald-600/20 active:scale-95">
-                                  <CheckCircleIcon className="w-4 h-4" />
-                                  {acting === s.id ? '…' : `Approve ${s.full_name?.split(' ')[0]}`}
-                                </button>
-                                <button onClick={() => reject(s.id)} disabled={acting === s.id}
-                                  className="flex-1 sm:flex-none flex items-center justify-center gap-2 px-6 py-3 bg-rose-600 hover:bg-rose-500 text-foreground text-[10px] font-black uppercase tracking-widest rounded-xl transition-all disabled:opacity-50 active:scale-95">
-                                  <XCircleIcon className="w-4 h-4" />
-                                  {acting === s.id ? '…' : 'Reject'}
-                                </button>
-                              </div>
-                            )}
-                            {!isEnrolled && s.status === 'approved' && (
-                              <div className="flex flex-wrap items-center gap-4">
-                                <div className="flex items-center gap-2 px-4 py-2 rounded-xl bg-emerald-500/10 border border-emerald-500/20 text-emerald-600 dark:text-emerald-400 text-[10px] font-black uppercase tracking-widest">
-                                  <CheckCircleIcon className="w-3.5 h-3.5" />
-                                  Approved Student
-                                </div>
-                                {s.user_id ? (
-                                  <div className="flex items-center gap-2 px-4 py-2 rounded-xl bg-primary/10 border border-primary/20 text-primary text-[10px] font-black uppercase tracking-widest">
-                                    <ShieldCheckIcon className="w-3.5 h-3.5" />
-                                    Portal Active
-                                  </div>
-                                ) : activatePending?.id === s.id ? (
-                                  <div className="flex flex-wrap items-center gap-2 p-3 bg-muted/50 border border-border rounded-xl">
-                                    <p className="w-full text-[10px] font-black uppercase tracking-widest text-muted-foreground">Assign to class before activating</p>
-                                    <select
-                                      value={activateClassId}
-                                      onChange={e => setActivateClassId(e.target.value)}
-                                      className="select-premium flex-1 text-xs px-2 py-1.5 min-w-[160px]"
-                                    >
-                                      <option value="">— Pick a class (optional) —</option>
-                                      {classList
-                                        .filter((c: any) => !activatePending?.school_id || c.school_id === activatePending?.school_id)
-                                        .map((c: any) => <option key={c.id} value={c.id}>{c.name}</option>)}
-                                    </select>
-                                    <button
-                                      onClick={() => activatePortalAccount(s.id, s.full_name, activateClassId || undefined)}
-                                      disabled={activating === s.id}
-                                      className="flex items-center gap-1.5 px-4 py-2 bg-primary text-white text-[10px] font-black uppercase tracking-widest rounded-xl disabled:opacity-50 transition-all active:scale-95">
-                                      <KeyIcon className="w-3.5 h-3.5" />
-                                      {activating === s.id ? 'Creating…' : 'Confirm & Activate'}
-                                    </button>
-                                    <button
-                                      onClick={() => setActivatePending(null)}
-                                      className="px-3 py-2 text-[10px] font-bold text-muted-foreground hover:text-foreground uppercase tracking-widest transition-colors">
-                                      Cancel
-                                    </button>
-                                  </div>
-                                ) : (
-                                  <button
-                                    onClick={() => openActivatePicker(s)}
-                                    disabled={activating === s.id}
-                                    className="flex items-center gap-2 px-5 py-2.5 bg-primary hover:bg-primary disabled:opacity-50 text-foreground text-[10px] font-black uppercase tracking-widest rounded-xl transition-all shadow-2xl active:scale-95">
-                                    <KeyIcon className="w-4 h-4" />
-                                    {activating === s.id ? 'Creating' : 'Activate Portal'}
-                                  </button>
-                                )}
-                              </div>
-                            )}
-                            {!isEnrolled && s.status === 'rejected' && (
-                              <div className="flex items-center gap-2 px-4 py-2 rounded-xl bg-rose-500/10 border border-rose-500/20 text-rose-600 dark:text-rose-400 text-[10px] font-black uppercase tracking-widest">
-                                <XCircleIcon className="w-3.5 h-3.5" />
-                                Registration Rejected
-                              </div>
-                            )}
-                            <div className="ml-auto flex items-center gap-5">
-                              {!isEnrolled && (
-                                <Link href={`/dashboard/students/${s.id}/report`}
-                                  className="flex items-center gap-2 text-[10px] font-black text-primary hover:text-foreground uppercase tracking-widest transition-colors">
-                                  <ClipboardDocumentListIcon className="w-4 h-4" /> Report
-                                </Link>
-                              )}
-                              {(profile?.role === 'admin' || profile?.role === 'teacher') && (
-                                <button
-                                  onClick={() => setLinkParentTarget(s)}
-                                  className="flex items-center gap-2 text-[10px] font-black text-primary hover:text-foreground uppercase tracking-widest transition-colors">
-                                  <UserPlusIcon className="w-4 h-4" />
-                                  {s.parent_email ? 'Edit Parent' : 'Link Parent'}
-                                </button>
-                              )}
-                              {s.parent_email && (
-                                <a href={`mailto:${s.parent_email}`}
-                                  className="flex items-center gap-2 text-[10px] font-black text-muted-foreground hover:text-foreground uppercase tracking-widest transition-colors">
-                                  <EnvelopeIcon className="w-4 h-4" /> Mail
-                                </a>
-                              )}
-                              {(isEnrolled || s.user_id) && (
-                                <button onClick={() => handlePrintLoginSlip(s)}
-                                  className="flex items-center gap-2 text-[10px] font-black text-primary hover:text-primary uppercase tracking-widest transition-colors">
-                                  <PrinterIcon className="w-4 h-4" /> Print Slip
-                                </button>
-                              )}
-                              {isEnrolled && s.email && (
-                                <a href={`mailto:${s.email}`}
-                                  className="flex items-center gap-2 text-[10px] font-black text-muted-foreground hover:text-foreground uppercase tracking-widest transition-colors">
-                                  <EnvelopeIcon className="w-4 h-4" /> Mail
-                                </a>
-                              )}
-                            </div>
-                          </div>
-                        </div>
-                      )}
-                    </div>
-                  );
-                })}
-              </div>
-            </div>
+          {pageCount > 1 && (
+            <nav aria-label="Pages" className="flex items-center justify-between gap-3 border-t border-border p-3 text-sm">
+              <button type="button" disabled={currentPage === 1} onClick={() => setPage(currentPage - 1)} className={PLAIN_BUTTON}>Back</button>
+              <span className="text-muted-foreground">Page {currentPage} of {pageCount}</span>
+              <button type="button" disabled={currentPage === pageCount} onClick={() => setPage(currentPage + 1)} className={PLAIN_BUTTON}>Next</button>
+            </nav>
           )}
-
-        </div>
+        </section>
+        {selectedForEnrol.size > 0 && <div aria-hidden="true" className="h-24" />}
       </div>
 
       {/* ── Link Parent Modal ────────────────────────────── */}
@@ -2522,118 +1255,12 @@ export default function StudentsPage() {
         />
       )}
 
-      {/* ── Unenrol Confirmation Modal ───────────────────── */}
-      {showUnenrolModal && (() => {
-        const selectedStudents = portalStudents.filter(s => selectedForUnenrol.has(s.id));
-        const withClass = selectedStudents.filter(s => s.class_id);
-        const noClass = selectedStudents.filter(s => !s.class_id);
-        return (
-          <div className="mobile-native-dialog fixed inset-0 z-[90] flex items-center justify-center p-4 bg-black/70 backdrop-blur-sm">
-            <div role="dialog" aria-modal="true" className="bg-background border border-rose-500/30 rounded-xl w-full max-w-md shadow-2xl shadow-rose-500/10">
-              <div className="flex items-center justify-between px-6 py-4 border-b border-border">
-                <div className="flex items-center gap-3">
-                  <div className="w-9 h-9 bg-rose-500/10 border border-rose-500/20 flex items-center justify-center">
-                    <XCircleIcon className="w-5 h-5 text-rose-600 dark:text-rose-400" />
-                  </div>
-                  <div>
-                    <h2 className="font-black text-foreground text-sm uppercase tracking-widest">Confirm Unenrol</h2>
-                    <p className="text-[10px] text-muted-foreground mt-0.5">
-                      {withClass.length} student{withClass.length !== 1 ? 's' : ''} will be removed from their class
-                    </p>
-                  </div>
-                </div>
-                <button onClick={() => setShowUnenrolModal(false)} className="text-muted-foreground hover:text-foreground transition-colors">
-                  <XMarkIcon className="w-5 h-5" />
-                </button>
-              </div>
-              <div className="p-6 space-y-4">
-                {withClass.length > 0 && (
-                  <div className="space-y-1.5 max-h-40 overflow-y-auto pr-1">
-                    <p className="text-[10px] font-black text-rose-600/70 dark:text-rose-400/70 uppercase tracking-widest mb-2">Will be unenrolled from their class:</p>
-                    {withClass.map(s => (
-                      <div key={s.id} className="flex items-center justify-between px-3 py-2 bg-rose-500/5 border border-rose-500/20 rounded-xl">
-                        <span className="text-sm font-semibold text-foreground">{s.full_name}</span>
-                        <span className="text-[10px] text-rose-600 dark:text-rose-400 font-bold">{classMap[s.class_id] ?? s.section_class ?? s.class_id.slice(0, 8)}</span>
-                      </div>
-                    ))}
-                  </div>
-                )}
-                {noClass.length > 0 && (
-                  <div className="bg-amber-500/10 border border-amber-500/20 rounded-xl p-3">
-                    <p className="text-xs text-amber-700 dark:text-amber-300 font-bold">
-                      <ExclamationTriangleIcon className="w-3.5 h-3.5 inline mr-1.5" />
-                      {noClass.length} student{noClass.length !== 1 ? 's' : ''} ({noClass.map(s => s.full_name.split(' ')[0]).join(', ')}) {noClass.length !== 1 ? 'have' : 'has'} no class — they will be skipped.
-                    </p>
-                  </div>
-                )}
-                {withClass.length === 0 && (
-                  <div className="bg-amber-500/10 border border-amber-500/20 rounded-xl p-4 text-center">
-                    <p className="text-sm text-amber-700 dark:text-amber-300 font-bold">None of the selected students are in a class.</p>
-                    <p className="text-xs text-muted-foreground mt-1">Nothing to unenrol.</p>
-                  </div>
-                )}
-                <p className="text-xs text-muted-foreground">Their portal accounts and progress will remain intact — only the class assignment is removed.</p>
-                <div className="flex gap-3 pt-2">
-                  <button
-                    onClick={() => setShowUnenrolModal(false)}
-                    className="flex-1 py-2.5 border border-border text-xs font-black uppercase tracking-widest text-muted-foreground hover:text-foreground rounded-xl transition-all"
-                  >
-                    Cancel
-                  </button>
-                  <button
-                    onClick={executeBulkUnenrol}
-                    disabled={withClass.length === 0 || bulkUnenrolling}
-                    className="flex-1 py-2.5 bg-rose-600 hover:bg-rose-500 disabled:opacity-40 text-foreground text-xs font-black uppercase tracking-widest rounded-xl transition-all flex items-center justify-center gap-2"
-                  >
-                    {bulkUnenrolling
-                      ? <><ArrowPathIcon className="w-4 h-4 animate-spin" /> Removing…</>
-                      : `Remove ${withClass.length} Student${withClass.length !== 1 ? 's' : ''}`}
-                  </button>
-                </div>
-              </div>
-            </div>
-          </div>
-        );
-      })()}
-
-      {/* ── Unified Floating Bulk Selection Bar ──────────── */}
-      {selectedForEnrol.size > 0 && isStaff && (
-        <div className="fixed bottom-6 left-1/2 -translate-x-1/2 z-50 print:hidden max-w-[95vw]">
-          <div className="flex flex-wrap items-center gap-2.5 bg-background/95 backdrop-blur-md border border-primary/40 rounded-2xl px-4 sm:px-5 py-3 shadow-2xl shadow-primary/20">
-            <span className="text-xs sm:text-sm font-black text-foreground">{selectedForEnrol.size} selected</span>
-            {(profile?.role === 'admin' || profile?.role === 'teacher') && (
-              <button
-                type="button"
-                onClick={() => void openBulkEnrol()}
-                className="px-3.5 py-2 bg-primary hover:bg-primary/90 text-white text-xs sm:text-sm font-bold rounded-xl transition-all flex items-center gap-1.5"
-              >
-                <AcademicCapIcon className="w-4 h-4" /> Enrol / Move Class
-              </button>
-            )}
-            {selectedWithClassCount > 0 && (
-              <button
-                type="button"
-                onClick={() => {
-                  setSelectedForUnenrol(new Set(selectedForEnrol));
-                  setShowUnenrolModal(true);
-                }}
-                disabled={bulkUnenrolling}
-                className="px-3.5 py-2 bg-rose-700 hover:bg-rose-600 disabled:opacity-50 text-white text-xs sm:text-sm font-bold rounded-xl transition-all flex items-center gap-1.5"
-              >
-                {bulkUnenrolling
-                  ? <><ArrowPathIcon className="w-4 h-4 animate-spin" /> Removing…</>
-                  : <><XMarkIcon className="w-4 h-4" /> Remove from Class ({selectedWithClassCount})</>}
-              </button>
-            )}
-            <button
-              type="button"
-              onClick={() => { setSelectedForEnrol(new Set()); setSelectedForUnenrol(new Set()); }}
-              title="Clear selection"
-              className="p-2 hover:bg-muted rounded-xl text-muted-foreground hover:text-foreground transition-all"
-            >
-              <XMarkIcon className="w-4 h-4" />
-            </button>
-          </div>
+      {selectedForEnrol.size > 0 && (
+        <div role="status" className="fixed inset-x-0 bottom-[var(--app-bottom-nav-height)] z-50 flex flex-wrap items-center justify-center gap-2 border-t border-border bg-card px-3 py-2 text-sm font-semibold text-foreground shadow-lg">
+          <span className="mr-2">{selectedForEnrol.size} picked</span>
+          {canManage && <button type="button" onClick={() => void openBulkEnrol()} className={MAIN_BUTTON}>Put in a class</button>}
+          {selectedWithClassCount > 0 && <button type="button" onClick={executeBulkUnenrol} disabled={bulkUnenrolling} className={PLAIN_BUTTON}>{bulkUnenrolling ? 'Saving…' : 'Take out of class'}</button>}
+          <button type="button" onClick={() => setSelectedForEnrol(new Set())} className={PLAIN_BUTTON}>Clear</button>
         </div>
       )}
 
@@ -2653,21 +1280,6 @@ export default function StudentsPage() {
         />
       )}
 
-      <style dangerouslySetInnerHTML={{
-        __html: `
-        @media print {
-          body { background: white !important; color: black !important; }
-          .bg-[\#0f0f1a], .bg-gradient-to-br { background: white !important; }
-          .bg-card\/5, .bg-card\/8, .bg-card\/10 { background: #f9fafb !important; border-color: #e5e7eb !important; }
-          .text-foreground, .text-foreground\/60, .text-foreground\/40, .text-foreground\/30 { color: #111827 !important; }
-          .border-border\/10, .border-border\/20, .border-border\/5 { border-color: #e5e7eb !important; }
-          .max-w-7xl { max-width: 100% !important; padding: 0 !important; }
-          .shadow-xl, .shadow-lg, .shadow-primary\/20, .shadow-2xl { box-shadow: none !important; }
-          .print\:hidden { display: none !important; }
-          h1, h2, h3 { color: black !important; }
-          .divide-white\/5 { divide-color: #e5e7eb !important; }
-        }
-      `}} />
     </>
   );
 }
@@ -2936,14 +1548,3 @@ function StudentSelfView() {
 }
 
 // ─── Small helper: label + value pair ──────────────────────
-function InfoRow({ label, value, icon }: { label: string; value?: string | null; icon?: React.ReactNode }) {
-  if (!value) return null;
-  return (
-    <div className="flex justify-between gap-2 text-xs">
-      <span className="text-muted-foreground flex-shrink-0">{label}</span>
-      <span className="text-muted-foreground font-medium text-right flex items-center gap-1">
-        {icon}{value}
-      </span>
-    </div>
-  );
-}

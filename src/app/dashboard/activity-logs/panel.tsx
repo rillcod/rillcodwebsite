@@ -259,9 +259,6 @@ function resolveAuditResourceLink(log: AuditLog): { href: string; label: string 
   if (resType.includes("cbt_exam") && resId) {
     return { href: `/dashboard/cbt/${resId}`, label: "Open CBT Exam →" };
   }
-  if ((resType === "exam" || resType === "exams") && resId) {
-    return { href: `/dashboard/exams/${resId}`, label: "Open Written Exam →" };
-  }
   if ((resType.includes("student") || resType.includes("progress_report")) && resId) {
     return { href: `/dashboard/students/${resId}/report`, label: "Open Student Report →" };
   }

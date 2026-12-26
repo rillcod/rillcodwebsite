@@ -45,7 +45,6 @@ interface CreatedCopy {
 }
 
 interface CopyExamModalProps {
-  kind: 'written' | 'cbt';
   exam: CopyExamTarget | null;
   onClose: () => void;
   onCopied?: (created: CreatedCopy[]) => void;
@@ -56,7 +55,7 @@ function gradeRoot(name: string): string {
   return m ? m[1].toLowerCase().replace(/\s+/g, '') : '';
 }
 
-export function CopyExamModal({ kind, exam, onClose, onCopied }: CopyExamModalProps) {
+export function CopyExamModal({ exam, onClose, onCopied }: CopyExamModalProps) {
   const [classes, setClasses] = useState<ClassOption[]>([]);
   const [loadingClasses, setLoadingClasses] = useState(false);
   const [search, setSearch] = useState('');
@@ -198,7 +197,7 @@ export function CopyExamModal({ kind, exam, onClose, onCopied }: CopyExamModalPr
     }
     setSubmitting(true);
     try {
-      const endpoint = kind === 'cbt' ? `/api/cbt/exams/${exam.id}/copy` : `/api/exams/${exam.id}/copy`;
+      const endpoint = `/api/cbt/exams/${exam.id}/copy`;
       const cleanOverrides: Record<string, string> = {};
       for (const id of selectedIds) {
         const ov = titleOverrides[id]?.trim();
@@ -215,10 +214,8 @@ export function CopyExamModal({ kind, exam, onClose, onCopied }: CopyExamModalPr
       if (Number.isFinite(dur) && dur >= 1) payload.duration_minutes = dur;
       const pass = parseFloat(passingScore);
       if (Number.isFinite(pass) && pass >= 0 && pass <= 100) payload.passing_score = pass;
-      if (kind === 'cbt') {
-        if (startDate) payload.start_date = new Date(startDate).toISOString();
-        if (endDate) payload.end_date = new Date(endDate).toISOString();
-      }
+      if (startDate) payload.start_date = new Date(startDate).toISOString();
+      if (endDate) payload.end_date = new Date(endDate).toISOString();
 
       const res = await fetch(endpoint, {
         method: 'POST',
@@ -241,7 +238,7 @@ export function CopyExamModal({ kind, exam, onClose, onCopied }: CopyExamModalPr
     }
   };
 
-  const detailBase = kind === 'cbt' ? '/dashboard/cbt' : '/dashboard/exams';
+  const detailBase = '/dashboard/cbt';
 
   const copyStudentLink = (copyId: string, title: string) => {
     const link = `${window.location.origin}${detailBase}/${copyId}/take`;
@@ -253,9 +250,9 @@ export function CopyExamModal({ kind, exam, onClose, onCopied }: CopyExamModalPr
     setPublishingId(copy.id);
     try {
       const res = await fetch(
-        kind === 'cbt' ? `/api/cbt/exams/${copy.id}` : `/api/exams/${copy.id}`,
+        `/api/cbt/exams/${copy.id}`,
         {
-          method: kind === 'cbt' ? 'PATCH' : 'PUT',
+          method: 'PATCH',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ is_active: true }),
         },
@@ -358,7 +355,7 @@ export function CopyExamModal({ kind, exam, onClose, onCopied }: CopyExamModalPr
                         >
                           <ClipboardIcon className="w-3.5 h-3.5" /> Link
                         </button>
-                        {kind === 'cbt' && (
+                        {(
                           <Link
                             href={`${detailBase}/${c.id}?print=1`}
                             onClick={onClose}
@@ -600,7 +597,7 @@ export function CopyExamModal({ kind, exam, onClose, onCopied }: CopyExamModalPr
                         className="w-full px-3 py-1.5 rounded-lg border border-border bg-background text-xs text-foreground"
                       />
                     </div>
-                    {kind === 'cbt' && (
+                    {(
                       <>
                         <div>
                           <label className="block text-[10px] font-black uppercase tracking-widest text-muted-foreground mb-1">

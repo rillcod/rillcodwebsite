@@ -8,6 +8,7 @@ import {
   isRootTab,
   resolveMobileScreenTitle,
 } from '@/lib/navigation/smart-back';
+import { stepBack } from '@/hooks/useStepBack';
 
 export function useSmartBack(userRole?: string | null) {
   const pathname = usePathname();
@@ -23,7 +24,9 @@ export function useSmartBack(userRole?: string | null) {
   useEffect(() => {
     if (typeof window === 'undefined') return;
 
-    const handlePopState = (e: PopStateEvent) => {
+    const handlePopState = () => {
+      // This page moves between its own screens.
+      if (stepBack.held) return;
       // Check if any open modal/sheet/drawer needs closing first
       const nativeBackEvent = new Event('rillcod:native-back', { cancelable: true });
       window.dispatchEvent(nativeBackEvent);

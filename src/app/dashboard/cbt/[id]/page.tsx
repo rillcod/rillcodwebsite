@@ -2554,7 +2554,6 @@ export default function ExamDetailPage() {
         })()}
       </div>
       <CopyExamModal
-        kind="cbt"
         exam={copyOpen && exam ? { id: exam.id, title: exam.title, class_id: exam.class_id, school_id: exam.school_id, questionCount: questions.length } : null}
         onClose={() => setCopyOpen(false)}
       />

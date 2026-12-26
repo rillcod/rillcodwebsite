@@ -72,8 +72,8 @@ function isNavActive(pathname: string, href: string, isAdmin: boolean) {
   if (targetPath === "/dashboard") return currentPath === targetPath;
   // Logins and Accounts are parts of People, not of Students.
   if (["/dashboard/users", "/dashboard/students/resend-credentials"].includes(currentPath)) return targetPath === "/dashboard/records";
-  // An admin reaches Students through People; others have Students in their own menu.
-  if (targetPath === "/dashboard/records" && isAdmin && currentPath.startsWith("/dashboard/students")) return true;
+  // An admin reaches Students, Parents and Teachers through People; others have them in their own menu.
+  if (targetPath === "/dashboard/records" && isAdmin && ["/dashboard/students", "/dashboard/parents", "/dashboard/teachers"].some((part) => currentPath === part || currentPath.startsWith(`${part}/`))) return true;
   return currentPath === targetPath || currentPath.startsWith(`${targetPath}/`);
 }
 
@@ -366,12 +366,6 @@ export default function DashboardNavigation() {
             href: "/dashboard/schools",
             icon: BuildingOfficeIcon,
           },
-          {
-            name: "Teachers",
-            href: "/dashboard/teachers",
-            icon: AcademicCapIcon,
-          },
-          { name: "Parents", href: "/dashboard/parents", icon: UserPlusIcon },
           {
             name: "Approvals",
             href: "/dashboard/approvals",

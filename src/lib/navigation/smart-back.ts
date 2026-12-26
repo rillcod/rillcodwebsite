@@ -128,7 +128,6 @@ export function getLogicalParentRoute(currentPath: string): string {
   if (/^\/dashboard\/lessons\/[^/]+/.test(clean)) return '/dashboard/classes';
   if (clean.startsWith('/dashboard/lessons/')) return '/dashboard/lessons';
   if (/^\/dashboard\/cbt\/[^/]+/.test(clean)) return '/dashboard/cbt';
-  if (/^\/dashboard\/exams\/[^/]+/.test(clean)) return '/dashboard/exams';
   if (/^\/dashboard\/flashcards\/[^/]+/.test(clean)) return '/dashboard/flashcards';
   if (/^\/dashboard\/payments\/invoices\/[^/]+/.test(clean)) return '/dashboard/finance';
   if (clean === '/dashboard/timetable' || clean === '/dashboard/attendance') return '/dashboard/classes';
@@ -205,7 +204,6 @@ export function resolveMobileScreenTitle(
   if (/^\/dashboard\/lessons\/[^/]+/.test(clean)) return 'Lesson Player';
   if (/^\/dashboard\/cbt\/[^/]+\/take/.test(clean)) return 'CBT Exam';
   if (/^\/dashboard\/cbt\/[^/]+/.test(clean)) return 'CBT Session';
-  if (/^\/dashboard\/exams\/[^/]+/.test(clean)) return 'Exam Workspace';
   if (/^\/dashboard\/payments\/invoices\/[^/]+\/edit/.test(clean)) return 'Edit Invoice';
 
   // Active navigation item fallback

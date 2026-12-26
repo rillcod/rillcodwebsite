@@ -11,7 +11,8 @@ import { toast } from 'sonner';
 import { compareClassNames } from '@/lib/cards/exportRoster';
 import { cardPreviewPage } from '@/lib/cards/preview-page';
 import { accessCardCodeForStudent } from '@/lib/access-card-code';
-import { PeopleList, PeopleTools, type PeopleFilter } from '@/components/people/PeopleList';
+import { PLAIN_BUTTON, PeopleList, PeopleTools, type PeopleFilter } from '@/components/people/PeopleList';
+import { matchesPerson } from '@/lib/people/search';
 import { ClassListMaker } from '@/components/classes/ClassListMaker';
 import type { ListStudent } from '@/lib/classes/class-list';
 import { fetchCardConfig, buildBulkPrintHtml, openPrintWindow, type CardHolder, type CardFieldConfig } from '@/lib/cards/printCard';
@@ -60,7 +61,6 @@ type Reg = {
 type SortKey = 'registered' | 'name' | 'school' | 'klass' | 'type' | 'status' | 'source' | 'account' | 'batch';
 type FamilyFilter = 'all' | 'current_term' | 'old_term' | 'linked' | 'unlinked' | 'siblings' | 'qr_claim' | 'consent_form';
 
-const ACTION = 'inline-flex min-h-11 items-center justify-center rounded-xl border border-border bg-background px-3 text-sm font-semibold text-foreground hover:bg-muted disabled:opacity-40';
 const TYPE_COLOR: Record<string, string> = {
   Student: 'bg-violet-500/15 text-violet-700 dark:text-violet-300 border-violet-500/30',
   Teacher: 'bg-blue-500/15 text-blue-700 dark:text-blue-300 border-blue-500/30',
@@ -97,14 +97,6 @@ function fmtDate(value?: string | null) {
 
 function normCompact(value?: string | null) {
   return String(value ?? '').toLowerCase().replace(/[^a-z0-9]/g, '');
-}
-
-const plain = (value: string) => value.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
-/** Every word typed is somewhere on the record, in any order. A phone or code also matches without its spaces. */
-function matches(values: Array<string | null | undefined>, typed: string): boolean {
-  const all = plain(values.filter(Boolean).join(' | '));
-  const tight = normCompact(typed);
-  return plain(typed).split(/\s+/).every((word) => all.includes(word)) || (tight.length >= 4 && values.some((value) => normCompact(value).includes(tight)));
 }
 
 export default function RecordsPage() {
@@ -282,7 +274,7 @@ export default function RecordsPage() {
 
   const peopleFiltered = useMemo(() => rows.filter(r => {
     const s = q.trim().toLowerCase();
-    const mq = !s || matches([r.name, r.email, r.phone, r.rcCode, r.school, r.klass, r.parentName, r.parentEmail, ...(r.siblingNames ?? []), ...(r.familyChildren ?? [])], s);
+    const mq = !s || matchesPerson([r.name, r.email, r.phone, r.rcCode, r.school, r.klass, r.parentName, r.parentEmail, ...(r.siblingNames ?? []), ...(r.familyChildren ?? [])], s);
 
     const matchesFamily =
       fFamily === 'all' ? true
@@ -311,7 +303,7 @@ export default function RecordsPage() {
   const regsFiltered = useMemo(() => regs.filter(r => {
     const s = q.trim().toLowerCase();
     const rc = r.rcCode || (r.portalUserId ? accessCardCodeForStudent(r.portalUserId) : '');
-    const mq = !s || matches([r.name, r.email, rc, r.school, r.klass, r.batchName], s);
+    const mq = !s || matchesPerson([r.name, r.email, rc, r.school, r.klass, r.batchName], s);
     return mq && (fSchool === 'all' || r.school === fSchool) && (fClass === 'all' || r.klass === fClass)
       && (fSource === 'all' || r.source === fSource) && (fBatch === 'all' || r.batchId === fBatch)
       && (fAccount === 'all' || r.account === fAccount);
@@ -382,6 +374,7 @@ export default function RecordsPage() {
     ['siblings', 'Has brothers or sisters', familyStats.siblingRecords], ['qr_claim', 'Parent joined by code', familyStats.qrClaims], ['consent_form', 'From a consent form', familyStats.consentForms],
   ];
   const filters: PeopleFilter[] = [
+    ...(tab === 'people' ? [{ key: 'type', label: 'Kind of person', value: fType, choices: Object.keys(typeCounts).map((value) => ({ value, label: `${value} (${typeCounts[value]})` })), onChange: setFType }] : []),
     { key: 'school', label: 'School', value: fSchool, choices: choices(uniq(from, 'school')), onChange: setFSchool },
     { key: 'class', label: 'Class', value: fClass, choices: choices(uniq(from, 'klass').sort(compareClassNames)), onChange: setFClass },
     ...(tab === 'people' ? [
@@ -596,7 +589,7 @@ export default function RecordsPage() {
 
       <PeopleTools
         search={q} onSearch={setQ}
-        kinds={tab === 'people' ? typeCounts : {}} kind={tab === 'people' ? fType : 'all'} total={totalCount} onKind={(kind) => setFType(fType === kind ? 'all' : kind)}
+        kinds={{}} kind="all" total={totalCount} onKind={() => {}}
         filters={filters}
         sort={`${sortKey}:${sortDir}`} sorts={SORTS.filter((choice) => tab === 'registrations' || !/^(batch|account)/.test(choice.value)).filter((choice) => tab === 'people' || !choice.value.startsWith('type'))}
         onSort={(value) => { const [key, dir] = value.split(':'); setSortKey(key as SortKey); setSortDir(dir as 'asc' | 'desc'); }}
@@ -607,10 +600,10 @@ export default function RecordsPage() {
         onRefresh={() => void (tab === 'people' ? loadPeople() : loadRegistrations())} busy={tab === 'people' ? loading : regsLoading}
         more={tab === 'registrations' ? (
           <div className="flex flex-wrap gap-2 border-t border-border pt-3">
-            {canViewCredentials && <button type="button" aria-pressed={showPw} onClick={() => setShowPw((v) => !v)} className={ACTION}>{showPw ? 'Hide passwords' : 'Show passwords'}</button>}
-            {canViewCredentials && <button type="button" disabled={!regsFiltered.length} onClick={() => void printCards(selectedVisibleRows.length ? (selectedVisibleRows as Reg[]) : regsFiltered)} className={ACTION}>Print login cards</button>}
-            <button type="button" disabled={printing || !activeCount} onClick={() => void printList(selectedVisibleRows.length ? selectedVisibleRows : undefined, 'save')} className={ACTION}>Download PDF</button>
-            <button type="button" disabled={!activeCount} onClick={exportCsv} className={ACTION}>Excel</button>
+            {canViewCredentials && <button type="button" aria-pressed={showPw} onClick={() => setShowPw((v) => !v)} className={PLAIN_BUTTON}>{showPw ? 'Hide passwords' : 'Show passwords'}</button>}
+            {canViewCredentials && <button type="button" disabled={!regsFiltered.length} onClick={() => void printCards(selectedVisibleRows.length ? (selectedVisibleRows as Reg[]) : regsFiltered)} className={PLAIN_BUTTON}>Print login cards</button>}
+            <button type="button" disabled={printing || !activeCount} onClick={() => void printList(selectedVisibleRows.length ? selectedVisibleRows : undefined, 'save')} className={PLAIN_BUTTON}>Download PDF</button>
+            <button type="button" disabled={!activeCount} onClick={exportCsv} className={PLAIN_BUTTON}>Excel</button>
           </div>
         ) : undefined}
       />
@@ -624,7 +617,7 @@ export default function RecordsPage() {
       {((tab === 'people' && err) || (tab === 'registrations' && regsError)) && (
         <div role="alert" className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-500/30 bg-amber-500/10 px-4 py-3 text-sm text-foreground">
           <span>{tab === 'people' ? err : regsError}</span>
-          <button type="button" onClick={() => void (tab === 'people' ? loadPeople() : loadRegistrations())} className={ACTION}>Try again</button>
+          <button type="button" onClick={() => void (tab === 'people' ? loadPeople() : loadRegistrations())} className={PLAIN_BUTTON}>Try again</button>
         </div>
       )}
 
@@ -652,12 +645,12 @@ export default function RecordsPage() {
                       <p className="flex flex-wrap items-center gap-x-2"><span className="break-words text-base font-bold text-foreground">{r.name}</span><span className={`font-semibold ${ACCT_COLOR[r.account] ?? 'text-muted-foreground'}`}>{r.account}</span></p>
                       <p className="break-words text-muted-foreground">{[r.klass, r.school, r.batchName, r.registered ? fmtDate(r.registered) : ''].filter(Boolean).join(' · ')}</p>
                       <div className="mt-1 flex flex-wrap gap-2">
-                        {r.email && <button type="button" onClick={() => void copy(r.email, r.id + 'e', 'Email copied')} className={`${ACTION} max-w-full break-all`}>{copied === r.id + 'e' ? 'Copied' : r.email}</button>}
-                        {canViewCredentials && showPw && r.password && <button type="button" onClick={() => void copy(r.password, r.id + 'p', 'Password copied')} className={`${ACTION} font-mono`}>{copied === r.id + 'p' ? 'Copied' : r.password}</button>}
-                        {rc && <button type="button" onClick={() => void copy(rc, `${r.id}:rrc`, `Copied ${rc}`)} className={`${ACTION} font-mono`}>{copied === `${r.id}:rrc` ? 'Copied' : rc}</button>}
+                        {r.email && <button type="button" onClick={() => void copy(r.email, r.id + 'e', 'Email copied')} className={`${PLAIN_BUTTON} max-w-full break-all`}>{copied === r.id + 'e' ? 'Copied' : r.email}</button>}
+                        {canViewCredentials && showPw && r.password && <button type="button" onClick={() => void copy(r.password, r.id + 'p', 'Password copied')} className={`${PLAIN_BUTTON} font-mono`}>{copied === r.id + 'p' ? 'Copied' : r.password}</button>}
+                        {rc && <button type="button" onClick={() => void copy(rc, `${r.id}:rrc`, `Copied ${rc}`)} className={`${PLAIN_BUTTON} font-mono`}>{copied === `${r.id}:rrc` ? 'Copied' : rc}</button>}
                         {r.portalUserId ? <>
-                          <button type="button" onClick={() => window.open(resultCheckHref(r), '_blank', 'noopener,noreferrer')} className={ACTION}>Result</button>
-                          {canViewCredentials && <button type="button" onClick={() => void printCards([r])} className={ACTION}>Print card</button>}
+                          <button type="button" onClick={() => window.open(resultCheckHref(r), '_blank', 'noopener,noreferrer')} className={PLAIN_BUTTON}>Result</button>
+                          {canViewCredentials && <button type="button" onClick={() => void printCards([r])} className={PLAIN_BUTTON}>Print card</button>}
                         </> : <span className="self-center text-muted-foreground">No live account</span>}
                       </div>
                     </div>
@@ -820,6 +813,7 @@ export default function RecordsPage() {
                 </button>
                 {profile?.role === 'admin' && [
                   ...(inspectRow.type === 'Student' ? [['Send login', '/dashboard/students/resend-credentials']] : []),
+                  ...(inspectRow.type === 'Parent' ? [['Children and access', '/dashboard/parents']] : []),
                   ...(['Student', 'Teacher', 'Parent', 'School'].includes(inspectRow.type) ? [['Account', '/dashboard/users']] : []),
                 ].map(([label, page]) => (
                   <Link key={page} href={`${page}?search=${encodeURIComponent(inspectRow.email || inspectRow.name)}`} className="min-h-11 inline-flex items-center px-3 rounded-xl border border-border bg-card hover:bg-muted text-foreground text-sm font-semibold">{label}</Link>
