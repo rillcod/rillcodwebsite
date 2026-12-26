@@ -1,10 +1,9 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { schemeWeeks } from '@/lib/academic/term-scheme';
-import { classGradeRange } from '@/lib/classes/naming';
 import { findLearner } from '@/lib/practice/find-learner';
 import { pathFor } from '@/lib/practice/steps';
 import { learnerKey, readClassLink, readLearnerKey } from '@/lib/practice/link';
-import { puzzleFor } from '@/lib/workbook/practice-sheet';
+import { lessonActivity } from '@/lib/workbook/practice-sheet';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { checkCustomRateLimit, getClientIp } from '@/proxies/rateLimit.proxy';
 
@@ -17,7 +16,7 @@ async function openLink(token: string) {
   if (!link) return null;
   const db = createAdminClient() as any;
   const { data: plan, error } = await db.from('lesson_plans')
-    .select('id, class_id, status, plan_data, term_start, classes!lesson_plans_class_id_fkey(name, status)').eq('id', link.planId).maybeSingle();
+    .select('id, class_id, status, plan_data, term_start, classes!lesson_plans_class_id_fkey(name, status), courses!lesson_plans_course_id_fkey(title)').eq('id', link.planId).maybeSingle();
   if (error) throw error;
   if (!plan?.class_id || plan.status !== 'published') return null;
   const week = schemeWeeks(plan.plan_data, plan.term_start).find((item) => item.week === link.week);
@@ -37,7 +36,7 @@ export async function GET(_req: NextRequest, { params }: Params) {
   try {
     const open = await openLink((await params).token);
     if (!open) return reply({ error: CLOSED }, 404);
-    return reply({ data: { topic: open.week.topic, week: open.week.week, kind: puzzleFor(open.week), points: open.week.points.slice(0, 4), classGrades: classGradeRange(open.plan.classes)?.label ?? '' } });
+    return reply({ data: { topic: open.week.topic, week: open.week.week, course: open.plan.courses?.title ?? '', kind: lessonActivity(open.week, { className: open.plan.classes?.name, courseTitle: open.plan.courses?.title }).kind, points: open.week.points.slice(0, 6) } });
   } catch (error) {
     console.error('[practice]', error);
     return reply({ error: 'The practice could not be opened. Please try again.' }, 500);

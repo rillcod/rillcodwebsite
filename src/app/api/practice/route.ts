@@ -1,26 +1,17 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { isId, ownPlan } from '@/lib/academic/own-plan';
 import { classLink } from '@/lib/practice/link';
 import { heldStep, levelOf, nextStep, STEP_WORDS } from '@/lib/practice/steps';
-import { createAdminClient } from '@/lib/supabase/admin';
-import { createClient } from '@/lib/supabase/server';
 
 export const dynamic = 'force-dynamic';
 const reply = (body: unknown, status = 200) => NextResponse.json(body, { status, headers: { 'Cache-Control': 'no-store' } });
-const ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
-/** Only an administrator or the class's own teacher, for a published plan. */
+/** Only an administrator or the class's own teacher. */
 async function staffPlan(planId: string, week: number) {
-  if (!ID.test(planId) || !Number.isInteger(week) || week < 1 || week > 53) return { problem: reply({ error: 'Choose a class and a week.' }, 400) };
-  const { data: { user } } = await (await createClient()).auth.getUser();
-  if (!user) return { problem: reply({ error: 'Please sign in.' }, 401) };
-  const db = createAdminClient() as any;
-  const [{ data: me }, { data: plan }] = await Promise.all([
-    db.from('portal_users').select('id, role, is_active, is_deleted').eq('id', user.id).maybeSingle(),
-    db.from('lesson_plans').select('id, class_id, status, classes!lesson_plans_class_id_fkey(teacher_id)').eq('id', planId).maybeSingle(),
-  ]);
-  const allowed = me?.is_active && !me.is_deleted && plan?.class_id && (me.role === 'admin' || (me.role === 'teacher' && plan.classes?.teacher_id === me.id));
-  if (!allowed) return { problem: reply({ error: 'Only the class teacher can open this.' }, 403) };
-  return { db, me, plan };
+  const stop = (problem: NextResponse) => ({ problem, db: null as any, me: null as any, plan: null as any });
+  if (!Number.isInteger(week) || week < 1 || week > 53) return stop(reply({ error: 'Choose a class and a week.' }, 400));
+  const found = await ownPlan(planId);
+  return found.problem ? stop(reply({ error: found.problem.error }, found.problem.status)) : { problem: null, db: found.db, me: found.me, plan: found.plan };
 }
 
 /** GET ?plan&week — the link to share, and who has done the practice. */
@@ -53,7 +44,7 @@ export async function POST(req: NextRequest) {
   const body = await req.json().catch(() => ({}));
   const { problem, db, me, plan } = await staffPlan(String(body.plan ?? ''), Number(body.week));
   if (problem) return problem;
-  const { data: child } = await db.from('portal_users').select('id').eq('id', ID.test(String(body.student)) ? body.student : '00000000-0000-0000-0000-000000000000').eq('class_id', plan.class_id).eq('role', 'student').maybeSingle();
+  const { data: child } = await db.from('portal_users').select('id').eq('id', isId(body.student) ? body.student : '00000000-0000-0000-0000-000000000000').eq('class_id', plan.class_id).eq('role', 'student').maybeSingle();
   if (!child) return reply({ error: 'This learner is not in the class now.' }, 400);
   const where = { student_id: child.id, lesson_plan_id: plan.id, week_number: Number(body.week) };
   const table = () => db.from('practice_results');

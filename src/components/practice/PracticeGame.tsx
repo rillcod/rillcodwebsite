@@ -3,9 +3,9 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { buildRounds, ROUNDS, stepReached, type Round } from '@/lib/practice/game';
 import type { Path } from '@/lib/practice/steps';
-import type { PuzzleKind } from '@/lib/workbook/practice-sheet';
+import type { PuzzleKind } from '@/lib/workbook/activities';
 
-type Lesson = { topic: string; week: number; kind: PuzzleKind; points: string[]; classGrades: string };
+type Lesson = { topic: string; course: string; week: number; kind: PuzzleKind; points: string[] };
 type Player = { learner: string; name: string; path: Path };
 type Saved = { state: 'saving' | 'saved' | 'failed'; best?: number };
 
@@ -165,7 +165,7 @@ export function PracticeGame({ token }: { token: string }) {
         <h1 aria-live="polite" className="flex-1 text-2xl font-black leading-snug">{round.say}</h1>
         <button type="button" onClick={() => speak(round.say)} aria-label="Hear it again" className="flex h-14 w-14 shrink-0 touch-manipulation items-center justify-center rounded-full bg-muted text-2xl">🔊</button>
       </div>
-      <div className={`flex min-h-36 items-center justify-center whitespace-pre-wrap break-words rounded-3xl border-2 border-border bg-card p-4 ${code ? 'text-left font-mono text-lg leading-relaxed' : lights ? 'text-center text-3xl leading-none' : 'text-center text-4xl leading-relaxed'}`}>{round.show}</div>
+      {round.show && <div className={`flex min-h-36 items-center justify-center whitespace-pre-wrap break-words rounded-3xl border-2 border-border bg-card p-4 ${code ? 'text-left font-mono text-lg leading-relaxed' : lights ? 'text-center text-3xl leading-none' : 'text-center text-4xl leading-relaxed'}`}>{round.show}</div>}
       <div className={`grid gap-3 ${round.options.every((item) => item.length <= 6 || lights) ? 'grid-cols-3' : ''}`}>
         {round.options.map((option, index) => {
           const good = right && index === round.answer, bad = wrong.includes(index);

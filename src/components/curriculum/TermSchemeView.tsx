@@ -12,7 +12,7 @@ import {
 } from '@/lib/academic/term-scheme';
 import { buildClassTeachingHref, buildCurriculumHref, buildReleaseHref, buildSchemeHref } from '@/lib/curriculum/href';
 import { printHtml } from '@/lib/print/print-document';
-import { buildTermBookHTML, termBookCost } from '@/lib/workbook/term-book';
+import { ActivityBook } from '@/components/curriculum/ActivityBook';
 
 /** Present only for an administrator or the class's own teacher. */
 export interface SchemeStaff {
@@ -115,11 +115,11 @@ function SchoolDate({ date }: { date: SchemeDate }) {
   );
 }
 
-function Week({ week, now, staff, className, busy, onTaught, onCarry, onSheet }: {
-  week: SchemeWeek; now: boolean; staff?: SchemeStaff; className: string; busy: boolean;
+function Week({ week, now, staff, className, course, busy, onTaught, onCarry, onSheet }: {
+  week: SchemeWeek; now: boolean; staff?: SchemeStaff; className: string; course: string; busy: boolean;
   onTaught: (taught: boolean) => void; onCarry: (carry: boolean) => void; onSheet: () => void;
 }) {
-  const levels = staff && week.kind === 'lesson' && !week.carried ? lessonLevels(week.task, className) : null;
+  const levels = staff && week.kind === 'lesson' && !week.carried ? lessonLevels(week.task, className, course) : null;
   return (
     <li className={`flex gap-3 p-4 sm:gap-5 sm:px-6 ${now ? 'bg-primary/10' : ''}`} aria-current={now ? 'date' : undefined}>
       <div className="w-14 shrink-0 text-center">
@@ -238,6 +238,7 @@ export function TermSchemeView() {
   // Moving to another term keeps the same class open.
   const [follow, setFollow] = useState(asked.get('class') ?? '');
   const [settingDates, setSettingDates] = useState(false);
+  const [book, setBook] = useState(false);
   const [sheet, setSheet] = useState<SchemeWeek | null>(null);
   const { data, problem, loading, retry } = useTermScheme(schoolId, term);
   const schemes = data?.schemes ?? [];
@@ -373,12 +374,11 @@ export function TermSchemeView() {
               {scheme.staff.notes.map((note) => <p key={note} className="leading-6">{note}</p>)}
               <div className="flex flex-wrap gap-2">
                 {scheme.staff.office && scheme.staff.termStart && <button type="button" aria-expanded={settingDates} onClick={() => setSettingDates((open) => !open)} className={BUTTON}>Start and test dates</button>}
-                {scheme.weeks.length > 0 && <button type="button" onClick={() => void printHtml(buildTermBookHTML(scheme))} className={BUTTON}>Print activity book</button>}
+                {scheme.weeks.length > 0 && <button type="button" onClick={() => setBook(true)} className={BUTTON}>Activity book</button>}
                 <Link href={buildClassTeachingHref({ classId: scheme.classId, courseId: scheme.staff.courseId })} className={BUTTON}>Open class</Link>
                 <Link href={`/dashboard/lesson-plans/${scheme.id}`} className={BUTTON}>Change topics</Link>
                 {scheme.staff.office && <Link href={buildCurriculumHref({ courseId: scheme.staff.courseId, programId: scheme.staff.programId })} className={BUTTON}>Main curriculum</Link>}
               </div>
-              {scheme.weeks.length > 0 && <p className="text-muted-foreground">The activity book has a page for each topic, {termBookCost(scheme).pages} pages in all. Printing is about ₦{termBookCost(scheme).perCopy.toLocaleString('en-NG')} a copy, before binding.</p>}
               {settingDates && scheme.staff.office && (
                 <SchemeDatesForm key={scheme.id} scheme={scheme} others={schemes.filter((item) => item.id !== scheme.id && item.staff?.termStart)}
                   onClose={() => setSettingDates(false)} onSaved={() => { setSettingDates(false); retry(); }} />
@@ -432,11 +432,12 @@ export function TermSchemeView() {
           <ol className="divide-y divide-border">
             {schemeRows(scheme).map((row) => (row.date
               ? <SchoolDate key={`${row.date.kind}-${row.date.start}`} date={row.date} />
-              : <Week key={row.week.week} week={row.week} now={row.week.week === scheme.currentWeek} staff={scheme.staff} className={scheme.className} busy={busy || loading}
+              : <Week key={row.week.week} week={row.week} now={row.week.week === scheme.currentWeek} staff={scheme.staff} className={scheme.className} course={scheme.courseTitle} busy={busy || loading}
                   onTaught={(taught) => void change(saveTaught(scheme.classId, scheme.id, [row.week.week], scheme.staff?.sessions ?? 1, taught))}
                   onCarry={(on) => carry(row.week.week, on)}
                   onSheet={() => setSheet(row.week)} />))}
           </ol>
+          {book && scheme.staff && <ActivityBook key={scheme.id} scheme={scheme} onClose={() => setBook(false)} />}
           {sheet && <PracticeSheet scheme={scheme} week={sheet} planId={scheme.staff ? scheme.id : null} onClose={() => setSheet(null)} />}
         </section>
       )}

@@ -68,7 +68,7 @@ export function PracticeSheet({ scheme, week, words, planId, onClose }: {
         <div className="space-y-2 border-t border-border p-4">
           {note && <p role="status" className="text-sm">{note}</p>}
           <div className="flex gap-2">
-            <button type="button" disabled={drawing || loading} onClick={() => void sendSheet(words ?? practiceWords(week, link), picture).then((result) => setNote(SENT_NOTE[result] ?? ''))}
+            <button type="button" disabled={drawing || loading} onClick={() => void sendSheet(words ?? practiceWords(week, link, scheme), picture).then((result) => setNote(SENT_NOTE[result] ?? ''))}
               className={`${BUTTON} border-transparent bg-primary text-primary-foreground`}>Send on WhatsApp</button>
             <button type="button" onClick={() => void printHtml(html)} className={`${BUTTON} border-border bg-card`}>Print</button>
           </div>

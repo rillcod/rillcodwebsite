@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { SchemeWeek } from '@/lib/academic/term-scheme';
 import { findGreyscaleViolations } from './greyscale';
-import { buildPracticeSheetHTML, practiceWords, puzzleFor } from './practice-sheet';
+import { buildPracticeSheetHTML, lessonActivity, practiceWords } from './practice-sheet';
 
 const week = (topic: string, points: string[] = []) => ({ week: 3, topic, points, goals: [], kind: 'lesson', starts: '', taught: true, task: 'TEACHER ONLY' }) as unknown as SchemeWeek;
 const scheme = { courseTitle: 'Creative Coding', termLabel: 'Second Term', className: 'Basic 4-6' };
@@ -10,8 +10,9 @@ describe('the practice sheet for home', () => {
   it('gives each kind of topic its own puzzle', () => {
     expect([
       'Variables: Keeping Score', 'Loops and Patterns', 'If and Else', 'Train a Picture Sorter', 'Build a Web Page', 'Charts from Class Data', 'micro:bit Lights', 'Animated Stories',
-    ].map((topic) => puzzleFor(week(topic)))).toEqual(['score', 'pattern', 'choice', 'sort', 'screen', 'chart', 'lights', 'story']);
-    expect(puzzleFor(week('Project Week', ['Use a loop']))).toBe('pattern');
+    ].map((topic) => lessonActivity(week(topic), { className: 'Basic 4' }).kind)).toEqual(['score', 'pattern', 'score', 'sort', 'screen', 'chart', 'lights', 'story']);
+    expect(lessonActivity(week('Project Week', ['Use a loop'])).kind).toBe('pattern');
+    expect(lessonActivity(week('AI Video Generation'), { className: 'JSS 2' }).title).toBe('Be the film director');
   });
   it('is one page in one ink, safe, and keeps the teacher’s task out', () => {
     for (const topic of ['Variables <b>', 'Loops', 'If', 'AI', 'Web', 'Data', 'Robots', 'Stories']) {

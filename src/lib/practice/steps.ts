@@ -63,12 +63,12 @@ export const levelOf = (grade: string | null | undefined, history: readonly numb
  * How one lesson is taught at two levels: the same topic, in the same hour. A task written with its
  * own levels is used as it is. Any other lesson follows the path.
  */
-export function lessonLevels(task: string | undefined, className: string): { one: string; two: string } {
+export function lessonLevels(task: string | undefined, className: string, course = ''): { one: string; two: string } {
   const own = /\blevel\s*1\b\s*[:.–-]?\s*([\s\S]+?)\s*\blevel\s*2\b\s*[:.–-]?\s*([\s\S]+)/i.exec(task ?? '');
   if (own) return { one: own[1], two: own[2] };
   const { level, mixed } = classLevel(className);
   if (level === 'first') return { one: 'Read the new block aloud and find it on the screen. Then move ready-made blocks with help.', two: 'Do the class task alone with ready-made blocks. Then say what each block does.' };
-  const part = level === 'older' ? 'line of code' : 'block';
+  const part = /\bscratch\b/i.test(course) ? 'block' : level === 'older' || /\bpython\b/i.test(course) ? 'line of code' : 'block';
   return {
     one: `Read the new ${part} aloud and say what it does. Find it among three. Then finish a half-made copy of the class task, with help.${mixed ? ' Basic 1 stops at finding it and moves ready-made blocks.' : ''}`,
     two: 'Make the class task alone from an empty page. Then add one new idea and explain it to a partner.',

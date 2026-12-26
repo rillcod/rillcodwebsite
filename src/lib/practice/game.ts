@@ -5,10 +5,10 @@
  * always right. The first question plays with the week's idea. The other four climb one path:
  * read the code, find the right piece, then, from Basic 2, fill the gap.
  */
-import type { PuzzleKind } from '@/lib/workbook/practice-sheet';
+import type { PuzzleKind } from '@/lib/workbook/activities';
 import { ask, between, numbers, seeded, shuffle, type Maker, type Round } from './ask';
-import { CODE, type Stage } from './code-questions';
-import type { Path, Step } from './steps';
+import { baseIdea, fromPoints, ideaFor, IDEAS, type Lesson } from './code-questions';
+import type { Path, PlayLevel, Step } from './steps';
 
 export type { Round } from './ask';
 export const ROUNDS = 5;
@@ -119,28 +119,31 @@ const Q: Record<PuzzleKind, Record<PuzzleLevel, Maker[]>> = {
   },
 };
 
-/** The kind of code to ask about: from the topic when it says, or from the learner's class. */
-export function stageFor(lesson: { kind: PuzzleKind; topic: string }, path: Path): Stage {
-  if (path.level === 'first') return 'block';
-  if (path.level === 'young') return path.harder || lesson.kind === 'pattern' ? 'repeat' : 'block';
-  if (path.level === 'middle' && !/\bpython\b/i.test(lesson.topic)) return path.harder || lesson.kind === 'choice' || lesson.kind === 'score' ? 'score' : 'repeat';
-  if (path.level === 'older' && /\b(html|css|web\s?(sites?|pages?|design)|web)\b/i.test(lesson.topic)) return 'web';
-  return path.harder || lesson.kind === 'choice' || lesson.kind === 'pattern' ? 'pythonLoop' : 'python';
-}
-
-export function buildRounds(lesson: { kind: PuzzleKind; topic: string }, path: Path, seed: number): Round[] {
+/**
+ * One question for each step asked for, all different, about what this lesson teaches. A topic
+ * with no idea of its own uses the lesson's points, and only then the first thing everyone learns.
+ */
+export function climbRounds(lesson: Lesson, level: PlayLevel, steps: ReadonlyArray<1 | 2 | 3>, seed: number): Round[] {
   const r = seeded(seed);
-  const code = CODE[stageFor(lesson, path)];
-  const puzzles = Q[lesson.kind][path.level === 'first' ? 'young' : path.level === 'older' ? 'older' : 'middle'];
-  const climb: ReadonlyArray<1 | 2 | 3> = path.writes ? [1, 2, 3, 3] : [1, 1, 2, 2];
-  const rounds: Round[] = [shuffle(r, puzzles)[0](r)];
-  for (const step of climb) {
+  const idea = ideaFor(lesson, level);
+  const code = idea ? IDEAS[idea] : fromPoints(lesson) ?? IDEAS[baseIdea(lesson, level)];
+  const rounds: Round[] = [];
+  for (const step of steps) {
     const makers = shuffle(r, step === 1 ? code.read : step === 2 ? code.find : code.write);
+    const same = (round: Round) => rounds.some((item) => item.say === round.say && item.show === round.show);
     let round = makers[0](r);
-    for (let tries = 1; tries < 40 && rounds.some((item) => item.say === round.say && item.show === round.show); tries += 1) round = makers[tries % makers.length](r);
+    for (let tries = 1; tries < 60 && same(round); tries += 1) round = makers[tries % makers.length](r);
     rounds.push({ ...round, step });
   }
   return rounds;
+}
+
+/** Five questions. After two strong weeks the warm-up makes way for one more gap to fill. */
+export function buildRounds(lesson: Lesson & { kind: PuzzleKind }, path: Path, seed: number): Round[] {
+  if (path.harder) return climbRounds(lesson, path.level, [1, 2, 3, 3, 3], seed);
+  const r = seeded(seed + 1);
+  const puzzles = Q[lesson.kind][path.level === 'first' ? 'young' : path.level === 'older' ? 'older' : 'middle'];
+  return [shuffle(r, puzzles)[0](r), ...climbRounds(lesson, path.level, path.writes ? [1, 2, 3, 3] : [1, 1, 2, 2], seed)];
 }
 
 /** The highest step passed without skipping one: every question on it was right the first time. */

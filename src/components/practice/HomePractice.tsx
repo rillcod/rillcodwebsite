@@ -41,6 +41,9 @@ export function CheckPractice({ planId, week, topic, learners }: {
   const at = new Map(standing.filter((row) => learners.some((item) => item.id === row.student_id)).map((row) => [row.student_id, row]));
   const ready = learners.filter((item) => at.get(item.id)?.level === 2);
   const start = startWith([...at.values()].map((row) => row.next));
+  // Most of the class got fewer than three of five right: the topic itself needs another look.
+  const played = results.filter((row) => row.source === 'online');
+  const hard = played.length >= 3 && played.filter((row) => row.stars < 3).length * 2 > played.length;
   const tap = async (student: string) => {
     setBusy(student);
     setProblem('');
@@ -56,6 +59,7 @@ export function CheckPractice({ planId, week, topic, learners }: {
   };
   return (
     <div className="space-y-3">
+    {hard && <p className="break-words rounded-xl border border-amber-500/40 bg-amber-500/10 p-4 leading-6"><strong>Teach this again first:</strong> {topic}. Most of the class found it hard at home.</p>}
     {start && (
       <div className="space-y-1 rounded-xl bg-muted p-4 leading-6">
         <p><strong>Start with this:</strong> {start}</p>

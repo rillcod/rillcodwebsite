@@ -21,11 +21,13 @@ describe('the activity book for a term', () => {
     expect(bookWeeks(scheme).map((week) => week.topic)).toEqual(['Mini-Game Design', 'Variables: Keeping Score', 'First Assessment: Variables', 'End-of-Term Project: Our Game']);
     expect(html).not.toContain('Moved to next term');
     expect(html.match(/<section class="page /g)).toHaveLength(termBookCost(scheme).pages);
-    expect(termBookCost(scheme)).toEqual({ pages: 7, perCopy: 80 + 6 * 40 });
+    expect(termBookCost(scheme)).toEqual({ pages: 9, perCopy: 80 + 8 * 40 });
+    // A young class has one page for each lesson.
+    expect(termBookCost({ ...scheme, className: 'Basic 2' }).pages).toBe(7);
   });
   it('uses the lesson’s own task and aims, safely', () => {
     expect(html).toContain('Make a cat that counts &lt;mangoes&gt;.');
-    expect(html).toContain('Make a variable');
+    expect(html).toContain('Make a score');
     expect(html).toContain('Sunflower');
   });
   it('prints the working pages in one ink', () => {

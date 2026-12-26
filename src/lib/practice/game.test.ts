@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import type { PuzzleKind } from '@/lib/workbook/practice-sheet';
-import { buildRounds, ROUNDS, stageFor, stepReached } from './game';
+import type { PuzzleKind } from '@/lib/workbook/activities';
+import { fromPoints, ideaFor, IDEAS } from './code-questions';
+import { buildRounds, ROUNDS, stepReached } from './game';
+import { seeded } from './ask';
 import { classLevel, heldStep, lessonLevels, levelOf, nextStep, pathFor, playLevel, startWith, type Path, type PlayLevel } from './steps';
 
 const kinds: PuzzleKind[] = ['score', 'pattern', 'choice', 'sort', 'screen', 'chart', 'lights', 'story'];
@@ -17,7 +19,7 @@ describe('the home practice game', () => {
         expect(new Set(round.options).size, JSON.stringify(round)).toBe(3);
         expect(round.answer).toBeGreaterThanOrEqual(0);
       }
-      expect(rounds.map((item) => item.step)).toEqual(level === 'first' ? [undefined, 1, 1, 2, 2] : [undefined, 1, 2, 3, 3]);
+      expect(rounds.map((item) => item.step)).toEqual(harder ? [1, 2, 3, 3, 3] : level === 'first' ? [undefined, 1, 1, 2, 2] : [undefined, 1, 2, 3, 3]);
     }
   });
   it('works the sums and the missing numbers out correctly', () => {
@@ -34,13 +36,48 @@ describe('the home practice game', () => {
     }
     expect(checked).toBeGreaterThan(50);
   });
-  it('asks about the code the class is learning, and never jumps from blocks to typed code', () => {
-    const lesson = (topic: string) => ({ kind: 'story' as const, topic });
-    expect(stageFor(lesson('Moving a character'), path('young', { harder: true }))).toBe('repeat');
-    expect(stageFor(lesson('Games with lives'), path('middle', { harder: true }))).toBe('score');
-    expect(stageFor(lesson('First typed code in Python'), path('middle'))).toBe('python');
-    expect(stageFor(lesson('Building a web page'), path('older'))).toBe('web');
-    expect(stageFor({ kind: 'choice', topic: 'If and else' }, path('middle'))).toBe('score');
+  it('has different, answerable questions at every step for every idea', () => {
+    for (const [idea, climb] of Object.entries(IDEAS)) for (const makers of [climb.read, climb.find, climb.write]) {
+      const seen = new Set<string>();
+      for (let seed = 0; seed < 60; seed += 1) for (const make of makers) {
+        const round = make(seeded(seed));
+        expect(round.options.length === 3 && new Set(round.options).size === 3 && round.answer >= 0, `${idea} ${JSON.stringify(round)}`).toBe(true);
+        seen.add(`${round.say}|${round.show}`);
+      }
+      expect(seen.size, `${idea} repeats itself`).toBeGreaterThanOrEqual(makers === climb.write ? 3 : 2);
+    }
+  });
+  it('asks about what the class was really taught', () => {
+    const at = (level: PlayLevel, topics: string[]) => topics.map((topic) => ideaFor({ topic }, level));
+    expect(at('middle', ['Tower of Babel\'s Confusion & Smart Systems: Events and Sensing', 'Jesus\' Parables & Fintech Chatbots: Storytelling and Dialogue', 'David\'s Precise Aim: Navigating with X and Y Coordinates', 'Joshua\'s Walls and Automated Repetition: Loops for Efficiency', 'Building with Blocks: Functions for Modular Design']))
+      .toEqual(['event', 'talk', 'move', 'repeat', 'ownBlock']);
+    expect(at('older', ['Stewarding God\'s Provisions: Variables and Data Types', 'Functions & Modular Code', 'Operators, Input & String Formatting', 'Data Structures: Lists and Tuples', 'Dictionaries and Sets', 'File I/O: Reading and Writing Files', 'Error Handling with try/except', 'OOP: Methods and Inheritance', 'Modules and Packages', 'The Path of Wisdom: Making Decisions with Conditional Statements']))
+      .toEqual(['python', 'functions', 'io', 'lists', 'dictionary', 'files', 'errors', 'objects', 'modules', 'choose']);
+    expect(at('older', ['AI Video Generation', 'Create Images with AI', 'AI Basics & Prompts Kickoff', 'Neural Networks & AI Ethics: Bias, Fairness & Safety', 'Build a School Website', 'Styling with CSS', 'Poster Design in Canva'])).toEqual(['video', 'picture', 'prompt', 'model', 'page', 'web', 'design']);
+    expect(at('first', ['Joshua\'s Walls: Loops', 'X and Y Coordinates', 'Anything'])).toEqual(['count', 'direction', 'block']);
+  });
+  it('keeps to the course, whatever a topic is called', () => {
+    const at = (course: string, level: PlayLevel, topic: string) => ideaFor({ topic, course }, level);
+    expect(at('Python for Beginners', 'middle', 'The Grand Design: Introduction to Python and Programming')).toBe('python');
+    expect(at('Python for Beginners', 'middle', 'Stewarding God\'s Provisions: Variables and Data Types')).toBe('python');
+    expect(at('Creative Coding with Scratch', 'older', 'Design a Game with Variables')).toBe('score');
+    expect(at('Generative Art & Visual Storytelling', 'middle', 'AI Video Generation')).toBe('video');
+    expect(at('Web & App Creation with AI', 'middle', 'Build a School Website')).toBe('page');
+    const scratch = new Set(['block', 'direction', 'move', 'event', 'talk', 'count', 'repeat', 'score', 'ownBlock', 'lights', 'chart', 'sorter']);
+    for (const topic of ['The Grand Design', 'File I/O', 'Prompts', 'Website', 'Decisions', 'Modules', 'Loops', 'Robots', 'Stories']) {
+      expect(scratch.has(at('Python for Beginners', 'middle', topic) ?? 'python') && topic !== 'x', topic).toBe(false);
+      expect(scratch.has(at('Creative Coding with Scratch', 'older', topic) ?? 'block'), topic).toBe(true);
+    }
+  });
+  it('uses the lesson’s own points for a topic nobody planned for', () => {
+    const lesson = { topic: 'Safe Online Banking', points: ['A strong password has letters and numbers', 'Never share your secret code with a caller', 'Check the address before paying anyone'] };
+    expect(ideaFor(lesson, 'older')).toBeNull();
+    const own = fromPoints(lesson)!;
+    for (let seed = 0; seed < 100; seed += 1) {
+      const round = own.write[0](seeded(seed));
+      expect(lesson.points.map((item) => item.toLowerCase())).toContain(round.show.replace('❓', round.options[round.answer]).toLowerCase());
+    }
+    expect(fromPoints({ topic: 'X', points: ['Short'] })).toBeNull();
   });
 });
 

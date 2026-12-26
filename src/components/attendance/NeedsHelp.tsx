@@ -86,7 +86,7 @@ export function NeedsHelp({ sessions, learners, className, scheme, registerTaken
       setBusy('');
     }
   };
-  const words = behindMessage({ names: behind, className, practice: topic && practiceWords(topic, link) });
+  const words = behindMessage({ names: behind, className, practice: topic && practiceWords(topic, link, scheme ?? undefined) });
   const send = (message: string) => void sendSheet(message, picture).then((result) => setNote(SENT_NOTE[result] ?? ''));
 
   if (!before.length && !registerTaken && !lastTopic) return null;
@@ -113,7 +113,7 @@ export function NeedsHelp({ sessions, learners, className, scheme, registerTaken
           <p className="font-semibold">Home practice for everyone</p>
           <p className="text-muted-foreground">Five quick questions on any phone, with no password. Homes without a phone use an exercise book.</p>
           <div className="flex flex-wrap gap-2">
-            <button type="button" disabled={drawing || loading} onClick={() => send(practiceWords(topic, link))} className={`${BUTTON} border-transparent bg-primary text-primary-foreground`}>Send to the class</button>
+            <button type="button" disabled={drawing || loading} onClick={() => send(practiceWords(topic, link, scheme))} className={`${BUTTON} border-transparent bg-primary text-primary-foreground`}>Send to the class</button>
             <button type="button" onClick={() => setSeeing(true)} className={PLAIN}>See it first</button>
           </div>
           {seeing && <PracticeSheet scheme={scheme} week={topic} planId={scheme.id} onClose={() => setSeeing(false)} />}
