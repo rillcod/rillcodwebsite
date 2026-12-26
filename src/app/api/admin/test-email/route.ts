@@ -66,6 +66,7 @@ export async function POST(request: Request) {
             footerNote: '<span style="color:#a1a1aa;">Internal test — not a payment receipt.</span>',
         });
         await notificationsService.sendExternalEmail({
+            automated: false, // A member of staff pressed send.
             to: checkTo,
             subject: 'Rillcod — payment system mail check',
             fromName,
@@ -85,6 +86,7 @@ export async function POST(request: Request) {
             footerNote: '<span style="color:#a1a1aa;">Internal test — no charge was made.</span>',
         });
         await notificationsService.sendExternalEmail({
+            automated: false, // A member of staff pressed send.
             to: feedbackTo,
             subject: 'Rillcod — feedback / pay test',
             fromName,

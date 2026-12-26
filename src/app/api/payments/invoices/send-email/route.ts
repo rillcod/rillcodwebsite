@@ -239,6 +239,7 @@ export async function POST(req: Request) {
 
         // ── Send ──────────────────────────────────────────────────────
         await notificationsService.sendEmail(caller?.id || 'system', {
+            automated: false, // A member of staff pressed send.
             to: toEmail,
             subject,
             html,
@@ -274,6 +275,7 @@ export async function POST(req: Request) {
         if (sendWhatsApp && toPhone) {
             try {
                 const waRes = await sendWhatsAppDetailed({
+                    automated: false, // A member of staff pressed send.
                     to: toPhone,
                     message: waText,
                     sourceType: 'invoice_issue',

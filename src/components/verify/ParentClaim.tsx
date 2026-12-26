@@ -126,6 +126,8 @@ export default function ParentClaim({
   });
   const [previewState, setPreviewState] = useState<ClaimPreviewState | null>(null);
   const [forceManualForm, setForceManualForm] = useState(false);
+  /** null until the number has been checked against what we already hold. */
+  const [numberCheck, setNumberCheck] = useState<null | 'onfile' | 'new'>(null);
   const [claimId, setClaimId] = useState('');
   const [googleLoading, setGoogleLoading] = useState(false);
   const googleReturnHandled = useRef(false);
@@ -259,6 +261,7 @@ export default function ParentClaim({
     }
 
     setForm(stashed.form);
+    setNumberCheck('new');
     setStep('form');
     void completeWithGoogle(stashed.form);
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -336,6 +339,24 @@ export default function ParentClaim({
     } finally {
       setLoading(false);
     }
+  }
+
+  async function checkNumber() {
+    if (loading || !isValidParentPhone(form.phone)) return;
+    setError(null); setLoading(true);
+    try {
+      const { response, data } = await fetchActionJson<ClaimCompletionResponse & { linked?: boolean; onFile?: boolean }>('/api/parent-claim/number', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ code, phone: form.phone }),
+      });
+      if (!response.ok && response.status < 500) {
+        setError(data.error || 'Please check the number and try again.');
+        return;
+      }
+      if (data.linked) applyDone(data);
+      else setNumberCheck(data.onFile ? 'onfile' : 'new');
+    } catch (err) { setError(claimRequestError(err)); }
+    finally { setLoading(false); }
   }
 
   async function sendCode(): Promise<boolean> {
@@ -762,110 +783,120 @@ export default function ParentClaim({
     );
   }
 
-  // step === 'form'
+  // step === 'form': the phone number first. A parent we already know is asked nothing more.
+  if (!numberCheck) {
+    return (
+      <form
+        id="parent-claim-form"
+        className={`${box} scroll-mt-24`}
+        onSubmit={e => { e.preventDefault(); void checkNumber(); }}
+      >
+        <div className="space-y-1">
+          <p className="text-base font-black text-foreground">Parent details, one time only</p>
+          <p className="text-sm text-muted-foreground leading-relaxed">
+            Start with your phone number. If we already have your details, the result opens straight away.
+          </p>
+        </div>
+        {error && <p role="alert" className="text-sm text-rose-600 dark:text-rose-400 font-bold">{error}</p>}
+        <label className="block space-y-1.5">
+          <span className="text-xs font-bold text-foreground">Your phone number (WhatsApp)</span>
+            <input autoFocus className={field} type="tel" inputMode="tel" autoComplete="tel" enterKeyHint="next" placeholder="0803 123 4567" value={form.phone}
+              onChange={e => setForm(f => ({ ...f, phone: e.target.value }))} />
+        </label>
+        <button
+          type="submit"
+          disabled={loading || !isValidParentPhone(form.phone)}
+          className="rc-cta w-full min-h-12 rounded-2xl px-6 py-4 text-sm sm:text-base font-bold tracking-wide shadow-lg disabled:opacity-50 touch-manipulation"
+        >
+          {loading ? 'Checking…' : 'Continue'}
+        </button>
+      </form>
+    );
+  }
+
   return (
     <div id="parent-claim-form" className={`${box} scroll-mt-24`}>
       <div className="space-y-1">
-        <p className="text-[10px] font-bold uppercase tracking-[0.18em] text-primary">
-          One-time parent setup · {formatAccessCardCodeDisplay(code) || code}
+        <p className="text-base font-black text-foreground">
+          {numberCheck === 'onfile' ? 'Thank you, your number is confirmed' : 'Tell us who you are'}
         </p>
-        <p className="text-sm font-black text-foreground">Enter your details to unlock the report</p>
+        <p className="text-sm text-muted-foreground leading-relaxed">
+          Add your name and email to finish. We will not ask again.
+        </p>
       </div>
-      <p className="text-[11px] text-muted-foreground leading-relaxed">
-        Your student number already identifies your child — no need to re-enter their name.
-      </p>
-      {error && <p className="text-xs text-rose-600 dark:text-rose-400 font-bold">{error}</p>}
-      <input
-        autoFocus
-        className={field}
-        autoComplete="name"
-        enterKeyHint="next"
-        placeholder="Your full name"
-        value={form.fullName}
-        onChange={e => setForm(f => ({ ...f, fullName: e.target.value }))}
-      />
+      <div className="flex items-center justify-between gap-3 rounded-xl bg-muted/50 px-4 py-2.5">
+        <span className="text-sm font-bold text-foreground">{numberCheck === 'onfile' ? '✓ ' : ''}{form.phone}</span>
+        <button type="button" onClick={() => { setError(null); setNumberCheck(null); }} className="min-h-9 text-xs font-bold text-primary">Change</button>
+      </div>
+      {error && <p role="alert" className="text-sm text-rose-600 dark:text-rose-400 font-bold">{error}</p>}
+      <label className="block space-y-1.5">
+        <span className="text-xs font-bold text-foreground">Your full name</span>
+        <input autoFocus className={field} autoComplete="name" enterKeyHint="next" value={form.fullName}
+          onChange={e => setForm(f => ({ ...f, fullName: e.target.value }))} />
+      </label>
       <div>
-        <input className={field} type="email" inputMode="email" autoComplete="email" autoCapitalize="none" autoCorrect="off" spellCheck={false} enterKeyHint="next" placeholder="Your email" value={form.email}
+      <label className="block space-y-1.5">
+        <span className="text-xs font-bold text-foreground">Your email</span>
+        <input className={field} type="email" inputMode="email" autoComplete="email" autoCapitalize="none" autoCorrect="off" spellCheck={false} enterKeyHint="next" value={form.email}
           onChange={e => setForm(f => ({ ...f, email: e.target.value }))} />
+      </label>
         {emailFix && (
           <button type="button" onClick={() => setForm(f => ({ ...f, email: emailFix }))}
-            className="mt-1.5 text-xs font-bold text-amber-600 dark:text-amber-400 hover:text-amber-600 dark:hover:text-amber-400 touch-manipulation">
-            Did you mean <span className="underline">{emailFix}</span>? — tap to fix
+            className="mt-1.5 text-xs font-bold text-amber-700 dark:text-amber-300 touch-manipulation">
+            Did you mean <span className="underline">{emailFix}</span>? Tap to fix
           </button>
         )}
       </div>
-      <input className={field} type="tel" inputMode="tel" autoComplete="tel" enterKeyHint="next" placeholder="Your phone (WhatsApp, e.g. 0803…)" value={form.phone}
-        onChange={e => setForm(f => ({ ...f, phone: e.target.value }))} />
-      <select className={field} value={form.relationship}
-        onChange={e => setForm(f => ({ ...f, relationship: e.target.value }))}>
-        {['Guardian', 'Father', 'Mother', 'Other'].map(r => <option key={r} value={r}>{r}</option>)}
-      </select>
-      <div>
+      <label className="block space-y-1.5">
+        <span className="text-xs font-bold text-foreground">You are the child&apos;s</span>
+        <select className={field} value={form.relationship}
+          onChange={e => setForm(f => ({ ...f, relationship: e.target.value }))}>
+          {['Guardian', 'Father', 'Mother', 'Other'].map(r => <option key={r} value={r}>{r}</option>)}
+        </select>
+      </label>
+      {genderRequired && (
+      <label className="block space-y-1.5">
+        <span className="text-xs font-bold text-foreground">Your child is a</span>
         <select
           className={field}
           value={form.childGender}
           onChange={e => setForm(f => ({ ...f, childGender: e.target.value as '' | 'male' | 'female' }))}
         >
-          <option value="">Child&apos;s gender (Male / Female)</option>
-          <option value="male">Male</option>
-          <option value="female">Female</option>
+          <option value="">Choose</option>
+          <option value="male">Boy</option>
+          <option value="female">Girl</option>
         </select>
-        <p className="text-[10px] text-muted-foreground mt-1">Used for student identification and term report cards.</p>
-      </div>
-      {ageRequired && (
-        <div className="space-y-2">
-          <input
-            className={field}
-            type="number"
-            min={3}
-            max={25}
-            placeholder="Child&apos;s age (required for records)"
-            value={form.childAge}
-            onChange={e => setForm(f => ({ ...f, childAge: e.target.value.replace(/\D/g, '').slice(0, 2) }))}
-          />
-          <p className="text-[10px] text-muted-foreground">Approximate age is fine — used for class placement and reports.</p>
-          <input
-            className={field}
-            type="date"
-            value={form.childDob}
-            max={new Date().toISOString().slice(0, 10)}
-            onChange={e => setForm(f => ({ ...f, childDob: e.target.value }))}
-          />
-          <p className="text-[10px] text-muted-foreground">Optional: exact date of birth — only if you&apos;re comfortable sharing it.</p>
-        </div>
+      </label>
       )}
-      <label className="flex items-start gap-3 cursor-pointer">
+      {ageRequired && (
+      <label className="block space-y-1.5">
+        <span className="text-xs font-bold text-foreground">Your child&apos;s age</span>
+        <input
+          className={field}
+          type="number"
+          inputMode="numeric"
+          min={3}
+          max={25}
+          value={form.childAge}
+          onChange={e => setForm(f => ({ ...f, childAge: e.target.value.replace(/\D/g, '').slice(0, 2) }))}
+        />
+      </label>
+      )}
+      <label className="flex min-h-11 items-center gap-3 cursor-pointer">
         <input
           type="checkbox"
           checked={form.whatsappOptIn}
           onChange={e => setForm(f => ({ ...f, whatsappOptIn: e.target.checked }))}
-          className="mt-1 rounded border-border"
+          className="rounded border-border"
         />
-        <span className="text-[11px] text-muted-foreground leading-relaxed">
-          Send me class updates and reminders on WhatsApp when available (recommended).
-        </span>
+        <span className="text-xs text-muted-foreground">Send me class news on WhatsApp</span>
       </label>
-      {!formValid && (
-        <p className="text-xs font-semibold text-amber-700 dark:text-amber-300 bg-amber-500/10 border border-amber-500/25 rounded-xl px-3 py-2">
-          {!isValidParentName(form.fullName)
-            ? 'Enter your full name to continue.'
-            : !form.email.trim()
-              ? 'Enter your email address to receive your code & login.'
-              : !isValidParentPhone(form.phone)
-                ? 'Enter a valid phone / WhatsApp number (at least 10 digits).'
-                : genderRequired && !form.childGender
-                  ? "Select your child's gender to continue."
-                  : ageRequired && !(form.childAge && parseInt(form.childAge, 10) >= 3)
-                    ? "Enter your child's age to continue."
-                    : 'Complete the required fields above to continue.'}
-        </p>
-      )}
       <button
         onClick={startOrSubmit}
         disabled={loading || googleLoading || !formValid}
         className="rc-cta w-full min-h-12 rounded-2xl px-6 py-4 text-sm sm:text-base font-bold tracking-wide shadow-lg disabled:opacity-50 touch-manipulation"
       >
-        {loading ? (SKIP_OTP ? 'Linking student record…' : 'Sending verification code…') : (SKIP_OTP ? 'Link child & view result →' : 'Send verification code & unlock result →')}
+        {loading ? (SKIP_OTP ? 'Opening…' : 'Sending your code…') : (SKIP_OTP ? 'Open the result' : 'Send my code')}
       </button>
 
       {!SKIP_OTP && (

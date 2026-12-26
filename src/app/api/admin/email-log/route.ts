@@ -305,7 +305,7 @@ export async function POST(req: NextRequest) {
         }
         try {
           const payload = buildRetryPayload(row, targetEmail);
-          const ok = await notificationsService.sendEmail(caller.id, payload);
+          const ok = await notificationsService.sendEmail(caller.id, { ...payload, automated: false });
           if (ok) retried += 1;
           else failed += 1;
         } catch {
@@ -348,7 +348,7 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    const sent = await notificationsService.sendEmail(caller.id, buildRetryPayload(row, targetEmail));
+    const sent = await notificationsService.sendEmail(caller.id, { ...buildRetryPayload(row, targetEmail), automated: false });
 
     if (!sent) {
       return NextResponse.json(

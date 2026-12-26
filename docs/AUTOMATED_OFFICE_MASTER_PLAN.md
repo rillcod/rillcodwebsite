@@ -963,20 +963,20 @@ including the invoice, billing and payment reminders that email parents.
 | `onboarding-sweep` | Every 15 minutes | 25 minutes | External scheduler | Repair paid but incomplete onboarding; hosts the daily fan-out |
 | `process-certificates` | Every 30 minutes | 75 minutes | External scheduler | Certificate queue |
 | `communication-followup` | Hourly (fan-out) | 75 minutes | Fan-out from `onboarding-sweep` | Hourly owner reminder for unanswered customer communication |
-| `integrity-sweep` | Daily 03:00 | 30 hours | External scheduler | Operational data integrity and self-healing repair |
+| `integrity-sweep` | Daily (fan-out) | 30 hours | onboarding-sweep | Operational data integrity and self-healing repair |
 | `academic-readiness` | Daily (fan-out) | 30 hours | Fan-out from `onboarding-sweep` | Prepare official teaching plans and notify teachers |
-| `term-scheduler` | Weekly | 8.8 days | External scheduler | Release approved term content |
+| `term-scheduler` | Daily (fan-out) | 30 hours | onboarding-sweep | Release approved term content |
 | `receipt-sweep` | Every 30 minutes | 75 minutes | External scheduler | Missing receipt recovery |
-| `at-risk-students` | Daily 07:00 | 30 hours | External scheduler | Student-success detection; fans out registration and payment recovery |
+| `at-risk-students` | Daily (fan-out) | 30 hours | onboarding-sweep | Tells each class teacher which learners need help (when switched on) |
 | `invoice-reminders` | Daily 07:00 | 30 hours | External scheduler | Student invoice reminders |
 | `billing-reminders` | Daily 08:00 | 30 hours | External scheduler | Partner-school billing |
 | `payment-reminders` | Daily 09:00 | 30 hours | External scheduler | Outstanding registration balances |
-| `school-report-readiness` | Daily 10:00 | 30 hours | External scheduler | Partner-school reporting readiness |
+| `school-report-readiness` | Daily (fan-out) | 30 hours | onboarding-sweep | Partner-school reporting readiness |
 | `weekly-summary` | Monthly, 1st at 09:00 | 37.5 days | External scheduler | Parent summary |
 | `assignment-reminders` | Daily (fan-out) | 30 hours | Fan-out from `onboarding-sweep` | Upcoming assignment reminders |
 | `form-followup` | Daily (fan-out) | 30 hours | Fan-out from `onboarding-sweep` | Form and registration follow-up |
 | `lead-nurture` | Daily (fan-out) | 30 hours | Fan-out from `onboarding-sweep` | State-aware lead nurture |
-| `streak-reminder` | Every 15 minutes (also fanned out by at-risk-students) | 25 minutes | External scheduler | Engagement reminder |
+| `streak-reminder` | Every 15 minutes | 25 minutes | External scheduler | Engagement reminder |
 | `auto-generate-content` | Hourly (fan-out); also chained from academic-readiness | 75 minutes | Fan-out from `onboarding-sweep` | Approved academic plan generation |
 | `publish-newsletters` | Optional; the same work runs inside process-notifications | 15 minutes | Runs inside `process-notifications` | Scheduled newsletter publication |
 

@@ -48,6 +48,7 @@ interface ClassAssessmentResultsHubProps {
   assessmentPolicy?: SchoolProgrammePolicy | null;
   resultsActionLabel?: string;
   onPrintBlankSheet: () => void;
+  onSendToParents: () => void;
   onToggleHostPapers?: (nextStanding: 'compulsory' | 'optional') => Promise<void> | void;
 }
 
@@ -67,6 +68,7 @@ export function ClassAssessmentResultsHub({
   assessmentPolicy,
   resultsActionLabel,
   onPrintBlankSheet,
+  onSendToParents,
   onToggleHostPapers,
 }: ClassAssessmentResultsHubProps) {
   const [showStudentReportList, setShowStudentReportList] = useState(false);
@@ -192,6 +194,15 @@ export function ClassAssessmentResultsHub({
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2">
+            {!isSchool && reportStats.published > 0 && (
+              <button
+                type="button"
+                onClick={onSendToParents}
+                className="inline-flex min-h-11 w-full items-center justify-center rounded-xl bg-emerald-700 px-3 text-xs font-black text-white hover:bg-emerald-800"
+              >
+                Send to parents
+              </button>
+            )}
             <Link
               href={publishResultsHref}
               className="inline-flex min-h-10 flex-1 items-center justify-center gap-1.5 rounded-xl border border-primary/35 bg-primary/10 px-3 py-2 text-xs font-black text-primary hover:bg-primary/15 transition-colors touch-manipulation"

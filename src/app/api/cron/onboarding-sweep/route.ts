@@ -34,13 +34,17 @@ export const maxDuration = 120;
 
 // Code-base cron jobs that aren't on the external scheduler — triggered once per day from this
 // sweep (daily guard below) so they run without a separate cron-job.org entry.
-// integrity-sweep already has its own scheduler entry; auto-generate-content chains from
+// auto-generate-content chains from
 // academic-readiness so plans are prepared before content generation.
 // ai-model-drift rides here rather than taking a scheduler entry of its own: a
 // retired free model costs money quietly instead of breaking anything, because
 // the queue reads OpenRouter's live catalogue on every request, so noticing
 // within a day is soon enough.
-const DAILY_FANOUT = ['assignment-reminders', 'form-followup', 'lead-nurture', 'academic-readiness', 'ai-model-drift'];
+const DAILY_FANOUT = ['term-scheduler', 'at-risk-students', 'assignment-reminders', 'form-followup', 'lead-nurture', 'academic-readiness', 'ai-model-drift'];
+// These take 90 to 120 seconds. cron-job.org hangs up after 30, emails "failed" and then switches
+// the entry off, which is how both stopped on 2026-11-13 and left brothers and sisters unjoined for
+// six weeks. Started from here nobody hangs up on them. One at a time, to spare the server.
+const DAILY_SLOW = ['integrity-sweep', 'school-report-readiness'];
 const DAILY_FANOUT_GUARD_KEY = 'cron_onboarding_sweep_daily_fanout_date';
 const FANOUT_RESULT_KEY = 'cron_onboarding_sweep_last_fanout';
 // Weekly teaching content needs more than one pass a day — see the hourly fan-out below.
@@ -83,6 +87,7 @@ async function handle(req: NextRequest) {
         return;
       }
       const fan = await fanoutCrons(req.url, DAILY_FANOUT);
+      for (const slow of DAILY_SLOW) Object.assign(fan, await fanoutCrons(req.url, [slow]));
       await recordFanoutResult(admin as any, FANOUT_RESULT_KEY, 'onboarding-sweep', fan);
       console.log('[onboarding-sweep] fan-out:', fan);
       const failed = fanoutFailures(fan);

@@ -84,6 +84,7 @@ export async function POST(req: NextRequest) {
   });
 
   const sent = await notificationsService.sendEmail('system', {
+    automated: false, // A member of staff pressed send.
     to,
     subject,
     html,

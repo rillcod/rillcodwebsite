@@ -182,6 +182,7 @@ export async function POST(
 
   try {
     const sent = await notificationsService.sendEmail(String(recipientUserId), {
+      automated: false, // A member of staff pressed send.
       to: recipientEmail,
       subject,
       html,
@@ -266,6 +267,7 @@ export async function POST(
   if (body.sendWhatsApp && recipientPhone) {
     try {
       const waRes = await sendWhatsAppDetailed({
+        automated: false, // A member of staff pressed send.
         to: recipientPhone,
         message: waText,
         sourceType: 'invoice_reminder',

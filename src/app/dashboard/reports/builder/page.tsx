@@ -100,6 +100,8 @@ import { resolveReportClassIdentity } from '@/lib/reports/class-identity';
 import { buildSmartStudentRemarks } from '@/lib/reports/smart-remarks';
 import { habitWordChoices, habitWordsFromScores } from '@/lib/reports/learning-habits';
 import { attendanceRate } from '@/lib/attendance/policy';
+import { convertPapers, recallSplit, rememberSplit, splitFromPreset, splitOfClass } from '@/lib/reports/mark-split';
+import { classParentsHref } from '@/lib/parents/class-parents';
 import { QuickClassScoreTable } from '@/components/reports/QuickClassScoreTable';
 import {
     printClassMasterBroadsheet,
@@ -573,6 +575,7 @@ function ReportBuilderInner() {
     const router = useRouter();
     const prefStudentId = searchParams.get('student') || searchParams.get('student_id');
     const prefClassId = searchParams.get('class') || searchParams.get('class_id');
+    const prefCourseId = searchParams.get('course_id');
     const prefSchoolId = searchParams.get('school_id');
     const prefTermId = searchParams.get('term') || searchParams.get('term_id');
     const prefReportId = searchParams.get('report') || searchParams.get('report_id');
@@ -1695,8 +1698,6 @@ function ReportBuilderInner() {
     const [paperMaxOverrides, setPaperMaxOverrides] = useState<Partial<Record<HostAssessmentKind, number>>>({});
     const [quickTableOpen, setQuickTableOpen] = useState(false);
     const [scoresLocked, setScoresLocked] = useState(false);
-    const [notifyingParents, setNotifyingParents] = useState(false);
-    const [parentNotifySummary, setParentNotifySummary] = useState<string | null>(null);
     const [importedClassEntries, setImportedClassEntries] = useState<ParsedMarkSheetEntry[] | null>(null);
     const [finderOpen, setFinderOpen] = useState(false);
     const closeFinder = useCallback(() => setFinderOpen(false), []);
@@ -1834,8 +1835,10 @@ function ReportBuilderInner() {
             teacherClasses.find((c) => c.name === sAny.section_class && (!sAny.school_id || c.school_id === sAny.school_id)) ||
             teacherClasses.find((c) => c.name === sAny.section_class);
         const linkedCourse = matchedClass ? resolveClassCourseInherited(matchedClass, courses) : null;
-        const resolvedProgramId = linkedCourse?.program_id || matchedClass?.program_id || sessionProgramId || programs[0]?.id || '';
-        const fallbackCourse = linkedCourse || courses.find((c) => c.program_id === resolvedProgramId) || courses[0] || null;
+        const resolvedProgramId = linkedCourse?.program_id || matchedClass?.program_id || sessionProgramId || '';
+        // Never a guess: with no course on the class the teacher chooses, or a wrong course is printed on the result.
+        const programmeCourses = courses.filter((c) => c.program_id === resolvedProgramId);
+        const fallbackCourse = linkedCourse || (programmeCourses.length === 1 ? programmeCourses[0] : null);
         if (resolvedProgramId) setSessionProgramId(resolvedProgramId);
 
         const nextSection = (isPastBuilderSession ? sAny.section_class || matchedClass?.name : matchedClass?.name || sAny.section_class)
@@ -2191,7 +2194,6 @@ function ReportBuilderInner() {
         setPaperMaxOverrides({});
         setHostPaperScope('auto');
         setImportedClassEntries(null);
-        setParentNotifySummary(null);
         setEditSearch('');
         setSearch('');
         setDuplicateWarning(null);
@@ -2249,6 +2251,12 @@ function ReportBuilderInner() {
             }
             if (!cancelled) {
                 selectReportSection(linkedClass.id);
+                // The page they came from named the course. It counts when the class itself does not say.
+                const asked = prefCourseId && !resolveClassCourseInherited(linkedClass, courses) ? courses.find((c) => c.id === prefCourseId) : null;
+                if (asked) {
+                    if (asked.program_id) setSessionProgramId(asked.program_id);
+                    setSessionConfig((s) => ({ ...s, course_id: asked.id, course_name: asked.title || '' }));
+                }
                 if (!prefStudentId && !prefReportId) {
                     pendingRestoreStudentId.current = null;
                     sessionStudents.current = [];
@@ -2263,7 +2271,7 @@ function ReportBuilderInner() {
             }
         })();
         return () => { cancelled = true; };
-    }, [prefClassId, prefTermId, teacherClasses]); // eslint-disable-line react-hooks/exhaustive-deps
+    }, [prefClassId, prefTermId, prefCourseId, teacherClasses]); // eslint-disable-line react-hooks/exhaustive-deps
 
     // Sync course selection when courses load or class is selected
     useEffect(() => {
@@ -2933,7 +2941,15 @@ function ReportBuilderInner() {
                 const savedActiveList = Array.isArray((existingMetrics as any)?.active_papers)
                     ? parseActiveHostPapers(existingMetrics)
                     : null;
+                // A learner with nothing marked yet starts in the split this class already uses.
+                const { data: classMarked } = Object.values(savedHostPapers).some(Boolean) || !targetClassId ? { data: null } : await db
+                    .from('student_progress_reports').select('engagement_metrics, updated_at')
+                    .eq('class_id', targetClassId).eq('report_term', sessionConfig.report_term).eq('report_period', sessionConfig.report_period)
+                    .order('updated_at', { ascending: false }).limit(20);
+                const classSplit = Object.values(savedHostPapers).some(Boolean) ? null
+                    : splitOfClass(classMarked ?? []) ?? recallSplit({ classId: targetClassId, schoolId: sessionConfig.school_id || s.school_id });
                 setPaperMaxOverrides({
+                    ...(classSplit ? { first_test: classSplit.t1, second_test: classSplit.t2, examination: classSplit.exam } : {}),
                     ...(savedHostPapers.first_test?.max ? { first_test: savedHostPapers.first_test.max } : {}),
                     ...(savedHostPapers.second_test?.max ? { second_test: savedHostPapers.second_test.max } : {}),
                     ...(savedHostPapers.examination?.max ? { examination: savedHostPapers.examination.max } : {}),
@@ -2945,7 +2961,7 @@ function ReportBuilderInner() {
                 } else if (savedActiveList && savedActiveList.length === 2 && savedActiveList.includes('examination')) {
                     setHostPaperScope('one_test_exam');
                 } else {
-                    setHostPaperScope('auto');
+                    setHostPaperScope(classSplit?.mode ?? 'auto');
                 }
                 const hostTotal = hostSchoolTotal(hostPapers, savedActiveList ?? inferRecordedHostPapers(hostPapers));
                 const hostPaperExamIds = mergeHostPaperExamIds(
@@ -3773,7 +3789,6 @@ function ReportBuilderInner() {
         setPaperMaxOverrides({});
         setHostPaperScope('auto');
         setImportedClassEntries(null);
-        setParentNotifySummary(null);
         setClassFilter('');
         setGradeFilter('');
         setSearch('');
@@ -4590,7 +4605,7 @@ function ReportBuilderInner() {
                                                     key={c.id}
                                                     type="button"
                                                     onClick={() => {
-                                                        const nextPid = c.program_id || sessionProgramId || programs[0]?.id || '';
+                                                        const nextPid = c.program_id || sessionProgramId || '';
                                                         if (nextPid) setSessionProgramId(nextPid);
                                                         const suggestedMilestones = getMilestoneSuggestions(c.title || '').slice(0, 2);
                                                         setSessionConfig((s) => ({
@@ -5222,7 +5237,7 @@ function ReportBuilderInner() {
                                                         : 'text-muted-foreground hover:text-foreground'
                                                         }`}
                                                 >
-                                                    Fast Class Sheet
+                                                    Whole class
                                                 </button>
                                                 <button
                                                     type="button"
@@ -5232,55 +5247,16 @@ function ReportBuilderInner() {
                                                         : 'text-muted-foreground hover:text-foreground'
                                                         }`}
                                                 >
-                                                    Student Cards
+                                                    One by one
                                                 </button>
                                             </div>
                                             {classPublishedCount > 0 && sessionConfig.class_id && sessionConfig.report_term && sessionConfig.report_period && (
-                                                <button
-                                                    type="button"
-                                                    disabled={notifyingParents}
-                                                    onClick={async () => {
-                                                        if (notifyingParents) return;
-                                                        setNotifyingParents(true);
-                                                        setParentNotifySummary(null);
-                                                        try {
-                                                            const res = await apiFetch('/api/progress-reports/notify-parents', {
-                                                                method: 'POST',
-                                                                headers: { 'Content-Type': 'application/json' },
-                                                                body: JSON.stringify({
-                                                                    classId: sessionConfig.class_id,
-                                                                    term: sessionConfig.report_term,
-                                                                    period: sessionConfig.report_period,
-                                                                }),
-                                                            });
-                                                            const j = await res.json().catch(() => ({}));
-                                                            if (!res.ok) {
-                                                                setParentNotifySummary(j.error || 'Could not notify parents.');
-                                                            } else {
-                                                                const parts: string[] = [];
-                                                                if (j.emailQueued) parts.push(`${j.emailQueued} email${j.emailQueued === 1 ? '' : 's'}`);
-                                                                if (j.whatsappQueued) parts.push(`${j.whatsappQueued} WhatsApp`);
-                                                                if (j.inAppCreated) parts.push(`${j.inAppCreated} portal alert${j.inAppCreated === 1 ? '' : 's'}`);
-                                                                const channelText = parts.length > 0 ? ` (${parts.join(', ')})` : '';
-                                                                const missingText = j.noContacts > 0
-                                                                    ? ` · ${j.noContacts} student${j.noContacts === 1 ? '' : 's'} missing parent contact`
-                                                                    : '';
-                                                                setParentNotifySummary(
-                                                                    j.notified > 0
-                                                                        ? `✓ Queued parent alerts for ${j.notified} published report${j.notified === 1 ? '' : 's'}${channelText}${missingText}.`
-                                                                        : j.message || `No parent contacts found for the ${classPublishedCount} published report${classPublishedCount === 1 ? '' : 's'}.`,
-                                                                );
-                                                            }
-                                                        } catch {
-                                                            setParentNotifySummary('Network error while notifying parents. Please try again.');
-                                                        } finally {
-                                                            setNotifyingParents(false);
-                                                        }
-                                                    }}
-                                                    className="inline-flex min-h-10 items-center gap-1.5 rounded-xl bg-indigo-700 hover:bg-indigo-800 px-3.5 py-2 text-xs font-black text-white shadow-sm transition-colors disabled:opacity-50 touch-manipulation"
+                                                <Link
+                                                    href={classParentsHref(sessionConfig.class_id)}
+                                                    className="inline-flex min-h-10 items-center rounded-xl bg-emerald-700 px-3.5 py-2 text-xs font-black text-white hover:bg-emerald-800"
                                                 >
-                                                    <span>{notifyingParents ? 'Notifying Parents…' : `Notify Parents (${classPublishedCount})`}</span>
-                                                </button>
+                                                    Send to parents ({classPublishedCount})
+                                                </Link>
                                             )}
                                             {(() => {
                                                 const nextPending = classRoster.find((stu) => !reportedIds.has(stu.id));
@@ -5292,24 +5268,12 @@ function ReportBuilderInner() {
                                                         onClick={() => void selectStudent(nextPending as PortalUser, nextIdx >= 0 ? nextIdx : 0)}
                                                         className="inline-flex min-h-10 items-center gap-1.5 rounded-xl bg-primary px-3.5 py-2 text-xs font-black text-primary-foreground shadow-sm hover:opacity-95 transition-opacity touch-manipulation"
                                                     >
-                                                        <span>{classPublishedCount === 0 ? 'Grade One-by-One' : `Next Ungraded (${classRoster.length - classPublishedCount} left)`} →</span>
+                                                        <span>{`Next learner (${classRoster.length - classPublishedCount} left)`} →</span>
                                                     </button>
                                                 );
                                             })()}
                                         </div>
                                     </div>
-                                    {parentNotifySummary && (
-                                        <div className="mt-2.5 flex items-center justify-between gap-2 rounded-lg border border-indigo-500/30 bg-indigo-500/10 px-3 py-2 text-xs font-bold text-indigo-900 dark:text-indigo-200">
-                                            <span>{parentNotifySummary}</span>
-                                            <button
-                                                type="button"
-                                                onClick={() => setParentNotifySummary(null)}
-                                                className="shrink-0 text-[11px] font-black underline opacity-80 hover:opacity-100"
-                                            >
-                                                Dismiss
-                                            </button>
-                                        </div>
-                                    )}
                                 </div>
                             )}
 
@@ -6309,19 +6273,9 @@ function ReportBuilderInner() {
                                                                         onClick={() => {
                                                                             setHostPaperScope(presetScope);
                                                                             setPaperMaxOverrides(preset.maxByKind);
+                                                                            rememberSplit({ classId: sessionConfig.class_id, schoolId: sessionConfig.school_id }, splitFromPreset(preset));
                                                                             setStudentStats((prev) => {
-                                                                                const nextHostPapers: HostPaperMarks = {
-                                                                                    first_test: null,
-                                                                                    second_test: null,
-                                                                                    examination: null,
-                                                                                };
-                                                                                for (const kind of preset.papers) {
-                                                                                    const ceiling = preset.maxByKind[kind] ?? SUGGESTED_HOST_PAPER_MAX[kind];
-                                                                                    const existingEarned = prev.hostPapers[kind]?.earned;
-                                                                                    if (existingEarned != null) {
-                                                                                        nextHostPapers[kind] = markFromEarned(Math.min(existingEarned, ceiling), ceiling);
-                                                                                    }
-                                                                                }
+                                                                                const nextHostPapers = convertPapers(prev.hostPapers, splitFromPreset(preset));
                                                                                 const nextTotal = hostSchoolTotal(nextHostPapers, preset.papers);
                                                                                 return {
                                                                                     ...prev,

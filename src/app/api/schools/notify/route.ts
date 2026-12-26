@@ -61,6 +61,7 @@ export async function POST(request: Request) {
     }
 
     await notificationsService.sendExternalEmail({
+      automated: false, // A member of staff pressed send.
       to:        email,
       subject,
       html,

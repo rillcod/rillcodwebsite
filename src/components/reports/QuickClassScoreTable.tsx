@@ -15,13 +15,14 @@ import {
   hostSchoolTotal,
   inferRecordedHostPapers,
   markFromEarned,
-  parseActiveHostPapers,
   type HostPaperMarks,
 } from '@/lib/academic/host-marks';
 import { deriveProgressReportResult, isUnsetScore, parseOptionalScore } from '@/lib/reports/score';
 import { isStaleAcademicSession } from '@/lib/reports/academic-period';
 import { resolveReportClassIdentity } from '@/lib/reports/class-identity';
 import { buildSmartStudentRemarks, remarkBand } from '@/lib/reports/smart-remarks';
+import { convertPapers, DEFAULT_SPLIT, recallSplit, rememberSplit, sameSplit, splitFromPreset, splitOfClass, type MarkSplit } from '@/lib/reports/mark-split';
+import { keepUnsavedMarks, restoreUnsavedMarks } from '@/lib/reports/unsaved-marks';
 import { habitWordsFromScores } from '@/lib/reports/learning-habits';
 import type { ParsedMarkSheetEntry } from '@/lib/reports/office-printables';
 import { TermReadinessStrip } from '@/components/reports/TermReadinessStrip';
@@ -126,6 +127,11 @@ export function QuickClassScoreTable({
 
   const studentIdsKey = useMemo(() => students.map((s) => s.id).join(','), [students]);
   const lastScoreContextRef = useRef<string>('');
+  const keepKey = [sessionConfig.class_id || studentIdsKey, sessionConfig.report_term, sessionConfig.report_period, sessionConfig.course_id].join('|');
+  const splitRef = useRef<MarkSplit>(DEFAULT_SPLIT);
+  splitRef.current = { mode: paperMode, t1: t1Max, t2: t2Max, exam: exMax };
+  /** Learners whose marks were typed earlier, never saved, and put back just now. */
+  const [putBack, setPutBack] = useState(0);
 
   useEffect(() => {
     let cancelled = false;
@@ -153,21 +159,24 @@ export function QuickClassScoreTable({
           .order('updated_at', { ascending: false });
         if (sessionConfig.report_term) q = q.eq('report_term', sessionConfig.report_term);
         if (sessionConfig.report_period) q = q.eq('report_period', sessionConfig.report_period);
-        if (sessionConfig.course_id) q = q.eq('course_id', sessionConfig.course_id);
-        const { data } = await q;
+        // A result saved without a course still belongs to this class: hiding it made teachers enter it twice.
+        if (sessionConfig.course_id) q = q.or(`course_id.eq.${sessionConfig.course_id},course_id.is.null`);
+        const { data, error } = await q;
         if (cancelled) return;
+        if (error) {
+          setTableError('Saved marks could not be loaded, so nothing is shown. Check your network and open this page again before typing.');
+          return;
+        }
+        setTableError('');
 
         const latestByStudent: Record<string, any> = {};
-        for (const r of data ?? []) {
+        const thisCourseFirst = [...(data ?? [])].sort((a, b) => Number(b.course_id === sessionConfig.course_id) - Number(a.course_id === sessionConfig.course_id));
+        for (const r of thisCourseFirst) {
           if (r.student_id && !latestByStudent[r.student_id]) {
             latestByStudent[r.student_id] = r;
           }
         }
 
-        let detectedT1Max = 20;
-        let detectedT2Max = 20;
-        let detectedExMax = 60;
-        let detectedMode: 'three_papers' | 'one_test_exam' | 'exam_only' = 'three_papers';
         // Older reports hold one figure for all tests, not two separate papers. When the
         // whole class is like that, open it as Tests out of 40 and Exam out of 60, so the
         // combined figure is never shown as if it were the First Test alone.
@@ -175,35 +184,28 @@ export function QuickClassScoreTable({
         const olderStyleClass = scoreAuthority !== 'host_school'
           && classReports.some((r) => !isUnsetScore(r.engagement_metrics?.assessment_score))
           && classReports.every((r) => Object.values(hostPapersFromMetrics(r.engagement_metrics ?? {})).every((mark) => !mark));
-        if (olderStyleClass) {
-          detectedT1Max = 40;
-          detectedMode = 'one_test_exam';
-        }
+        const where = { classId: sessionConfig.class_id, schoolId: sessionConfig.school_id };
+        const classSplit: MarkSplit = olderStyleClass
+          ? { mode: 'one_test_exam', t1: 40, t2: 20, exam: 60 }
+          : splitOfClass(classReports) ?? recallSplit(where) ?? DEFAULT_SPLIT;
+        const rowsIn = (split: MarkSplit) => {
         const nextRows: Record<string, RowDraft> = {};
 
         for (const stu of students) {
           const existing = latestByStudent[stu.id] ?? null;
           const em = existing?.engagement_metrics ?? {};
           const storedPapers = existing ? hostPapersFromMetrics(em) : emptyHostPaperMarks();
-          if (storedPapers.first_test?.max) detectedT1Max = storedPapers.first_test.max;
-          if (storedPapers.second_test?.max) detectedT2Max = storedPapers.second_test.max;
-          if (storedPapers.examination?.max) detectedExMax = storedPapers.examination.max;
-          if (Array.isArray(em.active_papers) && em.active_papers.length > 0) {
-            const activeKinds = parseActiveHostPapers(em);
-            if (activeKinds.length === 1 && activeKinds[0] === 'examination') detectedMode = 'exam_only';
-            else if (activeKinds.length === 2 && !activeKinds.includes('second_test')) detectedMode = 'one_test_exam';
-          }
-
-          let t1 = storedPapers.first_test ? String(storedPapers.first_test.earned) : '';
-          const t2 = storedPapers.second_test ? String(storedPapers.second_test.earned) : '';
-          let exam = storedPapers.examination ? String(storedPapers.examination.earned) : '';
+          const papers = convertPapers(storedPapers, split);
+          let t1 = papers.first_test ? String(papers.first_test.earned) : '';
+          const t2 = papers.second_test ? String(papers.second_test.earned) : '';
+          let exam = papers.examination ? String(papers.examination.earned) : '';
 
           if (!t1 && !t2 && !exam && existing && scoreAuthority !== 'host_school') {
             if (!isUnsetScore(em.assessment_score)) {
-              t1 = String(Math.round((Number(em.assessment_score) * detectedT1Max) / 100));
+              t1 = String(Math.round((Number(em.assessment_score) * split.t1) / 100));
             }
             if (!isUnsetScore(existing.theory_score)) {
-              exam = String(Math.round((Number(existing.theory_score) * detectedExMax) / 100));
+              exam = String(Math.round((Number(existing.theory_score) * split.exam) / 100));
             }
           }
 
@@ -221,13 +223,26 @@ export function QuickClassScoreTable({
           };
         }
 
-        setPaperMode(detectedMode);
-        setT1Max(detectedT1Max);
-        setT2Max(detectedT2Max);
-        setExMax(detectedExMax);
+          return nextRows;
+        };
+
+        // A quiet refresh keeps the split on the screen, so typed marks never change meaning.
+        const base = isSameContext ? splitRef.current : classSplit;
+        let nextRows = rowsIn(base);
+        let kept: { rows: Record<string, RowDraft>; count: number; scale?: MarkSplit } = isSameContext ? { rows: nextRows, count: 0 } : restoreUnsavedMarks(keepKey, nextRows);
+        if (kept.scale && !sameSplit(kept.scale, base)) {
+          nextRows = rowsIn(kept.scale);
+          kept = restoreUnsavedMarks(keepKey, nextRows);
+        }
+        const split = kept.scale ?? base;
+        setPaperMode(split.mode);
+        setT1Max(split.t1);
+        setT2Max(split.t2);
+        setExMax(split.exam);
+        setPutBack(kept.count);
         lastScoreContextRef.current = contextKey;
         setRowsById((prev) => {
-          if (!isSameContext) return nextRows;
+          if (!isSameContext) return kept.rows;
           // Preserve any unsaved dirty edits during a silent background refresh
           const merged: Record<string, RowDraft> = { ...nextRows };
           for (const [sid, cur] of Object.entries(prev)) {
@@ -244,6 +259,34 @@ export function QuickClassScoreTable({
       cancelled = true;
     };
   }, [studentIdsKey, sessionConfig.report_term, sessionConfig.report_period, sessionConfig.course_id, scoreAuthority]);
+
+  /** Everything already typed is rewritten in the new split, then saved with the class as usual. */
+  const chooseSplit = (to: MarkSplit) => {
+    const from = splitRef.current;
+    if (sameSplit(from, to)) return;
+    const mark = (value: string, max: number) => (value.trim() === '' ? null : markFromEarned(Number(value), max));
+    setRowsById((prev) => Object.fromEntries(Object.entries(prev).map(([id, row]) => {
+      const next = convertPapers({
+        first_test: from.mode === 'exam_only' ? null : mark(row.t1, from.t1),
+        second_test: from.mode === 'three_papers' ? mark(row.t2, from.t2) : null,
+        examination: mark(row.exam, from.exam),
+      }, to);
+      const text = { t1: next.first_test ? String(next.first_test.earned) : '', t2: next.second_test ? String(next.second_test.earned) : '', exam: next.examination ? String(next.examination.earned) : '' };
+      const hasMarks = Boolean(text.t1 || text.t2 || text.exam);
+      return [id, { ...row, ...text, dirty: row.dirty || (hasMarks && !row.existingReport?.is_published) }];
+    })));
+    setPaperMode(to.mode);
+    setT1Max(to.t1);
+    setT2Max(to.t2);
+    setExMax(to.exam);
+    rememberSplit({ classId: sessionConfig.class_id, schoolId: sessionConfig.school_id }, to);
+  };
+
+  // Phones close a page without asking when another app needs the room.
+  useEffect(() => {
+    if (loadingExisting || Object.keys(rowsById).length === 0) return;
+    keepUnsavedMarks(keepKey, rowsById, { mode: paperMode, t1: t1Max, t2: t2Max, exam: exMax });
+  }, [keepKey, loadingExisting, rowsById, paperMode, t1Max, t2Max, exMax]);
 
   // Apply multi-student imported score entries whenever a file is uploaded
   useEffect(() => {
@@ -382,20 +425,32 @@ export function QuickClassScoreTable({
       return;
     }
 
+    if (publish) {
+      // Half the marks can still work out as an A, and parents are told as soon as it is published.
+      const partly = targets.filter((s) => activeCoreCols.some((col) => !rowsById[s.id]?.[col]?.trim()));
+      if (partly.length > 0) {
+        const names = partly.slice(0, 5).map((s) => s.full_name || 'Unnamed').join(', ');
+        const more = partly.length > 5 ? ` and ${partly.length - 5} more` : '';
+        if (!window.confirm(`A test or exam mark is empty for ${names}${more}.\n\nPublish anyway? Parents will see the result without it.`)) return;
+      }
+    }
+
     setBatchBusy(publish ? 'publish' : 'save');
+    setPutBack(0);
     setTableError('');
     const publishedIds: string[] = [];
     const draftedIds: string[] = [];
     let failCount = 0;
     let firstError = '';
 
-    for (let i = 0; i < targets.length; i += 1) {
-      const stu = targets[i];
+    let done = 0;
+    const word = publish ? 'Publishing' : 'Saving';
+    setProgressText(`${word} ${targets.length}…`);
+    const saveOne = async (stu: QuickClassStudent) => {
       const draft = rowsById[stu.id];
       const preview = computeRowPreview(draft);
-      if (!draft || preview.overall === null || !preview.grade) continue;
+      if (!draft || preview.overall === null || !preview.grade) return;
 
-      setProgressText(`${publish ? 'Publishing' : 'Saving'} ${i + 1} of ${targets.length} (${stu.full_name || 'Student'})…`);
 
       const existing = draft.existingReport;
       const existingEm = existing?.engagement_metrics ?? {};
@@ -502,16 +557,18 @@ export function QuickClassScoreTable({
       };
 
       try {
-        const res = await fetch('/api/progress-reports', {
+        // A saved draft nobody touched is published exactly as it was saved.
+        const asSaved = publish && !draft.dirty && Boolean(existing?.id);
+        const res = asSaved ? null : await fetch('/api/progress-reports', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify(payload),
         });
-        const json = await res.json().catch(() => ({}));
-        if (!res.ok) {
+        const json = res ? await res.json().catch(() => ({})) : { data: existing };
+        if (res && !res.ok) {
           failCount += 1;
           if (!firstError) firstError = json.error || `Could not save ${stu.full_name}`;
-          continue;
+          return;
         }
         const savedRow = json.data ?? existing;
         const savedId = savedRow?.id;
@@ -531,7 +588,7 @@ export function QuickClassScoreTable({
             failCount += 1;
             draftedIds.push(stu.id);
             if (!firstError) firstError = pubJson.error || `Saved draft for ${stu.full_name}, but publish failed`;
-            continue;
+            return;
           }
           publishedIds.push(stu.id);
           setRowsById((prev) => ({
@@ -557,7 +614,17 @@ export function QuickClassScoreTable({
         failCount += 1;
         if (!firstError) firstError = err?.message || 'Network error while saving';
       }
-    }
+    };
+
+    // A few at a time: one by one kept a teacher with 40 learners waiting, all together would flood the server.
+    const queue = [...targets];
+    await Promise.all(Array.from({ length: Math.min(4, queue.length) }, async () => {
+      for (let stu = queue.shift(); stu; stu = queue.shift()) {
+        await saveOne(stu);
+        done += 1;
+        setProgressText(`${word}: ${done} of ${targets.length} done`);
+      }
+    }));
 
     setBatchBusy(null);
     setProgressText('');
@@ -837,10 +904,10 @@ export function QuickClassScoreTable({
       {/* Row 1: Compact Header + Primary Actions only (no cluttered max inputs) */}
       <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border bg-primary/5 px-3 py-2.5">
         <div className="min-w-0">
-          <p className="text-xs font-black uppercase tracking-wider text-foreground truncate">
-            Fast Class Score Sheet · {students.length}
+          <p className="text-sm font-black text-foreground truncate">
+            {students.length} learners
           </p>
-          <p className="text-[11px] text-muted-foreground truncate">
+          <p className="text-xs text-muted-foreground">
             <strong>
               {paperMode === 'exam_only'
                 ? `Exam /${exMax}`
@@ -848,7 +915,10 @@ export function QuickClassScoreTable({
                   ? `Test /${t1Max} + Exam /${exMax}`
                   : `1st /${t1Max} + 2nd /${t2Max} + Exam /${exMax}`}
             </strong>
-            <span className="hidden sm:inline"> · Press Enter / Arrows to jump</span>
+            {' '}
+            <button type="button" onClick={() => setShowCustomMax((v) => !v)} aria-expanded={showCustomMax} className="min-h-8 px-1 font-bold text-primary underline">
+              {showCustomMax ? 'Close' : 'Change'}
+            </button>
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
@@ -856,29 +926,29 @@ export function QuickClassScoreTable({
             type="button"
             disabled={autoFilling || Boolean(batchBusy) || loadingExisting}
             onClick={() => void runAutoFillRecorded(false)}
-            className="inline-flex min-h-8 items-center gap-1 rounded-lg bg-primary px-2.5 py-1 font-black text-primary-foreground shadow-sm hover:opacity-95 disabled:opacity-50 touch-manipulation"
+            className="inline-flex min-h-10 items-center gap-1 rounded-lg bg-primary px-2.5 py-1 font-black text-primary-foreground shadow-sm hover:opacity-95 disabled:opacity-50 touch-manipulation"
             title="Pull recorded CBT exams, written tests, assignments & attendance into blank cells without touching manual entries"
           >
-            <span>{autoFilling ? 'Syncing…' : '✨ Auto-Fill CBT'}</span>
+            <span>{autoFilling ? 'Filling…' : 'Fill from marked work'}</span>
           </button>
-          <button
+          {savedDraftCount > 0 && <button
             type="button"
             disabled={autoFilling || Boolean(batchBusy) || loadingExisting}
             onClick={() => void runAutoFillRecorded(true)}
-            className="inline-flex min-h-8 items-center gap-1 rounded-lg border border-sky-500/40 bg-sky-500/10 px-2.5 py-1 font-black text-sky-800 dark:text-sky-200 hover:bg-sky-500/20 disabled:opacity-50 touch-manipulation"
+            className="inline-flex min-h-10 items-center gap-1 rounded-lg border border-sky-500/40 bg-sky-500/10 px-2.5 py-1 font-black text-sky-800 dark:text-sky-200 hover:bg-sky-500/20 disabled:opacity-50 touch-manipulation"
             title="Overwrite unlocked draft marks with the latest live CBT exam and classwork scores"
           >
-            <span>↻ Re-Sync All</span>
-          </button>
+            <span>Fill again</span>
+          </button>}
           <button
             type="button"
             onClick={() => setShowActivities((v) => !v)}
-            className={`inline-flex min-h-8 items-center gap-1 rounded-lg border px-2.5 py-1 font-black transition-colors touch-manipulation ${showActivities
+            className={`inline-flex min-h-10 items-center gap-1 rounded-lg border px-2.5 py-1 font-black transition-colors touch-manipulation ${showActivities
               ? 'border-primary/40 bg-primary/15 text-primary'
               : 'border-border bg-card text-muted-foreground hover:text-foreground'
               }`}
           >
-            <span>{showActivities ? '− Habits' : '+ Habits'}</span>
+            <span>{showActivities ? 'Hide classwork' : 'Add classwork'}</span>
           </button>
           {savedDraftCount > 0 && (
             <button
@@ -887,19 +957,19 @@ export function QuickClassScoreTable({
                 setLockSavedRows((v) => !v);
                 setUnlockedIds(new Set());
               }}
-              className={`inline-flex min-h-8 items-center gap-1 rounded-lg border px-2.5 py-1 font-black transition-colors touch-manipulation ${lockSavedRows
+              className={`inline-flex min-h-10 items-center gap-1 rounded-lg border px-2.5 py-1 font-black transition-colors touch-manipulation ${lockSavedRows
                 ? 'border-emerald-600/40 bg-emerald-500/15 text-emerald-800 dark:text-emerald-200'
                 : 'border-amber-500/40 bg-amber-500/15 text-amber-900 dark:text-amber-200'
                 }`}
             >
-              <span>{lockSavedRows ? '🔒 Locked' : '🔓 Unlocked'}</span>
+              <span>{lockSavedRows ? 'Edit saved marks' : 'Lock saved marks'}</span>
             </button>
           )}
         </div>
       </div>
 
-      {/* Row 2: 1-Tap Scale Presets + optional Custom Max toggle */}
-      <div className="flex flex-wrap items-center justify-between gap-1.5 border-b border-border bg-card px-3 py-2 text-[11px]">
+      {/* How the marks are shared out, only when someone wants to change it */}
+      {showCustomMax && <div className="flex flex-wrap items-center justify-between gap-1.5 border-b border-border bg-card px-3 py-2 text-[11px]">
         <div className="flex flex-wrap items-center gap-1.5">
           {HOST_PAPER_SCALE_PRESETS.map((preset) => {
             const isSelected =
@@ -910,22 +980,8 @@ export function QuickClassScoreTable({
               <button
                 key={preset.id}
                 type="button"
-                onClick={() => {
-                  if (preset.papers.length === 3) {
-                    setPaperMode('three_papers');
-                    setT1Max(preset.maxByKind.first_test ?? 20);
-                    setT2Max(preset.maxByKind.second_test ?? 20);
-                    setExMax(preset.maxByKind.examination ?? 60);
-                  } else if (preset.papers.length === 2) {
-                    setPaperMode('one_test_exam');
-                    setT1Max(preset.maxByKind.first_test ?? 30);
-                    setExMax(preset.maxByKind.examination ?? 70);
-                  } else {
-                    setPaperMode('exam_only');
-                    setExMax(preset.maxByKind.examination ?? 100);
-                  }
-                }}
-                className={`min-h-7 rounded-lg px-2.5 py-1 text-[10px] font-black transition-colors touch-manipulation ${
+                onClick={() => chooseSplit(splitFromPreset(preset))}
+                className={`min-h-10 rounded-lg px-3 text-xs font-black transition-colors touch-manipulation ${
                   isSelected
                     ? 'bg-primary text-primary-foreground shadow-sm'
                     : 'border border-border bg-background text-foreground hover:border-primary/50 hover:text-primary'
@@ -935,13 +991,6 @@ export function QuickClassScoreTable({
               </button>
             );
           })}
-          <button
-            type="button"
-            onClick={() => setShowCustomMax((v) => !v)}
-            className="min-h-7 rounded-lg border border-border/80 bg-muted/30 px-2 py-1 text-[10px] font-bold text-muted-foreground hover:text-foreground touch-manipulation"
-          >
-            {showCustomMax ? 'Hide Max' : 'Custom'}
-          </button>
         </div>
         {showCustomMax && (
           <div className="flex flex-wrap items-center gap-1.5 pt-1 w-full sm:w-auto sm:pt-0">
@@ -984,7 +1033,7 @@ export function QuickClassScoreTable({
             </label>
           </div>
         )}
-      </div>
+      </div>}
 
       {/* 1-Glance End-of-Term Readiness Strip + Filter Pills + Search */}
       <TermReadinessStrip
@@ -1003,6 +1052,12 @@ export function QuickClassScoreTable({
         onChangeSearch={setSearchQuery}
         showSearch={students.length > 6}
       />
+
+      {putBack > 0 && (
+        <p role="status" className="border-b border-border bg-primary/5 px-3 py-2 text-sm text-foreground">
+          Marks you typed for {putBack} {putBack === 1 ? 'learner' : 'learners'} were not saved last time. They are back. Tap Save.
+        </p>
+      )}
 
       {tableError && (
         <div className="border-b border-rose-500/30 bg-rose-500/10 px-3 py-2 text-xs font-bold text-rose-700 dark:text-rose-300">
@@ -1048,7 +1103,7 @@ export function QuickClassScoreTable({
                       <button
                         type="button"
                         onClick={() => onOpenStudent(stu)}
-                        className="text-left text-xs font-black text-foreground hover:text-primary truncate block max-w-full"
+                        className="block min-h-9 max-w-full truncate text-left text-sm font-black text-foreground hover:text-primary"
                       >
                         {rowIdx + 1}. {stu.full_name || 'Unnamed'}
                       </button>
@@ -1082,15 +1137,15 @@ export function QuickClassScoreTable({
                       )}
                       {isPublished ? (
                         <span className="rounded border border-emerald-500/30 bg-emerald-500/15 px-1.5 py-0.5 text-[10px] font-black text-emerald-700 dark:text-emerald-300">
-                          🔒 Done
+                          Published
                         </span>
                       ) : isSavedDraft && !draft?.dirty ? (
                         <button
                           type="button"
                           onClick={() => toggleRowUnlock(stu.id)}
-                          className="rounded border border-amber-500/35 bg-amber-500/15 px-2 py-0.5 text-[10px] font-black text-amber-800 dark:text-amber-300"
+                          className="min-h-9 rounded-lg border border-amber-500/35 bg-amber-500/15 px-3 text-xs font-black text-amber-800 dark:text-amber-300"
                         >
-                          {rowLocked ? '🔒 Unlock' : '🔓 Lock'}
+                          {rowLocked ? 'Edit' : 'Lock'}
                         </button>
                       ) : null}
                     </div>
@@ -1106,7 +1161,7 @@ export function QuickClassScoreTable({
                       const max = col === 't1' ? t1Max : col === 't2' ? t2Max : exMax;
                       return (
                         <label key={col} className="block">
-                          <span className="mb-1 block text-[10px] font-bold text-muted-foreground">{label}</span>
+                          <span className="mb-1 block text-xs font-bold text-muted-foreground">{label}</span>
                           <input
                             type="text"
                             inputMode="numeric"
@@ -1131,7 +1186,7 @@ export function QuickClassScoreTable({
                                 }
                               }
                             }}
-                            className="h-10 w-full min-w-0 rounded-lg border border-border bg-background text-center text-base font-black text-foreground focus:border-primary focus:outline-none disabled:opacity-55 tabular-nums touch-manipulation"
+                            className="h-12 w-full min-w-0 rounded-lg border border-border bg-background text-center text-lg font-black text-foreground focus:border-primary focus:outline-none disabled:opacity-55 tabular-nums touch-manipulation"
                           />
                         </label>
                       );
@@ -1155,7 +1210,7 @@ export function QuickClassScoreTable({
                             value={draft ? draft[f.col] : ''}
                             placeholder="—"
                             onChange={(e) => updateCell(stu.id, f.col, e.target.value, 100)}
-                            className="h-8 w-full rounded-lg border border-border bg-background text-center text-xs font-bold text-foreground focus:border-primary focus:outline-none disabled:opacity-55 tabular-nums"
+                            className="h-11 w-full rounded-lg border border-border bg-background text-center text-base font-bold text-foreground focus:border-primary focus:outline-none disabled:opacity-55 tabular-nums"
                           />
                         </label>
                       ))}
@@ -1291,7 +1346,7 @@ export function QuickClassScoreTable({
                       <td className="px-2.5 py-1.5 text-right">
                         {isPublished ? (
                           <span className="inline-block rounded border border-emerald-500/30 bg-emerald-500/15 px-2 py-0.5 text-[10px] font-black uppercase text-emerald-700 dark:text-emerald-300">
-                            🔒 Published
+                            Published
                           </span>
                         ) : draft?.dirty ? (
                           <span className="inline-block rounded border border-primary/30 bg-primary/15 px-2 py-0.5 text-[10px] font-black uppercase text-primary">
@@ -1304,7 +1359,7 @@ export function QuickClassScoreTable({
                             title={rowLocked ? 'Tap to unlock and edit this saved draft' : 'Tap to lock this row'}
                             className="inline-flex items-center gap-1 rounded border border-amber-500/35 bg-amber-500/15 px-2 py-0.5 text-[10px] font-black uppercase text-amber-800 dark:text-amber-300 hover:bg-amber-500/25"
                           >
-                            <span>{rowLocked ? '🔒 Draft' : '🔓 Edit'}</span>
+                            <span>{rowLocked ? 'Draft · edit' : 'Lock'}</span>
                           </button>
                         ) : (
                           <span className="text-[10px] font-semibold text-muted-foreground">Pending</span>
@@ -1321,24 +1376,24 @@ export function QuickClassScoreTable({
 
       <div className="sticky bottom-0 z-20 flex flex-wrap items-center justify-between gap-2 border-t border-border bg-card/95 backdrop-blur px-3 py-2.5">
         <span className="text-[11px] sm:text-xs font-semibold text-muted-foreground min-w-0 truncate">
-          {progressText || `${actionableStudents.length} unsaved · ${publishableStudents.length} ready`}
+          {progressText || actionableStudents.length > 0 ? `${actionableStudents.length} not saved yet` : publishableStudents.length > 0 ? 'Saved. Publish when the marks are right.' : ''}
         </span>
         <div className="flex items-center gap-2 w-full sm:w-auto">
           <button
             type="button"
             disabled={Boolean(batchBusy) || actionableStudents.length === 0}
             onClick={() => void runBatchSave(false)}
-            className="inline-flex min-h-10 flex-1 sm:flex-none items-center justify-center gap-1.5 rounded-xl border border-border bg-background px-3 py-1.5 text-xs font-black text-foreground hover:bg-muted disabled:opacity-50 touch-manipulation"
+            className="inline-flex min-h-11 flex-1 sm:flex-none items-center justify-center gap-1.5 rounded-xl border border-border bg-background px-3 py-1.5 text-xs font-black text-foreground hover:bg-muted disabled:opacity-50 touch-manipulation"
           >
-            {batchBusy === 'save' ? 'Saving…' : `Save Drafts (${actionableStudents.length})`}
+            {batchBusy === 'save' ? 'Saving…' : `Save (${actionableStudents.length})`}
           </button>
           <button
             type="button"
             disabled={Boolean(batchBusy) || publishableStudents.length === 0}
             onClick={() => void runBatchSave(true)}
-            className="inline-flex min-h-10 flex-1 sm:flex-none items-center justify-center gap-1.5 rounded-xl bg-emerald-700 hover:bg-emerald-800 px-3 py-1.5 text-xs font-black text-white shadow-sm disabled:opacity-50 touch-manipulation"
+            className="inline-flex min-h-11 flex-1 sm:flex-none items-center justify-center gap-1.5 rounded-xl bg-emerald-700 hover:bg-emerald-800 px-3 py-1.5 text-xs font-black text-white shadow-sm disabled:opacity-50 touch-manipulation"
           >
-            {batchBusy === 'publish' ? 'Publishing…' : `Publish All (${publishableStudents.length})`}
+            {batchBusy === 'publish' ? 'Publishing…' : `Publish (${publishableStudents.length})`}
           </button>
         </div>
       </div>

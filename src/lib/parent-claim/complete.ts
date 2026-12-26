@@ -10,6 +10,7 @@ import { upsertResultCheckerLead } from '@/lib/parent-claim/upsert-lead';
 import { harmonizeStudentParentIdentity } from '@/lib/sync/student-parent-identity';
 import { getExistingParentLink, resolveOrCreateStudentRowId } from '@/lib/parents/links';
 import { recordParentClaimAudit } from '@/lib/parent-claim/audit';
+import { phonesMatch } from '@/lib/crm/contact-book';
 
 type Db = SupabaseClient<Database>;
 
@@ -110,8 +111,6 @@ export async function completeParentClaim(admin: Db, studentId: string, details:
     : { data: null };
   if (childStudent) {
     const exEmail = (childStudent.parent_email ?? '').trim().toLowerCase();
-    const exPhone = (childStudent.parent_phone ?? '').replace(/\D/g, '');
-    const inPhone = (phone ?? '').replace(/\D/g, '');
     const existingLink = await getExistingParentLink(admin as any, childStudent.id);
     let linkedParentEmail = '';
     let linkedParentPhone = '';
@@ -122,14 +121,14 @@ export async function completeParentClaim(admin: Db, studentId: string, details:
         .eq('id', existingLink.parentId)
         .maybeSingle();
       linkedParentEmail = (linkedParent?.email ?? '').trim().toLowerCase();
-      linkedParentPhone = (linkedParent?.phone ?? '').replace(/\D/g, '');
+      linkedParentPhone = linkedParent?.phone ?? '';
     }
     const hasParent = Boolean(existingLink || exEmail);
     const matchesExisting =
       (!!exEmail && exEmail === email)
       || (!!linkedParentEmail && linkedParentEmail === email)
-      || (!!exPhone && !!inPhone && exPhone === inPhone)
-      || (!!linkedParentPhone && !!inPhone && linkedParentPhone === inPhone);
+      || phonesMatch(childStudent.parent_phone, phone)
+      || phonesMatch(linkedParentPhone, phone);
     if (hasParent && !matchesExisting) {
       await recordParentClaimAudit(admin, {
         studentId, email, phone, action: 'blocked',

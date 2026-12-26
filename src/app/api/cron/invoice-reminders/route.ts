@@ -23,6 +23,9 @@ import {
   parseBillingAutomationConfig,
   type BillingAutomationConfig,
 } from '@/app/api/billing/automation/config';
+import { isDeliverableExternalEmail } from '@/lib/finance/smart-communication';
+import { getParentsForStudentPortalId } from '@/lib/parents/links';
+import { trueParentContacts } from '@/lib/parents/true-contact';
 import { SMTP_FROM_EMAIL } from '@/config/brand';
 import { deliverNotificationsOnce } from '@/lib/notifications/deliver-once';
 
@@ -107,7 +110,7 @@ async function run(triggeredBy: 'cron' | 'manual') {
   for (const inv of (invoices ?? [])) {
     if (Date.now() > DEADLINE) break;
     const student = inv.portal_users as any;
-    if (!student?.email) { result.skipped++; continue; }
+    if (!student?.id) { result.skipped++; continue; }
 
     // Cycle-linked invoices are reminded by billing-reminders (cycle wins).
     if (await shouldSuppressInvoiceReminder(inv.id)) {
@@ -150,12 +153,20 @@ async function run(triggeredBy: 'cron' | 'manual') {
 
     if (reminderToSend) {
       try {
-        const { html, subject } = buildInvoiceReminderEmail(inv, reminderToSend, { appUrl: APP_URL });
+        // The bill belongs to the parent. The learner's own address is usually a login, not an inbox.
+        const [linked, { data: record }] = await Promise.all([
+          getParentsForStudentPortalId(db as any, student.id),
+          db.from('students').select('parent_name, parent_email, parent_phone').eq('user_id', student.id).limit(1).maybeSingle(),
+        ]);
+        const parents = trueParentContacts(linked, record);
+        const payer = parents.find((p) => isDeliverableExternalEmail(p.email))
+          ?? (isDeliverableExternalEmail(student.email) ? { userId: student.id, name: student.full_name, email: student.email } : null);
+        const { html, subject } = buildInvoiceReminderEmail(inv, reminderToSend, { appUrl: APP_URL, ...(payer?.name ? { recipientName: payer.name } : {}) });
         const { deliverReminder } = await import('@/lib/finance/reminders/orchestrator');
 
         let delivered = false;
 
-        if (config.notify_email) {
+        if (config.notify_email && payer?.email) {
           const emailResult = await deliverReminder({
             stream: 'invoice',
             action: `invoice_reminder_${reminderToSend}`,
@@ -165,8 +176,8 @@ async function run(triggeredBy: 'cron' | 'manual') {
             channel: 'email',
             metadata: { invoice_number: inv.invoice_number },
             deliver: async () => {
-              const sent = await notificationsService.sendEmail(student.id, {
-                to: student.email,
+              const sent = await notificationsService.sendEmail(payer.userId ?? student.id, {
+                to: payer.email!,
                 subject,
                 html,
                 fromName: 'Rillcod Technologies Finance',
@@ -198,13 +209,13 @@ async function run(triggeredBy: 'cron' | 'manual') {
               // reach the parent once and a retry of any of them does not.
               const delivery = await deliverNotificationsOnce(
                 db,
-                [{
-                  user_id: student.id,
+                [...new Set([student.id, ...linked.map((p) => p.id)])].map((userId) => ({
+                  user_id: userId,
                   title: subject,
                   message: `Amount due: ${inv.currency === 'NGN' ? '₦' : inv.currency}${Number(inv.amount ?? 0).toLocaleString()}`,
                   type: reminderToSend === 3 ? 'warning' : 'info',
-                  action_url: '/dashboard/my-payments',
-                }],
+                  action_url: userId === student.id ? '/dashboard/my-payments' : '/dashboard/parent-invoices',
+                })),
                 {
                   sourceType: 'invoice_reminder',
                   sourceId: String(inv.id),

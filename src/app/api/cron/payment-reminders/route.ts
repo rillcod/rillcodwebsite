@@ -9,6 +9,7 @@
  *
  * Auth: cron secret (same scheme as the other cron routes).
  */
+import { assertDispatched } from '@/lib/communication/flood-guard';
 import { NextRequest, NextResponse } from 'next/server';
 import { createClient } from '@supabase/supabase-js';
 import { extractCronSecret, isValidCronSecret } from '@/lib/server/cron-auth';
@@ -238,13 +239,13 @@ async function handle(req: NextRequest) {
             ],
             footerNote: 'rillcod technologies limited • admissions',
           });
-          await notificationsService.sendExternalEmail({
+          assertDispatched(await notificationsService.sendExternalEmail({
             to,
             subject: governedEmail?.subject || `Reminder: ${programmeLabel} balance for ${p.full_name}`,
             html,
             fromName: 'Rillcod Technologies',
             fromEmail: SMTP_FROM_EMAIL,
-          });
+          }));
         },
       });
       if (emailResult.status === 'success') {

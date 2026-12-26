@@ -2,6 +2,7 @@ import { Redis } from '@upstash/redis';
 import { env } from '@/config/env';
 import { resolveUpstashConfig } from '@/lib/redis-config';
 
+import { validateDeliverableAuthEmail } from '@/lib/auth/email-deliverability';
 import { recordDeadLetter } from '@/lib/operations/dead-letter';
 export interface NotificationJob {
     id: string;
@@ -31,6 +32,8 @@ const QUEUE_KEY = 'notification_queue';
 
 export class QueueService {
     async queueNotification(userId: string, type: 'email', payload: any, attempts: number = 0) {
+        // A learner's login address has no inbox. Queueing it only filled the stuck list.
+        if (payload?.to && !validateDeliverableAuthEmail(payload.to, 'signup').ok) return null;
         const job: NotificationJob = {
             id: crypto.randomUUID(),
             userId,

@@ -8,6 +8,7 @@ import {
   unlinkExplicitParentStudentLink,
 } from '@/lib/parents/links';
 import { recordParentClaimAudit } from '@/lib/parent-claim/audit';
+import { canAccessSchool } from '@/lib/auth/school-scope';
 
 export const dynamic = 'force-dynamic';
 
@@ -147,7 +148,7 @@ export async function POST(req: NextRequest) {
   ]);
   if (!parent || parent.role !== 'parent') return NextResponse.json({ error: 'Parent account not found' }, { status: 404 });
   if (!student || student.role !== 'student') return NextResponse.json({ error: 'Student account not found' }, { status: 404 });
-  if (!inScope(profile, (student as any).school_id, (student as any).school_name)) {
+  if (!(await canAccessSchool(profile.id, profile as any, (student as any).school_id))) {
     return NextResponse.json({ error: 'This student is outside your school scope' }, { status: 403 });
   }
 
@@ -155,7 +156,7 @@ export async function POST(req: NextRequest) {
   if (!studentRowId) return NextResponse.json({ error: 'Could not resolve or create a student record' }, { status: 500 });
 
   try {
-    await syncExplicitParentStudentLink(admin as any, parentId, studentRowId);
+    await syncExplicitParentStudentLink(admin as any, parentId, studentRowId, { actorId: profile.id, source: 'staff.links' });
   } catch (e: any) {
     return NextResponse.json(
       { error: e?.message || 'Failed to create link', ...(isParentLinkConflict(e) ? { code: e.code } : {}) },

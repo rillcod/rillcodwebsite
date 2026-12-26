@@ -1,3 +1,4 @@
+import { assertDispatched } from '@/lib/communication/flood-guard';
 import { allRows } from '@/lib/supabase/fetch-all-rows';
 import { NextResponse } from 'next/server';
 import { extractCronSecret, isValidCronSecret } from '@/lib/server/cron-auth';
@@ -427,7 +428,7 @@ async function handleRequest(request: Request) {
               schoolName: schoolName || undefined,
               portalUrl: payUrl,
             });
-            await notificationsService.sendExternalEmail({
+            assertDispatched(await notificationsService.sendExternalEmail({
               to: emailTarget!,
               subject: isOverdue
                 ? `Urgent: Billing Overdue — Action Required (Rillcod Technologies)`
@@ -435,7 +436,7 @@ async function handleRequest(request: Request) {
               html: richHtml,
               fromName: 'Rillcod Technologies Finance',
               fromEmail: SMTP_FROM_EMAIL,
-            });
+            }));
           },
         });
         await db.from('billing_reminder_logs').insert({

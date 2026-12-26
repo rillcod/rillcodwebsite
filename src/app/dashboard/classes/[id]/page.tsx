@@ -42,6 +42,7 @@ import { assessmentExperience, type AssessmentExperience } from '@/lib/academic/
 import { resolveSchoolProgrammePolicy, type SchoolProgrammePolicy } from '@/lib/academic/school-programme-standing';
 
 import { ClassPromotionPanel } from '@/components/classes/ClassPromotionPanel';
+import { ClassParents } from '@/components/classes/ClassParents';
 import { AddLearnersWindow } from '@/components/classes/AddLearnersWindow';
 import type { CarryOver } from '@/components/classes/AddLearners';
 import { ClassListMaker } from '@/components/classes/ClassListMaker';
@@ -115,6 +116,7 @@ export default function ClassDetailPage() {
     if (name) addCarry.current.text = [addCarry.current.text.trim(), name].filter(Boolean).join('\n');
     setAddOpen(true);
   };
+  const [parentsOpen, setParentsOpen] = useState(searchParams.get('parents') === '1');
   const requestedOperation = searchParams.get('operation');
   const requestedCourseId = searchParams.get('course_id');
 
@@ -2694,6 +2696,17 @@ export default function ClassDetailPage() {
                       </div>
                     )}
 
+                    {rosterOpen && isStaff && !selectedHistoryTermId && cls && (
+                      <ClassParents
+                        classId={String(id)}
+                        className={cls.name}
+                        students={currentTermStudents as any[]}
+                        canChange={isStaff}
+                        startOpen={parentsOpen}
+                        onRefresh={() => fetchData({ silent: true })}
+                      />
+                    )}
+
                     {rosterOpen && isStaff && (
                       <IssuedCredentialsCard
                         credentials={issuedCredentials}
@@ -3673,6 +3686,7 @@ export default function ClassDetailPage() {
                   students={confirmedCurrentStudents}
                   assessmentPolicy={assessmentPolicy}
                   resultsActionLabel={assessmentCopy?.resultsAction}
+                  onSendToParents={() => { setParentsOpen(true); selectOperation('roster'); }}
                   onPrintBlankSheet={() => {
                     const sheetStudents = confirmedCurrentStudents.length > 0 ? confirmedCurrentStudents : currentTermStudents;
                     printBlankClassMarkSheet({

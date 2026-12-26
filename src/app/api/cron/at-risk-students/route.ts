@@ -4,8 +4,6 @@ import { notificationsService } from '@/services/notifications.service';
 import { extractCronSecret, isValidCronSecret } from '@/lib/server/cron-auth';
 import { runMonitoredCron } from '@/lib/operations/cron-monitor';
 import { cronInterval } from '@/lib/operations/cron-registry';
-import { fanoutCrons, fanoutFailures } from '@/lib/server/cron-fanout';
-import { alertFanoutFailures } from '@/lib/server/cron-fanout-alerts';
 import { loadTermWindow } from '@/lib/notifications/term-window';
 import { isInAppEmail } from '@/lib/email/rillcod-transactional-email';
 import { loadNeedsHelp } from '@/lib/analytics/needs-help';
@@ -37,7 +35,7 @@ function isDeliverableTeacherEmail(email: string | null | undefined): email is s
  * handed in) and sends each class teacher one list with the reasons.
  *
  * Bulk queries keep it within the 60s cap. Idempotent per teacher per day via the
- * categorised-email guard. Schedule daily (e.g. 07:00) on cron-job.org.
+ * categorised-email guard. Started daily by onboarding-sweep.
  */
 async function handleRequest(req: NextRequest) {
   if (!isValidCronSecret(extractCronSecret(req))) {
@@ -88,37 +86,13 @@ async function handleRequest(req: NextRequest) {
     }
   };
 
-  // Reuse the old scheduler for revenue-protecting recovery while at-risk email is paused.
-  // The onboarding sweep repairs paid registrations and safely fans out integrity work.
+  // Off until someone turns it on. The recovery work this used to start in the meantime
+  // now has its own timers (onboarding-sweep and streak-reminder run every 15 minutes).
   if (process.env.AT_RISK_EMAILS_ENABLED !== 'true') {
-    const recovery = await fanoutCrons(req.url, ['onboarding-sweep', 'streak-reminder']);
-    // Fan-out must not hide a missing run (§12.1): if a child did not succeed, give the day
-    // back so the next scheduler call retries instead of reporting a false success.
-    const failed = fanoutFailures(recovery);
-    if (failed.length) {
-      await releaseDailyGuard(`fan-out failure: ${failed.map(([p, r]) => `${p}=${r}`).join(', ')}`);
-      await alertFanoutFailures(db as any, 'at-risk-students', recovery);
-      return NextResponse.json({
-        success: false,
-        repurposed: true,
-        job: 'registration_and_payment_recovery',
-        recovery,
-        date: today,
-        error: 'One or more recovery jobs did not succeed; the day was released for retry.',
-      });
-    }
-    return NextResponse.json({
-      success: true,
-      repurposed: true,
-      job: 'registration_and_payment_recovery',
-      recovery,
-      date: today,
-    });
+    return NextResponse.json({ success: true, skipped: true, reason: 'teacher_digest_switched_off', date: today });
   }
 
-  // Only the intervention digest is seasonal. The recovery fan-out above deliberately runs
-  // year-round: families register and pay during the holidays, and that work must not pause.
-  // But "no lesson activity in 14 days" is a meaningless risk signal over a term break — it
+  // The digest is seasonal: "no lesson activity in 14 days" is a meaningless risk signal over a term break — it
   // would flag every learner in the school for going on holiday as scheduled.
   try {
     const term = await loadTermWindow(db as any);

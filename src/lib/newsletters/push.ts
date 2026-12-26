@@ -154,7 +154,7 @@ export async function deliverNewsletter(
             automated: true, campaignKey: campaignId || undefined, eventType: 'newsletter', referenceId: newsletterId,
           }),
         ));
-        emailed += results.filter((x) => x.status === 'fulfilled').length;
+        emailed += results.filter((x) => x.status === 'fulfilled' && !x.value.providerMessageId?.startsWith('suppressed:')).length;
       }
     } catch {
       /* email is best-effort — in-app delivery already succeeded */

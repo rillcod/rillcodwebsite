@@ -6,11 +6,7 @@ import { createPortal } from 'react-dom';
 import Link from 'next/link';
 import { useAuth } from '@/contexts/auth-context';
 import {
-  PlusIcon, MagnifyingGlassIcon, AcademicCapIcon,
-  ClockIcon, UserGroupIcon, ChartBarIcon, DocumentTextIcon,
-  EyeIcon, PencilIcon, TrashIcon, BuildingOfficeIcon,
-  ArrowPathIcon, ExclamationTriangleIcon,
-  ClipboardDocumentCheckIcon, ArrowsRightLeftIcon, ChevronDownIcon,
+  PlusIcon, MagnifyingGlassIcon, AcademicCapIcon, UserGroupIcon, DocumentTextIcon, PencilIcon, TrashIcon, BuildingOfficeIcon, ArrowPathIcon, ExclamationTriangleIcon, ArrowsRightLeftIcon, ChevronDownIcon,
 } from '@/lib/icons';
 import { MOBILE_PAGE_BOTTOM } from '@/components/mobile/mobile-styles';
 import { ClassListMaker } from '@/components/classes/ClassListMaker';
@@ -18,12 +14,6 @@ import { isClosedClass as isPutAway } from '@/lib/classes/naming';
 import { getSessionBoundary } from '@/lib/academic/session-scope';
 import { SessionPromotionModal } from '@/components/classes/SessionPromotionModal';
 import { SessionRolloverModal } from '@/components/classes/SessionRolloverModal';
-
-const STATUS_BADGE: Record<string, string> = {
-  active: 'bg-emerald-500/20 text-emerald-600 dark:text-emerald-400 border-emerald-500/30',
-  scheduled: 'bg-amber-500/20 text-amber-600 dark:text-amber-400 border-amber-500/30',
-  completed: 'bg-primary/20 text-primary border-primary/30',
-};
 
 const NEW_CLASS_DAYS = 14;
 
@@ -57,8 +47,6 @@ export default function ClassesPage() {
   const [listMakerOpen, setListMakerOpen] = useState(false);
   const [graduationModalOpen, setGraduationModalOpen] = useState(false);
   const [rolloverModalOpen, setRolloverModalOpen] = useState(false);
-  const [rolloverInitialMode, setRolloverInitialMode] = useState<'confirm' | 'promote'>('confirm');
-  const [rolloverBannerDismissed, setRolloverBannerDismissed] = useState(false);
   const [promotionDue, setPromotionDue] = useState<{
     show_menu: boolean;
     total_due: number;
@@ -244,10 +232,6 @@ export default function ClassesPage() {
     (sum, c) => sum + (typeof c.confirmed_students === 'number' ? c.confirmed_students : (c.current_students ?? 0)),
     0,
   );
-  const totalUnconfirmedStudents = filtered.reduce(
-    (sum, c) => sum + (typeof c.unconfirmed_students === 'number' ? c.unconfirmed_students : 0),
-    0,
-  );
   const needsCleanSlateCount = listed.filter(c => !isPutAway(c) && (c.unconfirmed_students ?? 0) > 0).length;
   const termTotal = pastTerm ? filtered.reduce((sum, c) => sum + (c.term_counts?.[pastTerm.id] ?? 0), 0) : 0;
   const openCount = inUse.length;
@@ -289,7 +273,7 @@ export default function ClassesPage() {
   );
 
   return (
-    <div className={`min-w-0 space-y-8 overflow-x-hidden ${MOBILE_PAGE_BOTTOM}`}>
+    <div className={`min-w-0 space-y-4 overflow-x-hidden sm:space-y-6 ${MOBILE_PAGE_BOTTOM}`}>
 
       {/* Compact Header & Live Summary Bar */}
       <div className="flex flex-col gap-3 rounded-2xl border border-border bg-card p-4 sm:flex-row sm:items-center sm:justify-between shadow-sm">
@@ -298,13 +282,7 @@ export default function ClassesPage() {
           <div className="mt-1 flex flex-wrap items-center gap-x-2.5 gap-y-1 text-xs font-bold text-muted-foreground">
             <span>{pastTerm ? filtered.length : openCount} {(pastTerm ? filtered.length : openCount) === 1 ? 'class' : 'classes'}</span>
             <span className="text-border">·</span>
-            <span className="text-emerald-700 dark:text-emerald-400">{pastTerm ? `${termTotal} learners in ${pastTerm.label}` : `${totalConfirmedStudents} confirmed`}</span>
-            {!pastTerm && totalUnconfirmedStudents > 0 && (
-              <>
-                <span className="text-border">·</span>
-                <span className="text-amber-800 dark:text-amber-300">{totalUnconfirmedStudents} from last term</span>
-              </>
-            )}
+            <span className="text-emerald-700 dark:text-emerald-400">{pastTerm ? `${termTotal} learners in ${pastTerm.label}` : `${totalConfirmedStudents} learners`}</span>
             {programCount > 0 && (
               <>
                 <span className="text-border hidden sm:inline">·</span>
@@ -314,26 +292,6 @@ export default function ClassesPage() {
           </div>
         </div>
         <div className="flex w-full flex-wrap items-center gap-2 sm:w-auto sm:justify-end">
-          {needsCleanSlateCount > 0 && profile?.role !== 'school' && rolloverBannerDismissed && (
-            <button
-              type="button"
-              onClick={() => setRolloverModalOpen(true)}
-              className="inline-flex items-center gap-2 rounded-xl bg-emerald-700 hover:bg-emerald-800 px-4 py-2.5 text-sm font-black text-white shadow-sm transition-colors"
-            >
-              <AcademicCapIcon className="h-4 w-4" />
-              New Session Rollover ({needsCleanSlateCount})
-            </button>
-          )}
-          {classes.length > 0 && (
-            <button
-              type="button"
-              onClick={() => setListMakerOpen(true)}
-              className="inline-flex items-center gap-2 rounded-xl border border-border bg-card px-4 py-2.5 text-sm font-bold text-foreground transition-colors hover:border-primary/50"
-            >
-              <DocumentTextIcon className="h-4 w-4 text-primary" />
-              Print student lists
-            </button>
-          )}
           {listMakerOpen && (
             <ClassListMaker
               classes={(pastTerm ? listed : inUse).map((c) => ({ id: c.id, name: c.name, schoolName: c.schools?.name || c.school_name || '' }))}
@@ -345,7 +303,7 @@ export default function ClassesPage() {
           <div className="relative">
             <button
               onClick={() => setShowMoreMenu(!showMoreMenu)}
-              className="inline-flex items-center gap-2 rounded-xl border border-border bg-card px-4 py-2.5 text-sm font-bold text-foreground transition-colors hover:border-primary/50"
+              className="inline-flex min-h-11 items-center gap-2 rounded-xl border border-border bg-card px-4 text-sm font-bold text-foreground hover:border-primary/50"
             >
               More <ChevronDownIcon className="h-4 w-4" />
             </button>
@@ -357,13 +315,25 @@ export default function ClassesPage() {
                     <span className="text-xs font-black uppercase tracking-wider text-muted-foreground">Class Actions</span>
                     <button type="button" onClick={() => setShowMoreMenu(false)} className="rounded-lg px-2 py-1 text-xs font-black text-muted-foreground hover:bg-muted">Close</button>
                   </div>
+                  {needsCleanSlateCount > 0 && profile?.role !== 'school' && (
+                    <button type="button" onClick={() => { setShowMoreMenu(false); setRolloverModalOpen(true); }} className="flex min-h-11 w-full items-center gap-2.5 rounded-lg px-3 text-left text-sm font-bold text-foreground hover:bg-muted/60">
+                      <AcademicCapIcon className="h-4 w-4 text-primary" />
+                      Check last term&apos;s learners, all classes
+                    </button>
+                  )}
+                  {classes.length > 0 && (
+                    <button type="button" onClick={() => { setShowMoreMenu(false); setListMakerOpen(true); }} className="flex min-h-11 w-full items-center gap-2.5 rounded-lg px-3 text-sm font-bold text-foreground hover:bg-muted/60">
+                      <DocumentTextIcon className="h-4 w-4 text-primary" />
+                      Print class lists
+                    </button>
+                  )}
                   <Link
                     href="/dashboard/classes/transfer-requests"
                     onClick={() => setShowMoreMenu(false)}
                     className="flex items-center gap-2.5 w-full px-3 py-2.5 text-sm font-bold text-foreground rounded-lg hover:bg-muted/60 transition-colors"
                   >
                     <ArrowsRightLeftIcon className="h-4 w-4 text-amber-500" />
-                    Transfer Requests
+                    Requests between teachers
                   </Link>
                   <Link
                     href="/dashboard/classes/transfer"
@@ -371,7 +341,7 @@ export default function ClassesPage() {
                     className="flex items-center gap-2.5 w-full px-3 py-2.5 text-sm font-bold text-foreground rounded-lg hover:bg-muted/60 transition-colors"
                   >
                     <ArrowsRightLeftIcon className="h-4 w-4 text-primary" />
-                    Transfer
+                    Move learners between classes
                   </Link>
                   {profile?.role !== 'school' && (
                     <Link
@@ -380,7 +350,7 @@ export default function ClassesPage() {
                       className="flex items-center gap-2.5 w-full px-3 py-2.5 text-sm font-bold text-foreground rounded-lg hover:bg-muted/60 transition-colors"
                     >
                       <UserGroupIcon className="h-4 w-4 text-emerald-500" />
-                      Bulk Enrol Students
+                      Add learners from a file
                     </Link>
                   )}
                   {(profile?.role === 'admin' || profile?.role === 'school') && (
@@ -398,16 +368,6 @@ export default function ClassesPage() {
                         : 'Promotion setup'}
                     </button>
                   )}
-                  {profile?.role !== 'school' && (
-                    <Link
-                      href="/dashboard/reports/builder"
-                      onClick={() => setShowMoreMenu(false)}
-                      className="flex items-center gap-2.5 w-full px-3 py-2.5 text-sm font-bold text-foreground rounded-lg hover:bg-muted/60 transition-colors"
-                    >
-                      <ChartBarIcon className="h-4 w-4 text-primary" />
-                      Reports
-                    </Link>
-                  )}
                 </div>
               </>
             )}
@@ -418,7 +378,7 @@ export default function ClassesPage() {
               className="inline-flex items-center gap-2 rounded-xl bg-primary px-5 py-2.5 text-sm font-bold text-white shadow-lg shadow-primary/30 transition-colors hover:bg-primary"
             >
               <PlusIcon className="h-4 w-4" />
-              Add Class
+              Add class
             </Link>
           )}
         </div>
@@ -441,65 +401,6 @@ export default function ClassesPage() {
         dueSnapshot={promotionDue}
         onComplete={reloadClasses}
       />
-
-      {/* School-Wide 1-Tap New Session Banner */}
-      {needsCleanSlateCount > 0 && profile?.role !== 'school' && !rolloverBannerDismissed && (
-        <div className="rounded-2xl border-2 border-amber-500/35 bg-amber-500/[0.07] p-4 shadow-sm flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
-          <div className="min-w-0 flex-1">
-            <div className="flex items-center justify-between gap-2">
-              <p className="text-[10px] font-black uppercase tracking-widest text-amber-800 dark:text-amber-300">
-                New Session Rollover
-              </p>
-              <button
-                type="button"
-                onClick={() => setRolloverBannerDismissed(true)}
-                aria-label="Close new session rollover banner"
-                className="inline-flex items-center gap-1 rounded-lg px-2 py-1 text-[11px] font-bold text-muted-foreground hover:bg-muted hover:text-foreground transition-colors lg:hidden"
-              >
-                Close ×
-              </button>
-            </div>
-            <h2 className="mt-0.5 text-sm sm:text-base font-black text-foreground">
-              {totalUnconfirmedStudents > 0
-                ? `${totalUnconfirmedStudents} returning student${totalUnconfirmedStudents === 1 ? '' : 's'} across ${needsCleanSlateCount} ${needsCleanSlateCount === 1 ? 'class' : 'classes'} waiting for confirmation`
-                : `${needsCleanSlateCount} ${needsCleanSlateCount === 1 ? 'class' : 'classes'} have returning students waiting for confirmation`}
-            </h2>
-            <p className="mt-0.5 text-xs text-muted-foreground">
-              Confirm or promote all your classes at once instead of opening them one by one. Past term reports stay locked.
-            </p>
-          </div>
-          <div className="flex flex-wrap items-center gap-2 shrink-0">
-            <button
-              type="button"
-              onClick={() => {
-                setRolloverInitialMode('confirm');
-                setRolloverModalOpen(true);
-              }}
-              className="inline-flex min-h-11 items-center justify-center gap-1.5 rounded-xl bg-emerald-700 hover:bg-emerald-800 px-4 py-2 text-xs font-black text-white shadow-sm transition-colors touch-manipulation"
-            >
-              Confirm All {needsCleanSlateCount} {needsCleanSlateCount === 1 ? 'Class' : 'Classes'} (Keep Grade)
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                setRolloverInitialMode('promote');
-                setRolloverModalOpen(true);
-              }}
-              className="inline-flex min-h-11 items-center justify-center gap-1.5 rounded-xl bg-indigo-700 hover:bg-indigo-800 px-4 py-2 text-xs font-black text-white shadow-sm transition-colors touch-manipulation"
-            >
-              Promote +1 Grade &amp; Confirm All
-            </button>
-            <button
-              type="button"
-              onClick={() => setRolloverBannerDismissed(true)}
-              aria-label="Close new session rollover banner"
-              className="hidden lg:inline-flex min-h-11 items-center justify-center rounded-xl border border-border bg-card px-3 py-2 text-xs font-bold text-muted-foreground hover:bg-muted hover:text-foreground transition-colors"
-            >
-              Close ×
-            </button>
-          </div>
-        </div>
-      )}
 
       {emptyIds.length > 0 && filterStatus === 'all' && !pastTerm && (
         <div role="status" className="flex flex-col gap-3 rounded-2xl border border-border bg-card p-4 sm:flex-row sm:items-center sm:justify-between">
@@ -530,7 +431,7 @@ export default function ClassesPage() {
             <button
               type="button"
               onClick={() => setFilterSchool('all')}
-              className={`shrink-0 inline-flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-bold transition-colors ${filterSchool === 'all'
+              className={`shrink-0 inline-flex min-h-10 items-center gap-1.5 rounded-full border px-3 text-xs font-bold transition-colors ${filterSchool === 'all'
                 ? 'border-primary bg-primary/10 text-primary'
                 : 'border-border bg-card text-muted-foreground hover:text-foreground'
                 }`}
@@ -546,7 +447,7 @@ export default function ClassesPage() {
                   key={s}
                   type="button"
                   onClick={() => setFilterSchool(active ? 'all' : s)}
-                  className={`shrink-0 inline-flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-bold transition-colors ${active
+                  className={`shrink-0 inline-flex min-h-10 items-center gap-1.5 rounded-full border px-3 text-xs font-bold transition-colors ${active
                     ? 'border-primary bg-primary text-primary-foreground shadow-sm'
                     : 'border-border bg-card text-muted-foreground hover:border-primary/40 hover:text-foreground'
                     }`}
@@ -560,12 +461,12 @@ export default function ClassesPage() {
             })}
           </div>
         )}
-        <div className="flex flex-wrap items-center gap-1.5">
+        <div className="flex flex-wrap items-center gap-1.5 [&>button:only-child]:hidden">
           {[
             { key: 'all', label: pastTerm ? 'All Classes' : 'Open classes', count: pastTerm ? listed.length : openCount },
             ...(scheduledCount > 0 ? [{ key: 'active', label: 'Active', count: activeCount }] : []),
             ...(needsCleanSlateCount > 0
-              ? [{ key: 'needs_clean_slate', label: 'Needs Confirmation', count: needsCleanSlateCount }]
+              ? [{ key: 'needs_clean_slate', label: 'To check', count: needsCleanSlateCount }]
               : []),
             ...(scheduledCount > 0 ? [{ key: 'scheduled', label: 'Scheduled', count: scheduledCount }] : []),
             ...(hiddenCount > 0 || filterStatus === 'hidden' ? [{ key: 'hidden', label: 'Hidden by me', count: hiddenCount }] : []),
@@ -576,7 +477,7 @@ export default function ClassesPage() {
               type="button"
               onClick={() => setFilterStatus(pill.key)}
               aria-pressed={filterStatus === pill.key}
-              className={`inline-flex items-center gap-2 rounded-xl border px-3.5 py-2 text-xs font-black transition-all ${filterStatus === pill.key
+              className={`inline-flex min-h-10 items-center gap-2 rounded-xl border px-3.5 text-xs font-black transition-all ${filterStatus === pill.key
                 ? 'border-primary bg-primary text-white shadow-sm'
                 : 'border-border bg-card text-muted-foreground hover:border-primary/40 hover:text-foreground'
                 }`}
@@ -595,17 +496,18 @@ export default function ClassesPage() {
             <MagnifyingGlassIcon className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
             <input aria-label="Search classes"
               type="text"
-              placeholder="Search classes by name, programme, or school..."
+              placeholder="Search classes"
               value={searchTerm}
               onChange={e => setSearchTerm(e.target.value)}
               className="w-full pl-10 pr-4 py-2.5 bg-card hover:bg-muted/40 border border-border rounded-xl text-sm text-foreground placeholder:text-muted-foreground focus:outline-none focus:border-primary/50 transition-all font-medium"
             />
           </div>
+          <div className="flex gap-2">
           <select
             aria-label="Filter classes by term"
             value={filterTerm}
             onChange={e => setFilterTerm(e.target.value)}
-            className="px-4 py-2.5 bg-card hover:bg-muted/40 border border-border rounded-xl text-sm text-foreground focus:outline-none focus:border-primary/50 cursor-pointer transition-all font-bold"
+            className="min-h-11 min-w-0 flex-1 px-4 bg-card hover:bg-muted/40 border border-border rounded-xl text-sm text-foreground focus:outline-none focus:border-primary/50 cursor-pointer transition-all font-bold"
           >
             <option value="all">All Terms</option>
             {termOptions.map(term => (
@@ -623,8 +525,8 @@ export default function ClassesPage() {
             className="inline-flex items-center justify-center gap-2 px-4 py-2.5 bg-card hover:bg-muted/40 border border-border rounded-xl text-sm font-bold text-muted-foreground hover:text-foreground transition-all"
           >
             <ArrowPathIcon className="w-4 h-4" />
-            <span className="sm:hidden">Refresh</span>
           </button>
+          </div>
         </div>
       </div>
 
@@ -638,7 +540,7 @@ export default function ClassesPage() {
           <p className="text-sm text-muted-foreground max-w-xs">
             {filterStatus !== 'all' || filterTerm !== 'all' || searchTerm
               ? 'No classes match your search. Try adjusting the filters.'
-              : 'No classes yet. Click "Add Class" to create your first one.'}
+              : 'Add your first class to begin.'}
           </p>
           {profile?.role !== 'school' && !searchTerm && filterStatus === 'all' && filterTerm === 'all' && (
             <Link
@@ -658,172 +560,72 @@ export default function ClassesPage() {
               ? cls.confirmed_students
               : (cls.current_students ?? 0);
             const isFull = cls.max_students > 0 && activeHeadcount >= cls.max_students;
-            const nearFull = !isFull && cls.max_students > 0 && activeHeadcount / cls.max_students >= 0.9;
             return (
               <div key={cls.id} className="group relative flex flex-col overflow-hidden rounded-2xl border border-border bg-card shadow-sm transition-all duration-200 hover:-translate-y-0.5 hover:border-primary/40 hover:shadow-lg">
 
-                {/* Card top accent by status */}
-                <div className={`h-1.5 w-full ${cls.status === 'active'
-                  ? isFull
-                    ? 'bg-rose-500'
-                    : 'bg-emerald-500'
-                  : 'bg-primary'
-                  }`} />
-
-                <div className="flex flex-1 flex-col gap-3.5 p-5">
-
-                  {/* Title row */}
-                  <div className="flex items-start justify-between gap-3">
-                    <Link href={pastTerm ? rosterHref : `/dashboard/classes/${cls.id}`} className="min-w-0 flex-1 group/title">
-                      <h3 className="break-words text-base font-black text-foreground group-hover/title:text-primary transition-colors">{cls.name}</h3>
-                      {cls.programs?.name && (
-                        <p className="mt-0.5 break-words text-xs font-medium text-muted-foreground">{cls.programs.name}</p>
-                      )}
-                      <p className="mt-1 text-[10px] font-black uppercase tracking-widest text-primary">
-                        {pastTerm ? pastTerm.label : cls.academic_terms
-                          ? `${cls.academic_terms.term_label} ${cls.academic_terms.academic_year}`
-                          : 'No term assigned'}
-                      </p>
-                    </Link>
-                    <span className={`flex-shrink-0 rounded-full border px-2.5 py-0.5 text-[10px] font-black uppercase tracking-wider capitalize ${STATUS_BADGE[cls.status] ?? 'bg-muted text-muted-foreground border-border'
-                      }`}>
-                      {isPutAway(cls) ? 'Put away' : cls.status}
-                    </span>
-                  </div>
-
-                  {/* Meta & School info */}
-                  <div className="space-y-1.5 rounded-xl border border-border/60 bg-muted/25 px-3 py-2.5 text-xs">
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                      <Link
-                        href={rosterHref}
-                        title="Open class student roster"
-                        className="inline-flex flex-wrap items-center gap-1.5 font-bold text-foreground hover:text-primary transition-colors"
-                      >
-                        <UserGroupIcon className={`w-3.5 h-3.5 flex-shrink-0 ${isFull ? 'text-rose-600 dark:text-rose-400' : 'text-primary'}`} />
-                        <span className={isFull ? 'text-rose-600 dark:text-rose-400' : ''}>
-                          {thenCount !== null ? `${thenCount} learner${thenCount === 1 ? '' : 's'} that term` : typeof cls.confirmed_students === 'number'
-                            ? `${cls.confirmed_students} confirmed`
-                            : `${cls.current_students ?? 0}${cls.max_students ? ` / ${cls.max_students}` : ''} students`}
-                        </span>
-                        {thenCount === null && typeof cls.unconfirmed_students === 'number' && cls.unconfirmed_students > 0 && (
-                          <span className="rounded-full bg-amber-500/15 border border-amber-500/35 px-1.5 py-0.5 text-[9px] font-black text-amber-800 dark:text-amber-300">
-                            {cls.unconfirmed_students} from last term
-                          </span>
-                        )}
-                      </Link>
-                      <span className="inline-flex items-center gap-1 text-[11px] text-muted-foreground truncate max-w-[55%]">
-                        <ClockIcon className="w-3.5 h-3.5 flex-shrink-0 text-primary/70" />
-                        <span className="truncate">{cls.schedule || 'Flexible schedule'}</span>
+                <div className="flex flex-1 flex-col gap-3 p-4 sm:p-5">
+                  <Link href={pastTerm ? rosterHref : `/dashboard/classes/${cls.id}`} className="group/title block min-w-0">
+                    <h3 className="break-words text-base font-black text-foreground group-hover/title:text-primary">{cls.name}</h3>
+                    <p className="mt-1 text-sm text-muted-foreground">
+                      <span className={isFull ? 'font-bold text-rose-700 dark:text-rose-300' : 'font-bold text-foreground'}>
+                        {thenCount !== null ? `${thenCount} learner${thenCount === 1 ? '' : 's'} that term` : `${activeHeadcount} learner${activeHeadcount === 1 ? '' : 's'}${isFull ? ' (full)' : ''}`}
                       </span>
-                    </div>
-                    {cls.schools?.name && (
-                      <div className="flex items-center gap-1.5 text-[11px] font-medium text-muted-foreground">
-                        <BuildingOfficeIcon className="h-3.5 w-3.5 flex-shrink-0 text-primary/70" />
-                        <span className="truncate">{cls.schools.name}</span>
-                      </div>
-                    )}
-                    {cls.portal_users?.full_name && profile?.role !== 'school' && (
-                      <div className="flex items-center gap-1.5 text-[11px] font-medium text-muted-foreground">
-                        <div className="flex h-4 w-4 flex-shrink-0 items-center justify-center rounded bg-primary/10 border border-primary/20 text-[9px] font-black text-primary">
-                          {cls.portal_users.full_name.charAt(0).toUpperCase()}
-                        </div>
-                        <span className="truncate">{cls.portal_users.full_name}</span>
-                      </div>
-                    )}
-                    {cls.max_students && (
-                      <div className="pt-1">
-                        <div className="h-1.5 bg-muted rounded-full overflow-hidden">
-                          <div
-                            className={`h-full rounded-full transition-all ${isFull ? 'bg-rose-500' : nearFull ? 'bg-amber-500' : 'bg-primary'
-                              }`}
-                            style={{ width: `${Math.min(100, Math.round((activeHeadcount / cls.max_students) * 100))}%` }}
-                          />
-                        </div>
-                      </div>
-                    )}
-                  </div>
+                      {cls.schedule ? ` · ${cls.schedule}` : ''}
+                    </p>
+                    <p className="mt-0.5 break-words text-xs text-muted-foreground">
+                      {[
+                        schoolOptions.length > 1 ? cls.schools?.name : null,
+                        whose !== 'mine' && profile?.role !== 'school' ? cls.portal_users?.full_name : null,
+                        pastTerm ? pastTerm.label : cls.academic_terms ? `${cls.academic_terms.term_label} ${cls.academic_terms.academic_year}` : 'No term yet',
+                        isPutAway(cls) ? 'Put away' : cls.status !== 'active' ? cls.status : null,
+                      ].filter(Boolean).join(' · ')}
+                    </p>
+                  </Link>
 
-                  {/* Primary 2x2 Action Grid — clean, spacious, high-contrast */}
-                  <div className="grid grid-cols-2 gap-2 pt-0.5">
-                    <Link
-                      href={rosterHref}
-                      className={`flex items-center justify-between gap-1.5 rounded-xl border px-3 py-2.5 text-xs font-bold transition-colors ${Number(cls.unconfirmed_students ?? 0) > 0
-                        ? 'border-amber-500/40 bg-amber-500/10 text-amber-900 dark:text-amber-200 hover:bg-amber-500/15'
-                        : 'border-border bg-background text-foreground hover:border-primary/50 hover:bg-primary/5'
-                        }`}
-                    >
-                      <span className="flex items-center gap-2 min-w-0">
-                        <UserGroupIcon className="h-4 w-4 shrink-0 text-primary" />
-                        <span className="truncate">Students &amp; Roster</span>
-                      </span>
-                      {Number(cls.unconfirmed_students ?? 0) > 0 && (
-                        <span className="shrink-0 rounded-full bg-amber-800 px-1.5 py-0.5 text-[10px] font-black text-white tabular-nums">
-                          {cls.unconfirmed_students}
-                        </span>
-                      )}
+                  {thenCount === null && Number(cls.unconfirmed_students ?? 0) > 0 && (
+                    <Link href={rosterHref} className="rounded-xl bg-amber-500/10 px-3 py-2.5 text-xs font-bold text-amber-900 dark:text-amber-200">
+                      {cls.unconfirmed_students} from last term to check →
                     </Link>
-                    <Link
-                      href={`/dashboard/classes/${cls.id}/cards`}
-                      title="ID Cards, Student Login + Password + RC PDF"
-                      className="flex items-center gap-2 rounded-xl border border-border bg-background px-3 py-2.5 text-xs font-bold text-foreground hover:border-primary/50 hover:bg-primary/5 transition-colors"
-                    >
-                      <ClipboardDocumentCheckIcon className="h-4 w-4 shrink-0 text-indigo-600 dark:text-indigo-400" />
-                      <span className="truncate">ID &amp; Login Cards</span>
-                    </Link>
-                    <Link
-                      href={`/dashboard/classes/${cls.id}?operation=assessment`}
-                      className="flex items-center gap-2 rounded-xl border border-border bg-background px-3 py-2.5 text-xs font-bold text-foreground hover:border-primary/50 hover:bg-primary/5 transition-colors"
-                    >
-                      <AcademicCapIcon className="h-4 w-4 shrink-0 text-emerald-600 dark:text-emerald-400" />
-                      <span className="truncate">Exams &amp; Tests</span>
-                    </Link>
-                    {profile?.role !== 'school' ? (
-                      <Link
-                        href={`/dashboard/reports/builder?class_id=${cls.id}${cls.current_course_id ? `&course_id=${cls.current_course_id}` : ''}${cls.school_id ? `&school_id=${cls.school_id}` : ''}${cls.academic_terms?.term_label ? `&term=${encodeURIComponent(cls.academic_terms.term_label)}` : ''}${cls.academic_terms?.academic_year ? `&period=${encodeURIComponent(cls.academic_terms.academic_year)}` : ''}&from=class`}
-                        className="flex items-center gap-2 rounded-xl bg-emerald-700 hover:bg-emerald-800 px-3 py-2.5 text-xs font-black text-white shadow-sm transition-colors"
-                      >
-                        <DocumentTextIcon className="h-4 w-4 shrink-0 text-white" />
-                        <span className="truncate">Write Reports</span>
-                      </Link>
-                    ) : (
-                      <Link
-                        href={`/dashboard/results?class_id=${cls.id}${cls.school_id ? `&school_id=${cls.school_id}` : ''}`}
-                        className="flex items-center gap-2 rounded-xl border border-border bg-background px-3 py-2.5 text-xs font-bold text-foreground hover:border-primary/50 hover:bg-primary/5 transition-colors"
-                      >
-                        <EyeIcon className="h-4 w-4 shrink-0 text-primary" />
-                        <span className="truncate">View Results</span>
-                      </Link>
-                    )}
-                  </div>
-
-                  {/* Compact footer links — no duplicate bloat */}
+                  )}
                 </div>
 
-                {/* Clean Card Footer */}
                 <div className="flex items-center gap-2 border-t border-border bg-muted/20 px-4 py-2.5">
                   <Link
                     href={pastTerm ? rosterHref : `/dashboard/classes/${cls.id}`}
-                    className="inline-flex flex-1 min-h-9 items-center justify-center gap-1.5 rounded-xl bg-primary px-3.5 py-1.5 text-xs font-black text-primary-foreground hover:opacity-90 transition-opacity shadow-sm"
+                    className="inline-flex min-h-11 flex-1 items-center justify-center rounded-xl bg-primary px-3 text-sm font-black text-primary-foreground hover:opacity-90 transition-opacity shadow-sm"
                   >
-                    Open Class →
+                    Open
                   </Link>
+                  {profile?.role === 'school' ? (
+                    <Link href={`/dashboard/results?class_id=${cls.id}${cls.school_id ? `&school_id=${cls.school_id}` : ''}`} className="inline-flex min-h-11 flex-1 items-center justify-center rounded-xl border border-border bg-background px-3 text-sm font-bold text-foreground hover:bg-muted">
+                      Results
+                    </Link>
+                  ) : !pastTerm && !isPutAway(cls) && (activeHeadcount > 0 || Number(cls.unconfirmed_students ?? 0) > 0 ? (
+                    <Link href={`/dashboard/reports/builder?class_id=${cls.id}${cls.current_course_id ? `&course_id=${cls.current_course_id}` : ''}${cls.school_id ? `&school_id=${cls.school_id}` : ''}${cls.academic_terms?.term_label ? `&term=${encodeURIComponent(cls.academic_terms.term_label)}` : ''}${cls.academic_terms?.academic_year ? `&period=${encodeURIComponent(cls.academic_terms.academic_year)}` : ''}&from=class`} className="inline-flex min-h-11 flex-1 items-center justify-center rounded-xl border border-border bg-background px-3 text-sm font-bold text-foreground hover:bg-muted">
+                      Results
+                    </Link>
+                  ) : (
+                    <Link href={`/dashboard/classes/${cls.id}?operation=roster&add=1`} className="inline-flex min-h-11 flex-1 items-center justify-center rounded-xl border border-border bg-background whitespace-nowrap px-1 text-sm font-bold text-foreground hover:bg-muted">
+                      Add learners
+                    </Link>
+                  ))}
                   {profile?.role !== 'school' && (
                     <>
                       <Link
                         href={`/dashboard/classes/${cls.id}/edit`}
                         title="Edit class settings"
                         aria-label={`Edit ${cls.name}`}
-                        className="inline-flex h-9 w-9 items-center justify-center rounded-xl border border-border bg-background text-muted-foreground hover:text-foreground hover:bg-muted transition-colors"
+                        className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border border-border bg-background text-muted-foreground hover:text-foreground hover:bg-muted transition-colors"
                       >
                         <PencilIcon className="h-4 w-4" />
                       </Link>
                       {cls.hidden && !isPutAway(cls) && (
-                        <button type="button" disabled={deleting === cls.id} onClick={() => void setHidden(cls.id, false)} className="inline-flex min-h-9 items-center rounded-xl border border-border bg-background px-3 text-xs font-bold text-foreground hover:bg-muted disabled:opacity-40">
+                        <button type="button" disabled={deleting === cls.id} onClick={() => void setHidden(cls.id, false)} className="inline-flex min-h-11 items-center rounded-xl border border-border bg-background px-3 text-xs font-bold text-foreground hover:bg-muted disabled:opacity-40">
                           Show again
                         </button>
                       )}
                       {isPutAway(cls) && (
-                        <button type="button" disabled={deleting === cls.id} onClick={() => void bringBack(cls)} className="inline-flex min-h-9 items-center rounded-xl border border-border bg-background px-3 text-xs font-bold text-foreground hover:bg-muted disabled:opacity-40">
+                        <button type="button" disabled={deleting === cls.id} onClick={() => void bringBack(cls)} className="inline-flex min-h-11 items-center rounded-xl border border-border bg-background px-3 text-xs font-bold text-foreground hover:bg-muted disabled:opacity-40">
                           Bring back
                         </button>
                       )}
@@ -833,7 +635,7 @@ export default function ClassesPage() {
                         disabled={deleting === cls.id}
                         title="Put away or delete"
                         aria-label={`Put away or delete ${cls.name}`}
-                        className="inline-flex h-9 w-9 items-center justify-center rounded-xl border border-border bg-background text-muted-foreground hover:border-rose-500/40 hover:bg-rose-500/10 hover:text-rose-600 dark:hover:text-rose-400 transition-colors disabled:opacity-40"
+                        className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border border-border bg-background text-muted-foreground hover:border-rose-500/40 hover:bg-rose-500/10 hover:text-rose-600 dark:hover:text-rose-400 transition-colors disabled:opacity-40"
                       >
                         {deleting === cls.id
                           ? <ArrowPathIcon className="h-4 w-4 animate-spin" />
@@ -851,7 +653,6 @@ export default function ClassesPage() {
       {/* New Session Rollover Wizard */}
       <SessionRolloverModal
         open={rolloverModalOpen}
-        initialMode={rolloverInitialMode}
         classes={listed
           .filter((c) => !isPutAway(c) && (c.unconfirmed_students ?? 0) > 0)
           .map((c) => ({

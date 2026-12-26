@@ -2,6 +2,7 @@
  * Term registration instalment balance chasers — mirrors special-programme
  * payment-reminders but targets students with verified deposits and outstanding balance.
  */
+import { assertDispatched } from '@/lib/communication/flood-guard';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { SMTP_FROM_EMAIL } from '@/config/brand';
 import { TERM_BALANCE_PATH } from '@/lib/registration/enrollment-types';
@@ -165,13 +166,13 @@ export async function runTermBalanceReminders(input: {
               ],
               footerNote: 'Rillcod Technologies • term registration',
             });
-            await notificationsService.sendExternalEmail({
+            assertDispatched(await notificationsService.sendExternalEmail({
               to,
               subject: governedEmail?.subject || `Reminder: registration balance for ${studentName}`,
               html,
               fromName: 'Rillcod Technologies',
               fromEmail: SMTP_FROM_EMAIL,
-            });
+            }));
           },
         });
         if (emailResult.status === 'success') {

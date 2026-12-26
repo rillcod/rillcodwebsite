@@ -40,6 +40,16 @@ export function tokenMatches(t1: string, t2: string): boolean {
  * and small misspellings all pass. Returns true when either name is empty (can't check
  * → don't block).
  */
+/** How many parts of the typed name are in the actual name, and how many are enough (two, or all of a short name). */
+export function countNameMatches(typed: string, actual: string): { matched: number; needed: number } {
+  const a = normTokens(typed);
+  const b = normTokens(actual);
+  return {
+    matched: a.filter(t1 => b.some(t2 => tokenMatches(t1, t2))).length,
+    needed: Math.min(2, a.length, b.length),
+  };
+}
+
 export function looseNameMatch(typed: string, actual: string): boolean {
   const a = normTokens(typed);
   const b = normTokens(actual);

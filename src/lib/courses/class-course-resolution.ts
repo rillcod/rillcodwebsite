@@ -520,13 +520,21 @@ export function reconcileCourseWithClassSection<T extends { course_id?: string |
 ): T & { course_id?: string | null; course_name?: string | null } {
   const cls = classInput ?? { name: sectionClass };
   const resolved = resolveClassLinkedCourse(cls, catalog);
-  if (!resolved) return payload;
+  // A course named without its id is looked up, so the result joins the same course everywhere.
+  const name = String(payload.course_name || '').trim();
+  const own = payload.course_id
+    ? catalog.find((course) => course.id === payload.course_id)
+    : name ? catalog.find((course) => isActiveCourse(course) && courseTitle(course).toLowerCase() === name.toLowerCase()) : null;
+  const known = own ? { ...payload, course_id: own.id, course_name: name || courseTitle(own) } : payload;
+  if (!resolved) return known;
+  // Nothing chosen: the class already says what it is learning. Leaving it blank stops the result at Publish.
+  if (!name && !payload.course_id) return { ...payload, course_id: resolved.id, course_name: courseTitle(resolved) };
   if (!courseConflictsWithClassSection({
     sectionClass: sectionClass || cls.name,
     courseName: payload.course_name,
     courseProgramme: programmeNameFromCourse(resolved),
   })) {
-    return payload;
+    return known;
   }
   return {
     ...payload,

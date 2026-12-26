@@ -49,4 +49,9 @@ describe('notification queue recovery', () => {
     await expect(new QueueService().queueNotification('user-1', 'email', { subject: 'Hello' }))
       .rejects.toThrow('Notification queue and recovery storage failed');
   });
+
+  it('does not queue to a learner login address, which has no inbox', async () => {
+    const { QueueService } = await import('./queue.service');
+    expect(await new QueueService().queueNotification('user-1', 'email', { to: 'ada123@rillcod.com', subject: 'Hello' })).toBeNull();
+  });
 });

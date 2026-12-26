@@ -1,3 +1,5 @@
+import { familyOptionsFor } from '@/lib/parents/sibling-links';
+import { formParentOptionsFor } from '@/lib/parents/form-parents';
 import { allRows } from '@/lib/supabase/fetch-all-rows';
 import { NextRequest, NextResponse } from 'next/server';
 import { createClient as createSupabase } from '@supabase/supabase-js';
@@ -284,6 +286,21 @@ export async function GET(
         }
       }
 
+      // Brothers and sisters: ask staff once instead of leaving the learner without a parent.
+      const withoutParent = students.filter((s: any) => {
+        const st = studentRowByUserId.get(s.id);
+        return !(st?.id && verifiedStudentTableIds.has(st.id));
+      });
+      let family: Awaited<ReturnType<typeof familyOptionsFor>> = new Map();
+      if (cls.school_id && withoutParent.length > 0) {
+        const [relatives, onForms] = await Promise.all([
+          familyOptionsFor(admin, cls.school_id, withoutParent as any[]).catch(() => new Map()),
+          formParentOptionsFor(admin, cls.school_id, withoutParent as any[]).catch(() => new Map()),
+        ]);
+        // A parent who named the child is a better answer than a shared surname.
+        family = new Map([...relatives, ...onForms]);
+      }
+
       const enrichContact = (s: any) => {
         const meta = (s.metadata && typeof s.metadata === 'object' ? s.metadata : {}) as Record<string, any>;
         const st = studentRowByUserId.get(s.id);
@@ -295,6 +312,7 @@ export async function GET(
           parent_phone: parentPhone,
           parent_name: parentName,
           parent_verified: parentVerified,
+          family_options: family.get(s.id) ?? [],
           parent_phone_source: String(meta.parent_phone_source || '').trim() || null,
           parent_email: String(st?.parent_email || '').trim() || null,
         };

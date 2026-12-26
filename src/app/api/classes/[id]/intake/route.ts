@@ -13,6 +13,9 @@ import { defaultRosterBillingPayload } from '@/lib/rosters/billing-sync';
 import { inferCanonicalEnrollmentTypeForClass } from '@/lib/academic/enrollment-type';
 import { syncStudentAuthReadiness } from '@/lib/students/student-access-sync';
 import { normalizeRillcodTempPassword } from '@/lib/utils/password';
+import { isParentCaptured } from '@/lib/parent-claim/captured';
+import { joinFamilyByNumber } from '@/lib/parents/sibling-links';
+import { phonesMatch } from '@/lib/crm/contact-book';
 
 export const dynamic = 'force-dynamic';
 
@@ -391,8 +394,8 @@ export async function POST(
       }
       const rawGrade = String(body?.grade || cls.qa_grade_key || '').trim();
       const resolvedGrade = cleanGrade(rawGrade) || canonicalGrade(cls.qa_grade_key || cls.name) || rawGrade || null;
-      const parentPhone = normalizePhoneInput(body?.parent_phone);
-      const parentName = String(body?.parent_name || '').trim() || null;
+      let parentPhone = normalizePhoneInput(body?.parent_phone);
+      let parentName = String(body?.parent_name || '').trim() || null;
       // The phone is in a learner's hands: never hand out someone else's password.
       const fromKiosk = body?.kiosk === true;
       const rawMatchId = String(body?.matched_student_id || '').trim() || null;
@@ -537,6 +540,12 @@ export async function POST(
         }
       }
 
+      // What a learner types never replaces details their parent has confirmed.
+      if ((parentPhone || parentName) && await isParentCaptured(admin, studentId)) {
+        parentPhone = '';
+        parentName = null;
+      }
+
       // Stamp confirmed_session + progressive session_history + optional parent_phone
       const nextMeta: Record<string, any> = {
         ...existingMeta,
@@ -594,8 +603,15 @@ export async function POST(
           studentPatch.parent_name = parentName;
         }
         await admin.from('students').update(studentPatch).eq('id', existingStudentRow.id);
+        // The number may belong to a parent we already have: one family, one home.
+        if (parentPhone && cls.school_id) {
+          await joinFamilyByNumber(admin, {
+            studentRowId: existingStudentRow.id, studentName: cleanedName, schoolId: cls.school_id,
+            phone: parentPhone, numberIsTheirs: false, source: 'class-intake.known-number', actorId: caller.id,
+          }).catch((err) => console.warn('[class-intake] family join failed:', err));
+        }
       } else {
-        await admin.from('students').insert({
+        const { error: recordError } = await admin.from('students').insert({
           user_id: studentId,
           name: cleanedName,
           full_name: cleanedName,
@@ -609,9 +625,9 @@ export async function POST(
           parent_phone: parentPhone || null,
           is_active: true,
           status: 'approved',
-          payment_plan: 'school_partner',
           created_by: caller.id,
         } as any);
+        if (recordError) console.error('[class-intake] student record not saved:', recordError.message);
       }
 
       await syncClassActiveCount(admin, classId);
@@ -677,8 +693,8 @@ export async function POST(
         }
         const rawGrade = String(entry?.grade || cls.qa_grade_key || '').trim();
         const resolvedGrade = cleanGrade(rawGrade) || canonicalGrade(cls.qa_grade_key || cls.name) || rawGrade || null;
-        const parentPhone = normalizePhoneInput(entry?.parent_phone);
-        const parentName = String(entry?.parent_name || '').trim() || null;
+        let parentPhone = normalizePhoneInput(entry?.parent_phone);
+        let parentName = String(entry?.parent_name || '').trim() || null;
         const rawMatchId = String(entry?.matched_student_id || '').trim() || null;
         const explicitMatchId = rawMatchId && !rawMatchId.startsWith('consent:') ? rawMatchId : null;
 
@@ -782,6 +798,12 @@ export async function POST(
           continue;
         }
 
+        // What a learner types never replaces details their parent has confirmed.
+        if ((parentPhone || parentName) && await isParentCaptured(admin, studentId)) {
+          parentPhone = '';
+          parentName = null;
+        }
+
         const nextMeta: Record<string, any> = {
           ...existingMeta,
           confirmed_session: currentSession,
@@ -837,8 +859,15 @@ export async function POST(
             studentPatch.parent_name = parentName;
           }
           await admin.from('students').update(studentPatch).eq('id', existingStudentRow.id);
+          // The number may belong to a parent we already have: one family, one home.
+          if (parentPhone && cls.school_id) {
+            await joinFamilyByNumber(admin, {
+              studentRowId: existingStudentRow.id, studentName: cleanedName, schoolId: cls.school_id,
+              phone: parentPhone, numberIsTheirs: false, source: 'class-intake.known-number', actorId: caller.id,
+            }).catch((err) => console.warn('[class-intake] family join failed:', err));
+          }
         } else {
-          await admin.from('students').insert({
+          const { error: recordError } = await admin.from('students').insert({
             user_id: studentId,
             name: cleanedName,
             full_name: cleanedName,
@@ -852,9 +881,9 @@ export async function POST(
             parent_phone: parentPhone || null,
             is_active: true,
             status: 'approved',
-            payment_plan: 'school_partner',
             created_by: caller.id,
           } as any);
+        if (recordError) console.error('[class-intake] student record not saved:', recordError.message);
         }
 
         if (entry?.local_id) savedIds.push(String(entry.local_id));
@@ -1273,6 +1302,12 @@ export async function PATCH(
     }
     if (typeof body.parent_phone === 'string') {
       const normalized = normalizePhoneInput(body.parent_phone);
+      if (!phonesMatch(normalized, meta.parent_phone) && await isParentCaptured(admin, studentId)) {
+        return NextResponse.json(
+          { error: "This parent has already confirmed their details. Change the number on the parent's own record." },
+          { status: 409 },
+        );
+      }
       nextMeta.parent_phone = normalized || null;
       if (normalized) nextMeta.parent_phone_source = 'class_intake';
       studentPatch.parent_phone = normalized || null;
@@ -1292,7 +1327,7 @@ export async function PATCH(
         await admin.from('students').update(studentPatch).eq('id', studentRow.id);
       }
     } else {
-      await admin.from('students').insert({
+      const { error: recordError } = await admin.from('students').insert({
         user_id: studentId,
         name: portalPatch.full_name || portal.full_name,
         full_name: portalPatch.full_name || portal.full_name,
@@ -1304,9 +1339,9 @@ export async function PATCH(
         grade_level: portalPatch.grade || portal.grade,
         parent_phone: studentPatch.parent_phone ?? null,
         status: 'approved',
-        payment_plan: 'school_partner',
         created_by: caller.id,
       } as any);
+        if (recordError) console.error('[class-intake] student record not saved:', recordError.message);
     }
 
     return NextResponse.json({

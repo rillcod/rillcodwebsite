@@ -205,6 +205,7 @@ export async function POST(req: NextRequest) {
     });
 
     await notificationsService.sendExternalEmail({
+      automated: false, // A member of staff pressed send.
       to: parentEmail,
       subject: `Outstanding Balance Reminder: ${programmeLabel}`,
       html,

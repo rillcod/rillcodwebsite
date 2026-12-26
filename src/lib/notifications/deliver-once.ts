@@ -100,7 +100,11 @@ export async function deliverNotificationsOnce(
   db: any,
   rows: NotificationRow[],
   source: NotificationSource,
-  options: { batchSize?: number } = {},
+  options: {
+    batchSize?: number;
+    /** For reminders: only the newest stays unread, so ten reminders never show as ten. */
+    replaceUnread?: boolean;
+  } = {},
 ): Promise<DeliverOnceResult> {
   if (!rows.length) return { created: 0, createdUserIds: [], skipped: 0 };
 
@@ -130,6 +134,18 @@ export async function deliverNotificationsOnce(
 
     for (const row of data ?? []) {
       if (typeof row?.user_id === 'string') createdUserIds.push(row.user_id);
+    }
+  }
+
+  if (options.replaceUnread && createdUserIds.length > 0) {
+    const keys = stamped.map((row) => row.idempotency_key);
+    const now = new Date().toISOString();
+    const { data: older } = await db.from('notifications').select('id, idempotency_key')
+      .eq('source_type', source.sourceType).eq('source_id', source.sourceId)
+      .in('user_id', createdUserIds).eq('is_read', false).limit(500);
+    const ids = (older ?? []).filter((row: any) => !keys.includes(row.idempotency_key)).map((row: any) => row.id);
+    for (let i = 0; i < ids.length; i += 100) {
+      await db.from('notifications').update({ is_read: true, read_at: now, updated_at: now }).in('id', ids.slice(i, i + 100));
     }
   }
 

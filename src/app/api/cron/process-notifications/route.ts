@@ -5,6 +5,7 @@ import { notificationsService } from '@/services/notifications.service';
 import { extractCronSecret, isValidCronSecret } from '@/lib/server/cron-auth';
 import { publishDueNewsletters } from '@/lib/newsletters/push';
 import { processWhatsAppOutbox } from '@/lib/whatsapp/send';
+import { sendStoredEmails } from '@/lib/communication/stored-emails';
 import { runCommunicationFollowup } from '@/lib/communication/followup-runner';
 
 import { loadOfficeAutomationControls, type OfficeAutomationControls } from '@/lib/communication/automation-controls';
@@ -115,6 +116,19 @@ async function handleRequest(req: Request) {
         console.error('[process-notifications] notification queue unreachable:', err);
     }
 
+    // Emails put aside while the queue could not be reached.
+    let stored = { sent: 0, failed: 0 };
+    try {
+        stored = await sendStoredEmails(admin as any, async (userId, payload) => {
+            const { external, ...email } = payload as any;
+            if (external === true || !userId) await notificationsService.sendExternalEmail(email);
+            else await notificationsService.sendEmail(userId, email);
+        });
+        processed += stored.sent;
+    } catch (err) {
+        console.error('[process-notifications] stored emails could not be sent:', err);
+    }
+
     let remaining: number | null = null;
     try {
         remaining = await queueService.getQueueLength();
@@ -132,6 +146,7 @@ async function handleRequest(req: Request) {
         whatsapp,
         communicationFollowup,
         queueUnavailable,
+        stored,
         remaining,
     });
 }

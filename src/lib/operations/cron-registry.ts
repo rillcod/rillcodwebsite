@@ -61,7 +61,6 @@ export type CronJob = {
 };
 
 const DAILY = 1440;
-const WEEKLY = 7 * 24 * 60;
 const MONTHLY = 30 * 24 * 60;
 
 export const CRON_REGISTRY = [
@@ -120,8 +119,9 @@ export const CRON_REGISTRY = [
     name: 'integrity-sweep',
     label: 'Tidy and repair records',
     intervalMinutes: DAILY,
-    trigger: 'external',
-    schedule: 'Daily 03:00',
+    trigger: 'fanout',
+    triggeredBy: 'onboarding-sweep',
+    schedule: 'Daily (fan-out)',
     purpose: 'Operational data integrity and self-healing repair',
   },
   {
@@ -138,12 +138,13 @@ export const CRON_REGISTRY = [
   },
   {
     name: 'term-scheduler',
-    // Observed in cron_run_history 2026-07-31: 3 runs in 30 days, median gap 6.6 days. The
-    // registered entry is weekly, not the daily one the old host config and docs claimed.
+    // Its weekly outside entry kept missing weeks (10 runs in 17 weeks). It only moves weeks that
+    // are already due, so running daily is safe and a due week no longer waits for days.
     label: 'Prepare the next school term',
-    intervalMinutes: WEEKLY,
-    trigger: 'external',
-    schedule: 'Weekly',
+    intervalMinutes: DAILY,
+    trigger: 'fanout',
+    triggeredBy: 'onboarding-sweep',
+    schedule: 'Daily (fan-out)',
     purpose: 'Release approved term content',
   },
   {
@@ -160,9 +161,10 @@ export const CRON_REGISTRY = [
     name: 'at-risk-students',
     label: 'Student-success checks',
     intervalMinutes: DAILY,
-    trigger: 'external',
-    schedule: 'Daily 07:00',
-    purpose: 'Student-success detection; fans out registration and payment recovery',
+    trigger: 'fanout',
+    triggeredBy: 'onboarding-sweep',
+    schedule: 'Daily (fan-out)',
+    purpose: 'Tells each class teacher which learners need help (when switched on)',
   },
   {
     name: 'invoice-reminders',
@@ -192,8 +194,9 @@ export const CRON_REGISTRY = [
     name: 'school-report-readiness',
     label: 'Check school report readiness',
     intervalMinutes: DAILY,
-    trigger: 'external',
-    schedule: 'Daily 10:00',
+    trigger: 'fanout',
+    triggeredBy: 'onboarding-sweep',
+    schedule: 'Daily (fan-out)',
     purpose: 'Partner-school reporting readiness',
   },
   {
@@ -238,11 +241,11 @@ export const CRON_REGISTRY = [
     name: 'streak-reminder',
     // Observed: 672 runs in 7 days, median AND max gap both 15 minutes, latest run in the same
     // minute as onboarding-sweep and live-session-reminders. It has its own 15-minute scheduler
-    // entry — at-risk-students also fans it out, but the external entry sets the real cadence.
+    // entry.
     label: 'Learning activity reminders',
     intervalMinutes: 15,
     trigger: 'external',
-    schedule: 'Every 15 minutes (also fanned out by at-risk-students)',
+    schedule: 'Every 15 minutes',
     purpose: 'Engagement reminder',
   },
 

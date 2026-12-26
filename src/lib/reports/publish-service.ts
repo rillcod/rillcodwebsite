@@ -32,6 +32,8 @@ export async function publishProgressReport(
     course_id: merged.course_id,
     course_name: merged.course_name,
     section_class: merged.section_class,
+    // The class it was earned in, not the class the learner is in today.
+    class_id: merged.class_id,
     student_id: merged.student_id,
   });
 

@@ -1,6 +1,7 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { resolveApprovedTemplate } from './template-registry';
 import { deliverNotificationsOnce } from '@/lib/notifications/deliver-once';
+import { mayRemindAgain, reminderGapMs } from './reminder-pace';
 
 export interface CommunicationFollowupResult {
   success: boolean;
@@ -47,6 +48,7 @@ export async function runCommunicationFollowup(admin: SupabaseClient<any>): Prom
   const failures: string[] = [];
 
   for (const row of overdue ?? []) {
+    if (!mayRemindAgain(row.sla_due_at, row.last_reminder_at, now)) continue;
     const conversation = Array.isArray(row.whatsapp_conversations) ? row.whatsapp_conversations[0] : row.whatsapp_conversations;
     const assignedId = conversation?.assigned_staff_id ?? null;
     const shouldEscalate = Number(row.reminder_count || 0) >= 2 || !assignedId;
@@ -78,6 +80,7 @@ export async function runCommunicationFollowup(admin: SupabaseClient<any>): Prom
         sourceId: String(row.conversation_id),
         version: `reminder_${Number(row.reminder_count || 0)}`,
       },
+      { replaceUnread: true },
     );
     if (delivery.error) { failures.push(row.conversation_id); continue; }
 
@@ -131,9 +134,10 @@ export async function runCommunicationFollowup(admin: SupabaseClient<any>): Prom
         sourceId: String(caseRow.id),
         version: String(caseRow.next_follow_up_at ?? 'first'),
       },
+      { replaceUnread: true },
     );
     if (caseDelivery.error) { failures.push(caseRow.id); continue; }
-    await admin.from('communication_cases').update({ next_follow_up_at: new Date(now.getTime() + 60 * 60 * 1000).toISOString(), updated_at: now.toISOString() }).eq('id', caseRow.id);
+    await admin.from('communication_cases').update({ next_follow_up_at: new Date(now.getTime() + reminderGapMs(now.getTime() - dueMs)).toISOString(), updated_at: now.toISOString() }).eq('id', caseRow.id);
     reminded += 1;
     if (shouldEscalate) escalated += 1;
   }

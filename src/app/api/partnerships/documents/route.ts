@@ -286,6 +286,7 @@ export async function POST(req: NextRequest) {
         });
 
         const dispatched = await notificationsService.sendEmail('system', {
+          automated: false, // A member of staff pressed send.
           to: toEmail,
           subject:
             kind === 'mou'

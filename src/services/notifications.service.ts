@@ -1,3 +1,4 @@
+import { checkFlood, HELD_REASON_TEXT } from '@/lib/communication/flood-guard';
 import { allRows } from '@/lib/supabase/fetch-all-rows';
 import { createClient } from '@/lib/supabase/server';
 import { env } from '@/config/env';
@@ -663,6 +664,16 @@ export class NotificationsService {
     }
 
     // Task 26.1: Create SendPulse integration for SendEmail
+    /** Every email leaves through here; see flood-guard for what is held and why. */
+    private async heldByFloodGuard(payload: EmailPayload): Promise<boolean> {
+        const reason = await checkFlood(createAdminClient() as any, {
+            channel: 'email', recipient: payload.to, subject: payload.subject, automated: payload.automated,
+        });
+        if (!reason) return false;
+        await this.recordEmailDelivery(payload, null, HELD_REASON_TEXT[reason], 'suppressed');
+        return true;
+    }
+
     async sendEmail(userId: string, payload: EmailPayload) {
         const deliverability = validateDeliverableAuthEmail(payload.to, 'signup');
         if (!deliverability.ok) {
@@ -680,6 +691,7 @@ export class NotificationsService {
             await this.recordEmailDelivery(payload, null, undefined, 'suppressed');
             return false;
         }
+        if (await this.heldByFloodGuard(payload)) return false;
 
         // attachments_binary = base64-encoded binary files (PDF, images, etc.)
         const attachmentsBinary = payload.attachments && payload.attachments.length > 0
@@ -765,6 +777,9 @@ export class NotificationsService {
             console.log(`[notifications] Suppressing non-deliverable external recipient "${payload.to}" (${deliverability.reason}) to prevent hard bounce.`);
             await this.recordEmailDelivery(payload, null, undefined, 'suppressed');
             return { provider: 'resend', providerMessageId: `suppressed:${deliverability.reason}` };
+        }
+        if (await this.heldByFloodGuard(payload)) {
+            return { provider: 'resend', providerMessageId: 'suppressed:flood_guard' };
         }
         // attachments_binary = base64-encoded binary files (PDF, images, etc.)
         const attachmentsBinary = payload.attachments && payload.attachments.length > 0

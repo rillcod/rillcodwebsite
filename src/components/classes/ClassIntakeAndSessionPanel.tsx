@@ -22,6 +22,7 @@ import {
 import { SINGLE_GRADES, canonicalGrade, parseBandLabel } from '@/lib/classes/naming';
 import { accessCardCodeForStudent, formatAccessCardCodeDisplay } from '@/lib/access-card-code';
 import { maskPhone, rankLearners, sureLearner } from '@/lib/students/learner-match';
+import { confirmParentHref } from '@/lib/parents/class-parents';
 import { mergeQueues } from '@/lib/classes/intake-queue';
 import { openClassIntakeLetterheadPdf } from '@/lib/classes/print-intake-sheet';
 
@@ -978,19 +979,6 @@ export function ClassIntakeAndSessionPanel({
     } catch {
       toast.error('Could not copy message.');
     }
-  };
-
-  const buildParentWhatsAppHref = (student: IntakeStudentRow): string | null => {
-    const digits = formatWhatsAppDigits(student.parent_phone);
-    if (!digits) return null;
-    const origin = typeof window !== 'undefined' ? window.location.origin : 'https://www.rillcod.com';
-    const rc = formatAccessCardCodeDisplay(accessCardCodeForStudent(student.id));
-    const text =
-      `Hello! This is Rillcod Academy (${className}, ${currentSession}). ` +
-      `We registered ${student.full_name} in ${student.grade || className}. ` +
-      `To verify your parent contact and view results anytime, please visit ${origin}/result-check ` +
-      `using RC Number: ${rc}. Thank you!`;
-    return `https://wa.me/${digits}?text=${encodeURIComponent(text)}`;
   };
 
   const handleReinstateStudent = async (student: IntakeStudentRow) => {
@@ -3090,8 +3078,8 @@ export function ClassIntakeAndSessionPanel({
                   {([
                     { id: 'all', label: `All Active (${students.length})` },
                     { id: 'missing_phone', label: `Missing Phone (${Math.max(0, students.length - withPhoneCount)})` },
-                    { id: 'pending_verify', label: `Pending Verify (${Math.max(0, withPhoneCount - verifiedCount)})` },
-                    { id: 'verified', label: `Verified (${verifiedCount})` },
+                    { id: 'pending_verify', label: `To confirm (${Math.max(0, withPhoneCount - verifiedCount)})` },
+                    { id: 'verified', label: `Confirmed (${verifiedCount})` },
                     ...(carryoverStudents.length > 0 ? [{ id: 'old_session', label: `Old Session (${carryoverStudents.length})` }] : []),
                   ] as Array<{ id: typeof sheetFilter; label: string }>).map((pill) => (
                     <button
@@ -3122,7 +3110,7 @@ export function ClassIntakeAndSessionPanel({
                   {filteredStudents.map((s, idx) => {
                     const isEditing = editingPhoneId === s.id;
                     const hasPhone = Boolean(formatWhatsAppDigits(s.parent_phone));
-                    const waHref = buildParentWhatsAppHref(s);
+                    const waHref = confirmParentHref(s, className, window.location.origin);
                     return (
                       <div
                         key={s.id}
@@ -3206,15 +3194,15 @@ export function ClassIntakeAndSessionPanel({
                               {s.parent_verified ? (
                                 <span className="inline-flex items-center gap-1 rounded-full bg-emerald-500/15 border border-emerald-500/35 px-2 py-0.5 text-[10px] font-black text-emerald-800 dark:text-emerald-300">
                                   <ShieldCheckIcon className="w-3 h-3" />
-                                  Verified
+                                  Confirmed
                                 </span>
                               ) : hasPhone ? (
                                 <span className="inline-flex items-center gap-1 rounded-full bg-amber-500/15 border border-amber-500/35 px-2 py-0.5 text-[10px] font-black text-amber-800 dark:text-amber-300">
-                                  Pending Verify
+                                  Not confirmed yet
                                 </span>
                               ) : (
                                 <span className="text-[10px] font-semibold text-muted-foreground">
-                                  Optional
+                                  No number yet
                                 </span>
                               )}
                             </>

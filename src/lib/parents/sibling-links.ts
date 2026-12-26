@@ -1,4 +1,4 @@
-import { allRows } from '@/lib/supabase/fetch-all-rows';
+import { allRows, fetchRowsByIds } from '@/lib/supabase/fetch-all-rows';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import {
   getExistingParentLink,
@@ -115,7 +115,7 @@ function levenshtein(a: string, b: string): number {
  *   • no substring matching — that is what produced "Victor"/"Victorious"
  * Returns the matched token so staff can see the evidence and judge it themselves.
  */
-function familyTokenMatch(studentName: string, parentName: string): string | null {
+export function familyTokenMatch(studentName: string, parentName: string): string | null {
   const parentTokens = nameTokens(parentName).filter((t) => t.length >= 4 && !NAME_NOISE.has(t));
   const studentTokens = nameTokens(studentName).filter((t) => t.length >= 4 && !NAME_NOISE.has(t));
   for (const pt of parentTokens) {
@@ -315,6 +315,119 @@ export async function linkParentSiblings(
   }
 
   return result;
+}
+
+export type FamilyOption = {
+  parentId: string;
+  parentName: string;
+  /** The brother or sister whose parent this is. */
+  siblingName: string;
+  /** Set when this parent named the learner on a consent form; the name as they wrote it. */
+  formName?: string;
+};
+
+/**
+ * Learners with no parent who share a family name with BOTH a linked learner and that
+ * learner's parent, in one school. Still only a question for staff ("same parent as
+ * Hillary?"), because a shared surname is not proof.
+ */
+export function familyOptions(
+  learners: Array<{ id: string; full_name: string | null }>,
+  linked: Array<{ childName: string | null; parentId: string; parentName: string | null }>,
+): Map<string, FamilyOption[]> {
+  const out = new Map<string, FamilyOption[]>();
+  for (const learner of learners) {
+    const options: FamilyOption[] = [];
+    for (const row of linked) {
+      if (options.some((o) => o.parentId === row.parentId)) continue;
+      const name = learner.full_name ?? '';
+      if (!familyTokenMatch(name, row.parentName ?? '') || !familyTokenMatch(name, row.childName ?? '')) continue;
+      options.push({ parentId: row.parentId, parentName: (row.parentName ?? '').trim(), siblingName: (row.childName ?? '').trim() });
+    }
+    if (options.length > 0) out.set(learner.id, options.slice(0, 3));
+  }
+  return out;
+}
+
+/** Every linked learner of one school, with the parent they belong to. */
+export async function linkedFamiliesOfSchool(
+  admin: AnySupabase,
+  schoolId: string,
+): Promise<Array<{ childName: string | null; parentId: string; parentName: string | null }>> {
+  const { data } = await allRows(admin
+    .from('parent_student_links')
+    .select('id, parent_id, students!inner(full_name, school_id, is_deleted)')
+    .eq('students.school_id', schoolId));
+  const rows = ((data ?? []) as any[]).filter((r) => r.students && r.students.is_deleted !== true);
+  const ids = [...new Set(rows.map((r) => r.parent_id as string))];
+  const { data: parents } = await fetchRowsByIds<{ id: string; full_name: string | null }>(ids, (batch) =>
+    admin.from('portal_users').select('id, full_name').in('id', batch).eq('is_active', true).neq('is_deleted', true));
+  const nameById = new Map(parents.map((p) => [p.id, p.full_name]));
+  return rows
+    .filter((r) => nameById.has(r.parent_id))
+    .map((r) => ({ childName: r.students.full_name, parentId: r.parent_id, parentName: nameById.get(r.parent_id) ?? null }));
+}
+
+/** {@link familyOptions} for learners of one school. */
+export async function familyOptionsFor(
+  admin: AnySupabase,
+  schoolId: string,
+  learners: Array<{ id: string; full_name: string | null }>,
+): Promise<Map<string, FamilyOption[]>> {
+  return familyOptions(learners, await linkedFamiliesOfSchool(admin, schoolId));
+}
+
+/**
+ * One home for a family: when a number just given for a learner is the number of a
+ * parent we already have, join the learner to that parent now instead of keeping a
+ * second loose copy. `numberIsTheirs` is true when the number is the one held for this
+ * very learner; otherwise the family name must also match. Never moves a learner who
+ * already has a parent, and never guesses between two accounts on one number.
+ */
+export async function joinFamilyByNumber(
+  admin: AnySupabase,
+  input: {
+    studentRowId: string;
+    studentName: string;
+    schoolId: string | null;
+    phone: string;
+    numberIsTheirs: boolean;
+    source: string;
+    actorId?: string | null;
+  },
+): Promise<{ parentId: string; email: string | null } | null> {
+  const wanted = normPhone(input.phone);
+  if (!wanted || !input.schoolId) return null;
+  if (await getExistingParentLink(admin, input.studentRowId)) return null;
+
+  const { data } = await admin
+    .from('portal_users')
+    .select('id, email, phone, full_name, school_id')
+    .eq('role', 'parent')
+    .eq('is_active', true)
+    .neq('is_deleted', true)
+    .ilike('phone', `%${wanted.slice(-9)}%`)
+    .limit(5);
+  const same = ((data ?? []) as any[]).filter((p) => normPhone(p.phone) === wanted);
+  if (same.length !== 1) return null;
+  const parent = same[0];
+
+  const kids = (await linkedFamiliesOfSchool(admin, input.schoolId)).filter((k) => k.parentId === parent.id);
+  const sameFamilyName = Boolean(familyTokenMatch(input.studentName, parent.full_name ?? ''))
+    || kids.some((k) => familyTokenMatch(input.studentName, k.childName ?? ''));
+  const atThisSchool = parent.school_id === input.schoolId || kids.length > 0;
+  if (!atThisSchool || !(input.numberIsTheirs || sameFamilyName)) return null;
+
+  try {
+    await syncExplicitParentStudentLink(admin, parent.id, input.studentRowId, {
+      actorId: input.actorId ?? null,
+      source: input.source,
+    });
+  } catch (err) {
+    if (isParentLinkConflict(err)) return null;
+    throw err;
+  }
+  return { parentId: parent.id, email: parent.email ?? null };
 }
 
 /** Names only — for staff-facing confirmation copy. */

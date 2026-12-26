@@ -1,8 +1,11 @@
 import { createAdminClient } from '@/lib/supabase/admin';
 import { deliverNotificationsOnce } from '@/lib/notifications/deliver-once';
+import { CRON_REGISTRY } from '@/lib/operations/cron-registry';
 import { pruneCronRunHistory } from '@/lib/operations/cron-history';
 
 const CRON_LEASE_SECONDS = 10 * 60;
+
+const jobLabel = (name: string) => CRON_REGISTRY.find((job) => job.name === name)?.label ?? name;
 
 function safeResult(value: unknown): Record<string, unknown> {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return {};
@@ -78,11 +81,15 @@ async function recordOutcome(input: {
     if (healthError) throw new Error(`health write failed: ${healthError.message}`);
 
     const lastAlerted = previous?.last_alerted_at ? new Date(previous.last_alerted_at).getTime() : 0;
-    if (!input.success && failures >= 2 && Date.now() - lastAlerted > 3600000) {
+    // Said once when a job starts failing, then once a week while it stays that way.
+    // It used to repeat with every run, so one stuck class meant a new alert each day.
+    const sinceAlert = Date.now() - lastAlerted;
+    const DAY_MS = 24 * 60 * 60 * 1000;
+    if (!input.success && failures >= 2 && sinceAlert > (failures === 2 ? DAY_MS : 7 * DAY_MS)) {
       const { data: admins } = await db.from('portal_users').select('id').eq('role', 'admin').eq('is_active', true);
       if (admins?.length) {
         const now = new Date().toISOString();
-        // The hour-long last_alerted_at throttle above is the primary guard, but
+        // The last_alerted_at throttle above is the primary guard, but
         // it is written after this alert. A failure in between re-alerts every
         // administrator on the next run of a job that is already failing — the
         // moment the inbox is least useful noisy.
@@ -93,7 +100,7 @@ async function recordOutcome(input: {
           db,
           admins.map((admin: { id: string }) => ({
             user_id: admin.id,
-            title: `Cron job needs attention: ${input.jobName}`,
+            title: `A background job needs attention: ${jobLabel(input.jobName)}`,
             message: `${failures} consecutive failures. ${input.error || `HTTP ${input.statusCode}`}`.slice(0, 500),
             type: 'warning',
             action_url: '/dashboard/office?workspace=settings&section=health',
@@ -106,6 +113,7 @@ async function recordOutcome(input: {
             sourceId: String(input.jobName),
             version: `failures_${failures}`,
           },
+          { replaceUnread: true },
         );
         const notificationError = delivery.error ? { message: delivery.error } : null;
         if (notificationError) {

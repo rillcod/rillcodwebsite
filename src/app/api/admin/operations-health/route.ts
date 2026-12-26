@@ -373,9 +373,9 @@ export async function PATCH(req: NextRequest) {
       let delivered = true;
       if (row.job_type === 'email') {
         if (row.user_id) {
-          delivered = await notificationsService.sendEmail(row.user_id, payload as any) === true;
+          delivered = await notificationsService.sendEmail(row.user_id, { ...(payload as any), automated: false }) === true;
         } else {
-          await notificationsService.sendExternalEmail(payload as any);
+          await notificationsService.sendExternalEmail({ ...(payload as any), automated: false });
         }
       } else if (row.job_type === 'whatsapp') {
         const { enqueueWhatsApp } = await import('@/lib/whatsapp/send');

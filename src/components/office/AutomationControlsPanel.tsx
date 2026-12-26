@@ -5,6 +5,8 @@ import { useCallback, useEffect, useState } from 'react';
 import { useOfficeOptional } from './OfficeContext';
 
 type Controls = {
+  automatic_messages_enabled: boolean;
+  messages_per_person_per_day: number;
   customer_followup_enabled: boolean;
   retention_streaks_enabled: boolean;
   marketing_enabled: boolean;
@@ -13,9 +15,15 @@ type Controls = {
   newsletter_auto_publish_enabled: boolean;
 };
 
+type Week = { sent: number; people: number; most: number; held: number };
+
+const LIMITS = [1, 2, 3, 5, 10];
+
 type Channels = { whatsappApiApproved: boolean; whatsappApiMode: 'off' | 'review' | 'approved'; manualWhatsAppUrl: string };
 
-const GROUPS: Array<{ title: string; description: string; rows: Array<{ key: keyof Controls; label: string; detail: string }> }> = [
+type SwitchKey = Exclude<keyof Controls, 'messages_per_person_per_day'>;
+
+const GROUPS: Array<{ title: string; description: string; rows: Array<{ key: SwitchKey; label: string; detail: string }> }> = [
   {
     title: 'Help customers until the work is finished',
     description: 'Remind staff about open customer work. This does not send marketing.',
@@ -73,6 +81,7 @@ export function AutomationControlsPanel({ embedded = false }: Props) {
   const notify = office?.notifyOfficeChange;
   const [controls, setControls] = useState<Controls | null>(null);
   const [channels, setChannels] = useState<Channels | null>(null);
+  const [week, setWeek] = useState<Week | null>(null);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState<keyof Controls | null>(null);
   const [error, setError] = useState('');
@@ -86,6 +95,7 @@ export function AutomationControlsPanel({ embedded = false }: Props) {
       if (!response.ok) throw new Error(json.error || 'Unable to load controls.');
       setControls(json.controls);
       setChannels(json.channels);
+      setWeek(json.week ?? null);
     } catch (loadError) {
       setError(loadError instanceof Error ? loadError.message : 'Unable to load controls.');
     } finally {
@@ -97,11 +107,10 @@ export function AutomationControlsPanel({ embedded = false }: Props) {
     void load();
   }, [load]);
 
-  async function toggle(key: keyof Controls) {
+  async function save(key: keyof Controls, next: boolean | number) {
     if (!controls) return;
     setSaving(key);
     setError('');
-    const next = !controls[key];
     try {
       const response = await fetch('/api/admin/automation-controls', {
         method: 'PATCH',
@@ -177,6 +186,48 @@ export function AutomationControlsPanel({ embedded = false }: Props) {
         </div>
       ) : null}
 
+      {!loading && controls ? (
+        <section className={`rounded-2xl border p-4 sm:p-5 ${controls.automatic_messages_enabled ? 'border-border bg-card' : 'border-rose-500/40 bg-rose-500/10'}`}>
+          <h2 className="font-black text-foreground">
+            {controls.automatic_messages_enabled ? 'Automatic messages are on' : 'All automatic messages are stopped'}
+          </h2>
+          <p className="mt-1 text-sm text-muted-foreground">
+            Login codes, receipts, invoices, results and replies always go. Everything else obeys this.
+          </p>
+          <button
+            type="button"
+            onClick={() => void save('automatic_messages_enabled', !controls.automatic_messages_enabled)}
+            disabled={saving !== null}
+            className={`mt-3 min-h-12 w-full touch-manipulation rounded-xl px-5 text-sm font-bold text-white disabled:opacity-50 sm:w-auto ${controls.automatic_messages_enabled ? 'bg-rose-700 hover:bg-rose-800' : 'bg-emerald-700 hover:bg-emerald-800'}`}
+          >
+            {saving === 'automatic_messages_enabled' ? 'Saving…' : controls.automatic_messages_enabled ? 'Stop all automatic messages' : 'Start automatic messages again'}
+          </button>
+
+          <div className="mt-5 flex flex-wrap items-center justify-between gap-3 border-t border-border pt-4">
+            <div className="min-w-0">
+              <p className="text-sm font-bold text-foreground">Most messages one person can get in a day</p>
+              <p className="text-sm text-muted-foreground">The same message is never sent twice in a day.</p>
+            </div>
+            <select
+              aria-label="Most messages one person can get in a day"
+              value={controls.messages_per_person_per_day}
+              onChange={(event) => void save('messages_per_person_per_day', Number(event.target.value))}
+              disabled={saving !== null}
+              className="min-h-11 rounded-xl border border-border bg-background px-4 text-base font-bold text-foreground"
+            >
+              {LIMITS.map((n) => <option key={n} value={n}>{n}</option>)}
+            </select>
+          </div>
+
+          {week ? (
+            <p className="mt-4 text-sm text-foreground">
+              Last 7 days: <b>{week.sent}</b> sent to <b>{week.people}</b> {week.people === 1 ? 'person' : 'people'}
+              {week.most > 0 ? <>, at most <b>{week.most}</b> to one person</> : null}. <b>{week.held}</b> held back.
+            </p>
+          ) : null}
+        </section>
+      ) : null}
+
       {!loading &&
         controls &&
         GROUPS.map((group) => (
@@ -199,7 +250,7 @@ export function AutomationControlsPanel({ embedded = false }: Props) {
                     </div>
                     <button
                       type="button"
-                      onClick={() => void toggle(row.key)}
+                      onClick={() => void save(row.key, !controls[row.key])}
                       disabled={saving !== null}
                       role="switch"
                       aria-checked={on}

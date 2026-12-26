@@ -1,6 +1,7 @@
 import { createAdminClient } from '@/lib/supabase/admin';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { randomUUID } from 'node:crypto';
+import { checkFlood, firstLine, HELD_REASON_TEXT } from '@/lib/communication/flood-guard';
 import { recordDeadLetter } from '@/lib/operations/dead-letter';
 import { recordCommunicationDeliveryEvent, type CommunicationDeliveryStatus } from '@/lib/communication/delivery-ledger';
 import { canSendWhatsAppApiTo, getWhatsAppCloudApiMode, isWhatsAppCloudApiApproved, WHATSAPP_APPROVAL_PENDING_MESSAGE, WHATSAPP_REVIEW_RECIPIENT_MESSAGE } from './approval';
@@ -40,7 +41,7 @@ export type WhatsAppSendInput = {
 export type WhatsAppSendResult = {
   success: boolean;
   messageId?: string;
-  reason?: 'approval_pending' | 'review_recipient_blocked' | 'credentials_missing' | 'invalid_phone' | 'invalid_payload' | 'rate_limit' | 'not_whatsapp_user' | 'api_error' | 'network_error';
+  reason?: 'flood_guard' | 'approval_pending' | 'review_recipient_blocked' | 'credentials_missing' | 'invalid_phone' | 'invalid_payload' | 'rate_limit' | 'not_whatsapp_user' | 'api_error' | 'network_error';
   error?: string;
   errorCode?: number;
   retryable: boolean;
@@ -59,7 +60,7 @@ function config() {
 
 function deliveryStatusForResult(result: WhatsAppSendResult): 'sent' | 'failed' | 'suppressed' {
   if (result.success) return 'sent';
-  if (result.reason === 'approval_pending' || result.reason === 'review_recipient_blocked') return 'suppressed';
+  if (result.reason === 'flood_guard' || result.reason === 'approval_pending' || result.reason === 'review_recipient_blocked') return 'suppressed';
   return 'failed';
 }
 
@@ -215,8 +216,15 @@ async function dispatchWhatsAppMessage(input: WhatsAppSendInput): Promise<WhatsA
   }
 }
 
-export async function sendWhatsAppDetailed(input: WhatsAppSendInput): Promise<WhatsAppSendResult> {
-  const result = await dispatchWhatsAppMessage(input);
+export async function sendWhatsAppDetailed(original: WhatsAppSendInput): Promise<WhatsAppSendResult> {
+  const subject = firstLine(original.message) || original.templateName || '';
+  const input: WhatsAppSendInput = { ...original, metadata: { subject, ...(original.metadata ?? {}) } };
+  const held = await checkFlood(createAdminClient() as any, {
+    channel: 'whatsapp', recipient: normalisePhone(input.to), subject, automated: input.automated,
+  });
+  const result: WhatsAppSendResult = held
+    ? { success: false, reason: 'flood_guard', error: HELD_REASON_TEXT[held], retryable: false }
+    : await dispatchWhatsAppMessage(input);
   const deliveryLogId = await recordWhatsAppDeliveryAttempt(input, result);
   if (!deliveryLogId && result.success) {
     await recordDeadLetter({

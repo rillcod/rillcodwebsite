@@ -3,6 +3,7 @@ import { buildEmailTrackingPixelUrl } from '@/lib/email/email-tracking-token';
 import { buildReportEmail, isInAppEmail } from '@/lib/email/rillcod-transactional-email';
 import { recordDeadLetter } from '@/lib/operations/dead-letter';
 import { getParentsForStudentPortalId } from '@/lib/parents/links';
+import { trueParentContacts } from '@/lib/parents/true-contact';
 import { enqueueWhatsApp } from '@/lib/whatsapp/send';
 import { queueService } from '@/services/queue.service';
 import { deliverNotificationsOnce } from '@/lib/notifications/deliver-once';
@@ -82,21 +83,10 @@ export async function queueProgressReportPublicationDelivery(
     const emailContacts = new Map<string, Contact>();
     const phoneContacts = new Map<string, Contact>();
 
-    if (studentRow?.parent_email) {
-      emailContacts.set(String(studentRow.parent_email).trim().toLowerCase(), {
-        name: studentRow.parent_name || 'Parent/Guardian',
-        userId: null,
-      });
-    }
-    if (studentRow?.parent_phone) {
-      phoneContacts.set(String(studentRow.parent_phone), {
-        name: studentRow.parent_name || 'Parent/Guardian',
-        userId: null,
-      });
-    }
-    for (const parent of portalParents) {
-      if (parent.email) emailContacts.set(parent.email.trim().toLowerCase(), { name: parent.full_name || 'Parent/Guardian', userId: parent.id });
-      if (parent.phone) phoneContacts.set(parent.phone, { name: parent.full_name || 'Parent/Guardian', userId: parent.id });
+    for (const parent of trueParentContacts(portalParents, studentRow)) {
+      const contact = { name: parent.name, userId: parent.userId };
+      if (parent.email) emailContacts.set(parent.email, contact);
+      if (parent.phone) phoneContacts.set(parent.phone, contact);
     }
 
     let emailQueued = 0;

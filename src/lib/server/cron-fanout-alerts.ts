@@ -41,7 +41,7 @@ type FanoutAlertDb = {
   };
 };
 
-/** One inbox alert per host per hour per failing child set — not a cron-job.org email. */
+/** One inbox alert per host per day per failing child set — not a cron-job.org email. */
 export async function alertFanoutFailures(
   db: FanoutAlertDb,
   host: string,
@@ -58,7 +58,7 @@ export async function alertFanoutFailures(
       .eq('is_active', true);
     if (!admins?.length) return;
 
-    const hour = new Date().toISOString().slice(0, 13);
+    const day = new Date().toISOString().slice(0, 10);
     const childKey = failed.map(([job]) => job).sort().join(',');
     const { title, message } = formatFanoutFailureSummary(host, failed);
     const now = new Date().toISOString();
@@ -78,7 +78,7 @@ export async function alertFanoutFailures(
       {
         sourceType: 'cron_fanout_failure',
         sourceId: host,
-        version: `${hour}:${childKey}`,
+        version: `${day}:${childKey}`,
       },
     );
   } catch (error) {
