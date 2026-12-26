@@ -550,7 +550,7 @@ function LiveKitMeeting({ sessionId, sessionTitle, onClose }: LiveKitMeetingProp
         </div>
         <div className="flex items-center gap-2 shrink-0">
           {isModerator && (
-            <button type="button" disabled={ending} onClick={() => void endClass()} className="min-h-10 rounded-full bg-rose-600 px-4 text-xs font-semibold text-white hover:bg-rose-500 disabled:opacity-50">
+            <button type="button" disabled={ending} onClick={() => void endClass()} className="min-h-10 rounded-full bg-rose-700 px-4 text-xs font-semibold text-white hover:bg-rose-800 disabled:opacity-50">
               {ending ? 'Ending…' : 'End class'}
             </button>
           )}

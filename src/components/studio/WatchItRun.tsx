@@ -38,6 +38,14 @@ function listItems(value: string): string[] | null {
   return items.length <= 12 ? items : null;
 }
 
+/** {'Ada': 12, 'Tobi': 11} as its names and values. Null for anything else. */
+function pairs(value: string): Array<[string, string]> | null {
+  if (!/^\{.*\}$/.test(value) || /[[({]/.test(value.slice(1, -1))) return null;
+  const word = String.raw`'(?:[^'\\]|\\.)*'|"(?:[^"\\]|\\.)*"|[^,:\s]+`;
+  const found = [...value.slice(1, -1).matchAll(new RegExp(`(${word})\\s*:\\s*(${word})`, 'g'))].map((one): [string, string] => [one[1], one[2]]);
+  return found.length && found.length <= 12 ? found : null;
+}
+
 function Remembered({ now, before }: { now: Array<[string, string]>; before?: Array<[string, string]> }) {
   const old = new Map(before);
   if (!now.length) return <p className="text-sm text-muted-foreground">Nothing yet.</p>;
@@ -46,12 +54,18 @@ function Remembered({ now, before }: { now: Array<[string, string]>; before?: Ar
       {now.map(([name, value]) => {
         const fresh = !!before && old.get(name) !== value;
         const items = listItems(value);
+        const named = items ? null : pairs(value);
+        const wasNamed = new Map(named && fresh ? pairs(old.get(name) ?? '') ?? [] : []);
         const had = items && fresh ? new Set(listItems(old.get(name) ?? '')) : null;
         return (
           <div key={name} className={`min-w-0 max-w-full rounded-lg border px-3 py-2 ${fresh ? 'border-amber-500 bg-amber-500/15' : 'border-border bg-card'}`}>
             <dt className="text-xs font-semibold text-muted-foreground">{name}{fresh && <span className="text-amber-700 dark:text-amber-300"> changed</span>}</dt>
             <dd className="break-all font-mono text-sm font-semibold text-foreground">
-              {!items ? value : !items.length ? <span className="text-muted-foreground">empty list</span> : (
+              {named ? (
+                <ul className="mt-1 space-y-1">{named.map(([key, item]) => (
+                  <li key={key} className={`flex items-center gap-2 rounded-md border-2 px-2 py-1 ${fresh && wasNamed.get(key) !== item ? 'border-amber-500 bg-amber-400/30' : 'border-primary/40 bg-primary/10'}`}><span>{key}</span><span aria-hidden className="text-muted-foreground">→</span><span>{item}</span></li>
+                ))}</ul>
+              ) : !items ? value : !items.length ? <span className="text-muted-foreground">empty list</span> : (
                 <ol className="mt-1 flex flex-wrap gap-1.5">{items.map((item, place) => (
                   <li key={place} className="text-center"><span className={`block min-w-10 rounded-md border-2 px-2 py-1.5 ${had && !had.has(item) ? 'border-amber-500 bg-amber-400/30' : 'border-primary/40 bg-primary/10'}`}>{item}</span><span className="text-xs font-normal text-muted-foreground">{place}</span></li>
                 ))}</ol>
