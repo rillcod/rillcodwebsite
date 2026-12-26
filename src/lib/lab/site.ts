@@ -16,6 +16,9 @@ export const pictureKey = (name: string) => `sites/pictures/${name}`;
 const FILM = /(?:youtube(?:-nocookie)?\.com\/(?:watch\?(?:[^"'\s<>]*&(?:amp;)?)?v=|embed\/|shorts\/)|youtu\.be\/)([A-Za-z0-9_-]{11})(?![A-Za-z0-9_-])/;
 /** The YouTube film a page links to. The first one is the main film. */
 export const filmIn = (html: string): string | null => html.match(FILM)?.[1] ?? null;
+/** How a film is kept in the showcase: always the same short link, so one film is one entry. */
+export const filmKey = (film: string) => `https://youtu.be/${film}`;
+export const isFilmKey = (key: unknown): key is string => typeof key === 'string' && /^https:\/\/youtu\.be\/[A-Za-z0-9_-]{11}$/.test(key);
 
 /** What the learner called the page. */
 export const titleIn = (html: string): string => (html.match(/<title[^>]*>([^<]{1,200})<\/title>/i)?.[1] ?? '').replace(/&amp;/g, '&').replace(/&#39;|&rsquo;/g, '’').replace(/\s+/g, ' ').trim().slice(0, 90);

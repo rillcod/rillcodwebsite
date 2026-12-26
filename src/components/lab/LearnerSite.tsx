@@ -2,13 +2,13 @@
 
 import Link from 'next/link';
 import { useEffect, useRef, useState } from 'react';
+import { FilmPlayer } from '@/components/showcase/Films';
 
 const BUTTON = 'inline-flex min-h-11 shrink-0 items-center justify-center rounded-lg px-4 text-sm font-semibold';
 
 /** A learner's page as the public sees it: their work fills the screen, under one slim bar. */
 export function LearnerSite({ title, school, schoolId, film, html }: { title: string; school: string; schoolId: string | null; film: string | null; html: string }) {
   const frame = useRef<HTMLIFrameElement>(null);
-  const player = useRef<HTMLDialogElement>(null);
   const [playing, setPlaying] = useState<string | null>(null);
 
   useEffect(() => {
@@ -29,7 +29,6 @@ export function LearnerSite({ title, school, schoolId, film, html }: { title: st
     }
     try { await navigator.clipboard.writeText(`${text}\n${link}`); setNote('Copied'); } catch { setNote('Copy the address above'); }
   };
-  useEffect(() => { if (playing && !player.current?.open) player.current?.showModal(); }, [playing]);
 
   return (
     <main className="flex h-dvh flex-col bg-background text-foreground">
@@ -45,10 +44,7 @@ export function LearnerSite({ title, school, schoolId, film, html }: { title: st
       </header>
       {/* The learner's own code runs locked away from the rest of the site. */}
       <iframe ref={frame} title={title} srcDoc={html} sandbox="allow-scripts allow-popups allow-popups-to-escape-sandbox" className="min-h-0 w-full flex-1 border-0 bg-white" />
-      <dialog ref={player} aria-label="Film" onClose={() => setPlaying(null)} className="m-auto w-[min(64rem,96vw)] rounded-xl bg-black p-0 backdrop:bg-black/80">
-        {playing && <iframe title="Film" src={`https://www.youtube-nocookie.com/embed/${playing}?autoplay=1&rel=0`} allow="autoplay; encrypted-media; fullscreen; picture-in-picture" allowFullScreen referrerPolicy="strict-origin-when-cross-origin" className="aspect-video w-full border-0" />}
-        <div className="flex justify-end p-2"><button type="button" onClick={() => player.current?.close()} className={`${BUTTON} text-white`}>Close</button></div>
-      </dialog>
+      <FilmPlayer film={playing} onClose={() => setPlaying(null)} />
     </main>
   );
 }

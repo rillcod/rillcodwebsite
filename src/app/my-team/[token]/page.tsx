@@ -1,6 +1,6 @@
 import type { Metadata } from 'next';
 import { notFound } from 'next/navigation';
-import { isSiteKey, sitePath } from '@/lib/lab/site';
+import { isFilmKey, isSiteKey, sitePath } from '@/lib/lab/site';
 import { classLink, readTeamLink } from '@/lib/practice/link';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { catchingUp, classLessons, stillHere } from '@/lib/teams/term-teams';
@@ -20,7 +20,7 @@ export default async function TeamPage({ params }: { params: Promise<{ token: st
   const members = (team.project_group_members ?? []).filter(stillHere).sort((a: any, b: any) => a.joined_at.localeCompare(b.joined_at) || a.student_id.localeCompare(b.student_id));
   const [others, sites, lessons, away] = await Promise.all([
     team.class_id && team.term_id ? db.from('project_groups').select('id, name, progress').eq('class_id', team.class_id).eq('term_id', team.term_id).order('name') : { data: [] },
-    members.length ? db.from('showcase_items').select('id, title, file_url').in('student_id', members.map((one: any) => one.student_id)).eq('is_published', true).like('file_url', 'sites/%') : { data: [] },
+    members.length ? db.from('showcase_items').select('id, title, file_url').in('student_id', members.map((one: any) => one.student_id)).eq('is_published', true).not('file_url', 'is', null) : { data: [] },
     // The team page still opens if the scheme cannot be read.
     team.class_id && team.term_id ? classLessons(db, team.class_id, team.term_id).catch(() => null) : null,
     catchingUp(db, members.map((one: any) => one.student_id)).catch(() => new Set<string>()),
@@ -30,7 +30,7 @@ export default async function TeamPage({ params }: { params: Promise<{ token: st
   const roles = teamRoles(progress.kind, members.map((one: any) => ({ away: away.has(one.student_id) })), new Date());
   const next = nextStep(progress);
   const guide = nextGuide(progress);
-  const online = (sites.data ?? []).filter((site: { file_url: string }) => isSiteKey(site.file_url));
+  const online = (sites.data ?? []).filter((site: { file_url: string }) => isSiteKey(site.file_url) || isFilmKey(site.file_url));
 
   return (
     <main className="min-h-dvh bg-background px-4 py-8 text-foreground">
@@ -64,7 +64,7 @@ export default async function TeamPage({ params }: { params: Promise<{ token: st
           <h2 className="mb-3 text-lg font-bold">Our steps</h2>
           <ol className="space-y-2">{steps.map(([key, label]) => { const done = progress.done.includes(key); return <li key={key} className="flex items-center gap-3"><span aria-hidden="true" className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-full border-2 text-sm font-bold ${done ? 'border-primary bg-primary text-primary-foreground' : 'border-border'}`}>{done ? '✓' : ''}</span><span className={done ? 'text-muted-foreground' : 'font-medium'}>{label}{done && <span className="sr-only"> (done)</span>}{!done && lessons?.stepWeek[key] && <span className="font-normal text-muted-foreground"> · week {lessons.stepWeek[key]}</span>}</span></li>; })}</ol>
         </section>
-        {online.length > 0 && <section><h2 className="mb-2 text-lg font-bold">Our website</h2>{online.map((site: { id: string; title: string }) => <a key={site.id} href={sitePath(site.id)} className="flex min-h-11 items-center font-semibold text-primary">{site.title}</a>)}</section>}
+        {online.length > 0 && <section><h2 className="mb-2 text-lg font-bold">Our work online</h2>{online.map((site: { id: string; title: string; file_url: string }) => <a key={site.id} href={isFilmKey(site.file_url) ? site.file_url : sitePath(site.id)} className="flex min-h-11 items-center font-semibold text-primary">{site.title}</a>)}</section>}
         {(others.data ?? []).length > 1 && (
           <section>
             <h2 className="mb-3 text-lg font-bold">All our teams</h2>

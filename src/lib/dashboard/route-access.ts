@@ -387,6 +387,7 @@ const TEACHER_ALLOWED_PREFIXES: string[] = [
   "/dashboard/flashcards",
   "/dashboard/slides",
   "/dashboard/projects",
+  "/dashboard/showcase",
   "/dashboard/learner-progress",
   "/dashboard/learner-safety",
   "/dashboard/profile",

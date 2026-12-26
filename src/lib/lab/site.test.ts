@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { filmIn, isSiteKey, pageToShow, PICTURE_NAME, siteKey, titleIn } from './site';
+import { filmIn, filmKey, isFilmKey, isSiteKey, pageToShow, PICTURE_NAME, siteKey, titleIn } from './site';
 
 const ID = '8b2e7811-4cb3-476f-9a2f-a705714ceb1c';
 describe('a learner’s website', () => {
@@ -8,6 +8,12 @@ describe('a learner’s website', () => {
       expect(filmIn(`<h1>Film</h1><a href="${link}">Watch</a>`), link).toBe('dQw4w9WgXcQ');
     expect(filmIn('<a href="https://example.com/watch?v=dQw4w9WgXcQ">x</a>')).toBeNull();
     expect(filmIn('<a href="https://youtu.be/PUT-YOUR-FILM-HERE">x</a>')).toBeNull();
+  });
+  it('keeps one film as one link, however it was pasted', () => {
+    const keys = ['https://youtu.be/dQw4w9WgXcQ?si=abc', 'https://www.youtube.com/watch?v=dQw4w9WgXcQ&t=9'].map((link) => filmKey(filmIn(link)!));
+    expect(new Set(keys).size).toBe(1);
+    expect(isFilmKey(keys[0])).toBe(true);
+    expect(isFilmKey('https://youtu.be/dQw4w9WgXcQ"><script>')).toBe(false);
   });
   it('takes the name from the page itself', () => {
     expect(titleIn('<html><head><title>\n The Night Market &amp; Me </title></head></html>')).toBe('The Night Market & Me');

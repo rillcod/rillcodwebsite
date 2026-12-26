@@ -513,7 +513,7 @@ export default function DashboardNavigation() {
             icon: TrophyIcon,
           },
           {
-            name: "Showcase Board",
+            name: "Showcase",
             href: "/dashboard/showcase",
             icon: SignalIcon,
           },
@@ -654,6 +654,11 @@ export default function DashboardNavigation() {
             name: "Library",
             href: "/dashboard/library",
             icon: ArchiveBoxIcon,
+          },
+          {
+            name: "Showcase",
+            href: "/dashboard/showcase",
+            icon: TrophyIcon,
           },
 
           { divider: true, label: "Schedule" },
@@ -899,7 +904,7 @@ export default function DashboardNavigation() {
             icon: DocumentTextIcon,
           },
           {
-            name: "Showcase Board",
+            name: "Showcase",
             href: "/dashboard/showcase",
             icon: SignalIcon,
           },
