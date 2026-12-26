@@ -164,7 +164,7 @@ export default function ExamsPage() {
           <>
             <Link href="/dashboard/grades"
               className="flex items-center gap-2 px-3 sm:px-4 py-2 rounded-xl text-primary hover:bg-primary/10 text-xs sm:text-sm font-black transition-all">
-              <AcademicCapIcon className="w-4 h-4" /> Mark Work &amp; Gradebook
+              <AcademicCapIcon className="w-4 h-4" /> Mark work
             </Link>
             <Link href="/dashboard/reports/builder"
               className="flex items-center gap-2 px-3 sm:px-4 py-2 rounded-xl text-emerald-800 dark:text-emerald-300 hover:bg-emerald-500/10 text-xs sm:text-sm font-black transition-all">

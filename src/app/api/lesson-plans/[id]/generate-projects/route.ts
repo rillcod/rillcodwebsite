@@ -12,6 +12,8 @@ import {
   type SyllabusContentImport,
 } from "@/lib/lesson-plans/syllabusImport";
 import { AIFetchError, fetchAIGenerate } from "@/lib/lesson-plans/ai-fetch";
+import { recentRules } from "@/lib/lessons/lesson-review";
+import { lessonForWriter } from "@/lib/lessons/lesson-writing";
 import { planWeekGuide, withGuide } from "@/lib/workbook/lesson-guide";
 import { validateLessonPlanForGeneration } from "@/lib/api-guards";
 import { decideProjectSource, frameFor } from "@/lib/academic/project-canon";
@@ -198,7 +200,7 @@ export async function POST(
         .eq("lesson_plan_id", id),
       supabase
         .from("lessons")
-        .select("id,curriculum_week_number,session_number,metadata")
+        .select("id,title,description,content_layout,lesson_notes,curriculum_week_number,session_number,metadata")
         .eq("lesson_plan_id", id)
         .order("created_at", { ascending: false }),
     ]);
@@ -253,6 +255,7 @@ export async function POST(
       let skipped = 0;
       const total = targetWeeks.length;
       const failures: { week: number; topic: string; reason: string }[] = [];
+      const learnt = await recentRules(supabase);
 
       for (const week of targetWeeks) {
         try {
@@ -357,7 +360,16 @@ export async function POST(
           );
           // The same guide the teacher and the activity book use, so online work matches the lesson.
           const guide = planWeekGuide(plan, Number(week.week));
-          const syllabusReference = withGuide(buildSyllabusAnchorText(syllabusWeek), guide);
+          const weekLesson = lessonsByWeek.get(
+            weekSessionLookupKey(Number(week.week), getPlanWeekSession(week as unknown as Record<string, unknown>)),
+          );
+          const syllabusReference = [
+            // The class plan may already name this project and what to hand in. That comes first.
+            week.project?.title ? `The project in the class plan: ${week.project.title}. ${week.project.description ?? ""}` : "",
+            Array.isArray(week.project?.deliverables) && week.project!.deliverables.length ? `To hand in: ${week.project!.deliverables.join("; ")}` : "",
+            Array.isArray(week.practical_assessment?.skill_checkpoints) && week.practical_assessment!.skill_checkpoints.length ? `The teacher checks: ${week.practical_assessment!.skill_checkpoints.join("; ")}` : "",
+            withGuide(buildSyllabusAnchorText(syllabusWeek), guide),
+          ].filter(Boolean).join("\n\n");
 
           // A named class meeting gets the package project. Bulk term runs still
           // only write capstone hand-ins, so an unattended sweep cannot mint
@@ -448,6 +460,9 @@ export async function POST(
               assignmentType: "project",
               programName,
               syllabusReference,
+              // What the class has already made, so the project is the next chapter and not the lesson again.
+              lessonSummary: lessonForWriter(weekLesson, 4500),
+              learnt,
               // The capstone brief. This is the whole of what makes the two
               // projects a term build on each other rather than repeat.
               projectFrame: [
@@ -478,17 +493,6 @@ export async function POST(
                 typeof week.objectives === "string" ? week.objectives : "",
               planWeekActivities:
                 typeof week.activities === "string" ? week.activities : "",
-              projectTitle: week.project?.title || `${week.topic} Project`,
-              projectDescription:
-                week.project?.description || week.notes || "",
-              projectDeliverables: Array.isArray(week.project?.deliverables)
-                ? week.project!.deliverables
-                : [],
-              practicalCheckpoints: Array.isArray(
-                week.practical_assessment?.skill_checkpoints
-              )
-                ? week.practical_assessment!.skill_checkpoints
-                : [],
             });
           } catch (err) {
             const reason =

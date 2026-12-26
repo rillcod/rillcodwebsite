@@ -74,7 +74,13 @@ export function toSpeechText(input: string, options: SpeechTextOptions = {}): st
   text = text.replace(/\bhttps?:\/\/\S+/g, ' ');
 
   text = text.replace(/<[^>]+>/g, ' '); // stray HTML
-  text = text.replace(/`([^`]+)`/g, '$1'); // inline code keeps its content
+  // Inline code keeps its words and loses its signs: friends.append("Musa") is heard as "friends append Musa".
+  text = text.replace(/`([^`]+)`/g, (_m, code: string) => code.replace(/[()[\]{}"'`:;,<>]+/g, ' ').replace(/[._](?=[a-z])/gi, ' ').replace(/\s+/g, ' ').trim());
+  text = text.replace(/_{3,}/g, ' blank ');
+  // Pictures in the text are seen, not heard.
+  text = text.replace(/[\p{Extended_Pictographic}\u{FE0F}\u{200D}]/gu, ' ');
+  text = text.replace(/(?:₦|\bNGN\s?|\bN(?=\d))(\d[\d,]*(?:\.\d+)?)/g, '$1 naira');
+  text = text.replace(/\b(J?SS)\s?(?=[1-3]\b)/g, (_m, name: string) => `${name.split('').join(' ')} `);
 
   // A heading is spoken as its own sentence so the voice pauses after it.
   text = text.replace(/^\s{0,3}#{1,6}\s*(.+?)\s*#*\s*$/gm, (_m, heading) =>

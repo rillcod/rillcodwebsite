@@ -33,7 +33,6 @@ export const SOURCES = [
   "src/app/api/ai/graphics/route.ts",
   "src/app/api/ai/lane-suggest/route.ts",
   "src/app/api/ai/project-builder/route.ts",
-  "src/app/api/ai/project-gen/route.ts",
   "src/app/api/ai/special-program-build/route.ts",
   "src/app/api/ai/spine-regen/route.ts",
   "src/app/api/ai/study-chat/route.ts",

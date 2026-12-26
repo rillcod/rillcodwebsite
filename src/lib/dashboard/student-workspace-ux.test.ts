@@ -80,10 +80,10 @@ describe("student workspace UX", () => {
     expect(finance).toContain("See what you owe and pay from here.");
   });
 
-  it("hides the grading queue from the learner grading guide", () => {
+  it("hides the marking page from the learner grading guide", () => {
     expect(waec).toContain("isStaff && (");
     expect(waec).toContain("How your grades are calculated");
-    expect(waec).toContain('href="/dashboard/grading"');
+    expect(waec).toContain('href="/dashboard/grades"');
   });
 
   it("does not label a learner report card as Publish", () => {

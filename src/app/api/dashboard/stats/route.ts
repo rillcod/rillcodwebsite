@@ -1,4 +1,6 @@
 import { allRows } from '@/lib/supabase/fetch-all-rows';
+import { countWaiting } from '@/lib/grading-waiting';
+import { createAdminClient } from '@/lib/supabase/admin';
 import { createClient } from '@/lib/supabase/server';
 import { NextRequest, NextResponse } from 'next/server';
 
@@ -210,19 +212,20 @@ export async function GET(req: NextRequest) {
         partnerSchoolStats,
       };
     } else if (role === 'teacher') {
-      const { data, error } = await supabase.rpc('get_teacher_dashboard_stats', {
-        teacher_uuid: profile.id,
-      });
+      const [{ data, error }, waiting] = await Promise.all([
+        supabase.rpc('get_teacher_dashboard_stats', { teacher_uuid: profile.id }),
+        countWaiting(createAdminClient(), profile),
+      ]);
 
       if (!error && data) {
         const d = data as unknown as TeacherStats;
         stats = {
           classes: d.classes || 0,
           totalStudents: (d.portal_students || 0) + (d.registry_students || 0),
-          pendingGrading: (d.pending_assignments || 0) + (d.pending_exams || 0),
+          pendingGrading: waiting.assignments + waiting.exams,
           avgPerformance: d.avg_grade || 0,
-          ungradedAssignments: d.pending_assignments || 0,
-          ungradedExams: d.pending_exams || 0,
+          ungradedAssignments: waiting.assignments,
+          ungradedExams: waiting.exams,
         };
       }
     } else if (role === 'student') {

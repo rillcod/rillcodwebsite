@@ -1680,8 +1680,8 @@ export default function AccountabilityDashboard({
                     </Section>
                   )}
 
-                  <Section title="Students at risk" icon={<ExclamationTriangleIcon className="w-3.5 h-3.5" />}>
-                    <AtRiskList schoolId={undefined} />
+                  <Section title="Learners who need help" icon={<ExclamationTriangleIcon className="w-3.5 h-3.5" />}>
+                    <AtRiskList />
                   </Section>
                 </>
               )}

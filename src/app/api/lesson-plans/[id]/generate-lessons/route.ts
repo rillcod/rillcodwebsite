@@ -12,6 +12,8 @@ import {
   type SyllabusContentImport,
 } from "@/lib/lesson-plans/syllabusImport";
 import { AIFetchError, fetchAIGenerate } from "@/lib/lesson-plans/ai-fetch";
+import { recentRules } from "@/lib/lessons/lesson-review";
+import { classMemory, guidedBy, joinGuide } from "@/lib/lessons/lesson-writing";
 import { planWeekGuide, withGuide } from "@/lib/workbook/lesson-guide";
 import { validateLessonPlanForGeneration } from "@/lib/api-guards";
 import {
@@ -267,6 +269,7 @@ export async function POST(
       const total = targetWeeks.length;
       const titlesThisRun: string[] = [];
       const failures: { week: number; topic: string; reason: string }[] = [];
+      const learnt = await recentRules(supabase);
 
       for (const week of targetWeeks) {
         try {
@@ -408,8 +411,9 @@ export async function POST(
 
           let aiData: { success: true; data: unknown };
           try {
-            aiData = await fetchAIGenerate({
+            const ask = {
               type: "lesson",
+              patient: true,
               topic: week.topic,
               gradeLevel: plan!.classes?.name || "Basic 1–SS3",
               subject: courseName || "Coding & Technology",
@@ -433,7 +437,11 @@ export async function POST(
                   ? String((week as { notes?: string }).notes).slice(0, 4000)
                   : undefined,
               priorLessonTitlesThisRun: [...titlesThisRun],
-            });
+              classMemory: classMemory(existingLessons, Number(week.week), session, weeks[weeks.indexOf(week) + 1]?.topic),
+              guided: session <= 1 ? guidedBy(guide?.blocks) : undefined,
+              learnt,
+            };
+            aiData = await fetchAIGenerate(ask);
           } catch (err) {
             const reason =
               err instanceof AIFetchError ? err.reason : "Unexpected AI error";
@@ -465,11 +473,10 @@ export async function POST(
               description: (d.description || "") as string,
               lesson_notes: (d.lesson_notes || "") as string,
               // Opens with the same guided work as the book page. The second meeting of a week builds on it.
-              content_layout: [
-                ...((session ?? 1) <= 1 ? guide?.blocks ?? [] : []),
-                ...(Array.isArray(d.content_layout) ? d.content_layout : []),
-              ] as unknown as [],
-              video_url: (d.video_url || null) as string | null,
+              content_layout: joinGuide(
+                Array.isArray(d.content_layout) ? d.content_layout : [],
+                session <= 1 ? guide?.blocks ?? [] : [],
+              ) as unknown as [],
               duration_minutes: (d.duration_minutes || 60) as number,
               lesson_type: (ALLOWED_LESSON_TYPES.includes(
                 d.lesson_type as string
@@ -495,9 +502,14 @@ export async function POST(
                     ? effectiveTermNum
                     : null,
                 ...(savedLessonHook ? { lesson_hook: savedLessonHook } : {}),
+                // The slides, cards, assignment and project carry on with the same story.
+                ...(d.story ? { story: d.story as Record<string, string> } : {}),
+                // What the second reader found: a rule for the next lessons, and what a teacher should look at here.
+                ...((d.learnt as string[] | undefined)?.length ? { learnt: d.learnt as string[] } : {}),
+                ...((d.to_check as string[] | undefined)?.length ? { to_check: d.to_check as string[] } : {}),
               },
             })
-            .select("id")
+            .select("id, title, lesson_plan_id, curriculum_week_number, session_number, metadata, content, content_layout, description, lesson_notes")
             .single();
 
           if (insertErr) {
@@ -531,6 +543,8 @@ export async function POST(
             ) || null,
           });
 
+          // The next week written in this run knows about this one.
+          existingLessons.push(savedLesson);
           titlesThisRun.push((d.title || week.topic) as string);
           generated++;
           emit({

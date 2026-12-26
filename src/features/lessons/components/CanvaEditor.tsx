@@ -18,6 +18,9 @@ import {
     LayoutTemplateIcon, RotateCcwIcon,
 } from 'lucide-react';
 import { DocumentDuplicateIcon } from '@/lib/icons';
+import { LessonPicture } from '@/components/lessons/LessonPicture';
+import { Remember } from '@/components/lessons/LessonParts';
+import { rightOption } from '@/lib/lessons/lesson-writing';
 
 /* ─── Types ───────────────────────────────────────────────────────────────── */
 
@@ -27,15 +30,17 @@ interface Block {
     language?: string;
     url?: string;
     caption?: string;
-    style?: 'info' | 'warning' | 'success' | 'danger';
+    style?: 'info' | 'warning' | 'success' | 'danger' | 'challenge' | 'now';
+    layout?: string;
     title?: string;
-    items?: { label: string; value: string }[];
+    items?: { label: string; value: string; icon?: string }[];
     components?: { name: string; description: string }[];
     deliverables?: string[];
     instructions?: string;
     question?: string;
     options?: string[];
     correct_answer?: string;
+    correctAnswer?: number;
     fileName?: string;
     code?: string;
     formula?: string;
@@ -75,7 +80,7 @@ const TOOLBAR_GROUPS = [
         items: [
             { type: 'heading' as Block['type'], icon: HeadingIcon, label: 'Heading' },
             { type: 'text' as Block['type'], icon: TypeIcon, label: 'Text' },
-            { type: 'callout' as Block['type'], icon: InfoIcon, label: 'Tip' },
+            { type: 'callout' as Block['type'], icon: InfoIcon, label: 'Note box' },
             { type: 'quote' as Block['type'], icon: QuoteIcon, label: 'Quote' },
             { type: 'divider' as Block['type'], icon: MinusIcon, label: 'Divider' },
         ],
@@ -114,7 +119,7 @@ const TOOLBAR_GROUPS = [
             { type: 'visualizer' as Block['type'], icon: ActivityIcon, label: 'Visualizer' },
             { type: 'motion-graphics' as Block['type'], icon: SparklesIcon, label: 'Motion' },
             { type: 'd3-chart' as Block['type'], icon: ActivityIcon, label: 'Chart' },
-            { type: 'illustration' as Block['type'], icon: SparklesIcon, label: 'Infographic' },
+            { type: 'illustration' as Block['type'], icon: SparklesIcon, label: 'Picture of an idea' },
             { type: 'code-map' as Block['type'], icon: Share2Icon, label: 'Architecture' },
             { type: 'scratch' as Block['type'], icon: PuzzleIcon, label: 'Scratch' },
         ],
@@ -192,7 +197,7 @@ export default function CanvaEditor({ layout, onChange, lessonTitle }: CanvaEdit
         if (type === 'motion-graphics') { newBlock.animationType = 'orbit'; newBlock.config = { nodes: 3 }; }
         if (type === 'd3-chart') { newBlock.chartType = 'bar'; newBlock.dataset = [10, 20, 30, 40]; newBlock.labels = ['A', 'B', 'C', 'D']; }
         if (type === 'scratch') { newBlock.projectId = ''; newBlock.blocks = ['when flag clicked', 'move 10 steps']; }
-        if (type === 'illustration') { newBlock.title = 'Key Synthesis'; newBlock.items = [{ label: 'Metric', value: 'Result' }]; }
+        if (type === 'illustration') { newBlock.title = 'How it works'; newBlock.layout = 'steps'; newBlock.items = [{ label: 'First', value: '' }, { label: 'Then', value: '' }]; }
         if (type === 'code-map') { newBlock.components = [{ name: 'Module', description: 'Logic Overview' }]; }
         if (type === 'assignment-block') { newBlock.title = 'Capstone Project'; newBlock.instructions = 'Project guide...'; newBlock.deliverables = ['Final Output']; }
         if (type === 'quote') { newBlock.content = ''; newBlock.author = ''; }
@@ -277,6 +282,7 @@ export default function CanvaEditor({ layout, onChange, lessonTitle }: CanvaEdit
                     question: parsed.question || '',
                     options: parsed.options || ['', '', '', ''],
                     correct_answer: parsed.correct_answer || '',
+                    correctAnswer: rightOption({ options: parsed.options, correct_answer: parsed.correct_answer }),
                     instructions: parsed.instructions || '',
                 });
             } else if (block.type === 'steps-list') {
@@ -595,10 +601,10 @@ export default function CanvaEditor({ layout, onChange, lessonTitle }: CanvaEdit
                                     <div className="space-y-2">
                                         <select value={block.style || 'info'} onChange={e => updateBlock(i, { style: e.target.value as any })}
                                             className="bg-muted border border-border rounded-lg text-[11px] px-3 py-1.5 text-foreground focus:outline-none w-full sm:w-auto">
-                                            <option value="info">ℹ Info</option>
-                                            <option value="warning">⚠ Warning</option>
-                                            <option value="success">✓ Success</option>
-                                            <option value="danger">✕ Danger</option>
+                                            <option value="info">Remember</option>
+                                            <option value="warning">Watch out</option>
+                                            <option value="challenge">Too easy? Try this</option>
+                                            <option value="now">Happening now</option>
                                         </select>
                                         <textarea rows={2} value={block.content} onChange={e => updateBlock(i, { content: e.target.value })}
                                             placeholder="Callout content…"
@@ -800,10 +806,10 @@ export default function CanvaEditor({ layout, onChange, lessonTitle }: CanvaEdit
                                         <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                                             {(block.options || ['', '', '', '']).map((opt: string, optIdx: number) => (
                                                 <div key={optIdx} className="flex items-center gap-2">
-                                                    <input type="radio" name={`quiz-${i}-correct`} checked={block.correct_answer === opt && opt !== ''}
-                                                        onChange={() => updateBlock(i, { correct_answer: opt })}
+                                                    <input type="radio" name={`quiz-${i}-correct`} checked={opt !== '' && optIdx === rightOption(block)}
+                                                        onChange={() => updateBlock(i, { correct_answer: opt, correctAnswer: optIdx })}
                                                         className="accent-emerald-500 w-4 h-4 shrink-0" />
-                                                    <input type="text" value={opt} onChange={e => { const newOpts = [...(block.options || ['', '', '', ''])]; newOpts[optIdx] = e.target.value; updateBlock(i, { options: newOpts }); }}
+                                                    <input type="text" value={opt} onChange={e => { const newOpts = [...(block.options || ['', '', '', ''])]; newOpts[optIdx] = e.target.value; const right = rightOption(block); updateBlock(i, { options: newOpts, ...(right >= 0 && { correctAnswer: right, correct_answer: newOpts[right] }) }); }}
                                                         placeholder={`Option ${String.fromCharCode(65 + optIdx)}`}
                                                         className="flex-1 bg-muted/30 border border-border rounded-lg px-3 py-2 text-sm focus:outline-none focus:border-primary placeholder:text-muted-foreground/30" />
                                                 </div>
@@ -957,14 +963,22 @@ export default function CanvaEditor({ layout, onChange, lessonTitle }: CanvaEdit
                                 {block.type === 'illustration' && (
                                     <div className="space-y-3 p-4 bg-indigo-500/5 rounded-xl border border-indigo-500/10">
                                         <input type="text" value={block.title || ''} onChange={e => updateBlock(i, { title: e.target.value })}
-                                            placeholder="Infographic title…"
+                                            placeholder="What the picture shows"
                                             className="w-full bg-transparent border-b border-border py-1.5 text-sm font-bold text-foreground focus:outline-none focus:border-indigo-500 placeholder:text-muted-foreground/40" />
+                                        <select aria-label="Kind of picture" value={block.layout || 'parts'} onChange={e => updateBlock(i, { layout: e.target.value })}
+                                            className="min-h-11 rounded-lg border border-border bg-muted px-3 text-sm text-foreground">
+                                            <option value="steps">Things in order</option>
+                                            <option value="parts">Parts of something</option>
+                                            <option value="compare">Side by side</option>
+                                        </select>
                                         <div className="space-y-2">
                                             {(block.items || []).map((item, itemIdx) => (
                                                 <div key={itemIdx} className="flex gap-2">
-                                                    <input value={item.label} placeholder="Label" onChange={e => { const next = [...(block.items || [])]; next[itemIdx].label = e.target.value; updateBlock(i, { items: next }); }}
+                                                    <input value={item.icon || ''} aria-label="Small picture" placeholder="🙂" onChange={e => { const next = [...(block.items || [])]; next[itemIdx] = { ...item, icon: e.target.value }; updateBlock(i, { items: next }); }}
+                                                        className="w-12 bg-muted border border-border rounded-lg px-2 py-1.5 text-center text-sm focus:outline-none" />
+                                                    <input value={item.label} placeholder="Name" onChange={e => { const next = [...(block.items || [])]; next[itemIdx].label = e.target.value; updateBlock(i, { items: next }); }}
                                                         className="flex-1 bg-muted border border-border rounded-lg px-3 py-1.5 text-sm text-foreground focus:outline-none" />
-                                                    <input value={item.value} placeholder="Value" onChange={e => { const next = [...(block.items || [])]; next[itemIdx].value = e.target.value; updateBlock(i, { items: next }); }}
+                                                    <input value={item.value} placeholder="What it means" onChange={e => { const next = [...(block.items || [])]; next[itemIdx].value = e.target.value; updateBlock(i, { items: next }); }}
                                                         className="flex-1 bg-muted border border-border rounded-lg px-3 py-1.5 text-sm text-foreground focus:outline-none" />
                                                     <button type="button" onClick={() => updateBlock(i, { items: (block.items || []).filter((_, idx) => idx !== itemIdx) })}
                                                         className="p-1.5 hover:text-rose-400 text-muted-foreground/30 rounded-lg"><TrashIcon className="w-3.5 h-3.5" /></button>
@@ -1057,14 +1071,6 @@ export default function CanvaEditor({ layout, onChange, lessonTitle }: CanvaEdit
 /* ─── Preview renderer ─────────────────────────────────────────────────────── */
 
 function PreviewBlock({ block }: { block: Block }) {
-    const calloutStyles: Record<string, string> = {
-        info: 'bg-sky-500/10 border-sky-500/30 text-sky-300',
-        warning: 'bg-amber-500/10 border-amber-500/30 text-amber-300',
-        success: 'bg-emerald-500/10 border-emerald-500/30 text-emerald-300',
-        danger: 'bg-rose-500/10 border-rose-500/30 text-rose-300',
-    };
-    const calloutIcons: Record<string, string> = { info: 'ℹ', warning: '⚠', success: '✓', danger: '✕' };
-
     switch (block.type) {
         case 'heading':
             return <h2 className="text-xl font-black text-foreground border-b border-border pb-2">{block.content || <span className="text-muted-foreground italic">Untitled heading</span>}</h2>;
@@ -1078,12 +1084,7 @@ function PreviewBlock({ block }: { block: Block }) {
                 </blockquote>
             );
         case 'callout':
-            return (
-                <div className={`flex gap-3 p-4 border rounded-xl text-sm ${calloutStyles[block.style || 'info']}`}>
-                    <span className="text-base leading-none mt-0.5">{calloutIcons[block.style || 'info']}</span>
-                    <p className="leading-relaxed">{block.content}</p>
-                </div>
-            );
+            return <Remember kind={block.style}>{block.content}</Remember>;
         case 'divider':
             return <hr className="border-border my-2" />;
         case 'steps-list':
@@ -1170,8 +1171,8 @@ function PreviewBlock({ block }: { block: Block }) {
                     <p className="text-sm font-bold text-foreground">{block.question}</p>
                     <ul className="space-y-1.5">
                         {(block.options || []).filter(Boolean).map((opt, i) => (
-                            <li key={i} className={`text-sm px-3 py-1.5 rounded-lg border ${opt === block.correct_answer ? 'border-emerald-500/40 bg-emerald-500/10 text-emerald-400' : 'border-border text-foreground/70'}`}>
-                                {opt === block.correct_answer ? '✓ ' : `${String.fromCharCode(65 + i)}. `}{opt}
+                            <li key={i} className={`text-sm px-3 py-1.5 rounded-lg border ${i === rightOption(block) ? 'border-emerald-500/40 bg-emerald-500/10 text-emerald-400' : 'border-border text-foreground/70'}`}>
+                                {i === rightOption(block) ? '✓ ' : `${String.fromCharCode(65 + i)}. `}{opt}
                             </li>
                         ))}
                     </ul>
@@ -1200,17 +1201,7 @@ function PreviewBlock({ block }: { block: Block }) {
                 </a>
             ) : <p className="text-xs text-muted-foreground italic">[File — no URL set]</p>;
         case 'illustration':
-            return (
-                <div className="border border-indigo-500/20 bg-indigo-500/5 rounded-xl p-4 space-y-2">
-                    <p className="text-xs font-black uppercase tracking-widest text-indigo-400">{block.title}</p>
-                    {(block.items || []).map((item, i) => (
-                        <div key={i} className="flex justify-between text-sm border-b border-border/50 pb-1">
-                            <span className="text-foreground/70">{item.label}</span>
-                            <span className="font-bold text-foreground">{item.value}</span>
-                        </div>
-                    ))}
-                </div>
-            );
+            return <LessonPicture block={block} />;
         default:
             return (
                 <div className="border border-border rounded-xl bg-card p-4">

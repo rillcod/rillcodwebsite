@@ -60,6 +60,20 @@ export function parseLiveTeachingLink(notes: unknown): LiveTeachingLink | null {
   };
 }
 
+/** The class week a live class belongs to is saved with its notes. People only see and type the words. */
+export function splitLiveNotes(notes: unknown): { link: string | null; text: string } {
+  const saved = typeof notes === "string" ? notes : "";
+  if (!parseLiveTeachingLink(saved)) return { link: null, text: saved };
+  const { text, ...link } = JSON.parse(saved) as Record<string, unknown>;
+  return { link: JSON.stringify(link), text: typeof text === "string" ? text : "" };
+}
+
+export function joinLiveNotes(link: string | null | undefined, text: string): string | null {
+  const words = text.trim();
+  if (!link) return words || null;
+  return JSON.stringify({ ...JSON.parse(link), ...(words ? { text: words } : {}) });
+}
+
 export type LiveDeliveryAutomationResult =
   | { status: "not_linked" }
   | { status: "no_student_attendance" }

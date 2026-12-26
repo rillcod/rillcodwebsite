@@ -67,7 +67,7 @@ describe('assignment submission mutation authority', () => {
 
   it('sends the loaded review version from every teacher grading surface', () => {
     const canonical = read('src/app/api/assignment-submissions/[id]/route.ts');
-    const queue = read('src/app/dashboard/grading/page.tsx');
+    const queue = read('src/components/grading/MarkingDesk.tsx');
     const assignment = read('src/app/dashboard/assignments/[id]/page.tsx');
     const project = read('src/app/dashboard/projects/[id]/page.tsx');
     const grades = read('src/app/dashboard/grades/page.tsx');

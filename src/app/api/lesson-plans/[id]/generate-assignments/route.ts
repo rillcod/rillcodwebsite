@@ -12,6 +12,7 @@ import {
   type SyllabusContentImport,
 } from "@/lib/lesson-plans/syllabusImport";
 import { AIFetchError, fetchAIGenerate } from "@/lib/lesson-plans/ai-fetch";
+import { sameStory } from "@/lib/lessons/lesson-writing";
 import { planWeekGuide, withGuide } from "@/lib/workbook/lesson-guide";
 import { validateLessonPlanForGeneration } from "@/lib/api-guards";
 import { reuseWeekContent } from "@/lib/academic/content-reuse-server";
@@ -193,7 +194,7 @@ export async function POST(
         .eq("lesson_plan_id", id),
       supabase
         .from("lessons")
-        .select("id,curriculum_week_number,session_number,metadata")
+        .select("id,title,description,content_layout,lesson_notes,curriculum_week_number,session_number,metadata")
         .eq("lesson_plan_id", id)
         .order("created_at", { ascending: false }),
     ]);
@@ -359,7 +360,13 @@ export async function POST(
           );
           // The same guide the teacher and the activity book use, so online work matches the lesson.
           const guide = planWeekGuide(plan, Number(week.week));
-          const syllabusReference = withGuide(buildSyllabusAnchorText(syllabusWeek), guide);
+          const weekLesson = lessonsByWeek.get(
+            weekSessionLookupKey(Number(week.week), getPlanWeekSession(week as unknown as Record<string, unknown>)),
+          );
+          const syllabusReference = [
+            withGuide(buildSyllabusAnchorText(syllabusWeek), guide),
+            sameStory(weekLesson),
+          ].filter(Boolean).join("\n\n");
 
           let aiData: { success: true; data: unknown };
           try {

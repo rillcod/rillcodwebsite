@@ -11,7 +11,6 @@ const SESSION_CRITICAL_PAGES = [
   'app/dashboard/results/page.tsx',
   'app/dashboard/academic/results/page.tsx',
   'app/dashboard/grades/page.tsx',
-  'app/dashboard/grading/page.tsx',
   'app/dashboard/lesson-plans/page.tsx',
   'app/dashboard/progression/panel.tsx',
 ] as const;

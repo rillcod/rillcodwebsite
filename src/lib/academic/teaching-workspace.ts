@@ -281,19 +281,24 @@ export function buildTeachingWeekRows(
       weekNumber: week,
       activities: input.activities,
     });
-    const baseAction = provenance.staleDerived
-      ? "refresh"
-      : !packageStatus.complete
-        ? "prepare"
-        : visibilitySummary.needsRelease
-          ? "release"
-          : !taught
-            ? "teach"
-            : evaluationStatus === "missing"
-              ? "assess"
-              : evaluationStatus === "held"
-                ? "review_assessment"
-                : "none";
+    // A week that was taught is done, even from the printed book. What can still wait on it:
+    // sharing what is ready, a test that is written but not open, or the test an exam week is for.
+    const testWeek = calendarRole === "examination" || calendarRole === "school_test";
+    const baseAction = taught
+      ? visibilitySummary.needsRelease
+        ? "release"
+        : evaluationStatus === "held"
+          ? "review_assessment"
+          : testWeek && evaluationStatus === "missing"
+            ? "assess"
+            : "none"
+      : provenance.staleDerived
+        ? "refresh"
+        : !packageStatus.complete
+          ? "prepare"
+          : visibilitySummary.needsRelease
+            ? "release"
+            : "teach";
     const recommendedAction = recommendTeachingAction({
       base: baseAction,
       calendarRole,

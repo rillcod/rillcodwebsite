@@ -105,6 +105,8 @@ export function guideForWriter(week: SchemeWeek, around: Around = {}): string {
     guide.why ? `Why it matters: ${guide.why}` : '',
     guide.project && guide.use ? `Term project: ${guide.project}. What this lesson gives it: ${guide.use}.` : '',
     ...guide.steps.slice(1).map((step, index) => [`Step ${index + 1}, ${step.title}: ${step.words}`, step.code, step.shows && `It shows: ${step.shows}`, step.answer && `Answer: ${step.answer}`].filter(Boolean).join('\n')),
+    guide.stuck ? `If they are stuck: ${guide.stuck}` : '',
+    ...guide.steps.flatMap((step) => (step.title === 'Test and show' && step.lines ? [`Tests: ${step.lines.map(([tried, should]) => `${tried}: ${should}`).join('. ')}`] : [])),
     'Every task must start from a working example, change one thing, add one thing, then let the learner choose what their own version is about. Never ask for something general such as "write a program about yourself" with no example. Each question needs one clear answer that a teacher can mark.',
   ].filter(Boolean).join('\n');
 }

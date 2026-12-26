@@ -7,6 +7,7 @@ import { getTeacherSchoolIds } from "@/lib/auth-utils";
 import { validateLessonPlanForGeneration } from "@/lib/api-guards";
 import { parseRequestSession, canonicalMeetingSession } from "@/lib/academic/session-identity";
 import { keepPreparedMeetingContent, existingMeetingAsset } from "@/lib/academic/week-package";
+import { lessonForWriter } from "@/lib/lessons/lesson-writing";
 import { generateAIContent } from "@/lib/ai/generate-core";
 import { reuseWeekContent } from "@/lib/academic/content-reuse-server";
 import { cadenceForTeachingPlan } from "@/lib/academic/school-programme-standing";
@@ -147,7 +148,7 @@ export async function POST(
 
   const weekLessons = ((await (db as any)
     .from("lessons")
-    .select("id,title,content_layout,metadata,curriculum_week_number,session_number")
+    .select("id,title,description,content_layout,lesson_notes,metadata,curriculum_week_number,session_number")
     .eq("lesson_plan_id", id)
     .eq("curriculum_week_number", week)
     .order("created_at", { ascending: false })
@@ -276,12 +277,7 @@ export async function POST(
       continue;
     }
 
-    const contextText = Array.isArray(lesson?.content_layout)
-      ? lesson.content_layout
-          .map((b: any) => b?.content || b?.title || "")
-          .filter(Boolean)
-          .join("\n")
-      : "";
+    const contextText = lessonForWriter(lesson as Record<string, unknown> | null);
     const removeEmptyDeck = async () => {
       await (db as any).from("flashcard_cards").delete().eq("deck_id", deck.id);
       await (db as any).from("flashcard_decks").delete().eq("id", deck.id);
@@ -292,6 +288,7 @@ export async function POST(
         type: "flashcard",
         topic: String(weekMeta.topic || "This week"),
         courseName: (plan as any).courses?.title ?? undefined,
+        gradeLevel: (plan as any).classes?.name ?? undefined,
         questionCount: 15,
         sourceMaterial: contextText,
       });

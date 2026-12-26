@@ -17,7 +17,7 @@ describe('staff workflow failure visibility', () => {
   it('distinguishes a failed class lookup from an empty class list', () => {
     expect(lessonPlan).toContain('classLoadError');
     expect(lessonPlan).toContain('onRetryClasses');
-    expect(lessonPlan).toContain('The lesson plan is unchanged.');
+    expect(lessonPlan).toContain('The class plan is unchanged.');
   });
 
   it('does not silently swallow failures in these central staff pages', () => {

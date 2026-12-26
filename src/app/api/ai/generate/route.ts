@@ -6,21 +6,14 @@ import {
   PARTNER_SCHOOL_AI_GENERATE_TYPES,
 } from "@/lib/dashboard/route-access";
 import { extractCronSecret, isValidCronSecret } from "@/lib/server/cron-auth";
-import { geminiGenerateText } from "@/lib/gemini/client";
-import { cloudflareGenerateText, hasCloudflareAi } from "@/lib/ai/cloudflare-ai";
-import {
-  openRouterComplete,
-  MIN_CONTENT_CHARS,
-  OPENROUTER_MAX_OUTPUT_TOKENS,
-} from "@/lib/ai/openrouter";
 import {
   generateAIContent,
-  resolveGenerationPlan,
-  safeParseJSON,
   VALID_GENERATE_TYPES,
   type GenerateRequest,
   type GenerateType,
 } from "@/lib/ai/generate-core";
+
+import { recentRules } from "@/lib/lessons/lesson-review";
 
 export const dynamic = "force-dynamic";
 // Lesson/curriculum generation is slow; raise the cap so it isn't killed mid-stream.
@@ -115,133 +108,31 @@ export async function POST(req: NextRequest) {
       req.nextUrl?.searchParams.get("stream") === "1" && type === "lesson";
 
     if (wantsStream) {
-      const plan = await resolveGenerationPlan(body);
       const enc = new TextEncoder();
       const sseStream = new ReadableStream({
         async start(streamController) {
           const emit = (payload: object) => {
             try {
-              streamController.enqueue(
-                enc.encode(`data: ${JSON.stringify(payload)}\n\n`)
-              );
+              streamController.enqueue(enc.encode(`data: ${JSON.stringify(payload)}\n\n`));
             } catch {
-              /* stream may be closed */
+              /* The page was closed. */
             }
           };
-
-          emit({ status: "Initialising lesson engine..." });
-
-          // Free Gemini first, exactly as the non-streaming path does. This was
-          // skipped here, so the single most common generation in the product —
-          // a streamed lesson — went straight to OpenRouter and never touched
-          // the free ladder it was supposed to prefer. Gemini has no token
-          // stream in this client, so progress is reported rather than streamed;
-          // the SSE contract is unchanged either way.
-          emit({ status: "Generating with Gemini (free)..." });
-          const geminiResult = await geminiGenerateText(
-            plan.systemPrompt,
-            plan.prompt,
-            { json: true }
-          ).catch(() => null);
-
-          const text = geminiResult?.text ?? "";
-          if (text && text.length >= MIN_CONTENT_CHARS) {
-            try {
-              const parsed = safeParseJSON(text);
-              emit({ done: true, model: geminiResult!.model, data: parsed });
-              streamController.close();
-              return;
-            } catch {
-              emit({ status: "Falling back to the model queue..." });
-            }
-          } else if (text) {
-            emit({ status: "Answer came back thin — trying another model..." });
+          // The same writer as every other lesson. These lines keep the page informed and the connection open.
+          const says = ["Choosing the story", "Writing the lesson", "A second reader is checking it", "Putting right what they found", "Writing the notes", "Nearly done"];
+          let at = 0;
+          emit({ status: `${says[0]}…` });
+          const timer = setInterval(() => { at = Math.min(at + 1, says.length - 1); emit({ status: `${says[at]}…` }); }, 9000);
+          try {
+            const { data, model } = await generateAIContent({ ...body, patient: true, learnt: await recentRules(supabase) });
+            emit({ done: true, model, data });
+          } catch (error) {
+            console.error("[ai/generate] lesson:", error);
+            emit({ error: "The lesson could not be written just now. Please try again." });
+          } finally {
+            clearInterval(timer);
+            try { streamController.close(); } catch { /* Already closed. */ }
           }
-
-          if (hasCloudflareAi()) {
-            emit({ status: "Generating with Cloudflare Workers AI (free)..." });
-            const cfResult = await cloudflareGenerateText(
-              plan.systemPrompt,
-              plan.prompt,
-              { maxTokens: 4096, temperature: plan.temperature }
-            ).catch(() => null);
-            const cfText = cfResult?.text ?? "";
-            if (cfText && cfText.length >= MIN_CONTENT_CHARS) {
-              try {
-                const parsed = safeParseJSON(cfText);
-                emit({ done: true, model: cfResult!.model, data: parsed });
-                streamController.close();
-                return;
-              } catch {
-                emit({ status: "Falling back to the OpenRouter queue..." });
-              }
-            }
-          }
-
-          const openRouterKey = process.env.OPENROUTER_API_KEY ?? "";
-          if (!openRouterKey) {
-            emit({
-              error:
-                "The free AI tier is busy and no paid fallback is configured. Please try again.",
-            });
-            streamController.close();
-            return;
-          }
-
-          for (const modelId of plan.modelQueue) {
-            const shortName =
-              modelId.split("/").pop()?.split(":")[0] ?? modelId;
-            emit({ status: `Generating with ${shortName}...` });
-
-            try {
-              const abortCtrl = new AbortController();
-              const tid = setTimeout(() => abortCtrl.abort(), 55000);
-
-              // Resumes itself on max_tokens rather than emitting a half-written
-              // lesson that safeParseJSON rejects, which used to look like a
-              // model failure and send the whole job to the next model.
-              const completion = await openRouterComplete({
-                apiKey: openRouterKey,
-                model: modelId,
-                system: plan.systemPrompt,
-                user: plan.prompt,
-                maxTokens: Math.min(plan.maxTokens, OPENROUTER_MAX_OUTPUT_TOKENS),
-                temperature: plan.temperature,
-                json: true,
-                signal: abortCtrl.signal,
-                onContinue: (pass) =>
-                  emit({ status: `Still writing — part ${pass + 1}...` }),
-              });
-
-              clearTimeout(tid);
-
-              emit({ status: "Assembling lesson blocks..." });
-              // A stub that happens to parse is not a lesson. Falling through
-              // to the next model is the whole point of having a queue, and
-              // free models under load are exactly where stubs come from.
-              if (completion.content.length < MIN_CONTENT_CHARS) {
-                emit({ status: "Answer came back thin — trying a stronger model..." });
-              } else if (completion.content) {
-                try {
-                  const parsed = safeParseJSON(completion.content);
-                  emit({ done: true, model: modelId, data: parsed });
-                  streamController.close();
-                  return;
-                } catch {
-                  emit({ status: "Retrying with better model..." });
-                }
-              } else {
-                emit({ status: "Switching to backup model..." });
-              }
-            } catch {
-              emit({ status: "Switching to backup model..." });
-            }
-          }
-
-          emit({
-            error: "All AI models are currently busy. Please try again.",
-          });
-          streamController.close();
         },
       });
 

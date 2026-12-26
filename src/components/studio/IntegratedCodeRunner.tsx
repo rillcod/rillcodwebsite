@@ -1,30 +1,19 @@
 // @refresh reset
 'use client';
 
-import { useState, useEffect, useRef, useCallback } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import dynamic from 'next/dynamic';
-import {
-  PlayIcon,
-  TrashIcon,
-  CommandLineIcon,
-  ArrowPathIcon,
-  DocumentDuplicateIcon,
-  CheckBadgeIcon,
-  XMarkIcon,
-  CpuChipIcon,
-} from '@/lib/icons';
-import { motion, AnimatePresence } from 'framer-motion';
-import { toast } from 'sonner';
+import { ArrowPathIcon, CheckBadgeIcon, DocumentDuplicateIcon, PlayIcon } from '@/lib/icons';
+import { plainError, runPython, type PyRun } from '@/lib/lab/python-runner';
+import { PythonSteps } from './WatchItRun';
 
-// Safe dynamic imports
 const MonacoEditor = dynamic(() => import('@monaco-editor/react'), { ssr: false });
-const CodeVisualizer = dynamic<any>(() => import('@/components/visualizer/CodeVisualizer'), { ssr: false });
 
 interface IntegratedCodeRunnerProps {
   initialCode?: string;
   value?: string;
   onChange?: (val: string) => void;
-  language?: 'python' | 'javascript' | 'html' | 'robotics';
+  language?: 'python' | 'javascript' | 'html' | 'robotics' | (string & {});
   title?: string;
   readOnly?: boolean;
   height?: string | number;
@@ -32,378 +21,148 @@ interface IntegratedCodeRunnerProps {
   showHeader?: boolean;
 }
 
+const NAMES: Record<string, string> = { python: 'Python', javascript: 'JavaScript', html: 'Web page', robotics: 'Robot code', css: 'CSS', sql: 'SQL', bash: 'Commands', text: 'Words' };
+
+function runJavaScript(source: string, timeoutMs = 3000): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const body = `
+      self.onmessage = (event) => {
+        const logs = [];
+        const show = (...args) => logs.push(args.map((item) => (typeof item === 'object' ? JSON.stringify(item) : String(item))).join(' '));
+        const console = { log: show, info: show, warn: show, error: show };
+        try { new Function('console', event.data)(console); self.postMessage({ ok: true, logs }); }
+        catch (error) { self.postMessage({ ok: false, error: String((error && error.message) || error), logs }); }
+      };`;
+    const worker = new Worker(URL.createObjectURL(new Blob([body], { type: 'application/javascript' })));
+    const stop = () => { clearTimeout(timer); worker.terminate(); };
+    const timer = setTimeout(() => { stop(); reject(new Error('This program never stops. Look at the loop. What will make it end?')); }, timeoutMs);
+    worker.onmessage = ({ data }) => { stop(); if (data.ok) resolve(data.logs.join('\n')); else reject(new Error(data.error)); };
+    worker.onerror = () => { stop(); reject(new Error('This code could not be run.')); };
+    worker.postMessage(source);
+  });
+}
+
+type View = 'code' | 'result' | 'steps';
+
+/** Write code, run it, and watch it run line by line. */
 export default function IntegratedCodeRunner({
-  initialCode = '',
-  value,
-  onChange,
-  language = 'javascript',
-  title = 'Interactive Lab',
-  readOnly = false,
-  height = 400,
-  onRun,
-  showHeader = true,
+  initialCode = '', value, onChange, language = 'javascript', title = 'Your code', readOnly = false, height = 400, onRun, showHeader = true,
 }: IntegratedCodeRunnerProps) {
   const [internalCode, setInternalCode] = useState(initialCode);
-  const code = value !== undefined ? value : internalCode;
-  const setCode = (val: string) => {
-    if (onChange) onChange(val);
-    else setInternalCode(val);
-  };
-  const [lang, setLang] = useState(language);
+  const code = value ?? internalCode;
+  const lang = language;
+  const runs = lang === 'python' || lang === 'javascript' || lang === 'html';
+  const [view, setView] = useState<View>('code');
   const [running, setRunning] = useState(false);
-  const [consoleLogs, setConsoleLogs] = useState<string[]>([]);
-  const [isPyodideLoading, setIsPyodideLoading] = useState(false);
+  const [python, setPython] = useState<{ run: PyRun; code: string; answers: string[]; seed: number } | null>(null);
+  const [words, setWords] = useState<{ text: string; failed?: boolean } | null>(null);
+  const [page, setPage] = useState('');
+  const [answer, setAnswer] = useState('');
   const [copied, setCopied] = useState(false);
-  const [view, setView] = useState<'editor' | 'output' | 'visualizer'>('editor');
-  const [visualStep, setVisualStep] = useState(0);
-  const [resolvedHeight, setResolvedHeight] = useState<number>(
-    typeof height === 'number' ? height : 400
-  );
+  const alive = useRef(true);
+  useEffect(() => { alive.current = true; return () => { alive.current = false; }; }, []);
 
-  useEffect(() => {
-    const base = typeof height === 'number' ? height : 400;
-    const apply = () => {
-      setResolvedHeight(window.innerWidth < 640 ? Math.min(300, base) : base);
-    };
-    apply();
-    window.addEventListener('resize', apply);
-    return () => window.removeEventListener('resize', apply);
-  }, [height]);
+  const change = (next: string) => {
+    if (onChange) onChange(next); else setInternalCode(next);
+    // The old result belongs to the old code.
+    setPython(null); setWords(null);
+  };
 
-  const pyodideRef = useRef<any>(null);
-
-  // ─── Python Engine (Pyodide) ───
-  const initPyodide = useCallback(async () => {
-    if (pyodideRef.current || isPyodideLoading) return;
-    
-    setIsPyodideLoading(true);
+  const runNow = useCallback(async (source: string, answers: string[], seed: number, then?: View) => {
+    setRunning(true); setWords(null);
     try {
-      if (!(window as any).loadPyodide) {
-        await new Promise((resolve, reject) => {
-          const script = document.createElement('script');
-          script.src = 'https://cdn.jsdelivr.net/pyodide/v0.26.1/full/pyodide.js';
-          script.onload = resolve;
-          script.onerror = () => reject(new Error("Failed to download Python engine."));
-          document.head.appendChild(script);
-        });
+      if (lang === 'html') setPage(source);
+      else if (lang === 'python') {
+        const run = await runPython(source, answers, seed);
+        if (!alive.current) return;
+        setPython({ run, code: source, answers, seed });
+        if (then && run.steps.length && !run.asks) setView(then);
+      } else {
+        const text = await runJavaScript(source);
+        if (alive.current) setWords({ text });
       }
-      
-      if (!pyodideRef.current) {
-        const py = await (window as any).loadPyodide({
-          indexURL: "https://cdn.jsdelivr.net/pyodide/v0.26.1/full/",
-        });
-        pyodideRef.current = py;
-      }
-    } catch (e: any) {
-      console.error("Pyodide Load Error:", e);
-      toast.error("Failed to start Python environment locally.");
+    } catch (error) {
+      if (alive.current) setWords({ text: error instanceof Error ? error.message : 'This code could not be run.', failed: true });
     } finally {
-      setIsPyodideLoading(false);
+      if (alive.current) { setRunning(false); onRun?.(); }
     }
-  }, [isPyodideLoading]);
+  }, [lang, onRun]);
 
-  useEffect(() => {
-    if (lang === 'python') {
-      initPyodide();
-    }
-  }, [lang, initPyodide]);
-
-  const runJavaScriptInWorker = (source: string, timeoutMs = 3000): Promise<string[]> => {
-    return new Promise((resolve, reject) => {
-      const workerSource = `
-        self.onmessage = (event) => {
-          const code = event.data?.code || '';
-          const logs = [];
-          const sandboxConsole = {
-            log: (...args) => logs.push(args.map(a => String(a)).join(' ')),
-            error: (...args) => logs.push('Error: ' + args.map(a => String(a)).join(' ')),
-          };
-          try {
-            const fn = new Function('console', code);
-            fn(sandboxConsole);
-            self.postMessage({ ok: true, logs });
-          } catch (err) {
-            self.postMessage({ ok: false, error: (err && err.message) ? err.message : String(err), logs });
-          }
-        };
-      `;
-      const blob = new Blob([workerSource], { type: 'application/javascript' });
-      const worker = new Worker(URL.createObjectURL(blob));
-      const timer = setTimeout(() => {
-        worker.terminate();
-        reject(new Error('Execution timed out'));
-      }, timeoutMs);
-      worker.onmessage = (event) => {
-        clearTimeout(timer);
-        const data = event.data || {};
-        worker.terminate();
-        if (data.ok) {
-          resolve((data.logs || []) as string[]);
-        } else {
-          reject(new Error(data.error || 'Runtime error'));
-        }
-      };
-      worker.onerror = () => {
-        clearTimeout(timer);
-        worker.terminate();
-        reject(new Error('Worker execution failed'));
-      };
-      worker.postMessage({ code: source });
-    });
+  const start = (then: View = 'result') => {
+    setAnswer(''); setPython(null); setView('result');
+    void runNow(code, [], Math.floor(Math.random() * 1e6), then === 'steps' ? 'steps' : undefined);
   };
-
-  // ─── Execution Logic ───
-  const runCode = async () => {
-    setRunning(true);
-    setConsoleLogs([]);
-    setView('output');
-
-    if (lang === 'html') {
-      setRunning(false);
-      return;
-    }
-
-    if (lang === 'python') {
-      try {
-        if (!pyodideRef.current) {
-          toast.error("Python engine is still warming up...");
-          setRunning(false);
-          return;
-        }
-
-        const py = pyodideRef.current;
-        const outputLines: string[] = [];
-
-        // Use Pyodide's native JS-side stream interception instead of
-        // Python-side sys.stdout = io.StringIO() which itself triggers [Errno 29]
-        py.setStdout({
-          batched: (text: string) => {
-            text.split('\n').filter(Boolean).forEach((l: string) => outputLines.push(l));
-          },
-        });
-        py.setStderr({
-          batched: (text: string) => {
-            text.split('\n').filter(Boolean).forEach((l: string) => outputLines.push(`Error: ${l}`));
-          },
-        });
-
-        try {
-          await py.runPythonAsync(code);
-        } catch (pyErr: any) {
-          // Catch JS-level exceptions from Pyodide (e.g. SyntaxError propagated out)
-          outputLines.push(`Error: ${pyErr.message ?? String(pyErr)}`);
-        }
-
-        if (outputLines.length === 0) outputLines.push('✓ Executed successfully (no output)');
-        setConsoleLogs(outputLines);
-
-        // Restore default streams so next run is clean
-        py.setStdout({ batched: () => {} });
-        py.setStderr({ batched: () => {} });
-
-      } catch (err: any) {
-        setConsoleLogs([`Runtime Error: ${err.message}`]);
-      }
-    } else if (lang === 'javascript') {
-      try {
-        const logs = await runJavaScriptInWorker(code);
-        setConsoleLogs(logs);
-      } catch (err: any) {
-        setConsoleLogs([`Runtime Error: ${err.message}`]);
-      }
-    }
-
-    setRunning(false);
-    if (onRun) onRun();
+  const reply = () => {
+    if (!python) return;
+    setAnswer('');
+    void runNow(python.code, [...python.answers, answer], python.seed);
   };
+  const copy = () => { void navigator.clipboard.writeText(code).then(() => { setCopied(true); setTimeout(() => setCopied(false), 1500); }); };
 
-  const handleCopy = () => {
-    navigator.clipboard.writeText(code);
-    setCopied(true);
-    setTimeout(() => setCopied(false), 2000);
-    toast.success('Code copied to clipboard');
-  };
+  const canStep = lang === 'python';
+  const tab = (key: View, name: string, go: () => void) => (
+    <button type="button" role="tab" aria-selected={view === key} onClick={go}
+      className={`min-h-11 border-b-2 px-3 text-sm font-semibold ${view === key ? 'border-primary text-foreground' : 'border-transparent text-muted-foreground hover:text-foreground'}`}>{name}</button>
+  );
+  const fill = height === '100%';
+  const tall = typeof height === 'number' ? height : 400;
 
   return (
-    <div className="flex flex-col border border-border bg-background overflow-hidden shadow-xl rounded-2xl">
-
-      {/* ─── Row 1: Title + Editor/Output toggle ─── */}
+    <div className={`flex flex-col overflow-hidden rounded-xl border border-border bg-card text-foreground ${fill ? 'h-full' : ''}`}>
       {showHeader && (
-        <>
-          <div className="flex items-center justify-between px-4 py-2 border-b border-border/50 bg-black/40 shrink-0">
-            <div className="flex items-center gap-3">
-              <div className="flex gap-1.5 opacity-40">
-                <div className="w-2 h-2 rounded-full bg-rose-500" />
-                <div className="w-2 h-2 rounded-full bg-amber-500" />
-                <div className="w-2 h-2 rounded-full bg-emerald-500" />
-              </div>
-              <h3 className="text-[9px] font-black uppercase tracking-widest text-muted-foreground truncate max-w-[120px] sm:max-w-[200px]">
-                {title}
-              </h3>
-            </div>
-            <div className="flex max-w-[60%] overflow-x-auto bg-white/5 border border-white/5 shrink-0 [-webkit-overflow-scrolling:touch] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
-              <button
-                onClick={() => setView('editor')}
-                className={`min-h-9 shrink-0 px-3 py-1.5 text-[9px] font-black uppercase transition-all ${view === 'editor' ? 'bg-primary text-white' : 'text-muted-foreground hover:text-white'}`}
-              >
-                Editor
-              </button>
-              <button
-                onClick={() => setView('output')}
-                className={`min-h-9 shrink-0 px-3 py-1.5 text-[9px] font-black uppercase transition-all ${view === 'output' ? 'bg-primary text-white' : 'text-muted-foreground hover:text-white'}`}
-              >
-                Output
-              </button>
-              <button
-                onClick={() => setView('visualizer')}
-                className={`min-h-9 shrink-0 px-3 py-1.5 text-[9px] font-black uppercase transition-all ${view === 'visualizer' ? 'bg-cyan-500 text-white shadow-[0_0_10px_rgba(6,182,212,0.4)]' : 'text-muted-foreground hover:text-white border-l border-white/5'}`}
-              >
-                Visualizer
-              </button>
-            </div>
+        <div className="flex flex-wrap items-center gap-x-1 border-b border-border px-2">
+          <div role="tablist" aria-label={title} className="flex">
+            {tab('code', 'Code', () => setView('code'))}
+            {runs && tab('result', lang === 'html' ? 'Page' : 'Result', () => (python || words || (lang === 'html' && page === code) ? setView('result') : start()))}
+            {canStep && tab('steps', 'Step by step', () => (python?.run.steps.length && !python.run.asks ? setView('steps') : start('steps')))}
           </div>
-
-          {/* ─── Row 2: Copy + Run ─── */}
-          <div className="flex items-center justify-between px-4 py-2 border-b border-border/30 bg-black/20 shrink-0 gap-2">
-            <div className="flex items-center gap-2">
-              <div className="flex items-center gap-1.5">
-                <div className={`w-1.5 h-1.5 rounded-full ${lang === 'python' ? 'bg-primary' : lang === 'javascript' ? 'bg-yellow-400' : 'bg-primary'}`} />
-                <span className="text-[8px] font-black text-muted-foreground uppercase tracking-widest hidden sm:block">{lang}</span>
-              </div>
-              {lang === 'python' && (
-                <div className="flex items-center gap-1">
-                  <div className={`w-1 h-1 rounded-full ${isPyodideLoading ? 'bg-amber-400 animate-pulse' : 'bg-emerald-400'}`} />
-                  <span className="text-[7px] font-black text-muted-foreground uppercase tracking-widest hidden sm:block">
-                    {isPyodideLoading ? 'Loading' : 'Ready'}
-                  </span>
-                </div>
-              )}
-            </div>
-
-            <div className="flex items-center gap-2">
-              <button
-                onClick={handleCopy}
-                className="p-1.5 text-muted-foreground hover:text-white transition-colors"
-                title="Copy Code"
-              >
-                {copied ? <CheckBadgeIcon className="w-4 h-4 text-emerald-600 dark:text-emerald-400" /> : <DocumentDuplicateIcon className="w-4 h-4" />}
+          <div className="ml-auto flex items-center gap-1 py-1">
+            <span className="hidden px-2 text-sm text-muted-foreground sm:inline">{NAMES[lang] ?? lang}</span>
+            <button type="button" onClick={copy} aria-label={copied ? 'Copied' : 'Copy the code'} className="grid h-11 w-11 place-items-center rounded-lg text-muted-foreground hover:text-foreground">{copied ? <CheckBadgeIcon className="h-5 w-5 text-emerald-600" /> : <DocumentDuplicateIcon className="h-5 w-5" />}</button>
+            {runs && (
+              <button type="button" onClick={() => start()} disabled={running} className="flex min-h-11 items-center gap-2 rounded-lg bg-emerald-700 px-4 text-sm font-semibold text-white hover:bg-emerald-800 disabled:opacity-60">
+                {running ? <ArrowPathIcon className="h-4 w-4 animate-spin" /> : <PlayIcon className="h-4 w-4" />}{running ? 'Running' : 'Run'}
               </button>
-
-              {!readOnly && (
-                <button
-                  onClick={runCode}
-                  disabled={running}
-                  className="flex min-h-9 items-center gap-2 px-4 py-2 bg-emerald-700 hover:bg-emerald-800 text-white text-[9px] font-black uppercase tracking-wider transition-all disabled:opacity-50 active:scale-95 shrink-0"
-                >
-                  {running ? <ArrowPathIcon className="w-3.5 h-3.5 animate-spin" /> : <PlayIcon className="w-3.5 h-3.5" />}
-                  {lang === 'html' ? 'Preview' : 'Run'}
-                </button>
-              )}
-            </div>
+            )}
           </div>
-        </>
+        </div>
       )}
 
-      {/* ─── Main Content Area ─── */}
-      <div className="relative min-h-[220px] sm:min-h-[320px]" style={{ height: resolvedHeight }}>
-        <AnimatePresence mode="wait">
-          {view === 'editor' ? (
-            <motion.div
-              key="editor"
-              initial={{ opacity: 0 }}
-              animate={{ opacity: 1 }}
-              exit={{ opacity: 0 }}
-              transition={{ duration: 0.15 }}
-              className="absolute inset-0"
-            >
-              <MonacoEditor
-                height="100%"
-                language={lang}
-                theme="vs-dark"
-                value={code}
-                onChange={(v) => setCode(v || '')}
-                options={{
-                  readOnly,
-                  minimap: { enabled: false },
-                  fontSize: 13,
-                  fontFamily: 'JetBrains Mono, Menlo, monospace',
-                  padding: { top: 12, bottom: 12 },
-                  scrollBeyondLastLine: false,
-                  automaticLayout: true,
-                  lineNumbers: 'on',
-                  glyphMargin: false,
-                  folding: false,
-                  lineDecorationsWidth: 6,
-                  lineNumbersMinChars: 3,
-                  renderLineHighlight: 'line',
-                }}
-              />
-            </motion.div>
-          ) : view === 'output' ? (
-            <motion.div
-              key="output"
-              initial={{ opacity: 0 }}
-              animate={{ opacity: 1 }}
-              exit={{ opacity: 0 }}
-              transition={{ duration: 0.15 }}
-              className="absolute inset-0 flex flex-col bg-[#11121d] overflow-y-auto p-4 font-mono text-xs"
-            >
-              <div className="flex items-center gap-2 mb-3 text-emerald-600/50 dark:text-emerald-400/50 border-b border-emerald-500/10 pb-2">
-                <CommandLineIcon className="w-3.5 h-3.5" />
-                <span className="text-[8px] font-black uppercase tracking-widest">Console Output</span>
-              </div>
-              <div className="space-y-1.5">
-                {consoleLogs.length === 0 && !running && (
-                  <p className="text-muted-foreground/40 text-xs italic">Run your code to see output here…</p>
-                )}
-                {consoleLogs.map((log, i) => (
-                  <div key={i} className={`py-0.5 border-l-2 pl-3 text-xs ${log.startsWith('Error') ? 'border-rose-500 text-rose-600 dark:text-rose-400' : 'border-emerald-500/30 text-emerald-800/80 dark:text-emerald-100/80'}`}>
-                    {log}
-                  </div>
-                ))}
-                {running && (
-                  <div className="flex items-center gap-2 text-emerald-600 dark:text-emerald-400 animate-pulse">
-                    <ArrowPathIcon className="w-3 h-3 animate-spin" />
-                    <span className="text-[9px] font-black uppercase tracking-widest">Executing…</span>
-                  </div>
-                )}
-              </div>
-            </motion.div>
-          ) : (
-            <motion.div
-              key="visualizer"
-              initial={{ opacity: 0 }}
-              animate={{ opacity: 1 }}
-              exit={{ opacity: 0 }}
-              transition={{ duration: 0.15 }}
-              className="absolute inset-0"
-            >
-               <CodeVisualizer 
-                  visualizationType={
-                    lang === 'python' ? 'sorting' : 
-                    lang === 'javascript' ? 'loops' : 
-                    lang === 'robotics' ? 'turtle' : 'sorting'
-                  }
-                  codeData={{
-                    step: visualStep,
-                    totalSteps: 20,
-                    variables: { i: visualStep, lang: lang },
-                    visualizationState: lang === 'python' ? {
-                      array: [50, 20, 80, 40, 90, 10],
-                      comparing: [visualStep % 6]
-                    } : lang === 'robotics' ? {
-                      turtle: { x: 0.5, y: 0.5, hue: 120, path: [] }
-                    } : {
-                      iterations: Array.from({length: 8}, (_,i) => i)
-                    }
-                  }}
-                  onStepChange={setVisualStep}
-               />
-            </motion.div>
-          )}
-        </AnimatePresence>
-      </div>
+      {(view === 'code' || !showHeader) && (
+        <div className={fill ? 'min-h-0 flex-1' : ''} style={fill ? undefined : { height: `min(${tall}px, 60vh)` }}>
+          <MonacoEditor height="100%" language={lang === 'robotics' ? 'python' : lang === 'text' ? 'plaintext' : lang} theme="vs-dark" value={code} onChange={(next) => change(next ?? '')}
+            options={{ readOnly, minimap: { enabled: false }, fontSize: 14, fontFamily: 'JetBrains Mono, Menlo, monospace', padding: { top: 12, bottom: 12 }, scrollBeyondLastLine: false, automaticLayout: true, lineNumbers: 'on', glyphMargin: false, folding: false, lineDecorationsWidth: 6, lineNumbersMinChars: 3, renderLineHighlight: 'line', wordWrap: 'on', scrollbar: { alwaysConsumeMouseWheel: false } }} />
+        </div>
+      )}
+
+      {showHeader && view === 'result' && (
+        lang === 'html'
+          ? <iframe title="Your web page" sandbox="allow-scripts allow-modals" srcDoc={page} className="w-full bg-white" style={{ height: `min(${tall}px, 60vh)` }} />
+          : (
+            <div className="space-y-3 p-3 sm:p-4" aria-live="polite">
+              {running && !python && <p className="text-sm text-muted-foreground">{canStep ? 'Getting Python ready. The first time takes a little longer.' : 'Running.'}</p>}
+              {(python || words) && (
+                <pre className={`max-h-80 min-h-20 overflow-auto whitespace-pre-wrap break-words rounded-lg px-4 py-3 font-mono text-sm leading-6 ${words?.failed ? 'bg-rose-950 text-rose-100' : 'bg-slate-950 text-slate-100'}`}>{(python ? python.run.out : words?.text) || 'It ran, and it shows nothing. Use print() to show something.'}</pre>
+              )}
+              {python?.run.asks != null && (
+                <form onSubmit={(event) => { event.preventDefault(); reply(); }} className="flex flex-wrap items-end gap-2">
+                  <label className="min-w-0 flex-1 basis-56 text-sm font-semibold">{python.run.asks.trim() || 'The program is waiting for you to type.'}
+                    <input value={answer} onChange={(event) => setAnswer(event.target.value)} autoFocus autoComplete="off" className="mt-1 min-h-11 w-full rounded-lg border border-border bg-background px-3 text-base font-normal" />
+                  </label>
+                  <button type="submit" disabled={running} className="min-h-11 rounded-lg bg-primary px-5 text-sm font-semibold text-primary-foreground disabled:opacity-60">Enter</button>
+                </form>
+              )}
+              {python?.run.error && (
+                <div role="alert" className="rounded-lg border border-rose-600/40 bg-rose-500/10 px-4 py-3 text-sm leading-6">
+                  <p className="font-semibold">{plainError(python.run.error)}</p>
+                  <button type="button" onClick={() => setView('code')} className="min-h-11 font-semibold underline">Go to the code</button>
+                </div>
+              )}
+              {!!python?.run.steps.length && !python.run.asks && <button type="button" onClick={() => setView('steps')} className="min-h-11 rounded-lg border border-border px-4 text-sm font-semibold">Watch it step by step</button>}
+            </div>
+          )
+      )}
+      {showHeader && view === 'steps' && python && <div className="p-3 sm:p-4"><PythonSteps key={`${python.seed}-${python.answers.length}`} code={python.code} run={python.run} /></div>}
     </div>
   );
 }
-

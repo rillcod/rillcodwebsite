@@ -138,6 +138,17 @@ describe("teaching workspace week rows", () => {
     expect(row.recommendedAction).toBe("review_assessment");
   });
 
+  it("counts a week taught from the printed book as done", () => {
+    const [bare, held] = buildTeachingWeekRows({
+      planWeeks: [{ week: 1, topic: "Taught, nothing prepared" }, { week: 2, topic: "Taught, not shared" }],
+      lessons: [{ id: "l", curriculum_week_number: 2, status: "draft" }],
+      deliveries: [{ week_number: 1, status: "delivered" }, { week_number: 2, status: "delivered" }],
+    });
+    // No test is demanded for every single week, and no content after the lesson.
+    expect(bare.recommendedAction).toBe("none");
+    expect(held.recommendedAction).toBe("release");
+  });
+
   it("does not queue Rillcod CBT when the host school already examines", () => {
     const [row] = buildTeachingWeekRows({
       planWeeks: [{ week: 1, topic: "Ready week" }],

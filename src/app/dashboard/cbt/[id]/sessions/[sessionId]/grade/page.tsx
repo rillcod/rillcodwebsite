@@ -227,7 +227,8 @@ export default function GradeSessionPage() {
             if (goToNextPending && nextPendingId) {
                 router.push(`/dashboard/cbt/${params.id}/sessions/${nextPendingId}/grade`);
             } else {
-                router.push(`/dashboard/cbt/${params.id}`);
+                // The last paper is done, so go on to the next work waiting.
+                router.push(pendingCount ? `/dashboard/cbt/${params.id}` : '/dashboard/grades');
             }
         } catch (e: any) {
             setError(e.message);

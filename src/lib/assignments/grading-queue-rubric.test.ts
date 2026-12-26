@@ -4,7 +4,7 @@ import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '../..');
-const queue = readFileSync(join(ROOT, 'app/dashboard/grading/page.tsx'), 'utf8');
+const queue = readFileSync(join(ROOT, 'components/grading/MarkingDesk.tsx'), 'utf8');
 
 describe('unified grading queue rubric workflow', () => {
   it('calculates rubrics with the shared grading policy', () => {

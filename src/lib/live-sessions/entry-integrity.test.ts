@@ -19,7 +19,7 @@ describe('live classroom entry integrity', () => {
 
   it('requires durable start, end, and join responses before changing the client experience', () => {
     expect(page).toContain("if (!response.ok) throw new Error(payload.error || 'The session could not be started.')");
-    expect(page).toContain("if (!response.ok) throw new Error(payload.error || 'The session could not be ended.')");
+    expect(read('src/lib/live-sessions/end-class.ts')).toContain("if (!response.ok) throw new Error(payload.error || 'The session could not be ended.')");
     expect(page).toContain('if (!joinResponse.ok)');
     expect(page).not.toContain('body: JSON.stringify({ session_url: resolvedUrl })');
   });

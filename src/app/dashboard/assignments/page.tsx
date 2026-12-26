@@ -396,7 +396,7 @@ function AssignmentsPageInner() {
             <>
               <Link href="/dashboard/grades"
                 className="flex items-center justify-center gap-2 px-3 sm:px-4 py-2 rounded-lg text-primary hover:bg-primary/10 text-xs sm:text-sm font-black transition-all">
-                <AcademicCapIcon className="w-4 h-4" /> Mark Work &amp; Gradebook
+                <AcademicCapIcon className="w-4 h-4" /> Mark work
                 {pendingCount > 0 && (
                   <span className="px-1.5 py-0.5 rounded-full bg-amber-500 text-black text-[10px] font-black">
                     {pendingCount}
@@ -608,7 +608,7 @@ function AssignmentsPageInner() {
           {/* Class plan filter (staff only) */}
           {isStaff && lessonPlans.length > 0 && (
             <select
-              aria-label="Filter assignments by class lesson plan"
+              aria-label="Show assignments of one class plan"
               value={filterPlanId}
               onChange={(e) => setFilterPlanId(e.target.value)}
               className="px-4 py-3 bg-card border border-border text-sm text-foreground focus:outline-none focus:border-primary/50 cursor-pointer transition-colors max-w-xs"

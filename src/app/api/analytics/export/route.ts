@@ -33,4 +33,4 @@ async function exportDataHandler(req: Request, ctx: ApiContext) {
     });
 }
 
-export const GET = (req: any, ctx: any) => withApiProxy(exportDataHandler, { roles: ['admin', 'teacher'] })(req, ctx);
+export const GET = (req: any, ctx: any) => withApiProxy(exportDataHandler, { roles: ['admin'] })(req, ctx);

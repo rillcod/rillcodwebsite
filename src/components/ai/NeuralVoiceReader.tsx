@@ -1,154 +1,103 @@
 'use client';
 
-import { useState, useEffect, useRef } from 'react';
-import { SpeakerWaveIcon, XMarkIcon, PlayIcon, PauseIcon, StopIcon } from '@/lib/icons';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { ArrowPathIcon, PauseIcon, PlayIcon, XMarkIcon } from '@/lib/icons';
+import type { SpeechPart } from '@/lib/ai/lesson-speech';
 
-interface NeuralVoiceReaderProps {
-  content: string;
-  title?: string;
-  isOpen: boolean;
-  onClose: () => void;
-}
+const VOICES = [{ id: 'athena', name: 'Her voice' }, { id: 'draco', name: 'His voice' }];
+const SPEEDS = [0.85, 1, 1.15];
+const KEEP = 'lesson-voice';
+const FLAT = 'min-h-11 rounded-lg px-3 text-sm font-semibold text-foreground hover:bg-muted disabled:opacity-40';
 
-export default function NeuralVoiceReader({ content, title, isOpen, onClose }: NeuralVoiceReaderProps) {
-  const [supported, setSupported] = useState(false);
-  const [isPlaying, setIsPlaying] = useState(false);
-  const [isPaused, setIsPaused] = useState(false);
-  const [progress, setProgress] = useState(0);
-  const synthRef = useRef<SpeechSynthesis | null>(null);
-  const utteranceRef = useRef<SpeechSynthesisUtterance | null>(null);
+/**
+ * Reads the lesson aloud, one part at a time, in a natural voice. The words are on the screen
+ * as they are read. The next part is made ready while this one plays, so there are no gaps.
+ */
+export default function NeuralVoiceReader({ parts, title, isOpen, onClose }: { parts: SpeechPart[]; title?: string; isOpen: boolean; onClose: () => void }) {
+  const [at, setAt] = useState(0);
+  const [state, setState] = useState<'stopped' | 'loading' | 'playing' | 'failed'>('stopped');
+  const [voice, setVoice] = useState(VOICES[0].id);
+  const [speed, setSpeed] = useState(1);
+  const audio = useRef<HTMLAudioElement | null>(null);
+  const ready = useRef(new Map<string, Promise<string>>());
+  const turn = useRef(0);
+  const part = parts[Math.min(at, parts.length - 1)];
 
   useEffect(() => {
-    if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
-      synthRef.current = window.speechSynthesis;
-      setSupported(true);
-    }
-    return () => { synthRef.current?.cancel(); };
+    try {
+      const saved = JSON.parse(localStorage.getItem(KEEP) ?? '{}');
+      if (VOICES.some((item) => item.id === saved.voice)) setVoice(saved.voice);
+      if (SPEEDS.includes(saved.speed)) setSpeed(saved.speed);
+    } catch { /* The first voice is used. */ }
   }, []);
+  const keep = (next: { voice?: string; speed?: number }) => { try { localStorage.setItem(KEEP, JSON.stringify({ voice, speed, ...next })); } catch { /* Not needed to listen. */ } };
 
-  // Stop playback when panel is closed
-  useEffect(() => {
-    if (!isOpen) stop();
-  }, [isOpen]); // eslint-disable-line
+  const sound = useCallback((index: number, who: string): Promise<string> => {
+    const key = `${who}:${index}:${parts[index]?.words}`;
+    const had = ready.current.get(key);
+    if (had) return had;
+    const asked = (async () => {
+      const reply = await fetch('/api/ai/tts', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ text: parts[index].words, voice: who }) });
+      if (!reply.ok) throw new Error(String(reply.status));
+      if (!(reply.headers.get('content-type') ?? '').includes('application/json')) return URL.createObjectURL(await reply.blob());
+      const { url } = await reply.json();
+      if (!url) throw new Error('no sound');
+      return url as string;
+    })();
+    ready.current.set(key, asked);
+    asked.catch(() => ready.current.delete(key));
+    return asked;
+  }, [parts]);
 
-  const stop = () => {
-    synthRef.current?.cancel();
-    setIsPlaying(false);
-    setIsPaused(false);
-    setProgress(0);
-  };
+  const pause = useCallback(() => { turn.current += 1; audio.current?.pause(); setState('stopped'); }, []);
 
-  const handleClose = () => {
-    stop();
-    onClose();
-  };
+  const play = useCallback(async (index: number, who = voice, rate = speed) => {
+    const mine = (turn.current += 1);
+    audio.current?.pause();
+    setAt(index); setState('loading');
+    try {
+      const url = await sound(index, who);
+      if (turn.current !== mine) return;
+      const player = (audio.current ??= new Audio());
+      if (player.src !== url) player.src = url;
+      player.playbackRate = rate;
+      player.onended = () => { if (index + 1 < parts.length) void play(index + 1, who, player.playbackRate); else setState('stopped'); };
+      player.onerror = () => setState('failed');
+      await player.play();
+      if (turn.current !== mine) { player.pause(); return; }
+      setState('playing');
+      if (index + 1 < parts.length) sound(index + 1, who).catch(() => undefined);
+    } catch { if (turn.current === mine) setState('failed'); }
+  }, [parts, sound, speed, voice]);
 
-  const togglePlay = () => {
-    const synth = synthRef.current;
-    if (!synth) return;
+  useEffect(() => { if (!isOpen) pause(); }, [isOpen, pause]);
+  useEffect(() => () => { turn.current += 1; audio.current?.pause(); }, []);
 
-    if (isPlaying && !isPaused) {
-      synth.pause();
-      setIsPaused(true);
-      return;
-    }
-    if (isPaused) {
-      synth.resume();
-      setIsPaused(false);
-      return;
-    }
-
-    stop();
-    const plainText = content.replace(/<[^>]*>?/gm, '').replace(/[#*_`>]/g, '');
-    const utterance = new SpeechSynthesisUtterance(plainText);
-    const voices = synth.getVoices();
-    const preferred = voices.find(v =>
-      v.name.includes('Google US English') || v.name.includes('Premium')
-    ) || voices[0];
-    if (preferred) utterance.voice = preferred;
-    utterance.rate = 1.0;
-    utterance.pitch = 1.0;
-    utterance.onstart = () => { setIsPlaying(true); setIsPaused(false); };
-    utterance.onend = () => { setIsPlaying(false); setProgress(100); };
-    utterance.onboundary = (e) => setProgress((e.charIndex / plainText.length) * 100);
-    utteranceRef.current = utterance;
-    synth.speak(utterance);
-  };
-
-  if (!supported || !isOpen) return null;
-
+  if (!isOpen || !part) return null;
+  const going = state === 'playing' || state === 'loading';
   return (
-    <div className="fixed bottom-[calc(var(--app-bottom-nav-height)+var(--app-sticky-actions-height))] left-0 right-0 sm:bottom-6 sm:left-6 sm:right-auto sm:w-[300px] z-50">
-      <div className="bg-zinc-900/98 backdrop-blur-xl border border-white/10 sm:rounded-2xl shadow-2xl shadow-black/60 overflow-hidden">
-
-        {/* Header */}
-        <div className="flex items-center gap-3 px-4 py-3 border-b border-white/5">
-          <div className="w-8 h-8 rounded-full bg-indigo-600 flex items-center justify-center shrink-0">
-            <SpeakerWaveIcon className="w-4 h-4 text-white" />
-          </div>
-          <div className="flex-1 min-w-0">
-            <p className="text-[10px] font-black text-muted-foreground uppercase tracking-widest leading-none mb-0.5">Neural Voice</p>
-            <p className="text-xs font-bold text-foreground truncate">{title || 'Lesson Audio'}</p>
-          </div>
-          <button
-            onClick={handleClose}
-            className="p-2 hover:bg-white/10 rounded-xl transition-colors shrink-0"
-            aria-label="Close reader"
-          >
-            <XMarkIcon className="w-4 h-4 text-muted-foreground" />
-          </button>
-        </div>
-
-        {/* Progress bar */}
-        <div className="px-4 pt-3 pb-1">
-          <div className="h-1.5 bg-white/5 rounded-full overflow-hidden">
-            <div
-              className="h-full bg-gradient-to-r from-indigo-500 to-cyan-500 transition-all duration-300 rounded-full"
-              style={{ width: `${progress}%` }}
-            />
-          </div>
-          <div className="flex justify-between text-[10px] text-muted-foreground font-bold mt-1">
-            <span>{isPlaying ? (isPaused ? 'Paused' : 'Playing…') : 'Ready to play'}</span>
-            <span>{Math.round(progress)}%</span>
-          </div>
-        </div>
-
-        {/* Controls */}
-        <div className="flex items-center justify-between px-4 py-3">
-          <p className="text-[10px] text-muted-foreground italic truncate max-w-[140px]">
-            {title ? `"${title}"` : 'Full lesson audio'}
-          </p>
-          <div className="flex items-center gap-2">
-            {isPlaying && (
-              <button
-                onClick={stop}
-                className="p-2 hover:bg-white/10 rounded-xl transition-colors"
-                aria-label="Stop"
-                title="Stop"
-              >
-                <StopIcon className="w-4 h-4 text-muted-foreground" />
-              </button>
-            )}
-            <button
-              onClick={togglePlay}
-              className={`flex items-center gap-2 px-4 py-2 rounded-xl text-[11px] font-black uppercase tracking-wider transition-all active:scale-95 min-w-[90px] justify-center ${
-                isPlaying && !isPaused
-                  ? 'bg-rose-500/20 text-rose-600 dark:text-rose-400 border border-rose-500/30'
-                  : 'bg-indigo-600 hover:bg-indigo-500 text-white shadow-lg shadow-indigo-900/30'
-              }`}
-            >
-              {isPlaying && !isPaused ? (
-                <><PauseIcon className="w-4 h-4" /> Pause</>
-              ) : (
-                <><PlayIcon className="w-4 h-4" /> {isPaused ? 'Resume' : 'Play'}</>
-              )}
-            </button>
-          </div>
-        </div>
-
-        {/* Safe area bottom padding for mobile */}
-        <div className="h-[env(safe-area-inset-bottom)] sm:hidden" />
+    <section aria-label={`Listen to ${title || 'this lesson'}`} className="fixed inset-x-0 bottom-[calc(var(--app-bottom-nav-height)+var(--app-sticky-actions-height))] z-50 border-t border-border bg-card p-4 text-foreground shadow-2xl sm:inset-x-auto sm:bottom-6 sm:left-6 sm:w-[26rem] sm:rounded-2xl sm:border">
+      <div className="flex items-center gap-2">
+        <p className="min-w-0 flex-1 truncate text-sm font-semibold">{part.title || title || 'Lesson'}</p>
+        <span className="text-sm tabular-nums text-muted-foreground">{at + 1} of {parts.length}</span>
+        <button type="button" onClick={onClose} aria-label="Close" className="grid h-11 w-11 place-items-center rounded-lg hover:bg-muted"><XMarkIcon className="h-5 w-5" /></button>
       </div>
-    </div>
+      <p aria-hidden className="mt-1 max-h-24 overflow-y-auto text-[15px] leading-relaxed text-muted-foreground">{part.words}</p>
+      {state === 'failed' && <p role="alert" className="mt-2 text-sm text-rose-600 dark:text-rose-400">The voice could not be loaded. Check the internet and press Play.</p>}
+      <div className="mt-3 flex items-center justify-between gap-1">
+        <button type="button" className={FLAT} disabled={at === 0} onClick={() => (going ? void play(at - 1) : setAt(at - 1))}>Back</button>
+        <button type="button" onClick={() => {
+          if (state === 'playing') { audio.current?.pause(); turn.current += 1; setState('stopped'); } else if (state !== 'loading') void play(at);
+        }} className="flex min-h-12 min-w-32 items-center justify-center gap-2 rounded-full bg-primary px-6 text-base font-semibold text-primary-foreground">
+          {state === 'loading' ? <ArrowPathIcon className="h-5 w-5 animate-spin" /> : state === 'playing' ? <PauseIcon className="h-5 w-5" /> : <PlayIcon className="h-5 w-5" />}
+          {state === 'loading' ? 'Loading' : state === 'playing' ? 'Pause' : 'Play'}
+        </button>
+        <button type="button" className={FLAT} disabled={at >= parts.length - 1} onClick={() => (going ? void play(at + 1) : setAt(at + 1))}>Next</button>
+      </div>
+      <div className="mt-2 flex flex-wrap items-center justify-between gap-x-3">
+        <div role="group" aria-label="Voice" className="flex">{VOICES.map((item) => <button key={item.id} type="button" aria-pressed={voice === item.id} onClick={() => { setVoice(item.id); keep({ voice: item.id }); if (going) void play(at, item.id); }} className={`${FLAT} ${voice === item.id ? 'underline decoration-2 underline-offset-4' : '!text-muted-foreground'}`}>{item.name}</button>)}</div>
+        <button type="button" className={FLAT} onClick={() => { const next = SPEEDS[(SPEEDS.indexOf(speed) + 1) % SPEEDS.length]; setSpeed(next); keep({ speed: next }); if (audio.current) audio.current.playbackRate = next; }}>{speed === 1 ? 'Normal speed' : speed < 1 ? 'Slower' : 'Faster'}</button>
+      </div>
+    </section>
   );
 }

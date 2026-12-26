@@ -87,20 +87,16 @@ export default function HostControls({ sessionId }: { sessionId: string }) {
     <>
       {/* Toast */}
       {toast && (
-        <div className="fixed left-1/2 top-[calc(env(safe-area-inset-top)+4.5rem)] z-[130] -translate-x-1/2 rounded-full bg-black/85 px-4 py-2 text-[11px] font-bold text-foreground shadow-lg backdrop-blur">
+        <div className="fixed left-1/2 top-[calc(env(safe-area-inset-top)+4.5rem)] z-[130] -translate-x-1/2 rounded-full bg-black/85 px-4 py-2 text-[11px] font-bold text-white shadow-lg backdrop-blur">
           {toast}
         </div>
       )}
 
-      {/* Host pill bar — sits just under the title bar, above the LiveKit control bar. */}
-      <div className="pointer-events-none absolute inset-x-0 top-2 z-[70] flex justify-center px-2">
-        <div className="pointer-events-auto flex max-w-full flex-wrap items-center gap-1.5 rounded-full border border-white/15 bg-black/70 px-2 py-1.5 backdrop-blur">
-          <span className="px-2 text-[9px] font-black uppercase tracking-widest text-emerald-600 dark:text-emerald-400">Host</span>
-
+      <div className="contents">
           <button
             onClick={() => moderate({ action: 'muteAll' }, 'muteAll', 'Muted everyone')}
             disabled={busy === 'muteAll'}
-            className="rounded-full bg-white/10 px-3 py-1.5 text-[10px] font-black uppercase tracking-wider text-foreground hover:bg-white/20 disabled:opacity-50"
+            className="rounded-full bg-white/10 px-3 py-1.5 min-h-10 shrink-0 whitespace-nowrap text-xs font-semibold text-white hover:bg-white/20 disabled:opacity-50"
           >
             {busy === 'muteAll' ? '…' : '🔇 Mute all'}
           </button>
@@ -108,8 +104,8 @@ export default function HostControls({ sessionId }: { sessionId: string }) {
           <button
             onClick={toggleRecord}
             disabled={recBusy}
-            className={`flex items-center gap-1.5 rounded-full px-3 py-1.5 text-[10px] font-black uppercase tracking-wider transition-colors disabled:opacity-50 ${
-              recording ? 'bg-rose-600 text-white hover:bg-rose-500' : 'bg-white/10 text-foreground hover:bg-white/20'
+            className={`flex items-center gap-1.5 rounded-full px-3 py-1.5 min-h-10 shrink-0 whitespace-nowrap text-xs font-semibold transition-colors disabled:opacity-50 ${
+              recording ? 'bg-rose-600 text-white hover:bg-rose-500' : 'bg-white/10 text-white hover:bg-white/20'
             }`}
           >
             <span className={`inline-block h-2 w-2 rounded-full ${recording ? 'animate-pulse bg-white' : 'bg-rose-500'}`} />
@@ -118,7 +114,7 @@ export default function HostControls({ sessionId }: { sessionId: string }) {
 
           <button
             onClick={() => setPanelOpen((v) => !v)}
-            className="flex items-center gap-1.5 rounded-full bg-white/10 px-3 py-1.5 text-[10px] font-black uppercase tracking-wider text-foreground hover:bg-white/20"
+            className="flex items-center gap-1.5 rounded-full bg-white/10 px-3 py-1.5 min-h-10 shrink-0 whitespace-nowrap text-xs font-semibold text-white hover:bg-white/20"
           >
             👥 {remotes.length}
             {/* Someone is locked out and can't get back without the host — make that visible
@@ -129,44 +125,43 @@ export default function HostControls({ sessionId }: { sessionId: string }) {
               </span>
             )}
           </button>
-        </div>
       </div>
 
       {/* Participants bottom-sheet (mobile-first) */}
       {panelOpen && (
-        <div className="absolute inset-0 z-[75] flex flex-col justify-end" onClick={() => setPanelOpen(false)}>
+        <div className="fixed inset-0 z-[125] flex flex-col justify-end" onClick={() => setPanelOpen(false)}>
           <div className="absolute inset-0 bg-black/40" />
           <div
             onClick={(e) => e.stopPropagation()}
             className="relative max-h-[70vh] overflow-y-auto rounded-t-2xl border-t border-white/10 bg-[#111] p-4 pb-[max(1rem,env(safe-area-inset-bottom))] sm:mx-auto sm:mb-4 sm:max-w-md sm:rounded-2xl sm:border sm:pb-4"
           >
             <div className="mb-3 flex items-center justify-between">
-              <p className="text-xs font-black uppercase tracking-widest text-foreground">Participants · {remotes.length}</p>
-              <button onClick={() => setPanelOpen(false)} className="text-muted-foreground hover:text-white text-lg leading-none">×</button>
+              <p className="text-xs font-black uppercase tracking-widest text-white">Participants · {remotes.length}</p>
+              <button onClick={() => setPanelOpen(false)} className="text-white/60 hover:text-white text-lg leading-none">×</button>
             </div>
             {remotes.length === 0 ? (
-              <p className="py-6 text-center text-xs text-muted-foreground">No one else has joined yet.</p>
+              <p className="py-6 text-center text-xs text-white/60">No one else has joined yet.</p>
             ) : (
               <ul className="space-y-1.5">
                 {remotes.map((p) => {
                   const micOn = p.isMicrophoneEnabled;
                   return (
                     <li key={p.identity} className="flex items-center gap-2 rounded-xl bg-white/5 p-2.5">
-                      <span className="flex h-8 w-8 flex-shrink-0 items-center justify-center rounded-full bg-emerald-500/15 text-xs font-black text-emerald-600 dark:text-emerald-400">
+                      <span className="flex h-8 w-8 flex-shrink-0 items-center justify-center rounded-full bg-emerald-500/15 text-xs font-black text-emerald-300">
                         {(p.name || p.identity || '?').charAt(0).toUpperCase()}
                       </span>
-                      <span className="min-w-0 flex-1 truncate text-sm font-bold text-foreground">{p.name || 'Participant'}</span>
+                      <span className="min-w-0 flex-1 truncate text-sm font-bold text-white">{p.name || 'Participant'}</span>
                       <button
                         onClick={() => moderate({ action: micOn ? 'mute' : 'unmute', identity: p.identity }, `m-${p.identity}`, micOn ? 'Muted' : 'Unmuted')}
                         disabled={busy === `m-${p.identity}`}
-                        className="rounded-lg bg-white/10 px-2.5 py-1.5 text-[10px] font-black uppercase tracking-wider text-foreground hover:bg-white/20 disabled:opacity-50"
+                        className="rounded-lg bg-white/10 px-2.5 py-1.5 min-h-10 shrink-0 whitespace-nowrap text-xs font-semibold text-white hover:bg-white/20 disabled:opacity-50"
                       >
                         {micOn ? '🔇 Mute' : '🔈 Unmute'}
                       </button>
                       <button
                         onClick={() => { if (confirm(`Remove ${p.name || 'this participant'} from the session?\n\nThey will not be able to rejoin until you allow them back.`)) moderate({ action: 'remove', identity: p.identity }, `r-${p.identity}`, 'Removed'); }}
                         disabled={busy === `r-${p.identity}`}
-                        className="rounded-lg bg-rose-600/20 px-2.5 py-1.5 text-[10px] font-black uppercase tracking-wider text-rose-700 dark:text-rose-300 hover:bg-rose-600/30 disabled:opacity-50"
+                        className="rounded-lg bg-rose-600/20 px-2.5 py-1.5 min-h-10 shrink-0 whitespace-nowrap text-xs font-semibold text-rose-200 hover:bg-rose-600/30 disabled:opacity-50"
                       >
                         Remove
                       </button>
@@ -184,14 +179,14 @@ export default function HostControls({ sessionId }: { sessionId: string }) {
                 <ul className="space-y-1.5">
                   {removed.map((r) => (
                     <li key={r.identity} className="flex items-center gap-2 rounded-xl bg-rose-950/30 p-2.5">
-                      <span className="flex h-8 w-8 flex-shrink-0 items-center justify-center rounded-full bg-rose-500/15 text-xs font-black text-rose-600 dark:text-rose-400">
+                      <span className="flex h-8 w-8 flex-shrink-0 items-center justify-center rounded-full bg-rose-500/15 text-xs font-black text-rose-300">
                         {(r.name || '?').charAt(0).toUpperCase()}
                       </span>
-                      <span className="min-w-0 flex-1 truncate text-sm font-bold text-foreground">{r.name}</span>
+                      <span className="min-w-0 flex-1 truncate text-sm font-bold text-white">{r.name}</span>
                       <button
                         onClick={() => moderate({ action: 'readmit', identity: r.identity }, `a-${r.identity}`, `${r.name} can rejoin`)}
                         disabled={busy === `a-${r.identity}`}
-                        className="rounded-lg bg-emerald-600/20 px-2.5 py-1.5 text-[10px] font-black uppercase tracking-wider text-emerald-700 dark:text-emerald-300 hover:bg-emerald-600/30 disabled:opacity-50"
+                        className="rounded-lg bg-emerald-600/20 px-2.5 py-1.5 min-h-10 shrink-0 whitespace-nowrap text-xs font-semibold text-emerald-200 hover:bg-emerald-600/30 disabled:opacity-50"
                       >
                         {busy === `a-${r.identity}` ? '…' : 'Allow back'}
                       </button>

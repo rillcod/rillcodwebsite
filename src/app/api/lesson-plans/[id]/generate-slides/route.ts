@@ -9,6 +9,7 @@ import {
 } from "@/app/api/lesson-plans/authz";
 import { extractCronSecret, isValidCronSecret } from "@/lib/server/cron-auth";
 import { AIFetchError, fetchAIGenerate } from "@/lib/lesson-plans/ai-fetch";
+import { lessonForWriter } from "@/lib/lessons/lesson-writing";
 import { planWeekGuide, withGuide } from "@/lib/workbook/lesson-guide";
 import { validateLessonPlanForGeneration } from "@/lib/api-guards";
 import { r2Copy, r2Delete, r2Upload } from "@/lib/r2/client";
@@ -44,44 +45,6 @@ type PlanWeek = {
   activities?: string;
   notes?: string;
 };
-
-function lessonSummary(lesson: Record<string, unknown>): string {
-  const layout = Array.isArray(lesson.content_layout)
-    ? lesson.content_layout
-        .map((block) => {
-          if (!block || typeof block !== "object") return "";
-          const row = block as Record<string, unknown>;
-          const content = typeof row.content === "string" ? row.content : "";
-          const title = typeof row.title === "string" ? row.title : "";
-          const terms = Array.isArray(row.terms)
-            ? row.terms
-                .map((term) =>
-                  term && typeof term === "object"
-                    ? `${String(
-                        (term as Record<string, unknown>).term ?? ""
-                      )}: ${String(
-                        (term as Record<string, unknown>).definition ?? ""
-                      )}`
-                    : ""
-                )
-                .filter(Boolean)
-                .join("; ")
-            : "";
-          return [title, content, terms].filter(Boolean).join(": ");
-        })
-        .filter(Boolean)
-        .join("\n")
-    : "";
-
-  return [
-    typeof lesson.description === "string" ? lesson.description : "",
-    typeof lesson.lesson_notes === "string" ? lesson.lesson_notes : "",
-    layout,
-  ]
-    .filter(Boolean)
-    .join("\n\n")
-    .slice(0, 7000);
-}
 
 function generatedSlideDeckIsUsable(fileUrl: unknown): boolean {
   try {
@@ -364,7 +327,7 @@ export async function POST(
         planWeekObjectives: planWeek.objectives || "",
         planWeekActivities: planWeek.activities || "",
         syllabusReference: withGuide(planWeek.notes || undefined, planWeekGuide({ plan_data: plan.plan_data, classes: klass, courses: course }, week)) || "",
-        lessonSummary: lessonSummary(lesson as Record<string, unknown>),
+        lessonSummary: lessonForWriter(lesson as Record<string, unknown>),
         slideCount: 7,
       });
     } catch (error) {

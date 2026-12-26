@@ -255,7 +255,7 @@ describe("generators and workspace stay on that schema", () => {
     expect(
       read("src/app/api/lesson-plans/[id]/generate-lessons/route.ts"),
     ).toContain("parseLessonHook");
-    expect(read("src/lib/ai/generate-core.ts")).toContain('"lesson_hook"');
+    expect(read("src/lib/lessons/lesson-writing.ts")).toContain('"lesson_hook"');
     for (const path of [
       "src/app/api/lesson-plans/[id]/generate-lessons/route.ts",
       "src/app/api/lesson-plans/[id]/generate-assignments/route.ts",
@@ -282,12 +282,11 @@ describe("generators and workspace stay on that schema", () => {
     const coverage = read("src/lib/academic/class-coverage.ts");
     const parser = read("src/lib/academic/teaching-workspace.ts");
     expect(workspace).toContain("WEEK_CONTENT_ORIGIN_LABEL");
-    expect(workspace).toContain("generated here, copied from");
     expect(parser).toContain("export function weekContentOrigin");
     expect(workspace).toContain("Teaching sessions");
-    expect(workspace).toContain("Prepare · review · share here");
+    expect(workspace).toContain("to prepare");
     expect(workspace).toContain("Let assistant fill ${resumeWeek.packageStatus.missing.length} missing item");
-    expect(workspace).toContain("completed items are kept and will not be generated again");
+    expect(workspace).toContain("You can teach from the book without them");
     expect(workspace).toContain("types: WEEK_CONTENT_TYPES");
     expect(workspace).toContain("teachingMeetingLabel");
     expect(workspace).toContain("Take attendance");

@@ -32,3 +32,20 @@ export function buildGradingReviewQueue<T extends GradingReviewItem>(
     return leftTime - rightTime || left.id.localeCompare(right.id);
   });
 }
+
+type Paper = { key: string; kind: string; title: string; where: string; at: string | null; href?: string; assignmentId?: string };
+export type Pile = Omit<Paper, 'at'> & { count: number; since: string | null };
+
+/** One line for each piece of work, the longest wait first. It opens at the paper that waited longest. */
+export function pilesOf(papers: Paper[]): Pile[] {
+  const piles = new Map<string, Pile>();
+  for (const { at, ...paper } of papers) {
+    const pile = piles.get(paper.key);
+    if (!pile) piles.set(paper.key, { ...paper, count: 1, since: at });
+    else {
+      pile.count += 1;
+      if (at && (!pile.since || at < pile.since)) { pile.since = at; pile.href = paper.href; }
+    }
+  }
+  return [...piles.values()].sort((a, b) => (a.since ?? '9').localeCompare(b.since ?? '9') || a.title.localeCompare(b.title));
+}

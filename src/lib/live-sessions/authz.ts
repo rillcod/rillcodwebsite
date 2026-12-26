@@ -1,5 +1,6 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { createClient as createServerClient } from '@/lib/supabase/server';
+import { JOIN_EARLY_MS } from './join-window';
 import { getTeacherSchoolIds as resolveTeacherSchoolIds } from '@/lib/auth-utils';
 
 export type LiveSessionCaller = {
@@ -237,8 +238,7 @@ export async function canCreateLiveSessionForTarget(
   return schoolId ? teacherSchoolIds.includes(schoolId) : !!programId;
 }
 
-/** How early a student may enter a session the host has not started yet. */
-export const JOIN_EARLY_MS = 30 * 60_000;
+export { JOIN_EARLY_MS } from './join-window';
 /**
  * How long after a scheduled session's nominal end it stays joinable. Deliberately generous:
  * durations are a guess, and locking a class out of a lesson that overran is far worse than

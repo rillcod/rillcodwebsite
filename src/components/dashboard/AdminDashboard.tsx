@@ -1,10 +1,8 @@
 'use client';
 
 import {
-  AcademicCapIcon, ChartBarIcon,
-  BuildingOfficeIcon, ClipboardDocumentListIcon,
-  CheckCircleIcon, BanknotesIcon, ArrowRightIcon,
-  ArrowPathIcon, TrophyIcon, CogIcon
+  BuildingOfficeIcon, ClipboardDocumentListIcon, BanknotesIcon,
+  ArrowPathIcon,
 } from '@/lib/icons';
 import Link from 'next/link';
 import { DonutChart, SparkCard, CHART_COLORS } from '@/components/charts';
@@ -246,12 +244,7 @@ export default function AdminDashboard({ profile, stats, partnerSchoolStats = []
         </div>
       </div>
 
-      {/* Main Grid: Activity + Sidebar */}
-      <div className="grid grid-cols-1 xl:grid-cols-3 gap-6">
-
-        {/* Left: Recent Activity */}
-        <div className="xl:col-span-2 space-y-6">
-
+      {/* Recent Activity */}
           <div className="bg-background border border-border rounded-xl p-6 sm:p-8 shadow-2xl">
             <div className="flex items-center justify-between mb-8">
               <div>
@@ -301,50 +294,6 @@ export default function AdminDashboard({ profile, stats, partnerSchoolStats = []
               </div>
             )}
           </div>
-        </div>
-
-        {/* Right Sidebar */}
-        <div className="space-y-5">
-          <div className="bg-gradient-to-br from-primary/20 to-primary/20 border border-primary/20 rounded-xl p-6">
-            <div className="flex items-center gap-3 mb-4">
-              <div className="w-12 h-12 rounded-xl bg-gradient-to-br from-primary to-primary flex items-center justify-center text-xl font-black text-foreground">
-                {(profile.full_name ?? 'A')[0].toUpperCase()}
-              </div>
-              <div>
-                <p className="font-bold text-foreground truncate">{profile.full_name}</p>
-                <p className="text-xs text-muted-foreground truncate">{profile.email}</p>
-              </div>
-            </div>
-            <span className="inline-flex items-center px-3 py-1 rounded-full text-xs font-bold border bg-red-500/20 text-red-600 dark:text-red-400 border-red-500/30">Admin</span>
-            <div className="mt-4 pt-4 border-t border-border flex flex-col gap-2">
-              <Link href="/dashboard/settings" className="flex items-center gap-2 text-xs text-muted-foreground hover:text-foreground transition-colors">
-                <CogIcon className="w-4 h-4" /> Account Settings
-              </Link>
-              <Link href="/dashboard/profile" className="flex items-center gap-2 text-xs text-muted-foreground hover:text-foreground transition-colors">
-                <AcademicCapIcon className="w-4 h-4" /> Edit Profile
-              </Link>
-            </div>
-          </div>
-
-          <div className="bg-card/90 backdrop-blur-2xl border border-border/80 rounded-3xl p-4 sm:p-6 shadow-xl">
-            <h3 className="font-bold text-foreground text-sm mb-4">Navigate To</h3>
-            <div className="space-y-1">
-              {[
-                { label: 'Approvals', href: '/dashboard/approvals', icon: CheckCircleIcon },
-                { label: 'Gradebook & Outcomes', href: '/dashboard/grades', icon: TrophyIcon },
-                { label: 'Schools', href: '/dashboard/schools', icon: BuildingOfficeIcon },
-              ].map(({ label, href, icon: Icon }) => (
-                <Link key={label} href={href}
-                  className="flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm text-muted-foreground hover:bg-card hover:text-foreground transition-all group">
-                  <Icon className="w-4 h-4 group-hover:text-primary transition-colors" />
-                  {label}
-                  <ArrowRightIcon className="w-3.5 h-3.5 ml-auto opacity-0 group-hover:opacity-60 transition-opacity" />
-                </Link>
-              ))}
-            </div>
-          </div>
-        </div>
-      </div>
     </div>
   );
 }

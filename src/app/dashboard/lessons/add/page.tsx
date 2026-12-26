@@ -34,6 +34,7 @@ import LessonPreviewModal from "@/features/lessons/components/LessonPreviewModal
 import { MOBILE_STICKY_ACTIONS_BOTTOM } from "@/components/mobile/mobile-styles";
 import { AnimatePresence } from "framer-motion";
 import { consumeJsonSSE } from "@/lib/http/json-sse";
+import { lessonForWriter, type LessonStory } from "@/lib/lessons/lesson-writing";
 import { buildClassTeachingHref } from "@/lib/curriculum/href";
 
 function parseLessonPlanFromQuery(
@@ -111,6 +112,8 @@ function AddLessonPageContent() {
   const [aiGrade, setAiGrade] = useState("JSS1–SS3");
   const [aiSubject, setAiSubject] = useState("");
   const [lastModel, setLastModel] = useState<string | null>(null);
+  /** Who the lesson is about. Kept with the lesson so the project, cards and next lessons know. */
+  const [story, setStory] = useState<LessonStory | null>(null);
   const [aiMode, setAiMode] = useState<"academic" | "project" | "interactive">(
     "academic"
   );
@@ -306,6 +309,7 @@ function AddLessonPageContent() {
     topicOverride?: string
   ) => {
     setLastModel(model ?? null);
+    setStory(data.story ?? null);
     if (Array.isArray(data.objectives) && data.objectives.length > 0) {
       setAiObjectives(data.objectives);
     }
@@ -340,7 +344,7 @@ function AddLessonPageContent() {
     setAiGenerating(true);
     setAiError(null);
     setLastModel(null);
-    setAiStatus("Connecting to AI...");
+    setAiStatus("Starting…");
     try {
       const selectedCourse = courses.find((c) => c.id === form.course_id);
       const body = JSON.stringify({
@@ -430,6 +434,7 @@ function AddLessonPageContent() {
           programName: (selectedCourse as any)?.programs?.name || undefined,
           lessonMode: aiMode,
           contentType: form.lesson_type,
+          lessonSummary: lessonForWriter({ ...form, lesson_notes: "", metadata: { story } }) || undefined,
         }),
       });
       const payload = await res.json();
@@ -469,6 +474,7 @@ function AddLessonPageContent() {
         ai_lesson_mode: aiMode,
         ai_grade_level: aiGrade,
         ...(lastModel ? { last_ai_model: lastModel } : {}),
+        ...(story && { story }),
       };
 
       // Build metadata — single source of truth for all context signals

@@ -11,6 +11,9 @@ import type { RoomOptions, RoomConnectOptions } from 'livekit-client';
 import '@livekit/components-styles';
 import '@livekit/components-styles/prefabs';
 import HostControls from './HostControls';
+import LiveClassroom from './LiveClassroom';
+import { toast } from 'sonner';
+import { endLiveClass } from '@/lib/live-sessions/end-class';
 import ConserveMinutes from './ConserveMinutes';
 import BodyPortal, { useOverlayScrollLock } from '@/components/ui/BodyPortal';
 import {
@@ -32,9 +35,9 @@ interface LiveKitMeetingProps {
 }
 
 const BTN_PRIMARY =
-  'px-6 py-3 bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-black uppercase tracking-widest transition-colors';
+  'min-h-11 rounded-xl px-6 bg-emerald-600 hover:bg-emerald-500 text-white text-sm font-semibold transition-colors';
 const BTN_GHOST =
-  'px-6 py-3 bg-white/10 hover:bg-white/20 text-white text-xs font-black uppercase tracking-widest transition-colors';
+  'min-h-11 rounded-xl px-6 bg-white/10 hover:bg-white/20 text-white text-sm font-semibold transition-colors';
 
 const POOR_NET_RECONNECT = new DefaultReconnectPolicy([
   0, 400, 900, 1600, 2500, 4000, 6000, 8000, 10000, 12000, 15000, 15000, 20000,
@@ -213,7 +216,7 @@ function LiveKitMeeting({ sessionId, sessionTitle, onClose }: LiveKitMeetingProp
         clearTimeout(fetchTimeout);
         const isAbort = e instanceof Error && e.name === 'AbortError';
         const msg = isAbort
-          ? 'LiveKit server gateway is slow to respond. Please try again or use the backup room.'
+          ? 'The class is slow to open. Try again, or use the backup room.'
           : e instanceof Error ? e.message : 'Failed to connect';
         setSeatPending(false);
         setError(msg);
@@ -401,6 +404,21 @@ function LiveKitMeeting({ sessionId, sessionTitle, onClose }: LiveKitMeetingProp
     void loadToken({ rejoin: true });
   }, [loadToken]);
 
+  const [ending, setEnding] = useState(false);
+  const endClass = async () => {
+    if (!confirm('End this class for everyone?')) return;
+    setEnding(true);
+    try {
+      const { ok, message } = await endLiveClass(sessionId);
+      if (ok) toast.success(message); else toast.warning(message);
+      handleClose();
+    } catch (e) {
+      setEnding(false);
+      setError(e instanceof Error ? e.message : 'The class could not be ended.');
+    }
+  };
+  const openBackup = () => window.open(`https://meet.jit.si/Rillcod-${sessionId.slice(0, 12)}`, '_blank', 'noopener,noreferrer');
+
   const isFatal = isFatalJoinError(error);
   // A terminal decision (kicked / superseded) outranks `stalled`: the stalled screen offers
   // Retry and a backup room, and the removal 403 is itself a "fatal" error, so checking
@@ -424,16 +442,7 @@ function LiveKitMeeting({ sessionId, sessionTitle, onClose }: LiveKitMeetingProp
         </p>
         <div className="flex flex-wrap gap-2 justify-center mt-2">
           <button type="button" onClick={manualRejoin} className={BTN_PRIMARY}>Retry</button>
-          <button
-            type="button"
-            onClick={() => {
-              const jitsiUrl = `https://meet.jit.si/Rillcod-${sessionId.slice(0, 12)}`;
-              window.open(jitsiUrl, '_blank', 'noopener,noreferrer');
-            }}
-            className="px-4 py-2 text-xs font-black uppercase tracking-widest text-emerald-400 bg-emerald-500/10 border border-emerald-500/30 hover:bg-emerald-500/20 transition-colors"
-          >
-            Launch via Jitsi Backup
-          </button>
+          <button type="button" onClick={openBackup} className={BTN_GHOST}>Open the backup room</button>
           <button type="button" onClick={handleClose} className={BTN_GHOST}>Close</button>
         </div>
       </Overlay>
@@ -443,7 +452,7 @@ function LiveKitMeeting({ sessionId, sessionTitle, onClose }: LiveKitMeetingProp
   if (phase === 'ended') {
     return (
       <Overlay>
-        <p className="text-white/70 text-sm font-bold">This session has been ended by the host.</p>
+        <p className="text-white/70 text-sm font-bold">This class has ended.</p>
         <button type="button" onClick={handleClose} className={BTN_PRIMARY}>Close</button>
       </Overlay>
     );
@@ -490,16 +499,6 @@ function LiveKitMeeting({ sessionId, sessionTitle, onClose }: LiveKitMeetingProp
         </p>
         <div className="flex flex-wrap gap-2 justify-center mt-2">
           <button type="button" onClick={manualRejoin} className={BTN_PRIMARY}>Rejoin now</button>
-          <button
-            type="button"
-            onClick={() => {
-              const jitsiUrl = `https://meet.jit.si/Rillcod-${sessionId.slice(0, 12)}`;
-              window.open(jitsiUrl, '_blank', 'noopener,noreferrer');
-            }}
-            className="px-3 py-1.5 text-[10px] font-black uppercase tracking-widest text-emerald-400 bg-emerald-500/10 border border-emerald-500/30 hover:bg-emerald-500/20 transition-colors"
-          >
-            Launch Backup Room
-          </button>
           <button type="button" onClick={handleClose} className={BTN_GHOST}>Leave</button>
         </div>
       </Overlay>
@@ -510,20 +509,9 @@ function LiveKitMeeting({ sessionId, sessionTitle, onClose }: LiveKitMeetingProp
     return (
       <Overlay>
         <div className="w-10 h-10 border-4 border-emerald-600 border-t-transparent animate-spin" />
-        <p className="text-white/70 text-sm font-bold">Starting live meeting…</p>
+        <p className="text-white/70 text-sm font-bold">Opening the class…</p>
         {error && <p className="text-rose-400 text-xs max-w-sm font-bold text-center px-4">{error}</p>}
-        <p className="text-white/40 text-[11px] mt-1">Connecting to secure video gateway…</p>
         <div className="flex gap-2 mt-4">
-          <button
-            type="button"
-            onClick={() => {
-              const jitsiUrl = `https://meet.jit.si/Rillcod-${sessionId.slice(0, 12)}`;
-              window.open(jitsiUrl, '_blank', 'noopener,noreferrer');
-            }}
-            className="px-4 py-2 text-xs font-black uppercase tracking-widest text-emerald-400 bg-emerald-500/10 border border-emerald-500/30 hover:bg-emerald-500/20 transition-colors"
-          >
-            Launch Jitsi Backup
-          </button>
           <button type="button" onClick={handleClose} className={BTN_GHOST}>Close</button>
         </div>
       </Overlay>
@@ -551,32 +539,25 @@ function LiveKitMeeting({ sessionId, sessionTitle, onClose }: LiveKitMeetingProp
             <span className="absolute inset-0 rounded-full bg-emerald-500 opacity-75 animate-ping" />
             <span className="relative rounded-full w-2 h-2 bg-emerald-500" />
           </span>
-          <span className="text-[10px] font-black text-white uppercase tracking-widest truncate">
+          <span className="truncate text-sm font-semibold text-white">
             {sessionTitle}
           </span>
           {!mediaReady && (
-            <span className="text-[10px] font-bold text-amber-400 uppercase tracking-widest">
+            <span className="shrink-0 text-xs font-semibold text-amber-400">
               Connecting…
             </span>
           )}
         </div>
         <div className="flex items-center gap-2 shrink-0">
-          {!mediaReady && (
-            <button
-              type="button"
-              onClick={() => {
-                const jitsiUrl = `https://meet.jit.si/Rillcod-${sessionId.slice(0, 12)}`;
-                window.open(jitsiUrl, '_blank', 'noopener,noreferrer');
-              }}
-              className="px-3 py-1 text-[10px] font-black uppercase tracking-widest text-emerald-400 bg-emerald-500/10 border border-emerald-500/30 hover:bg-emerald-500/20 transition-colors"
-            >
-              Use Jitsi Backup
+          {isModerator && (
+            <button type="button" disabled={ending} onClick={() => void endClass()} className="min-h-10 rounded-full bg-rose-600 px-4 text-xs font-semibold text-white hover:bg-rose-500 disabled:opacity-50">
+              {ending ? 'Ending…' : 'End class'}
             </button>
           )}
           <button
             type="button"
             onClick={handleClose}
-            className="px-3 py-1 text-[10px] font-black uppercase tracking-widest text-rose-400 bg-rose-500/10 border border-rose-500/30 hover:bg-rose-500/20 transition-colors shrink-0"
+            className="min-h-10 shrink-0 rounded-full bg-white/15 px-4 text-xs font-semibold text-white hover:bg-white/25"
           >
             Leave
           </button>
@@ -590,13 +571,10 @@ function LiveKitMeeting({ sessionId, sessionTitle, onClose }: LiveKitMeetingProp
       {error && (
         <div className="flex items-center justify-between gap-3 px-4 py-2 bg-rose-950/60 border-b border-rose-500/30 shrink-0">
           <p className="text-rose-300 text-[11px] font-bold min-w-0">{error}</p>
-          <button
-            type="button"
-            onClick={manualRejoin}
-            className="px-3 py-1 text-[10px] font-black uppercase tracking-widest text-white bg-rose-600/40 hover:bg-rose-600/60 border border-rose-400/40 transition-colors shrink-0"
-          >
-            Retry
-          </button>
+          <div className="flex shrink-0 gap-2">
+            <button type="button" onClick={manualRejoin} className="min-h-10 rounded-full bg-rose-600/60 px-4 text-xs font-semibold text-white">Retry</button>
+            {!mediaReady && <button type="button" onClick={openBackup} className="min-h-10 rounded-full bg-white/15 px-4 text-xs font-semibold text-white">Backup room</button>}
+          </div>
         </div>
       )}
 
@@ -607,7 +585,7 @@ function LiveKitMeeting({ sessionId, sessionTitle, onClose }: LiveKitMeetingProp
           serverUrl={serverUrl}
           connect={true}
           video={isModerator}
-          audio={true}
+          audio={isModerator}
           onConnected={handleConnected}
           onDisconnected={handleDisconnected}
           onError={handleError}
@@ -615,9 +593,10 @@ function LiveKitMeeting({ sessionId, sessionTitle, onClose }: LiveKitMeetingProp
           connectOptions={CONNECT_OPTIONS}
           style={ROOM_STYLE}
         >
-          <VideoConference />
-          <ConnectionStateToast />
-          {isModerator && <HostControls sessionId={sessionId} />}
+          <LiveClassroom sessionId={sessionId} isModerator={isModerator} host={<HostControls sessionId={sessionId} />}>
+            <VideoConference />
+            <ConnectionStateToast />
+          </LiveClassroom>
           {/* Releases a seat nobody is being served by. A child, not a prop, so the
               connection setup above is untouched. */}
           <ConserveMinutes isModerator={isModerator} onConserve={handleConserve} />

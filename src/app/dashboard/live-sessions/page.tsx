@@ -3,19 +3,24 @@
 
 import { useState, useEffect, useCallback, useRef } from 'react';
 import dynamic from 'next/dynamic';
+import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
+import LiveClassPanel, { useClassQuestions } from '@/components/live-session/LiveClassPanel';
+import { buildClassTeachingHref } from '@/lib/curriculum/href';
+import { endLiveClass } from '@/lib/live-sessions/end-class';
+import { JOIN_EARLY_MS } from '@/lib/live-sessions/join-window';
+import { joinLiveNotes, parseLiveTeachingLink, splitLiveNotes } from '@/lib/live-sessions/teaching-delivery';
 import { useAuth } from '@/contexts/auth-context';
 import { createClient } from '@/lib/supabase/client';
 import { motion, AnimatePresence } from 'framer-motion';
 
 import ClassReplays from '@/components/live-session/ClassReplays';
 import RecurrenceFields, { blankRecurrence, type RecurrenceForm, type TermOption } from '@/components/live-session/RecurrenceFields';
-import MobilePageHero from '@/components/mobile/MobilePageHero';
 import { MOBILE_PAGE_BOTTOM, MOBILE_TOUCH_BTN } from '@/components/mobile/mobile-styles';
 import BodyPortal from '@/components/ui/BodyPortal';
 import LiveMeetingBoundary from '@/components/live-session/LiveMeetingBoundary';
 import { toast } from 'sonner';
-import { isJitsiUrl, isLiveKitUrl, isJaasUrl, isInternalClassroomUrl, normalizeLiveSessionUrl } from '@/lib/live-sessions/destination';
+import { isJitsiUrl, isJaasUrl, isInternalClassroomUrl, normalizeLiveSessionUrl } from '@/lib/live-sessions/destination';
 
 // Dynamic import — loads LiveKit CSS only on client, avoids SSR flash
 const JaaSMeeting = dynamic(
@@ -33,12 +38,7 @@ const LiveKitMeeting = dynamic(
     </BodyPortal>
   )},
 );
-import {
-  VideoCameraIcon, CalendarDaysIcon, ClockIcon, PencilIcon, TrashIcon,
-  PlusIcon, XMarkIcon, LinkIcon, SignalIcon, FilmIcon, UserCircleIcon,
-  ArrowRightIcon, UsersIcon, CheckCircleIcon, ChartBarIcon, PlayIcon, EyeIcon,
-  XCircleIcon as StopCircleIcon, ChatBubbleLeftEllipsisIcon, ArrowPathIcon,
-} from '@/lib/icons';
+import { VideoCameraIcon, PencilIcon, TrashIcon, PlusIcon, XMarkIcon, FilmIcon } from '@/lib/icons';
 
 // ─── Helpers ──────────────────────────────────────────────────────────────────
 
@@ -55,16 +55,10 @@ function getRecordingType(url: string): 'youtube' | 'vimeo' | 'video' | 'link' {
   if (/\.(mp4|webm|ogg|mov)(\?|$)/i.test(url)) return 'video';
   return 'link';
 }
-function formatDateTime(iso: string) {
-  return new Date(iso).toLocaleString('en-US', {
-    weekday: 'short', month: 'short', day: 'numeric',
-    year: 'numeric', hour: 'numeric', minute: '2-digit', hour12: true,
-  });
-}
-function formatDuration(mins: number) {
-  if (mins < 60) return `${mins}m`;
-  const h = Math.floor(mins / 60), m = mins % 60;
-  return m ? `${h}h ${m}m` : `${h}h`;
+/** "Sat 3 Jan, 10:00" */
+function whenText(iso: string) {
+  const d = new Date(iso);
+  return `${d.toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', ...(d.getFullYear() === new Date().getFullYear() ? {} : { year: 'numeric' }) })}, ${d.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })}`;
 }
 function getCountdown(iso: string) {
   const diff = new Date(iso).getTime() - Date.now();
@@ -74,12 +68,14 @@ function getCountdown(iso: string) {
   return hrs > 0 ? `In ${hrs}h ${mins}m` : `In ${mins}m`;
 }
 function blankForm(): SessionForm {
+  // The next full hour, on tomorrow's date when it is late at night.
   const now = new Date();
+  now.setHours(now.getHours() + 1, 0, 0, 0);
   const pad = (n: number) => String(n).padStart(2, '0');
   return {
-    title: '', description: '', platform: 'zoom', session_url: '',
+    title: '', description: '', platform: 'other', session_url: '',
     scheduled_date: `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`,
-    scheduled_time: `${pad(now.getHours() + 1)}:00`,
+    scheduled_time: `${pad(now.getHours())}:00`,
     duration_minutes: 60, school_id: '', program_id: '',
     status: 'scheduled', recording_url: '', notes: '',
   };
@@ -109,8 +105,10 @@ interface SessionForm {
   duration_minutes: number; school_id: string; program_id: string;
   status: 'scheduled' | 'live' | 'completed' | 'cancelled';
   recording_url: string; notes: string;
+  /** The week of a class plan this live class belongs to, saved with the notes. */
+  link?: string | null;
 }
-type FilterTab = 'upcoming' | 'past' | 'all';
+type FilterTab = 'upcoming' | 'past';
 
 // Whether the current viewer can manage (edit / delete / moderate) a given session.
 // Mirrors the server-side canManageLiveSession(): an admin, the session host, or the
@@ -130,726 +128,67 @@ function canManageSession(
   return false;
 }
 
-// ─── Config ───────────────────────────────────────────────────────────────────
-
-const PLATFORM_CONFIG: Record<LiveSession['platform'] | 'jitsi', {
-  label: string; textClass: string; bgClass: string; borderClass: string; dot: string;
-}> = {
-  zoom:        { label: 'Zoom',        textClass: 'text-primary',    bgClass: 'bg-primary/10',    borderClass: 'border-primary/30',    dot: 'bg-primary' },
-  google_meet: { label: 'Google Meet', textClass: 'text-emerald-600 dark:text-emerald-400', bgClass: 'bg-emerald-500/10', borderClass: 'border-emerald-500/30', dot: 'bg-emerald-400' },
-  teams:       { label: 'Teams',       textClass: 'text-purple-600 dark:text-purple-400',  bgClass: 'bg-purple-500/10',  borderClass: 'border-purple-500/30',  dot: 'bg-purple-400' },
-  discord:     { label: 'Discord',     textClass: 'text-indigo-600 dark:text-indigo-400',  bgClass: 'bg-indigo-500/10',  borderClass: 'border-indigo-500/30',  dot: 'bg-indigo-400' },
-  jitsi:       { label: 'In-App',      textClass: 'text-primary',  bgClass: 'bg-primary/10',  borderClass: 'border-primary/30',  dot: 'bg-primary' },
-  other:       { label: 'Other',       textClass: 'text-muted-foreground',    bgClass: 'bg-white/5',        borderClass: 'border-white/10',       dot: 'bg-white/30' },
-};
-const STATUS_CONFIG: Record<LiveSession['status'], {
-  label: string; textClass: string; bgClass: string; borderClass: string; pulse?: boolean;
-}> = {
-  scheduled: { label: 'Scheduled', textClass: 'text-amber-600 dark:text-amber-400',   bgClass: 'bg-amber-500/10',   borderClass: 'border-amber-500/30' },
-  live:      { label: 'LIVE',      textClass: 'text-emerald-700 dark:text-emerald-300', bgClass: 'bg-emerald-500/15', borderClass: 'border-emerald-400/40', pulse: true },
-  completed: { label: 'Completed', textClass: 'text-primary',    bgClass: 'bg-primary/10',    borderClass: 'border-primary/30' },
-  cancelled: { label: 'Cancelled', textClass: 'text-rose-600 dark:text-rose-400',    bgClass: 'bg-rose-500/10',    borderClass: 'border-rose-500/30' },
-};
-
-// ─── Polls Modal ──────────────────────────────────────────────────────────────
-
-function PollsModal({ session, canManage, userId, onClose }: {
-  session: LiveSession; canManage: boolean; userId: string; onClose: () => void;
-}) {
-  const [polls, setPolls] = useState<any[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [creating, setCreating] = useState(false);
-  const [submitting, setSubmitting] = useState<string | null>(null);
-  const [voted, setVoted] = useState<Record<string, string[]>>({});
-  const [form, setForm] = useState({ question: '', type: 'poll' as 'poll' | 'quiz', options: ['', '', '', ''] });
-
-  const load = useCallback(async () => {
-    setLoading(true);
-    try {
-      const res = await fetch(`/api/live-sessions/${session.id}/polls`);
-      const j = await res.json();
-      const data = j.data ?? [];
-      setPolls(data);
-      // normalise: each poll may return options at top-level or nested
-      const alreadyVoted: Record<string, string[]> = {};
-      data.forEach((p: any) => {
-        const opts: any[] = p.options ?? p.live_session_poll_options ?? [];
-        // pre-populate voted state from any option the current user responded to
-        // (server returns response_count but not per-user; we track locally)
-        if (voted[p.id]) alreadyVoted[p.id] = voted[p.id];
-      });
-      setVoted(prev => ({ ...alreadyVoted, ...prev }));
-    } catch { /* silent */ }
-    finally { setLoading(false); }
-  }, [session.id]); // eslint-disable-line react-hooks/exhaustive-deps
-
-  useEffect(() => { load(); }, [load]);
-
-  const createPoll = async () => {
-    const opts = form.options.filter(o => o.trim());
-    if (!form.question.trim() || opts.length < 2) return;
-    setSubmitting('create');
-    try {
-      const res = await fetch(`/api/live-sessions/${session.id}/polls`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ question: form.question, pollType: form.type, options: opts.map(t => ({ text: t })) }),
-      });
-      if (!res.ok) throw new Error((await res.json()).error);
-      setForm({ question: '', type: 'poll', options: ['', '', '', ''] });
-      setCreating(false);
-      await load();
-    } catch (e: any) { alert(e.message); }
-    finally { setSubmitting(null); }
-  };
-
-  const togglePollStatus = async (pollId: string, current: string) => {
-    const next = current === 'draft' ? 'live' : current === 'live' ? 'closed' : 'draft';
-    setSubmitting(pollId + '_status');
-    try {
-      await fetch(`/api/live-sessions/${session.id}/polls/${pollId}`, {
-        method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ status: next }),
-      });
-      await load();
-    } catch { /* silent */ }
-    finally { setSubmitting(null); }
-  };
-
-  const deletePoll = async (pollId: string) => {
-    if (!confirm('Delete this poll?')) return;
-    setSubmitting(pollId + '_del');
-    try {
-      await fetch(`/api/live-sessions/${session.id}/polls/${pollId}`, { method: 'DELETE' });
-      await load();
-    } catch { /* silent */ }
-    finally { setSubmitting(null); }
-  };
-
-  const vote = async (pollId: string, optionId: string) => {
-    if (submitting || voted[pollId]) return;
-    setSubmitting(pollId);
-    try {
-      await fetch(`/api/live-sessions/${session.id}/polls/${pollId}/responses`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ optionIds: [optionId] }),
-      });
-      setVoted(v => ({ ...v, [pollId]: [optionId] }));
-      await load();
-    } catch { /* silent */ }
-    finally { setSubmitting(null); }
-  };
-
+/** One dialog for this page. It uses the app's own colours, so it reads well in light and dark. */
+function Sheet({ title, note, onClose, children, footer }: { title: string; note?: string; onClose: () => void; children: React.ReactNode; footer?: React.ReactNode }) {
   return (
-    <div className="mobile-native-dialog fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-sm">
-      <div role="dialog" aria-modal="true" className="bg-[#0d0d0d] border border-white/10 w-full max-w-lg max-h-[85vh] flex flex-col shadow-2xl">
-        <div className="flex items-center justify-between px-6 py-5 border-b border-white/[0.06] flex-shrink-0">
-          <div className="flex min-w-0 items-center gap-3">
-            <ChartBarIcon className="w-5 h-5 text-primary" />
-            <div className="min-w-0">
-              <p className="text-sm font-black text-foreground uppercase tracking-widest">Session Polls</p>
-              <p className="text-[10px] text-muted-foreground mt-0.5 truncate">{session.title}</p>
-            </div>
+    <div className="mobile-native-dialog fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4">
+      <div role="dialog" aria-modal="true" aria-label={title} className="flex max-h-[90vh] w-full max-w-xl flex-col overflow-hidden rounded-2xl border border-border bg-background text-foreground shadow-2xl">
+        <div className="flex shrink-0 items-center justify-between gap-3 border-b border-border px-4 py-2 sm:px-6">
+          <div className="min-w-0">
+            <h2 className="text-base font-bold">{title}</h2>
+            {note && <p className="truncate text-sm text-muted-foreground">{note}</p>}
           </div>
-          <button onClick={onClose} className="min-h-11 p-2 bg-white/5 hover:bg-white/10 text-muted-foreground hover:text-white transition-all">
-            <XMarkIcon className="w-4 h-4" />
-          </button>
+          <button type="button" onClick={onClose} aria-label="Close" className="flex min-h-11 min-w-11 items-center justify-center text-muted-foreground"><XMarkIcon className="h-5 w-5" /></button>
         </div>
-
-        <div className="flex-1 overflow-y-auto p-6 space-y-5">
-          {loading ? (
-            <div className="flex justify-center py-10">
-              <div className="w-7 h-7 border-4 border-primary border-t-transparent animate-spin" />
-            </div>
-          ) : polls.length === 0 && !creating ? (
-            <div className="text-center py-12 space-y-2">
-              <ChartBarIcon className="w-10 h-10 text-muted-foreground mx-auto" />
-              <p className="text-muted-foreground text-xs font-bold uppercase tracking-widest">No polls yet</p>
-            </div>
-          ) : polls.map((poll: any) => {
-            const options: any[] = poll.options ?? poll.live_session_poll_options ?? [];
-            const total = options.reduce((s: number, o: any) => s + (o.response_count ?? 0), 0);
-            const hasVoted = !!voted[poll.id];
-            const statusColors: Record<string, string> = {
-              draft: 'text-muted-foreground border-white/10',
-              live: 'text-emerald-600 dark:text-emerald-400 border-emerald-500/30',
-              closed: 'text-muted-foreground border-white/5',
-            };
-            return (
-              <div key={poll.id} className="bg-white/[0.02] border border-white/[0.06] p-5 space-y-4">
-                <div className="flex items-start justify-between gap-3">
-                  <p className="text-sm font-black text-foreground">{poll.question}</p>
-                  <div className="flex items-center gap-2 flex-shrink-0">
-                    <span className={`text-[9px] font-black uppercase tracking-widest px-2 py-1 border ${statusColors[poll.status] ?? statusColors.draft}`}>
-                      {poll.status}
-                    </span>
-                    {canManage && (
-                      <>
-                        {poll.status !== 'closed' && (
-                          <button
-                            onClick={() => togglePollStatus(poll.id, poll.status)}
-                            disabled={!!submitting}
-                            className="p-1.5 bg-white/5 hover:bg-emerald-600/20 border border-white/10 hover:border-emerald-500/30 text-muted-foreground hover:text-emerald-600 dark:hover:text-emerald-400 transition-all"
-                            title={poll.status === 'draft' ? 'Go Live' : 'Close Poll'}
-                          >
-                            <PlayIcon className="w-3 h-3" />
-                          </button>
-                        )}
-                        <button
-                          onClick={() => deletePoll(poll.id)}
-                          disabled={!!submitting}
-                          className="p-1.5 bg-white/5 hover:bg-rose-600/20 border border-white/10 hover:border-rose-500/30 text-muted-foreground hover:text-rose-600 dark:hover:text-rose-400 transition-all"
-                        >
-                          <TrashIcon className="w-3 h-3" />
-                        </button>
-                      </>
-                    )}
-                  </div>
-                </div>
-                <div className="space-y-2">
-                  {options.map((opt: any) => {
-                    const pct = total > 0 ? Math.round((opt.response_count ?? 0) / total * 100) : 0;
-                    const isMyVote = voted[poll.id]?.includes(opt.id);
-                    const canVote = poll.status === 'live' && !hasVoted;
-                    return (
-                      <button
-                        key={opt.id}
-                        disabled={!canVote || !!submitting}
-                        onClick={() => canVote && vote(poll.id, opt.id)}
-                        className={`w-full text-left relative overflow-hidden border transition-all py-3 px-4
-                          ${isMyVote ? 'border-primary/50 bg-primary/10' : 'border-white/[0.06] hover:border-white/20 hover:bg-white/[0.03]'}
-                          ${!canVote ? 'cursor-default' : 'cursor-pointer'}`}
-                      >
-                        {(hasVoted || canManage) && (
-                          <div className="absolute left-0 top-0 bottom-0 bg-white/[0.04] transition-all" style={{ width: `${pct}%` }} />
-                        )}
-                        <div className="relative flex items-center justify-between gap-3">
-                          <span className="text-xs font-bold text-foreground">{opt.option_text ?? opt.text}</span>
-                          {(hasVoted || canManage) && (
-                            <span className="text-[10px] font-black text-muted-foreground">{pct}%</span>
-                          )}
-                        </div>
-                      </button>
-                    );
-                  })}
-                </div>
-                {(hasVoted || canManage) && (
-                  <p className="text-[10px] text-muted-foreground font-bold">{total} response{total !== 1 ? 's' : ''}</p>
-                )}
-                {poll.status === 'live' && !hasVoted && !canManage && (
-                  <p className="text-[10px] text-emerald-600/60 dark:text-emerald-400/60 font-bold uppercase tracking-widest">Click an option to vote</p>
-                )}
-              </div>
-            );
-          })}
-
-          {creating && (
-            <div className="bg-white/[0.02] border border-white/10 p-5 space-y-4">
-              <p className="text-[10px] font-black uppercase tracking-widest text-muted-foreground">New Poll</p>
-              <input
-                value={form.question}
-                onChange={e => setForm(f => ({ ...f, question: e.target.value }))}
-                placeholder="Ask a question…"
-                className="w-full px-4 py-2.5 bg-white/[0.03] border border-white/10 text-sm text-foreground placeholder:text-white/20 focus:outline-none focus:border-primary transition-all"
-              />
-              <select
-                value={form.type}
-                onChange={e => setForm(f => ({ ...f, type: e.target.value as any }))}
-                className="px-3 py-2 bg-white/[0.03] border border-white/10 text-xs text-muted-foreground focus:outline-none focus:border-primary"
-              >
-                <option value="poll" className="bg-[#0d0d0d]">Poll</option>
-                <option value="quiz" className="bg-[#0d0d0d]">Quiz</option>
-              </select>
-              <div className="space-y-2">
-                {form.options.map((opt, i) => (
-                  <input
-                    key={i}
-                    value={opt}
-                    onChange={e => setForm(f => { const o = [...f.options]; o[i] = e.target.value; return { ...f, options: o }; })}
-                    placeholder={`Option ${i + 1}${i < 2 ? ' *' : ''}`}
-                    className="w-full px-3 py-2 bg-white/[0.03] border border-white/10 text-xs text-foreground placeholder:text-white/20 focus:outline-none focus:border-primary transition-all"
-                  />
-                ))}
-              </div>
-              <div className="flex gap-3 pt-1">
-                <button onClick={() => setCreating(false)} className="flex-1 py-2.5 text-xs font-bold text-muted-foreground hover:text-white border border-white/10 transition-all">Cancel</button>
-                <button
-                  onClick={createPoll}
-                  disabled={!!submitting}
-                  className="min-h-11 flex-1 py-2.5 text-xs font-black bg-primary hover:bg-primary text-white transition-all disabled:opacity-50"
-                >
-                  {submitting === 'create' ? 'Creating…' : 'Create Poll'}
-                </button>
-              </div>
-            </div>
-          )}
-        </div>
-
-        {canManage && !creating && (
-          <div className="p-4 border-t border-white/[0.06] flex-shrink-0">
-            <button
-              onClick={() => setCreating(true)}
-              className="w-full flex items-center justify-center gap-2 py-3 bg-primary hover:bg-primary text-white text-xs font-black uppercase tracking-widest transition-all"
-            >
-              <PlusIcon className="w-4 h-4" /> Create Poll
-            </button>
-          </div>
-        )}
+        <div className="min-h-0 flex-1 overflow-y-auto p-4 sm:p-6">{children}</div>
+        {footer && <div className="shrink-0 border-t border-border p-4 sm:px-6">{footer}</div>}
       </div>
     </div>
   );
 }
 
-// ─── Breakout Rooms Modal ─────────────────────────────────────────────────────
-
-function RoomsModal({ session, canManage, onClose }: {
-  session: LiveSession; canManage: boolean; onClose: () => void;
-}) {
-  const [rooms, setRooms] = useState<any[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [creating, setCreating] = useState(false);
-  const [joining, setJoining] = useState<string | null>(null);
-  const [saving, setSaving] = useState(false);
-  const [form, setForm] = useState({ name: '', maxParticipants: '' });
-
-  const load = useCallback(async () => {
-    setLoading(true);
-    try {
-      const res = await fetch(`/api/live-sessions/${session.id}/breakout-rooms`);
-      const j = await res.json();
-      setRooms(j.data ?? []);
-    } catch { /* silent */ }
-    finally { setLoading(false); }
-  }, [session.id]);
-
-  useEffect(() => { load(); }, [load]);
-
-  const createRoom = async () => {
-    if (!form.name.trim()) return;
-    setSaving(true);
-    try {
-      const res = await fetch(`/api/live-sessions/${session.id}/breakout-rooms`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ name: form.name, maxParticipants: form.maxParticipants ? Number(form.maxParticipants) : undefined }),
-      });
-      if (!res.ok) throw new Error((await res.json()).error);
-      setForm({ name: '', maxParticipants: '' });
-      setCreating(false);
-      await load();
-    } catch (e: any) { alert(e.message); }
-    finally { setSaving(false); }
-  };
-
-  const joinRoom = async (roomId: string) => {
-    if (joining) return;
-    setJoining(roomId);
-    try {
-      await fetch(`/api/live-sessions/${session.id}/breakout-rooms/${roomId}/participants`, { method: 'POST' });
-      await load();
-    } catch { /* silent */ }
-    finally { setJoining(null); }
-  };
-
+function QuestionsSheet({ session, canManage, userId, onClose }: { session: LiveSession; canManage: boolean; userId: string; onClose: () => void }) {
+  const questions = useClassQuestions(session.id);
   return (
-    <div className="mobile-native-dialog fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-sm">
-      <div role="dialog" aria-modal="true" className="bg-[#0d0d0d] border border-white/10 w-full max-w-lg max-h-[85vh] flex flex-col shadow-2xl">
-        <div className="flex items-center justify-between px-6 py-5 border-b border-white/[0.06] flex-shrink-0">
-          <div className="flex min-w-0 items-center gap-3">
-            <UsersIcon className="w-5 h-5 text-purple-600 dark:text-purple-400" />
-            <div className="min-w-0">
-              <p className="text-sm font-black text-foreground uppercase tracking-widest">Breakout Rooms</p>
-              <p className="text-[10px] text-muted-foreground mt-0.5 truncate">{session.title}</p>
-            </div>
-          </div>
-          <button onClick={onClose} className="min-h-11 p-2 bg-white/5 hover:bg-white/10 text-muted-foreground hover:text-white transition-all">
-            <XMarkIcon className="w-4 h-4" />
-          </button>
-        </div>
-
-        <div className="flex-1 overflow-y-auto p-6 space-y-4">
-          {loading ? (
-            <div className="flex justify-center py-10">
-              <div className="w-7 h-7 border-4 border-purple-600 border-t-transparent animate-spin" />
-            </div>
-          ) : rooms.length === 0 && !creating ? (
-            <div className="text-center py-12 space-y-2">
-              <UsersIcon className="w-10 h-10 text-muted-foreground mx-auto" />
-              <p className="text-muted-foreground text-xs font-bold uppercase tracking-widest">No breakout rooms</p>
-            </div>
-          ) : rooms.map((room: any) => (
-            <div key={room.id} className="bg-white/[0.02] border border-white/[0.06] p-5 flex items-center justify-between gap-4">
-              <div className="space-y-1">
-                <p className="text-sm font-black text-foreground">{room.name}</p>
-                <p className="text-[10px] text-muted-foreground font-bold">
-                  {room.participant_count ?? 0} participant{(room.participant_count ?? 0) !== 1 ? 's' : ''}
-                  {room.max_participants ? ` / ${room.max_participants} max` : ''}
-                </p>
-                <span className={`inline-block text-[9px] font-black uppercase tracking-widest px-2 py-0.5 border ${room.status === 'active' ? 'text-emerald-600 dark:text-emerald-400 border-emerald-500/30 bg-emerald-500/10' : 'text-muted-foreground border-white/5'}`}>
-                  {room.status}
-                </span>
-              </div>
-              {room.status === 'active' && (
-                <button
-                  onClick={() => joinRoom(room.id)}
-                  disabled={!!joining}
-                  className="flex items-center gap-2 px-4 py-2.5 bg-purple-600/20 hover:bg-purple-600/30 border border-purple-500/30 text-purple-600 dark:text-purple-400 text-xs font-black uppercase tracking-widest transition-all disabled:opacity-50"
-                >
-                  {joining === room.id
-                    ? <div className="w-3.5 h-3.5 border-2 border-purple-400 border-t-transparent rounded-full animate-spin" />
-                    : <CheckCircleIcon className="w-3.5 h-3.5" />}
-                  Join
-                </button>
-              )}
-            </div>
-          ))}
-
-          {creating && (
-            <div className="bg-white/[0.02] border border-white/10 p-5 space-y-4">
-              <p className="text-[10px] font-black uppercase tracking-widest text-muted-foreground">New Room</p>
-              <input
-                value={form.name}
-                onChange={e => setForm(f => ({ ...f, name: e.target.value }))}
-                placeholder="Room name (e.g. Group A)"
-                className="w-full px-4 py-2.5 bg-white/[0.03] border border-white/10 text-sm text-foreground placeholder:text-white/20 focus:outline-none focus:border-purple-500 transition-all"
-              />
-              <input
-                type="number"
-                value={form.maxParticipants}
-                onChange={e => setForm(f => ({ ...f, maxParticipants: e.target.value }))}
-                placeholder="Max participants (optional)"
-                className="w-full px-4 py-2.5 bg-white/[0.03] border border-white/10 text-sm text-foreground placeholder:text-white/20 focus:outline-none focus:border-purple-500 transition-all"
-              />
-              <div className="flex gap-3">
-                <button onClick={() => setCreating(false)} className="flex-1 py-2.5 text-xs font-bold text-muted-foreground hover:text-white border border-white/10 transition-all">Cancel</button>
-                <button
-                  onClick={createRoom}
-                  disabled={saving}
-                  className="min-h-11 flex-1 py-2.5 text-xs font-black bg-purple-600 hover:bg-purple-700 text-white transition-all disabled:opacity-50"
-                >
-                  {saving ? 'Creating…' : 'Create Room'}
-                </button>
-              </div>
-            </div>
-          )}
-        </div>
-
-        {canManage && !creating && (
-          <div className="p-4 border-t border-white/[0.06] flex-shrink-0">
-            <button
-              onClick={() => setCreating(true)}
-              className="w-full flex items-center justify-center gap-2 py-3 bg-purple-600 hover:bg-purple-700 text-white text-xs font-black uppercase tracking-widest transition-all"
-            >
-              <PlusIcon className="w-4 h-4" /> Add Room
-            </button>
-          </div>
-        )}
-      </div>
-    </div>
+    <Sheet title="Class questions" note={session.title} onClose={onClose}>
+      <LiveClassPanel sessionId={session.id} canManage={canManage} userId={userId} live={session.status === 'live'} questions={questions} />
+    </Sheet>
   );
 }
 
-// ─── Attendance Modal ─────────────────────────────────────────────────────────
-
-function AttendanceModal({ session, onClose }: { session: LiveSession; onClose: () => void }) {
-  const [records, setRecords] = useState<any[]>([]);
-  const [loading, setLoading] = useState(true);
-
+function AttendanceSheet({ session, onClose }: { session: LiveSession; onClose: () => void }) {
+  const [records, setRecords] = useState<any[] | null>(null);
+  const [failed, setFailed] = useState(false);
   useEffect(() => {
-    (async () => {
-      setLoading(true);
-      try {
-        const res = await fetch(`/api/live-sessions/${session.id}/attendance`);
-        const j = await res.json();
-        setRecords(j.data ?? []);
-      } catch { /* silent */ }
-      finally { setLoading(false); }
-    })();
+    let left = false;
+    fetch(`/api/live-sessions/${session.id}/attendance`, { cache: 'no-store' })
+      .then(async (res) => { if (!res.ok) throw new Error(); const json = await res.json(); if (!left) setRecords(json.data ?? []); })
+      .catch(() => { if (!left) setFailed(true); });
+    return () => { left = true; };
   }, [session.id]);
-
+  const clock = (iso?: string | null) => (iso ? new Date(iso).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' }) : null);
+  const people = (records ?? []).map((row) => ({ ...row, person: Array.isArray(row.portal_users) ? row.portal_users[0] : row.portal_users }));
+  const learners = people.filter((row) => row.person?.role === 'student');
   return (
-    <div className="mobile-native-dialog fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-sm">
-      <div role="dialog" aria-modal="true" className="bg-[#0d0d0d] border border-white/10 w-full max-w-lg max-h-[85vh] flex flex-col shadow-2xl">
-        <div className="flex items-center justify-between px-6 py-5 border-b border-white/[0.06] flex-shrink-0">
-          <div className="flex min-w-0 items-center gap-3">
-            <EyeIcon className="w-5 h-5 text-primary" />
-            <div className="min-w-0">
-              <p className="text-sm font-black text-foreground uppercase tracking-widest">Attendance</p>
-              <p className="text-[10px] text-muted-foreground mt-0.5 truncate">{session.title}</p>
-            </div>
-          </div>
-          <button onClick={onClose} className="min-h-11 p-2 bg-white/5 hover:bg-white/10 text-muted-foreground hover:text-white transition-all">
-            <XMarkIcon className="w-4 h-4" />
-          </button>
-        </div>
-
-        <div className="flex-1 overflow-y-auto p-6 space-y-3">
-          {loading ? (
-            <div className="flex justify-center py-10">
-              <div className="w-7 h-7 border-4 border-primary border-t-transparent animate-spin" />
-            </div>
-          ) : records.length === 0 ? (
-            <div className="text-center py-12 space-y-2">
-              <UsersIcon className="w-10 h-10 text-muted-foreground mx-auto" />
-              <p className="text-muted-foreground text-xs font-bold uppercase tracking-widest">No attendance recorded</p>
-            </div>
-          ) : (
+    <Sheet title="Who joined" note={session.title} onClose={onClose}>
+      {failed ? <p role="alert" className="text-sm">The list could not be loaded. Close this and try again.</p>
+        : !records ? <p className="text-sm text-muted-foreground">Loading…</p>
+          : people.length === 0 ? <p className="text-sm text-muted-foreground">Nobody has joined.</p> : (
             <>
-              <div className="flex items-center justify-between px-1 pb-2 border-b border-white/5">
-                <p className="text-[9px] font-black text-muted-foreground uppercase tracking-widest">
-                  {records.length} attendee{records.length !== 1 ? 's' : ''}
-                </p>
-              </div>
-              {records.map((r: any) => {
-                const user = Array.isArray(r.portal_users) ? r.portal_users[0] : r.portal_users;
-                const name = user?.full_name ?? 'Unknown';
-                const role = user?.role ?? '';
-                const joined = r.joined_at ? new Date(r.joined_at).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit', hour12: true }) : '—';
-                const left = r.left_at ? new Date(r.left_at).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit', hour12: true }) : '—';
-                const dur = r.duration_minutes != null ? formatDuration(r.duration_minutes) : '—';
-                return (
-                  <div key={r.id} className="flex items-center justify-between gap-4 px-4 py-3 bg-white/[0.02] border border-white/[0.05]">
-                    <div className="flex items-center gap-3">
-                      <div className="w-8 h-8 bg-primary/10 border border-primary/20 flex items-center justify-center flex-shrink-0">
-                        <UserCircleIcon className="w-4 h-4 text-primary" />
-                      </div>
-                      <div>
-                        <p className="text-xs font-black text-foreground">{name}</p>
-                        <p className="text-[9px] font-bold text-muted-foreground uppercase tracking-widest">{role}</p>
-                      </div>
-                    </div>
-                    <div className="text-right space-y-0.5">
-                      <p className="text-[10px] text-muted-foreground font-bold">
-                        {joined} → {left}
-                      </p>
-                      <p className="text-[9px] text-primary/70 font-black uppercase tracking-widest">{dur}</p>
-                    </div>
-                  </div>
-                );
-              })}
+              <p className="mb-3 text-sm font-semibold">{learners.length} {learners.length === 1 ? 'learner' : 'learners'}</p>
+              <ul className="divide-y divide-border">
+                {people.map((row) => (
+                  <li key={row.id} className="flex items-center justify-between gap-3 py-3 text-sm">
+                    <span className="min-w-0 break-words">{row.person?.full_name ?? 'Unknown'}{row.person?.role && row.person.role !== 'student' ? ` (${row.person.role})` : ''}</span>
+                    <span className="shrink-0 text-muted-foreground">{[clock(row.joined_at), clock(row.left_at)].filter(Boolean).join(' to ')}</span>
+                  </li>
+                ))}
+              </ul>
             </>
           )}
-        </div>
-      </div>
-    </div>
+    </Sheet>
   );
 }
-
-// ─── Live Q&A Modal ───────────────────────────────────────────────────────────
-
-function QAModal({ session, canManage, userId, onClose }: {
-  session: LiveSession; canManage: boolean; userId: string; onClose: () => void;
-}) {
-  const [questions, setQuestions] = useState<any[]>([]);
-  const [loading, setLoading]     = useState(true);
-  const [input, setInput]         = useState('');
-  const [sending, setSending]     = useState(false);
-  const [answering, setAnswering] = useState<string | null>(null);
-  const [answerText, setAnswerText] = useState('');
-  const bottomRef = useRef<HTMLDivElement>(null);
-  const supabase  = createClient();
-
-  const load = useCallback(async () => {
-    try {
-      const res = await fetch(`/api/live-sessions/${session.id}/questions`);
-      const j   = await res.json();
-      setQuestions(j.data ?? []);
-    } catch { /* silent */ }
-    finally { setLoading(false); }
-  }, [session.id]);
-
-  useEffect(() => { load(); }, [load]);
-
-  // Realtime — new questions appear instantly
-  useEffect(() => {
-    const ch = supabase
-      .channel(`qa_${session.id}`)
-      .on('postgres_changes', {
-        event: '*', schema: 'public', table: 'live_session_questions',
-        filter: `session_id=eq.${session.id}`,
-      }, () => load())
-      .subscribe();
-    return () => { supabase.removeChannel(ch); };
-  }, [session.id, load]); // eslint-disable-line react-hooks/exhaustive-deps
-
-  // Scroll to bottom on new messages
-  useEffect(() => {
-    bottomRef.current?.scrollIntoView({ behavior: 'smooth' });
-  }, [questions.length]);
-
-  const submit = async () => {
-    if (!input.trim() || sending) return;
-    setSending(true);
-    try {
-      await fetch(`/api/live-sessions/${session.id}/questions`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ body: input.trim() }),
-      });
-      setInput('');
-    } catch { /* silent */ }
-    finally { setSending(false); }
-  };
-
-  const answer = async (qid: string) => {
-    if (!answerText.trim()) return;
-    try {
-      await fetch(`/api/live-sessions/${session.id}/questions/${qid}`, {
-        method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ action: 'answer', answer: answerText.trim() }),
-      });
-      setAnswering(null); setAnswerText('');
-    } catch { /* silent */ }
-  };
-
-  const upvote = async (qid: string) => {
-    await fetch(`/api/live-sessions/${session.id}/questions/${qid}`, {
-      method: 'PATCH',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ action: 'upvote' }),
-    });
-    load();
-  };
-
-  const remove = async (qid: string) => {
-    await fetch(`/api/live-sessions/${session.id}/questions/${qid}`, { method: 'DELETE' });
-    load();
-  };
-
-  return (
-    <div className="mobile-native-dialog fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-sm">
-      <div role="dialog" aria-modal="true" className="bg-[#0d0d0d] border border-white/10 w-full max-w-lg max-h-[85vh] flex flex-col shadow-2xl">
-        {/* Header */}
-        <div className="flex items-center justify-between px-6 py-5 border-b border-white/[0.06] flex-shrink-0">
-          <div className="flex min-w-0 items-center gap-3">
-            <ChatBubbleLeftEllipsisIcon className="w-5 h-5 text-primary" />
-            <div className="min-w-0">
-              <p className="text-sm font-black text-foreground uppercase tracking-widest">Live Q&A</p>
-              <p className="text-[10px] text-muted-foreground mt-0.5 truncate">{session.title}</p>
-            </div>
-          </div>
-          <button onClick={onClose} className="min-h-11 p-2 bg-white/5 hover:bg-white/10 text-muted-foreground hover:text-white transition-all">
-            <XMarkIcon className="w-4 h-4" />
-          </button>
-        </div>
-
-        {/* Questions list */}
-        <div className="flex-1 overflow-y-auto p-4 space-y-3">
-          {loading ? (
-            <div className="flex justify-center py-10">
-              <div className="w-7 h-7 border-4 border-primary border-t-transparent animate-spin" />
-            </div>
-          ) : questions.length === 0 ? (
-            <div className="text-center py-12 space-y-2">
-              <ChatBubbleLeftEllipsisIcon className="w-10 h-10 text-muted-foreground mx-auto" />
-              <p className="text-muted-foreground text-xs font-bold uppercase tracking-widest">No questions yet</p>
-              <p className="text-muted-foreground text-[10px]">Be the first to ask something</p>
-            </div>
-          ) : questions.map((q: any) => {
-            const user = Array.isArray(q.portal_users) ? q.portal_users[0] : q.portal_users;
-            const isOwn = q.user_id === userId;
-            return (
-              <div key={q.id} className={`p-4 border space-y-2 ${q.answered ? 'border-emerald-500/20 bg-emerald-500/5' : 'border-white/[0.06] bg-white/[0.02]'}`}>
-                {/* Question */}
-                <div className="flex items-start justify-between gap-3">
-                  <div className="flex-1 min-w-0">
-                    <div className="flex items-center gap-2 mb-1">
-                      <span className="text-[9px] font-black text-muted-foreground uppercase tracking-widest">{user?.full_name ?? 'Student'}</span>
-                      {q.answered && (
-                        <span className="text-[8px] font-black text-emerald-600 dark:text-emerald-400 uppercase tracking-widest px-1.5 py-0.5 bg-emerald-500/10 border border-emerald-500/20">Answered</span>
-                      )}
-                    </div>
-                    <p className="text-sm text-foreground font-medium leading-relaxed">{q.body}</p>
-                  </div>
-                  <div className="flex items-center gap-1.5 flex-shrink-0">
-                    {/* Upvote */}
-                    <button
-                      onClick={() => upvote(q.id)}
-                      className="flex items-center gap-1 px-2 py-1 bg-white/5 hover:bg-primary/20 border border-white/10 hover:border-primary/30 text-muted-foreground hover:text-primary transition-all"
-                    >
-                      <span className="text-[10px] font-black">▲</span>
-                      <span className="text-[10px] font-black">{q.upvotes ?? 0}</span>
-                    </button>
-                    {/* Delete (own or staff) */}
-                    {(isOwn || canManage) && (
-                      <button onClick={() => remove(q.id)} className="p-1.5 bg-white/5 hover:bg-rose-600/20 border border-white/10 hover:border-rose-500/30 text-muted-foreground hover:text-rose-600 dark:hover:text-rose-400 transition-all">
-                        <TrashIcon className="w-3 h-3" />
-                      </button>
-                    )}
-                  </div>
-                </div>
-
-                {/* Answer */}
-                {q.answered && q.answer && (
-                  <div className="pl-3 border-l-2 border-emerald-500/40 mt-2">
-                    <p className="text-[9px] font-black text-emerald-600/60 dark:text-emerald-400/60 uppercase tracking-widest mb-1">Answer</p>
-                    <p className="text-xs text-muted-foreground leading-relaxed">{q.answer}</p>
-                  </div>
-                )}
-
-                {/* Answer input (staff only) */}
-                {canManage && !q.answered && (
-                  answering === q.id ? (
-                    <div className="flex gap-2 mt-2">
-                      <input
-                        value={answerText}
-                        onChange={e => setAnswerText(e.target.value)}
-                        onKeyDown={e => e.key === 'Enter' && answer(q.id)}
-                        placeholder="Type your answer…"
-                        autoFocus
-                        className="flex-1 px-3 py-2 bg-white/[0.03] border border-emerald-500/30 text-xs text-foreground placeholder:text-white/20 focus:outline-none focus:border-emerald-500 transition-all"
-                      />
-                      <button onClick={() => answer(q.id)} className="px-3 py-2 bg-emerald-700 hover:bg-emerald-800 text-white text-[10px] font-black uppercase tracking-widest transition-all">
-                        Answer
-                      </button>
-                      <button onClick={() => { setAnswering(null); setAnswerText(''); }} className="px-3 py-2 bg-white/5 border border-white/10 text-muted-foreground hover:text-white text-[10px] font-black transition-all">
-                        ✕
-                      </button>
-                    </div>
-                  ) : (
-                    <button
-                      onClick={() => { setAnswering(q.id); setAnswerText(''); }}
-                      className="text-[9px] font-black text-emerald-600/50 dark:text-emerald-400/50 hover:text-emerald-600 dark:hover:text-emerald-400 uppercase tracking-widest transition-colors"
-                    >
-                      + Answer this
-                    </button>
-                  )
-                )}
-              </div>
-            );
-          })}
-          <div ref={bottomRef} />
-        </div>
-
-        {/* Input */}
-        <div className="p-4 border-t border-white/[0.06] flex-shrink-0">
-          <div className="flex gap-2">
-            <input
-              value={input}
-              onChange={e => setInput(e.target.value)}
-              onKeyDown={e => e.key === 'Enter' && !e.shiftKey && submit()}
-              placeholder={canManage ? 'Post an announcement or comment…' : 'Ask a question…'}
-              className="flex-1 px-4 py-3 bg-white/[0.03] border border-white/10 text-sm text-foreground placeholder:text-white/20 focus:outline-none focus:border-primary transition-all"
-            />
-            <button
-              onClick={submit}
-              disabled={sending || !input.trim()}
-              className="min-h-11 px-5 py-3 bg-primary hover:bg-primary text-white text-[10px] font-black uppercase tracking-widest transition-all disabled:opacity-40"
-            >
-              {sending ? '…' : 'Send'}
-            </button>
-          </div>
-          <p className="text-[9px] text-muted-foreground mt-2">Press Enter to send</p>
-        </div>
-      </div>
-    </div>
-  );
-}
-
-// ─── Recording Modal ──────────────────────────────────────────────────────────
 
 function RecordingModal({ session, onClose }: { session: LiveSession; onClose: () => void }) {
   const url = session.recording_url!;
@@ -858,21 +197,7 @@ function RecordingModal({ session, onClose }: { session: LiveSession; onClose: (
   const vmId = type === 'vimeo' ? getVimeoId(url) : null;
 
   return (
-    <div className="mobile-native-dialog fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/90 backdrop-blur-sm">
-      <div role="dialog" aria-modal="true" className="bg-[#0d0d0d] border border-white/10 w-full max-w-3xl flex flex-col shadow-2xl">
-        <div className="flex items-center justify-between px-6 py-5 border-b border-white/[0.06] flex-shrink-0">
-          <div className="flex min-w-0 items-center gap-3">
-            <FilmIcon className="w-5 h-5 text-primary" />
-            <div className="min-w-0">
-              <p className="text-sm font-black text-foreground uppercase tracking-widest">Recording</p>
-              <p className="text-[10px] text-muted-foreground mt-0.5 truncate">{session.title}</p>
-            </div>
-          </div>
-          <button onClick={onClose} className="min-h-11 p-2 bg-white/5 hover:bg-white/10 text-muted-foreground hover:text-white transition-all">
-            <XMarkIcon className="w-4 h-4" />
-          </button>
-        </div>
-        <div className="p-6">
+    <Sheet title="Watch again" note={session.title} onClose={onClose}>
           {ytId ? (
             <div className="aspect-video w-full">
               <iframe
@@ -896,255 +221,93 @@ function RecordingModal({ session, onClose }: { session: LiveSession; onClose: (
           ) : (
             <div className="flex flex-col items-center gap-4 py-10">
               <FilmIcon className="w-12 h-12 text-muted-foreground" />
-              <p className="text-muted-foreground text-sm">Recording available at external link</p>
+              <p className="text-muted-foreground text-sm">The recording opens in a new page.</p>
               <a
                 href={url}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="flex items-center gap-2 px-6 py-3 bg-primary hover:bg-primary text-white text-xs font-black uppercase tracking-widest transition-all"
+                className="inline-flex min-h-11 items-center rounded-xl bg-primary px-5 text-sm font-semibold text-primary-foreground"
               >
-                <LinkIcon className="w-4 h-4" /> Open Recording
+                Open the recording
               </a>
             </div>
           )}
-        </div>
-      </div>
-    </div>
+    </Sheet>
   );
 }
 
 // ─── Session Card ─────────────────────────────────────────────────────────────
 
-function SessionCard({ session, canManage, userId, onEdit, onDelete, onStopSeries, onJoin, onStart, onEnd, onPolls, onRooms, onRecording, onAttendance, onQA }: {
-  session: LiveSession; canManage: boolean; userId: string;
+function SessionCard({ session, canManage, role, onEdit, onDelete, onStopSeries, onJoin, onStart, onEnd, onRecording, onAttendance, onQuestions }: {
+  session: LiveSession; canManage: boolean; role: string;
   onEdit: (s: LiveSession) => void; onDelete: (id: string) => void;
   onStopSeries: (s: LiveSession) => void;
   onJoin: (id: string, url: string | null) => void;
   onStart: (s: LiveSession) => void;
   onEnd: (s: LiveSession) => void;
-  onPolls: (s: LiveSession) => void;
-  onRooms: (s: LiveSession) => void; onRecording: (s: LiveSession) => void;
+  onRecording: (s: LiveSession) => void;
   onAttendance: (s: LiveSession) => void;
-  onQA: (s: LiveSession) => void;
+  onQuestions: (s: LiveSession) => void;
 }) {
-  const isInApp = isJitsiUrl(session.session_url) || isInternalClassroomUrl(session.session_url) || (!session.session_url && session.platform === 'other');
-  const platKey = (isJitsiUrl(session.session_url) || isInternalClassroomUrl(session.session_url)) ? 'jitsi' : session.platform;
-  const platCfg = PLATFORM_CONFIG[platKey] ?? PLATFORM_CONFIG.other;
-  const statusCfg = STATUS_CONFIG[session.status];
-  const countdown = getCountdown(session.scheduled_at);
   const isLive = session.status === 'live';
-  const isActive = session.status === 'scheduled' || isLive;
-  // Live sessions always offer Join — handleJoin falls back to LiveKit if there is no URL yet.
-  const showJoin = isActive && (isLive || !!session.session_url || isInApp);
-  const showRecording = session.status === 'completed' && !!session.recording_url;
+  const scheduled = session.status === 'scheduled';
+  const countdown = scheduled ? getCountdown(session.scheduled_at) : null;
+  const tooEarly = role === 'student' && scheduled && new Date(session.scheduled_at).getTime() - Date.now() > JOIN_EARLY_MS;
+  const week = role === 'student' ? null : parseLiveTeachingLink(session.notes);
+  const more = 'inline-flex min-h-11 items-center text-sm font-semibold text-primary';
+  const main = 'flex min-h-12 w-full items-center justify-center gap-2 rounded-xl px-4 text-sm font-bold';
 
   return (
-    <motion.div
-      initial={{ opacity: 0, y: 20 }}
-      animate={{ opacity: 1, y: 0 }}
-      whileHover={{ y: -5, scale: 1.01 }}
-      className={`relative bg-card backdrop-blur-md border flex flex-col gap-0 transition-all duration-500 overflow-hidden group rounded-2xl
-      ${isLive ? 'border-emerald-500/50 shadow-[0_0_50px_rgba(16,185,129,0.15)] ring-1 ring-emerald-500/20 z-10' : 'border-border hover:border-primary/30 hover:shadow-2xl hover:shadow-black/20 dark:hover:shadow-black/50'}`}
-    >
-      {isLive && (
-        <>
-          <div className="absolute top-0 left-0 right-0 h-[1px] bg-gradient-to-r from-transparent via-emerald-400 to-transparent animate-pulse" />
-          <div className="absolute inset-0 bg-emerald-500/5 pointer-events-none" />
-        </>
-      )}
-
-      <div className="p-6 flex flex-col gap-5 flex-1">
-        <div className="flex items-start justify-between gap-3">
-          <div className="flex flex-wrap items-center gap-2">
-            <div className={`flex items-center gap-1.5 px-3 py-1 border text-[9px] font-black uppercase tracking-widest ${platCfg.textClass} ${platCfg.bgClass} ${platCfg.borderClass}`}>
-              <span className={`w-1.5 h-1.5 rounded-full ${platCfg.dot}`} />
-              {platCfg.label}
-            </div>
-            <div className={`flex items-center gap-1.5 px-3 py-1 border text-[9px] font-black uppercase tracking-widest ${statusCfg.textClass} ${statusCfg.bgClass} ${statusCfg.borderClass}`}>
-              {statusCfg.pulse && (
-                <span className="relative flex h-2 w-2">
-                  <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75" />
-                  <span className="relative inline-flex rounded-full h-2 w-2 bg-emerald-400" />
-                </span>
-              )}
-              {statusCfg.label}
-            </div>
-            {countdown && (
-              <div className="flex items-center gap-1.5 px-3 py-1 border border-amber-500/30 bg-amber-500/10 text-amber-600 dark:text-amber-400 text-[9px] font-black uppercase tracking-widest animate-pulse">
-                <ClockIcon className="w-3 h-3" />
-                {countdown}
-              </div>
-            )}
-            {session.series_id && (
-              <div
-                className="flex items-center gap-1.5 px-3 py-1 border border-emerald-500/30 bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 text-[9px] font-black uppercase tracking-widest"
-                title="One class in a repeating series"
-              >
-                <ArrowPathIcon className="w-3 h-3" />
-                Recurring
-              </div>
-            )}
-          </div>
-
-          {canManage && (
-            <div className="flex items-center gap-1.5 flex-shrink-0 transition-all duration-300">
-              <button
-                onClick={() => onEdit(session)}
-                title="Edit session"
-                aria-label="Edit session"
-                className="p-2.5 bg-muted hover:bg-primary/15 border border-border hover:border-primary/40 text-muted-foreground hover:text-primary transition-all rounded-sm"
-              >
-                <PencilIcon className="w-4 h-4" />
-              </button>
-              {session.series_id && (
-                <button
-                  onClick={() => onStopSeries(session)}
-                  title="Stop the whole repeating series"
-                  aria-label="Stop repeating series"
-                  className="p-2.5 bg-muted hover:bg-amber-500/15 border border-border hover:border-amber-500/40 text-muted-foreground hover:text-amber-600 dark:hover:text-amber-400 transition-all rounded-sm"
-                >
-                  <ArrowPathIcon className="w-4 h-4" />
-                </button>
-              )}
-              <button
-                onClick={() => onDelete(session.id)}
-                title="Delete session"
-                aria-label="Delete session"
-                className="p-2.5 bg-muted hover:bg-rose-500/15 border border-border hover:border-rose-500/40 text-muted-foreground hover:text-rose-600 dark:hover:text-rose-400 transition-all rounded-sm"
-              >
-                <TrashIcon className="w-4 h-4" />
-              </button>
-            </div>
-          )}
+    <article className={`flex flex-col gap-4 rounded-2xl border bg-card p-4 ${isLive ? 'border-emerald-500 ring-2 ring-emerald-500/20' : 'border-border'}`}>
+      <div className="flex items-start justify-between gap-2">
+        <div className="min-w-0">
+          <p className={`text-xs font-semibold ${isLive ? 'text-emerald-700 dark:text-emerald-400' : 'text-muted-foreground'}`}>
+            {isLive ? '● Live now' : session.status === 'cancelled' ? 'Cancelled' : session.status === 'completed' ? 'Ended' : countdown ? `Starts ${countdown.toLowerCase()}` : 'Planned'}
+            {session.series_id ? ' · Repeats' : ''}
+          </p>
+          <h3 className="mt-1 break-words text-lg font-bold leading-snug text-foreground">{session.title}</h3>
+          <p className="mt-1 text-sm text-muted-foreground">{whenText(session.scheduled_at)} · {session.duration_minutes} minutes</p>
+          {session.host && <p className="text-sm text-muted-foreground">{session.host.full_name}</p>}
         </div>
-
-        <div className="space-y-3">
-          <h3 className="text-lg font-black text-foreground uppercase tracking-tight leading-tight group-hover:text-primary transition-colors duration-300">{session.title}</h3>
-          {session.description && (
-            <p className="text-xs text-muted-foreground font-medium leading-relaxed line-clamp-2 italic border-l border-border pl-3">{session.description}</p>
-          )}
-        </div>
-
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-y-4 gap-x-2 border-t border-border pt-5">
-          <div className="flex items-center gap-3 text-muted-foreground group/meta">
-            <div className="p-1.5 bg-primary/5 border border-primary/20 group-hover/meta:border-primary/40 transition-colors">
-              <CalendarDaysIcon className="w-4 h-4 text-primary flex-shrink-0" />
-            </div>
-            <span className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground">{formatDateTime(session.scheduled_at).split(',')[0]}</span>
-          </div>
-          <div className="flex items-center gap-3 text-muted-foreground group/meta">
-            <div className="p-1.5 bg-primary/5 border border-primary/20 group-hover/meta:border-primary/40 transition-colors">
-              <ClockIcon className="w-4 h-4 text-primary flex-shrink-0" />
-            </div>
-            <span className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground">{session.duration_minutes}m</span>
-          </div>
-          {session.host && (
-            <div className="col-span-2 flex items-center gap-3 text-muted-foreground group/meta">
-              <div className="p-1.5 bg-primary/5 border border-primary/20 group-hover/meta:border-primary/40 transition-colors">
-                <UserCircleIcon className="w-4 h-4 text-primary flex-shrink-0" />
-              </div>
-              <div className="flex flex-col">
-                <span className="text-[10px] font-black uppercase tracking-wide truncate text-foreground">{session.host.full_name}</span>
-                <span className="text-[8px] font-black text-primary/60 uppercase tracking-widest">{session.host.role}</span>
-              </div>
-            </div>
-          )}
-        </div>
-      </div>
-
-      <div className="mt-auto border-t border-border">
-
-        {/* ── Host controls: Start Now / End Session ── */}
-        {canManage && session.host_id === userId && (
-          <div className="p-3">
-            {session.status === 'scheduled' && (
-              <button
-                onClick={() => onStart(session)}
-                className="w-full flex items-center justify-center gap-3 py-4 bg-emerald-700 hover:bg-emerald-800 text-white text-[11px] font-black uppercase tracking-[0.2em] transition-all shadow-lg shadow-emerald-900/40 relative overflow-hidden group/start"
-              >
-                <div className="absolute inset-0 bg-white/10 -translate-x-full group-hover/start:translate-x-full transition-transform duration-500" />
-                <SignalIcon className="w-4 h-4 relative z-10" />
-                <span className="relative z-10">Start Session Now</span>
-              </button>
-            )}
-            {session.status === 'live' && (
-              <button
-                onClick={() => onEnd(session)}
-                className="w-full flex items-center justify-center gap-3 py-3 bg-rose-600/20 hover:bg-rose-600/30 border border-rose-500/30 text-rose-600 dark:text-rose-400 text-[10px] font-black uppercase tracking-widest transition-all"
-              >
-                <StopCircleIcon className="w-4 h-4" />
-                End Session
-              </button>
-            )}
+        {canManage && (
+          <div className="flex shrink-0">
+            <button type="button" onClick={() => onEdit(session)} aria-label="Change this class" title="Change" className="flex min-h-11 min-w-9 items-center justify-center text-muted-foreground hover:text-primary"><PencilIcon className="h-4 w-4" /></button>
+            <button type="button" onClick={() => onDelete(session.id)} aria-label="Delete this class" title="Delete" className="flex min-h-11 min-w-9 items-center justify-center text-muted-foreground hover:text-rose-600"><TrashIcon className="h-4 w-4" /></button>
           </div>
         )}
+      </div>
+      {session.description && <p className="line-clamp-2 text-sm text-foreground">{session.description}</p>}
 
-        {(showJoin || showRecording) && (
-          <div className="flex p-3 gap-2">
-            {showJoin && (
-              <button
-                onClick={() => onJoin(session.id, session.session_url)}
-                className={`flex-1 flex items-center justify-center gap-3 py-3.5 text-[10px] font-black uppercase tracking-[0.2em] transition-all rounded-sm ${
-                  isLive
-                    ? 'bg-emerald-600 hover:bg-emerald-500 text-white shadow-xl shadow-emerald-600/30'
-                    : 'bg-primary hover:bg-primary text-white'
-                }`}
-              >
-                {isInApp ? <VideoCameraIcon className="w-4 h-4" /> : isLive ? <SignalIcon className="w-4 h-4" /> : <LinkIcon className="w-4 h-4" />}
-                {isInApp ? (isLive ? 'Open Live Room' : 'Open Room') : isLive ? 'Enter Live Hall' : 'Join Uplink'}
-              </button>
-            )}
-            {showRecording && (
-              <button
-                onClick={() => onRecording(session)}
-                className="flex-1 flex items-center justify-center gap-3 py-3.5 bg-primary/20 hover:bg-primary/30 border border-primary/30 text-primary text-[10px] font-black uppercase tracking-[0.2em] transition-all rounded-sm"
-              >
-                <FilmIcon className="w-4 h-4" />
-                Watch Recording
-              </button>
-            )}
-          </div>
-        )}
-        <div className="flex border-t border-border bg-muted/30 dark:bg-white/[0.01]">
-          <button onClick={() => onPolls(session)}
-            className="flex-1 flex items-center justify-center gap-2 py-3.5 text-[9px] font-black uppercase tracking-widest text-muted-foreground hover:text-primary hover:bg-muted/50 dark:hover:bg-white/[0.03] transition-all">
-            <ChartBarIcon className="w-4 h-4" /> Polls
-          </button>
-          <div className="w-[1px] bg-border" />
-          <button onClick={() => onQA(session)}
-            className="flex-1 flex items-center justify-center gap-2 py-3.5 text-[9px] font-black uppercase tracking-widest text-muted-foreground hover:text-primary hover:bg-muted/50 dark:hover:bg-white/[0.03] transition-all">
-            <ChatBubbleLeftEllipsisIcon className="w-4 h-4" /> Q&A
-          </button>
-          <div className="w-[1px] bg-border" />
-          <button onClick={() => onRooms(session)}
-            className="flex-1 flex items-center justify-center gap-2 py-3.5 text-[9px] font-black uppercase tracking-widest text-muted-foreground hover:text-purple-600 dark:hover:text-purple-400 hover:bg-muted/50 dark:hover:bg-white/[0.03] transition-all">
-            <UsersIcon className="w-4 h-4" /> Rooms
-          </button>
-          {canManage && (
-            <>
-              <div className="w-[1px] bg-border" />
-              <button onClick={() => onAttendance(session)}
-                className="flex-1 flex items-center justify-center gap-2 py-3.5 text-[9px] font-black uppercase tracking-widest text-muted-foreground hover:text-primary hover:bg-muted/50 dark:hover:bg-white/[0.03] transition-all">
-                <EyeIcon className="w-4 h-4" /> Attendance
-              </button>
-            </>
-          )}
+      <div className="mt-auto space-y-1">
+        {isLive && <button type="button" onClick={() => onJoin(session.id, session.session_url)} className={`${main} bg-emerald-700 text-white hover:bg-emerald-800`}><VideoCameraIcon className="h-5 w-5" /> {canManage ? 'Enter the class' : 'Join the class'}</button>}
+        {scheduled && canManage && <button type="button" onClick={() => onStart(session)} className={`${main} bg-primary text-primary-foreground`}><VideoCameraIcon className="h-5 w-5" /> Start class</button>}
+        {scheduled && !canManage && (tooEarly
+          ? <p className="py-2 text-sm text-muted-foreground">You can join 30 minutes before it starts.</p>
+          : <button type="button" onClick={() => onJoin(session.id, session.session_url)} className={`${main} bg-primary text-primary-foreground`}>Join the class</button>)}
+        {session.status === 'completed' && session.recording_url && <button type="button" onClick={() => onRecording(session)} className={`${main} bg-primary text-primary-foreground`}><FilmIcon className="h-5 w-5" /> Watch again</button>}
+        <div className="flex flex-wrap gap-x-5">
+          {(isLive || session.status === 'completed') && <button type="button" onClick={() => onQuestions(session)} className={more}>Questions</button>}
+          {canManage && !scheduled && session.status !== 'cancelled' && <button type="button" onClick={() => onAttendance(session)} className={more}>Who joined</button>}
+          {week && <Link href={buildClassTeachingHref({ classId: week.classId, courseId: week.courseId, week: week.week, session: week.session })} className={more}>Class plan, week {week.week}</Link>}
+          {canManage && session.series_id && scheduled && <button type="button" onClick={() => onStopSeries(session)} className={more}>Stop repeating</button>}
+          {canManage && isLive && <button type="button" onClick={() => onEnd(session)} className="inline-flex min-h-11 items-center text-sm font-semibold text-rose-600 dark:text-rose-400">End class</button>}
         </div>
       </div>
-    </motion.div>
+    </article>
   );
 }
 
-// ─── Session Form Modal ───────────────────────────────────────────────────────
+// ─── Session Form ─────────────────────────────────────────────────────────────
 
 function SessionModal({ initial, isEdit, schools, programs, terms, canGlobal, saving, error, onClose, onSave }: {
   initial: SessionForm; isEdit: boolean; schools: School[]; programs: Program[];
   terms: TermOption[];
   canGlobal: boolean; saving: boolean; error: string | null;
-  onClose: () => void; onSave: (form: SessionForm, recurrence: RecurrenceForm) => void;
+  onClose: () => void; onSave: (form: SessionForm, recurrence: RecurrenceForm, startNow?: boolean) => void;
 }) {
   const [form, setForm] = useState<SessionForm>(initial);
   const [recurrence, setRecurrence] = useState<RecurrenceForm>(() => blankRecurrence(initial.scheduled_date));
+  const [elsewhere, setElsewhere] = useState(!!initial.session_url && !isInternalClassroomUrl(initial.session_url) && !isJitsiUrl(initial.session_url));
   const set = (k: keyof SessionForm, v: string | number) => setForm(prev => ({ ...prev, [k]: v }));
 
   // A repeating series needs days, and a bound so it cannot generate forever.
@@ -1152,270 +315,93 @@ function SessionModal({ initial, isEdit, schools, programs, terms, canGlobal, sa
     recurrence.weekdays.length === 0
     || (recurrence.boundary === 'term' ? !recurrence.term_id : !recurrence.ends_on)
   );
+  const linkMissing = elsewhere && !/^https:\/\//i.test(form.session_url.trim());
+  const incomplete = saving || !form.title.trim() || !form.scheduled_date || !form.scheduled_time || recurrenceIncomplete || linkMissing || (!canGlobal && schools.length > 0 && !form.school_id);
 
-  const fieldCls = "w-full px-4 py-3 bg-white/[0.03] border border-white/10 text-sm text-foreground font-medium focus:outline-none focus:border-primary/60 placeholder:text-white/20 transition-all";
-  const labelCls = "block text-[9px] font-black text-muted-foreground uppercase tracking-[0.35em] mb-2";
+  const fieldCls = 'min-h-11 w-full rounded-xl border border-border bg-card px-3 text-base text-foreground placeholder:text-muted-foreground focus:border-primary focus:outline-none sm:text-sm';
+  const labelCls = 'mb-1.5 block text-sm font-semibold text-foreground';
 
   return (
-    <div className="mobile-native-dialog fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/90 backdrop-blur-xl">
-      <div role="dialog" aria-modal="true" className="bg-[#0a0a0a] border border-white/10 border-t-4 border-t-primary w-full max-w-2xl max-h-[90vh] flex flex-col shadow-[0_0_100px_rgba(0,0,0,0.5)]">
-        <div className="flex items-center justify-between px-8 py-6 border-b border-white/5 bg-white/[0.015] flex-shrink-0">
-          <div className="flex items-center gap-4">
-            <div className="w-10 h-10 bg-primary/10 border border-primary/20 flex items-center justify-center">
-              <VideoCameraIcon className="w-5 h-5 text-primary" />
-            </div>
-            <div>
-              <h2 className="text-sm font-black text-foreground uppercase tracking-widest">{isEdit ? 'Edit Session' : 'Schedule Live Session'}</h2>
-              <p className="text-[9px] font-black text-muted-foreground uppercase tracking-[0.3em] mt-0.5">Broadcast Uplink</p>
-            </div>
-          </div>
-          <button onClick={onClose} className="w-10 h-10 flex items-center justify-center bg-white/5 border border-white/10 hover:text-primary transition-all text-muted-foreground">
-            <XMarkIcon className="w-5 h-5" />
-          </button>
-        </div>
-
-        <div className="flex-1 overflow-y-auto px-8 py-6 space-y-6">
-          {error && (
-            <div className="px-4 py-3 bg-rose-500/10 border border-rose-500/20 text-rose-600 dark:text-rose-400 text-xs font-black uppercase tracking-widest">
-              {error}
-            </div>
-          )}
-
-          <div>
-            <label className={labelCls}>Session Title <span className="text-primary">*</span></label>
-            <input type="text" value={form.title} onChange={e => set('title', e.target.value)}
-              placeholder="e.g. Introduction to Algorithms — Week 3" className={fieldCls} />
-          </div>
-
-          <div>
-            <label className={labelCls}>Description</label>
-            <textarea value={form.description} onChange={e => set('description', e.target.value)}
-              placeholder="Brief overview of what will be covered…" rows={3} className={`${fieldCls} resize-none`} />
-          </div>
-
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-            <div>
-              <label className={labelCls}>Platform</label>
-              <select
-                value={isJitsiUrl(form.session_url) ? 'jitsi' : form.platform}
-                onChange={e => {
-                  const val = e.target.value;
-                  if (val === 'jitsi') {
-                    set('platform', 'other');
-                    // Auto-generate Jitsi room URL instantly
-                    set('session_url', `https://meet.jit.si/Rillcod-${Date.now().toString(36)}`);
-                  } else {
-                    set('platform', val as LiveSession['platform']);
-                    // Clear Jitsi URL when switching away
-                    if (isJitsiUrl(form.session_url)) set('session_url', '');
-                  }
-                }}
-                className={`${fieldCls} appearance-none`}
-              >
-                <option value="jitsi"        className="bg-[#0a0a0a]">🎥 In-App Meeting (Free, instant)</option>
-                <option value="google_meet"  className="bg-[#0a0a0a]">📹 Google Meet</option>
-              </select>
-            </div>
-
-            {/* Google Meet URL field with auto-open helper */}
-            {!isJitsiUrl(form.session_url) && (
-              <div>
-                <label className={labelCls}>
-                  Google Meet Link
-                  {!form.session_url && (
-                    <span className="ml-2 text-primary/70 normal-case font-bold tracking-normal">
-                      — paste after generating below
-                    </span>
-                  )}
-                </label>
-                <div className="flex gap-2">
-                  <input
-                    type="url"
-                    value={form.session_url}
-                    onChange={e => set('session_url', e.target.value)}
-                    placeholder="https://meet.google.com/abc-defg-hij"
-                    className={`${fieldCls} flex-1`}
-                  />
-                </div>
-                {/* One-click: open Google Meet, auto-detect the generated link */}
-                <button
-                  type="button"
-                  onClick={() => {
-                    const meetWin = window.open('https://meet.google.com/new', '_blank');
-                    if (!meetWin) return;
-                    // Poll the new window's URL until Google redirects to the actual room
-                    const poll = setInterval(() => {
-                      try {
-                        const url = meetWin.location.href;
-                        // Google Meet room URLs look like: meet.google.com/xxx-xxxx-xxx
-                        if (url && url.includes('meet.google.com/') && !url.includes('/new') && !url.includes('accounts.google')) {
-                          clearInterval(poll);
-                          set('session_url', url.split('?')[0]); // strip any query params
-                          meetWin.close();
-                        }
-                      } catch {
-                        // Cross-origin error while Google is loading — keep polling
-                      }
-                    }, 500);
-                    // Stop polling after 2 minutes
-                    setTimeout(() => clearInterval(poll), 120000);
-                  }}
-                  className="mt-2 w-full flex items-center justify-center gap-2 py-2.5 bg-emerald-600/10 hover:bg-emerald-600/20 border border-emerald-500/20 hover:border-emerald-500/40 text-emerald-600/60 dark:text-emerald-400/60 hover:text-emerald-600 dark:hover:text-emerald-400 text-[10px] font-black uppercase tracking-widest transition-all"
-                >
-                  <LinkIcon className="w-3.5 h-3.5" />
-                  Generate Google Meet Link — auto-fills when ready
-                </button>
-              </div>
-            )}
-
-            {/* Jitsi: show the auto-generated room URL (read-only) */}
-            {isJitsiUrl(form.session_url) && (
-              <div>
-                <label className={labelCls}>Room URL <span className="text-emerald-600 dark:text-emerald-400">auto-generated ✓</span></label>
-                <div className="flex gap-2">
-                  <input
-                    type="text"
-                    value={form.session_url}
-                    readOnly
-                    className={`${fieldCls} flex-1 opacity-40 cursor-default select-all`}
-                  />
-                  <button
-                    type="button"
-                    onClick={() => { navigator.clipboard.writeText(form.session_url); }}
-                    className="px-3 py-2 bg-white/5 hover:bg-white/10 border border-white/10 text-muted-foreground hover:text-white transition-all text-[10px] font-black uppercase tracking-widest flex-shrink-0"
-                    title="Copy room URL"
-                  >
-                    Copy
-                  </button>
-                </div>
-              </div>
-            )}
-          </div>
-
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-            <div>
-              <label className={labelCls}>Date <span className="text-primary">*</span></label>
-              <input type="date" value={form.scheduled_date} onChange={e => set('scheduled_date', e.target.value)}
-                className={`${fieldCls} [color-scheme:dark]`} />
-            </div>
-            <div>
-              <label className={labelCls}>Time <span className="text-primary">*</span></label>
-              <input type="time" value={form.scheduled_time} onChange={e => set('scheduled_time', e.target.value)}
-                className={`${fieldCls} [color-scheme:dark]`} />
-            </div>
-            <div>
-              <label className={labelCls}>Duration (min)</label>
-              <input type="number" min={5} max={480} value={form.duration_minutes}
-                onChange={e => set('duration_minutes', Number(e.target.value))} className={fieldCls} />
-            </div>
-          </div>
-
-          {/* Editing one occurrence must not silently rewrite the whole timetable, so the
-              recurrence block is create-only. */}
-          {!isEdit && (
-            <RecurrenceFields
-              value={recurrence}
-              onChange={setRecurrence}
-              terms={terms}
-              startTime={form.scheduled_time}
-              durationMinutes={Number(form.duration_minutes) || 60}
-              fieldCls={fieldCls}
-              labelCls={labelCls}
-            />
-          )}
-
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-            {(canGlobal || schools.length > 0) && (
-              <div>
-                <label className={labelCls}>
-                  School {canGlobal ? '(optional)' : <span className="text-primary">*</span>}
-                </label>
-                <select value={form.school_id} onChange={e => set('school_id', e.target.value)}
-                  className={`${fieldCls} appearance-none`}>
-                  {canGlobal
-                    ? <option value="" className="bg-[#0a0a0a]">All schools (global)</option>
-                    : !form.school_id && <option value="" className="bg-[#0a0a0a]">Select a school…</option>}
-                  {schools.map(s => <option key={s.id} value={s.id} className="bg-[#0a0a0a]">{s.name}</option>)}
-                </select>
-              </div>
-            )}
-            <div>
-              <label className={labelCls}>Program (optional)</label>
-              <select value={form.program_id} onChange={e => set('program_id', e.target.value)}
-                className={`${fieldCls} appearance-none`}>
-                <option value="" className="bg-[#0a0a0a]">No specific program</option>
-                {programs.map(p => <option key={p.id} value={p.id} className="bg-[#0a0a0a]">{p.name}</option>)}
-              </select>
-            </div>
-          </div>
-
-          {isEdit && (
-            <div>
-              <label className={labelCls}>Status</label>
-              <select value={form.status} onChange={e => set('status', e.target.value as LiveSession['status'])}
-                className={`${fieldCls} appearance-none`}>
-                <option value="scheduled" className="bg-[#0a0a0a]">Scheduled</option>
-                <option value="live" className="bg-[#0a0a0a]">Live</option>
-                <option value="completed" className="bg-[#0a0a0a]">Completed</option>
-                <option value="cancelled" className="bg-[#0a0a0a]">Cancelled</option>
-              </select>
-            </div>
-          )}
-
-          <div>
-            <label className={labelCls}>Recording URL (optional)</label>
-            <input type="url" value={form.recording_url} onChange={e => set('recording_url', e.target.value)}
-              placeholder="https://drive.google.com/..." className={fieldCls} />
-          </div>
-
-          <div>
-            <label className={labelCls}>Notes (optional)</label>
-            <textarea value={form.notes} onChange={e => set('notes', e.target.value)}
-              placeholder="Pre-session preparation, materials, links…" rows={3} className={`${fieldCls} resize-none`} />
-          </div>
-        </div>
-
-        <div className="flex items-center justify-between px-8 py-6 border-t border-white/5 bg-white/[0.01] flex-shrink-0">
-          <div>
-            {isEdit && (
-              <button
-                onClick={() => {
-                  if (confirm('Delete this live session? This cannot be undone.')) {
-                    fetch(`/api/live-sessions/${(initial as any).id}`, { method: 'DELETE' }).then(res => {
-                      if (res.ok) onClose();
-                      else alert('Failed to delete');
-                    });
-                  }
-                }}
-                className="px-4 py-2 text-[10px] font-black uppercase tracking-widest text-rose-600 dark:text-rose-400 hover:text-rose-600 dark:hover:text-rose-400 hover:bg-rose-500/10 transition-all border border-rose-500/20"
-              >
-                Delete Session
-              </button>
-            )}
-          </div>
-          <div className="flex items-center gap-4">
-            <button onClick={onClose} disabled={saving}
-              className="min-h-11 px-6 py-3 text-[10px] font-black uppercase tracking-widest text-muted-foreground hover:text-white transition-colors disabled:opacity-50">
-              Cancel
-            </button>
-          </div>
-          <button
-            onClick={() => onSave(form, recurrence)}
-            disabled={saving || !form.title.trim() || !form.scheduled_date || !form.scheduled_time || recurrenceIncomplete}
-            className="px-8 py-3 bg-primary hover:bg-primary text-white text-[10px] font-black uppercase tracking-widest transition-all disabled:opacity-40 flex items-center gap-3"
-          >
-            {saving
-              ? <span className="w-4 h-4 border-2 border-white/30 border-t-white rounded-full animate-spin" />
-              : <PlusIcon className="w-4 h-4" />}
-            {saving
-              ? 'Saving…'
-              : isEdit ? 'Save Changes'
-              : recurrence.enabled ? 'Schedule Series'
-              : 'Schedule Session'}
-          </button>
-        </div>
+    <Sheet title={isEdit ? 'Change this live class' : 'New live class'} onClose={onClose} footer={
+      <div className="flex flex-wrap gap-2 sm:justify-end">
+        <button type="button" onClick={() => onSave(form, recurrence)} disabled={incomplete}
+          className={`min-h-12 flex-1 rounded-xl px-5 text-sm font-bold disabled:opacity-50 sm:flex-none ${isEdit || recurrence.enabled || elsewhere ? 'bg-primary text-primary-foreground' : 'border border-border bg-card text-foreground'}`}>
+          {saving ? 'Saving…' : isEdit ? 'Save' : recurrence.enabled ? 'Save all the classes' : 'Save for later'}
+        </button>
+        {!isEdit && !recurrence.enabled && !elsewhere && (
+          <button type="button" onClick={() => onSave(form, recurrence, true)} disabled={incomplete} className="min-h-12 flex-1 rounded-xl bg-emerald-700 px-5 text-sm font-bold text-white disabled:opacity-50 sm:flex-none">Start now</button>
+        )}
       </div>
-    </div>
+    }>
+      <div className="space-y-5">
+        {error && <p role="alert" className="rounded-xl border border-rose-500/30 bg-rose-500/10 px-3 py-2 text-sm text-rose-700 dark:text-rose-300">{error}</p>}
+        {form.link && <p className="rounded-xl border border-primary/25 bg-primary/5 px-3 py-2 text-sm">This belongs to the class plan. Only this class is told. When it ends and learners joined, the lesson is ticked as taught.</p>}
+
+        <label className="block"><span className={labelCls}>What is the lesson?</span>
+          <input type="text" value={form.title} onChange={e => set('title', e.target.value)} placeholder="Week 3: Loops" className={fieldCls} />
+        </label>
+        <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
+          <label className="col-span-2 block sm:col-span-1"><span className={labelCls}>Date</span>
+            <input type="date" value={form.scheduled_date} onChange={e => set('scheduled_date', e.target.value)} className={fieldCls} /></label>
+          <label className="block"><span className={labelCls}>Time</span>
+            <input type="time" value={form.scheduled_time} onChange={e => set('scheduled_time', e.target.value)} className={fieldCls} /></label>
+          <label className="block"><span className={labelCls}>Minutes</span>
+            <input type="number" min={5} max={480} value={form.duration_minutes} onChange={e => set('duration_minutes', Number(e.target.value))} className={fieldCls} /></label>
+        </div>
+        {(canGlobal || schools.length > 1) && (
+          <label className="block"><span className={labelCls}>School</span>
+            <select value={form.school_id} onChange={e => set('school_id', e.target.value)} className={fieldCls}>
+              {canGlobal ? <option value="">All schools</option> : !form.school_id && <option value="">Choose a school</option>}
+              {schools.map(s => <option key={s.id} value={s.id}>{s.name}</option>)}
+            </select></label>
+        )}
+        {/* Editing one class must not silently rewrite the whole timetable, and a class plan week happens once. */}
+        {!isEdit && !form.link && (
+          <RecurrenceFields value={recurrence} onChange={setRecurrence} terms={terms} startTime={form.scheduled_time}
+            durationMinutes={Number(form.duration_minutes) || 60} fieldCls={fieldCls} labelCls={labelCls} />
+        )}
+        {isEdit && (
+          <label className="block"><span className={labelCls}>State</span>
+            <select value={form.status} onChange={e => set('status', e.target.value)} className={fieldCls}>
+              <option value="scheduled">Planned</option><option value="live">Live now</option><option value="completed">Ended</option><option value="cancelled">Cancelled</option>
+            </select></label>
+        )}
+
+        <details open={elsewhere || (isEdit && !!(form.recording_url || form.notes))} className="rounded-2xl border border-border px-4">
+          <summary className="flex min-h-12 cursor-pointer items-center text-sm font-semibold">More choices</summary>
+          <div className="space-y-5 pb-4">
+            <label className="block"><span className={labelCls}>Message to learners</span>
+              <textarea value={form.description} onChange={e => set('description', e.target.value)} rows={2} placeholder="Bring your exercise book." className={`${fieldCls} py-2`} /></label>
+            {!form.link && (
+              <label className="block"><span className={labelCls}>Only for one programme</span>
+                <select value={form.program_id} onChange={e => set('program_id', e.target.value)} className={fieldCls}>
+                  <option value="">Everyone in the school</option>
+                  {programs.map(p => <option key={p.id} value={p.id}>{p.name}</option>)}
+                </select></label>
+            )}
+            <label className="flex min-h-11 items-center gap-3 text-sm">
+              <input type="checkbox" checked={elsewhere} className="h-5 w-5 accent-primary" onChange={e => {
+                setElsewhere(e.target.checked); set('session_url', '');
+                set('platform', e.target.checked ? 'google_meet' : 'other');
+              }} />
+              Use Google Meet or another link
+            </label>
+            {elsewhere && (
+              <div>
+                <label className="block"><span className={labelCls}>Class link</span>
+                  <input type="url" value={form.session_url} placeholder="https://meet.google.com/abc-defg-hij" className={fieldCls}
+                    onChange={e => { const url = e.target.value; set('session_url', url); set('platform', /meet\.google/i.test(url) ? 'google_meet' : /zoom\./i.test(url) ? 'zoom' : /teams\./i.test(url) ? 'teams' : 'other'); }} /></label>
+                <a href="https://meet.google.com/new" target="_blank" rel="noopener noreferrer" className="inline-flex min-h-11 items-center text-sm font-semibold text-primary">Make a Google Meet link, then paste it here</a>
+              </div>
+            )}
+            {isEdit && <label className="block"><span className={labelCls}>Recording link</span>
+              <input type="url" value={form.recording_url} onChange={e => set('recording_url', e.target.value)} placeholder="https://" className={fieldCls} /></label>}
+            <label className="block"><span className={labelCls}>My notes</span>
+              <textarea value={form.notes} onChange={e => set('notes', e.target.value)} rows={2} className={`${fieldCls} py-2`} /></label>
+          </div>
+        </details>
+      </div>
+    </Sheet>
   );
 }
 
@@ -1431,7 +417,7 @@ function AutoJoinToast({ session, onJoin, onDismiss }: {
       exit={{ y: 80, opacity: 0 }}
       className="fixed bottom-[calc(var(--app-bottom-nav-height)+1rem)] left-1/2 z-[70] w-full max-w-md -translate-x-1/2 md:bottom-6"
     >
-      <div className="bg-[#0a0a0a] border border-emerald-500/40 shadow-2xl shadow-emerald-900/40 p-5 flex items-center gap-4">
+      <div className="mx-3 rounded-2xl border border-emerald-500/60 bg-card p-4 shadow-2xl flex items-center gap-4">
         {/* Pulse dot */}
         <div className="flex-shrink-0 w-10 h-10 bg-emerald-500/10 border border-emerald-500/30 flex items-center justify-center">
           <span className="relative flex h-3 w-3">
@@ -1440,22 +426,22 @@ function AutoJoinToast({ session, onJoin, onDismiss }: {
           </span>
         </div>
         <div className="flex-1 min-w-0">
-          <p className="text-[10px] font-black text-emerald-600 dark:text-emerald-400 uppercase tracking-widest">Session is live</p>
+          <p className="text-sm font-bold text-emerald-700 dark:text-emerald-400">Your class is on</p>
           <p className="text-xs font-bold text-foreground truncate mt-0.5">{session.title}</p>
-          <p className="text-[9px] text-muted-foreground mt-0.5">
+          <p className="mt-0.5 text-xs text-muted-foreground">
             Join when you are ready. Your attendance starts only after you enter.
           </p>
         </div>
         <div className="flex items-center gap-2 flex-shrink-0">
           <button
             onClick={onJoin}
-            className="min-h-11 px-4 py-2.5 bg-emerald-700 hover:bg-emerald-800 text-white text-[10px] font-black uppercase tracking-widest transition-all"
+            className="min-h-11 rounded-xl bg-emerald-700 px-4 text-sm font-semibold text-white hover:bg-emerald-800"
           >
             Join Now
           </button>
           <button
             onClick={onDismiss}
-            className="min-h-11 p-2.5 bg-white/5 hover:bg-white/10 border border-white/10 text-muted-foreground hover:text-white transition-all"
+            className="min-h-11 min-w-11 p-2.5 text-muted-foreground"
           >
             <XMarkIcon className="w-4 h-4" />
           </button>
@@ -1468,29 +454,12 @@ function AutoJoinToast({ session, onJoin, onDismiss }: {
 // ─── Empty State ──────────────────────────────────────────────────────────────
 
 function EmptyState({ tab, canManage, onAdd }: { tab: FilterTab; canManage: boolean; onAdd: () => void }) {
-  const messages: Record<FilterTab, { title: string; sub: string }> = {
-    upcoming: { title: 'No Uplinks Scheduled',  sub: 'Live and scheduled sessions will appear here.' },
-    past:     { title: 'No Past Sessions',       sub: 'Completed and cancelled sessions will appear here.' },
-    all:      { title: 'Broadcast Grid Empty',   sub: 'Schedule your first live session to get started.' },
-  };
-  const { title, sub } = messages[tab];
+  const text = tab === 'past' ? 'No past classes yet.' : canManage ? 'No live class is planned.' : 'No live class is planned. You will be told when one is.';
   return (
-    <div className="flex flex-col items-center justify-center py-32 gap-6 bg-card border border-border rounded-2xl">
-      <div className="w-20 h-20 bg-muted border border-border rounded-2xl flex items-center justify-center">
-        <VideoCameraIcon className="w-10 h-10 text-muted-foreground" />
-      </div>
-      <div className="text-center space-y-2">
-        <p className="text-sm font-black text-muted-foreground uppercase tracking-[0.4em]">{title}</p>
-        <p className="text-xs text-muted-foreground/60 font-medium max-w-xs">{sub}</p>
-      </div>
-      {canManage && (
-        <button
-          onClick={onAdd}
-          className="min-h-11 flex items-center gap-3 px-8 py-4 bg-primary hover:bg-primary text-white text-[10px] font-black uppercase tracking-widest transition-all"
-        >
-          <PlusIcon className="w-4 h-4" /> Schedule Session
-        </button>
-      )}
+    <div className="flex flex-col items-center gap-4 rounded-2xl border border-dashed border-border px-4 py-14 text-center">
+      <VideoCameraIcon className="h-10 w-10 text-muted-foreground" />
+      <p className="text-sm text-muted-foreground">{text}</p>
+      {canManage && tab !== 'past' && <button type="button" onClick={onAdd} className="min-h-11 rounded-xl bg-primary px-5 text-sm font-semibold text-primary-foreground">Plan a live class</button>}
     </div>
   );
 }
@@ -1514,8 +483,6 @@ export default function LiveSessionsPage() {
   const [modalForm, setModalForm]           = useState<SessionForm>(blankForm());
   const [modalError, setModalError]         = useState<string | null>(null);
   const [saving, setSaving]                 = useState(false);
-  const [pollsSession, setPollsSession]     = useState<LiveSession | null>(null);
-  const [roomsSession, setRoomsSession]     = useState<LiveSession | null>(null);
   const [jitsiSession, setJitsiSession]     = useState<LiveSession | null>(null);
   const [recordingSession, setRecordingSession] = useState<LiveSession | null>(null);
   const [attendanceSession, setAttendanceSession] = useState<LiveSession | null>(null);
@@ -1613,11 +580,12 @@ export default function LiveSessionsPage() {
   }, [authLoading, profileLoading, profile?.id]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // ── Filtered list ───────────────────────────────────────────────────────────
-  const filtered = sessions.filter(s => {
-    if (filter === 'upcoming') return s.status === 'scheduled' || s.status === 'live';
-    if (filter === 'past')     return s.status === 'completed' || s.status === 'cancelled';
-    return true;
-  });
+  const filtered = sessions
+    .filter((s) => (s.status === 'scheduled' || s.status === 'live') === (filter === 'upcoming'))
+    // What is on now comes first, then the nearest class; past classes run newest first.
+    .sort((a, b) => filter === 'past'
+      ? b.scheduled_at.localeCompare(a.scheduled_at)
+      : Number(b.status === 'live') - Number(a.status === 'live') || a.scheduled_at.localeCompare(b.scheduled_at));
 
   // ── CRUD handlers ───────────────────────────────────────────────────────────
   function openCreate(prefill?: Partial<SessionForm>) {
@@ -1636,10 +604,14 @@ export default function LiveSessionsPage() {
     if (showModal) return;
     const title = searchParams.get('title')?.trim() || '';
     const notes = searchParams.get('notes')?.trim() || '';
+    const { link, text } = splitLiveNotes(notes);
+    const asked = searchParams.get('school_id') ?? '';
     openCreate({
       title,
-      notes,
-      school_id: profile.school_id || schools[0]?.id || '',
+      notes: text,
+      link,
+      program_id: searchParams.get('program_id') ?? '',
+      school_id: (isAdmin || schools.some((school) => school.id === asked) ? asked : '') || profile.school_id || schools[0]?.id || '',
     });
     // Strip the create flag so refresh doesn't re-open the modal forever.
     if (typeof window !== 'undefined') {
@@ -1661,12 +633,12 @@ export default function LiveSessionsPage() {
       scheduled_time: `${pad(d.getHours())}:${pad(d.getMinutes())}`,
       duration_minutes: s.duration_minutes, school_id: s.school_id ?? '',
       program_id: s.program_id ?? '', status: s.status,
-      recording_url: s.recording_url ?? '', notes: s.notes ?? '',
+      recording_url: s.recording_url ?? '', notes: splitLiveNotes(s.notes).text, link: splitLiveNotes(s.notes).link,
     });
     setModalError(null); setShowModal(true);
   }
 
-  async function handleSave(form: SessionForm, recurrence?: RecurrenceForm) {
+  async function handleSave(form: SessionForm, recurrence?: RecurrenceForm, startNow?: boolean) {
     if (!profile) return;
     setSaving(true); setModalError(null);
     try {
@@ -1714,13 +686,13 @@ export default function LiveSessionsPage() {
         platform: form.platform,
         // Auto-generate Jitsi URL if platform is jitsi and no URL set
         session_url: form.session_url.trim() || null,
-        scheduled_at,
+        scheduled_at: startNow ? new Date().toISOString() : scheduled_at,
         duration_minutes: Number(form.duration_minutes) || 60,
         school_id: resolvedSchoolId,
         program_id: form.program_id || null,
-        status: form.status,
+        status: startNow ? 'live' : form.status,
         recording_url: form.recording_url.trim() || null,
-        notes: form.notes.trim() || null,
+        notes: joinLiveNotes(form.link, form.notes),
       };
 
       const url = editingSession
@@ -1733,8 +705,10 @@ export default function LiveSessionsPage() {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(payload),
       });
-      if (!res.ok) { const j = await res.json(); throw new Error(j.error || 'Failed to save'); }
+      const saved = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(saved.error || 'Failed to save');
       setShowModal(false);
+      if (startNow && saved.data?.id) setJitsiSession({ ...saved.data, session_url: `livekit:${saved.data.id}` });
       await loadData();
     } catch (err: any) {
       setModalError(err?.message ?? 'Failed to save session');
@@ -1755,7 +729,7 @@ export default function LiveSessionsPage() {
       const j = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(j.error || 'Failed to stop the series');
       await loadData();
-    } catch (err: any) { alert(err?.message ?? 'Failed to stop the series'); }
+    } catch (err: any) { toast.error(err?.message ?? 'Failed to stop the series'); }
   }
 
   async function handleDelete(id: string) {
@@ -1764,20 +738,24 @@ export default function LiveSessionsPage() {
       const res = await fetch(`/api/live-sessions/${id}`, { method: 'DELETE' });
       if (!res.ok) { const j = await res.json(); throw new Error(j.error || 'Failed to delete'); }
       // Realtime will handle removal from state
-    } catch (err: any) { alert(err?.message ?? 'Failed to delete session'); }
+    } catch (err: any) { toast.error(err?.message ?? 'Failed to delete session'); }
   }
 
   // ── Start / End session (host only) ────────────────────────────────────────
   async function handleStart(session: LiveSession) {
+    const outside = !!session.session_url && !isInternalClassroomUrl(session.session_url) && !isJitsiUrl(session.session_url);
+    // The other page has to open on the tap itself, or the browser blocks it.
+    if (outside) void handleJoin(session.id, session.session_url);
     try {
       // Mark as live — LiveKit room is created on-demand via token
       const response = await fetch(`/api/live-sessions/${session.id}`, {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ status: 'live', session_url: `livekit:${session.id}` }),
+        body: JSON.stringify(outside ? { status: 'live' } : { status: 'live', session_url: `livekit:${session.id}` }),
       });
       const payload = await response.json().catch(() => ({}));
       if (!response.ok) throw new Error(payload.error || 'The session could not be started.');
+      if (outside) return;
       // Open the meeting immediately for the host
       const s = { ...session, session_url: `livekit:${session.id}` };
       setJitsiSession(s);
@@ -1785,17 +763,10 @@ export default function LiveSessionsPage() {
   }
 
   async function handleEnd(session: LiveSession) {
-    if (!confirm('End this session and mark it as completed?')) return;
+    if (!confirm('End this class for everyone?')) return;
     try {
-      const response = await fetch(`/api/live-sessions/${session.id}`, {
-        method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ status: 'completed' }),
-      });
-      const payload = await response.json().catch(() => ({}));
-      if (!response.ok) throw new Error(payload.error || 'The session could not be ended.');
-      if (payload.warning) toast.warning('The session ended, but its teaching record needs attention in the class workspace.');
-      // Close Jitsi if open
+      const { ok, message } = await endLiveClass(session.id);
+      if (ok) toast.success(message); else toast.warning(message);
       if (jitsiSession?.id === session.id) setJitsiSession(null);
     } catch (err: any) { toast.error(err?.message ?? 'The session could not be ended.'); }
   }
@@ -1845,87 +816,40 @@ export default function LiveSessionsPage() {
   }
 
   const liveSessions    = sessions.filter(s => s.status === 'live');
-  const upcomingCount   = sessions.filter(s => s.status === 'scheduled' || s.status === 'live').length;
   const pastCount       = sessions.filter(s => s.status === 'completed' || s.status === 'cancelled').length;
-
   const TABS: { key: FilterTab; label: string; count: number }[] = [
-    { key: 'upcoming', label: 'Upcoming', count: upcomingCount },
-    { key: 'past',     label: 'Archive',  count: pastCount },
-    { key: 'all',      label: 'All',      count: sessions.length },
+    { key: 'upcoming', label: 'Now and next', count: sessions.length - pastCount },
+    { key: 'past',     label: 'Past',         count: pastCount },
   ];
 
   return (
     <div className={`bg-background text-foreground selection:bg-primary/30 mobile-page-root ${MOBILE_PAGE_BOTTOM}`}>
       <div className="mx-auto max-w-7xl space-y-6 px-4 py-6 sm:space-y-8 sm:px-6 lg:px-8 lg:py-8">
 
-        <MobilePageHero
-          badge={liveSessions.length > 0 ? `Live now · ${liveSessions.length}` : "Live classes"}
-          title="Live Sessions"
-          description={
-            canManage
-              ? "Schedule classes, track attendance, and run polls or breakout rooms."
-              : "Join scheduled classes and interact with your teacher in real time."
-          }
-          icon={VideoCameraIcon}
-          stats={[
-            { label: "Active", value: liveSessions.length, tone: "emerald" },
-            { label: "Total", value: sessions.length },
-          ]}
-          actions={
-            canCreateSession ? (
-              <button
-                type="button"
-                onClick={() => openCreate()}
-                className={`${MOBILE_TOUCH_BTN} bg-primary px-5 text-primary-foreground shadow-lg shadow-primary/20`}
-              >
-                <PlusIcon className="h-4 w-4" />
-                Schedule session
-              </button>
-            ) : undefined
-          }
-        />
+        <header className="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h1 className="text-2xl font-bold">Live classes</h1>
+            {!canManage && <p className="mt-1 text-sm text-muted-foreground">Join, answer and ask your teacher.</p>}
+          </div>
+          {canCreateSession && (
+            <button type="button" onClick={() => openCreate()} className={`${MOBILE_TOUCH_BTN} bg-primary px-5 text-primary-foreground`}>
+              <PlusIcon className="h-4 w-4" /> New live class
+            </button>
+          )}
+        </header>
 
         {/* ── Error ── */}
         {error && (
-          <div className="px-6 py-4 bg-rose-500/10 border border-rose-500/20 text-rose-600 dark:text-rose-400 text-xs font-black uppercase tracking-widest">
+          <div role="alert" className="rounded-xl border border-rose-500/30 bg-rose-500/10 px-4 py-3 text-sm text-rose-700 dark:text-rose-300">
             {error}
           </div>
         )}
 
-        {/* ── Live Banner ── */}
-        {filter !== 'past' && liveSessions.length > 0 && (
-          <div className="flex items-center gap-6 px-8 py-5 bg-emerald-500/5 border border-emerald-500/20">
-            <div className="w-10 h-10 bg-emerald-500/10 border border-emerald-500/20 flex items-center justify-center">
-              <SignalIcon className="w-5 h-5 text-emerald-600 dark:text-emerald-400" />
-            </div>
-            <div>
-              <p className="text-[11px] font-black text-emerald-600 dark:text-emerald-400 uppercase tracking-widest">Broadcast Active</p>
-              <p className="text-[9px] font-bold text-emerald-600/50 dark:text-emerald-400/50 uppercase tracking-[0.2em] mt-0.5">
-                {liveSessions.length} live session{liveSessions.length !== 1 ? 's' : ''} in progress — join now
-              </p>
-            </div>
-            <ArrowRightIcon className="w-4 h-4 text-emerald-600 dark:text-emerald-400 ml-auto" />
-          </div>
-        )}
-
-        {/* ── Filter Tabs ── */}
-        <div className="flex items-center gap-1 bg-muted/50 dark:bg-white/[0.02] border border-border p-1.5 w-fit max-w-full overflow-x-auto rounded-xl [scrollbar-width:none] [&::-webkit-scrollbar]:hidden [-webkit-overflow-scrolling:touch]">
+        <div className="flex gap-2" role="tablist" aria-label="Which classes">
           {TABS.map(t => (
-            <button
-              key={t.key}
-              onClick={() => setFilter(t.key)}
-              className={`flex items-center gap-3 px-6 py-3 text-[10px] font-black uppercase tracking-widest transition-all rounded-lg ${
-                filter === t.key
-                  ? 'bg-primary text-white shadow-lg shadow-primary/20'
-                  : 'text-muted-foreground hover:text-foreground hover:bg-muted dark:hover:bg-white/5'
-              }`}
-            >
-              {t.label}
-              {t.count > 0 && (
-                <span className={`text-[8px] font-black px-2 py-0.5 rounded ${filter === t.key ? 'bg-white/20 text-foreground' : 'bg-muted text-muted-foreground'}`}>
-                  {t.count}
-                </span>
-              )}
+            <button key={t.key} type="button" role="tab" aria-selected={filter === t.key} onClick={() => setFilter(t.key)}
+              className={`min-h-11 rounded-xl px-4 text-sm font-semibold ${filter === t.key ? 'bg-primary text-primary-foreground' : 'border border-border bg-card text-foreground'}`}>
+              {t.label}{t.count > 0 ? ` (${t.count})` : ''}
             </button>
           ))}
         </div>
@@ -1935,27 +859,23 @@ export default function LiveSessionsPage() {
           <EmptyState tab={filter} canManage={canCreateSession} onAdd={() => openCreate()} />
         ) : (
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
-            <AnimatePresence>
-              {filtered.map(s => (
-                <SessionCard
-                  key={s.id}
-                  session={s}
-                  userId={profile?.id ?? ''}
-                  canManage={canManageSession(profile, s)}
-                  onEdit={openEdit}
-                  onDelete={handleDelete}
-                  onStopSeries={handleStopSeries}
-                  onJoin={handleJoin}
-                  onStart={handleStart}
-                  onEnd={handleEnd}
-                  onPolls={setPollsSession}
-                  onRooms={setRoomsSession}
-                  onRecording={setRecordingSession}
-                  onAttendance={setAttendanceSession}
-                  onQA={setQaSession}
-                />
-              ))}
-            </AnimatePresence>
+            {filtered.map(s => (
+              <SessionCard
+                key={s.id}
+                session={s}
+                role={profile?.role ?? ''}
+                canManage={canManageSession(profile, s)}
+                onEdit={openEdit}
+                onDelete={handleDelete}
+                onStopSeries={handleStopSeries}
+                onJoin={handleJoin}
+                onStart={handleStart}
+                onEnd={handleEnd}
+                onRecording={setRecordingSession}
+                onAttendance={setAttendanceSession}
+                onQuestions={setQaSession}
+              />
+            ))}
           </div>
         )}
 
@@ -1980,29 +900,14 @@ export default function LiveSessionsPage() {
           onSave={handleSave}
         />
       )}
-      {pollsSession && (
-        <PollsModal
-          session={pollsSession}
-          canManage={canManageSession(profile, pollsSession)}
-          userId={profile?.id ?? ''}
-          onClose={() => setPollsSession(null)}
-        />
-      )}
-      {roomsSession && (
-        <RoomsModal
-          session={roomsSession}
-          canManage={canManageSession(profile, roomsSession)}
-          onClose={() => setRoomsSession(null)}
-        />
-      )}
       {attendanceSession && (
-        <AttendanceModal
+        <AttendanceSheet
           session={attendanceSession}
           onClose={() => setAttendanceSession(null)}
         />
       )}
       {qaSession && (
-        <QAModal
+        <QuestionsSheet
           session={qaSession}
           canManage={canManageSession(profile, qaSession)}
           userId={profile?.id ?? ''}

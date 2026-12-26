@@ -2055,17 +2055,6 @@ export default function ClassDetailPage() {
                     </summary>
                     <div className="absolute right-0 z-40 mt-1.5 w-48 rounded-xl border border-border bg-card p-1.5 shadow-xl space-y-1">
                       <Link
-                        href={learnerReportHref('publish', {
-                          classId: id,
-                          schoolId: cls?.school_id ?? undefined,
-                          courseId: cls?.current_course_id ?? undefined,
-                        })}
-                        className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-xs font-bold text-foreground hover:bg-muted"
-                      >
-                        <ChartBarIcon className="h-3.5 w-3.5 text-primary" />
-                        Get &amp; Print Results
-                      </Link>
-                      <Link
                         href={`/dashboard/classes/${id}/cards`}
                         className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-xs font-bold text-foreground hover:bg-muted"
                       >
@@ -3753,7 +3742,8 @@ export default function ClassDetailPage() {
           <div className="rounded-2xl border border-border bg-card p-3 sm:p-4">
             <div className="min-w-0 space-y-4">
 
-              {/* Record strip — only the records that belong to the current mode. */}
+              {recordTabs.length > 1 && (
+              /* Record strip — only the records that belong to the current mode. One list needs no tab. */
               <div className="flex items-center gap-1.5 overflow-x-auto rounded-2xl border border-border bg-muted/40 p-1.5 no-scrollbar">
                 {recordTabs.map(tab => (
                   <button
@@ -3774,6 +3764,7 @@ export default function ClassDetailPage() {
                   </button>
                 ))}
               </div>
+              )}
 
               {activeTab === 'overview' && (
                 <div className="space-y-4">
@@ -3818,17 +3809,6 @@ export default function ClassDetailPage() {
                     <div className="px-5 py-4 border-b border-border flex items-center justify-between">
                       <div className="flex items-center gap-3">
                         <h3 className="text-xs font-bold text-muted-foreground uppercase tracking-widest">Recent Sessions</h3>
-                        {isStaff && (
-                          <button
-                            onClick={() => {
-                              setEditingSession({ id: 'new', class_id: id });
-                              setSessionForm({ topic: '', session_date: new Date().toISOString().split('T')[0], start_time: '09:00', end_time: '11:00', notes: '' });
-                            }}
-                            className="flex items-center gap-1.5 px-2.5 py-1 bg-primary/10 hover:bg-primary/20 border border-primary/20 rounded-full text-primary text-[10px] font-bold transition-all"
-                          >
-                            <PlusIcon className="w-3 h-3" /> New Session
-                          </button>
-                        )}
                       </div>
                       {/* Attendance is the header's primary action and the
                         Communication mode button; a third link here made the
@@ -4193,11 +4173,8 @@ export default function ClassDetailPage() {
                       )}
                     </div>
                     <div className="flex items-center gap-3 flex-wrap">
-                      <Link href={`/dashboard/grades?class_id=${id}`} className="text-xs font-bold text-amber-600 dark:text-amber-400 hover:text-amber-700 dark:hover:text-amber-300 transition-colors whitespace-nowrap">
-                        Open full gradebook →
-                      </Link>
-                      <Link href={buildResultsHref({ classId: id, courseId: searchParams.get('course_id') || cls?.current_course_id })} className="text-xs font-bold text-primary hover:text-violet-700 dark:hover:text-violet-300 transition-colors whitespace-nowrap">
-                        {assessmentCopy?.resultsAction ?? 'Open results'} →
+                      <Link href={`/dashboard/grades?class_id=${id}&view=scores`} className="text-xs font-bold text-primary hover:underline">
+                        All scores →
                       </Link>
                     </div>
                   </div>

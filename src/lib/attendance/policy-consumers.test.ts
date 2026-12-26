@@ -5,7 +5,7 @@ import { describe, expect, it } from 'vitest';
 const consumers = [
   'src/app/api/parents/portal/route.ts',
   'src/app/api/cron/weekly-summary/route.ts',
-  'src/app/api/cron/at-risk-students/route.ts',
+  'src/lib/analytics/needs-help.ts',
   'src/app/dashboard/attendance/page.tsx',
   'src/app/dashboard/parent-attendance/page.tsx',
   'src/app/dashboard/leaderboard/page.tsx',

@@ -280,7 +280,7 @@ export async function fetchSubmissionsForGrading(opts: {
           id, grade, weighted_score, feedback, status, version, submitted_at, graded_at,
           submission_text, file_url, portal_user_id, user_id,
           assignments (
-            id, title, max_points, weight, due_date, created_by, course_id, term_id,
+            id, title, max_points, weight, due_date, created_by, course_id, class_id, term_id,
             courses ( title, teacher_id, programs ( name ) )
           )
         `)
@@ -564,28 +564,6 @@ export async function fetchAnalyticsOverview(opts: { schoolId?: string; schoolNa
         totalPrograms: programCount,
         avgProgress,
     };
-}
-
-export async function fetchAtRiskStudents(schoolId?: string) {
-    const url = `/api/analytics/at-risk${schoolId ? `?schoolId=${schoolId}` : ''}`;
-    const res = await fetch(url);
-    if (!res.ok) throw new Error('Failed to fetch at-risk students');
-    const { data } = await res.json();
-    return data;
-}
-
-export async function fetchCoursePerformance(courseId: string) {
-    const res = await fetch(`/api/analytics/performance/${courseId}`);
-    if (!res.ok) throw new Error('Failed to fetch course performance');
-    const { data } = await res.json();
-    return data;
-}
-
-export async function fetchStudentReport(studentId: string) {
-    const res = await fetch(`/api/analytics/student/${studentId}/report`);
-    if (!res.ok) throw new Error('Failed to fetch student report');
-    const { data } = await res.json();
-    return data;
 }
 
 // ── HELPERS ───────────────────────────────────────────────────

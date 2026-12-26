@@ -2,6 +2,8 @@ import { allRows } from '@/lib/supabase/fetch-all-rows';
 import { createClient } from '@/lib/supabase/server';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { AppError } from '@/lib/errors';
+import { resolveSessionStudents } from '@/lib/live-sessions/notify';
+import { recordCompletedLiveTeaching } from '@/lib/live-sessions/teaching-delivery';
 import { notificationsService } from './notifications.service';
 import { sendPushNotification, buildNotificationUrl } from '@/lib/push';
 import type { Database } from '@/types/supabase';
@@ -280,11 +282,11 @@ export class LiveSessionService {
         // the generated Database type until `db:types:linked` is re-run.
         const { data: sessions, error } = await (supabase as any)
             .from('live_sessions')
-            .select('id, title, scheduled_at, program_id, school_id, series_id')
+            .select('id, title, scheduled_at, program_id, school_id, series_id, notes')
             .gte('scheduled_at', now.toISOString())
             .lte('scheduled_at', inFifteen.toISOString())
             .eq('status', 'scheduled') as {
-                data: Array<{ id: string; title: string; scheduled_at: string; program_id: string | null; school_id: string | null; series_id: string | null }> | null;
+                data: Array<{ id: string; title: string; scheduled_at: string; program_id: string | null; school_id: string | null; series_id: string | null; notes: string | null }> | null;
                 error: { message: string } | null;
             };
 
@@ -293,24 +295,7 @@ export class LiveSessionService {
         let parentsNotified = 0;
 
         for (const session of sessions ?? []) {
-            let recipientIds: string[] = [];
-
-            if (session.program_id) {
-                const { data: enrollments } = await allRows(supabase
-                    .from('enrollments')
-                    .select('user_id')
-                    .eq('program_id', session.program_id)
-                    .eq('status', 'active'));
-                recipientIds = (enrollments ?? []).map(e => e.user_id).filter((id): id is string => !!id);
-            } else if (session.school_id) {
-                const { data: schoolUsers } = await allRows(supabase
-                    .from('portal_users')
-                    .select('id')
-                    .eq('school_id', session.school_id)
-                    .eq('role', 'student')
-                    .eq('is_active', true));
-                recipientIds = (schoolUsers ?? []).map(u => u.id);
-            }
+            const recipientIds = (await resolveSessionStudents(session)).map((student) => student.id);
 
             if (recipientIds.length === 0) continue;
 
@@ -413,6 +398,10 @@ export class LiveSessionService {
             // the sweep from closing the rest.
             try { await this.logCompletionInteractions(session); }
             catch (e) { console.error('[live-sessions] completion log failed', session.id, e); }
+            // The teacher forgot to press End, but the lesson was still taught.
+            const taught = await recordCompletedLiveTeaching({ db: supabase as any, liveSessionId: session.id, notes: session.notes, actorId: session.host_id })
+                .catch((e) => ({ status: 'failed' as const, error: String(e) }));
+            if (taught.status === 'failed') console.error('[live-sessions] lesson not recorded', session.id, taught.error);
         }
 
         if (closed.length) console.log('[live-sessions] auto-closed overdue sessions:', closed.length);
@@ -500,7 +489,7 @@ export class LiveSessionService {
 
     // Breakout room methods (still supported by DB)
     async getSessionAttendance(sessionId: string) {
-        const supabase = await createClient();
+        const supabase = createAdminClient();
         const { data, error } = await supabase
             .from('live_session_attendance')
             .select(`
@@ -573,15 +562,18 @@ export class LiveSessionService {
         options: { text: string; isCorrect?: boolean }[],
         createdBy?: string,
         allowMultiple: boolean = false,
+        askNow: boolean = false,
     ) {
-        const supabase = await createClient();
+        // The route has checked that this person runs the class.
+        const supabase = createAdminClient();
         const { data: poll, error: pollErr } = await supabase
             .from('live_session_polls')
             .insert([{
                 session_id: sessionId,
                 question,
                 poll_type: pollType,
-                status: 'draft',
+                status: askNow ? 'live' : 'draft',
+                started_at: askNow ? new Date().toISOString() : null,
                 allow_multiple: allowMultiple,
                 created_by: createdBy ?? null,
             }])
@@ -606,39 +598,22 @@ export class LiveSessionService {
         return poll;
     }
 
+    /** Learners cannot read these tables themselves, so the route checks access and this reads for them. */
     async listPolls(sessionId: string) {
-        const supabase = await createClient();
-
-        // Fetch polls with options
+        const supabase = createAdminClient();
         const { data, error } = await supabase
             .from('live_session_polls')
-            .select('*, live_session_poll_options(*)')
+            .select('id, question, status, options:live_session_poll_options(id, option_text, order_index, is_correct)')
             .eq('session_id', sessionId)
             .order('created_at', { ascending: true });
         if (error) throw new AppError(error.message, 500);
-        if (!data || data.length === 0) return [];
-
-        // Fetch response counts per option for all polls in one query
-        const pollIds = data.map(p => p.id);
-        const { data: responses } = await supabase
+        if (!data?.length) return { polls: [], answers: [] };
+        const { data: answers, error: answersErr } = await allRows(supabase
             .from('live_session_poll_responses')
-            .select('poll_id, option_id')
-            .in('poll_id', pollIds);
-
-        // Build a count map: option_id → count
-        const countMap: Record<string, number> = {};
-        for (const r of responses ?? []) {
-            countMap[r.option_id] = (countMap[r.option_id] ?? 0) + 1;
-        }
-
-        // Attach response_count to each option
-        return data.map(poll => ({
-            ...poll,
-            options: (poll.live_session_poll_options ?? []).map((opt: any) => ({
-                ...opt,
-                response_count: countMap[opt.id] ?? 0,
-            })),
-        }));
+            .select('poll_id, option_id, portal_user_id')
+            .in('poll_id', data.map((poll) => poll.id)));
+        if (answersErr) throw new AppError(answersErr.message, 500);
+        return { polls: data as any[], answers: (answers ?? []) as any[] };
     }
 
     async submitPollResponse(pollId: string, optionIds: string[], userId: string) {
@@ -693,7 +668,7 @@ export class LiveSessionService {
     }
 
     async answerQuestion(questionId: string, answer: string, answeredBy: string) {
-        const supabase = await createClient();
+        const supabase = createAdminClient();
         const { data, error } = await supabase
             .from('live_session_questions')
             .update({
@@ -710,15 +685,8 @@ export class LiveSessionService {
         return data;
     }
 
-    async deleteQuestion(questionId: string, userId: string, userRole: string) {
-        const supabase = await createClient();
-        let query = supabase.from('live_session_questions').delete().eq('id', questionId);
-
-        if (userRole === 'student') {
-            query = query.eq('user_id', userId);
-        }
-
-        const { error } = await query;
+    async deleteQuestion(questionId: string) {
+        const { error } = await createAdminClient().from('live_session_questions').delete().eq('id', questionId);
         if (error) throw new AppError(error.message, 500);
         return true;
     }

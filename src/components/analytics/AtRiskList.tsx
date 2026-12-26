@@ -1,106 +1,42 @@
-// @refresh reset
 'use client';
 
-import { useState, useEffect } from 'react';
-import { ExclamationTriangleIcon, UserCircleIcon } from '@/lib/icons';
-import type { AtRiskStudent, AtRiskSignal } from '@/services/analytics.service';
+import { useCallback, useEffect, useState } from 'react';
+import type { NeedsHelp } from '@/lib/analytics/needs-help';
 
-// ── Signal badge config ───────────────────────────────────────────────────────
-const SIGNAL_CONFIG: Record<AtRiskSignal, { label: string; className: string }> = {
-  no_login: {
-    label: 'No Login 7d',
-    className: 'bg-rose-500/20 text-rose-600 dark:text-rose-400 border border-rose-500/30',
-  },
-  low_attendance: {
-    label: 'Low Attendance',
-    className: 'bg-amber-500/20 text-amber-600 dark:text-amber-400 border border-amber-500/30',
-  },
-  overdue_assignments: {
-    label: 'Overdue Work',
-    className: 'bg-primary/20 text-primary border border-primary/30',
-  },
-};
+type Read = { learners: NeedsHelp[]; known: number; total: number };
+const FIRST = 12;
 
-interface Props {
-  schoolId?: string;
-  classId?: string;
-}
+/** Learners who need help now, and why. It says so when the records are missing, and never guesses. */
+export function AtRiskList({ schoolId, classId }: { schoolId?: string; classId?: string }) {
+  const [read, setRead] = useState<Read | null>(null);
+  const [failed, setFailed] = useState(false);
+  const [all, setAll] = useState(false);
 
-export function AtRiskList({ schoolId, classId }: Props) {
-  const [students, setStudents] = useState<AtRiskStudent[]>([]);
-  const [loading, setLoading] = useState(true);
-
-  useEffect(() => {
-    async function load() {
-      try {
-        const params = new URLSearchParams();
-        if (schoolId) params.set('school_id', schoolId);
-        if (classId) params.set('class_id', classId);
-        const res = await fetch(`/api/analytics/at-risk?${params}`);
-        if (!res.ok) throw new Error('Failed to load');
-        const json = await res.json();
-        setStudents(json.data ?? []);
-      } catch (err) {
-        console.error('Failed to load at-risk students:', err);
-      } finally {
-        setLoading(false);
-      }
-    }
-    load();
+  const load = useCallback(() => {
+    const query = new URLSearchParams({ ...(schoolId && { school_id: schoolId }), ...(classId && { class_id: classId }) });
+    setFailed(false); setRead(null);
+    return fetch(`/api/analytics/at-risk?${query}`).then(async (reply) => { if (!reply.ok) throw new Error(); setRead((await reply.json()).data); }).catch(() => setFailed(true));
   }, [schoolId, classId]);
+  useEffect(() => { void load(); }, [load]);
 
-  if (loading) {
-    return (
-      <div className="animate-pulse space-y-4">
-        {[1, 2, 3].map(i => <div key={i} className="h-16 bg-white/5 rounded-2xl" />)}
-      </div>
-    );
-  }
-
-  // Req 5.5 — empty state when no students are at risk
-  if (students.length === 0) {
-    return (
-      <div className="bg-emerald-500/10 border border-emerald-500/20 rounded-2xl p-8 text-center">
-        <div className="w-12 h-12 bg-emerald-500/20 rounded-full flex items-center justify-center mx-auto mb-4">
-          <UserCircleIcon className="w-6 h-6 text-emerald-600 dark:text-emerald-400" />
-        </div>
-        <p className="text-emerald-600 dark:text-emerald-400 font-bold">All students on track!</p>
-        <p className="text-emerald-600/60 dark:text-emerald-400/60 text-sm mt-1">No learners flagged for risk currently.</p>
-      </div>
-    );
-  }
-
+  if (failed) return <p role="alert" className="text-[15px] text-foreground">The records could not be read just now. <button type="button" onClick={() => void load()} className="min-h-11 font-semibold text-primary underline">Try again</button></p>;
+  if (!read) return <div aria-busy className="space-y-3">{[1, 2, 3].map((row) => <div key={row} className="h-16 animate-pulse rounded-xl bg-muted/50" />)}</div>;
+  if (!read.known) return <p className="text-[15px] text-foreground">Nothing has been recorded this term yet. This list fills by itself from the class register and from marked work.</p>;
+  const from = `From the records of ${read.known} of ${read.total} learners.`;
+  if (!read.learners.length) return <p className="text-[15px] text-foreground">Nobody needs extra help right now. {from}</p>;
+  const shown = all ? read.learners : read.learners.slice(0, FIRST);
   return (
-    <div className="space-y-4">
-      {students.map(student => (
-        <div
-          key={student.portal_user_id}
-          className="bg-white/5 border border-border rounded-2xl p-4 flex items-start justify-between gap-4 hover:bg-white/8 transition-all"
-        >
-          <div className="flex items-start gap-4">
-            <div className="w-10 h-10 rounded-xl flex items-center justify-center bg-rose-500/20 shrink-0">
-              <ExclamationTriangleIcon className="w-5 h-5 text-rose-600 dark:text-rose-400" />
-            </div>
-            <div>
-              <p className="font-bold text-foreground">{student.full_name}</p>
-              {/* Req 5.4 — triggered_signals as labelled badges */}
-              <div className="flex flex-wrap gap-1.5 mt-2">
-                {student.triggered_signals.map(signal => {
-                  const cfg = SIGNAL_CONFIG[signal];
-                  return (
-                    <span
-                      key={signal}
-                      className={`inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wide ${cfg.className}`}
-                    >
-                      {cfg.label}
-                    </span>
-                  );
-                })}
-              </div>
-            </div>
-          </div>
-        </div>
-      ))}
+    <div className="space-y-3">
+      <p className="text-sm text-muted-foreground">{read.learners.length === 1 ? '1 learner needs' : `${read.learners.length} learners need`} someone to look in. {from}</p>
+      <ul className="divide-y divide-border rounded-xl border border-border">
+        {shown.map((learner) => (
+          <li key={learner.id} className="p-4">
+            <p className="break-words text-[15px] font-semibold text-foreground">{learner.name}<span className="font-normal text-muted-foreground"> · {learner.className}</span></p>
+            {learner.reasons.map((reason) => <p key={reason} className="mt-0.5 text-[15px] text-foreground">{reason}</p>)}
+          </li>
+        ))}
+      </ul>
+      {read.learners.length > shown.length && <button type="button" onClick={() => setAll(true)} className="min-h-11 text-[15px] font-semibold text-primary underline">Show all {read.learners.length}</button>}
     </div>
   );
 }

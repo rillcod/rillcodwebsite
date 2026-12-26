@@ -21,7 +21,7 @@ export async function POST(
     // Get user profile to check role
     const { data: profile } = await supabase
       .from('portal_users')
-      .select('id, role')
+      .select('id, role, class_id')
       .eq('id', user.id)
       .single();
 
@@ -31,12 +31,12 @@ export async function POST(
 
     // 1. Validate inputs
     const minutes = Math.max(0, Number(timeSpentMinutes) || 0);
-    const progress = Math.min(100, Math.max(0, Number(progressPercentage) || 0));
+    const progress = Math.min(100, Math.max(0, Math.round(Number(progressPercentage ?? 100) || 0)));
 
     // 2. Check if lesson exists and get course context
     const { data: lesson, error: lessonError } = await supabase
       .from('lessons')
-      .select('id, title, course_id, order_index, courses!course_id(program_id)')
+      .select('id, title, course_id, order_index, lesson_plan_id, courses!course_id(program_id), lesson_plans(class_id)')
       .eq('id', lessonId)
       .single();
 
@@ -47,12 +47,20 @@ export async function POST(
     const programId = (lesson as any).courses?.program_id;
     const admin = createAdminClient();
 
+    const planId = (lesson as any).lesson_plan_id ?? null;
+    const plan = Array.isArray((lesson as any).lesson_plans) ? (lesson as any).lesson_plans[0] : (lesson as any).lesson_plans;
+    // Every class has its own copy of a course's lessons. Only this class's own ones count for it.
+    const siblings = () => {
+      const query = admin.from('lessons').select('id').eq('course_id', (lesson as any).course_id);
+      return planId ? query.eq('lesson_plan_id', planId) : query;
+    };
+
     // "Step-by-Step Learning" (lms_course_locking): a lesson can only be completed once every
     // EARLIER lesson in the same course is done — so the path unlocks in order.
-    if (await isCourseLockingOn(admin as any)) {
+    if (progress >= 100 && await isCourseLockingOn(admin as any)) {
       const myOrder = (lesson as any).order_index ?? 0;
-      const { data: earlier } = await admin
-        .from('lessons').select('id').eq('course_id', (lesson as any).course_id).lt('order_index', myOrder);
+      const { data: earlier } = await siblings()
+        .neq('status', 'draft').lt('order_index', myOrder);
       const earlierIds = (earlier ?? []).map((l: any) => l.id);
       if (earlierIds.length > 0) {
         const { data: doneRows } = await admin
@@ -76,14 +84,15 @@ export async function POST(
       .eq('program_id', programId)
       .maybeSingle();
 
-    if (!enrollment) {
+    const inThisClass = !!plan?.class_id && plan.class_id === (profile as any).class_id;
+    if (!enrollment && !inThisClass) {
       return NextResponse.json({ error: 'You are not enrolled in this program' }, { status: 403 });
     }
 
     // Check if already completed
     const { data: existing } = await supabase
       .from('lesson_progress')
-      .select('id, completed_at')
+      .select('id, completed_at, progress_percentage')
       .eq('portal_user_id', profile.id)
       .eq('lesson_id', lessonId)
       .maybeSingle();
@@ -95,8 +104,20 @@ export async function POST(
       });
     }
 
-    // Mark lesson as complete in progress table
     const now = new Date().toISOString();
+    // Part of the way through: remember the furthest step, and finish nothing yet.
+    if (progress < 100) {
+      const { error: partError } = existing
+        ? await supabase.from('lesson_progress')
+            .update({ progress_percentage: Math.max(progress, existing.progress_percentage ?? 0), time_spent_minutes: minutes, last_accessed_at: now, updated_at: now })
+            .eq('id', existing.id)
+        : await supabase.from('lesson_progress')
+            .insert({ portal_user_id: profile.id, lesson_id: lessonId, progress_percentage: progress, time_spent_minutes: minutes, last_accessed_at: now });
+      if (partError) throw partError;
+      return NextResponse.json({ success: true, progress });
+    }
+
+    // Mark lesson as complete in progress table
     if (existing) {
       const { error: updateError } = await supabase
         .from('lesson_progress')
@@ -135,8 +156,7 @@ export async function POST(
     let certificateIssued = false;
     if ((lesson as any).course_id && await isAutoCertificatesOn(admin as any)) {
       try {
-        const { data: courseLessons } = await admin
-          .from('lessons').select('id').eq('course_id', (lesson as any).course_id);
+        const { data: courseLessons } = await siblings();
         const allIds = (courseLessons ?? []).map((l: any) => l.id);
         if (allIds.length > 0) {
           const { data: doneRows } = await admin

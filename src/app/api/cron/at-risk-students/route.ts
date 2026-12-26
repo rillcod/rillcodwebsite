@@ -8,7 +8,7 @@ import { fanoutCrons, fanoutFailures } from '@/lib/server/cron-fanout';
 import { alertFanoutFailures } from '@/lib/server/cron-fanout-alerts';
 import { loadTermWindow } from '@/lib/notifications/term-window';
 import { isInAppEmail } from '@/lib/email/rillcod-transactional-email';
-import { measuredAttendancePercentage } from '@/lib/attendance/policy';
+import { loadNeedsHelp } from '@/lib/analytics/needs-help';
 
 export const dynamic = 'force-dynamic';
 export const maxDuration = 60;
@@ -33,14 +33,8 @@ function isDeliverableTeacherEmail(email: string | null | undefined): email is s
 /**
  * GET|POST /api/cron/at-risk-students
  *
- * Smart early-warning system. Over a rolling 14-day window it scores every active
- * student on three signals and flags those trending down, then sends each student's
- * class teacher one actionable digest (in-app + email) so problems are caught before
- * term-end. Signals:
- *   • Low graded average (< 50%)        → +2
- *   • No lesson activity in the window  → +2
- *   • Low attendance (< 60%)            → +1
- * level: score >= 4 → high, >= 2 → medium. Only medium+ are reported.
+ * Finds the learners who need help (src/lib/analytics/needs-help.ts: the register, marks and work not
+ * handed in) and sends each class teacher one list with the reasons.
  *
  * Bulk queries keep it within the 60s cap. Idempotent per teacher per day via the
  * categorised-email guard. Schedule daily (e.g. 07:00) on cron-job.org.
@@ -146,98 +140,16 @@ async function handleRequest(req: NextRequest) {
     );
   }
 
-  const windowIso = new Date(Date.now() - 14 * 24 * 60 * 60 * 1000).toISOString();
-
-  const { resolveAssignmentTermId, filterByAssignmentSession } = await import('@/lib/assignments/session');
-  const liveTermId = await resolveAssignmentTermId(db as any, {});
-
-  // 1. Active students (bounded for the serverless budget).
-  const { data: students } = await db
-    .from('portal_users')
-    .select('id, full_name, class_id')
-    .eq('role', 'student')
-    .eq('is_active', true)
-    .limit(500);
-
-  const ids = (students ?? []).map((s) => s.id);
-  if (ids.length === 0) return NextResponse.json({ flagged: 0, teachers_notified: 0 });
-
-  // 2. Bulk-pull the three risk signals in parallel.
-  const [gradesRes, activityRes, attendanceRes] = await Promise.all([
-    db.from('assignment_submissions')
-      .select('portal_user_id, grade, assignments(max_points, term_id)')
-      .in('portal_user_id', ids)
-      .not('grade', 'is', null)
-      .gte('submitted_at', windowIso),
-    db.from('lesson_progress')
-      .select('portal_user_id')
-      .in('portal_user_id', ids)
-      .gte('last_accessed_at', windowIso),
-    db.from('attendance')
-      .select('student_id, status, term_id')
-      .in('student_id', ids)
-      .or(liveTermId ? `term_id.eq.${liveTermId},term_id.is.null` : 'term_id.is.null')
-      .gte('created_at', windowIso),
-  ]);
-
-  // These three signals decide whether a teacher is told a child is failing. A silently
-  // failed query returns data:null, which scores identically to "no activity at all" —
-  // that would flag every student in the school. Refuse to report on a broken read.
-  const signalError = [gradesRes, activityRes, attendanceRes].find((r) => r.error);
-  if (signalError) {
-    console.error('[cron/at-risk-students] risk signal query failed:', signalError.error);
-    await releaseDailyGuard('risk signal query failure');
-    return NextResponse.json(
-      { error: 'Risk signals unavailable; no digest sent.', detail: signalError.error?.message },
-      { status: 503 },
-    );
-  }
-
-  // Aggregate graded average % per student (live session only within the window).
-  const gradeAgg: Record<string, { sum: number; n: number }> = {};
-  for (const r of filterByAssignmentSession((gradesRes.data ?? []) as any[], liveTermId)) {
-    const max = Number(r.assignments?.max_points) || 100;
-    const pct = (Number(r.grade) / max) * 100;
-    if (!Number.isFinite(pct)) continue;
-    (gradeAgg[r.portal_user_id] ??= { sum: 0, n: 0 });
-    gradeAgg[r.portal_user_id].sum += pct;
-    gradeAgg[r.portal_user_id].n += 1;
-  }
-
-  const activeIds = new Set((activityRes.data ?? []).map((r: any) => r.portal_user_id));
-
-  const attAgg: Record<string, string[]> = {};
-  for (const a of ((attendanceRes.data ?? []) as any[]).filter((row) =>
-    !liveTermId || row.term_id === liveTermId || !row.term_id,
-  )) {
-    (attAgg[a.student_id] ??= []).push(a.status);
-  }
-
-  // 3. Score each student.
+  // The same list a teacher sees on the page, so the message and the page never disagree.
   type Flag = { id: string; name: string; classId: string | null; level: 'medium' | 'high'; reasons: string[] };
-  const flags: Flag[] = [];
-  for (const s of students ?? []) {
-    const reasons: string[] = [];
-    let score = 0;
-
-    const g = gradeAgg[s.id];
-    if (g && g.n > 0) {
-      const avg = Math.round(g.sum / g.n);
-      if (avg < 50) { score += 2; reasons.push(`Low graded average (${avg}%)`); }
-    }
-    if (!activeIds.has(s.id)) { score += 2; reasons.push('No lesson activity in 14 days'); }
-    const att = attAgg[s.id];
-    if (att && att.length > 0) {
-      const measuredRate = measuredAttendancePercentage(att);
-      if (measuredRate != null) {
-        const rate = Math.round(measuredRate);
-        if (rate < 60) { score += 1; reasons.push(`Low attendance (${rate}%)`); }
-      }
-    }
-
-    if (score >= 2) {
-      flags.push({ id: s.id, name: s.full_name ?? 'Student', classId: s.class_id ?? null, level: score >= 4 ? 'high' : 'medium', reasons });
-    }
+  let flags: Flag[];
+  try {
+    flags = (await loadNeedsHelp(db)).learners.map((one) => ({ ...one, level: one.reasons.length > 1 ? 'high' as const : 'medium' as const }));
+  } catch (error) {
+    // A broken read must never look like a child in trouble.
+    console.error('[cron/at-risk-students] records could not be read:', error);
+    await releaseDailyGuard('risk signal query failure');
+    return NextResponse.json({ error: 'Risk signals unavailable; no digest sent.' }, { status: 503 });
   }
 
   if (flags.length === 0) return NextResponse.json({ flagged: 0, teachers_notified: 0 });

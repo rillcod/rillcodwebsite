@@ -5,13 +5,14 @@ import Link from 'next/link';
 import { createClient } from '@/lib/supabase/client';
 import { isClosedClass } from '@/lib/classes/naming';
 import { useAuth } from '@/contexts/auth-context';
+import { teamsHref } from '@/components/teams/ClassTeams';
+import { buildSchemeHref } from '@/lib/curriculum/href';
 import {
   AcademicCapIcon,
   ArrowRightIcon,
   ArrowPathIcon,
   BookOpenIcon,
   CalendarDaysIcon,
-  CheckCircleIcon,
   ClipboardDocumentCheckIcon,
   ClipboardDocumentListIcon,
   DocumentChartBarIcon,
@@ -190,21 +191,9 @@ export default function TeacherDashboard({
           <div className="min-w-0">
             <div className="flex flex-wrap items-center gap-2 mb-1">
               <span className="inline-flex items-center gap-1 rounded-full bg-primary/10 border border-primary/25 px-2.5 py-0.5 text-[10px] font-black uppercase tracking-wider text-primary">
-                Teacher Command
+                Teacher
               </span>
               <span className="text-[11px] font-semibold text-muted-foreground">{todayLabel}</span>
-              {pending > 0 ? (
-                <Link
-                  href="/dashboard/grades"
-                  className="inline-flex items-center gap-1 rounded-full bg-rose-500/15 border border-rose-500/30 px-2.5 py-0.5 text-[10px] font-black text-rose-700 dark:text-rose-300"
-                >
-                  {pending} awaiting marking
-                </Link>
-              ) : (
-                <span className="inline-flex items-center gap-1 rounded-full bg-emerald-500/15 px-2.5 py-0.5 text-[10px] font-bold text-emerald-700 dark:text-emerald-300">
-                  <CheckCircleIcon className="w-3 h-3" /> All marked
-                </span>
-              )}
             </div>
             <h1 className="text-xl sm:text-2xl font-black tracking-tight text-foreground truncate">
               {greetingForHour()}, {firstName}
@@ -235,48 +224,8 @@ export default function TeacherDashboard({
           </button>
         </div>
 
-        {/* Compact 4-Metric Daily Snapshot */}
-        <div className="mt-4 grid grid-cols-2 sm:grid-cols-4 gap-2.5">
-          <Link
-            href="/dashboard/classes"
-            className="rounded-xl border border-border bg-muted/20 px-3.5 py-2.5 hover:border-primary/40 transition-colors"
-          >
-            <p className="text-[10px] font-black uppercase tracking-wider text-muted-foreground">Active Classes</p>
-            <p className="text-lg sm:text-xl font-black text-foreground tabular-nums mt-0.5">{myClasses.length}</p>
-          </Link>
-          <Link
-            href="/dashboard/students"
-            className="rounded-xl border border-border bg-muted/20 px-3.5 py-2.5 hover:border-primary/40 transition-colors"
-          >
-            <p className="text-[10px] font-black uppercase tracking-wider text-muted-foreground">Students</p>
-            <p className="text-lg sm:text-xl font-black text-foreground tabular-nums mt-0.5">
-              {studentCountStat ?? myClasses.reduce((sum, c) => sum + (c.confirmed_students || c.current_students || 0), 0)}
-            </p>
-          </Link>
-          <Link
-            href="/dashboard/grades"
-            className={`rounded-xl border px-3.5 py-2.5 transition-colors ${
-              pending > 0
-                ? 'border-rose-500/30 bg-rose-500/[0.06] hover:border-rose-500/50'
-                : 'border-border bg-muted/20 hover:border-primary/40'
-            }`}
-          >
-            <p className="text-[10px] font-black uppercase tracking-wider text-muted-foreground">Awaiting Marking</p>
-            <p className={`text-lg sm:text-xl font-black tabular-nums mt-0.5 ${pending > 0 ? 'text-rose-600 dark:text-rose-400' : 'text-emerald-600 dark:text-emerald-400'}`}>
-              {pending}
-            </p>
-          </Link>
-          <Link
-            href="/dashboard/timetable"
-            className="rounded-xl border border-border bg-muted/20 px-3.5 py-2.5 hover:border-primary/40 transition-colors"
-          >
-            <p className="text-[10px] font-black uppercase tracking-wider text-muted-foreground">Classes Today</p>
-            <p className="text-lg sm:text-xl font-black text-foreground tabular-nums mt-0.5">{upcomingSlots.length}</p>
-          </Link>
-        </div>
-
-        {/* 4 Distinct Quick Launch Actions */}
-        <div className="mt-3 grid grid-cols-2 lg:grid-cols-4 gap-2.5">
+        {/* What a teacher does every day. The number to mark is shown once, here. */}
+        <div className="mt-4 grid grid-cols-2 lg:grid-cols-4 gap-2.5">
           <Link
             href="/dashboard/attendance"
             className="flex items-center gap-2.5 rounded-xl border border-border bg-background px-3.5 py-3 hover:border-primary/50 hover:bg-muted/40 transition-colors"
@@ -285,23 +234,27 @@ export default function TeacherDashboard({
               <ClipboardDocumentCheckIcon className="w-4 h-4" />
             </div>
             <div className="min-w-0">
-              <span className="block text-xs font-black text-foreground truncate">Attendance</span>
-              <span className="block text-[10px] text-muted-foreground truncate">Mark today&apos;s roll</span>
+              <span className="block text-xs font-black leading-tight text-foreground">Attendance</span>
+              <span className="block text-[10px] leading-tight text-muted-foreground">Mark today&apos;s roll</span>
             </div>
           </Link>
 
           <Link
             href="/dashboard/grades"
-            className="flex items-center gap-2.5 rounded-xl border border-border bg-background px-3.5 py-3 hover:border-primary/50 hover:bg-muted/40 transition-colors"
+            className={`flex items-center gap-2.5 rounded-xl border px-3.5 py-3 transition-colors ${pending > 0 ? 'border-rose-500/40 bg-rose-500/[0.06] hover:border-rose-500/60' : 'border-border bg-background hover:border-primary/50 hover:bg-muted/40'}`}
           >
             <div className="w-9 h-9 rounded-lg bg-rose-500/10 text-rose-700 dark:text-rose-400 flex items-center justify-center shrink-0">
               <ClipboardDocumentListIcon className="w-4 h-4" />
             </div>
             <div className="min-w-0">
-              <span className="block text-xs font-black text-foreground truncate">
-                Grade Queue {pending > 0 ? `(${pending})` : ''}
+              <span className="block text-xs font-black leading-tight text-foreground">
+                Mark work {pending > 0 ? `(${pending})` : ''}
               </span>
-              <span className="block text-[10px] text-muted-foreground truncate">Mark submissions</span>
+              <span className="block text-[10px] leading-tight text-muted-foreground">
+                {pending > 0
+                  ? `${teacherActionCenter?.ungradedExams ?? 0} exam, ${teacherActionCenter?.ungradedAssignments ?? 0} homework or project`
+                  : 'Exams, projects and homework'}
+              </span>
             </div>
           </Link>
 
@@ -313,8 +266,8 @@ export default function TeacherDashboard({
               <DocumentChartBarIcon className="w-4 h-4" />
             </div>
             <div className="min-w-0">
-              <span className="block text-xs font-black text-foreground truncate">Write Reports</span>
-              <span className="block text-[10px] text-muted-foreground truncate">Enter scores &amp; publish</span>
+              <span className="block text-xs font-black leading-tight text-foreground">Write Reports</span>
+              <span className="block text-[10px] leading-tight text-muted-foreground">Enter scores &amp; publish</span>
             </div>
           </Link>
 
@@ -326,37 +279,12 @@ export default function TeacherDashboard({
               <DocumentTextIcon className="w-4 h-4" />
             </div>
             <div className="min-w-0">
-              <span className="block text-xs font-black text-foreground truncate">Results &amp; Print</span>
-              <span className="block text-[10px] text-muted-foreground truncate">Download &amp; share cards</span>
+              <span className="block text-xs font-black leading-tight text-foreground">Results &amp; Print</span>
+              <span className="block text-[10px] leading-tight text-muted-foreground">Download &amp; share cards</span>
             </div>
           </Link>
         </div>
 
-        {/* Focused Daily Priority Strip — only for actual marking queue or today's next lesson (no session-confirmation nag) */}
-        {!classesLoading && (pending > 0 || upcomingSlots.length > 0) && (
-          <div
-            className={`mt-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 rounded-xl border px-3.5 py-2.5 ${
-              pending > 0
-                ? 'border-rose-500/30 bg-rose-500/[0.06]'
-                : 'border-primary/25 bg-primary/[0.05]'
-            }`}
-          >
-            <div className="flex items-start sm:items-center gap-2 min-w-0">
-              <CheckCircleIcon className={`h-4 w-4 shrink-0 mt-0.5 sm:mt-0 ${pending > 0 ? 'text-rose-600 dark:text-rose-400' : 'text-primary'}`} />
-              <p className="text-xs font-bold text-foreground leading-snug">
-                {pending > 0
-                  ? `${pending} student submission${pending === 1 ? '' : 's'} waiting for your marks.`
-                  : `Today's Next Class: ${upcomingSlots[0].subject} at ${upcomingSlots[0].start_time}.`}
-              </p>
-            </div>
-            <Link
-              href={pending > 0 ? '/dashboard/grades' : '/dashboard/attendance'}
-              className="inline-flex min-h-9 shrink-0 items-center justify-center gap-1 rounded-lg bg-foreground px-3 py-1.5 text-[11px] font-black text-background hover:opacity-90 transition-opacity touch-manipulation"
-            >
-              <span>{pending > 0 ? 'Mark Queue →' : 'Open Attendance →'}</span>
-            </Link>
-          </div>
-        )}
       </div>
 
       {/* 2. Quick Retrieval — My Active Classes */}
@@ -364,7 +292,7 @@ export default function TeacherDashboard({
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
           <div>
             <p className="text-[10px] font-black uppercase tracking-widest text-muted-foreground">
-              Quick Class Retrieval ({myClasses.length})
+              My classes ({myClasses.length})
             </p>
           </div>
           <div className="flex items-center gap-2">
@@ -426,7 +354,7 @@ export default function TeacherDashboard({
                   <div className="grid grid-cols-2 sm:flex sm:flex-wrap items-center gap-1.5 pt-2 border-t border-border/60">
                     <Link
                       href={`/dashboard/classes/${cls.id}`}
-                      className="inline-flex min-h-8 items-center justify-center rounded-lg bg-primary/10 px-2.5 py-1 text-[11px] font-bold text-primary hover:bg-primary/20 transition-colors"
+                      className="col-span-2 inline-flex min-h-8 items-center justify-center rounded-lg bg-primary/10 px-2.5 py-1 text-[11px] font-bold text-primary hover:bg-primary/20 transition-colors"
                     >
                       Open Class
                     </Link>
@@ -442,12 +370,14 @@ export default function TeacherDashboard({
                     >
                       Attendance
                     </Link>
-                    <Link
-                      href={`/dashboard/cbt/new?class_id=${cls.id}${cls.current_course_id ? `&course_id=${cls.current_course_id}` : ''}`}
-                      className="inline-flex min-h-8 items-center justify-center rounded-lg border border-border bg-background px-2.5 py-1 text-[11px] font-bold text-foreground hover:bg-muted transition-colors"
-                    >
-                      New CBT
-                    </Link>
+                    {[
+                      ['Activity book', buildSchemeHref({ schoolId: cls.school_id, classId: cls.id, book: true })],
+                      ['Project teams', teamsHref(cls.id)],
+                    ].map(([label, href]) => (
+                      <Link key={label} href={href} className="inline-flex min-h-8 items-center justify-center rounded-lg border border-border bg-background px-2.5 py-1 text-[11px] font-bold text-foreground hover:bg-muted transition-colors">
+                        {label}
+                      </Link>
+                    ))}
                   </div>
                 </div>
               ))}
@@ -642,60 +572,9 @@ export default function TeacherDashboard({
         )}
       </section>
 
-      {/* 4. Main 2-Column Area: Pending Grading + Recent Activity (Left) | Today's Timetable (Right) */}
+      {/* 4. Recent Activity (Left) | Today's Timetable (Right) */}
       <div className="grid grid-cols-1 xl:grid-cols-3 gap-5">
         <div className="xl:col-span-2 space-y-5">
-          {/* Pending Grading Breakdown — only shown when there is work waiting to be marked */}
-          {teacherActionCenter !== null && pending > 0 && (
-            <div className="bg-card border border-border rounded-2xl p-4 sm:p-5 shadow-sm">
-              <div className="flex items-center justify-between gap-2 mb-3">
-                <div>
-                  <p className="text-[10px] font-black text-primary uppercase tracking-widest">Awaiting Marking</p>
-                  <h2 className="text-base font-black text-foreground mt-0.5">
-                    {pending} submission{pending === 1 ? '' : 's'} to mark
-                  </h2>
-                </div>
-                <Link href="/dashboard/grades" className="text-xs font-bold text-primary hover:underline shrink-0">
-                  Open Gradebook →
-                </Link>
-              </div>
-              <div className="grid grid-cols-2 gap-3">
-                <Link
-                  href="/dashboard/grades"
-                  className={`flex items-center justify-between gap-3 p-3.5 border rounded-xl transition-colors ${
-                    teacherActionCenter.ungradedAssignments > 0
-                      ? 'bg-rose-500/5 border-rose-500/25 hover:border-rose-500/50'
-                      : 'bg-background border-border hover:border-primary/40'
-                  }`}
-                >
-                  <div>
-                    <p className={`text-2xl font-black tabular-nums ${teacherActionCenter.ungradedAssignments > 0 ? 'text-rose-600 dark:text-rose-400' : 'text-emerald-600 dark:text-emerald-400'}`}>
-                      {teacherActionCenter.ungradedAssignments}
-                    </p>
-                    <p className="text-[10px] font-black text-muted-foreground uppercase tracking-wider mt-0.5">Assignments</p>
-                  </div>
-                  <ArrowRightIcon className="w-4 h-4 text-muted-foreground shrink-0" />
-                </Link>
-                <Link
-                  href="/dashboard/grades"
-                  className={`flex items-center justify-between gap-3 p-3.5 border rounded-xl transition-colors ${
-                    teacherActionCenter.ungradedExams > 0
-                      ? 'bg-amber-500/5 border-amber-500/25 hover:border-amber-500/50'
-                      : 'bg-background border-border hover:border-primary/40'
-                  }`}
-                >
-                  <div>
-                    <p className={`text-2xl font-black tabular-nums ${teacherActionCenter.ungradedExams > 0 ? 'text-amber-600 dark:text-amber-400' : 'text-emerald-600 dark:text-emerald-400'}`}>
-                      {teacherActionCenter.ungradedExams}
-                    </p>
-                    <p className="text-[10px] font-black text-muted-foreground uppercase tracking-wider mt-0.5">CBT Exams</p>
-                  </div>
-                  <ArrowRightIcon className="w-4 h-4 text-muted-foreground shrink-0" />
-                </Link>
-              </div>
-            </div>
-          )}
-
           {/* Recent Activity */}
           <div className="bg-card border border-border rounded-2xl p-4 sm:p-5 shadow-sm">
             <div className="flex items-center justify-between mb-3">

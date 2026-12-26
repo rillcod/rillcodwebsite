@@ -130,10 +130,10 @@ export default function WAECGradingPage() {
         </div>
           {profile?.role === 'admin' && (
           <Link
-            href="/dashboard/grading"
+            href="/dashboard/grades"
             className="flex items-center gap-2 px-4 py-2 bg-card border border-border hover:border-primary/30 text-sm font-bold transition-all text-muted-foreground hover:text-foreground"
           >
-            <ChartBarIcon className="w-4 h-4 text-primary" /> Open Grading Queue
+            <ChartBarIcon className="w-4 h-4 text-primary" /> Mark work
           </Link>
         )}
       </div>

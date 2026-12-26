@@ -5,6 +5,8 @@ import { printHtml } from '@/lib/print/print-document';
 import { useState, useEffect } from 'react';
 import { useParams, useSearchParams } from 'next/navigation';
 import Link from 'next/link';
+import { WeekStrip } from '@/components/classes/WeekStrip';
+import { buildClassTeachingHref } from '@/lib/curriculum/href';
 import { useAuth } from '@/contexts/auth-context';
 import { createClient } from '@/lib/supabase/client';
 import { compressStudentImage } from '@/lib/files/compress-student-image';
@@ -944,6 +946,7 @@ export default function AssignmentDetailPage() {
     const { profile, loading: authLoading } = useAuth();
 
     const [assignment, setAssignment] = useState<any>(null);
+    const homeClassId = classId || assignment?.class_id || null;
     const [submission, setSubmission] = useState<any>(null);
     const [editingSubmission, setEditingSubmission] = useState(false);
     const [draftHydrated, setDraftHydrated] = useState(false);
@@ -1632,10 +1635,10 @@ export default function AssignmentDetailPage() {
             {/* Sticky top navigation bar */}
             <div className="sticky top-0 z-30 bg-[#0B132B]/95 backdrop-blur-sm border-b border-white/10 shadow-lg">
                 <div className="max-w-4xl mx-auto px-4 sm:px-6 lg:px-8 py-3 flex items-center gap-3">
-                    <Link href={isParent ? '/dashboard/parent-grades' : classId ? `/dashboard/classes/${classId}` : `/dashboard/assignments`}
+                    <Link href={isParent ? '/dashboard/parent-grades' : homeClassId ? (isStaff ? buildClassTeachingHref({ classId: homeClassId, courseId: assignment.course_id, week: assignment.curriculum_week_number }) : `/dashboard/classes/${homeClassId}`) : `/dashboard/assignments`}
                         className="flex items-center gap-2 px-3 py-2 bg-white/5 hover:bg-white/10 border border-white/10 rounded-lg text-sm text-foreground font-semibold transition-colors flex-shrink-0">
                         <ArrowLeftIcon className="w-4 h-4" />
-                        <span className="hidden sm:inline">{isParent ? 'Back to grades' : classId ? 'Back to Class' : 'Assignments'}</span>
+                        <span className="hidden sm:inline">{isParent ? 'Back to grades' : homeClassId ? 'Back to class' : 'Assignments'}</span>
                     </Link>
                     <div className="h-5 w-px bg-white/10" />
                     <div className="flex-1 min-w-0">
@@ -1652,6 +1655,8 @@ export default function AssignmentDetailPage() {
             </div>
 
             <div className="max-w-4xl mx-auto px-4 sm:px-6 lg:px-8 py-8 space-y-6">
+
+                <WeekStrip kind="assignment" id={id} current={assignment.assignment_type === 'project' ? 'project' : 'assignment'} />
 
                 {/* Header Card */}
                 <div className="relative overflow-hidden border border-border/80 bg-card/90 backdrop-blur-2xl rounded-3xl p-6 sm:p-8 shadow-xl">

@@ -48,16 +48,17 @@ describe('central teacher workspace UX', () => {
   });
 
   it('keeps one class-first journey and hides secondary records and diagnostics by default', () => {
-    expect(teachingWorkspace).toContain('Class records and results');
-    expect(teachingWorkspace).toContain('<details className="rounded-xl');
+    expect(teachingWorkspace).not.toContain('Class records and results');
+    expect(teachingWorkspace).toContain('aria-label="For this class"');
+    expect(teachingWorkspace).not.toContain('Edit individual learning items');
     expect(teachingWorkspace).toContain('Teaching sessions');
     expect(teachingWorkspace).toContain('Content for this teaching session');
-    expect(teachingWorkspace).toContain('Prepare · review · share here');
+    expect(teachingWorkspace).toContain('to prepare');
     expect(teachingWorkspace).toContain('Next teacher action');
     expect(teachingWorkspace).not.toContain('One connected workflow');
     expect(teachingWorkspace).toContain('Review & share');
     expect(teachingWorkspace).toContain('Open class materials');
-    expect(teachingWorkspace).toContain('View full teaching order');
+    expect(teachingWorkspace).not.toContain('View full teaching order');
     expect(teachingWorkspace).toContain('Retry missing content');
     expect(teachingWorkspace).not.toContain('Prepare all missing packages');
     expect(teachingWorkspace).not.toContain('Weekly Teaching Packages');
@@ -69,9 +70,9 @@ describe('central teacher workspace UX', () => {
   });
 
   it('does not send teachers into the curriculum writer from class records', () => {
-    expect(teachingWorkspace).toContain('buildCoverageHref');
+    expect(teachingWorkspace).toContain('buildSchemeHref');
     expect(teachingWorkspace).not.toContain('buildCurriculumHref');
-    expect(teachingWorkspace).toContain('label: "Coverage"');
+    expect(teachingWorkspace).toContain('"Project teams"');
   });
 
   it('does not send teachers into CRM from the old directory URL', () => {

@@ -75,8 +75,8 @@ describe("academic identity authority", () => {
     expect(detail).toContain("buildClassTeachingHref");
     expect(list).toContain("buildClassTeachingHref");
     expect(hrefs).toContain("?view=advanced");
-    expect(workspace).toContain("Core package:");
-    expect(workspace).toContain("Assessment stays separate");
+    expect(workspace).toContain("of 5 items ready");
+    expect(workspace).toContain("Tests remain private until you open them separately");
   });
 
   it("sanitises AI metadata before generated rows are written", () => {

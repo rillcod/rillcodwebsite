@@ -972,7 +972,7 @@ export default function ProjectsPage() {
                         <>
                             <Link href="/dashboard/grades"
                                 className="flex items-center gap-2 px-4 py-2 rounded-lg text-primary hover:bg-primary/10 text-sm font-black transition-all">
-                                <AcademicCapIcon className="w-4 h-4" /> Mark Work &amp; Gradebook
+                                <AcademicCapIcon className="w-4 h-4" /> Mark work
                             </Link>
                             <Link href="/dashboard/reports/builder"
                                 className="flex items-center gap-2 px-4 py-2 rounded-lg text-emerald-700 dark:text-emerald-300 hover:bg-emerald-500/10 text-sm font-black transition-all">
@@ -1680,22 +1680,6 @@ export default function ProjectsPage() {
             {/* STAFF — ACTIVITIES TAB */}
             {tab === 'activities' && (
                 <div>
-                    {/* Activity Hub nav — shows all 4 main activity types */}
-                    <div className="bg-card border-b border-border px-6 md:px-10 py-3">
-                        <div className="flex items-center gap-2 flex-wrap">
-                            <span className="text-[9px] font-black text-muted-foreground uppercase tracking-[0.2em] flex-shrink-0 mr-1">Activity Hub:</span>
-                            {[
-                                { label: 'Written Exams', href: '/dashboard/exams', color: 'text-primary bg-primary/10 border-primary/20 hover:bg-primary/20', Icon: AcademicCapIcon },
-                                { label: 'CBT / Evaluation', href: '/dashboard/cbt', color: 'text-primary bg-primary/10 border-primary/20 hover:bg-primary/20', Icon: ChartBarIcon },
-                                { label: 'Assignments', href: '/dashboard/assignments', color: 'text-primary bg-primary/10 border-primary/20 hover:bg-primary/20', Icon: ClipboardDocumentListIcon },
-                                { label: 'Projects', href: '#', color: 'text-emerald-600 dark:text-emerald-400 bg-emerald-500/15 border-emerald-500/30', Icon: RocketLaunchIcon, active: true },
-                            ].map(({ label, href, color, Icon }) => (
-                                href === '#'
-                                    ? <span key={label} className={`flex items-center gap-1.5 px-3 py-1 text-[10px] font-black uppercase tracking-widest border rounded-full flex-shrink-0 ${color}`}><Icon className="w-3 h-3" />{label} <span className="text-[8px] opacity-60">(here)</span></span>
-                                    : <Link key={label} href={href} className={`flex items-center gap-1.5 px-3 py-1 text-[10px] font-black uppercase tracking-widest border rounded-full flex-shrink-0 transition-all ${color}`}><Icon className="w-3 h-3" />{label}</Link>
-                            ))}
-                        </div>
-                    </div>
                     {/* Stats summary */}
                     <div className="bg-card border-b border-border px-6 md:px-10 py-4">
                         <div className="flex items-center gap-6 overflow-x-auto">

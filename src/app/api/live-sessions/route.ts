@@ -8,7 +8,8 @@ import {
   requireLiveSessionUser as requireAuth,
   resolveStudentSchoolId,
 } from '@/lib/live-sessions/authz';
-import { notifySessionScheduled } from '@/lib/live-sessions/notify';
+import { notifySessionLive, notifySessionScheduled } from '@/lib/live-sessions/notify';
+import { ensureLiveKitRoom } from '@/lib/live-sessions/livekit-server';
 import { LiveSessionDestinationError, normalizeLiveSessionUrl } from '@/lib/live-sessions/destination';
 
 // GET /api/live-sessions — list all sessions (role-filtered)
@@ -149,7 +150,7 @@ export async function POST(request: NextRequest) {
     .insert({
       title: title.trim(),
       description: description?.trim() || null,
-      platform: platform ?? 'zoom',
+      platform: platform ?? 'other',
       session_url: normalizedSessionUrl,
       scheduled_at,
       duration_minutes: Number(duration_minutes) || 60,
@@ -167,6 +168,11 @@ export async function POST(request: NextRequest) {
 
   // Notify the targeted students that a session has been scheduled (fire-and-forget).
   if (data && data.status === 'scheduled') void notifySessionScheduled(data);
+  // "Start now": the class is told once, that it is on.
+  if (data && data.status === 'live') {
+    ensureLiveKitRoom(data.id).catch((e) => console.warn('[livekit] ensure on start', e));
+    void notifySessionLive(data);
+  }
 
   return NextResponse.json({ data });
 }

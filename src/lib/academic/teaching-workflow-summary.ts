@@ -33,12 +33,13 @@ export function summarizeTeachingWorkflow(
   ).size;
   const missingContent = rows.filter(
     (row) =>
-      !row.packageStatus.complete ||
-      row.recommendedAction === "prepare" ||
-      row.recommendedAction === "refresh",
+      !row.taught &&
+      (!row.packageStatus.complete ||
+        row.recommendedAction === "prepare" ||
+        row.recommendedAction === "refresh"),
   ).length;
   const readyToShare = rows.filter(
-    (row) => row.packageStatus.complete && row.visibilitySummary.needsRelease,
+    (row) => (row.taught || row.packageStatus.complete) && row.visibilitySummary.needsRelease,
   ).length;
   const shared = rows.filter((row) => row.visibilitySummary.fullyLive).length;
   const taught = rows.filter((row) => row.taught).length;

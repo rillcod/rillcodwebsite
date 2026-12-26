@@ -233,6 +233,8 @@ export function TermSchemeView() {
   const [follow, setFollow] = useState(asked.get('class') ?? '');
   const [settingDates, setSettingDates] = useState(false);
   const [book, setBook] = useState(false);
+  // Opened from the menu to print a book: straight in for one class, otherwise choose the class first.
+  const [wantsBook, setWantsBook] = useState(asked.get('open') === 'book');
   const [sheet, setSheet] = useState<SchemeWeek | null>(null);
   const { data, problem, loading, retry } = useTermScheme(schoolId, term);
   const schemes = data?.schemes ?? [];
@@ -246,6 +248,8 @@ export function TermSchemeView() {
     const here = buildSchemeHref({ schoolId: data.office ? schoolId : data.schoolId, term, classId: shownClass, planId: shownPlan });
     if (window.location.pathname + window.location.search !== here) window.history.replaceState(window.history.state, '', here);
   }, [data, loading, schoolId, term, shownClass, shownPlan]);
+  const bookable = schemes.filter((item) => item.staff && item.weeks.length > 0);
+  const showBook = book || (wantsBook && !missing && !!scheme && bookable.includes(scheme) && (!!asked.get('class') || bookable.length === 1));
   const behind = scheme?.staff ? weeksToConfirm(scheme) : [];
   const cover = scheme?.staff ? schemeCoverage(scheme) : null;
   const termOver = cover?.level === 'unfinished' || (cover?.level === 'silent' && scheme?.weeksLeft === 0);
@@ -330,7 +334,27 @@ export function TermSchemeView() {
       {cameFrom && !loading && (
         <button type="button" className={BUTTON} onClick={() => { setTerm(cameFrom.key); setPicked(''); setFollow(scheme?.classId ?? follow); setCameFrom(null); }}>Back to {cameFrom.label}</button>
       )}
-      {!problem && mine.length > 1 && <CoverageList title="Which classes to look at first" rows={mine} chosen={scheme?.id} showSchool={false} waiting={loading} onOpen={openClass} />}
+      {wantsBook && !showBook && !loading && !problem && (
+        <section className="overflow-hidden rounded-2xl border border-primary/40 bg-card">
+          <div className="flex items-start justify-between gap-3 p-4 sm:px-6">
+            <h2 className="font-bold">{bookable.length ? 'Which class is the activity book for?' : data?.schools.length && !data.schoolId ? 'Choose a school first, then the class for the activity book' : 'There is no activity book yet, because no topics have been released'}</h2>
+            <button type="button" onClick={() => setWantsBook(false)} className="min-h-11 shrink-0 text-sm font-semibold text-primary">Close</button>
+          </div>
+          {bookable.length > 0 && (
+            <ul className="divide-y divide-border border-t border-border">
+              {bookable.map((item) => (
+                <li key={item.id}>
+                  <button type="button" onClick={() => { setPicked(item.id); setFollow(item.classId); setBook(true); }} className="flex min-h-14 w-full items-center justify-between gap-3 px-4 py-2.5 text-left text-sm hover:bg-muted sm:px-6">
+                    <span className="min-w-0"><span className="block break-words font-semibold">{item.className}</span><span className="block break-words text-xs text-muted-foreground">{item.courseTitle}</span></span>
+                    <span className="shrink-0 font-semibold text-primary">Open book</span>
+                  </button>
+                </li>
+              ))}
+            </ul>
+          )}
+        </section>
+      )}
+      {!problem && !(wantsBook && !showBook) && mine.length > 1 && <CoverageList title="Which classes to look at first" rows={mine} chosen={scheme?.id} showSchool={false} waiting={loading} onOpen={openClass} />}
 
       {problem ? (
         <div role="alert" className="rounded-2xl border border-rose-500/40 bg-rose-500/10 p-5 text-sm text-rose-900 dark:text-rose-100">
@@ -434,7 +458,7 @@ export function TermSchemeView() {
                   onCarry={(on) => carry(row.week.week, on)}
                   onSheet={() => setSheet(row.week)} />))}
           </ol>
-          {book && scheme.staff && <ActivityBook key={scheme.id} scheme={scheme} onClose={() => setBook(false)} />}
+          {showBook && scheme.staff && <ActivityBook key={scheme.id} scheme={scheme} onClose={() => { setBook(false); setWantsBook(false); }} />}
           {sheet && <PracticeSheet scheme={scheme} week={sheet} planId={scheme.staff ? scheme.id : null} onClose={() => setSheet(null)} />}
         </section>
       )}

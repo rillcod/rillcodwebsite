@@ -1359,7 +1359,7 @@ function AttendanceContent() {
                   </div>
                 </div>
 
-                {isCanMark && registerTaken && <TaughtInLesson topics={classTopics} classId={selectedClass} sessionId={selectedSession} />}
+                {isCanMark && registerTaken && <TaughtInLesson topics={classTopics} classId={selectedClass} sessionId={selectedSession} askedWeek={selectedClass === searchParams.get('class_id') ? Number(searchParams.get('week')) || null : null} />}
                 {isCanMark && <NeedsHelp sessions={sessions.slice(currentSessionIndex).map((session) => session.id)} learners={students}
                   className={currentClass?.name ?? 'your class'} scheme={classTopics.scheme} registerTaken={registerTaken} saved={saved} />}
 

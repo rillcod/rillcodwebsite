@@ -1,7 +1,8 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { createClient } from '@/lib/supabase/server';
 import { createAdminClient } from '@/lib/supabase/admin';
-import { getTeacherSchoolIds } from '@/lib/auth-utils';
+import { isTheirsToMark, loadMarker } from '@/lib/grading-waiting';
+import { allRows } from '@/lib/supabase/fetch-all-rows';
 
 export const dynamic = 'force-dynamic';
 
@@ -21,63 +22,34 @@ export async function GET(req: NextRequest) {
   const offset = Math.max(0, Number.parseInt(url.searchParams.get('offset') || '0', 10) || 0);
   const limit = Math.min(200, Math.max(1, Number.parseInt(url.searchParams.get('limit') || '100', 10) || 100));
   const { resolveAssignmentTermId } = await import('@/lib/assignments/session');
-  const termId = termIdParam || await resolveAssignmentTermId(db, { classId: classIdParam });
+  const termId = url.searchParams.get('all_sessions') === '1' ? null : termIdParam || await resolveAssignmentTermId(db, { classId: classIdParam });
 
-  // Resolve allowed exam IDs first so we never page a global CBT queue then filter.
-  let examIds: string[] | null = null;
-  if (profile.role === 'school') {
-    if (!profile.school_id) {
-      return NextResponse.json({ data: [], scope: { term_id: termId, term_label: null, class_id: classIdParam, class_name: null } });
-    }
-    let examQ = db.from('cbt_exams').select('id').eq('school_id', profile.school_id);
-    if (termId) examQ = examQ.eq('term_id', termId);
-    if (classIdParam) examQ = examQ.eq('class_id', classIdParam);
-    const { data: exams, error: examsError } = await examQ.limit(2000);
-    if (examsError) return NextResponse.json({ error: examsError.message }, { status: 500 });
-    examIds = (exams ?? []).map((e: { id: string }) => e.id);
-  } else if (profile.role === 'teacher') {
-    const [{ data: classes, error: classesError }, schoolIds] = await Promise.all([
-      db.from('classes').select('id').eq('teacher_id', user.id),
-      getTeacherSchoolIds(user.id, profile.school_id, db),
-    ]);
-    if (classesError) return NextResponse.json({ error: classesError.message }, { status: 500 });
-    const classIds = (classes ?? []).map((row: { id: string }) => row.id);
-    let examQ = db.from('cbt_exams').select('id, created_by, class_id, school_id, metadata');
-    if (termId) examQ = examQ.eq('term_id', termId);
-    if (classIdParam) examQ = examQ.eq('class_id', classIdParam);
-    const { data: exams, error: examsError } = await examQ.limit(2000);
-    if (examsError) return NextResponse.json({ error: examsError.message }, { status: 500 });
-    const classSet = new Set(classIds);
-    const schoolSet = new Set(schoolIds);
-    examIds = (exams ?? [])
-      .filter((exam: any) => {
-        if (exam.created_by === user.id) return true;
-        if (exam.class_id) return classSet.has(exam.class_id);
-        return !!exam.school_id && schoolSet.has(exam.school_id);
-      })
-      .map((exam: any) => exam.id as string);
+  if (profile.role === 'school' && !profile.school_id) {
+    return NextResponse.json({ data: [], scope: { term_id: termId, term_label: null, class_id: classIdParam, class_name: null } });
   }
-
-  if (examIds && examIds.length === 0) {
-    return NextResponse.json({
-      data: [],
-      scope: { term_id: termId, term_label: null, class_id: classIdParam, class_name: null },
-    });
-  }
-
+  // The exam must match, so it is an inner join: a plain one kept the paper and only blanked its exam.
   let query = db.from('cbt_sessions').select(`
     id,exam_id,user_id,status,score,needs_grading,end_time,
     portal_users!cbt_sessions_user_id_fkey(id,full_name,email,school_id,school_name),
-    cbt_exams(id,title,class_id,school_id,created_by,course_id,term_id,metadata,
+    cbt_exams!inner(id,title,class_id,school_id,created_by,course_id,term_id,metadata,
       classes!cbt_exams_class_id_fkey(id, name))
-  `).eq('needs_grading', true).order('end_time', { ascending: true }).range(offset, offset + limit - 1);
-  if (examIds) query = query.in('exam_id', examIds);
-  else if (termId) query = query.eq('cbt_exams.term_id', termId);
-  if (classIdParam && !examIds) query = query.eq('cbt_exams.class_id', classIdParam);
+  `).eq('needs_grading', true).order('end_time', { ascending: true });
+  if (termId) query = query.eq('cbt_exams.term_id', termId);
+  if (classIdParam) query = query.eq('cbt_exams.class_id', classIdParam);
+  if (profile.role === 'school') query = query.eq('cbt_exams.school_id', profile.school_id);
 
-  const { data, error } = await query;
+  const { data, error } = await allRows<any>(query);
   if (error) return NextResponse.json({ error: error.message }, { status: 500 });
-  let rows = data ?? [];
+  let waiting: any[] = data ?? [];
+  if (profile.role === 'teacher') {
+    try {
+      const marker = await loadMarker(db, profile);
+      waiting = waiting.filter((row) => isTheirsToMark(row.cbt_exams, marker));
+    } catch (cause) {
+      return NextResponse.json({ error: cause instanceof Error ? cause.message : 'Your classes could not be loaded.' }, { status: 500 });
+    }
+  }
+  let rows = waiting.slice(offset, offset + limit);
 
   let scopeLabel: string | null = null;
   if (termId) {
@@ -122,7 +94,7 @@ export async function GET(req: NextRequest) {
       offset,
       limit,
       returned: rows.length,
-      has_more: rows.length === limit,
+      has_more: offset + limit < waiting.length,
     },
     scope: {
       term_id: termId,

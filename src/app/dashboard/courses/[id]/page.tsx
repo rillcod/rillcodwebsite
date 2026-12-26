@@ -25,30 +25,6 @@ export default function CourseDetailPage() {
   const [sessions, setSessions] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  const [sessionError, setSessionError] = useState<string | null>(null);
-  const [sessionSaving, setSessionSaving] = useState(false);
-  const [sessionForm, setSessionForm] = useState({
-    title: '',
-    description: '',
-    scheduledStart: '',
-    scheduledEnd: '',
-    provider: 'zoom',
-    recordingEnabled: false,
-    allowBreakoutRooms: false,
-    allowScreenSharing: true,
-    allowPolls: false,
-  });
-  const [managedSessionId, setManagedSessionId] = useState<string | null>(null);
-  const [rooms, setRooms] = useState<any[]>([]);
-  const [polls, setPolls] = useState<any[]>([]);
-  const [managementLoading, setManagementLoading] = useState(false);
-  const [roomForm, setRoomForm] = useState({ name: '', maxParticipants: '' });
-  const [pollForm, setPollForm] = useState({
-    question: '',
-    pollType: 'poll',
-    allowMultiple: false,
-    options: ['', ''],
-  });
 
   const role = profile?.role ?? '';
   const isStaff = role === 'admin' || role === 'teacher' || role === 'school';
@@ -154,137 +130,6 @@ export default function CourseDetailPage() {
     if (!value) return '—';
     const date = new Date(value);
     return date.toLocaleString();
-  };
-
-  const handleJoinSession = async (sessionId: string) => {
-    setSessionError(null);
-    try {
-      const res = await fetch(`/api/live-sessions/${sessionId}/join`, { method: 'POST' });
-      const payload = await res.json();
-      if (!res.ok) throw new Error(payload?.error ?? 'Failed to join session');
-      const url = payload?.data?.meetingUrl;
-      if (url) window.open(url, '_blank', 'noopener,noreferrer');
-    } catch (e: any) {
-      setSessionError(e.message ?? 'Failed to join session');
-    }
-  };
-
-  const handleScheduleSession = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setSessionSaving(true);
-    setSessionError(null);
-    try {
-      const payload = {
-        courseId: id,
-        title: sessionForm.title.trim(),
-        description: sessionForm.description.trim() || undefined,
-        scheduledStart: sessionForm.scheduledStart ? new Date(sessionForm.scheduledStart).toISOString() : '',
-        scheduledEnd: sessionForm.scheduledEnd ? new Date(sessionForm.scheduledEnd).toISOString() : '',
-        provider: sessionForm.provider,
-        recordingEnabled: sessionForm.recordingEnabled,
-        allowBreakoutRooms: sessionForm.allowBreakoutRooms,
-        allowScreenSharing: sessionForm.allowScreenSharing,
-        allowPolls: sessionForm.allowPolls,
-      };
-
-      const res = await fetch('/api/live-sessions', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(payload),
-      });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data?.error ?? 'Failed to schedule session');
-
-      setSessions((prev) => [...prev, data.data].sort((a, b) => new Date(a.scheduled_at).getTime() - new Date(b.scheduled_at).getTime()));
-      setSessionForm({
-        title: '',
-        description: '',
-        scheduledStart: '',
-        scheduledEnd: '',
-        provider: 'zoom',
-        recordingEnabled: false,
-        allowBreakoutRooms: false,
-        allowScreenSharing: true,
-        allowPolls: false,
-      });
-    } catch (e: any) {
-      setSessionError(e.message ?? 'Failed to schedule session');
-    } finally {
-      setSessionSaving(false);
-    }
-  };
-
-  const loadSessionManagement = async (sessionId: string) => {
-    setManagementLoading(true);
-    setSessionError(null);
-    try {
-      const [roomsRes, pollsRes] = await Promise.all([
-        fetch(`/api/live-sessions/${sessionId}/breakout-rooms`),
-        fetch(`/api/live-sessions/${sessionId}/polls`)
-      ]);
-      const roomsPayload = await roomsRes.json();
-      const pollsPayload = await pollsRes.json();
-
-      if (!roomsRes.ok) throw new Error(roomsPayload?.error ?? 'Failed to load rooms');
-      if (!pollsRes.ok) throw new Error(pollsPayload?.error ?? 'Failed to load polls');
-
-      setRooms(roomsPayload.data ?? []);
-      setPolls(pollsPayload.data ?? []);
-      setManagedSessionId(sessionId);
-    } catch (e: any) {
-      setSessionError(e.message ?? 'Failed to load session tools');
-    } finally {
-      setManagementLoading(false);
-    }
-  };
-
-  const handleCreateRoom = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!managedSessionId) return;
-    setSessionError(null);
-    try {
-      const payload = {
-        name: roomForm.name.trim(),
-        maxParticipants: roomForm.maxParticipants ? parseInt(roomForm.maxParticipants, 10) : undefined,
-      };
-      const res = await fetch(`/api/live-sessions/${managedSessionId}/breakout-rooms`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(payload),
-      });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data?.error ?? 'Failed to create room');
-      setRooms((prev) => [...prev, data.data]);
-      setRoomForm({ name: '', maxParticipants: '' });
-    } catch (e: any) {
-      setSessionError(e.message ?? 'Failed to create room');
-    }
-  };
-
-  const handleCreatePoll = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!managedSessionId) return;
-    setSessionError(null);
-    try {
-      const options = pollForm.options.map((text) => text.trim()).filter(Boolean).map((text) => ({ text }));
-      const payload = {
-        question: pollForm.question.trim(),
-        pollType: pollForm.pollType,
-        allowMultiple: pollForm.allowMultiple,
-        options,
-      };
-      const res = await fetch(`/api/live-sessions/${managedSessionId}/polls`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(payload),
-      });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data?.error ?? 'Failed to create poll');
-      setPolls((prev) => [...prev, { ...data.data, live_session_poll_options: options }]);
-      setPollForm({ question: '', pollType: 'poll', allowMultiple: false, options: ['', ''] });
-    } catch (e: any) {
-      setSessionError(e.message ?? 'Failed to create poll');
-    }
   };
 
   if (authLoading || loading) return (
@@ -433,9 +278,6 @@ export default function CourseDetailPage() {
                 <h2 className="font-bold text-foreground">Live Sessions</h2>
                 <span className="text-xs text-muted-foreground">{sessions.length} session{sessions.length !== 1 ? 's' : ''}</span>
               </div>
-              {sessionError && (
-                <div className="px-5 py-3 text-sm text-rose-600 dark:text-rose-400 border-b border-border">{sessionError}</div>
-              )}
               {sessions.length === 0 ? (
                 <div className="py-12 text-center">
                   <CalendarIcon className="w-10 h-10 mx-auto text-muted-foreground mb-3" />
@@ -444,7 +286,6 @@ export default function CourseDetailPage() {
               ) : (
                 <div className="divide-y divide-white/5">
                   {sessions.map((session) => {
-                    const isJoinable = session.status === 'live' || session.status === 'scheduled';
                     return (
                       <div key={session.id} className="flex items-center gap-4 px-5 py-4 hover:bg-card shadow-sm transition-colors">
                         <div className="w-8 h-8 rounded-xl bg-primary/10 flex items-center justify-center flex-shrink-0">
@@ -456,268 +297,18 @@ export default function CourseDetailPage() {
                             {formatDateTime(session.scheduled_at)} · {session.status}
                           </p>
                         </div>
-                        <button
-                          onClick={() => handleJoinSession(session.id)}
-                          disabled={!isJoinable}
-                          className={`flex-shrink-0 flex items-center gap-1 px-3 py-1.5 text-xs font-semibold rounded-xl transition-colors ${isJoinable ? 'text-emerald-600 dark:text-emerald-400 bg-emerald-500/10 hover:bg-emerald-500/20' : 'text-muted-foreground bg-card shadow-sm cursor-not-allowed'}`}
-                        >
-                          <PlayIcon className="w-3 h-3" /> Join
-                        </button>
-                        {canEdit && (
-                          <button
-                            onClick={() => loadSessionManagement(session.id)}
-                            className={`flex-shrink-0 flex items-center gap-1 px-3 py-1.5 text-xs font-semibold rounded-xl transition-colors ${managedSessionId === session.id ? 'text-primary bg-primary/20' : 'text-primary bg-primary/10 hover:bg-primary/20'}`}
-                          >
-                            Manage
-                          </button>
+                        {(session.status === 'live' || session.status === 'scheduled') && (
+                          <Link href="/dashboard/live-sessions" className="inline-flex min-h-11 flex-shrink-0 items-center rounded-xl bg-primary/10 px-3 text-xs font-semibold text-primary">Open</Link>
                         )}
                       </div>
                     );
                   })}
                 </div>
               )}
-              {canEdit && managedSessionId && (
-                <div className="border-t border-border p-5 space-y-6">
-                  <div className="flex items-center justify-between">
-                    <div>
-                      <p className="text-sm font-bold text-foreground">Session Tools</p>
-                      <p className="text-xs text-muted-foreground">Breakout rooms and live polls</p>
-                    </div>
-                    <button
-                      onClick={() => setManagedSessionId(null)}
-                      className="text-xs text-muted-foreground hover:text-muted-foreground"
-                    >
-                      Close
-                    </button>
-                  </div>
-
-                  {managementLoading ? (
-                    <div className="text-xs text-muted-foreground">Loading session tools...</div>
-                  ) : (
-                    <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
-                      <div className="bg-card shadow-sm border border-border rounded-xl p-4 space-y-4">
-                        <div className="flex items-center justify-between">
-                          <p className="text-sm font-semibold text-foreground">Breakout Rooms</p>
-                          <span className="text-xs text-muted-foreground">{rooms.length}</span>
-                        </div>
-                        {rooms.length === 0 ? (
-                          <p className="text-xs text-muted-foreground">No rooms created.</p>
-                        ) : (
-                          <div className="space-y-2">
-                            {rooms.map((room) => (
-                              <div key={room.id} className="flex items-center justify-between text-xs text-muted-foreground bg-card shadow-sm rounded-xl px-3 py-2">
-                                <span>{room.name}</span>
-                                <span className="text-muted-foreground">{room.status}</span>
-                              </div>
-                            ))}
-                          </div>
-                        )}
-                        <form onSubmit={handleCreateRoom} className="space-y-2">
-                          <input
-                            value={roomForm.name}
-                            onChange={(e) => setRoomForm((s) => ({ ...s, name: e.target.value }))}
-                            placeholder="Room name"
-                            className="w-full bg-card shadow-sm border border-border rounded-xl px-3 py-2 text-xs text-foreground placeholder:text-muted-foreground"
-                            required
-                          />
-                          <input
-                            value={roomForm.maxParticipants}
-                            onChange={(e) => setRoomForm((s) => ({ ...s, maxParticipants: e.target.value }))}
-                            placeholder="Max participants (optional)"
-                            className="w-full bg-card shadow-sm border border-border rounded-xl px-3 py-2 text-xs text-foreground placeholder:text-muted-foreground"
-                          />
-                          <button
-                            type="submit"
-                            className="w-full text-xs font-semibold px-3 py-2 rounded-xl bg-emerald-500/20 text-emerald-700 dark:text-emerald-300 border border-emerald-500/30 hover:bg-emerald-500/30"
-                          >
-                            Create Room
-                          </button>
-                        </form>
-                      </div>
-
-                      <div className="bg-card shadow-sm border border-border rounded-xl p-4 space-y-4">
-                        <div className="flex items-center justify-between">
-                          <p className="text-sm font-semibold text-foreground">Live Polls</p>
-                          <span className="text-xs text-muted-foreground">{polls.length}</span>
-                        </div>
-                        {polls.length === 0 ? (
-                          <p className="text-xs text-muted-foreground">No polls created.</p>
-                        ) : (
-                          <div className="space-y-2">
-                            {polls.map((poll) => (
-                              <div key={poll.id} className="text-xs text-muted-foreground bg-card shadow-sm rounded-xl px-3 py-2">
-                                <p className="font-semibold">{poll.question}</p>
-                                <p className="text-muted-foreground">{poll.poll_type} · {poll.status}</p>
-                              </div>
-                            ))}
-                          </div>
-                        )}
-                        <form onSubmit={handleCreatePoll} className="space-y-2">
-                          <input
-                            value={pollForm.question}
-                            onChange={(e) => setPollForm((s) => ({ ...s, question: e.target.value }))}
-                            placeholder="Poll question"
-                            className="w-full bg-card shadow-sm border border-border rounded-xl px-3 py-2 text-xs text-foreground placeholder:text-muted-foreground"
-                            required
-                          />
-                          <div className="flex items-center gap-2">
-                            <select
-                              value={pollForm.pollType}
-                              onChange={(e) => setPollForm((s) => ({ ...s, pollType: e.target.value }))}
-                              className="flex-1 bg-card shadow-sm border border-border rounded-xl px-3 py-2 text-xs text-foreground"
-                            >
-                              <option value="poll">Poll</option>
-                              <option value="quiz">Quiz</option>
-                            </select>
-                            <label className="flex items-center gap-2 text-[11px] text-muted-foreground">
-                              <input
-                                type="checkbox"
-                                checked={pollForm.allowMultiple}
-                                onChange={(e) => setPollForm((s) => ({ ...s, allowMultiple: e.target.checked }))}
-                                className="h-4 w-4 rounded border-border bg-muted"
-                              />
-                              Multi-select
-                            </label>
-                          </div>
-                          <div className="space-y-2">
-                            {pollForm.options.map((option, index) => (
-                              <input
-                                key={`poll-option-${index}`}
-                                value={option}
-                                onChange={(e) => {
-                                  const next = [...pollForm.options];
-                                  next[index] = e.target.value;
-                                  setPollForm((s) => ({ ...s, options: next }));
-                                }}
-                                placeholder={`Option ${index + 1}`}
-                                className="w-full bg-card shadow-sm border border-border rounded-xl px-3 py-2 text-xs text-foreground placeholder:text-muted-foreground"
-                                required={index < 2}
-                              />
-                            ))}
-                          </div>
-                          <div className="flex items-center gap-2">
-                            <button
-                              type="button"
-                              onClick={() => setPollForm((s) => ({ ...s, options: [...s.options, ''] }))}
-                              className="flex-1 text-xs font-semibold px-3 py-2 rounded-xl bg-card shadow-sm text-muted-foreground border border-border hover:bg-muted"
-                            >
-                              Add option
-                            </button>
-                            {pollForm.options.length > 2 && (
-                              <button
-                                type="button"
-                                onClick={() => setPollForm((s) => ({ ...s, options: s.options.slice(0, -1) }))}
-                                className="flex-1 text-xs font-semibold px-3 py-2 rounded-xl bg-card shadow-sm text-muted-foreground border border-border hover:bg-muted"
-                              >
-                                Remove option
-                              </button>
-                            )}
-                          </div>
-                          <button
-                            type="submit"
-                            className="w-full text-xs font-semibold px-3 py-2 rounded-xl bg-primary/20 text-primary border border-primary/30 hover:bg-primary/30"
-                          >
-                            Create Poll
-                          </button>
-                        </form>
-                      </div>
-                    </div>
-                  )}
-                </div>
-              )}
               {canEdit && (
-                <form onSubmit={handleScheduleSession} className="p-5 border-t border-border space-y-4">
-                  <div className="flex items-center gap-2">
-                    <CalendarIcon className="w-4 h-4 text-primary" />
-                    <p className="text-sm font-bold text-foreground">Schedule a session</p>
-                  </div>
-                  <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-                    <input
-                      value={sessionForm.title}
-                      onChange={(e) => setSessionForm((s) => ({ ...s, title: e.target.value }))}
-                      placeholder="Session title"
-                      className="w-full bg-card shadow-sm border border-border rounded-xl px-3 py-2 text-sm text-foreground placeholder:text-muted-foreground"
-                      required
-                    />
-                    <select
-                      value={sessionForm.provider}
-                      onChange={(e) => setSessionForm((s) => ({ ...s, provider: e.target.value }))}
-                      className="w-full bg-card shadow-sm border border-border rounded-xl px-3 py-2 text-sm text-foreground"
-                    >
-                      <option value="zoom">Zoom</option>
-                      <option value="google_meet">Google Meet</option>
-                      <option value="microsoft_teams">Microsoft Teams</option>
-                    </select>
-                    <input
-                      type="datetime-local"
-                      value={sessionForm.scheduledStart}
-                      onChange={(e) => setSessionForm((s) => ({ ...s, scheduledStart: e.target.value }))}
-                      className="w-full bg-card shadow-sm border border-border rounded-xl px-3 py-2 text-sm text-foreground"
-                      required
-                    />
-                    <input
-                      type="datetime-local"
-                      value={sessionForm.scheduledEnd}
-                      onChange={(e) => setSessionForm((s) => ({ ...s, scheduledEnd: e.target.value }))}
-                      className="w-full bg-card shadow-sm border border-border rounded-xl px-3 py-2 text-sm text-foreground"
-                      required
-                    />
-                  </div>
-                  <textarea
-                    value={sessionForm.description}
-                    onChange={(e) => setSessionForm((s) => ({ ...s, description: e.target.value }))}
-                    placeholder="Description (optional)"
-                    className="w-full bg-card shadow-sm border border-border rounded-xl px-3 py-2 text-sm text-foreground placeholder:text-muted-foreground"
-                    rows={2}
-                  />
-                  <div className="flex flex-wrap gap-4 text-xs text-muted-foreground">
-                    <label className="flex items-center gap-2">
-                      <input
-                        type="checkbox"
-                        checked={sessionForm.recordingEnabled}
-                        onChange={(e) => setSessionForm((s) => ({ ...s, recordingEnabled: e.target.checked }))}
-                        className="h-4 w-4 rounded border-border bg-muted"
-                      />
-                      Recording
-                    </label>
-                    <label className="flex items-center gap-2">
-                      <input
-                        type="checkbox"
-                        checked={sessionForm.allowBreakoutRooms}
-                        onChange={(e) => setSessionForm((s) => ({ ...s, allowBreakoutRooms: e.target.checked }))}
-                        className="h-4 w-4 rounded border-border bg-muted"
-                      />
-                      Breakout rooms
-                    </label>
-                    <label className="flex items-center gap-2">
-                      <input
-                        type="checkbox"
-                        checked={sessionForm.allowScreenSharing}
-                        onChange={(e) => setSessionForm((s) => ({ ...s, allowScreenSharing: e.target.checked }))}
-                        className="h-4 w-4 rounded border-border bg-muted"
-                      />
-                      Screen sharing
-                    </label>
-                    <label className="flex items-center gap-2">
-                      <input
-                        type="checkbox"
-                        checked={sessionForm.allowPolls}
-                        onChange={(e) => setSessionForm((s) => ({ ...s, allowPolls: e.target.checked }))}
-                        className="h-4 w-4 rounded border-border bg-muted"
-                      />
-                      Polls & quizzes
-                    </label>
-                  </div>
-                  <div>
-                    <button
-                      type="submit"
-                      disabled={sessionSaving}
-                      className="inline-flex items-center gap-2 px-4 py-2 rounded-xl text-sm font-bold bg-primary/20 text-primary border border-primary/30 hover:bg-primary/30 disabled:opacity-50"
-                    >
-                      {sessionSaving ? 'Scheduling...' : 'Schedule Session'}
-                    </button>
-                  </div>
-                </form>
+                <div className="border-t border-border p-4">
+                  <Link href={`/dashboard/live-sessions?create=1&title=${encodeURIComponent(course.title ?? '')}&program_id=${course.program_id ?? ''}`} className="inline-flex min-h-11 items-center rounded-xl bg-primary px-4 text-sm font-semibold text-primary-foreground">Plan a live class</Link>
+                </div>
               )}
             </div>
           </div>

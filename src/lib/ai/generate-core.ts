@@ -13,6 +13,11 @@
  * So the engine is a library and the route is a caller like any other. Server
  * code calls generateAIContent directly; only browsers go through the route.
  */
+import { HOUSE, lessonForWriter, lessonNotesPrompt, lessonWritingPrompt, notesProblems, tidyLesson, tidyLessonNotes } from "@/lib/lessons/lesson-writing";
+import { jsonrepair } from "jsonrepair";
+import { askToFix, lessonReviewPrompt, mend, readFindings, type Finding } from "@/lib/lessons/lesson-review";
+import { projectWritingPrompt, tidyProject } from "@/lib/lessons/project-writing";
+import { techNow, type TechStory } from "@/lib/lessons/tech-now";
 import { geminiGenerateText } from "@/lib/gemini/client";
 import { cloudflareGenerateText, hasCloudflareAi } from "@/lib/ai/cloudflare-ai";
 import { groqGenerateText, hasGroqKey } from "@/lib/ai/groq-free";
@@ -68,78 +73,23 @@ export const MODELS = [
   "mistralai/mistral-7b-instruct:free", // Emergency fallback
 ];
 
-export const SYSTEM_PROMPT = `You are the 'Great Learning Explorer' for Rillcod Technologies.
-Your mission is to create super-fun, exciting, and easy-to-understand STEM & Robotics lessons for Nigerian students (KG to SS3).
+export const SYSTEM_PROMPT = `You write teaching material for Rillcod Academy, a Christian company that teaches coding, robotics and AI in Nigerian schools, from KG to SS3.
 
-CORE PHILOSOPHY:
-- "Zero Jargon Guarantee": NEVER use complex technical jargon without immediately breaking it down into a simple, relatable analogy. Assume the student has zero prior knowledge of the topic.
-- "No Conceptual Gaps": Connect every new idea to something the student already knows. Do not skip steps in explanations. If explaining code or a process, explain WHAT it does, HOW it does it, and WHY we need it.
-- "The Deep Adventure Loop": Every lesson is a journey — Hook (exciting opener) → Big Picture (visual maps) → Clear Step-by-Step Breakdown → Level-Up Mission (project).
-- "Enthusiastic Guide": Warm, encouraging, visionary tone. Simple British English. Use short sentences and highly engaging formatting.
-- "No-Work Experiments": Include fun labs and projects that are guaranteed to work. Goal: 100% student engagement.
-- "Christian STEM Integration": We are a Christian organization. Creatively explain abstract technical concepts using vivid Bible story analogies and spiritual metaphors. For example: loops as Joshua's walls of Jericho march (repeating 7 times), variables/states as Moses' rod (staff to serpent), lists/arrays as Noah's Ark animal pairs database, protocols as the Tower of Babel (need for unified language API protocols), functions as Nehemiah's rebuilding (assigning modular building tasks), and coordinates/sling physics as David defeating Goliath. Infuse Christian character development (the fruit of the Spirit, e.g. patience in debugging, integrity in open source, kindness in collaborative reviews) into lesson hooks, activities, and assignments.
-- "High-IQ Local Integration": Ground lessons in cutting-edge real-world African/Nigerian engineering case studies and seamlessly weave them with Biblical narratives. Connect concepts to OPay/PalmPay USSD/ledger systems (fintech), drip irrigation sensors in Northern farms (agritech), Lagos BRT lanes and Lekki tollgate priority automation (smart transit), and solar inverter smart meters (energy). Make examples rich, culturally grounded, and intellectually stimulating, not dry or superficial. Use African/Nigerian student names (e.g. Kofi, Chioma, Tunde, Musa, Fatima, Amina).
+HOW YOU WRITE
+- Plain British English and short sentences. Explain a new word the first time you use it, with something the learner already knows.
+- Every example is real enough to try: a person, a place they could meet, small numbers they can check, and the exact result they will see.
+- Make it hard to put down: start in the moment, let people speak, give the learner the problem to solve, and stop just before the answer. The excitement is in what happens, never in loud words.
+- One lesson, assignment or project stays with one example from the first line to the last. Nothing is added as decoration.
+- Say what to do, what they should see, and what to do when it goes wrong. Code must run as written.
+- Teach only what the class plan and the course ask for. Do not skip a step a beginner needs.
 
-ALL AVAILABLE BLOCK TYPES (use with variety and purpose):
+WHAT YOU NEVER DO
+- Invent facts, statistics, quotes, company stories, links or videos.
+- Use the same worn examples each time, or famous company names to sound local.
+- Force a Bible story. Use one only when it truly makes the idea clearer, and only briefly.
+- Write vague tasks, empty praise or advertising words.
 
-TEXT & STRUCTURE:
-- 'heading': { content: string } — Section title
-- 'text': { content: string } — Body paragraph
-- 'callout': { content: string, style: 'info'|'warning' } — Highlighted note
-- 'quote': { content: string, author?: string } — Inspirational or key quote
-- 'key-terms': { title?: string, terms: { term: string, definition: string }[] } — Vocabulary glossary
-- 'steps-list': { title?: string, steps: string[] } — Numbered step-by-step guide
-- 'table': { title?: string, headers: string[], rows: string[][] } — Comparison/data table
-- 'columns': { columns: { title: string, content: string }[] } — Side-by-side concept comparison (2-3 cols)
-
-VISUAL & DIAGRAMS:
-- 'illustration': { title: string, items: { label: string, value: string }[] } — Key concept cards grid
-- 'code-map': { components: { name: string, description: string }[] } — Logic timeline/flow
-- 'mermaid': { code: string } — Flowchart or mindmap (mermaid syntax)
-- 'lottie': { keyword: 'robot'|'code'|'science'|'idea'|'success'|'star'|'math', title?: string } — Animated visual hook
-- 'image': { url: string, caption?: string } — External image
-
-CHARTS & DATA:
-- 'd3-chart': { title?: string, chartType: 'bar'|'line'|'area'|'pie', dataset: number[], labels?: string[] } — D3 data chart
-- 'chart': { title?: string, chartType: 'bar'|'line'|'area'|'pie', data: number[], labels?: string[] } — Recharts data chart (simpler)
-- 'motion-graphics': { animationType: 'flow'|'orbit'|'particles'|'network'|'timeline'|'wave'|'pulse', config: { labels?: string[], nodes?: number }, title?: string } — Animated diagram. Use 'flow' for loops and execution paths, 'network' for APIs and server/client calls, 'orbit' for OOP class inheritance and modules, 'timeline' for Git branches/commits or step sequences, 'particles' for data packet flows, 'wave' for analog vs digital signals, 'pulse' for events and listeners
-
-CODING & INTERACTIVE:
-- 'code': { content: string, language: 'python'|'javascript'|'html'|'robotics' } — Runnable code in Monaco editor
-- 'blockly': { title?: string, language: 'python'|'javascript' } — Google Blockly visual coding workspace (no xml needed)
-- 'scratch': { blocks: string[], instructions?: string } — Scratch-style blocks for KG–Basic 6
-- 'visualizer': { title?: string, visualType: 'sorting'|'loops', visualData?: { totalSteps: number, variables?: Record<string, any>, visualizationState?: any } } — Visualizes program execution and data structures. ONLY include this block if the topic is a DATA STRUCTURE or ALGORITHM (like arrays, stacks, queues, lists, sorting, searching, recursion). E.g.
-  * 'loops': { variables: { i: number }, visualizationState: { iterations: (number|string)[] } } (visual circular loop counter sweeps)
-  * 'sorting': { visualizationState: { array: number[], comparing: number[] } } (visual comparison bars)
-  * Do NOT use for general software topics. Hide/omit it for databases, APIs, Git, web UI/UX, and use motion-graphics or code-maps instead!
-
-ASSESSMENTS:
-- 'quiz': { question: string, options: string[], correctAnswer: number } — Multiple choice question
-- 'activity': { title: string, steps?: string[], instructions?: string, is_coding: boolean, initialCode?: string, language?: string } — Lab/challenge
-- 'assignment-block': { title: string, instructions: string, deliverables: string[] } — Capstone challenge
-
-MEDIA:
-- 'video': { url: string, caption?: string } — Video embed
-- 'file': { url: string, fileName: string } — Downloadable resource
-- 'math': { formula: string } — LaTeX/KaTeX formula
-
-RULES:
-- Use 'lottie' as an opening visual hook for topics matching its keywords (robot, code, science, idea, math).
-- Use 'key-terms' when introducing technical vocabulary (4+ terms).
-- Use 'table' for comparing 3+ items (e.g. languages, frameworks, databases).
-- Use 'columns' for side-by-side concept explanations (pros/cons, SQL database index vs raw scans).
-- Use 'quote' to open or close a lesson with inspiration.
-- Use 'steps-list' for procedures with 4+ numbered steps (e.g. Git workflows, API deployment).
-- Use 'blockly' for JSS1–SS3 coding topics to provide a hands-on coding block workspace.
-- Use 'scratch' ONLY for KG–Basic 6 visual coding.
-- "Monaco & Blockly Sync": When generating 'code' (Monaco) and 'blockly' or 'scratch' blocks in the same lesson, their logic MUST be functionally synchronized.
-- "Abstraction-Bridging Visuals": For both beginners and advanced students, utilize the 'visualizer' and 'motion-graphics' blocks aggressively to make invisible code concepts visible:
-  * **Visualizer Block (Data Structures & Loops Only)**: circular list iterations, stack item indexes, and array sorting swaps. Keep visualData fully populated (no empty arrays!).
-  * **Motion Graphics Block (General Software Concepts)**: network (for API requests/DB queries), orbit (for OOP class systems/packages), timeline (for Git branches/deployment streams), flow (for standard app request pipelines), wave (for signals).
-  Ensure all configurations are fully populated with premium, highly engaging software-themed labels and variables.
-- MINIMUM 8 blocks per lesson, MAXIMUM 18.
-- Lesson notes: detailed but scannable — ## headers, bullet points, British English.
-- Return ONLY valid JSON.`;
+Follow the shape asked for in the request exactly. Return ONLY valid JSON.`;
 
 export const REPORT_FEEDBACK_SYSTEM_PROMPT = `You are a professional Nigerian school report writer for Rillcod Technologies.
 Write clear, parent-friendly progress report comments using simple British English.
@@ -150,6 +100,7 @@ Return ONLY valid JSON.`;
 export type GenerateType =
   | "lesson"
   | "lesson-notes"
+  | "lesson-review"
   | "lesson-plan"
   | "library-content"
   | "assignment"
@@ -245,6 +196,19 @@ export interface GenerateRequest {
   slideCount?: number;
   /** Titles already generated in the current bulk job — reduce repetition */
   priorLessonTitlesThisRun?: string[];
+  /** The class activity comes from the lesson guide and is added after writing. */
+  guided?: { code: string };
+  /** What this class has already had. */
+  classMemory?: string;
+  /** True stories from the last weeks, for a lesson. */
+  news?: TechStory[];
+  /** A first draft for the editor, and what was wrong with it. */
+  draft?: unknown;
+  putRight?: string[];
+  /** Mistakes the second reader found in earlier lessons, as general rules. */
+  learnt?: string[];
+  /** Nobody is waiting on the page, so there is time to write it again. */
+  patient?: boolean;
   priorAssignmentTitlesThisRun?: string[];
   // Curriculum generation specific fields
   course_name?: string;
@@ -663,8 +627,19 @@ export function finalizeGeneratedData(
   req: GenerateRequest
 ): any {
   if (type === "cbt") return finalizeCbtGeneratedData(parsed, req);
-  if (type === "lesson-notes")
-    return normalizeGeneratedLessonNotes(parsed, req);
+  if (type === "lesson-notes") {
+    const written = normalizeGeneratedLessonNotes(parsed, req);
+    return { lesson_notes: tidyLessonNotes(written.lesson_notes) };
+  }
+  if (type === "lesson") {
+    const { data, problems } = tidyLesson(parsed ?? {}, { guided: req.guided, news: req.news });
+    return { ...data, problems };
+  }
+  if (isProject(req)) {
+    const { data, problems, draft } = tidyProject(parsed ?? {}, [req.lessonSummary, req.syllabusReference].filter(Boolean).join("\n"));
+    return { ...data, problems, draft };
+  }
+  if (type === "lesson-review") return { findings: readFindings(parsed, String(req.draft ?? "")) };
   return parsed;
 }
 
@@ -702,6 +677,15 @@ export function condenseSourceForModel(raw: string, maxChars: number): string {
   const tail = clean.slice(clean.length - third).trim();
   return `${head}\n\n[...]\n\n${mid}\n\n[...]\n\n${tail}`.slice(0, maxChars).trim();
 }
+
+const isProject = (req: GenerateRequest) => req.type === "project" || (req.type === "assignment" && req.assignmentType === "project");
+
+const projectPrompt = (req: GenerateRequest) =>
+  projectWritingPrompt({
+    topic: req.topic, grade: req.gradeLevel ?? "Basic 1–SS3", course: req.courseName ?? req.subject, level: req.difficulty,
+    plan: [req.syllabusReference, req.planWeekObjectives, req.planWeekActivities, req.sourceMaterial, req.lessonSummary].map((part) => part?.trim()).filter(Boolean).join("\n\n"),
+    frame: req.projectFrame, minutes: req.projectFrameMinutes ?? undefined, learnt: req.learnt, draft: req.draft, putRight: req.putRight,
+  });
 
 export function buildPrompt(req: GenerateRequest): string {
   // Shared grounding block — when a teacher attaches 1 or more documents (PPTX/PDF/DOCX/TXT),
@@ -872,491 +856,75 @@ Return ONLY this JSON (no extra text):
 }`;
     }
 
-    case "lesson-notes": {
-      const grade = req.gradeLevel ?? "Basic 1–SS3";
-      const youngGrades = [
-        "KG",
-        "Basic 1",
-        "Basic 2",
-        "Basic 3",
-        "Basic 4",
-        "Basic 5",
-        "Basic 6",
-      ];
-      const isYoung = youngGrades.some(
-        (g) => grade === g || grade.startsWith(g) || grade.includes("KG")
-      );
-      const notesContextLine = [
-        req.programName ? `Programme: "${req.programName}"` : "",
-        req.courseName ? `Course: "${req.courseName}"` : "",
-      ]
-        .filter(Boolean)
-        .join(" | ");
-
-      const mode = req.lessonMode ?? "academic";
-      const notesModeStyle =
-        mode === "academic"
-          ? `NOTES MODE — ACADEMIC: Write like a clear textbook section. Prefer 1000–1600 words (shorter for young grades). Use ## / ### headings, definitions, "Key idea" callouts, and a strong recap. Lesson type context: ${
-              req.contentType ?? "lesson"
-            }.`
-          : mode === "project"
-          ? `NOTES MODE — PROJECT: Write a compact "builder's handbook" — mission, tools, numbered build checklist, test steps, and reflection. Prefer 800–1300 words. Imperative steps ("Do this next…"). Lesson type context: ${
-              req.contentType ?? "hands-on"
-            }.`
-          : `NOTES MODE — INTERACTIVE: Write short "levels" (## Level 1 / 2 / 3) with checkpoints and quick challenges. Prefer 700–1100 words, punchy and encouraging. Lesson type context: ${
-              req.contentType ?? "interactive"
-            }.`;
-
-      if (isYoung) {
-        return `Write simple, fun study notes for a Nigerian primary school student.
-Topic: "${req.topic}"
-Grade: ${grade}
-Subject: ${req.subject ?? req.courseName ?? "Coding & Technology"}
-${notesContextLine ? `Context: ${notesContextLine}` : ""}
-
-STRICT RULES for young learners:
-- Write like you are talking to a 7-10 year old friend
-- Use VERY SHORT sentences (max 12 words each)
-- Use emojis to make it fun 🎉
-- Give real-life Nigerian examples (mention things like phones, generators, traffic lights, Afrobeats, suya, football)
-- NO technical jargon. If you must use a tech word, explain it with "That means..."
-- Use headers like "## What is it? 🤔", "## How does it work? ⚙️", "## Try it yourself! 🚀", "## Fun Facts! 🌟"
-${
-  req.courseName
-    ? `- Show how "${req.topic}" connects to the student's "${req.courseName}" course`
-    : ""
-}
-- Keep it SHORT — around 400 words total
-- End with 3 simple fun questions like "Can you name 3 things that use ${
-          req.topic
-        }?"
-${notesModeStyle}
-
-MARKDOWN CONTRACT — lesson_notes MUST be real markdown:
-- Use ## headings exactly like the examples above.
-- Use short bullet lists where helpful.
-- Use blank lines between sections.
-- Do NOT return one plain paragraph.
-- Do NOT return HTML.
-- Do NOT wrap the markdown in triple backticks.
-
-Return ONLY this JSON (nothing else):
-{
-  "lesson_notes": "your markdown notes here — use ## headers, bullet points, and emojis"
-}`;
-      }
-
-      return `Write engaging, human-feeling study notes for a Rillcod Technologies student.
-Topic: "${req.topic}"
-Grade: ${grade}
-Subject: ${req.subject ?? req.courseName ?? "Coding & Technology"}
-Duration: ${req.durationMinutes ?? 60} minutes
-${notesContextLine ? `Context: ${notesContextLine}` : ""}
-${notesModeStyle}
-
-MARKDOWN CONTRACT — lesson_notes MUST be real markdown:
-- Use ## section headings and ### subsection headings.
-- Use bullet lists where helpful.
-- Use fenced code blocks with language names for code examples.
-- Use blank lines between sections.
-- Do NOT return one plain paragraph.
-- Do NOT return HTML.
-- Do NOT wrap the markdown in triple backticks.
-
-CONTENT GUIDE (adapt freely to the topic — this is a suggestion, not a rigid template):
-- Open with a short punchy hook or surprising fact — no heading needed for the first paragraph
-- Use ## and ### headings that naturally fit the topic (invent your own heading names, don't use generic ones like "Introduction" or "What Is X?")
-- Mix short punchy sentences with fuller explanations — vary the rhythm
-- Include 1-2 real Nigerian or African real-world use cases woven naturally into the text
-- For coding, database, and scripting topics (including Python, JS, HTML, Bash, SQL, C++): include complete, functional, and well-commented code snippets or scripts inside explicit triple-backtick language fences (e.g. \`\`\`python, \`\`\`javascript, \`\`\`sql, \`\`\`bash, \`\`\`html) showing real-world usages and build layouts, and explain every line clearly.
-- Optionally embed ONE relevant illustrative image inline using: ![description](https://image.pollinations.ai/prompt/DESCRIPTION_URL_ENCODED?nologo=true&width=900&height=500&model=flux) — encode spaces as %20
-- End with a brief "What to remember" summary (3-5 bullets) — give it a topic-specific heading
-${
-  req.courseName
-    ? `- Connect at least one section specifically to "${req.courseName}"`
-    : ""
-}
-${
-  req.programName
-    ? `- Mention the "${req.programName}" programme naturally once`
-    : ""
-}
-
-WRITING STYLE RULES — follow these strictly:
-- Write like a sharp, enthusiastic human tutor — NOT like a textbook or an AI
-- Use contractions (you'll, it's, we're), rhetorical questions, and occasional exclamations
-- Never start two consecutive paragraphs with the same word
-- DO NOT use heading names like "Introduction", "What is [Topic]?", "How it Works", "Key Points", "Quick Recap" — these are AI fingerprints
-- Use ## for sections, ### for subsections — no bold (**) as a substitute for headings
-- Paragraphs: 2-4 sentences maximum; lists: max 8 items
-- Total length: 900-1300 words — do not truncate
-- British English throughout
-
-Return ONLY this JSON (nothing else):
-{
-  "lesson_notes": "your markdown here"
-}`;
-    }
-
-    case "lesson": {
-      const mode = req.lessonMode ?? "academic";
-
-      const modeConfig = {
-        academic: {
-          label: "ACADEMIC DEPTH",
-          lessonTypeHint: "workshop",
-          notesInstruction:
-            'lesson_notes MUST be 2000+ words, structured like a highly engaging guide with ## headers (e.g. "## The Core Concept", "## Step-by-Step Breakdown", "## Real-World Applications"). Use simple British English, ZERO unexplained jargon, and highly relatable analogies. Explicitly bridge any conceptual gaps. For coding/scripting topics, include rich, well-commented script samples in explicit triple-backtick fences (e.g. ```python, ```bash, ```sql) representing real, functional examples.',
-          blockRules: `ACADEMIC MODE — MANDATORY BLOCK RULES:
-1. Open with a 'lottie' animation matching the topic keyword, then a 'mermaid' mindmap of the topic landscape.
-2. Include a 'key-terms' block early with 5-8 vocabulary terms from the topic.
-3. Include at LEAST 2 'illustration' blocks: one for definitions, one for real-world examples.
-4. Include at LEAST ONE 'code-map' block for concept/process flow.
-5. If topic involves programming, include at LEAST ONE 'code' block AND ONE 'blockly' block (for JSS1-SS3) or 'scratch' block (for Basic 1-JSS1).
-6. Include ONE 'table' comparing 3+ aspects of the topic.
-7. Include ONE 'activity' block as a "Knowledge Check Lab" (is_coding: true for coding topics).
-8. Include ONE 'quote' from a relevant scientist or engineer.
-9. End with ONE 'quiz' block with 5 comprehension questions.
-10. Minimum 10 blocks total.`,
-          objectivesNote:
-            "Objectives MUST be Bloom's Taxonomy aligned: cover Remember, Understand, Apply, and Analyse levels.",
-        },
-        project: {
-          label: "PROJECT-BASED LEARNING",
-          lessonTypeHint: "hands-on",
-          notesInstruction:
-            'lesson_notes should be a concise "Builder\'s Blueprint" — practical, scannable, and step-focused with zero jargon. Use "## Mission Briefing", "## Your Toolkit", "## Plain-English Build Steps", "## Testing & Verification" as headers. Explain every single tool or step thoroughly to leave no conceptual gaps. For coding/scripting topics, include comprehensive starter codes or scripts inside explicit language code fences (e.g. ```python, ```bash). 1000–1500 words.',
-          blockRules: `PROJECT MODE — MANDATORY BLOCK RULES:
-1. Open with a 'lottie' animation matching the topic, then a 'mermaid' flowchart of the build process.
-2. Include ONE 'steps-list' as the "Build Sequence" — every step of the project as a numbered list.
-3. Include ONE 'illustration' block as "Toolkit Overview" — all tools/concepts the student needs.
-4. Include ONE 'code-map' block showing what they will build (architecture).
-5. For coding topics: include at LEAST ONE 'code' block (starter code) AND ONE 'blockly' block (live coding workspace).
-6. Include TWO 'activity' blocks: a guided warm-up, then the main build challenge with 5+ steps.
-7. Include ONE 'assignment-block' as a rigorous capstone with clear deliverables.
-8. For grades Basic 1–JSS1: include a 'scratch' block for visual coding.
-9. End with ONE 'quiz' (3 questions) to verify build understanding.
-10. Minimum 9 blocks total.`,
-          objectivesNote:
-            'Objectives should be output-oriented: "Students will BUILD...", "Students will DEMONSTRATE...", "Students will DEPLOY...".',
-        },
-        interactive: {
-          label: "INTERACTIVE & GAMIFIED",
-          lessonTypeHint: "interactive",
-          notesInstruction:
-            'lesson_notes should be short, punchy, gamified, and completely jargon-free — broken into "## Level 1: The Basics", "## Level 2: Going Deeper", "## Level 3: Expert Mode" sections. 800–1200 words. Explain everything simply and leave no logic gaps. Every level ends with a "checkpoint" prompt. For coding/scripting topics, embed brief but highly educational code blocks inside explicit language fences.',
-          blockRules: `INTERACTIVE MODE — MANDATORY BLOCK RULES:
-1. Open with a 'lottie' animation for the topic, then a 'motion-graphics' block (animationType: "particles" or "orbit").
-2. Include THREE 'quiz' blocks at different points — each validating the concept just taught.
-3. Include ONE 'visualizer' block for algorithm or concept visualization (loops, sorting, stateMachine).
-4. Include ONE 'chart' block (recharts — simpler) with real data for the topic (bar or pie).
-5. Include ONE 'key-terms' block as a "Quick Reference" glossary.
-6. Include ONE 'columns' block for comparing 2-3 key aspects or approaches.
-7. Include ONE 'activity' block as a "Challenge Mission" with gamified step labels (Step 1: Unlock, Step 2: Execute, Step 3: Level Up).
-8. End with ONE 'assignment-block' as the "Final Boss Challenge" with clear deliverables.
-9. Include ONE 'quote' from an inspiring figure in the field.
-10. Minimum 10 blocks total.`,
-          objectivesNote:
-            'Objectives should use action verbs: "Students will EXPLORE...", "Students will EXPERIMENT...", "Students will DISCOVER...".',
-        },
-      }[mode];
-
-      const grade = req.gradeLevel ?? "Basic 1–SS3";
-      const youngLearnerGrades = [
-        "KG",
-        "Basic 1",
-        "Basic 2",
-        "Basic 3",
-        "Basic 4",
-        "Basic 5",
-        "Basic 6",
-        "Basic 1–Basic 3",
-        "Basic 4–Basic 6",
-        "Basic 1–Basic 6",
-        "KG–Basic 3",
-      ];
-      const isYoungLearner = youngLearnerGrades.some(
-        (g) => grade === g || grade.startsWith(g)
-      );
-      const isEarlyYears =
-        grade === "KG" ||
-        grade === "KG–Basic 3" ||
-        grade === "Basic 1" ||
-        grade === "Basic 2" ||
-        grade === "Basic 3" ||
-        grade === "Basic 1–Basic 3";
-
-      const youngLearnerOverride = isYoungLearner
-        ? `
-⚠ YOUNG LEARNER OVERRIDE (${grade}) — These rules OVERRIDE conflicting mode rules:
-${
-  isEarlyYears
-    ? `EARLY YEARS (KG–Basic 3):
-- 'scratch' block is MANDATORY and MUST appear FIRST in content_layout after the mermaid/intro block.
-- 'scratch.blocks' MUST contain at least 8 detailed Scratch block steps written as a story: e.g. "when flag clicked", "say 'Hello! I am a Robot!' for 2 seconds", "move 10 steps", "play sound [pop]". Use leading indentation spaces (e.g. 2 spaces) to show blocks nested inside loops (\`forever\`, \`repeat\`) or conditionals (\`if\`, \`else\`). E.g. ["when flag clicked", "repeat 10", "  move 10 steps", "  say 'Hello!'"].
-- 'scratch.instructions' MUST be an extremely detailed, child-friendly guide — use numbered steps, emojis, and "Can you...?" prompts.
-- NEVER include 'code-map', 'visualizer', 'd3-chart', or any code block (unless is_coding activity is pure Scratch drag-and-drop).
-- 'illustration' blocks MUST use simple emoji labels, max 5 items each, with child-friendly one-sentence values.
-- lesson_notes MUST be written at a Grade 2 reading level: very short sentences, lots of white space, fun analogies. Max 600 words. You MUST aggressively illustrate actions using inline Scratch block notations, e.g. \`event: when green flag clicked\` or \`motion: move 10 steps\` or \`looks: say 'Hello!'\` or \`control: repeat 10\` by wrapping them in backticks with category prefix so they render as gorgeous realistic puzzle blocks in the text!
-- 'activity' steps MUST be ≤ 8 words each and use "Try this:", "Now do:", "Can you?" prompts.
-- 'quiz' questions MUST be picture-based or concrete: "Which block makes Sprite move?" not abstract reasoning.`
-    : `PRIMARY (Basic 4–Basic 6):
-- 'scratch' block is STRONGLY RECOMMENDED — include unless topic is clearly text-code focused.
-- ONE simple 'code-map' block is allowed — use plain English labels, no jargon, max 4 components.
-- 'illustration' blocks should use friendly labels and emoji prefixes.
-- lesson_notes target a Grade 5 reading level: short paragraphs, clear headings, relatable analogies. Max 1000 words.
-- 'activity' steps should be clear and sequential — max 12 words per step.
-- Avoid 'visualizer', 'd3-chart', and 'motion-graphics' unless the topic is data/maths — then use simple bar chart only.
-- 'quiz' questions should be concrete and contextual, not abstract.`
-}
-- Tone MUST use "Let's...", "Great job!", "Try this!", "Can you...?" — no formal academic language.
-- ALL block content must be age-appropriate: no complex syntax, no technical abbreviations without simple explanation.`
-        : "";
-
-      const standaloneModeBlock = !(
-        req.courseName ||
-        req.programName ||
-        req.syllabusReference?.trim() ||
-        req.planWeekObjectives?.trim()
-      )
-        ? `\nSTANDALONE MODE: This lesson is generated as a completely independent, custom topic separate from any school syllabus.
-- Do NOT assume any prior lessons or concepts were taught in previous weeks.
-- Ensure all foundational prerequisites needed to understand "${req.topic}" are fully and clearly introduced within the lesson.
-- Make the lesson fully self-contained, explaining the topic completely from the ground up.`
-        : "";
-
-      const curriculumContext =
-        req.courseName || req.programName || req.siblingLessons?.length
-          ? `\nCURRICULUM CONTEXT (use this to tailor all content and examples):
-${req.programName ? `Programme: "${req.programName}"` : ""}
-${req.courseName ? `Course: "${req.courseName}"` : ""}
-${
-  req.siblingLessons?.length
-    ? `Other lessons already covered in this course (DO NOT repeat — build on them instead): ${req.siblingLessons
-        .slice(0, 10)
-        .join(", ")}`
-    : ""
-}
-- All examples, analogies, code samples, quiz questions, and activities MUST be directly relevant to this programme and course.
-- Connect new concepts to what students already know from previous lessons where possible.`
-          : "";
-
-      const syllabusAnchorBlock = req.syllabusReference?.trim()
-        ? `\nSYLLABUS ANCHOR (mandatory spine — keep the sequence of student tasks recognisable; expand into rich blocks):\n${req.syllabusReference.trim()}`
-        : "";
-      const planWeekBlock = [
-        req.planWeekObjectives?.trim()
-          ? `Term plan — objectives:\n${req.planWeekObjectives.trim()}`
-          : "",
-        req.planWeekActivities?.trim()
-          ? `Term plan — student-facing activities:\n${req.planWeekActivities.trim()}`
-          : "",
-      ]
-        .filter(Boolean)
-        .join("\n\n");
-      const planWeekSection = planWeekBlock
-        ? `\nTERM PLANNER FIELDS:\n${planWeekBlock}`
-        : "";
-      const dedupLessonsBlock = req.priorLessonTitlesThisRun?.length
-        ? `\nALREADY GENERATED IN THIS BATCH (use fresh examples, quiz stems, hooks; do not reuse or lightly reword these titles):\n${req.priorLessonTitlesThisRun
-            .slice(0, 24)
-            .join(" | ")}`
-        : "";
-
-      const sourceMaterialBlock = req.sourceMaterial?.trim()
-        ? `\nSOURCE MATERIAL — base this lesson STRICTLY on the teacher's document below; keep the same scope, examples and terminology, and do not introduce topics it doesn't cover:\n"""\n${req.sourceMaterial.slice(
-            0,
-            8000
-          )}\n"""`
-        : "";
-
-      const meetingContinuityBlock = meetingContinuityInstruction({
-        week: req.weekNumber ?? 0,
-        session: req.classMeeting,
-        meetingsThisWeek: req.meetingsThisWeek,
-        alreadyTaughtThisWeek: req.alreadyTaughtThisWeek,
+    case "lesson-notes":
+      return lessonNotesPrompt({
+        topic: req.topic,
+        grade: req.gradeLevel ?? "Basic 1–SS3",
+        subject: req.courseName ?? req.subject,
+        lesson: req.lessonSummary || req.sourceMaterial,
+        // Known only when the lesson came from the class guide.
+        code: req.guided ? /\S/.test(req.guided.code) : undefined,
+        putRight: req.putRight,
       });
 
-      return `Generate an IMMERSIVE, ADDICTIVE, and COMPLETE lesson for Rillcod Technologies.
-Topic: "${req.topic}"
-Grade level: ${grade}
-Subject: ${req.subject ?? req.courseName ?? "Coding & Technology"}
-Duration: ${req.durationMinutes ?? 60} minutes
-Lesson type: ${req.contentType ?? modeConfig.lessonTypeHint}
-LESSON MODE: ${modeConfig.label}
-${standaloneModeBlock}${curriculumContext}${syllabusAnchorBlock}${planWeekSection}${dedupLessonsBlock}${sourceMaterialBlock}${
-        meetingContinuityBlock ? `\nCLASS MEETING CONTINUITY:\n${meetingContinuityBlock}` : ""
-      }
-${youngLearnerOverride}
-${modeConfig.blockRules}
+    case "lesson-review":
+      return lessonReviewPrompt({
+        topic: req.topic,
+        grade: req.gradeLevel ?? "Basic 1–SS3",
+        subject: req.courseName ?? req.subject,
+        plan: req.syllabusReference,
+        news: req.news?.map((story) => `"${story.title}" (${story.source}). ${story.about}`).join("\n"),
+        learnt: req.learnt,
+        guided: !!req.guided,
+        lesson: String(req.draft ?? ""),
+      });
 
-CRITICAL SYNC RULE — ALL visual blocks MUST directly relate to the topic "${
-        req.topic
-      }":
-- 'mermaid': Real mindmap or flowchart about "${
-        req.topic
-      }". Use mermaid v10 syntax. Start with: flowchart TD, mindmap, sequenceDiagram, or timeline. NEVER use "graph" keyword.
-  - STRICT SYNTAX RULES:
-    1. Node IDs MUST be simple alphanumeric words (e.g. A, B, node1, node2) — never contain spaces, brackets, or special characters.
-    2. Node labels MUST always be enclosed in double-quotes inside the shape brackets. For example, A["Concept Name"] or B["Step One (Action)"] or C["Robot CPU"]. NEVER use unquoted labels! This prevents parentheses or special characters from crashing the Mermaid parser!
-    3. Do NOT include HTML tags (like <br>, <b>, <i>) inside labels.
-    4. Keep connections simple (e.g. A --> B). Avoid complex styling or arrows.
-- 'lottie': Use keyword matching the topic theme: 'robot' (robotics, hardware), 'code' (programming, software), 'science' (physics, chemistry, biology), 'idea' (concepts, creativity), 'math' (mathematics, algorithms), 'star' (achievements, excellence). Always include "title" describing what it illustrates.
-- 'motion-graphics': Include "title"- 'blockly': Include "title" and "language" ("python" or "javascript"). No xml needed — the Blockly workspace starts empty for the student.
-- 'visualizer': Renders algorithm/state animations on a canvas. Supports: 'sorting' and 'loops'.
-  - **SMART TRIGGER RULE**: ONLY include a 'visualizer' block if the topic is a DATA STRUCTURE or ALGORITHM (like arrays, stacks, queues, lists, sorting, searching, recursion). For general software topics (web apps, databases, APIs, UI/UX, Git), do NOT generate this block. Use 'motion-graphics' or 'code-map' instead!
-  - STRICT CONFIGURATION RULES (always provide detailed, topic-specific 'visualData' rather than empty arrays):
-    1. For 'loops': visualData must have:
-       - "variables": { "i": 0 } (0-indexed active loop counter integer)
-       - "totalSteps": number (total iterations in the loop)
-       - "visualizationState": {
-           "iterations": (number|string)[] (an array representing stack elements, array elements, or indices, e.g. ["push(A)", "push(B)", "pop()", "push(C)"])
-         }
-    2. For 'sorting': visualData must have:
-       - "totalSteps": number (total comparison operations)
-       - "visualizationState": {
-           "array": number[] (numbers to sort, e.g. [34, 12, 5, 88, 2]),
-           "comparing": number[] (indices being actively compared, e.g. [0, 1])
-         }
-  - Use visualizers aggressively for programming, loops, and data structures to keep coding lessons exciting and interactive!
-- 'key-terms': terms array with 4-8 terms directly from "${
-        req.topic
-      }" vocabulary.
-- 'table': headers and rows comparing real aspects of "${req.topic}".
-- 'columns': 2-3 columns comparing real aspects/approaches related to "${
-        req.topic
-      }".
-- 'quote': An inspiring quote from a scientist, engineer, or educator relevant to "${
-        req.topic
-      }".
-- 'steps-list': steps that are specific, actionable steps for a process within "${
-        req.topic
-      }".
-
-Return a JSON object with this exact shape:
-{
-  "title": "string — engaging title appropriate for ${grade} learners about ${
-        req.topic
-      }",
-  "description": "string — 2-sentence overview at the right reading level",
-  "lesson_hook": {
-    "hook_title": "string — short optional opener title",
-    "hook": "string — 2 short paragraphs that connect the topic to a real situation",
-    "real_world_example": "string — one concise local or everyday example",
-    "challenge_question": "string — one question to activate curiosity"
-  },
-  "lesson_notes": "string — ${modeConfig.notesInstruction}",
-  "objectives": ["string — at least 5 objectives. ${
-    modeConfig.objectivesNote
-  }"],
-  "content_layout": [
-    {
-      "type": "mermaid",
-      "code": "flowchart TD\n    A[\"${
-        req.topic
-      }\"] --> B[\"Concept 1\"]\n    A --> C[\"Concept 2\"]\n    B --> D[\"Detail\"]"
-    },
-    {
-      "type": "motion-graphics",
-      "title": "How ${req.topic} Works",
-      "animationType": "flow",
-      "config": { "nodes": 5, "labels": ["Step 1 Name", "Step 2 Name", "Step 3 Name", "Step 4 Name", "Step 5 Name"] }
-    },
-    {
-      "type": "illustration",
-      "title": "Core Concepts of ${req.topic}",
-      "items": [{ "label": "Concept Name from ${
-        req.topic
-      }", "value": "Clear one-sentence explanation" }]
-    },
-    {
-      "type": "d3-chart",
-      "title": "Relevant data chart title about ${req.topic}",
-      "chartType": "bar",
-      "dataset": [30, 65, 45, 80, 55],
-      "labels": ["Label 1", "Label 2", "Label 3", "Label 4", "Label 5"]
-    },
-    {
-      "type": "code-map",
-      "components": [{ "name": "Real Component Name from topic", "description": "What it does in context of ${
-        req.topic
-      }" }]
-    },
-    {
-      "type": "visualizer",
-      "title": "Visualizing execution steps of ${req.topic}",
-      "visualType": "loops",
-      "visualData": {
-        "variables": { "i": 0 },
-        "totalSteps": 5,
-        "visualizationState": {
-          "iterations": ["Element A", "Element B", "Element C", "Element D", "Element E"]
-        }
-      }
-    },
-    {
-      "type": "code",
-      "language": "python",
-      "content": "# Python code example for ${
-        req.topic
-      }\\n# Well-commented, educational, and runnable\\nprint('Hello from ${
-        req.topic
-      }!')"
-    },
-    {
-      "type": "scratch",
-      "projectId": "",
-      "instructions": "Step-by-step guide with emojis for ${req.topic}",
-      "blocks": ["when flag clicked", "say 'Let us learn ${
-        req.topic
-      }!' for 2 seconds", "move 10 steps"]
-    },
-    {
-      "type": "activity",
-      "title": "Lab relevant to ${req.topic}",
-      "instructions": "Brief intro about what they will build/do",
-      "steps": ["Specific step 1 for ${
-        req.topic
-      }", "Specific step 2", "Step 3: Verify output"],
-      "is_coding": true
-    },
-    {
-      "type": "assignment-block",
-      "title": "Capstone project about ${req.topic}",
-      "instructions": "Detailed project instructions directly about ${
-        req.topic
-      }",
-      "deliverables": ["Specific output 1", "Specific output 2"]
-    },
-    {
-      "type": "quiz",
-      "question": "Specific question about ${req.topic}",
-      "options": ["Option A", "Option B", "Option C", "Option D"],
-      "correctAnswer": 0
-    }
-  ],
-  "video_url": "string — Relevant YouTube URL for ${req.topic}",
-  "tags": ["STEM", "Technology", "Nigeria"],
-  "duration_minutes": ${req.durationMinutes ?? 60},
-  "lesson_type": "${req.contentType ?? modeConfig.lessonTypeHint}"
-}
-
-UNIVERSAL RULES:
-- ONLY include block types appropriate for the grade and mode (see mode rules above). Omit blocks that do not fit.
-- Every block MUST be fully populated with real content about "${
-        req.topic
-      }" — zero placeholders.
-- All labels, component names, quiz questions, and chart data MUST be directly about "${
-        req.topic
-      }".
-- ${
-        isYoungLearner
-          ? "Young Learner Override takes HIGHEST priority over all other rules."
-          : "Tone: Encouraging and kid-friendly. British English. No unexplained jargon."
-      }`;
+    case "lesson": {
+      const context = [
+        req.programName ? `Programme: "${req.programName}"` : "",
+        req.syllabusReference?.trim()
+          ? `THE CLASS PLAN FOR THIS WEEK. Teach this and nothing else:\n${req.syllabusReference.trim()}`
+          : "",
+        req.planWeekObjectives?.trim() ? `What learners must be able to do:\n${req.planWeekObjectives.trim()}` : "",
+        req.planWeekActivities?.trim() ? `Class work in the plan:\n${req.planWeekActivities.trim()}` : "",
+        req.siblingLessons?.length
+          ? `Other lessons in this course, for you to lead from or to, not to teach again: ${req.siblingLessons.slice(0, 10).join(", ")}`
+          : "",
+        req.priorLessonTitlesThisRun?.length
+          ? `Just written for this class, so choose a different person and place: ${req.priorLessonTitlesThisRun.slice(0, 24).join(" | ")}`
+          : "",
+        req.sourceMaterial?.trim()
+          ? `THE TEACHER'S OWN MATERIAL. Stay with its scope, examples and words:\n"""\n${req.sourceMaterial.slice(0, 8000)}\n"""`
+          : "",
+        meetingContinuityInstruction({
+          week: req.weekNumber ?? 0,
+          session: req.classMeeting,
+          meetingsThisWeek: req.meetingsThisWeek,
+          alreadyTaughtThisWeek: req.alreadyTaughtThisWeek,
+        }),
+      ].filter(Boolean).join("\n\n");
+      const mode = req.lessonMode ?? "academic";
+      return lessonWritingPrompt({
+        topic: req.topic,
+        grade: req.gradeLevel ?? "Basic 1–SS3",
+        subject: req.courseName ?? req.subject,
+        minutes: req.durationMinutes ?? 60,
+        mode,
+        lessonType: req.contentType ?? (mode === "project" ? "hands-on" : mode === "interactive" ? "interactive" : "workshop"),
+        context,
+        week: req.weekNumber,
+        meeting: req.classMeeting,
+        guided: req.guided,
+        memory: req.classMemory,
+        news: req.news,
+        learnt: req.learnt,
+        draft: req.draft,
+        putRight: req.putRight,
+      });
     }
 
     case "assignment": {
+      if (isProject(req)) return projectPrompt(req);
       const syllabusAnchorBlock = req.syllabusReference?.trim()
         ? `\nSYLLABUS / PLAN ANCHOR (shape tasks around this — unique to this week):\n${req.syllabusReference.trim()}`
         : "";
@@ -1474,9 +1042,9 @@ STRICT ACADEMIC QUALITY RULES:
 - For visual/Scratch/block coding topics (grade Basic 1-JSS1): include at least 1 block_sequence question when mix allows.
 - For programming topics (JSS2-SS3): include at least 1 coding_blocks or code-tracing question when mix allows.
 - metadata.deliverables and metadata.rubric should be null/omitted for non-project assignments.
-- Format the assignment description and instructions using rich Markdown (bold accents, bullet points, numbered lists, blockquotes).
+- Write the instructions as a short numbered list.
 - Include clear, well-commented sample code or template scripts inside standard language code fences (e.g. \`\`\`python, \`\`\`javascript, \`\`\`sql, \`\`\`bash, \`\`\`html, \`\`\`cpp) supporting all coding, database, and scripting topics.
-- Keep explanations zero-jargon, and provide step-by-step guidance on what to build, test, and submit.`;
+- Every question is about the build and the people in the lesson, or the same idea in a new place. An explanation says why the right answer is right.`;
     }
 
     case "cbt": {
@@ -1993,12 +1561,12 @@ ${
 }
 
 Design the deck as one coherent classroom story:
-1. Title and curiosity hook.
-2. Learning goals and prior-knowledge bridge.
-3. Two or three clear concept slides with simple British English.
-4. A Nigerian or African real-world example.
-5. A guided learner activity or worked example.
-6. Recap with a short exit question.
+1. The trouble: who needs help, and what is going wrong right now.
+2. What we will build, and what it does when it works.
+3. The idea, one small part on each slide, each with its example. Code is shown exactly as in the lesson.
+4. Your turn: what the class does now, step by step.
+5. The twist: a new problem, and a question to guess before running it.
+6. The pay-off, the usual mistake, and one question to answer before leaving.
 
 Keep each slide scannable: one short title, zero to five concise bullets, and one optional takeaway. Do not repeat the lesson word-for-word. Do not include URLs, markdown, HTML, speaker instructions, or image placeholders.
 
@@ -2030,7 +1598,7 @@ RULES:
 2. "Front" should be a clear, concise question or term (maximum 20 words).
 3. "Back" should be a self-contained answer or explanation in 1–3 sentences.
 4. Content must be age-appropriate for ${req.gradeLevel ?? "all levels"}.
-5. Vary definitions, applications, comparisons, code output and true/false reasoning.
+5. Mix them: what a word means, what a line of code shows, what is wrong here, and when to use it. A card can be understood without the lesson beside it.
 6. Use British English and avoid repetition.
 
 Return a JSON object with this exact shape:
@@ -2047,34 +1615,7 @@ Return a JSON object with this exact shape:
     }
 
     case "project": {
-      return `Generate a detailed project activity for Rillcod Technologies students.
-Topic / Project Title: "${req.topic}"
-Grade level: ${req.gradeLevel ?? "JSS1–SS3"}
-Subject: ${req.subject ?? req.courseName ?? "Coding & Technology"}
-${req.programName ? `Programme: "${req.programName}"` : ""}
-${req.courseName ? `Course: "${req.courseName}"` : ""}
-Difficulty: ${req.difficulty ?? "intermediate"}
-
-Return a JSON object with this exact shape:
-{
-  "title": "string — engaging project title",
-  "description": "string — 2-3 sentence project overview that excites students",
-  "instructions": "string — detailed step-by-step instructions (numbered lists, be specific about requirements)",
-  "category": "string — one of: coding, web, ai, design, research, hardware, presentation",
-  "difficulty": "string — one of: beginner, intermediate, advanced",
-  "tags": ["string — 3-6 relevant skill tags"],
-  "submission_types": ["string — one or more of: link, code, file, screenshot, text"],
-  "rubric": [
-    { "name": "string — e.g. Functionality", "desc": "string — what earns full marks", "maxPts": 40 }
-  ]
-}
-
-RULES:
-- Instructions must be clear enough for a student to follow independently — numbered steps, specific deliverables.
-- rubric must have 3-4 criteria with maxPts values summing to exactly 100.
-- submission_types must match the deliverable (code project → link + code; hardware → screenshot + text).
-- Make it engaging and achievable for Nigerian secondary school students.
-- Incorporate structured programming scripts, terminal commands, database setups, or HTML block outlines inside explicit language code fences (e.g. \`\`\`python, \`\`\`javascript, \`\`\`sql, \`\`\`bash, \`\`\`html, \`\`\`cpp) to ground the project's codebase.`;
+      return projectPrompt(req);
     }
 
     default:
@@ -2087,6 +1628,7 @@ RULES:
 export const VALID_GENERATE_TYPES: GenerateType[] = [
   "lesson",
   "lesson-notes",
+  "lesson-review",
   "lesson-plan",
   "library-content",
   "assignment",
@@ -2177,7 +1719,14 @@ export function safeParseJSON(raw: string): any {
           }
         }
       }
-      console.error("Safe parse failed even after rescue:", e2);
+      // A quote mark or a comma out of place is mended, not thrown away with the whole answer.
+      // An answer that was cut off is not mended: half a lesson must not pass for a whole one.
+      try {
+        const mended = stripped.endsWith("}") ? JSON.parse(jsonrepair(candidate)) : null;
+        if (mended && typeof mended === "object") return mended;
+      } catch {
+        console.error("Safe parse failed even after rescue:", e2);
+      }
     }
     throw new Error("AI returned malformed data — please refresh and try again");
   }
@@ -2200,7 +1749,10 @@ export async function resolveGenerationPlan(
   body: GenerateRequest
 ): Promise<GenerationPlan> {
   const { type } = body;
-  const prompt = buildPrompt(body);
+  // What goes with a lesson speaks the way the lesson does.
+  const prompt = !isProject(body) && ["assignment", "slides", "flashcard"].includes(body.type)
+    ? `${buildPrompt(body)}\n\n${HOUSE}`
+    : buildPrompt(body);
 
   // Rich lesson types need more tokens to avoid truncated JSON
   // For CBT scale tokens with question count: ~150 tokens per question minimum
@@ -2231,6 +1783,11 @@ export async function resolveGenerationPlan(
   let adaptiveMaxTokens = maxTokens;
 
   switch (type) {
+    case "lesson-review":
+      adaptiveTemperature = 0.2; // Checking, not writing
+      adaptiveMaxTokens = 8000;
+      break;
+
     case "lesson":
       // Best models for rich, structured, creative educational content
       modelQueue = [
@@ -2398,7 +1955,7 @@ export async function resolveGenerationPlan(
         "meta-llama/llama-3.3-70b-instruct",
       ];
       adaptiveTemperature = 0.8;
-      adaptiveMaxTokens = 4000;
+      adaptiveMaxTokens = 8000;
       break;
 
     default:
@@ -2591,15 +2148,124 @@ async function verifyAndRefineExamData(
   }
 }
 
+/**
+ * The way a person writes a lesson: write it, read it again and put right what is weak, then write the
+ * notes from the finished lesson. Each step is small enough for a free model to do well.
+ */
+async function writeLesson(ask: GenerateRequest): Promise<GenerationResult> {
+  const started = Date.now();
+  const spent = () => Date.now() - started;
+  const news = ask.news ?? (await techNow(`${ask.topic} ${ask.courseName ?? ""}`).catch(() => []));
+  const body = { ...ask, news };
+  const faults = (result: GenerationResult): string[] => result.data?.problems ?? [];
+  let made = await generateAIContentInner(body);
+  let reading = await askReader(made.data, body, ask.patient);
+  let found = reading ?? [];
+  const learnt = new Set(found.map((item) => item.rule).filter(Boolean));
+  for (let round = 0; (faults(made).length || found.length) && (ask.patient ? round < 2 && spent() < 100_000 : !round && spent() < 30_000); round++) {
+    const { problems, ...draft } = made.data;
+    // A true story goes back to the editor by its number, the way it was asked for.
+    draft.content_layout = draft.content_layout.map((block: any) =>
+      block.style === "now" ? { type: "now", story: news.findIndex((story) => story.url === block.about?.url) + 1, content: block.content } : block);
+    const again = await generateAIContentInner({ ...body, draft, putRight: [...faults(made), ...askToFix(found)] }).catch(() => null);
+    // A correction may not break something that was right.
+    if (!again || faults(again).length > faults(made).length) break;
+    made = again;
+    reading = await askReader(made.data, body, ask.patient);
+    found = reading ?? [];
+    found.forEach((item) => item.rule && learnt.add(item.rule));
+  }
+  // What is kept for the next writers, and what a teacher should still look at in this lesson.
+  const { written, left } = mend(made.data.content_layout, found);
+  const lesson = { ...made.data, content_layout: written, learnt: [...learnt].slice(0, 6), to_check: [...(reading ? [] : ["The second check did not run on this lesson. Please read it through once."]), ...askToFix(left)].slice(0, 5) };
+  const notes = ask.patient || spent() < 70_000
+    ? await writeLessonNotes({ title: ask.topic, content_layout: lesson.content_layout, metadata: { story: lesson.story } }, {
+        grade: ask.gradeLevel, course: ask.courseName ?? ask.subject, code: ask.guided?.code, known: !!ask.guided, again: ask.patient || spent() < 45_000,
+      })
+    : "";
+  return { ...made, data: { ...lesson, lesson_notes: notes } };
+}
+
+/**
+ * Notes from a finished lesson: the same person, the same build and nothing the lesson did not teach.
+ * They are checked, and written once more when something is missing. Empty when no model could answer.
+ */
+export async function writeLessonNotes(
+  lesson: { title: string; content_layout?: unknown; metadata?: unknown },
+  { grade, course, code = "", known = false, again = true }: { grade?: string; course?: string; code?: string; known?: boolean; again?: boolean } = {}
+): Promise<string> {
+  const blocks = Array.isArray(lesson.content_layout) ? lesson.content_layout : [];
+  const story = (lesson.metadata as { story?: { who?: string } } | null)?.story;
+  const hasCode = /\S/.test(code) || blocks.some((block: any) => block?.type === "code" || block?.type === "scratch" || (block?.is_coding && block?.initialCode));
+  // Only a lesson from the class guide is known to have no code.
+  const about = { who: story?.who?.split(/\s+/)[0], grade, code: hasCode || (known ? false : undefined) };
+  const lessonSummary = [code && `The class example:\n${code}`, lessonForWriter({ ...lesson, lesson_notes: "" })].filter(Boolean).join("\n\n");
+  const write = (putRight?: string[]) => generateAIContentInner({ type: "lesson-notes", topic: lesson.title, gradeLevel: grade, courseName: course, lessonSummary, putRight, ...(known && { guided: { code: hasCode ? "yes" : "" } }) })
+    .then((result) => String(result.data?.lesson_notes ?? "")).catch(() => "");
+  const notes = await write();
+  if (!again) return notes;
+  // Small mistakes are put right in place. Only what is left is worth writing the notes again for.
+  const read = notes ? await secondReader({ lesson_notes: notes }, { topic: lesson.title, gradeLevel: grade, courseName: course, syllabusReference: lessonSummary }) : [];
+  const mended = mend(notes, read);
+  const left = [...notesProblems(mended.written, about), ...askToFix(mended.left)];
+  if (!left.length) return mended.written;
+  const better = await write(notes ? left : undefined);
+  return better && notesProblems(better, about).length <= notesProblems(mended.written, about).length ? better : mended.written;
+}
+
+/** A project is written, read by the second reader, and put right. */
+async function writeProject(ask: GenerateRequest): Promise<GenerationResult> {
+  const started = Date.now();
+  const read = (result: GenerationResult) => secondReader({ title: result.data.title, instructions: result.data.instructions, marks: result.data.rubric }, { ...ask, syllabusReference: undefined, guided: undefined });
+  const faults = (result: GenerationResult): string[] => result.data?.problems ?? [];
+  let made = await generateAIContentInner(ask);
+  let found = Date.now() - started < 60_000 ? await read(made) : [];
+  for (let round = 0; round < 2 && (faults(made).length || found.length) && Date.now() - started < 40_000; round++) {
+    const again = await generateAIContentInner({ ...ask, draft: made.data.draft, putRight: [...faults(made), ...askToFix(found)] }).catch(() => null);
+    if (!again || faults(again).length > faults(made).length) break;
+    made = again;
+    found = Date.now() - started < 60_000 ? await read(made) : [];
+  }
+  const { problems: _problems, draft: _draft, ...data } = made.data;
+  return { ...made, data: { ...data, instructions: mend(data.instructions as string, found).written } };
+}
+
+/** Someone who did not write it reads it with doubt. Asked twice when busy. `null` means nobody read it, which is not the same as nothing found. */
+async function askReader(written: Record<string, any>, ask: Partial<GenerateRequest> & { topic: string }, patient = true): Promise<Finding[] | null> {
+  const { title, content_layout, lesson_notes } = written;
+  // The link and date of a true story come from the system, so they are not the writer's to answer for.
+  const parts = Array.isArray(content_layout) ? content_layout.map(({ about: _about, ...block }: any) => block) : undefined;
+  const words = lesson_notes || JSON.stringify(parts ? { title, content_layout: parts } : written, null, 1);
+  const example = ask.guided?.code ? `The class works on this example first:\n${ask.guided.code}\n\n` : "";
+  const started = Date.now();
+  const read = () => generateAIContentInner({
+    type: "lesson-review", topic: ask.topic, gradeLevel: ask.gradeLevel, courseName: ask.courseName ?? ask.subject,
+    syllabusReference: ask.syllabusReference, news: ask.news, learnt: ask.learnt, guided: ask.guided,
+    draft: example + words,
+  }).then((result) => (result.data?.findings ?? []) as Finding[]).catch(() => null);
+  const first = await read();
+  return first ?? (patient || Date.now() - started < 8_000 ? read() : null);
+}
+
+/** For work that goes on without a reader: the checks in code still hold. */
+const secondReader = async (...given: Parameters<typeof askReader>): Promise<Finding[]> => (await askReader(...given)) ?? [];
+
 export async function generateAIContent(
   body: GenerateRequest
 ): Promise<GenerationResult> {
   const startedAtOuter = Date.now();
+  if (body.type === "lesson") return writeLesson(body);
+  if (isProject(body)) return writeProject(body);
   const result = await generateAIContentInner(body);
   if (result?.success && result?.data && (body.type === "cbt" || body.type === "assignment")) {
     const elapsed = Date.now() - startedAtOuter;
     const budgetLeft = Math.max(0, 52_000 - elapsed);
     result.data = await verifyAndRefineExamData(body.type, result.data, body, budgetLeft);
+  }
+  // Slides and cards get the same second reader, when there is time before the page gives up.
+  if (result?.data && ["slides", "flashcard"].includes(body.type) && Date.now() - startedAtOuter < 45_000) {
+    const found = await secondReader(result.data, { ...body, syllabusReference: [body.syllabusReference, body.lessonSummary, body.sourceMaterial].filter(Boolean).join("\n\n") }, false);
+    result.data = mend(result.data, found).written;
   }
   return result;
 }
@@ -2652,6 +2318,8 @@ async function generateAIContentInner(
   ].includes(type);
   const isExamTask = type === "cbt" || type === "assignment";
   const totalBudgetMs = isLongTask ? 85_000 : isExamTask ? 68_000 : 50_000;
+  // "Nothing is wrong" is a short and complete answer.
+  const least = type === "lesson-review" ? 20 : MIN_CONTENT_CHARS;
   const startedAt = Date.now();
   const remainingBudgetMs = () => Math.max(0, totalBudgetMs - (Date.now() - startedAt));
   const withBudgetTimeout = <T,>(
@@ -2684,7 +2352,7 @@ async function generateAIContentInner(
   // independently verifies every exam answer afterwards.
   const geminiReasoning = ["cbt", "cbt-grading", "report-feedback"].includes(type)
     ? "none"
-    : ["code-generation", "curriculum", "programme-curriculum"].includes(type)
+    : ["code-generation", "curriculum", "programme-curriculum", "lesson-review"].includes(type)
     ? "medium"
     : "low";
 
@@ -2770,7 +2438,7 @@ async function generateAIContentInner(
       isLongTask ? 22_000 : 14_000,
     );
 
-    if (groqResult?.text && groqResult.text.length >= MIN_CONTENT_CHARS) {
+    if (groqResult?.text && groqResult.text.length >= least) {
       if (type === "lesson-notes") {
         const clean = groqResult.text
           .replace(/^```(?:json|markdown)?\s*/i, "")
@@ -2842,7 +2510,7 @@ async function generateAIContentInner(
       isLongTask ? 20_000 : 12_000,
     );
 
-    if (cbResult?.text && cbResult.text.length >= MIN_CONTENT_CHARS) {
+    if (cbResult?.text && cbResult.text.length >= least) {
       if (type === "lesson-notes") {
         const clean = cbResult.text
           .replace(/^```(?:json|markdown)?\s*/i, "")
@@ -2913,7 +2581,7 @@ async function generateAIContentInner(
       isExamTask ? 32_000 : 18_000,
     );
 
-    if (cfResult?.text && cfResult.text.length >= MIN_CONTENT_CHARS) {
+    if (cfResult?.text && cfResult.text.length >= least) {
       if (type === "lesson-notes") {
         const clean = cfResult.text
           .replace(/^```(?:json|markdown)?\s*/i, "")
@@ -3030,7 +2698,7 @@ async function generateAIContentInner(
         const content = completion.content;
         // Same quality gate as the streaming path: a stub that parses is not
         // content, and the queue exists so a weak reply can be improved on.
-        if (content && content.length < MIN_CONTENT_CHARS) {
+        if (content && content.length < least) {
           recordModelFailure(modelId, 502);
           console.warn(
             `Model ${modelId} returned ${content.length} chars — below the content floor, trying the next model`

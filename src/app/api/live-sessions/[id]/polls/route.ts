@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { withApiProxy, type ApiContext } from '@/lib/api-wrapper';
 import { liveSessionService } from '@/services/live-session.service';
 import { AppError } from '@/lib/errors';
+import { classQuestions } from '@/lib/live-sessions/class-questions';
 import { withValidation } from '@/proxies/validation.proxy';
 import { createAdminClient } from '@/lib/supabase/admin';
 import {
@@ -15,6 +16,8 @@ const createPollSchema = z.object({
     question: z.string().min(3),
     pollType: z.enum(['poll', 'quiz']).default('poll'),
     allowMultiple: z.boolean().optional(),
+    /** Open it to the class at once. */
+    askNow: z.boolean().optional(),
     options: z.array(z.object({
         text: z.string().min(1),
         isCorrect: z.boolean().optional(),
@@ -32,15 +35,8 @@ async function getHandler(req: Request, ctx: ApiContext) {
     await requireLiveSessionAccess(admin, { id: ctx.user!.id, role: ctx.user!.role, school_id: ctx.user?.tenantId }, session);
     const canManage = await canManageLiveSession(admin, { id: ctx.user!.id, role: ctx.user!.role, school_id: ctx.user?.tenantId }, session);
 
-    const polls = await liveSessionService.listPolls(id);
-    const safePolls = canManage
-        ? polls
-        : polls.map((poll: any) => ({
-            ...poll,
-            options: (poll.options ?? []).map(({ is_correct, ...option }: any) => option),
-            live_session_poll_options: undefined,
-        }));
-    return NextResponse.json({ success: true, data: safePolls });
+    const { polls, answers } = await liveSessionService.listPolls(id);
+    return NextResponse.json({ success: true, data: classQuestions(polls, answers, { id: ctx.user!.id, manager: canManage }) });
 }
 
 async function postHandler(req: Request, ctx: ApiContext) {
@@ -62,7 +58,8 @@ async function postHandler(req: Request, ctx: ApiContext) {
         data!.pollType,
         data!.options.map((opt) => ({ text: opt.text, isCorrect: opt.isCorrect })),
         ctx.user?.id,
-        data!.allowMultiple ?? false
+        data!.allowMultiple ?? false,
+        data!.askNow ?? false,
     );
 
     return NextResponse.json({ success: true, data: poll }, { status: 201 });

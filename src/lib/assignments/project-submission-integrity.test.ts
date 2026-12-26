@@ -22,8 +22,8 @@ describe('project submission and grading integrity', () => {
   });
 
   it('keeps completeness guidance separate from an academic score', () => {
-    expect(project).toContain('Submission readiness');
-    expect(project).toContain('This is not a grade.');
+    expect(project).toContain('Is everything here?');
+    expect(project).toContain('It is not your mark.');
     expect(project).not.toContain('Auto-Grade Preview');
     expect(project).not.toContain('Submitted & auto-graded');
     expect(createProject).toContain('Guided Teacher Review');

@@ -24,7 +24,6 @@ export const PATH_LABELS: Record<string, string> = {
   '/dashboard/courses': 'Course Library',
   '/dashboard/lesson-plans': 'Class Plans',
   '/dashboard/lessons': 'Lesson Delivery',
-  '/dashboard/grading': 'Grading Queue',
   '/dashboard/grades': 'Mark work',
   '/dashboard/timetable': 'Timetable',
   '/dashboard/scheme-of-work': 'Scheme of Work',

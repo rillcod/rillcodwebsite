@@ -17,6 +17,8 @@ import MobileScrollStrip from '@/components/mobile/MobileScrollStrip';
 import { MOBILE_STICKY_ACTIONS_BOTTOM, MOBILE_TOUCH_BTN } from '@/components/mobile/mobile-styles';
 import { SparklesIcon } from '@/lib/icons';
 import { normalizeLessonType } from '@/lib/lessons/lesson-type';
+import { consumeJsonSSE } from '@/lib/http/json-sse';
+import { lessonForWriter, type LessonStory } from '@/lib/lessons/lesson-writing';
 import LessonPreviewModal from '@/features/lessons/components/LessonPreviewModal';
 import { AnimatePresence } from 'framer-motion';
 
@@ -82,6 +84,9 @@ export default function EditLessonPage() {
     const [aiMode, setAiMode] = useState<'academic' | 'project' | 'interactive'>('academic');
     const [aiGrade, setAiGrade] = useState('JSS1–SS3');
     const [lastModel, setLastModel] = useState<string | null>(null);
+    const [aiStatus, setAiStatus] = useState('');
+    /** Who the lesson is about. Kept with the lesson so the project, cards and next lessons know. */
+    const [story, setStory] = useState<LessonStory | null>(null);
     const [saveSuccess, setSaveSuccess] = useState(false);
     const [showPreview, setShowPreview] = useState(false);
 
@@ -197,7 +202,8 @@ export default function EditLessonPage() {
         setAiError(null);
         try {
             const selectedCourse = courses.find(c => c.id === form.course_id);
-            const res = await fetch('/api/ai/generate', {
+            // The page is told how it goes, so a careful lesson can take its time.
+            const res = await fetch('/api/ai/generate?stream=1', {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({
@@ -212,9 +218,16 @@ export default function EditLessonPage() {
                     programName: (selectedCourse as any)?.programs?.name || undefined,
                 }),
             });
-            const payload = await res.json();
-            if (!res.ok) throw new Error(payload.error);
+            if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error);
+            const payload: { data?: any; model?: string } = {};
+            await consumeJsonSSE<any>(res, (event) => {
+                if (event.status) setAiStatus(String(event.status));
+                if (event.error) throw new Error(String(event.error));
+                if (event.done) Object.assign(payload, { data: event.data, model: event.model });
+            });
+            if (!payload.data) throw new Error('The connection stopped before the lesson was finished. Please try again.');
             const d = payload.data;
+            setStory(d.story ?? null);
             if (payload.model) setLastModel(payload.model);
             setForm(prev => ({
                 ...prev,
@@ -257,6 +270,7 @@ export default function EditLessonPage() {
                     subject: selectedCourse?.title || undefined,
                     courseName: selectedCourse?.title || undefined,
                     programName: (selectedCourse as any)?.programs?.name || undefined,
+                    lessonSummary: lessonForWriter({ ...form, lesson_notes: '', metadata: { story: story ?? (lesson?.metadata as { story?: LessonStory } | null)?.story } }) || undefined,
                 }),
             });
             const payload = await res.json();
@@ -281,6 +295,7 @@ export default function EditLessonPage() {
                 ai_lesson_mode: aiMode,
                 ai_grade_level: aiGrade,
                 ...(lastModel ? { last_ai_model: lastModel } : {}),
+                ...(story && { story }),
             };
 
             const res = await fetch(`/api/lessons/${id}`, {
@@ -589,7 +604,7 @@ export default function EditLessonPage() {
                                     <div className="flex flex-col sm:flex-row gap-3">
                                         <button onClick={handleAiGenerate} disabled={aiGenerating}
                                             className={`${MOBILE_TOUCH_BTN} flex-1 bg-primary hover:bg-primary disabled:opacity-50 text-white text-[10px] font-black uppercase tracking-widest transition-all`}>
-                                            {aiGenerating ? <><div className="w-3 h-3 border-2 border-white border-t-transparent rounded-full animate-spin" /> Building...</> : <><SparklesIcon className="w-3.5 h-3.5" /> Draft lesson content</>}
+                                            {aiGenerating ? <><div className="w-3 h-3 border-2 border-white border-t-transparent rounded-full animate-spin" /> {aiStatus || 'Starting…'}</> : <><SparklesIcon className="w-3.5 h-3.5" /> Draft lesson content</>}
                                         </button>
                                         <button onClick={handleGenerateNotesOnly} disabled={aiGenerating}
                                             className={`${MOBILE_TOUCH_BTN} flex-1 bg-card border border-border hover:border-primary/40 disabled:opacity-50 text-foreground text-[10px] font-black uppercase tracking-widest transition-all`}>
@@ -639,7 +654,7 @@ export default function EditLessonPage() {
                                     ) : (
                                         <SparklesIcon className="w-3 h-3" />
                                     )}
-                                    {aiGenerating ? 'GENERATING...' : 'Draft with AI'}
+                                    {aiGenerating ? (aiStatus || 'Starting…') : 'Draft with AI'}
                                 </button>
                             </div>
 

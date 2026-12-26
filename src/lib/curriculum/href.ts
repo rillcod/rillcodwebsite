@@ -79,20 +79,52 @@ export function buildTimingHref(args: { courseId?: string | null; releaseId?: st
 export function buildClassTeachingHref(args: {
   classId: string;
   courseId?: string | null;
+  /** Opens this week of the class plan. */
+  week?: number | null;
+  session?: number | null;
 }): string {
   return withQuery(`/dashboard/classes/${args.classId}`, {
     operation: "teaching",
     course_id: args.courseId,
+    week: args.week,
+    session: args.week ? args.session : null,
+  });
+}
+
+/** Set up a live class for one week of a class plan. */
+export function buildLiveSessionHref(args: {
+  title: string;
+  classId: string;
+  courseId?: string | null;
+  schoolId?: string | null;
+  lessonPlanId?: string | null;
+  lessonId?: string | null;
+  week: number;
+  session?: number | null;
+}): string {
+  return withQuery("/dashboard/live-sessions", {
+    create: 1,
+    title: args.title,
+    school_id: args.schoolId,
+    notes: JSON.stringify({
+      class_id: args.classId,
+      course_id: args.courseId ?? null,
+      lesson_plan_id: args.lessonPlanId ?? null,
+      week: args.week,
+      session: args.session ?? null,
+      lesson_id: args.lessonId ?? null,
+    }),
   });
 }
 
 /** Open the scheme of work on one class, so Back and shared links return to the same place. */
-export function buildSchemeHref(args: { schoolId?: string | null; classId?: string | null; planId?: string | null; term?: string | null } = {}): string {
+export function buildSchemeHref(args: { schoolId?: string | null; classId?: string | null; planId?: string | null; term?: string | null; book?: boolean } = {}): string {
   return withQuery("/dashboard/scheme-of-work", {
     school: args.schoolId,
     term: args.term,
     class: args.classId,
     plan: args.planId,
+    open: args.book ? "book" : null,
   });
 }
 
@@ -168,8 +200,10 @@ export function buildFlashcardsHref(
     autoGenerate?: boolean;
   } = {}
 ): string {
-  return withQuery("/dashboard/flashcards", {
-    deckId: args.deckId,
+  // A deck that is there opens on its own page. Only a new deck needs the builder.
+  const ready = args.deckId && !args.autoGenerate;
+  return withQuery(ready ? `/dashboard/flashcards/${args.deckId}` : "/dashboard/flashcards", {
+    deckId: ready ? null : args.deckId,
     return_class_id: args.classId,
     course_id: args.courseId,
     lesson_id: args.lessonId,

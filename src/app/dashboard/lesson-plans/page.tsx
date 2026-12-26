@@ -847,7 +847,7 @@ function LessonPlansPageInner() {
         const j = await res.json();
         throw new Error(j.error);
       }
-      toast.success("Lesson plan deleted");
+      toast.success("Class plan deleted");
       setPlanToDelete(null);
       setDeleteId(null);
       load();
@@ -909,7 +909,7 @@ function LessonPlansPageInner() {
         const j = await res.json();
         throw new Error(j.error);
       }
-      toast.success("Lesson plan updated");
+      toast.success("Class plan saved");
       setEditingPlan(null);
       load();
     } catch (e: any) {

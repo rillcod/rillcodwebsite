@@ -132,7 +132,7 @@ export function ClassAssessmentResultsHub({
               className="inline-flex min-h-10 w-full items-center justify-center gap-1.5 rounded-xl bg-emerald-700 hover:bg-emerald-800 px-3.5 py-2 text-xs font-black text-white shadow-sm transition-colors touch-manipulation"
             >
               <AcademicCapIcon className="h-4 w-4 shrink-0" />
-              <span>{awaitingReviewCount > 0 ? `Mark Work Now (${awaitingReviewCount})` : 'Open Gradebook'}</span>
+              <span>{awaitingReviewCount > 0 ? `Mark Work Now (${awaitingReviewCount})` : 'Open Mark work'}</span>
             </Link>
           )}
         </div>
@@ -322,15 +322,6 @@ export function ClassAssessmentResultsHub({
               </p>
             </div>
             <div className="flex flex-wrap items-center gap-2">
-              {students.length > 0 && (
-                <button
-                  type="button"
-                  onClick={onPrintBlankSheet}
-                  className="inline-flex min-h-9 items-center gap-1.5 rounded-xl border border-border bg-card px-3 py-1.5 text-[11px] font-black text-foreground hover:border-primary/40"
-                >
-                  <PrinterIcon className="h-3.5 w-3.5 text-primary" /> Blank Paper Sheet
-                </button>
-              )}
               {isAdmin && schoolId && onToggleHostPapers && (
                 <button
                   type="button"

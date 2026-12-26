@@ -4,6 +4,7 @@ import Link from 'next/link';
 import { useCallback, useEffect, useState } from 'react';
 import { savePart, type Scheme } from '@/components/curriculum/TermSchemeView';
 import { LessonGuide } from '@/components/curriculum/LessonGuide';
+import { WeekStrip } from '@/components/classes/WeekStrip';
 import { TeamTicks } from '@/components/teams/TeamTicks';
 import { lessonToRecord, nextLesson, schemeCoverage } from '@/lib/academic/term-scheme';
 import { buildSchemeHref } from '@/lib/curriculum/href';
@@ -43,7 +44,7 @@ export function useClassTopics(classId: string, termId: string | null | undefine
 const BUTTON = 'inline-flex min-h-11 touch-manipulation items-center justify-center rounded-xl px-4 text-sm font-semibold disabled:opacity-50';
 
 /** Asked right after the register is saved, so the scheme is ticked where the lesson is recorded. */
-export function TaughtInLesson({ topics, classId, sessionId }: { topics: ClassTopics; classId: string; sessionId: string }) {
+export function TaughtInLesson({ topics, classId, sessionId, askedWeek }: { topics: ClassTopics; classId: string; sessionId: string; /** The week of the class plan this register was opened from. */ askedWeek?: number | null }) {
   const [picked, setPicked] = useState('');
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
@@ -70,7 +71,8 @@ export function TaughtInLesson({ topics, classId, sessionId }: { topics: ClassTo
       value: `${scheme.id}:${item.week}`, planId: scheme.id, week: item.week, text: `Week ${item.week}: ${item.topic}${item.taught ? ' (taught)' : ''}`,
     })),
   ];
-  const first = owed.length ? `${owed[0].planId}:${owed[0].week}` : week === null ? '' : `${scheme.id}:${week}`;
+  const asked = askedWeek && scheme.weeks.some((item) => item.week === askedWeek && !item.taught) ? `${scheme.id}:${askedWeek}` : '';
+  const first = asked || owed.length ? asked || `${owed[0].planId}:${owed[0].week}` : week === null ? '' : `${scheme.id}:${week}`;
   const choice = choices.find((item) => item.value === (picked || first));
   const lesson = choice?.planId === scheme.id ? nextLesson(held, choice.week, sessions) : 1;
   const shown = choice?.planId === scheme.id ? scheme.weeks.find((item) => item.week === choice.week) : undefined;
@@ -105,6 +107,7 @@ export function TaughtInLesson({ topics, classId, sessionId }: { topics: ClassTo
           <p className="break-words leading-6"><strong>Taught in this lesson:</strong> week {recorded.week}, {topicOf(recorded.week)}{sessions > 1 ? ` (lesson ${recorded.session} of ${sessions})` : ''}.</p>
           {next && <p className="break-words leading-6">Next lesson: {next.topic}.</p>}
           <button type="button" disabled={busy} onClick={() => void save(scheme.id, recorded.week, recorded.session, false)} className="min-h-11 font-semibold text-primary disabled:opacity-50">That is not right</button>
+          <WeekStrip kind="plan" id={scheme.id} at={{ week: recorded.week, session: recorded.session }} />
           <TeamTicks classId={classId} planId={scheme.id} week={recorded.week} />
         </>
       ) : choices.length > 0 && (

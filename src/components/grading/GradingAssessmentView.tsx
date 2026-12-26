@@ -98,11 +98,13 @@ export function GradingAssessmentView({
         <section className="rounded-2xl border border-primary/20 bg-primary/5 p-5">
           <p className="text-[10px] font-black uppercase tracking-widest text-primary">Assignment Prompt &amp; Brief</p>
           <h3 className="mt-1 text-base font-black text-foreground">{assignmentTitle}</h3>
+          {studentName && (
           <p className="mt-1 text-xs text-muted-foreground">
-            {studentName ?? 'Student'}
+            {studentName}
             {studentEmail ? ` · ${studentEmail}` : ''}
             {submittedAt ? ` · Submitted ${new Date(submittedAt).toLocaleString()}` : ''}
           </p>
+          )}
 
           {brief ? (
             <div className="mt-3 max-h-56 overflow-y-auto rounded-xl border border-border bg-card p-4">

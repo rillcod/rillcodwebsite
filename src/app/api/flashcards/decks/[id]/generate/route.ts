@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { HOUSE } from "@/lib/lessons/lesson-writing";
 import { createClient } from '@/lib/supabase/server';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { geminiGenerateText } from '@/lib/gemini/client';
@@ -48,11 +49,11 @@ Return a JSON object with this exact shape:
 RULES:
 - Generate EXACTLY ${count} cards — no more, no less.
 - Cards must directly test knowledge of "${topic}".
-- "Christian STEM & Local African Integration": We are a Christian academy. Creatively weave Christian concepts, Biblical analogies (Noah's Ark database, Joshua's Jericho loops, Moses' rod variables, David's coordinates, Tower of Babel protocols), and local African/Nigerian tech scenarios (OPay fintech USSD, Northern smart agriculture, Lagos transit systems) into card questions, answers, and tags. Use local names like Chioma, Kofi, Tunde, Musa.
 - front: concise question or prompt (max 20 words).
 - back: clear answer with enough context to be self-explanatory (1-3 sentences).
-- Vary question types: definitions, applications, comparisons, code output, true/false reasoning.
-- British English throughout.`;
+- Mix them: what a word means, what a line of code shows, what is wrong here, when to use it.
+- A card can be understood without the lesson beside it. Put code in the question when the question is about code.
+${HOUSE}`;
 }
 
 // POST /api/flashcards/decks/[id]/generate - AI generate flashcards

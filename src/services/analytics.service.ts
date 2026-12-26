@@ -2,14 +2,6 @@ import { allRows } from '@/lib/supabase/fetch-all-rows';
 import { createClient } from '@/lib/supabase/server';
 import { AppError } from '@/lib/errors';
 
-export type AtRiskSignal = 'no_login' | 'low_attendance' | 'overdue_assignments';
-
-export interface AtRiskStudent {
-  portal_user_id: string;
-  full_name: string;
-  triggered_signals: AtRiskSignal[];
-}
-
 export class AnalyticsService {
     async trackEvent(userId: string, eventType: string, metadata: any = {}) {
         const supabase = await createClient();
@@ -83,29 +75,6 @@ export class AnalyticsService {
             avgExamScore: examAvg || 0,
             avgAssignmentGrade: assignmentAvg || 0
         };
-    }
-
-    /**
-     * Returns at-risk students using the new get_at_risk_students RPC that
-     * returns triggered_signals JSONB (Req 5.1–5.3).
-     *
-     * @param schoolId  Required — scope to a specific school.
-     * @param classId   Optional — further scope to a specific class (teacher view).
-     */
-    async getAtRiskStudents(schoolId: string, classId?: string): Promise<AtRiskStudent[]> {
-        const supabase = await createClient();
-        const { data, error } = await supabase.rpc('get_at_risk_students', {
-            p_school_id: schoolId,
-            ...(classId ? { p_class_id: classId } : {}),
-        });
-
-        if (error) throw new AppError(error.message, 500);
-
-        return (data ?? []).map((row: any) => ({
-            portal_user_id: row.portal_user_id,
-            full_name: row.full_name,
-            triggered_signals: (row.triggered_signals ?? []) as AtRiskSignal[],
-        }));
     }
 
     async generateStudentReport(studentId: string) {

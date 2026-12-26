@@ -45,7 +45,7 @@ describe("curriculum to class-plan workflow UX", () => {
     }
     expect(classWorkspace).toContain("Let assistant fill");
     expect(classWorkspace).toContain("Share this complete package?");
-    expect(classWorkspace).toContain("View full teaching order");
+    expect(classWorkspace).toContain("isExpanded && (");
     expect(classWorkspace).toContain("Ready for review");
     expect(classWorkspace).toContain("<ConfirmModal");
     expect(classWorkspace).not.toContain("nextActionInView");

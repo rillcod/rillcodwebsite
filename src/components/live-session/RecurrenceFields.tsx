@@ -67,7 +67,7 @@ export default function RecurrenceFields({
     : null;
 
   return (
-    <div className="border border-white/10 bg-white/[0.02] p-5 space-y-5">
+    <div className="rounded-2xl border border-border p-4 space-y-5">
       <label className="flex items-start gap-3 cursor-pointer">
         <input
           type="checkbox"
@@ -76,11 +76,11 @@ export default function RecurrenceFields({
           className="mt-0.5 w-4 h-4 accent-emerald-500 shrink-0"
         />
         <span>
-          <span className="block text-[10px] font-black text-foreground uppercase tracking-widest">
+          <span className="block text-sm font-semibold text-foreground">
             Repeat this class
           </span>
-          <span className="block text-[10px] text-muted-foreground mt-1">
-            Create the whole timetable once — the app keeps the calendar filled and reminds everyone.
+          <span className="block text-xs text-muted-foreground mt-1">
+            Set it once. Every class is added and learners are reminded.
           </span>
         </span>
       </label>
@@ -98,10 +98,10 @@ export default function RecurrenceFields({
                     type="button"
                     onClick={() => toggleDay(day)}
                     aria-pressed={on}
-                    className={`w-11 h-11 text-[10px] font-black uppercase tracking-wider border transition-all ${
+                    className={`w-11 h-11 text-sm font-semibold border transition-all ${
                       on
-                        ? 'bg-emerald-600 border-emerald-500 text-white'
-                        : 'bg-white/[0.03] border-white/10 text-muted-foreground hover:border-white/30'
+                        ? 'rounded-xl bg-emerald-600 border-emerald-500 text-white'
+                        : 'rounded-xl bg-card border-border text-muted-foreground hover:border-primary/40'
                     }`}
                   >
                     {label.slice(0, 2)}
@@ -111,22 +111,22 @@ export default function RecurrenceFields({
             </div>
             <div className="flex flex-wrap gap-3 mt-2.5">
               <button type="button" onClick={() => set('weekdays', [1, 2, 3, 4, 5])}
-                className="text-[9px] font-black uppercase tracking-widest text-primary hover:underline">
+                className="text-sm font-semibold text-primary hover:underline">
                 Weekdays
               </button>
               <button type="button" onClick={() => set('weekdays', [0, 1, 2, 3, 4, 5, 6])}
-                className="text-[9px] font-black uppercase tracking-widest text-primary hover:underline">
+                className="text-sm font-semibold text-primary hover:underline">
                 Every day
               </button>
               {value.weekdays.length > 0 && (
                 <button type="button" onClick={() => set('weekdays', [])}
-                  className="text-[9px] font-black uppercase tracking-widest text-muted-foreground hover:underline">
+                  className="text-sm font-semibold text-muted-foreground hover:underline">
                   Clear
                 </button>
               )}
             </div>
             {summary && (
-              <p className="mt-3 text-[10px] font-bold text-emerald-600 dark:text-emerald-400">
+              <p className="mt-3 text-xs font-bold text-emerald-600 dark:text-emerald-400">
                 {summary} · {durationMinutes} min each
               </p>
             )}
@@ -136,17 +136,17 @@ export default function RecurrenceFields({
             <label className={labelCls}>Runs until <span className="text-primary">*</span></label>
             <div className="flex flex-wrap gap-2 mb-3">
               {([
-                ['term', 'End of academic term'],
-                ['custom', 'Custom dates (special programme)'],
+                ['term', 'To the end of the term'],
+                ['custom', 'My own dates'],
               ] as const).map(([key, label]) => (
                 <button
                   key={key}
                   type="button"
                   onClick={() => set('boundary', key)}
-                  className={`px-3 py-2 text-[9px] font-black uppercase tracking-widest border transition-all ${
+                  className={`px-3 py-2 text-sm font-semibold border transition-all ${
                     value.boundary === key
-                      ? 'bg-primary/15 border-primary/50 text-primary'
-                      : 'bg-white/[0.03] border-white/10 text-muted-foreground hover:border-white/30'
+                      ? 'rounded-xl bg-primary/15 border-primary/50 text-primary'
+                      : 'rounded-xl bg-card border-border text-muted-foreground hover:border-primary/40'
                   }`}
                 >
                   {label}
@@ -159,18 +159,18 @@ export default function RecurrenceFields({
                 <select
                   value={value.term_id}
                   onChange={(e) => set('term_id', e.target.value)}
-                  className={`${fieldCls} appearance-none`}
+                  className={`${fieldCls}`}
                 >
-                  <option value="" className="bg-[#0a0a0a]">Select a term…</option>
+                  <option value="">Select a term…</option>
                   {terms.map((t) => (
-                    <option key={t.id} value={t.id} className="bg-[#0a0a0a]">
+                    <option key={t.id} value={t.id}>
                       {t.academic_year} · {t.term_label}
                       {t.end_date ? ` (ends ${t.end_date})` : ''}
                     </option>
                   ))}
                 </select>
                 {selectedTerm?.end_date && (
-                  <p className="mt-2 text-[10px] text-muted-foreground">
+                  <p className="mt-2 text-xs text-muted-foreground">
                     Classes will be created up to {selectedTerm.end_date}. A new term needs a new series.
                   </p>
                 )}
@@ -180,18 +180,18 @@ export default function RecurrenceFields({
                 <div>
                   <label className={labelCls}>First class</label>
                   <input type="date" value={value.starts_on} onChange={(e) => set('starts_on', e.target.value)}
-                    className={`${fieldCls} [color-scheme:dark]`} />
+                    className={`${fieldCls}`} />
                 </div>
                 <div>
                   <label className={labelCls}>Last class <span className="text-primary">*</span></label>
                   <input type="date" value={value.ends_on} onChange={(e) => set('ends_on', e.target.value)}
-                    className={`${fieldCls} [color-scheme:dark]`} />
+                    className={`${fieldCls}`} />
                 </div>
               </div>
             )}
           </div>
 
-          <label className="flex items-start gap-3 cursor-pointer border-t border-white/5 pt-4">
+          <label className="flex items-start gap-3 cursor-pointer border-t border-border pt-4">
             <input
               type="checkbox"
               checked={value.notify_parents}
@@ -199,10 +199,10 @@ export default function RecurrenceFields({
               className="mt-0.5 w-4 h-4 accent-emerald-500 shrink-0"
             />
             <span>
-              <span className="block text-[10px] font-black text-foreground uppercase tracking-widest">
+              <span className="block text-sm font-semibold text-foreground">
                 Also remind linked parents
               </span>
-              <span className="block text-[10px] text-muted-foreground mt-1">
+              <span className="block text-xs text-muted-foreground mt-1">
                 Parents linked to a student in this class get the 15-minute reminder too.
                 They can mute it in their own notification settings.
               </span>

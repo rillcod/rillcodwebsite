@@ -1,7 +1,6 @@
 import { NextResponse } from 'next/server';
 import { withApiProxy, type ApiContext } from '@/lib/api-wrapper';
 import { AppError } from '@/lib/errors';
-import { createClient } from '@/lib/supabase/server';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { requireLiveSessionManager } from '@/lib/live-sessions/authz';
 
@@ -25,26 +24,25 @@ async function requirePollManager(ctx: ApiContext) {
         ? (poll as any).live_sessions[0]
         : (poll as any).live_sessions;
     await requireLiveSessionManager(admin, { id: ctx.user!.id, role: ctx.user!.role, school_id: ctx.user?.tenantId }, session);
-    return { pollId };
+    return { pollId, admin };
 }
 
 // PATCH /api/live-sessions/[id]/polls/[pollId] — update poll status (draft→live→closed)
 async function patchHandler(req: Request, ctx: ApiContext) {
-    const { pollId } = await requirePollManager(ctx);
+    const { pollId, admin } = await requirePollManager(ctx);
 
     const body = await (req as any).json();
     const { status } = body;
     if (!['draft', 'live', 'closed'].includes(status))
         throw new AppError('Invalid status', 400);
 
-    const supabase = await createClient();
     const updates = { 
         status,
         ...(status === 'live' && { started_at: new Date().toISOString() }),
         ...(status === 'closed' && { ended_at: new Date().toISOString() })
     };
 
-    const { data, error } = await supabase
+    const { data, error } = await admin
         .from('live_session_polls')
         .update(updates)
         .eq('id', pollId)
@@ -57,10 +55,9 @@ async function patchHandler(req: Request, ctx: ApiContext) {
 
 // DELETE /api/live-sessions/[id]/polls/[pollId]
 async function deleteHandler(req: Request, ctx: ApiContext) {
-    const { pollId } = await requirePollManager(ctx);
+    const { pollId, admin } = await requirePollManager(ctx);
 
-    const supabase = await createClient();
-    const { error } = await supabase
+    const { error } = await admin
         .from('live_session_polls')
         .delete()
         .eq('id', pollId);

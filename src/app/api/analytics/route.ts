@@ -22,4 +22,4 @@ async function getCohortAnalyticsHandler(req: Request, ctx: ApiContext) {
 }
 
 export const POST = (req: any, ctx: any) => withApiProxy(postTrackHandler)(req, ctx);
-export const GET = (req: any, ctx: any) => withApiProxy(getCohortAnalyticsHandler)(req, ctx);
+export const GET = (req: any, ctx: any) => withApiProxy(getCohortAnalyticsHandler, { roles: ['admin'] })(req, ctx);

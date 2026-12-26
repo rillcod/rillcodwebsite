@@ -117,6 +117,7 @@
     "html-to-image": "^1.11.13",
     "html2canvas": "^1.4.1",
     "jose": "^5.10.0",
+    "jsonrepair": "^3.15.0",
     "jspdf": "^4.2.0",
     "jspdf-autotable": "^5.0.7",
     "livekit-client": "^2.18.4",

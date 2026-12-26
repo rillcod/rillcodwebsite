@@ -481,12 +481,7 @@ export default function DashboardNavigation() {
             icon: CommandLineIcon,
           },
           {
-            name: "Grading Queue",
-            href: "/dashboard/grading",
-            icon: ClipboardDocumentCheckIcon,
-          },
-          {
-            name: "Gradebook & Reports",
+            name: "Mark work",
             href: "/dashboard/grades",
             icon: ChartBarIcon,
           },

@@ -1647,7 +1647,7 @@ export default function LessonPlanDetailPage() {
       });
       const j = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(j.error || "Failed to activate schedule");
-      toast.success("Term scheduler activated for this lesson plan.");
+      toast.success("The weeks of this class plan now open by themselves.");
       load();
     } catch (err: unknown) {
       toast.error(
@@ -1722,7 +1722,7 @@ export default function LessonPlanDetailPage() {
       );
     } catch {
       setClassLoadError(
-        "Class options could not be loaded. The lesson plan is unchanged."
+        "Class options could not be loaded. The class plan is unchanged."
       );
     } finally {
       setClassesLoading(false);
@@ -1939,7 +1939,7 @@ export default function LessonPlanDetailPage() {
     {
       step: "05",
       title: "Plan Ops",
-      detail: "Write route into the lesson plan and keep execution controlled.",
+      detail: "Put the route into the class plan.",
       state: "live",
     },
     {
@@ -3345,7 +3345,7 @@ export default function LessonPlanDetailPage() {
                               ))}
                               {operations.audit.timeline.length === 0 && (
                                 <p className="text-sm text-card-foreground/55">
-                                  No audit activity for this lesson plan yet.
+                                  No changes to this class plan yet.
                                 </p>
                               )}
                             </div>

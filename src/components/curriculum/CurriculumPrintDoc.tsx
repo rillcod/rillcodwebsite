@@ -102,7 +102,7 @@ function termLabel(n: number): string {
 }
 
 function weekTypeLabel(type: ActiveWeek['type']): string {
-  return type === 'lesson' ? 'Lesson Plan' : type === 'assessment' ? 'Assessment Plan' : 'Examination Plan';
+  return type === 'lesson' ? 'Lesson' : type === 'assessment' ? 'Assessment Plan' : 'Examination Plan';
 }
 
 function mins(m?: number): string {

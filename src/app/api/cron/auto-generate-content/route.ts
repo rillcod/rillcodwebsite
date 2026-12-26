@@ -40,6 +40,8 @@ import {
   keepRillcodTeachingWeeks,
 } from '@/lib/academic/school-programme-standing';
 import { weekIsCustomised } from '@/lib/academic/plan-from-release';
+import { writeLessonNotes } from '@/lib/ai/generate-core';
+import { writtenBySystem } from '@/lib/lessons/lesson-writing';
 import { ensureGenerationPlanReady } from '@/lib/academic/generation-plan-state';
 
 export const dynamic = 'force-dynamic';
@@ -515,7 +517,20 @@ async function handleRequest(req: NextRequest) {
     }
   }
 
+  // A lesson whose notes could not be written that day gets them now, from the lesson as it stands.
+  let notesWritten = 0;
+  for (const lesson of (lessonResult.data ?? []) as any[]) {
+    if (Date.now() > DEADLINE - 20_000 || notesWritten >= 2) break;
+    if (lesson.lesson_notes?.trim() || (lesson.content_layout?.length ?? 0) < 4 || !writtenBySystem(lesson.metadata)) continue;
+    const notes = await writeLessonNotes(lesson, { again: false });
+    if (!notes) break;
+    const { error: notSaved } = await db.from('lessons').update({ lesson_notes: notes }).eq('id', lesson.id).or('lesson_notes.is.null,lesson_notes.eq.');
+    if (notSaved) console.error('[auto-generate-content] notes:', notSaved.message);
+    else notesWritten++;
+  }
+
   return NextResponse.json({
+    notes_written: notesWritten,
     interrupted_runs_recovered: interruptedRunsRecovered,
     processed: results.filter((r) => r.status === 'ok').length,
     failed: results.filter((r) => r.status === 'error').length,

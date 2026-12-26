@@ -10,6 +10,7 @@ import {
   ChevronLeftIcon, ChevronRightIcon, PlusIcon, ArrowDownTrayIcon,
 } from '@/lib/icons';
 import Link from 'next/link';
+import { WeekStrip } from '@/components/classes/WeekStrip';
 import { motion, AnimatePresence } from 'framer-motion';
 import { toast } from 'sonner';
 import EnhancedFlashcardBuilder from '@/components/flashcards/EnhancedFlashcardBuilder';
@@ -459,6 +460,8 @@ export default function FlashcardDeckPage() {
   return (
     <div className="min-h-screen bg-background text-foreground mobile-page-root">
       <div className="max-w-6xl mx-auto px-4 py-6 sm:py-8 space-y-6">
+
+        <WeekStrip kind="cards" id={deckId} current="cards" />
 
         {/* Header */}
         <div className="flex flex-col sm:flex-row sm:items-center gap-4">

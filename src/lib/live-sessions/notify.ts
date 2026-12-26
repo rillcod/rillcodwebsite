@@ -3,35 +3,37 @@ import { createAdminClient } from '@/lib/supabase/admin';
 import { notificationsService } from '@/services/notifications.service';
 import { sendPushNotification } from '@/lib/push';
 import { SMTP_FROM_EMAIL } from '@/config/brand';
+import { parseLiveTeachingLink } from '@/lib/live-sessions/teaching-delivery';
 
-type Recipient = { id: string; email: string; full_name: string };
+type Recipient = { id: string; email: string | null; full_name: string };
+type Audience = { program_id?: string | null; school_id?: string | null; notes?: string | null };
 
-// Resolve the students a live session targets: by programme enrolment, else by school.
-// Shared by both the "scheduled" and "live" notifications so the audience logic lives once.
-export async function resolveSessionStudents(session: { program_id?: string | null; school_id?: string | null }): Promise<Recipient[]> {
+/**
+ * The learners a live class is for: its own class when it belongs to a class plan, else
+ * the programme (kept to the school when a school is set), else the school. One rule for
+ * the "planned", "15 minutes" and "live now" notices.
+ */
+export async function resolveSessionStudents(session: Audience): Promise<Recipient[]> {
   const db = createAdminClient() as any;
-  if (session.program_id) {
+  const link = parseLiveTeachingLink(session.notes);
+  if (!link && session.program_id) {
     const { data: enrollments } = await allRows(db
       .from('enrollments')
-      .select('user_id, portal_users!enrollments_user_id_fkey(id, email, full_name)')
+      .select('user_id, portal_users!enrollments_user_id_fkey(id, email, full_name, school_id)')
       .eq('program_id', session.program_id)
       .eq('status', 'active'));
     return (enrollments ?? [])
-      .map((e: { portal_users?: Recipient | Recipient[] | null }) =>
-        Array.isArray(e.portal_users) ? e.portal_users[0] : e.portal_users,
-      )
-      .filter((u: Recipient | null | undefined): u is Recipient => !!(u?.id && u?.email));
+      .map((e: any) => (Array.isArray(e.portal_users) ? e.portal_users[0] : e.portal_users))
+      .filter((u: any) => u?.id && (!session.school_id || !u.school_id || u.school_id === session.school_id));
   }
-  if (session.school_id) {
-    const { data: users } = await allRows(db
-      .from('portal_users')
-      .select('id, email, full_name')
-      .eq('school_id', session.school_id)
-      .eq('role', 'student')
-      .eq('is_active', true));
-    return (users ?? []).filter((u: any) => u?.id && u?.email);
-  }
-  return [];
+  if (!link && !session.school_id) return [];
+  const { data: users } = await allRows(db
+    .from('portal_users')
+    .select('id, email, full_name')
+    .eq(link ? 'class_id' : 'school_id', link ? link.classId : session.school_id)
+    .eq('role', 'student')
+    .eq('is_active', true));
+  return (users ?? []).filter((u: any) => u?.id);
 }
 
 function buildScheduledEmail({ name, title, when, dashUrl }: { name: string; title: string; when: string; dashUrl: string }) {
@@ -65,6 +67,7 @@ export async function notifySessionScheduled(session: {
   scheduled_at: string;
   program_id?: string | null;
   school_id?: string | null;
+  notes?: string | null;
 }): Promise<void> {
   try {
     if (!session?.scheduled_at) return;
@@ -78,6 +81,7 @@ export async function notifySessionScheduled(session: {
     const dashUrl = `${process.env.NEXT_PUBLIC_APP_URL}/dashboard/live-sessions`;
 
     for (const user of recipients) {
+      if (!user.email) continue;
       notificationsService.sendEmail(user.id, {
         to: user.email,
         subject: `📅 New Session Scheduled: ${session.title}`,
@@ -122,13 +126,15 @@ export async function notifySessionLive(session: {
   session_url?: string | null;
   program_id?: string | null;
   school_id?: string | null;
+  notes?: string | null;
 }): Promise<void> {
   try {
     const recipients = await resolveSessionStudents(session);
     if (recipients.length === 0) return;
 
     const joinUrl = `${process.env.NEXT_PUBLIC_APP_URL}/dashboard/live-sessions`;
-    const sessionUrl = session.session_url || joinUrl;
+    // Our own classroom has no web address of its own; it opens from the live classes page.
+    const sessionUrl = /^https?:/i.test(session.session_url ?? '') ? session.session_url! : joinUrl;
 
     for (const user of recipients) {
       await notificationsService.logNotification(
@@ -142,7 +148,7 @@ export async function notifySessionLive(session: {
         body: `"${session.title}" has started. Tap to join.`,
         url: joinUrl,
       });
-      notificationsService.sendEmail(user.id, {
+      if (user.email) notificationsService.sendEmail(user.id, {
         to: user.email,
         subject: `🔴 Live Now: ${session.title}`,
         html: buildLiveEmail({ name: user.full_name, title: session.title, joinUrl: sessionUrl }),

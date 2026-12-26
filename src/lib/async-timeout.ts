@@ -146,7 +146,10 @@ export async function fetchJsonWithTimeout<T extends Record<string, unknown>>(
     const res = await apiFetch(url, { cache: 'no-store', ...init, signal: controller.signal });
     if (!res.ok) return fallback;
     const data = await parseJsonResponse<T>(res);
-    return { ...fallback, ...data };
+    // The fallback's error text belongs to a failed call. Kept on a good answer, it hid every paper on the marking page.
+    const defaults: Record<string, unknown> = { ...fallback };
+    if (defaults.error) delete defaults.error;
+    return { ...defaults, ...data } as T;
   } catch (err) {
     console.warn(`[timeout] ${label} failed`, err);
     return fallback;

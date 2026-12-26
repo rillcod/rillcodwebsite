@@ -6,11 +6,13 @@ import {
   useEffect,
   useCallback,
   useMemo,
+  useRef,
   Fragment,
 } from "react";
 import { useParams, useRouter, useSearchParams } from "next/navigation";
 import { fileKind } from "@/lib/files/file-kind";
 import Link from "next/link";
+import { WeekStrip } from "@/components/classes/WeekStrip";
 import { useAuth } from "@/contexts/auth-context";
 import { createClient } from "@/lib/supabase/client";
 import {
@@ -56,6 +58,15 @@ import AIMarkdown from "@/components/ai/AIMarkdown";
 import ReadAloud from "@/components/ai/ReadAloud";
 import remarkGfm from "remark-gfm";
 import IntegratedCodeRunner from "@/components/studio/IntegratedCodeRunner";
+import { ScratchStage } from "@/components/studio/WatchItRun";
+import { LessonPicture } from "@/components/lessons/LessonPicture";
+import { HomePractice, NewWords, Part, Remember, Steps } from "@/components/lessons/LessonParts";
+import { keepCode } from "@/lib/lessons/notes-parts";
+import { LessonNotes } from "@/components/lessons/LessonNotes";
+import { HappeningNow, StorySource } from "@/components/lessons/HappeningNow";
+import { lessonSpeech } from "@/lib/ai/lesson-speech";
+import { lessonForWriter, lessonToRead, writtenBySystem } from "@/lib/lessons/lesson-writing";
+import { lessonSteps, stepsProgress } from "@/lib/learning/lesson-steps";
 import MobileScrollStrip from "@/components/mobile/MobileScrollStrip";
 import { MOBILE_TOUCH_BTN } from "@/components/mobile/mobile-styles";
 import VideoPlayer from "@/components/media/VideoPlayer";
@@ -168,12 +179,12 @@ function InAppViewer({
               <ChevronRightIcon className="w-6 h-6 rotate-180" />
             </button>
             <div>
-              <h3 className="font-black text-foreground tracking-tight text-lg">
+              <h3 className="font-bold text-foreground tracking-tight text-lg">
                 {item.title}
               </h3>
               <div className="flex items-center gap-2">
                 <div className="w-1.5 h-1.5 rounded-full bg-primary animate-pulse" />
-                <p className="text-[9px] font-black text-muted-foreground uppercase tracking-[0.2em]">
+                <p className="text-xs font-bold text-muted-foreground ">
                   {item.content_type || "Resource"} •{" "}
                   {item.subject || "Academic Asset"}
                 </p>
@@ -216,7 +227,7 @@ function InAppViewer({
             <div className="absolute inset-0 flex items-center justify-center z-20">
               <div className="flex flex-col items-center gap-4">
                 <div className="w-12 h-12 border-4 border-primary border-t-transparent rounded-full animate-spin shadow-[0_0_20px_rgba(234,88,12,0.5)]" />
-                <p className="text-[10px] font-black text-muted-foreground uppercase tracking-[0.3em]">
+                <p className="text-xs font-bold text-muted-foreground ">
                   Loading Neural Stream...
                 </p>
               </div>
@@ -234,7 +245,7 @@ function InAppViewer({
                   <PresentationChartBarIcon className="w-10 h-10 text-primary" />
                 </div>
                 <div>
-                  <h4 className="text-2xl font-black text-foreground tracking-tight">
+                  <h4 className="text-2xl font-bold text-foreground tracking-tight">
                     PowerPoint Presentation
                   </h4>
                   <p className="text-sm text-muted-foreground mt-3 leading-relaxed">
@@ -254,7 +265,7 @@ function InAppViewer({
                     download
                     target="_blank"
                     rel="noopener noreferrer"
-                    className="inline-flex items-center justify-center gap-3 px-10 py-4 bg-primary text-white text-[10px] font-black uppercase tracking-[0.2em] rounded-3xl shadow-[0_20px_40px_rgba(234,88,12,0.3)] hover:-translate-y-1 transition-all"
+                    className="inline-flex items-center justify-center gap-3 px-10 py-4 bg-primary text-white text-xs font-bold rounded-3xl shadow-[0_20px_40px_rgba(234,88,12,0.3)] hover:-translate-y-1 transition-all"
                   >
                     <ArrowDownTrayIcon className="w-4 h-4" /> Download
                     Presentation
@@ -294,7 +305,7 @@ function InAppViewer({
                   <DocumentIcon className="w-10 h-10 text-muted-foreground" />
                 </div>
                 <div>
-                  <h4 className="text-2xl font-black text-foreground tracking-tight">
+                  <h4 className="text-2xl font-bold text-foreground tracking-tight">
                     Format Unsupported
                   </h4>
                   <p className="text-sm text-muted-foreground max-w-xs mx-auto">
@@ -307,7 +318,7 @@ function InAppViewer({
                     href={fileUrl}
                     target="_blank"
                     rel="noopener noreferrer"
-                    className="inline-flex items-center gap-4 px-10 py-4 bg-primary text-white text-[10px] font-black uppercase tracking-[0.2em] rounded-3xl shadow-[0_20px_40px_rgba(234,88,12,0.3)] hover:-translate-y-1 transition-all"
+                    className="inline-flex items-center gap-4 px-10 py-4 bg-primary text-white text-xs font-bold rounded-3xl shadow-[0_20px_40px_rgba(234,88,12,0.3)] hover:-translate-y-1 transition-all"
                   >
                     <ArrowDownTrayIcon className="w-4 h-4" /> Download
                     Intelligence
@@ -364,7 +375,7 @@ function VisualizerBlock({ block }: { block: any }) {
       {(block.title || block.concept) && (
         <div className="flex items-center gap-3 px-1">
           <div className="w-1 h-4 bg-cyan-500 rounded-full" />
-          <p className="text-[10px] font-black text-cyan-600/70 dark:text-cyan-400/70 uppercase tracking-widest">
+          <p className="text-xs font-bold text-cyan-600/70 dark:text-cyan-400/70 ">
             {block.title || block.concept}
           </p>
         </div>
@@ -837,7 +848,7 @@ function ScratchBlockRenderer({
                   color: col.text,
                   border: `1px solid ${col.border}`,
                 }}
-                className="text-[9px] font-black uppercase tracking-widest px-2 py-0.5 rounded"
+                className="text-xs font-bold px-2 py-0.5 rounded"
               >
                 {SCRATCH_ICONS[cat]} {cat}
               </span>
@@ -845,7 +856,7 @@ function ScratchBlockRenderer({
         </div>
         <button
           onClick={copyAll}
-          className="text-[9px] font-black uppercase tracking-widest text-muted-foreground hover:text-foreground transition-colors flex items-center gap-1"
+          className="text-xs font-bold text-muted-foreground hover:text-foreground transition-colors flex items-center gap-1"
         >
           {copied ? "✓ Copied!" : "⧉ Copy blocks"}
         </button>
@@ -853,14 +864,7 @@ function ScratchBlockRenderer({
 
       {/* Instructions */}
       {instructions && (
-        <div className="bg-yellow-500/10 border border-yellow-500/20 rounded p-4">
-          <p className="text-[10px] font-black text-yellow-600 dark:text-yellow-400 uppercase tracking-widest mb-2 flex items-center gap-2">
-            🚩 Step-by-Step Guide
-          </p>
-          <p className="text-sm text-foreground/70 leading-relaxed whitespace-pre-line">
-            {instructions}
-          </p>
-        </div>
+        <p className="text-[15px] leading-relaxed text-foreground whitespace-pre-line">{instructions}</p>
       )}
     </div>
   );
@@ -1127,11 +1131,11 @@ function MermaidRenderer({ code }: { code: string }) {
           <div className="flex items-center gap-3 px-6 justify-between">
             <div className="flex items-center gap-3">
               <div className="w-1.5 h-1.5 rounded-full bg-cyan-500 animate-pulse" />
-              <p className="text-[10px] font-black text-cyan-600/60 dark:text-cyan-400/60 uppercase tracking-[0.3em]">
+              <p className="text-xs font-bold text-cyan-600/60 dark:text-cyan-400/60 ">
                 Learning Path Flowchart (Concept View)
               </p>
             </div>
-            <span className="text-[8px] font-black bg-cyan-500/10 text-cyan-600 dark:text-cyan-400 px-2 py-0.5 rounded-full uppercase tracking-wider">
+            <span className="text-xs font-bold bg-cyan-500/10 text-cyan-600 dark:text-cyan-400 px-2 py-0.5 rounded-full ">
               Engine Fallback Mode
             </span>
           </div>
@@ -1145,26 +1149,26 @@ function MermaidRenderer({ code }: { code: string }) {
                       </div>
                     )}
                     <div className="px-5 py-3.5 bg-zinc-900 border border-zinc-800 rounded-xl flex flex-col items-center justify-center shadow-lg hover:border-cyan-500/40 hover:shadow-[0_0_15px_rgba(6,182,212,0.15)] transition-all duration-500 shrink-0 min-w-[120px]">
-                      <span className="text-[8px] font-black text-cyan-600/60 dark:text-cyan-400/60 uppercase tracking-widest mb-1.5">
+                      <span className="text-xs font-bold text-cyan-600/60 dark:text-cyan-400/60 mb-1.5">
                         Step {conn.from}
                       </span>
-                      <span className="text-xs font-black text-foreground text-center leading-tight">
+                      <span className="text-xs font-bold text-foreground text-center leading-tight">
                         {fallbackData.nodes[conn.from]}
                       </span>
                       {conn.label && (
-                        <span className="text-[8px] font-bold text-indigo-600 dark:text-indigo-400 bg-indigo-500/10 px-1.5 py-0.5 rounded mt-2 uppercase tracking-wider">
+                        <span className="text-xs font-bold text-indigo-600 dark:text-indigo-400 bg-indigo-500/10 px-1.5 py-0.5 rounded mt-2 ">
                           {conn.label}
                         </span>
                       )}
                     </div>
-                    <div className="flex flex-col items-center justify-center text-cyan-600/60 dark:text-cyan-400/60 font-black px-1 select-none animate-pulse shrink-0">
+                    <div className="flex flex-col items-center justify-center text-cyan-600/60 dark:text-cyan-400/60 font-bold px-1 select-none animate-pulse shrink-0">
                       <span>→</span>
                     </div>
                     <div className="px-5 py-3.5 bg-zinc-900 border border-zinc-800 rounded-xl flex flex-col items-center justify-center shadow-lg hover:border-cyan-500/40 hover:shadow-[0_0_15px_rgba(6,182,212,0.15)] transition-all duration-500 shrink-0 min-w-[120px]">
-                      <span className="text-[8px] font-black text-cyan-600/60 dark:text-cyan-400/60 uppercase tracking-widest mb-1.5">
+                      <span className="text-xs font-bold text-cyan-600/60 dark:text-cyan-400/60 mb-1.5">
                         Step {conn.to}
                       </span>
-                      <span className="text-xs font-black text-foreground text-center leading-tight">
+                      <span className="text-xs font-bold text-foreground text-center leading-tight">
                         {fallbackData.nodes[conn.to]}
                       </span>
                     </div>
@@ -1175,10 +1179,10 @@ function MermaidRenderer({ code }: { code: string }) {
                     key={id}
                     className="px-5 py-3.5 bg-zinc-900 border border-zinc-800 rounded-xl flex flex-col items-center justify-center shadow-lg hover:border-cyan-500/40 hover:shadow-[0_0_15px_rgba(6,182,212,0.15)] transition-all duration-500 shrink-0 min-w-[120px]"
                   >
-                    <span className="text-[8px] font-black text-cyan-600/60 dark:text-cyan-400/60 uppercase tracking-widest mb-1.5">
+                    <span className="text-xs font-bold text-cyan-600/60 dark:text-cyan-400/60 mb-1.5">
                       {id}
                     </span>
-                    <span className="text-xs font-black text-foreground text-center leading-tight">
+                    <span className="text-xs font-bold text-foreground text-center leading-tight">
                       {label}
                     </span>
                   </div>
@@ -1195,17 +1199,17 @@ function MermaidRenderer({ code }: { code: string }) {
             <ExclamationTriangleIcon className="w-8 h-8" />
           </div>
           <div className="space-y-1">
-            <p className="text-[10px] font-black text-rose-600/60 dark:text-rose-400/60 uppercase tracking-widest">
+            <p className="text-xs font-bold text-rose-600/60 dark:text-rose-400/60 ">
               Oops! A Tiny Snag
             </p>
             <p className="text-sm font-bold text-muted-foreground">
               The visual map is taking a quick nap. Refresh to wake it up!
             </p>
           </div>
-          <pre className="mt-4 w-full p-6 bg-card/80 rounded-xl text-[10px] font-mono text-muted-foreground text-left overflow-x-auto border border-border italic text-rose-700/80 dark:text-rose-300/80">
+          <pre className="mt-4 w-full p-6 bg-card/80 rounded-xl text-xs font-mono text-muted-foreground text-left overflow-x-auto border border-border italic text-rose-700/80 dark:text-rose-300/80">
             {code}
           </pre>
-          <p className="text-[10px] text-rose-600/40 dark:text-rose-400/40 font-black uppercase tracking-widest">
+          <p className="text-xs text-rose-600/40 dark:text-rose-400/40 font-bold ">
             Double check the blocks or hit refresh to see the path!
           </p>
         </div>
@@ -1217,7 +1221,7 @@ function MermaidRenderer({ code }: { code: string }) {
     <div className="my-12 space-y-4">
       <div className="flex items-center gap-3 px-6">
         <div className="w-1.5 h-1.5 rounded-full bg-indigo-500" />
-        <p className="text-[10px] font-black text-indigo-600/60 dark:text-indigo-400/60 uppercase tracking-[0.3em]">
+        <p className="text-xs font-bold text-indigo-600/60 dark:text-indigo-400/60 ">
           Our Learning Adventure Map
         </p>
       </div>
@@ -1234,7 +1238,7 @@ function MermaidRenderer({ code }: { code: string }) {
         ) : (
           <div className="flex items-center gap-3">
             <div className="w-4 h-4 border-2 border-cyan-500 border-t-transparent rounded-full animate-spin" />
-            <span className="text-[10px] font-black text-muted-foreground uppercase tracking-widest">
+            <span className="text-xs font-bold text-muted-foreground ">
               Synthesizing Diagram...
             </span>
           </div>
@@ -1270,7 +1274,7 @@ function MathRenderer({ formula }: { formula: string }) {
   return (
     <div className="my-12 p-10 sm:p-20 bg-indigo-500/5 border-2 border-indigo-500/10 rounded-xl sm:rounded-xl relative overflow-hidden group shadow-3xl text-center">
       <div className="absolute -left-10 -top-10 w-48 h-48 bg-indigo-500/10 blur-3xl rounded-full group-hover:scale-125 transition-transform" />
-      <p className="text-[10px] font-black text-indigo-600/60 dark:text-indigo-400/60 uppercase tracking-[0.4em] mb-10 relative z-10">
+      <p className="text-xs font-bold text-indigo-600/60 dark:text-indigo-400/60 mb-10 relative z-10">
         Mathematical Synthesis
       </p>
       <div
@@ -1620,17 +1624,17 @@ function MotionGraphicRenderer({
 
       {/* Header */}
       <div className="absolute top-4 left-5 z-10 flex flex-col gap-0.5">
-        <p className="text-[8px] font-black text-indigo-600/50 dark:text-indigo-400/50 uppercase tracking-[0.5em]">
+        <p className="text-xs font-bold text-indigo-600/50 dark:text-indigo-400/50 ">
           Motion Illustration
         </p>
         {title && (
-          <p className="text-[11px] font-black text-foreground/60 uppercase tracking-tight max-w-[260px] truncate">
+          <p className="text-xs font-bold text-foreground/60 uppercase tracking-tight max-w-[260px] truncate">
             {title}
           </p>
         )}
       </div>
       <div className="absolute top-4 right-5 z-10">
-        <span className="px-2 py-0.5 bg-indigo-500/10 border border-indigo-500/20 text-[8px] font-black text-indigo-600/60 dark:text-indigo-400/60 uppercase tracking-widest">
+        <span className="px-2 py-0.5 bg-indigo-500/10 border border-indigo-500/20 text-xs font-bold text-indigo-600/60 dark:text-indigo-400/60 ">
           {type}
         </span>
       </div>
@@ -1673,12 +1677,12 @@ function MotionGraphicRenderer({
                       }}
                       className={`w-14 h-14 ${col.bg} border ${col.border} flex items-center justify-center rounded-xl`}
                     >
-                      <span className={`text-lg font-black ${col.text}`}>
+                      <span className={`text-lg font-bold ${col.text}`}>
                         {i + 1}
                       </span>
                     </motion.div>
                     <p
-                      className={`text-[8px] font-black ${col.text} uppercase tracking-wider text-center max-w-[56px] leading-tight`}
+                      className={`text-xs font-bold ${col.text}  text-center max-w-[56px] leading-tight`}
                     >
                       {label}
                     </p>
@@ -1748,7 +1752,7 @@ function MotionGraphicRenderer({
                 transform: "translate(-50%,-50%)",
               }}
             >
-              <p className="text-[8px] font-black text-primary uppercase text-center leading-tight px-1">
+              <p className="text-xs font-bold text-primary uppercase text-center leading-tight px-1">
                 {effectiveLabels[0] || "Core"}
               </p>
             </motion.div>
@@ -1769,7 +1773,7 @@ function MotionGraphicRenderer({
                   }}
                 >
                   <p
-                    className={`text-[7px] font-black ${col.text} text-center leading-tight px-0.5`}
+                    className={`text-[7px] font-bold ${col.text} text-center leading-tight px-0.5`}
                   >
                     {label}
                   </p>
@@ -1828,7 +1832,7 @@ function MotionGraphicRenderer({
                         className={`absolute top-0 left-1/2 -translate-x-1/2 -translate-y-1/2 ${col.bg} border ${col.border} px-1.5 py-0.5 shadow-lg flex items-center justify-center min-w-[48px]`}
                       >
                         <p
-                          className={`text-[7px] font-black ${col.text} text-center leading-tight`}
+                          className={`text-[7px] font-bold ${col.text} text-center leading-tight`}
                         >
                           {label}
                         </p>
@@ -1846,7 +1850,7 @@ function MotionGraphicRenderer({
               }}
               className="absolute w-16 h-16 bg-primary/25 border-2 border-primary/50 flex items-center justify-center shadow-[0_0_25px_rgba(249,115,22,0.4)] z-10 text-center px-1"
             >
-              <p className="text-[8px] font-black text-primary leading-tight">
+              <p className="text-xs font-bold text-primary leading-tight">
                 {effectiveLabels[0] || "Core"}
               </p>
             </motion.div>
@@ -1882,7 +1886,7 @@ function MotionGraphicRenderer({
               <motion.p
                 animate={{ opacity: [0.05, 0.15, 0.05] }}
                 transition={{ duration: 3, repeat: Infinity }}
-                className="text-5xl font-black text-foreground/10 uppercase tracking-[0.3em] select-none"
+                className="text-5xl font-bold text-foreground/10 select-none"
               >
                 LIVE
               </motion.p>
@@ -1943,7 +1947,7 @@ function MotionGraphicRenderer({
                       repeat: Infinity,
                       delay: i * 0.3,
                     }}
-                    className={`shrink-0 w-7 h-7 ${col.bg} border ${col.border} flex items-center justify-center text-[10px] font-black z-10`}
+                    className={`shrink-0 w-7 h-7 ${col.bg} border ${col.border} flex items-center justify-center text-xs font-bold z-10`}
                   >
                     <span className={col.text}>{i + 1}</span>
                   </motion.div>
@@ -1951,7 +1955,7 @@ function MotionGraphicRenderer({
                     className={`flex-1 p-2.5 ${col.bg} border ${col.border} border-l-4`}
                   >
                     <p
-                      className={`text-[10px] font-black ${col.text} uppercase tracking-wider leading-tight`}
+                      className={`text-xs font-bold ${col.text}  leading-tight`}
                     >
                       {label}
                     </p>
@@ -2018,17 +2022,21 @@ function InteractiveQuiz({
 }) {
   const [selected, setSelected] = useState<number | null>(null);
   const [revealed, setRevealed] = useState(false);
+  /** A first wrong choice is taken away and the learner thinks again. */
+  const [notThis, setNotThis] = useState<number | null>(null);
   const [aiExplanation, setAiExplanation] = useState<string | null>(null);
   const [loadingExplanation, setLoadingExplanation] = useState(false);
 
   const handleSelect = (idx: number) => {
-    if (revealed) return;
+    if (revealed || idx === notThis) return;
+    if (idx !== block.correctAnswer && notThis === null && (block.options?.length ?? 0) > 2) { setNotThis(idx); return; }
     setSelected(idx);
     setRevealed(true);
-    if (idx === block.correctAnswer) {
-      if (block.onComplete) block.onComplete();
-    } else {
-      // Wrong answer — fetch an AI explanation
+    block.onComplete?.();
+  };
+
+  const handleExplain = (idx: number) => {
+    {
       const correctOption =
         block.options?.[block.correctAnswer] ?? "the correct answer";
       const wrongOption = block.options?.[idx] ?? "your answer";
@@ -2062,30 +2070,15 @@ function InteractiveQuiz({
   };
 
   return (
-    <div className="p-5 rounded-xl border border-primary/20 bg-background space-y-5 relative overflow-hidden hover:border-primary/40 transition-all my-6 shadow-lg">
-      <div className="flex items-center gap-3">
-        <div className="p-2 rounded-xl bg-primary/10 text-primary flex-shrink-0">
-          <QuestionMarkCircleIcon className="w-5 h-5" />
-        </div>
-        <div>
-          <p className="text-[9px] font-bold text-primary uppercase tracking-widest">
-            Quick Check
-          </p>
-          <h3 className="text-xs font-bold uppercase tracking-widest text-foreground">
-            Quiz
-          </h3>
-        </div>
-      </div>
-
+    <section className="rounded-2xl border border-border bg-card p-4 sm:p-6">
+      <h3 className="mb-3 text-base font-bold text-foreground">What do you think?</h3>
       <div className="space-y-4">
-        <p className="text-sm font-semibold text-foreground leading-snug">
-          {block.question}
-        </p>
-
+        <BlockMarkdown content={block.question || ""} />
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
           {block.options?.map((opt: string, optIdx: number) => {
             const isCorrect = optIdx === block.correctAnswer;
             const isSelected = selected === optIdx;
+            const out = !revealed && notThis === optIdx;
             let stateClass =
               "border-border/60 bg-white/[0.02] hover:border-primary/40 hover:bg-primary/5";
             if (revealed) {
@@ -2098,14 +2091,16 @@ function InteractiveQuiz({
             return (
               <motion.button
                 key={optIdx}
+                type="button"
+                disabled={out}
                 onClick={() => handleSelect(optIdx)}
                 whileHover={!revealed ? { scale: 1.01 } : {}}
                 whileTap={!revealed ? { scale: 0.99 } : {}}
-                className={`p-3.5 rounded-xl border transition-all text-left ${stateClass}`}
+                className={`min-h-12 p-3 rounded-xl border transition-all text-left ${stateClass} ${out ? "line-through opacity-50" : ""}`}
               >
                 <div className="flex items-center gap-3">
                   <div
-                    className={`w-7 h-7 rounded-xl border flex items-center justify-center text-[11px] font-black flex-shrink-0 ${
+                    className={`w-8 h-8 rounded-xl border flex items-center justify-center text-xs font-bold flex-shrink-0 ${
                       revealed && isCorrect
                         ? "bg-emerald-500/20 border-emerald-500/40 text-emerald-600 dark:text-emerald-400"
                         : revealed && isSelected
@@ -2116,12 +2111,12 @@ function InteractiveQuiz({
                     {String.fromCharCode(65 + optIdx)}
                   </div>
                   <span
-                    className={`text-xs font-medium leading-snug flex-1 ${
+                    className={`text-sm font-medium leading-snug flex-1 ${
                       revealed && isCorrect
                         ? "text-emerald-700 dark:text-emerald-300"
                         : revealed && isSelected
                         ? "text-rose-700 dark:text-rose-300"
-                        : "text-muted-foreground"
+                        : "text-foreground"
                     }`}
                   >
                     {opt}
@@ -2135,6 +2130,7 @@ function InteractiveQuiz({
           })}
         </div>
 
+        {notThis !== null && !revealed && <p role="status" className="text-[15px] font-semibold text-foreground">Not that one. Look at the example again and choose once more.</p>}
         <AnimatePresence>
           {revealed && (
             <motion.div
@@ -2156,27 +2152,31 @@ function InteractiveQuiz({
                     <XMarkIcon className="w-4 h-4" />
                   )}
                 </div>
-                <p className="text-xs font-medium text-foreground flex-1">
+                <p className="text-[15px] font-semibold text-foreground flex-1">
                   {selected === block.correctAnswer
-                    ? "Correct! Well done."
-                    : "Not quite — see the explanation below."}
+                    ? notThis === null ? "Yes, first time." : "Yes. You thought again and got it."
+                    : `Not this time. The answer is: ${block.options?.[block.correctAnswer] ?? ""}`}
                 </p>
                 <button
                   onClick={() => {
                     setRevealed(false);
                     setSelected(null);
+                    setNotThis(null);
                     setAiExplanation(null);
                   }}
-                  className="px-4 py-1.5 bg-card border border-border text-[9px] font-black uppercase tracking-widest text-muted-foreground hover:text-foreground transition-all flex-shrink-0"
+                  className="px-4 py-1.5 bg-card border border-border text-xs font-bold text-muted-foreground hover:text-foreground transition-all flex-shrink-0"
                 >
-                  Retry
+                  Try again
                 </button>
               </div>
-              {selected !== block.correctAnswer && (
+              {block.explanation && <div className="mt-3"><BlockMarkdown content={`**Why?** ${block.explanation}`} /></div>}
+              {selected !== null && selected !== block.correctAnswer && !loadingExplanation && !aiExplanation && (
+                <button type="button" onClick={() => handleExplain(selected)} className="mt-2 min-h-11 text-[15px] font-semibold text-primary">
+                  Explain it to me
+                </button>
+              )}
+              {selected !== block.correctAnswer && (loadingExplanation || aiExplanation) && (
                 <div className="mt-3 rounded-xl border border-indigo-500/20 bg-indigo-500/5 p-4">
-                  <p className="text-[9px] font-black text-indigo-600 dark:text-indigo-400 uppercase tracking-widest mb-2 flex items-center gap-2">
-                    <span>✦</span> AI Tutor Explanation
-                  </p>
                   {loadingExplanation ? (
                     <div className="flex items-center gap-2 text-muted-foreground">
                       <div className="w-3 h-3 border-2 border-indigo-400 border-t-transparent rounded-full animate-spin" />
@@ -2195,172 +2195,47 @@ function InteractiveQuiz({
           )}
         </AnimatePresence>
       </div>
-    </div>
+    </section>
   );
 }
 
-function CompletionCelebration({
-  onDismiss,
-  lessonTitle,
-  courseTitle,
-  gradeLevel,
-  objectives,
-}: {
+function CompletionCelebration({ onDismiss, lessonTitle, objectives, points, next }: {
   onDismiss: () => void;
   lessonTitle?: string;
-  courseTitle?: string;
-  gradeLevel?: string;
   objectives?: string[];
+  points: number;
+  next?: { title: string; href: string } | null;
 }) {
-  const [recap, setRecap] = useState<string | null>(null);
-  const [recapLoading, setRecapLoading] = useState(true);
-
-  useEffect(() => {
-    if (!lessonTitle) {
-      setRecapLoading(false);
-      return;
-    }
-    fetch("/api/ai/study-chat", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        message: `I just completed the lesson "${lessonTitle}". Give me exactly 3 bullet points summarising the most important things I learned. Be brief, specific, and exciting! Use ✓ for each bullet.`,
-        lessonTitle,
-        courseTitle,
-        gradeLevel,
-        lessonObjectives: objectives,
-        conversationHistory: [],
-      }),
-    })
-      .then(async (response) => {
-        const payload = await response.json().catch(() => ({}));
-        if (!response.ok || typeof payload.reply !== "string" || !payload.reply.trim()) {
-          throw new Error("Recap unavailable");
-        }
-        return payload;
-      })
-      .then((payload) => setRecap(payload.reply))
-      .catch(() => {
-        setRecap(
-          "Your lesson is complete and your progress is saved. The personalised recap is temporarily unavailable."
-        );
-      })
-      .finally(() => setRecapLoading(false));
-  }, []); // eslint-disable-line react-hooks/exhaustive-deps
-
   return (
-    <motion.div
-      initial={{ opacity: 0 }}
-      animate={{ opacity: 1 }}
-      className="fixed inset-0 z-[100] bg-background/95 backdrop-blur-2xl flex items-center justify-center p-6"
-    >
-      <div className="absolute inset-0 overflow-hidden pointer-events-none">
-        {[...Array(30)].map((_, i) => (
-          <motion.div
-            key={i}
-            initial={{
-              x: "50%",
-              y: "50%",
-              scale: 0,
-              rotate: 0,
-            }}
-            animate={{
-              x: `${Math.random() * 100}%`,
-              y: `${Math.random() * 100}%`,
-              scale: [0, 1, 0.5],
-              rotate: 360,
-              opacity: [0, 1, 0],
-            }}
-            transition={{
-              duration: 3 + Math.random() * 2,
-              repeat: Infinity,
-              ease: "easeOut",
-            }}
-            className={`absolute w-4 h-4 rounded-full ${
-              ["bg-cyan-500", "bg-primary", "bg-amber-500", "bg-emerald-500"][
-                i % 4
-              ]
-            }`}
-          />
-        ))}
-      </div>
-
+    <div className="fixed inset-0 z-[120] flex items-end justify-center bg-black/60 p-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:items-center">
       <motion.div
-        initial={{ scale: 0.8, opacity: 0, y: 40 }}
-        animate={{ scale: 1, opacity: 1, y: 0 }}
-        className="max-w-2xl w-full bg-background border border-border rounded-xl p-12 sm:p-20 text-center space-y-12 shadow-[0_50px_100px_rgba(6,182,212,0.15)] relative"
+        role="dialog"
+        aria-modal="true"
+        aria-label="Lesson finished"
+        initial={{ opacity: 0, y: 40 }}
+        animate={{ opacity: 1, y: 0 }}
+        className="max-h-[85vh] w-full max-w-md space-y-5 overflow-y-auto rounded-2xl border border-border bg-background p-6 text-center shadow-2xl"
       >
-        <div className="absolute top-0 left-1/2 -translate-x-1/2 -translate-y-1/2">
-          <div className="w-32 h-32 rounded-xl bg-gradient-to-br from-primary to-primary to-indigo-600 flex items-center justify-center text-foreground shadow-3xl rotate-12">
-            <TrophyIcon className="w-16 h-16" />
-          </div>
+        <TrophyIcon className="mx-auto h-14 w-14 text-amber-500" />
+        <div>
+          <h2 className="text-2xl font-bold text-foreground">Well done!</h2>
+          <p className="mt-1 text-sm text-muted-foreground">You finished {lessonTitle}. Your progress is saved.</p>
+          {points > 0 && <p className="mt-2 text-lg font-bold text-primary">+{points} points</p>}
         </div>
-
-        <div className="space-y-6 pt-10">
-          <div className="flex items-center justify-center gap-4">
-            <div className="h-px w-12 bg-muted" />
-            <p className="text-[12px] font-bold text-primary uppercase tracking-widest">
-              Achievement
-            </p>
-            <div className="h-px w-12 bg-muted" />
+        {!!objectives?.length && (
+          <div className="rounded-xl border border-border bg-card p-4 text-left">
+            <p className="text-sm font-semibold text-foreground">Can you now do these?</p>
+            <ul className="mt-2 space-y-2 text-sm text-foreground">
+              {objectives.slice(0, 4).map((item) => <li key={item} className="flex gap-2"><CheckCircleIcon className="mt-0.5 h-4 w-4 shrink-0 text-emerald-600" /> {item}</li>)}
+            </ul>
           </div>
-          <h2 className="text-5xl sm:text-7xl font-black text-foreground leading-none tracking-tighter">
-            LESSON COMPLETE!
-          </h2>
-          <p className="text-base text-muted-foreground font-medium">
-            {courseTitle ? `${courseTitle} · ` : ""}
-            {lessonTitle}
-          </p>
+        )}
+        <div className="grid gap-2">
+          {next && <Link href={next.href} className="flex min-h-12 items-center justify-center rounded-xl bg-primary px-4 text-sm font-bold text-primary-foreground">Next lesson: {next.title}</Link>}
+          <button type="button" onClick={onDismiss} className="min-h-12 rounded-xl border border-border bg-card text-sm font-semibold text-foreground">Stay on this lesson</button>
         </div>
-
-        {/* AI recap */}
-        <div className="bg-indigo-500/5 border border-indigo-500/20 rounded-xl p-6 text-left min-h-[80px]">
-          <p className="text-[9px] font-black text-indigo-600 dark:text-indigo-400 uppercase tracking-widest mb-3 flex items-center gap-2">
-            <span>✦</span> What You Mastered Today
-          </p>
-          {recapLoading ? (
-            <div className="flex items-center gap-2 text-muted-foreground/50">
-              <div className="w-3 h-3 border-2 border-indigo-400 border-t-transparent rounded-full animate-spin" />
-              <span className="text-xs">Generating your recap...</span>
-            </div>
-          ) : recap ? (
-            <AIMarkdown
-              content={recap}
-              variant="compact"
-              className="text-sm text-muted-foreground"
-            />
-          ) : (
-            <p className="text-sm text-muted-foreground">
-              You've successfully completed this lesson. Great work!
-            </p>
-          )}
-        </div>
-
-        <div className="grid grid-cols-2 gap-6">
-          <div className="bg-card shadow-sm border border-border rounded-xl p-8">
-            <p className="text-[10px] font-bold text-muted-foreground uppercase tracking-widest mb-2">
-              XP Earned
-            </p>
-            <p className="text-3xl font-black text-primary">+250 XP</p>
-          </div>
-          <div className="bg-card shadow-sm border border-border rounded-xl p-8">
-            <p className="text-[10px] font-bold text-muted-foreground uppercase tracking-widest mb-2">
-              Status
-            </p>
-            <p className="text-3xl font-black text-emerald-600 dark:text-emerald-400">
-              COMPLETE
-            </p>
-          </div>
-        </div>
-
-        <button
-          onClick={onDismiss}
-          className="w-full py-8 bg-primary hover:bg-primary text-white font-black uppercase tracking-[0.4em] text-xs rounded-xl transition-all shadow-2xl active:scale-95"
-        >
-          Continue
-        </button>
       </motion.div>
-    </motion.div>
+    </div>
   );
 }
 
@@ -2387,7 +2262,7 @@ function ActivitySteps({
         <div className="flex items-center gap-2">
           <button
             onClick={() => setViewMode("steps")}
-            className={`px-3 py-1 text-[10px] font-black uppercase tracking-widest rounded transition-colors ${
+            className={`px-3 py-1 text-xs font-bold  rounded transition-colors ${
               viewMode === "steps"
                 ? "bg-emerald-500/20 text-emerald-600 dark:text-emerald-400"
                 : "text-muted-foreground hover:text-foreground"
@@ -2397,7 +2272,7 @@ function ActivitySteps({
           </button>
           <button
             onClick={() => setViewMode("blocks")}
-            className={`px-3 py-1 text-[10px] font-black uppercase tracking-widest rounded transition-colors ${
+            className={`px-3 py-1 text-xs font-bold  rounded transition-colors ${
               viewMode === "blocks"
                 ? "bg-yellow-500/20 text-yellow-600 dark:text-yellow-400"
                 : "text-muted-foreground hover:text-foreground"
@@ -2475,7 +2350,7 @@ function ActivitySteps({
               key={sIdx}
               className="flex gap-4 p-4 rounded-xl bg-background/50 border border-emerald-500/10 hover:border-emerald-500/30 transition-all group/step"
             >
-              <div className="w-8 h-8 rounded-full bg-emerald-500/20 flex items-center justify-center text-[10px] font-black text-emerald-600 dark:text-emerald-400 shrink-0">
+              <div className="w-8 h-8 rounded-full bg-emerald-500/20 flex items-center justify-center text-xs font-bold text-emerald-600 dark:text-emerald-400 shrink-0">
                 {sIdx + 1}
               </div>
               <p className="min-w-0 whitespace-pre-wrap break-words text-sm font-medium text-muted-foreground leading-relaxed pt-1 group-hover/step:text-foreground transition-colors">
@@ -2725,7 +2600,7 @@ function LottieBlock({
         </div>
       )}
       {title && (
-        <p className="text-[10px] font-black text-muted-foreground uppercase tracking-widest text-center">
+        <p className="text-xs font-bold text-muted-foreground text-center">
           {title}
         </p>
       )}
@@ -2753,7 +2628,7 @@ function BlocklyBlock({
           <div className="p-2 bg-yellow-500/20 text-yellow-600 dark:text-yellow-400">
             <RectangleGroupIcon className="w-4 h-4" />
           </div>
-          <p className="text-[10px] font-black text-yellow-600 dark:text-yellow-400 uppercase tracking-[0.4em]">
+          <p className="text-xs font-bold text-yellow-600 dark:text-yellow-400 ">
             {title}
           </p>
         </div>
@@ -2769,7 +2644,7 @@ function BlocklyBlock({
         <div>
           <button
             onClick={() => setShowCode((s) => !s)}
-            className="flex items-center gap-2 text-[9px] font-black uppercase tracking-widest text-yellow-600/60 dark:text-yellow-400/60 hover:text-yellow-600 dark:hover:text-yellow-400 transition-colors mb-2"
+            className="flex items-center gap-2 text-xs font-bold text-yellow-600/60 dark:text-yellow-400/60 hover:text-yellow-600 dark:hover:text-yellow-400 transition-colors mb-2"
           >
             <ChevronRightIcon
               className={`w-3 h-3 transition-transform ${
@@ -2800,12 +2675,12 @@ function ImageBlock({ url, caption }: { url?: string; caption?: string }) {
       <div className="space-y-4">
         <div className="w-full aspect-video bg-card border border-border flex flex-col items-center justify-center gap-3 animate-pulse">
           <div className="w-8 h-8 border-2 border-cyan-500/40 border-t-cyan-500 rounded-full animate-spin" />
-          <p className="text-[10px] font-black text-muted-foreground/40 uppercase tracking-widest">
+          <p className="text-xs font-bold text-muted-foreground/40 ">
             Generating image…
           </p>
         </div>
         {caption && (
-          <p className="text-center text-[10px] text-muted-foreground/50 italic">
+          <p className="text-center text-xs text-muted-foreground/50 italic">
             {caption}
           </p>
         )}
@@ -2824,7 +2699,7 @@ function ImageBlock({ url, caption }: { url?: string; caption?: string }) {
         {status === "error" ? (
           <div className="w-full aspect-video bg-rose-500/5 border border-rose-500/10 flex flex-col items-center justify-center gap-2">
             <PhotoIcon className="w-8 h-8 text-rose-600/30 dark:text-rose-400/30" />
-            <p className="text-[10px] font-black text-rose-600/40 dark:text-rose-400/40 uppercase tracking-widest">
+            <p className="text-xs font-bold text-rose-600/40 dark:text-rose-400/40 ">
               Image unavailable
             </p>
           </div>
@@ -2845,7 +2720,7 @@ function ImageBlock({ url, caption }: { url?: string; caption?: string }) {
         )}
       </div>
       {caption && (
-        <p className="text-center text-[10px] sm:text-xs text-muted-foreground font-black uppercase tracking-[0.3em] italic px-10">
+        <p className="text-center text-xs sm:text-xs text-muted-foreground font-bold italic px-10">
           {caption}
         </p>
       )}
@@ -2877,7 +2752,7 @@ function renderScratchCodeBlock(children: React.ReactNode) {
 
     return (
       <span
-        className="inline-flex items-center gap-1.5 px-2.5 py-0.5 mx-0.5 text-[0.8em] font-black tracking-wide rounded-md font-mono select-none"
+        className="inline-flex items-center gap-1.5 px-2.5 py-0.5 mx-0.5 text-[0.8em] font-bold tracking-wide rounded-md font-mono select-none"
         style={{
           backgroundColor: colors.bg,
           border: `1.2px solid ${colors.border}`,
@@ -2914,12 +2789,12 @@ function BlockMarkdown({
         remarkPlugins={[remarkGfm]}
         components={{
           h1: ({ children }) => (
-            <p className="text-base font-black text-foreground mb-1">
+            <p className="text-base font-bold text-foreground mb-1">
               {children}
             </p>
           ),
           h2: ({ children }) => (
-            <p className="text-sm font-black text-foreground mb-1">
+            <p className="text-sm font-bold text-foreground mb-1">
               {children}
             </p>
           ),
@@ -2929,26 +2804,21 @@ function BlockMarkdown({
             </p>
           ),
           p: ({ children }) => (
-            <p className="text-sm text-muted-foreground leading-relaxed mb-1.5 last:mb-0">
+            <p className="mb-3 text-base leading-relaxed text-foreground last:mb-0">
               {children}
             </p>
           ),
           ul: ({ children }) => (
-            <ul className="list-none space-y-1 my-1.5">{children}</ul>
+            <ul className="my-2 list-disc space-y-1.5 pl-5">{children}</ul>
           ),
           ol: ({ children }) => (
-            <ol className="list-none space-y-1 my-1.5">{children}</ol>
+            <ol className="my-2 list-decimal space-y-1.5 pl-6">{children}</ol>
           ),
           li: ({ children }) => (
-            <li className="flex gap-2 text-sm text-muted-foreground leading-relaxed">
-              <span className="text-cyan-600/70 dark:text-cyan-400/70 shrink-0 mt-1 text-[10px]">
-                ▸
-              </span>
-              <span>{children}</span>
-            </li>
+            <li className="text-base leading-relaxed text-foreground">{children}</li>
           ),
           strong: ({ children }) => (
-            <strong className="font-black text-foreground">{children}</strong>
+            <strong className="font-bold text-foreground">{children}</strong>
           ),
           em: ({ children }) => (
             <em className="italic text-foreground/70">{children}</em>
@@ -2981,7 +2851,7 @@ function BlockMarkdown({
           ),
         }}
       >
-        {content}
+        {keepCode(content)}
       </Markdown>
     </div>
   );
@@ -3021,7 +2891,14 @@ function CanvaRenderer({
   onExplainRequest,
   lessonContext,
   courseAssignments = [],
+  place,
+  onStep,
+  finish,
 }: {
+  /** Where this person's place in the lesson is remembered on this device. */
+  place?: string;
+  onStep?: (percent: number) => void;
+  finish?: React.ReactNode;
   blocks: any[];
   lessonType?: string;
   onInteraction?: (idx: number) => void;
@@ -3033,7 +2910,42 @@ function CanvaRenderer({
   };
   courseAssignments?: any[];
 }) {
+  const steps = useMemo(() => lessonSteps(blocks ?? []), [blocks]);
+  const [step, setStep] = useState(0);
+  const [reached, setReached] = useState(0);
+  const [everything, setEverything] = useState(false);
+  const box = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const saved = Number(place ? window.localStorage.getItem(place) : 0) || 0;
+    const at = Math.min(Math.max(saved, 0), Math.max(steps.length - 1, 0));
+    setStep(at);
+    setReached(at);
+  }, [place, steps.length]);
+  const go = (to: number) => {
+    if (to < 0 || to >= steps.length) return;
+    setStep(to);
+    setReached((most) => Math.max(most, to));
+    if (place) window.localStorage.setItem(place, String(to));
+    onStep?.(stepsProgress(to, steps.length));
+    box.current?.scrollIntoView({ block: "start" });
+  };
+  const goRef = useRef(go);
+  goRef.current = go;
+  useEffect(() => {
+    const turn = (event: KeyboardEvent) => {
+      const typing = (event.target as HTMLElement | null)?.closest?.("input, textarea, select, [contenteditable=true], .monaco-editor");
+      if (typing || (event.key !== "ArrowRight" && event.key !== "ArrowLeft")) return;
+      goRef.current(step + (event.key === "ArrowRight" ? 1 : -1));
+    };
+    window.addEventListener("keydown", turn);
+    return () => window.removeEventListener("keydown", turn);
+  }, [step]);
   if (!blocks || blocks.length === 0) return null;
+
+  const current = new Set(steps[step] ?? []);
+  // A step stays in the page once opened, so answers are still there on the way back.
+  const opened = new Set(steps.slice(0, reached + 1).flat());
+  const last = step === steps.length - 1;
 
   const INFO_COLORS = [
     {
@@ -3075,12 +2987,22 @@ function CanvaRenderer({
   ];
 
   return (
-    <div
-      className={`space-y-10 sm:space-y-16 ${
-        lessonType === "reading" ? "max-w-3xl mx-auto" : ""
-      }`}
-    >
-      {blocks.map((block: any, i: number) => {
+    <div ref={box} className={`scroll-mt-20 overflow-y-auto bg-background ${lessonType === "reading" ? "max-w-3xl mx-auto" : ""}`}>
+      <div className="mb-4 flex flex-wrap items-center justify-between gap-x-4 gap-y-1">
+        <p className="text-sm font-semibold text-foreground">{everything ? "The whole lesson" : `Step ${step + 1} of ${steps.length}`}</p>
+        <div className="flex gap-4">
+          <button type="button" onClick={() => void box.current?.requestFullscreen?.().catch(() => undefined)} className="hidden min-h-11 text-sm font-semibold text-primary sm:block">Full screen</button>
+          <button type="button" onClick={() => setEverything((value) => !value)} className="min-h-11 text-sm font-semibold text-primary">{everything ? "One step at a time" : "See everything"}</button>
+        </div>
+        {!everything && (
+          <div className="h-2 w-full overflow-hidden rounded-full bg-muted" role="progressbar" aria-label="Lesson progress" aria-valuemin={0} aria-valuemax={100} aria-valuenow={stepsProgress(step, steps.length)}>
+            <div className="h-full bg-primary transition-all" style={{ width: `${stepsProgress(step, steps.length)}%` }} />
+          </div>
+        )}
+      </div>
+      <div className="space-y-6">
+      {blocks.map((block: any, i: number) => !everything && !opened.has(i) ? null : (
+        <div key={i} className={everything || current.has(i) ? "" : "hidden"}>{((): React.ReactNode => {
         switch (block.type) {
           /* ── HEADING ───────────────────────────────────────────────── */
           case "heading":
@@ -3156,81 +3078,29 @@ function CanvaRenderer({
             );
 
           /* ── CALLOUT ───────────────────────────────────────────────── */
-          case "callout": {
-            const isWarning = block.style === "warning";
+          case "callout":
             return (
               <AnimatedBlock key={i} i={i}>
-                <div
-                  className={`p-8 sm:p-12 border border-white/10 rounded-2xl shadow-2xl relative overflow-hidden group backdrop-blur-md ${
-                    isWarning
-                      ? "bg-rose-500/5 hover:border-rose-500/30"
-                      : "bg-primary/5 hover:border-primary/30"
-                  } transition-all duration-300`}
-                >
-                  <div
-                    className={`absolute -right-12 -top-12 w-48 sm:w-64 h-48 sm:h-64 opacity-[0.03] transition-transform group-hover:scale-110 group-hover:rotate-12 duration-500 ${
-                      isWarning
-                        ? "text-rose-600 dark:text-rose-400"
-                        : "text-primary"
-                    }`}
-                  >
-                    {isWarning ? (
-                      <ExclamationTriangleIcon />
-                    ) : (
-                      <InformationCircleIcon />
-                    )}
-                  </div>
-                  <div className="flex flex-col sm:flex-row gap-6 sm:gap-10 relative z-10">
-                    <div
-                      className={`shrink-0 p-4 sm:p-6 rounded-xl shadow-xl flex items-center justify-center ${
-                        isWarning
-                          ? "bg-rose-500/20 text-rose-600 dark:text-rose-400"
-                          : "bg-primary/20 text-primary"
-                      }`}
-                    >
-                      {isWarning ? (
-                        <ExclamationTriangleIcon className="w-8 h-8 sm:w-12 sm:h-12" />
-                      ) : (
-                        <InformationCircleIcon className="w-8 h-8 sm:w-12 sm:h-12" />
-                      )}
-                    </div>
-                    <div className="space-y-2 flex-1">
-                      <p
-                        className={`text-[10px] font-black uppercase tracking-[0.3em] ${
-                          isWarning
-                            ? "text-rose-600 dark:text-rose-400"
-                            : "text-primary"
-                        }`}
-                      >
-                        {isWarning ? "Important Note" : "Key Insight"}
-                      </p>
-                      <BlockMarkdown
-                        content={block.content || ""}
-                        className="text-base sm:text-lg font-bold text-muted-foreground leading-relaxed"
-                      />
-                    </div>
-                  </div>
-                </div>
+                <Remember kind={block.style}><BlockMarkdown content={block.content || ""} />{block.about?.url && <StorySource story={block.about} />}</Remember>
               </AnimatedBlock>
             );
-          }
 
           /* ── ACTIVITY ──────────────────────────────────────────────── */
           case "activity":
             return (
               <AnimatedBlock key={i} i={i}>
-                <div className="p-8 sm:p-12 border-2 border-emerald-500/20 bg-emerald-500/5 space-y-8 relative overflow-hidden shadow-2xl group/activity">
+                <div className="rounded-2xl p-4 sm:p-6 border border-emerald-500/30 bg-emerald-500/5 space-y-5 relative overflow-hidden group/activity">
                   <div className="absolute top-0 right-0 w-32 h-32 bg-emerald-500/10 blur-3xl pointer-events-none" />
                   <div className="flex items-center gap-6">
                     <div className="p-4 bg-emerald-500/20 text-emerald-600 dark:text-emerald-400 flex-shrink-0 shadow-lg group-hover/activity:scale-110 transition-transform">
                       <RocketLaunchIcon className="w-8 h-8" />
                     </div>
                     <div>
-                      <p className="text-[10px] font-black text-emerald-600 dark:text-emerald-400 uppercase tracking-[0.5em] mb-1">
+                      <p className="text-xs font-bold text-emerald-600 dark:text-emerald-400 mb-1">
                         Do it yourself
                       </p>
-                      <h3 className="text-xl font-black uppercase tracking-tight text-foreground">
-                        {block.title || "Practical Implementation"}
+                      <h3 className="text-xl font-bold uppercase tracking-tight text-foreground">
+                        {block.title || "Try it"}
                       </h3>
                     </div>
                   </div>
@@ -3246,7 +3116,7 @@ function CanvaRenderer({
                         <BlockMarkdown
                           content={
                             block.instructions ||
-                            "Follow the experiential learning prompt below."
+                            "Do the task your teacher gives you."
                           }
                           className="text-base font-medium italic opacity-80"
                         />
@@ -3260,7 +3130,7 @@ function CanvaRenderer({
                         language={
                           (block.language?.toLowerCase() as any) || "javascript"
                         }
-                        title={block.title || "Implementation Sandbox"}
+                        title={block.title || "Your code"}
                         onRun={() => onInteraction?.(i)}
                       />
                     </div>
@@ -3287,7 +3157,7 @@ function CanvaRenderer({
                 <div className="space-y-4 sm:space-y-6">
                   <VideoPlayer url={block.url} title={block.caption} />
                   {block.caption && (
-                    <p className="text-center text-xs sm:text-sm font-black uppercase tracking-[0.3em] text-muted-foreground italic px-4">
+                    <p className="text-center text-xs sm:text-sm font-bold text-muted-foreground italic px-4">
                       {block.caption}
                     </p>
                   )}
@@ -3299,25 +3169,12 @@ function CanvaRenderer({
           case "scratch":
             return (
               <AnimatedBlock key={i} i={i}>
-                <div className="border-2 border-yellow-500/20 bg-yellow-500/5 space-y-6 p-6 sm:p-10">
-                  <div className="flex items-center gap-4">
-                    <div className="p-3 bg-yellow-500/20 text-yellow-600 dark:text-yellow-400 flex-shrink-0">
-                      <RectangleGroupIcon className="w-7 h-7" />
-                    </div>
-                    <div>
-                      <p className="text-[10px] font-black text-yellow-600 dark:text-yellow-400 uppercase tracking-[0.4em] mb-0.5">
-                        Visual Coding Lab — KG to Basic 6
-                      </p>
-                      <h3 className="text-lg font-black uppercase tracking-tight text-foreground">
-                        Scratch Block Mission
-                      </h3>
-                    </div>
+                <Part title="Build this in Scratch">
+                  <div className="space-y-4">
+                    <ScratchBlockRenderer blocks={block.blocks || []} instructions={block.instructions} />
+                    <ScratchStage blocks={block.blocks || []} onWatched={() => onInteraction?.(i)} />
                   </div>
-                  <ScratchBlockRenderer
-                    blocks={block.blocks || []}
-                    instructions={block.instructions}
-                  />
-                </div>
+                </Part>
               </AnimatedBlock>
             );
 
@@ -3332,10 +3189,10 @@ function CanvaRenderer({
                       <ArrowDownTrayIcon className="w-8 h-8 sm:w-10 sm:h-10" />
                     </div>
                     <div>
-                      <h4 className="text-xl sm:text-2xl font-black text-foreground group-hover:text-cyan-600 dark:group-hover:text-cyan-400 transition-colors truncate max-w-[200px] sm:max-w-md tracking-tight">
+                      <h4 className="text-xl sm:text-2xl font-bold text-foreground group-hover:text-cyan-600 dark:group-hover:text-cyan-400 transition-colors truncate max-w-[200px] sm:max-w-md tracking-tight">
                         {block.fileName || "Learning Resource"}
                       </h4>
-                      <p className="text-[10px] font-black text-muted-foreground uppercase tracking-[0.2em] mt-1">
+                      <p className="text-xs font-bold text-muted-foreground mt-1">
                         Ready for Download
                       </p>
                     </div>
@@ -3343,7 +3200,7 @@ function CanvaRenderer({
                   <a
                     href={block.url}
                     target="_blank"
-                    className="relative z-10 w-full sm:w-auto px-8 py-4 bg-cyan-700 hover:bg-cyan-800 text-white font-black text-xs uppercase tracking-[0.2em] transition-all shadow-xl active:scale-95"
+                    className="relative z-10 w-full sm:w-auto px-8 py-4 bg-cyan-700 hover:bg-cyan-800 text-white font-bold text-xs transition-all shadow-xl active:scale-95"
                   >
                     Download Now
                   </a>
@@ -3352,109 +3209,18 @@ function CanvaRenderer({
             );
 
           /* ── ILLUSTRATION (bento grid) ─────────────────────────────── */
-          case "illustration": {
+          case "illustration":
             return (
               <AnimatedBlock key={i} i={i}>
-                <div className="my-4 space-y-4">
-                  <div className="flex items-center gap-4">
-                    <div className="h-px flex-1 bg-gradient-to-r from-indigo-500/30 to-transparent" />
-                    <h3 className="text-[10px] font-black text-muted-foreground uppercase tracking-[0.4em] shrink-0 flex items-center gap-2">
-                      <span className="w-1.5 h-1.5 rounded-full bg-indigo-500 inline-block" />
-                      {block.title || "Key Concepts"}
-                    </h3>
-                    <div className="h-px flex-1 bg-gradient-to-l from-indigo-500/30 to-transparent" />
-                  </div>
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                    {(block.items || []).map((item: any, idx: number) => {
-                      const col = INFO_COLORS[idx % INFO_COLORS.length];
-                      return (
-                        <motion.div
-                          key={idx}
-                          initial={{ opacity: 0, y: 16 }}
-                          whileInView={{ opacity: 1, y: 0 }}
-                          viewport={{ once: true }}
-                          transition={{
-                            delay: idx * 0.07,
-                            type: "spring",
-                            stiffness: 180,
-                          }}
-                          className={`flex gap-4 p-4 border border-border border-l-4 ${col.accent} ${col.bg} group hover:shadow-lg transition-all`}
-                        >
-                          <div
-                            className={`w-7 h-7 ${col.num} flex items-center justify-center text-[10px] font-black text-foreground shrink-0 mt-0.5`}
-                          >
-                            {idx + 1}
-                          </div>
-                          <div className="space-y-1 flex-1 min-w-0">
-                            <p
-                              className={`text-[9px] font-black ${col.text} uppercase tracking-widest leading-none`}
-                            >
-                              {item.label}
-                            </p>
-                            <p className="text-sm font-medium text-muted-foreground leading-relaxed group-hover:text-foreground transition-colors">
-                              {item.value}
-                            </p>
-                            {onExplainRequest && (
-                              <button
-                                onClick={() =>
-                                  onExplainRequest(
-                                    `Explain "${item.label}": ${item.value}`
-                                  )
-                                }
-                                className={`mt-1 text-[8px] font-black uppercase tracking-widest ${col.text} opacity-0 group-hover:opacity-70 hover:!opacity-100 transition-opacity flex items-center gap-1`}
-                              >
-                                <span>✦</span> Ask AI
-                              </button>
-                            )}
-                          </div>
-                        </motion.div>
-                      );
-                    })}
-                  </div>
-                </div>
+                <LessonPicture block={block} />
               </AnimatedBlock>
             );
-          }
 
           /* ── CODE-MAP (timeline) ───────────────────────────────────── */
           case "code-map":
             return (
               <AnimatedBlock key={i} i={i}>
-                <div className="p-8 sm:p-12 bg-card border border-border shadow-2xl">
-                  <div className="flex items-center gap-3 mb-8">
-                    <div className="w-2 h-2 rounded-full bg-cyan-500" />
-                    <p className="text-[10px] font-black text-cyan-600 dark:text-cyan-400 uppercase tracking-[0.4em]">
-                      Logic Maps &amp; Flow
-                    </p>
-                  </div>
-                  <div className="relative pl-6 border-l border-cyan-500/20 space-y-0">
-                    {(block.components || []).map((comp: any, idx: number) => (
-                      <div key={idx} className="relative pb-8 group last:pb-0">
-                        <div className="absolute -left-[25px] top-1 w-4 h-4 rounded-full bg-cyan-500/20 border-2 border-cyan-500 group-hover:bg-cyan-500 transition-colors shadow-[0_0_10px_rgba(6,182,212,0.4)]" />
-                        <div className="space-y-1">
-                          <h4 className="text-base font-black text-foreground uppercase tracking-tight group-hover:text-cyan-600 dark:group-hover:text-cyan-400 transition-colors">
-                            {comp.name}
-                          </h4>
-                          <p className="text-sm text-muted-foreground leading-relaxed">
-                            {comp.description}
-                          </p>
-                          {onExplainRequest && (
-                            <button
-                              onClick={() =>
-                                onExplainRequest(
-                                  `Explain "${comp.name}": ${comp.description}`
-                                )
-                              }
-                              className="mt-1 text-[8px] font-black uppercase tracking-widest text-cyan-600 dark:text-cyan-400 opacity-0 group-hover:opacity-60 hover:!opacity-100 transition-opacity flex items-center gap-1"
-                            >
-                              <span>✦</span> Ask AI
-                            </button>
-                          )}
-                        </div>
-                      </div>
-                    ))}
-                  </div>
-                </div>
+                <LessonPicture block={{ title: block.title, layout: "steps", items: block.components }} />
               </AnimatedBlock>
             );
 
@@ -3465,10 +3231,7 @@ function CanvaRenderer({
                 (a: any) =>
                   a.title.toLowerCase().trim() ===
                   (block.title || "").toLowerCase().trim()
-              ) || courseAssignments[0];
-
-            const displayTitle =
-              matchedAssignment?.title || block.title || "Mastery Synthesis";
+              ) ?? (courseAssignments.length === 1 ? courseAssignments[0] : undefined);
             const displayInstructions =
               matchedAssignment?.instructions || block.instructions || "";
             const matchedMeta = matchedAssignment?.metadata as
@@ -3480,75 +3243,14 @@ function CanvaRenderer({
 
             return (
               <AnimatedBlock key={i} i={i}>
-                <div className="relative overflow-hidden group border border-white/5 rounded-2xl">
-                  <div className="absolute inset-0 bg-gradient-to-br from-emerald-500/10 to-teal-500/10 border-2 border-emerald-500/20 rounded-2xl" />
-                  <div className="relative p-8 sm:p-12 space-y-6">
-                    <div className="flex items-center gap-4">
-                      <div className="w-12 h-12 bg-emerald-500 flex items-center justify-center shadow-lg shadow-emerald-500/40 rotate-3 group-hover:rotate-0 transition-transform duration-500">
-                        <TrophyIcon className="w-7 h-7 text-white" />
-                      </div>
-                      <div>
-                        <p className="text-[10px] font-black text-emerald-600 dark:text-emerald-400 uppercase tracking-widest mb-1">
-                          Capstone Challenge
-                        </p>
-                        <h3 className="text-2xl sm:text-3xl font-black text-foreground uppercase tracking-tight">
-                          {displayTitle}
-                        </h3>
-                      </div>
-                    </div>
-                    <div className="p-6 bg-[#161628]/40 border border-white/5 rounded-xl shadow-lg">
-                      <BlockMarkdown
-                        content={displayInstructions}
-                        className="text-sm font-medium mb-6"
-                      />
-                      {displayDeliverables &&
-                        displayDeliverables.length > 0 && (
-                          <div className="space-y-3 pt-4 border-t border-emerald-500/20">
-                            <p className="text-[10px] font-black text-emerald-600 dark:text-emerald-400 uppercase tracking-[0.3em]">
-                              Required Deliverables
-                            </p>
-                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                              {displayDeliverables.map(
-                                (del: string, idx: number) => (
-                                  <div
-                                    key={idx}
-                                    className="flex items-center gap-3 p-3 bg-emerald-500/5 border border-emerald-500/10 rounded-xl"
-                                  >
-                                    <div className="w-5 h-5 bg-emerald-500/20 flex items-center justify-center text-[10px] font-black text-emerald-600 dark:text-emerald-400 rounded">
-                                      {idx + 1}
-                                    </div>
-                                    <span className="text-xs font-bold text-foreground/80">
-                                      {del}
-                                    </span>
-                                  </div>
-                                )
-                              )}
-                            </div>
-                          </div>
-                        )}
-
-                      {matchedAssignment && (
-                        <div className="mt-8 pt-6 border-t border-emerald-500/20 flex flex-col sm:flex-row items-center justify-between gap-4">
-                          <div className="text-center sm:text-left">
-                            <p className="text-[10px] font-black text-emerald-600 dark:text-emerald-400 uppercase tracking-widest">
-                              Active Assignment Synced
-                            </p>
-                            <p className="text-xs text-muted-foreground mt-0.5">
-                              {matchedAssignment.title}
-                            </p>
-                          </div>
-                          <Link
-                            href={`/dashboard/assignments/${matchedAssignment.id}`}
-                            className="w-full sm:w-auto text-center px-6 py-3 bg-emerald-700 hover:bg-emerald-800 text-white font-black text-xs uppercase tracking-widest transition-all rounded-xl shadow-lg hover:shadow-emerald-500/20 active:scale-95 flex items-center justify-center gap-2"
-                          >
-                            <RocketLaunchIcon className="w-4 h-4" /> Go to
-                            Submission Portal
-                          </Link>
-                        </div>
-                      )}
-                    </div>
-                  </div>
-                </div>
+                <HomePractice
+                  title={matchedAssignment?.title || block.title}
+                  handIn={displayDeliverables}
+                  project={matchedAssignment?.assignment_type === "project"}
+                  href={matchedAssignment ? `/dashboard/${matchedAssignment.assignment_type === "project" ? "projects" : "assignments"}/${matchedAssignment.id}` : undefined}
+                >
+                  <BlockMarkdown content={displayInstructions} />
+                </HomePractice>
               </AnimatedBlock>
             );
           }
@@ -3581,7 +3283,7 @@ function CanvaRenderer({
                   {(block.title || block.concept) && (
                     <div className="flex items-center gap-3">
                       <div className="w-1 h-4 bg-primary rounded-full" />
-                      <p className="text-[10px] font-black text-primary/70 uppercase tracking-widest">
+                      <p className="text-xs font-bold text-primary/70 ">
                         {block.title || block.concept}
                       </p>
                     </div>
@@ -3604,66 +3306,19 @@ function CanvaRenderer({
             );
 
           /* ── KEY-TERMS ─────────────────────────────────────────────── */
-          case "key-terms": {
-            const terms: { term: string; definition: string }[] =
-              block.terms || block.items || [];
+          case "key-terms":
             return (
               <AnimatedBlock key={i} i={i}>
-                <div className="space-y-4">
-                  <div className="flex items-center gap-3">
-                    <div className="p-2 bg-amber-500/20 text-amber-600 dark:text-amber-400">
-                      <BookOpenIcon className="w-4 h-4" />
-                    </div>
-                    <p className="text-[10px] font-black text-amber-600 dark:text-amber-400 uppercase tracking-[0.4em]">
-                      {block.title || "Key Terms & Definitions"}
-                    </p>
-                  </div>
-                  <div className="divide-y divide-white/5 border border-border">
-                    {terms.map((t: any, idx: number) => (
-                      <div
-                        key={idx}
-                        className="group flex gap-4 p-4 hover:bg-muted/30 transition-colors"
-                      >
-                        <div className="shrink-0 mt-1">
-                          <div className="w-2 h-2 rounded-full bg-amber-500/60 group-hover:bg-amber-400 transition-colors" />
-                        </div>
-                        <div className="space-y-1 min-w-0">
-                          <p className="text-sm font-black text-amber-700 dark:text-amber-300 tracking-tight">
-                            {t.term || t.label || t.word}
-                          </p>
-                          <BlockMarkdown
-                            content={t.definition || t.value || t.meaning || ""}
-                            className="text-sm"
-                          />
-                        </div>
-                        {onExplainRequest && (
-                          <button
-                            onClick={() =>
-                              onExplainRequest(
-                                `Explain term: "${
-                                  t.term || t.label
-                                }". Definition: ${t.definition || t.value}`
-                              )
-                            }
-                            className="shrink-0 self-start text-[8px] font-black uppercase tracking-widest text-amber-600 dark:text-amber-400 opacity-0 group-hover:opacity-60 hover:!opacity-100 transition-opacity mt-1"
-                          >
-                            ✦ AI
-                          </button>
-                        )}
-                      </div>
-                    ))}
-                  </div>
-                </div>
+                <NewWords title={block.title} terms={block.terms || block.items || []} words={(text) => <BlockMarkdown content={text} />} />
               </AnimatedBlock>
             );
-          }
 
           /* ── QUOTE ─────────────────────────────────────────────────── */
           case "quote":
             return (
               <AnimatedBlock key={i} i={i}>
                 <div className="relative pl-8 py-6 border-l-4 border-primary/60 bg-primary/5 overflow-hidden group">
-                  <div className="absolute top-3 right-4 text-5xl font-black text-primary/10 leading-none select-none">
+                  <div className="absolute top-3 right-4 text-5xl font-bold text-primary/10 leading-none select-none">
                     "
                   </div>
                   <blockquote className="text-base sm:text-lg font-semibold text-foreground/80 italic leading-relaxed mb-3">
@@ -3677,7 +3332,7 @@ function CanvaRenderer({
                     </span>
                   </blockquote>
                   {(block.author || block.source) && (
-                    <p className="text-[10px] font-black text-primary uppercase tracking-widest">
+                    <p className="text-xs font-bold text-primary ">
                       — {block.author || block.source}
                     </p>
                   )}
@@ -3686,49 +3341,12 @@ function CanvaRenderer({
             );
 
           /* ── STEPS-LIST ────────────────────────────────────────────── */
-          case "steps-list": {
-            const steps: string[] = block.steps || block.items || [];
+          case "steps-list":
             return (
               <AnimatedBlock key={i} i={i}>
-                <div className="space-y-3">
-                  {block.title && (
-                    <p className="text-[10px] font-black text-emerald-600 dark:text-emerald-400 uppercase tracking-[0.4em] flex items-center gap-2">
-                      <CheckCircleIcon className="w-4 h-4" />
-                      {block.title}
-                    </p>
-                  )}
-                  <div className="space-y-2">
-                    {steps.map((step: any, idx: number) => (
-                      <motion.div
-                        key={idx}
-                        initial={{ opacity: 0, x: -12 }}
-                        whileInView={{ opacity: 1, x: 0 }}
-                        viewport={{ once: true }}
-                        transition={{
-                          delay: idx * 0.07,
-                          type: "spring",
-                          stiffness: 200,
-                        }}
-                        className="flex items-start gap-4 p-4 bg-muted/30 border border-border hover:border-emerald-500/20 hover:bg-emerald-500/5 transition-all group"
-                      >
-                        <div className="shrink-0 w-7 h-7 bg-emerald-700/20 border border-emerald-500/30 flex items-center justify-center text-[11px] font-black text-emerald-600 dark:text-emerald-400 group-hover:bg-emerald-800 group-hover:text-white transition-colors">
-                          {idx + 1}
-                        </div>
-                        <BlockMarkdown
-                          content={
-                            typeof step === "string"
-                              ? step
-                              : step.text || step.content || step.label || ""
-                          }
-                          className="text-sm text-muted-foreground group-hover:text-foreground transition-colors pt-0.5"
-                        />
-                      </motion.div>
-                    ))}
-                  </div>
-                </div>
+                <Steps title={block.title} steps={block.steps || block.items || []} words={(text) => <BlockMarkdown content={text} />} />
               </AnimatedBlock>
             );
-          }
 
           /* ── TABLE ─────────────────────────────────────────────────── */
           case "table": {
@@ -3744,7 +3362,7 @@ function CanvaRenderer({
               <AnimatedBlock key={i} i={i}>
                 <div className="space-y-3">
                   {block.title && (
-                    <p className="text-[10px] font-black text-cyan-600 dark:text-cyan-400 uppercase tracking-[0.4em]">
+                    <p className="text-xs font-bold text-cyan-600 dark:text-cyan-400 ">
                       {block.title}
                     </p>
                   )}
@@ -3756,7 +3374,7 @@ function CanvaRenderer({
                             {headers.map((h: string, hi: number) => (
                               <th
                                 key={hi}
-                                className="px-4 py-3 text-left text-[10px] font-black text-muted-foreground uppercase tracking-widest border-b border-border"
+                                className="px-4 py-3 text-left text-xs font-bold text-muted-foreground border-b border-border"
                               >
                                 {h}
                               </th>
@@ -3829,7 +3447,7 @@ function CanvaRenderer({
                       >
                         {(col.title || col.heading || col.label) && (
                           <p
-                            className={`text-[10px] font-black uppercase tracking-widest ${accent.text}`}
+                            className={`text-xs font-bold  ${accent.text}`}
                           >
                             {col.title || col.heading || col.label}
                           </p>
@@ -3896,7 +3514,7 @@ function CanvaRenderer({
                   {(block.title || block.concept) && (
                     <div className="flex items-center gap-3">
                       <div className="w-1 h-4 bg-primary rounded-full" />
-                      <p className="text-[10px] font-black text-primary/70 uppercase tracking-widest">
+                      <p className="text-xs font-bold text-primary/70 ">
                         {block.title || block.concept}
                       </p>
                     </div>
@@ -3909,7 +3527,7 @@ function CanvaRenderer({
                     />
                   </div>
                   {block.caption && (
-                    <p className="text-center text-[10px] text-muted-foreground italic">
+                    <p className="text-center text-xs text-muted-foreground italic">
                       {block.caption}
                     </p>
                   )}
@@ -3921,7 +3539,15 @@ function CanvaRenderer({
           default:
             return null;
         }
-      })}
+      })()}</div>
+      ))}
+      </div>
+      {everything ? <div className="mt-6">{finish}</div> : (
+        <div className="mt-6 flex gap-3">
+          <button type="button" disabled={step === 0} onClick={() => go(step - 1)} className="min-h-12 rounded-xl border border-border bg-card px-6 text-sm font-semibold text-foreground disabled:opacity-40">Back</button>
+          {last ? <div className="min-w-0 flex-1">{finish}</div> : <button type="button" onClick={() => go(step + 1)} className="min-h-12 flex-1 rounded-xl bg-primary px-6 text-sm font-bold text-primary-foreground">Next</button>}
+        </div>
+      )}
     </div>
   );
 }
@@ -3929,58 +3555,27 @@ function CanvaRenderer({
 // ── Full markdown renderer for lesson_notes ──────────────────────────────────
 function NoteCodeBlock({ lang, code }: { lang: string; code: string }) {
   const [copied, setCopied] = useState(false);
+  const [live, setLive] = useState(false);
   const copy = () => {
     navigator.clipboard.writeText(code);
     setCopied(true);
     setTimeout(() => setCopied(false), 2000);
   };
-  const LANG_COLOR: Record<string, string> = {
-    python: "text-emerald-600 dark:text-emerald-400 bg-emerald-500/10",
-    javascript: "text-yellow-600 dark:text-yellow-400 bg-yellow-500/10",
-    js: "text-yellow-600 dark:text-yellow-400 bg-yellow-500/10",
-    html: "text-primary bg-primary/10",
-    css: "text-primary bg-primary/10",
-    robotics: "text-primary bg-primary/10",
-    bash: "text-muted-foreground bg-muted/50",
-    json: "text-cyan-600 dark:text-cyan-400 bg-cyan-500/10",
-  };
-  const langClass =
-    LANG_COLOR[lang?.toLowerCase()] ??
-    "text-cyan-600 dark:text-cyan-400 bg-cyan-500/10";
+  const language = { python: "python", py: "python", javascript: "javascript", js: "javascript", html: "html" }[lang.toLowerCase()] as "python" | "javascript" | "html" | undefined;
+  if (/^(scratch|blocks)$/i.test(lang)) {
+    const blocks = code.split("\n").filter((line) => line.trim());
+    return <div className="my-4 space-y-3"><ScratchBlockRenderer blocks={blocks} />{/^\s*when /i.test(blocks[0] ?? "") && <ScratchStage blocks={blocks} />}</div>;
+  }
+  if (live && language) return <div className="my-4"><IntegratedCodeRunner initialCode={code} language={language} height={260} /></div>;
+  const button = "min-h-11 px-3 text-sm font-semibold text-slate-100 hover:text-white";
   return (
-    <motion.div
-      initial={{ opacity: 0, y: 12 }}
-      whileInView={{ opacity: 1, y: 0 }}
-      viewport={{ once: true }}
-      transition={{ duration: 0.4, ease: [0.22, 1, 0.36, 1] }}
-      className="my-5 bg-card border border-border overflow-hidden shadow-xl"
-    >
-      <div className="flex items-center justify-between px-4 py-2 bg-muted/30 border-b border-border">
-        <div className="flex items-center gap-2">
-          <div className="flex gap-1">
-            <div className="w-2.5 h-2.5 rounded-full bg-rose-500/50" />
-            <div className="w-2.5 h-2.5 rounded-full bg-yellow-500/50" />
-            <div className="w-2.5 h-2.5 rounded-full bg-emerald-500/50" />
-          </div>
-          {lang && (
-            <span
-              className={`px-2 py-0.5 rounded text-[9px] font-black uppercase tracking-widest ${langClass}`}
-            >
-              {lang}
-            </span>
-          )}
-        </div>
-        <button
-          onClick={copy}
-          className="text-[9px] font-black uppercase tracking-widest text-muted-foreground/60 hover:text-muted-foreground transition-colors flex items-center gap-1"
-        >
-          {copied ? "✓ Copied" : "⧉ Copy"}
-        </button>
+    <div className="my-4 overflow-hidden rounded-xl bg-slate-950">
+      <pre className="overflow-x-auto px-4 pt-4 font-mono text-[15px] leading-7 text-slate-100"><code>{code}</code></pre>
+      <div className="flex justify-end px-1">
+        <button type="button" onClick={copy} className={button}>{copied ? "Copied" : "Copy"}</button>
+        {language && <button type="button" onClick={() => setLive(true)} className={button}>Run it</button>}
       </div>
-      <pre className="p-4 overflow-x-auto text-[13px] font-mono leading-relaxed text-cyan-700 dark:text-cyan-300">
-        <code>{code}</code>
-      </pre>
-    </motion.div>
+    </div>
   );
 }
 
@@ -3995,7 +3590,7 @@ function MarkdownNotes({ content }: { content: string }) {
             whileInView={{ opacity: 1, y: 0 }}
             viewport={{ once: true }}
             transition={{ duration: 0.4 }}
-            className="text-2xl font-black text-foreground pt-6 pb-2 border-b border-border/50 mt-4"
+            className="text-2xl font-bold text-foreground pt-6 pb-2 border-b border-border/50 mt-4"
           >
             {children}
           </motion.h1>
@@ -4006,7 +3601,7 @@ function MarkdownNotes({ content }: { content: string }) {
             whileInView={{ opacity: 1, y: 0 }}
             viewport={{ once: true }}
             transition={{ duration: 0.35 }}
-            className="text-lg font-black text-foreground pt-8 pb-2 border-b border-border uppercase tracking-widest mt-4"
+            className="text-lg font-bold text-foreground pt-8 pb-2 border-b border-border mt-4"
           >
             {children}
           </motion.h2>
@@ -4017,50 +3612,31 @@ function MarkdownNotes({ content }: { content: string }) {
             whileInView={{ opacity: 1 }}
             viewport={{ once: true }}
             transition={{ duration: 0.3 }}
-            className="text-base font-black text-foreground/80 pt-5 pb-1 flex items-center gap-2"
+            className="text-base font-bold text-foreground/80 pt-5 pb-1 flex items-center gap-2"
           >
             <span className="w-1 h-1 rounded-full bg-cyan-500 inline-block shrink-0" />
             {children}
           </motion.h3>
         ),
         h4: ({ children }) => (
-          <h4 className="text-sm font-black text-foreground/70 pt-3 pb-1 uppercase tracking-wider">
+          <h4 className="text-sm font-bold text-foreground/70 pt-3 pb-1 ">
             {children}
           </h4>
         ),
         p: ({ children }) => (
-          <p className="text-sm text-muted-foreground leading-relaxed my-1.5">
+          <p className="my-2 text-base leading-relaxed text-foreground">
             {children}
           </p>
         ),
         ul: ({ children }) => (
-          <ul className="list-none space-y-2 pl-0 my-3">{children}</ul>
+          <ul className="my-3 list-disc space-y-2 pl-5">{children}</ul>
         ),
         ol: ({ children }) => (
-          <ol className="list-none space-y-2 pl-0 my-3 [counter-reset:li]">
+          <ol className="my-3 list-decimal space-y-2 pl-6">
             {children}
           </ol>
         ),
-        li: ({ children, ordered, index }: any) => (
-          <motion.li
-            initial={{ opacity: 0, x: -6 }}
-            whileInView={{ opacity: 1, x: 0 }}
-            viewport={{ once: true }}
-            transition={{ delay: (index ?? 0) * 0.04, duration: 0.3 }}
-            className="flex gap-3 items-start text-sm text-muted-foreground leading-relaxed"
-          >
-            {ordered ? (
-              <span className="w-5 h-5 rounded bg-indigo-500/20 text-indigo-600 dark:text-indigo-400 text-[10px] font-black flex items-center justify-center shrink-0 mt-0.5">
-                {(index ?? 0) + 1}
-              </span>
-            ) : (
-              <span className="text-cyan-600/70 dark:text-cyan-400/70 mt-1.5 shrink-0 text-xs">
-                ▸
-              </span>
-            )}
-            <span className="flex-1">{children}</span>
-          </motion.li>
-        ),
+        li: ({ children }) => <li className="text-base leading-relaxed text-foreground">{children}</li>,
         blockquote: ({ children }) => (
           <motion.blockquote
             initial={{ opacity: 0, x: -8 }}
@@ -4110,7 +3686,7 @@ function MarkdownNotes({ content }: { content: string }) {
               loading="lazy"
             />
             {alt && (
-              <span className="block text-[11px] text-muted-foreground/60 text-center mt-2 italic">
+              <span className="block text-xs text-muted-foreground/60 text-center mt-2 italic">
                 {alt}
               </span>
             )}
@@ -4131,7 +3707,7 @@ function MarkdownNotes({ content }: { content: string }) {
           </tr>
         ),
         th: ({ children }) => (
-          <th className="px-4 py-2.5 text-left text-[10px] font-black text-muted-foreground uppercase tracking-widest border-b border-border">
+          <th className="px-4 py-2.5 text-left text-xs font-bold text-muted-foreground border-b border-border">
             {children}
           </th>
         ),
@@ -4142,7 +3718,7 @@ function MarkdownNotes({ content }: { content: string }) {
         ),
         hr: () => <hr className="my-6 border-border/50" />,
         strong: ({ children }) => (
-          <strong className="font-black text-foreground">{children}</strong>
+          <strong className="font-bold text-foreground">{children}</strong>
         ),
         em: ({ children }) => (
           <em className="text-foreground/70 italic">{children}</em>
@@ -4169,12 +3745,12 @@ const TabBtn = ({ active, onClick, icon: Icon, label, count }: any) => (
         active ? "text-foreground" : "text-current"
       }`}
     />
-    <span className="text-[9px] sm:text-[10px] font-black uppercase tracking-[0.1em] sm:tracking-[0.15em] shrink-0">
+    <span className="text-xs font-bold sm:tracking-[0.15em] shrink-0">
       {label}
     </span>
     {count !== undefined && count > 0 && (
       <span
-        className={`px-1.5 py-0.5 rounded-full text-[8px] font-black min-w-[16px] sm:min-w-[18px] text-center ${
+        className={`px-1.5 py-0.5 rounded-full text-xs font-bold min-w-[16px] sm:min-w-[18px] text-center ${
           active
             ? "bg-muted text-foreground"
             : "bg-card shadow-sm text-muted-foreground group-hover:text-muted-foreground"
@@ -4201,6 +3777,8 @@ export default function LessonDetailPage() {
   const { profile, loading: authLoading, profileLoading } = useAuth();
 
   const [lesson, setLesson] = useState<any>(null);
+  const speech = useMemo(() => lessonSpeech({ blocks: lessonToRead(lesson?.content_layout, lesson?.metadata), notes: lesson?.lesson_notes }), [lesson?.content_layout, lesson?.metadata, lesson?.lesson_notes]);
+  const toRead = useMemo(() => lessonToRead(lesson?.content_layout, lesson?.metadata), [lesson?.content_layout, lesson?.metadata]);
   const classId = requestedClassId || lesson?.class_id || null;
   const [courseLessons, setCourseLessons] = useState<any[]>([]);
   const [courseAssignments, setCourseAssignments] = useState<any[]>([]);
@@ -4253,6 +3831,18 @@ export default function LessonDetailPage() {
   const [hookError, setHookError] = useState<string | null>(null);
   const [isCinemaMode, setIsCinemaMode] = useState(false);
   const [showCelebration, setShowCelebration] = useState(false);
+  const [earned, setEarned] = useState(0);
+  const savedPercent = useRef(0);
+  /** Keeps the furthest step a learner reached, so the teacher sees who has started. */
+  const saveProgress = (percent: number) => {
+    if (profile?.role !== "student" || completed || percent <= savedPercent.current || percent >= 100) return;
+    savedPercent.current = percent;
+    void fetch(`/api/lessons/${id}/complete`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ progressPercentage: percent, timeSpentMinutes: Math.round((Date.now() - startTimeRef) / 60000) }),
+    }).catch((err) => console.warn("[lesson] progress not saved", err));
+  };
   const [viewerItem, setViewerItem] = useState<ResourceItem | null>(null);
   const [examLock, setExamLock] = useState<{
     locked: boolean;
@@ -4301,7 +3891,15 @@ export default function LessonDetailPage() {
     });
   };
 
-  const handleGenerateNotes = async () => {
+  // A lesson saved without notes gets them the first time a teacher opens it. Nobody has to press anything.
+  const askedForNotes = useRef(false);
+  useEffect(() => {
+    if (askedForNotes.current || !["admin", "teacher"].includes(profile?.role ?? "") || !lesson || lesson.lesson_notes?.trim() || (lesson.content_layout?.length ?? 0) < 4) return;
+    askedForNotes.current = true;
+    void handleGenerateNotes(true);
+  }, [lesson, profile?.role]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const handleGenerateNotes = async (quiet = false) => {
     if (!lesson || generatingNotes) return;
     setGeneratingNotes(true);
     try {
@@ -4320,6 +3918,7 @@ export default function LessonDetailPage() {
           courseName: lesson.courses?.title || undefined,
           programName: lesson.courses?.programs?.name || undefined,
           siblingLessons: siblingTitles.length ? siblingTitles : undefined,
+          lessonSummary: lessonForWriter({ ...lesson, lesson_notes: "" }) || undefined,
         }),
       });
       const payload = await res.json();
@@ -4341,7 +3940,7 @@ export default function LessonDetailPage() {
         setLesson((prev: any) => ({ ...prev, lesson_notes: notes }));
       }
     } catch (e: any) {
-      alert(e.message ?? "Failed to generate notes. Please try again.");
+      if (!quiet) alert(e.message ?? "The notes could not be written just now. Please try again.");
     } finally {
       setGeneratingNotes(false);
     }
@@ -4716,6 +4315,12 @@ export default function LessonDetailPage() {
   }, [id, courseLessons, profile?.role]);
 
   const isStaff = profile?.role === "admin" || profile?.role === "teacher";
+  const weekProject = courseAssignments.find((work: any) => work.assignment_type === "project");
+  const openNotes = () => {
+    setActiveTab("content");
+    setNotesExpanded(true);
+    setTimeout(() => document.getElementById("lesson-notes")?.scrollIntoView({ behavior: "smooth", block: "start" }), 80);
+  };
 
   const handleGenerateHook = async () => {
     if (!lesson || !isStaff || hookLoading) return;
@@ -4981,6 +4586,7 @@ export default function LessonDetailPage() {
   const handleMarkComplete = async () => {
     if (!profile || !id || marking || completed) return;
     setMarking(true);
+    setMarkError(null);
     const timeSpent = Math.round((Date.now() - startTimeRef) / 60000);
     try {
       const res = await fetch(`/api/lessons/${id}/complete`, {
@@ -4991,7 +4597,9 @@ export default function LessonDetailPage() {
           progressPercentage: 100,
         }),
       });
-      if (!res.ok) throw new Error("Failed to mark complete");
+      const saved = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(saved.error || "Your progress was not saved. Try again.");
+      setEarned(Number(saved.xpAwarded) || 0);
       setCompleted(true);
       setCompletedIds((prev) => new Set([...prev, id]));
       setShowCelebration(true);
@@ -5049,7 +4657,7 @@ export default function LessonDetailPage() {
       <div className="min-h-screen bg-background flex flex-col items-center justify-center gap-4 mobile-page-root">
         {alwaysScripts}
         <div className="w-10 h-10 border-4 border-primary border-t-transparent rounded-full animate-spin" />
-        <p className="text-muted-foreground text-xs font-bold uppercase tracking-widest">
+        <p className="text-muted-foreground text-xs font-bold ">
           Loading lesson...
         </p>
       </div>
@@ -5063,10 +4671,10 @@ export default function LessonDetailPage() {
             <LockClosedIcon className="w-7 h-7" />
           </div>
           <div className="space-y-2">
-            <span className="inline-flex items-center px-3 py-1 rounded-full bg-amber-500/15 border border-amber-500/30 text-[10px] font-black uppercase tracking-widest text-amber-900 dark:text-amber-200">
+            <span className="inline-flex items-center px-3 py-1 rounded-full bg-amber-500/15 border border-amber-500/30 text-xs font-bold text-amber-900 dark:text-amber-200">
               Examination Lockdown Active
             </span>
-            <h2 className="text-xl font-black text-foreground">
+            <h2 className="text-xl font-bold text-foreground">
               Study Materials Temporarily Locked
             </h2>
             <p className="text-xs sm:text-sm text-muted-foreground leading-relaxed">
@@ -5082,7 +4690,7 @@ export default function LessonDetailPage() {
           <div className="flex flex-col sm:flex-row gap-2.5 pt-2">
             <Link
               href={examLock.examId ? `/dashboard/cbt/${examLock.examId}/take` : "/dashboard/cbt"}
-              className="flex-1 inline-flex items-center justify-center gap-2 rounded-xl bg-emerald-700 hover:bg-emerald-800 px-4 py-3 text-xs font-black uppercase tracking-wider text-white shadow-sm transition-colors"
+              className="flex-1 inline-flex items-center justify-center gap-2 rounded-xl bg-emerald-700 hover:bg-emerald-800 px-4 py-3 text-xs font-bold text-white shadow-sm transition-colors"
             >
               <AcademicCapIcon className="w-4 h-4" />
               Open Examination
@@ -5119,13 +4727,29 @@ export default function LessonDetailPage() {
     );
 
   const heroVideo =
-    lesson.lesson_type === "video"
+    lesson.lesson_type === "video" && !writtenBySystem(lesson.metadata)
       ? (lesson.content_layout as any[])?.find((b) => b.type === "video")
       : null;
+  const nextHref = nextLesson ? `/dashboard/lessons/${nextLesson.id}${classId ? `?class_id=${classId}` : ""}` : null;
+  const finishButton = profile?.role !== "student" ? null : (
+    <>
+      {completed ? (
+        nextHref ? <Link href={nextHref} className="flex min-h-12 items-center justify-center rounded-xl bg-primary px-4 text-sm font-bold text-primary-foreground">Next lesson</Link>
+          : <p className="flex min-h-12 items-center justify-center text-sm font-semibold text-emerald-700 dark:text-emerald-400">You finished this lesson</p>
+      ) : (
+        <button type="button" onClick={handleMarkComplete} disabled={marking} className="min-h-12 w-full rounded-xl bg-emerald-700 px-4 text-sm font-bold text-white disabled:opacity-60">
+          {marking ? "Saving…" : "I have finished"}
+        </button>
+      )}
+      {markError && <p role="alert" className="mt-2 text-sm text-rose-600 dark:text-rose-400">{markError}</p>}
+    </>
+  );
   const isCoding = lesson.lesson_type === "coding";
   const isReading = lesson.lesson_type === "reading";
   const staffReturnHref = classId
-    ? `/dashboard/classes/${classId}`
+    ? isStaff
+      ? buildClassTeachingHref({ classId, courseId: lesson.course_id, week: lesson.curriculum_week_number })
+      : `/dashboard/classes/${classId}`
     : lesson.lesson_plan_id
       ? `/dashboard/lesson-plans/${lesson.lesson_plan_id}`
       : "/dashboard/classes";
@@ -5138,8 +4762,8 @@ export default function LessonDetailPage() {
           <CompletionCelebration
             onDismiss={() => setShowCelebration(false)}
             lessonTitle={lesson?.title}
-            courseTitle={lesson?.courses?.title ?? undefined}
-            gradeLevel={lesson?.grade_level ?? undefined}
+            points={earned}
+            next={nextLesson && nextHref ? { title: nextLesson.title, href: nextHref } : null}
             objectives={
               Array.isArray(lesson?.objectives) ? lesson.objectives : undefined
             }
@@ -5156,7 +4780,7 @@ export default function LessonDetailPage() {
             <RectangleGroupIcon className="w-5 h-5" />
           </button>
           <div className="min-w-0">
-            <p className="text-[9px] font-bold text-muted-foreground uppercase tracking-widest leading-none mb-0.5">
+            <p className="text-xs font-bold text-muted-foreground leading-none mb-0.5">
               Lesson
             </p>
             <h2 className="text-xs font-bold text-foreground truncate max-w-[120px]">
@@ -5165,8 +4789,10 @@ export default function LessonDetailPage() {
           </div>
         </div>
         <div className="flex items-center gap-1.5 shrink-0">
-          {lesson.lesson_notes && (
+          {speech.length > 0 && (
             <button
+              type="button"
+              aria-label="Listen to the lesson"
               onClick={() => setTtsOpen((v) => !v)}
               className={`p-2.5 rounded-xl border transition-all active:scale-95 ${
                 ttsOpen
@@ -5208,18 +4834,11 @@ export default function LessonDetailPage() {
           onClick={() => setSidebarOpen(false)}
         />
 
-        <div className="relative h-full bg-slate-950/50 backdrop-blur-3xl border-r border-white/10 flex flex-col w-[85%] max-w-[340px] md:w-full shadow-[40px_0_100px_rgba(0,0,0,0.5)]">
-          <div className="p-10 border-b border-white/10 flex items-center justify-between bg-gradient-to-br from-white/[0.05] to-transparent">
-            <div>
-              <div className="flex items-center gap-2 mb-2">
-                <span className="w-2 h-2 rounded-full bg-primary animate-pulse" />
-                <h2 className="text-[10px] font-black text-muted-foreground uppercase tracking-[0.4em]">
-                  Curriculum Nucleus
-                </h2>
-              </div>
-              <p className="font-black text-foreground text-xl leading-tight truncate max-w-[200px] tracking-tight">
-                {lesson.courses?.programs?.name || "Academic Track"}
-              </p>
+        <div className="relative flex h-full w-[85%] max-w-[340px] flex-col border-r border-border bg-card md:w-full">
+          <div className="flex items-center justify-between border-b border-border p-4">
+            <div className="min-w-0">
+              <h2 className="text-base font-bold text-foreground">All lessons</h2>
+              <p className="truncate text-sm text-muted-foreground">{lesson.courses?.title || lesson.courses?.programs?.name || "This course"}</p>
             </div>
             <button
               onClick={() => setSidebarOpen(false)}
@@ -5229,22 +4848,7 @@ export default function LessonDetailPage() {
             </button>
           </div>
 
-          <div className="flex-1 overflow-y-auto p-6 space-y-3 custom-scrollbar">
-            <div className="px-8 py-6 bg-white/5 border border-white/10 rounded-[32px] mb-8 shadow-3xl relative overflow-hidden group">
-              <div className="absolute top-0 right-0 w-32 h-32 bg-primary/10 blur-3xl -mr-16 -mt-16 group-hover:scale-150 transition-transform duration-1000" />
-              <h3 className="text-xs font-black text-primary uppercase tracking-[0.2em] relative z-10">
-                {lesson.courses?.title || "Course"}
-              </h3>
-              <div className="flex items-center gap-3 mt-3 relative z-10">
-                <span className="text-[10px] font-black text-muted-foreground uppercase tracking-widest">
-                  {profile?.role === "student"
-                    ? `${courseLessons.length} class lessons`
-                    : `${courseLessons.length} units of intelligence`}
-                </span>
-                <div className="h-px flex-1 bg-white/10" />
-              </div>
-            </div>
-
+          <div className="flex-1 overflow-y-auto p-3 custom-scrollbar">
             <div className="space-y-2">
               {courseLessons.map((l, idx) => {
                 const isActive = l.id === id;
@@ -5256,20 +4860,10 @@ export default function LessonDetailPage() {
                       classId ? `?class_id=${classId}` : ""
                     }`}
                     onClick={() => setSidebarOpen(false)}
-                    className={`flex items-center gap-5 p-5 rounded-[24px] transition-all relative group overflow-hidden ${
-                      isActive
-                        ? "bg-primary/20 text-foreground border border-primary/30 shadow-2xl"
-                        : "hover:bg-white/5 text-muted-foreground hover:text-white border border-transparent"
-                    }`}
+                    className={`flex min-h-12 items-center gap-3 rounded-xl p-2 ${isActive ? "bg-primary/10 text-foreground" : "text-foreground hover:bg-muted"}`}
                   >
                     <div
-                      className={`shrink-0 w-10 h-10 rounded-2xl border flex items-center justify-center text-[10px] font-black transition-all duration-500 ${
-                        isCompleted
-                          ? "bg-emerald-500 border-emerald-500 text-white shadow-[0_10px_20px_rgba(16,185,129,0.3)]"
-                          : isActive
-                          ? "bg-white text-black border-white"
-                          : "border-white/10 group-hover:border-white/20 group-hover:bg-white/5"
-                      }`}
+                      className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-full border text-xs font-bold ${isCompleted ? "border-emerald-600 bg-emerald-600 text-white" : isActive ? "border-primary bg-primary text-primary-foreground" : "border-border"}`}
                     >
                       {isCompleted ? (
                         <CheckBadgeIcon className="w-5 h-5" />
@@ -5279,49 +4873,21 @@ export default function LessonDetailPage() {
                     </div>
 
                     <div className="min-w-0 flex-1">
-                      <span
-                        className={`text-[12px] font-black block truncate leading-tight uppercase tracking-wide ${
-                          isActive
-                            ? "text-white"
-                            : "group-hover:text-white transition-colors"
-                        }`}
-                      >
-                        {l.title}
-                      </span>
-                      <div className="flex items-center gap-2 mt-1.5 opacity-40">
-                        <span className="text-[8px] uppercase tracking-[0.2em] font-black">
-                          {l.lesson_type}
-                        </span>
-                        {isCompleted && (
-                          <span className="w-1 h-1 rounded-full bg-emerald-500" />
-                        )}
-                        {isCompleted && (
-                          <span className="text-[8px] text-emerald-600 dark:text-emerald-400 font-black uppercase tracking-widest">
-                            Mastered
-                          </span>
-                        )}
-                      </div>
+                      <span className="block break-words text-sm font-semibold leading-tight">{l.title}</span>
                     </div>
-
-                    {isActive && (
-                      <motion.div
-                        layoutId="active-indicator"
-                        className="absolute right-4 w-1.5 h-1.5 rounded-full bg-primary shadow-[0_0_10px_rgba(234,88,12,0.8)]"
-                      />
-                    )}
                   </Link>
                 );
               })}
             </div>
           </div>
 
-          <div className="p-10 border-t border-white/10 bg-gradient-to-t from-slate-950 to-transparent">
+          <div className="border-t border-border p-3">
             <Link
               href={staffReturnHref}
-              className="flex items-center justify-center gap-4 px-8 py-5 bg-white/5 hover:bg-white/10 border border-white/10 rounded-[24px] text-[10px] font-black text-muted-foreground hover:text-white uppercase tracking-[0.4em] transition-all group shadow-2xl"
+              className="flex min-h-11 items-center justify-center gap-2 rounded-xl border border-border text-sm font-semibold text-foreground"
             >
               <ArrowLeftIcon className="w-5 h-5 transition-transform group-hover:-translate-x-2" />
-              {classId ? "Return to Class" : lesson.lesson_plan_id ? "Return to Class Plan" : "Return to Classes"}
+              {classId ? "Back to the class" : lesson.lesson_plan_id ? "Back to the class plan" : "Back to classes"}
             </Link>
           </div>
         </div>
@@ -5354,71 +4920,26 @@ export default function LessonDetailPage() {
 
         {!isCinemaMode && (
           <div
-            className={`max-w-6xl mx-auto px-4 sm:px-16 py-8 sm:py-24 space-y-10 sm:space-y-20 ${
+            className={`max-w-6xl mx-auto px-4 sm:px-8 py-4 sm:py-8 space-y-6 ${
               isReading ? "max-w-4xl" : ""
             }`}
           >
+            <WeekStrip kind="lesson" id={lesson.id} current={activeTab === "materials" ? "slides" : "lesson"} />
             {/* Header */}
-            <header className="space-y-12 sm:space-y-20 animate-in fade-in slide-in-from-top-12 duration-1000 relative">
-              <div className="absolute -left-20 -top-20 w-96 h-96 bg-primary/10 blur-[120px] rounded-full pointer-events-none" />
-
-              <div className="flex flex-wrap items-center gap-5 sm:gap-8">
-                <button
-                  onClick={() => setSidebarOpen(!sidebarOpen)}
-                  className="hidden md:flex w-16 h-16 bg-white/5 border border-white/10 rounded-2xl text-muted-foreground hover:text-primary hover:border-primary/30 transition-all shadow-2xl group items-center justify-center backdrop-blur-xl"
-                >
-                  <BoltIcon className="w-8 h-8 group-hover:rotate-12 transition-transform duration-500" />
+            <header className="space-y-2">
+              <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-sm text-muted-foreground">
+                <button type="button" onClick={() => setSidebarOpen(!sidebarOpen)} className="hidden min-h-11 font-semibold text-primary md:block">
+                  {sidebarOpen ? "Hide all lessons" : "All lessons"}
                 </button>
-                {lesson.lesson_plan_id && isStaff && (
-                    <Link
-                      href={`/dashboard/lesson-plans/${lesson.lesson_plan_id}`}
-                      className="flex items-center gap-2 px-4 py-1.5 bg-primary/10 border border-primary/20 rounded-full text-[10px] font-black text-primary hover:bg-primary/20 transition-all uppercase tracking-widest"
-                    >
-                      <AcademicCapIcon className="w-3.5 h-3.5" /> Class plan
-                    </Link>
-                  )}
-                {classId && isStaff && (
-                  <Link
-                    href={buildClassTeachingHref({
-                      classId,
-                      courseId: lesson.course_id,
-                    })}
-                    className="flex items-center gap-2 rounded-full border border-emerald-500/20 bg-emerald-500/10 px-4 py-1.5 text-[10px] font-black uppercase tracking-widest text-emerald-700 transition-all hover:bg-emerald-500/20 dark:text-emerald-300"
-                  >
-                    <CheckCircleIcon className="h-3.5 w-3.5" /> Class workspace
-                  </Link>
-                )}
-                <div
-                  className={`px-6 py-2 rounded-full text-[10px] sm:text-[11px] font-black border uppercase tracking-[0.3em] shadow-3xl ${
-                    TYPE_COLOR[lesson.lesson_type] ||
-                    "bg-muted text-foreground border-border"
-                  }`}
-                >
-                  {lesson.lesson_type}
-                </div>
-                {lesson.duration_minutes && (
-                  <div className="text-[10px] sm:text-[11px] font-black text-muted-foreground uppercase tracking-[0.2em] flex items-center gap-3 bg-card shadow-sm px-6 py-2 rounded-full border border-border">
-                    <ClockIcon className="w-5 h-5 text-cyan-600 dark:text-cyan-400" />
-                    {lesson.duration_minutes} Min
-                  </div>
-                )}
+                {lesson.duration_minutes && <span>{lesson.duration_minutes} minutes</span>}
                 <div className="flex-1"></div>
-                {completed && (
-                  <div className="flex items-center gap-2 text-emerald-600 dark:text-emerald-400 font-black text-[10px] sm:text-[11px] uppercase tracking-[0.3em] bg-emerald-500/10 px-6 py-2.5 rounded-xl border border-emerald-500/20 shadow-3xl shadow-emerald-500/20">
-                    <CheckBadgeIcon className="w-5 h-5 sm:w-6 sm:h-6" /> Mastery
-                  </div>
-                )}
+                {completed && <span className="font-semibold text-emerald-700 dark:text-emerald-400">✓ Finished</span>}
               </div>
-              <div className="space-y-8">
-                <h1 className="text-2xl sm:text-4xl font-black tracking-tight leading-[1.0] text-foreground selection:bg-cyan-500 selection:text-black break-words">
+              <div className="space-y-3">
+                <h1 className="text-2xl sm:text-4xl font-bold tracking-tight leading-[1.0] text-foreground selection:bg-cyan-500 selection:text-black break-words">
                   {lesson.title}
                 </h1>
-                <div className="h-2 w-32 bg-gradient-to-r from-primary to-primary to-transparent rounded-full opacity-40"></div>
-                <div className="flex items-start gap-8 max-w-4xl">
-                  <p className="text-sm sm:text-base text-muted-foreground font-medium leading-relaxed italic border-l-4 border-border pl-5 sm:pl-8 py-2">
-                    {lesson.description}
-                  </p>
-                </div>
+                {lesson.description && <p className="max-w-3xl text-base text-muted-foreground">{lesson.description}</p>}
               </div>
             </header>
             {/* Nav Tabs — mobile strip + desktop glass tabs */}
@@ -5433,6 +4954,8 @@ export default function LessonDetailPage() {
                   selected: activeTab === "content",
                   onClick: () => setActiveTab("content"),
                 },
+                ...(lesson.lesson_notes ? [{ id: "notes", label: "Notes", icon: DocumentTextIcon, selected: false, onClick: openNotes }] : []),
+                ...(weekProject ? [{ id: "project", label: "Project", icon: RocketLaunchIcon, selected: false, onClick: () => router.push(`/dashboard/projects/${weekProject.id}`) }] : []),
                 {
                   id: "materials",
                   label: "Resources",
@@ -5454,7 +4977,7 @@ export default function LessonDetailPage() {
                 },
               ]}
             />
-            <div className="hidden md:flex relative pt-4 pb-12 justify-center sm:justify-start">
+            <div className="hidden md:flex">
               <div className="flex items-center gap-1.5 sm:gap-2 bg-card/95 backdrop-blur-3xl p-2 rounded-xl border border-border w-fit shadow-3xl overflow-x-auto no-scrollbar max-w-full">
                 <TabBtn
                   active={activeTab === "content"}
@@ -5462,6 +4985,8 @@ export default function LessonDetailPage() {
                   icon={BookOpenIcon}
                   label="Lesson"
                 />
+                {lesson.lesson_notes && <TabBtn active={false} onClick={openNotes} icon={DocumentTextIcon} label="Notes" />}
+                {weekProject && <TabBtn active={false} onClick={() => router.push(`/dashboard/projects/${weekProject.id}`)} icon={RocketLaunchIcon} label="Project" />}
                 <TabBtn
                   active={activeTab === "materials"}
                   onClick={() => setActiveTab("materials")}
@@ -5482,7 +5007,7 @@ export default function LessonDetailPage() {
             {/* Display Area */}
             <div className="min-h-[50vh]">
               {activeTab === "content" && (
-                <div className="animate-in fade-in slide-in-from-bottom-8 duration-700 space-y-16 sm:space-y-24">
+                <div className="animate-in fade-in slide-in-from-bottom-8 duration-300 space-y-8">
                   <PriorityMaterialsPanel
                     lessonId={id}
                     materials={materials}
@@ -5514,10 +5039,10 @@ export default function LessonDetailPage() {
                     >
                       <div className="flex items-start justify-between gap-3">
                         <div>
-                          <p className="text-[9px] font-black uppercase tracking-[0.25em] text-primary/70">
-                            Optional lesson opener
+                          <p className="text-xs font-bold text-primary/70">
+                            To start
                           </p>
-                          <h3 className="mt-1 text-lg font-black tracking-tight text-foreground">
+                          <h3 className="mt-1 text-lg font-bold tracking-tight text-foreground">
                             {lessonHook.hook_title}
                           </h3>
                         </div>
@@ -5526,7 +5051,7 @@ export default function LessonDetailPage() {
                             type="button"
                             onClick={handleGenerateHook}
                             disabled={hookLoading}
-                            className="shrink-0 rounded-lg border border-border px-3 py-2 text-[11px] font-bold text-muted-foreground hover:border-primary/40 disabled:opacity-50"
+                            className="shrink-0 rounded-lg border border-border px-3 py-2 text-xs font-bold text-muted-foreground hover:border-primary/40 disabled:opacity-50"
                           >
                             {hookLoading ? "Refreshing…" : "Refresh"}
                           </button>
@@ -5543,7 +5068,7 @@ export default function LessonDetailPage() {
                         <div className="grid gap-3 sm:grid-cols-2">
                           {lessonHook.real_world_example && (
                             <div className="rounded-xl border border-amber-500/15 bg-amber-500/[0.05] p-3">
-                              <p className="text-[9px] font-black uppercase tracking-widest text-amber-600 dark:text-amber-400">
+                              <p className="text-xs font-bold text-amber-600 dark:text-amber-400">
                                 Real-world connection
                               </p>
                               <p className="mt-1 text-sm leading-relaxed text-muted-foreground">
@@ -5553,7 +5078,7 @@ export default function LessonDetailPage() {
                           )}
                           {lessonHook.challenge_question && (
                             <div className="rounded-xl border border-indigo-500/15 bg-indigo-500/[0.05] p-3">
-                              <p className="text-[9px] font-black uppercase tracking-widest text-indigo-600 dark:text-indigo-400">
+                              <p className="text-xs font-bold text-indigo-600 dark:text-indigo-400">
                                 Think about it
                               </p>
                               <p className="mt-1 text-sm font-semibold italic leading-relaxed text-foreground">
@@ -5573,7 +5098,7 @@ export default function LessonDetailPage() {
                         type="button"
                         onClick={handleGenerateHook}
                         disabled={hookLoading}
-                        className="inline-flex min-h-10 items-center gap-2 rounded-xl bg-primary px-4 text-xs font-black text-primary-foreground disabled:opacity-50"
+                        className="inline-flex min-h-10 items-center gap-2 rounded-xl bg-primary px-4 text-xs font-bold text-primary-foreground disabled:opacity-50"
                       >
                         <SparklesIcon className="h-4 w-4" />
                         {hookLoading ? "Creating…" : "Create opener"}
@@ -5595,7 +5120,7 @@ export default function LessonDetailPage() {
                     >
                       <div className="flex items-center gap-3">
                         <div className="h-px w-8 bg-emerald-500/40" />
-                        <p className="text-[10px] font-black text-emerald-600/70 dark:text-emerald-400/70 uppercase tracking-[0.4em]">
+                        <p className="text-xs font-bold text-emerald-600/70 dark:text-emerald-400/70 ">
                           What You'll Learn
                         </p>
                         <div className="h-px flex-1 bg-emerald-500/10" />
@@ -5631,17 +5156,22 @@ export default function LessonDetailPage() {
                     <div className="space-y-4">
                       <div className="flex items-center gap-3">
                         <div className="h-px w-8 bg-cyan-500/40" />
-                        <p className="text-[10px] font-black text-cyan-600/70 dark:text-cyan-400/70 uppercase tracking-[0.4em]">
-                          Lesson Content
+                        <p className="text-xs font-bold text-cyan-600/70 dark:text-cyan-400/70 ">
+                          The lesson
                         </p>
-                        <div className="h-px flex-1 bg-cyan-500/10" />
-                        <span className="text-[9px] font-black text-muted-foreground/40 uppercase tracking-widest">
-                          {lesson.content_layout.length} blocks
-                        </span>
                       </div>
+                      {isStaff && Array.isArray(lesson.metadata?.to_check) && lesson.metadata.to_check.length > 0 && (
+                        <Part title="Please look at this before class" tone="!border-amber-600/40 !bg-amber-500/10">
+                          <ul className="list-disc space-y-1.5 pl-5 text-[15px] text-foreground">{lesson.metadata.to_check.map((item: string, at: number) => <li key={at}>{item}</li>)}</ul>
+                          <p className="mt-3 text-sm text-muted-foreground">Only teachers see this box.</p>
+                        </Part>
+                      )}
                       <CanvaRenderer
-                        blocks={lesson.content_layout || []}
+                        blocks={toRead}
                         lessonType={lesson.lesson_type}
+                        place={profile?.id ? `lesson-step:${profile.id}:${id}` : undefined}
+                        onStep={saveProgress}
+                        finish={finishButton}
                         onInteraction={handleInteraction}
                         onExplainRequest={(text) => {
                           setExplainRequest(`${text}__${Date.now()}`);
@@ -5654,97 +5184,32 @@ export default function LessonDetailPage() {
                         }}
                         courseAssignments={courseAssignments}
                       />
+                      {!toRead.some((block) => block.style === "now") && <HappeningNow topic={`${lesson.title} ${lesson.courses?.title ?? ""}`} />}
                     </div>
                   )}
 
                   {/* ── STAGE 4: STUDY NOTES — collapsible deep-dive ────── */}
-                  <div className="space-y-4">
-                    <button
-                      onClick={() => setNotesExpanded((e) => !e)}
-                      className="w-full flex items-center gap-4 group text-left"
-                    >
-                      <div className="h-px w-8 bg-indigo-500/40" />
-                      <p className="text-[10px] font-black text-indigo-600/70 dark:text-indigo-400/70 uppercase tracking-[0.4em] group-hover:text-indigo-600 dark:group-hover:text-indigo-400 transition-colors">
-                        Study Notes & Reference
-                      </p>
-                      <div className="h-px flex-1 bg-indigo-500/10" />
-                      <div className="flex items-center gap-2 ml-auto shrink-0">
-                        {isStaff && (
-                          <button
-                            type="button"
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              handleGenerateNotes();
-                            }}
-                            disabled={generatingNotes}
-                            className="flex items-center gap-1.5 px-3 py-1.5 bg-indigo-500/10 border border-indigo-500/20 text-indigo-600 dark:text-indigo-400 text-[9px] font-black uppercase tracking-widest hover:bg-indigo-500/20 transition-all disabled:opacity-50"
-                          >
-                            {generatingNotes ? (
-                              <>
-                                <div className="w-2.5 h-2.5 border-2 border-indigo-400 border-t-transparent rounded-full animate-spin" />{" "}
-                                Generating…
-                              </>
-                            ) : (
-                              <>
-                                <span>✦</span>
-                                {lesson.lesson_notes ? "Regen" : "Generate"}
-                              </>
-                            )}
-                          </button>
-                        )}
-                        <motion.div
-                          animate={{ rotate: notesExpanded ? 90 : 0 }}
-                          transition={{ duration: 0.2 }}
-                          className="p-1.5 bg-indigo-500/10 border border-indigo-500/20 text-indigo-600 dark:text-indigo-400"
-                        >
-                          <ChevronRightIcon className="w-3.5 h-3.5" />
-                        </motion.div>
+                  {(lesson.lesson_notes || isStaff) && (
+                    <section id="lesson-notes" className="scroll-mt-24 space-y-4">
+                      <div className="flex flex-wrap items-center gap-3 rounded-2xl border border-border bg-card p-4 sm:p-6">
+                        <div className="min-w-0 flex-1 basis-56">
+                          <h2 className="text-lg font-bold text-foreground">Notes to keep</h2>
+                          <p className="text-[15px] text-muted-foreground">{lesson.lesson_notes ? `About ${Math.max(1, Math.round(lesson.lesson_notes.split(/\s+/).length / 180))} minutes to read, with questions to test yourself.` : generatingNotes ? "The notes are being written now." : "The notes are written by themselves when the lesson is ready."}</p>
+                        </div>
+                        {lesson.lesson_notes && <button type="button" aria-expanded={notesExpanded} onClick={() => setNotesExpanded((open) => !open)} className="min-h-11 rounded-lg bg-primary px-5 text-sm font-semibold text-primary-foreground">{notesExpanded ? "Close the notes" : "Read the notes"}</button>}
+                        {isStaff && <button type="button" onClick={() => handleGenerateNotes()} disabled={generatingNotes} className="min-h-11 rounded-lg border border-border px-4 text-sm font-semibold text-foreground disabled:opacity-60">{generatingNotes ? "Writing…" : lesson.lesson_notes ? "Write again" : "Write them now"}</button>}
                       </div>
-                    </button>
+                      {notesExpanded && lesson.lesson_notes && <LessonNotes notes={lesson.lesson_notes} words={(text) => <MarkdownNotes content={text} />} />}
+                    </section>
+                  )}
 
-                    <AnimatePresence>
-                      {notesExpanded && (
-                        <motion.div
-                          initial={{ opacity: 0, height: 0 }}
-                          animate={{ opacity: 1, height: "auto" }}
-                          exit={{ opacity: 0, height: 0 }}
-                          transition={{
-                            duration: 0.45,
-                            ease: [0.22, 1, 0.36, 1],
-                          }}
-                          className="overflow-hidden"
-                        >
-                          {lesson.lesson_notes ? (
-                            <div className="bg-card border border-border border-t-2 border-t-indigo-500/40 p-8 sm:p-16 relative overflow-hidden shadow-[0_20px_50px_rgba(0,0,0,0.25)]">
-                              <div className="absolute top-0 right-0 w-64 h-64 bg-indigo-600/5 blur-[100px] pointer-events-none" />
-                              <div className="space-y-4">
-                                <MarkdownNotes content={lesson.lesson_notes} />
-                              </div>
-                            </div>
-                          ) : (
-                            <div className="bg-card border border-dashed border-indigo-500/20 p-12 flex flex-col items-center justify-center gap-4 text-center min-h-[160px]">
-                              <div className="text-3xl opacity-30">📖</div>
-                              <p className="text-sm text-muted-foreground">
-                                {isStaff
-                                  ? 'Click "Generate" above to create study notes.'
-                                  : "Study notes will appear here once published."}
-                              </p>
-                            </div>
-                          )}
-                        </motion.div>
-                      )}
-                    </AnimatePresence>
-
-                    {!notesExpanded && lesson.lesson_notes && (
-                      <p className="text-[10px] text-muted-foreground/30 font-black uppercase tracking-widest text-center">
-                        ~
-                        {Math.ceil(
-                          (lesson.lesson_notes.split(" ").length || 0) / 200
-                        )}{" "}
-                        min read · click to expand
-                      </p>
-                    )}
-                  </div>
+                  {weekProject && (
+                    <Part title="Now build it" tone="!border-emerald-600/30 !bg-emerald-500/5">
+                      <p className="text-lg font-bold text-foreground">{weekProject.title}</p>
+                      {weekProject.description && <p className="mt-1 text-[15px] leading-relaxed text-foreground">{weekProject.description}</p>}
+                      <Link href={`/dashboard/projects/${weekProject.id}`} className="mt-4 inline-flex min-h-11 items-center rounded-lg bg-emerald-700 px-5 text-sm font-semibold text-white hover:bg-emerald-800">Open the project</Link>
+                    </Part>
+                  )}
 
                   {/* ── STAGE 5: SLIDE RECAP — the deck, in the lesson ───── */}
                   {(() => {
@@ -5788,132 +5253,21 @@ export default function LessonDetailPage() {
                       >
                         <PresentationChartLineIcon className="w-7 h-7 text-cyan-600 dark:text-cyan-400 shrink-0" />
                         <div className="flex-1 min-w-0">
-                          <p className="text-[10px] font-black uppercase tracking-widest text-cyan-700/70 dark:text-cyan-300/70">
+                          <p className="text-xs font-bold text-cyan-700/70 dark:text-cyan-300/70">
                             Slide Recap
                           </p>
-                          <p className="text-base font-black text-foreground truncate">
+                          <p className="text-base font-bold text-foreground truncate">
                             {deckMat.title}
                           </p>
                         </div>
-                        <span className="px-4 py-2 text-xs font-black uppercase tracking-widest text-white bg-cyan-700 group-hover:bg-cyan-800 rounded-xl transition-all shrink-0">
+                        <span className="px-4 py-2 text-xs font-bold text-white bg-cyan-700 group-hover:bg-cyan-800 rounded-xl transition-all shrink-0">
                           Open
                         </span>
                       </button>
                     );
                   })()}
 
-                  {/* Logic: Interaction Progress Check */}
-                  <div className="mt-24 sm:mt-40 pt-24 border-t border-border space-y-12">
-                    {!completed && (
-                      <div className="max-w-xl mx-auto p-8 bg-card border border-border space-y-6">
-                        <div className="flex justify-between items-center text-[10px] font-black uppercase tracking-[0.4em]">
-                          <span className="text-muted-foreground flex items-center gap-2">
-                            <div className="w-2 h-2 rounded-full bg-primary animate-pulse" />
-                            Progress
-                          </span>
-                          <span className="text-primary">
-                            {interactions.size} interactive blocks done
-                          </span>
-                        </div>
-                        <div className="h-1 bg-muted/50 rounded-xl overflow-hidden">
-                          <motion.div
-                            className="h-full bg-primary shadow-[0_0_15px_rgba(234,88,12,0.5)]"
-                            initial={{ width: 0 }}
-                            animate={{
-                              width: `${Math.min(
-                                100,
-                                (interactions.size /
-                                  (lesson.content_layout?.filter(
-                                    (b: any) =>
-                                      b.type === "quiz" || b.type === "activity"
-                                  ).length || 1)) *
-                                  100
-                              )}%`,
-                            }}
-                          />
-                        </div>
-                      </div>
-                    )}
-
-                    {/* Lesson Complete & Navigation */}
-                    <div className="flex flex-col items-center gap-12 sm:gap-20 text-center pb-8 sm:pb-56">
-                      {!completed && profile?.role === "student" ? (
-                        <div className="relative group">
-                          <div className="absolute -inset-1 bg-gradient-to-r from-primary to-primary via-indigo-500 to-primary rounded-xl sm:rounded-xl blur opacity-30 group-hover:opacity-100 transition duration-1000 group-hover:duration-200 animate-pulse"></div>
-                          <button
-                            onClick={handleMarkComplete}
-                            disabled={marking}
-                            className="relative px-12 sm:px-20 py-8 sm:py-12 bg-background rounded-xl sm:rounded-xl text-foreground flex flex-col items-center gap-4 transition-all active:scale-95 border border-border"
-                          >
-                            <div className="p-5 bg-cyan-500/20 rounded-xl text-cyan-600 dark:text-cyan-400 shadow-2xl group-hover:scale-110 transition-transform duration-500">
-                              <CheckBadgeIcon className="w-10 h-10 sm:w-14 sm:h-14" />
-                            </div>
-                            <div>
-                              <span className="text-xl sm:text-3xl font-black uppercase tracking-[0.2em]">
-                                {marking ? "Saving..." : "Mark as Complete"}
-                              </span>
-                              <span className="block text-[10px] sm:text-[12px] opacity-40 font-black uppercase tracking-[0.4em] mt-2">
-                                Mark this lesson as completed
-                              </span>
-                            </div>
-                          </button>
-                        </div>
-                      ) : (
-                        <div className="flex flex-col items-center gap-8 group">
-                          <div className="w-24 h-24 sm:w-32 sm:h-32 rounded-full bg-emerald-500/10 border-4 border-emerald-500/20 flex items-center justify-center text-emerald-600 dark:text-emerald-400 shadow-[0_0_50px_rgba(16,185,129,0.2)] group-hover:scale-110 transition-transform duration-700">
-                            <CheckBadgeIcon className="w-12 h-12 sm:w-20 sm:h-20" />
-                          </div>
-                          <div className="space-y-2">
-                            <h4 className="text-3xl sm:text-4xl font-black text-foreground italic tracking-tighter">
-                              Lesson Completed
-                            </h4>
-                            <p className="text-[11px] font-bold text-muted-foreground uppercase tracking-widest">
-                              Progress saved
-                            </p>
-                          </div>
-                        </div>
-                      )}
-
-                      {nextLesson && (
-                        <div className="w-full max-w-4xl bg-background border border-border rounded-xl p-10 sm:p-20 space-y-10 sm:space-y-14 group hover:border-cyan-500/20 transition-all shadow-3xl relative overflow-hidden">
-                          <div className="absolute top-0 right-0 w-64 h-64 bg-cyan-600/5 blur-[120px] -mr-32 -mt-32 pointer-events-none" />
-                          <div className="space-y-6 relative z-10">
-                            <div className="flex items-center justify-center gap-4">
-                              <div className="h-px w-12 bg-cyan-500/30" />
-                              <h5 className="text-[12px] font-bold uppercase tracking-widest text-muted-foreground">
-                                Next Lesson
-                              </h5>
-                              <div className="h-px w-12 bg-cyan-500/30" />
-                            </div>
-                            <h3 className="text-3xl sm:text-5xl font-black text-foreground group-hover:text-cyan-600 dark:group-hover:text-cyan-400 transition-colors tracking-tighter leading-none">
-                              {nextLesson.title}
-                            </h3>
-                            <div className="flex items-center justify-center gap-6">
-                              <span className="px-6 py-2 bg-card shadow-sm rounded-full text-[10px] font-black uppercase tracking-widest text-muted-foreground">
-                                {nextLesson.lesson_type}
-                              </span>
-                              <span className="text-[10px] font-black text-cyan-600/30 dark:text-cyan-400/30 uppercase tracking-[0.3em]">
-                                Module{" "}
-                                {courseLessons.findIndex(
-                                  (l) => l.id === nextLesson.id
-                                ) + 1}{" "}
-                                of {courseLessons.length}
-                              </span>
-                            </div>
-                          </div>
-                          <Link
-                            href={`/dashboard/lessons/${nextLesson.id}${
-                              classId ? `?class_id=${classId}` : ""
-                            }`}
-                            className="relative z-10 inline-flex items-center gap-4 px-12 sm:px-16 py-6 sm:py-8 bg-card text-foreground font-black uppercase text-[12px] sm:text-[14px] tracking-[0.3em] rounded-xl hover:bg-cyan-500 hover:text-foreground transition-all shadow-[0_20px_60px_rgba(255,255,255,0.1)] active:scale-95 group/btn"
-                          >
-                            Start Lesson{" "}
-                            <ChevronRightIcon className="w-5 h-5 transition-transform group-hover/btn:translate-x-2" />
-                          </Link>
-                        </div>
-                      )}
-                    </div>
-                  </div>
+                  {!(lesson.content_layout || []).length && finishButton}
                 </div>
               )}
 
@@ -5924,7 +5278,7 @@ export default function LessonDetailPage() {
                     <div className="bg-card border border-white/[0.08] rounded-2xl p-4">
                       {addingResource ? (
                         <div className="space-y-3">
-                          <p className="text-xs font-bold text-card-foreground/60 uppercase tracking-widest">
+                          <p className="text-xs font-bold text-card-foreground/60 ">
                             Add Resource
                           </p>
                           <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
@@ -6015,10 +5369,10 @@ export default function LessonDetailPage() {
                       id="learning-slides"
                       className="scroll-mt-28 bg-card border border-violet-500/15 rounded-2xl p-4"
                     >
-                      <p className="text-xs font-black text-violet-700 dark:text-violet-300 uppercase tracking-widest mb-1">
+                      <p className="text-xs font-bold text-violet-700 dark:text-violet-300 mb-1">
                         📊 Slides (view-only)
                       </p>
-                      <p className="text-[11px] text-card-foreground/40 mb-3">
+                      <p className="text-xs text-card-foreground/40 mb-3">
                         Upload your slides as a{" "}
                         <b className="text-violet-700/80 dark:text-violet-300/80">
                           PDF
@@ -6036,7 +5390,7 @@ export default function LessonDetailPage() {
                           className="flex-1 px-3 py-2 bg-white/5 border border-white/10 rounded-xl text-sm text-foreground focus:outline-none focus:border-violet-500/50"
                         />
                         <label
-                          className={`px-4 py-2 text-xs font-black uppercase tracking-widest text-white rounded-xl cursor-pointer text-center transition-all ${
+                          className={`px-4 py-2 text-xs font-bold  text-white rounded-xl cursor-pointer text-center transition-all ${
                             deckUploading
                               ? "bg-violet-500/40 cursor-wait"
                               : "bg-violet-600 hover:bg-violet-500"
@@ -6095,10 +5449,10 @@ export default function LessonDetailPage() {
                                 <PaperClipIcon className="w-6 h-6" />
                               </div>
                               <div className="flex-1 min-w-0">
-                                <p className="text-[9px] font-black uppercase tracking-[0.3em] text-violet-700/60 dark:text-violet-300/60 mb-1">
+                                <p className="text-xs font-bold text-violet-700/60 dark:text-violet-300/60 mb-1">
                                   Slides · {label}
                                 </p>
-                                <p className="text-base font-black text-foreground truncate">
+                                <p className="text-base font-bold text-foreground truncate">
                                   {m.title}
                                 </p>
                               </div>
@@ -6113,7 +5467,7 @@ export default function LessonDetailPage() {
                                     })
                                   }
                                   disabled={!hasContent}
-                                  className="px-4 py-2.5 text-xs font-black uppercase tracking-widest text-white bg-violet-600 hover:bg-violet-700 disabled:opacity-40 rounded-xl transition-all"
+                                  className="px-4 py-2.5 text-xs font-bold text-white bg-violet-600 hover:bg-violet-700 disabled:opacity-40 rounded-xl transition-all"
                                 >
                                   View Slides
                                 </button>
@@ -6169,10 +5523,10 @@ export default function LessonDetailPage() {
                               <Icon className="w-6 h-6" />
                             </div>
                             <div className="flex-1 min-w-0">
-                              <p className="text-[9px] font-black uppercase tracking-[0.3em] text-muted-foreground mb-1">
+                              <p className="text-xs font-bold text-muted-foreground mb-1">
                                 {m.file_type || "Academic Asset"}
                               </p>
-                              <p className="text-base font-black text-foreground truncate group-hover:text-primary transition-colors">
+                              <p className="text-base font-bold text-foreground truncate group-hover:text-primary transition-colors">
                                 {m.title}
                               </p>
                             </div>
@@ -6221,7 +5575,7 @@ export default function LessonDetailPage() {
                 <div className="max-w-4xl mx-auto space-y-12 animate-in fade-in slide-in-from-bottom-4 duration-500 pb-8">
                   <div className="space-y-6">
                     <div className="flex items-center justify-between">
-                      <h3 className="text-xs font-bold text-amber-600 dark:text-amber-400 uppercase tracking-widest flex items-center gap-2 px-4 py-1.5 bg-amber-500/5 border border-amber-500/10 w-fit">
+                      <h3 className="text-xs font-bold text-amber-600 dark:text-amber-400 flex items-center gap-2 px-4 py-1.5 bg-amber-500/5 border border-amber-500/10 w-fit">
                         <ClipboardDocumentListIcon className="w-4 h-4" />{" "}
                         Assignments
                       </h3>
@@ -6235,7 +5589,7 @@ export default function LessonDetailPage() {
                               lessonId: lesson.id,
                               week: lesson.curriculum_week_number,
                             })}
-                            className="flex items-center gap-2 rounded-lg bg-amber-700 px-4 py-2 text-xs font-bold uppercase tracking-widest text-white transition-colors hover:bg-amber-800"
+                            className="flex items-center gap-2 rounded-lg bg-amber-700 px-4 py-2 text-xs font-bold text-white transition-colors hover:bg-amber-800"
                           >
                             <PlusIcon className="h-3.5 w-3.5" /> Assignment
                           </Link>
@@ -6248,7 +5602,7 @@ export default function LessonDetailPage() {
                               lessonId: lesson.id,
                               week: lesson.curriculum_week_number,
                             })}
-                            className="flex items-center gap-2 rounded-lg border border-border bg-background px-4 py-2 text-xs font-bold uppercase tracking-widest text-foreground"
+                            className="flex items-center gap-2 rounded-lg border border-border bg-background px-4 py-2 text-xs font-bold text-foreground"
                           >
                             <RocketLaunchIcon className="h-3.5 w-3.5" /> Project
                           </Link>
@@ -6261,25 +5615,23 @@ export default function LessonDetailPage() {
                         <div className="w-16 h-16 bg-amber-500/10 border border-amber-500/20 rounded-2xl flex items-center justify-center text-amber-600 dark:text-amber-400 mb-4 animate-pulse">
                           <ClipboardDocumentListIcon className="w-8 h-8" />
                         </div>
-                        <h4 className="text-xl font-black text-foreground uppercase tracking-wider">
-                          AI Assignment Suggester
+                        <h4 className="text-xl font-bold text-foreground ">
+                          Ideas for home practice
                         </h4>
                         <p className="text-muted-foreground text-xs max-w-md mx-auto mb-6 leading-relaxed">
-                          No assignment or project is linked yet. Generate a
-                          focused assignment here, or create a separate
-                          practical project from the actions above.
+                          Nothing is set for this lesson yet. Write home practice here, or add a project from the buttons above.
                         </p>
                         {isStaff ? (
                           <div className="flex flex-wrap items-center justify-center gap-3">
                             <button
                               onClick={handleGenerateAssignment}
                               disabled={generatingAssignment}
-                              className="px-6 py-3 bg-gradient-to-r from-amber-700 to-amber-700 hover:from-amber-800 hover:to-amber-800 disabled:opacity-50 text-white font-black text-xs uppercase tracking-widest rounded-xl transition-all shadow-lg shadow-amber-500/20 active:scale-95 flex items-center gap-2"
+                              className="px-6 py-3 bg-gradient-to-r from-amber-700 to-amber-700 hover:from-amber-800 hover:to-amber-800 disabled:opacity-50 text-white font-bold text-xs rounded-xl transition-all shadow-lg shadow-amber-500/20 active:scale-95 flex items-center gap-2"
                             >
                               {generatingAssignment ? (
                                 <ArrowPathIcon className="w-3.5 h-3.5 animate-spin" />
                               ) : (
-                                "✦ AI Generate Assignment"
+                                "Write home practice"
                               )}
                             </button>
                             <Link
@@ -6290,7 +5642,7 @@ export default function LessonDetailPage() {
                                 lessonId: lesson.id,
                                 week: lesson.curriculum_week_number,
                               })}
-                              className="px-5 py-3 border border-border bg-background/40 hover:bg-card text-muted-foreground hover:text-amber-600 dark:hover:text-amber-400 font-black text-xs uppercase tracking-widest rounded-xl transition-all active:scale-95"
+                              className="px-5 py-3 border border-border bg-background/40 hover:bg-card text-muted-foreground hover:text-amber-600 dark:hover:text-amber-400 font-bold text-xs rounded-xl transition-all active:scale-95"
                             >
                               Manual Create
                             </Link>
@@ -6307,7 +5659,7 @@ export default function LessonDetailPage() {
                         {courseAssignments.map((a: any) => (
                           <Link
                             key={a.id}
-                            href={`/dashboard/assignments/${a.id}`}
+                            href={`/dashboard/${a.assignment_type === "project" ? "projects" : "assignments"}/${a.id}`}
                             className="p-8 sm:p-10 bg-background border border-border rounded-xl hover:bg-amber-500/[0.03] hover:border-amber-500/30 transition-all group flex items-center justify-between gap-8 shadow-2xl relative overflow-hidden"
                           >
                             <div className="absolute top-0 right-0 w-32 h-32 bg-amber-600/5 blur-3xl rounded-full" />
@@ -6316,11 +5668,11 @@ export default function LessonDetailPage() {
                                 <DocumentTextIcon className="w-8 h-8" />
                               </div>
                               <div className="space-y-2">
-                                <h4 className="font-black text-2xl text-foreground group-hover:text-amber-600 dark:group-hover:text-amber-400 transition-colors tracking-tight">
+                                <h4 className="font-bold text-2xl text-foreground group-hover:text-amber-600 dark:group-hover:text-amber-400 transition-colors tracking-tight">
                                   {a.title}
                                 </h4>
-                                <div className="flex flex-wrap items-center gap-4 text-[10px] font-black uppercase tracking-[0.2em] text-muted-foreground">
-                                  <span className="px-3 py-1 bg-card shadow-sm rounded-xl text-amber-600/60 dark:text-amber-400/60 font-black">
+                                <div className="flex flex-wrap items-center gap-4 text-xs font-bold text-muted-foreground">
+                                  <span className="px-3 py-1 bg-card shadow-sm rounded-xl text-amber-600/60 dark:text-amber-400/60 font-bold">
                                     {a.assignment_type}
                                   </span>
                                   <span className="w-1.5 h-1.5 rounded-full bg-muted"></span>
@@ -6352,7 +5704,7 @@ export default function LessonDetailPage() {
 
                   <div className="space-y-6 pt-12 border-t border-border">
                     <div className="flex items-center justify-between">
-                      <h3 className="text-xs font-bold text-emerald-600 dark:text-emerald-400 uppercase tracking-widest flex items-center gap-2 px-4 py-1.5 bg-emerald-500/5 border border-emerald-500/10 w-fit">
+                      <h3 className="text-xs font-bold text-emerald-600 dark:text-emerald-400 flex items-center gap-2 px-4 py-1.5 bg-emerald-500/5 border border-emerald-500/10 w-fit">
                         <SparklesIcon className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />{" "}
                         Study Flashcard Decks
                       </h3>
@@ -6360,7 +5712,7 @@ export default function LessonDetailPage() {
                         <button
                           onClick={handleGenerateFlashcards}
                           disabled={generatingFlashcards}
-                          className="flex items-center gap-2 px-4 py-2 bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-bold uppercase tracking-widest transition-colors disabled:opacity-50"
+                          className="flex items-center gap-2 px-4 py-2 bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-bold transition-colors disabled:opacity-50"
                         >
                           {generatingFlashcards ? (
                             <ArrowPathIcon className="w-3.5 h-3.5 animate-spin" />
@@ -6379,7 +5731,7 @@ export default function LessonDetailPage() {
                         <div className="w-16 h-16 bg-emerald-500/10 border border-emerald-500/20 rounded-2xl flex items-center justify-center text-emerald-600 dark:text-emerald-400 mb-4 animate-pulse">
                           <SparklesIcon className="w-8 h-8" />
                         </div>
-                        <h4 className="text-xl font-black text-foreground uppercase tracking-wider">
+                        <h4 className="text-xl font-bold text-foreground ">
                           AI Study Flashcards
                         </h4>
                         <p className="text-muted-foreground text-xs max-w-md mx-auto mb-6 leading-relaxed">
@@ -6391,7 +5743,7 @@ export default function LessonDetailPage() {
                           <button
                             onClick={handleGenerateFlashcards}
                             disabled={generatingFlashcards}
-                            className="px-6 py-3 bg-gradient-to-r from-emerald-700 to-teal-700 hover:from-emerald-800 hover:to-teal-800 disabled:opacity-50 text-white font-black text-xs uppercase tracking-widest rounded-xl transition-all shadow-lg shadow-emerald-500/20 active:scale-95 flex items-center gap-2"
+                            className="px-6 py-3 bg-gradient-to-r from-emerald-700 to-teal-700 hover:from-emerald-800 hover:to-teal-800 disabled:opacity-50 text-white font-bold text-xs rounded-xl transition-all shadow-lg shadow-emerald-500/20 active:scale-95 flex items-center gap-2"
                           >
                             {generatingFlashcards ? (
                               <ArrowPathIcon className="w-3.5 h-3.5 animate-spin" />
@@ -6419,10 +5771,10 @@ export default function LessonDetailPage() {
                               <div className="absolute top-0 right-0 w-32 h-32 bg-emerald-600/5 blur-3xl rounded-full" />
                               <div className="flex items-start justify-between relative z-10">
                                 <div className="space-y-1">
-                                  <h4 className="font-black text-lg text-foreground group-hover:text-emerald-600 dark:group-hover:text-emerald-400 transition-colors tracking-tight">
+                                  <h4 className="font-bold text-lg text-foreground group-hover:text-emerald-600 dark:group-hover:text-emerald-400 transition-colors tracking-tight">
                                     {deck.title}
                                   </h4>
-                                  <p className="text-[10px] font-black text-emerald-600 dark:text-emerald-400 uppercase tracking-widest">
+                                  <p className="text-xs font-bold text-emerald-600 dark:text-emerald-400 ">
                                     {cardCount} card{cardCount !== 1 ? "s" : ""}{" "}
                                     in deck
                                   </p>
@@ -6434,7 +5786,7 @@ export default function LessonDetailPage() {
                               <div className="flex items-center gap-2 w-full mt-2 relative z-10">
                                 <Link
                                   href={`/dashboard/flashcards/${deck.id}/review`}
-                                  className="flex-1 text-center py-2.5 bg-emerald-700 hover:bg-emerald-800 text-white font-black text-xs uppercase tracking-widest transition-all rounded-xl shadow-lg active:scale-95 flex items-center justify-center gap-1.5"
+                                  className="flex-1 text-center py-2.5 bg-emerald-700 hover:bg-emerald-800 text-white font-bold text-xs transition-all rounded-xl shadow-lg active:scale-95 flex items-center justify-center gap-1.5"
                                 >
                                   <ArrowPathIcon className="w-3.5 h-3.5" />{" "}
                                   Study Deck
@@ -6460,7 +5812,7 @@ export default function LessonDetailPage() {
                   </div>
 
                   <div className="space-y-6 pt-12 border-t border-border">
-                    <h3 className="text-xs font-bold text-primary uppercase tracking-widest flex items-center gap-2 px-4 py-1.5 bg-primary/5 border border-primary/10 w-fit">
+                    <h3 className="text-xs font-bold text-primary flex items-center gap-2 px-4 py-1.5 bg-primary/5 border border-primary/10 w-fit">
                       <AcademicCapIcon className="w-4 h-4" /> CBT Exams
                     </h3>
                     {programQuizzes.length === 0 ? (
@@ -6481,10 +5833,10 @@ export default function LessonDetailPage() {
                                 <StarIcon className="w-8 h-8" />
                               </div>
                               <div className="space-y-2">
-                                <h4 className="font-black text-2xl text-foreground group-hover:text-primary transition-colors tracking-tight">
+                                <h4 className="font-bold text-2xl text-foreground group-hover:text-primary transition-colors tracking-tight">
                                   {q.title}
                                 </h4>
-                                <div className="flex flex-wrap items-center gap-4 text-[10px] font-black uppercase tracking-[0.2em] text-muted-foreground">
+                                <div className="flex flex-wrap items-center gap-4 text-xs font-bold text-muted-foreground">
                                   <span className="px-3 py-1 bg-card shadow-sm rounded-xl text-primary/60 font-bold">
                                     {q.duration_minutes} min
                                   </span>
@@ -6509,17 +5861,9 @@ export default function LessonDetailPage() {
           </div>
         )}
         {/* Mobile lesson actions — fixed above app dock */}
-        {!isCinemaMode && (
+        {!isCinemaMode && (isStaff || (completed && nextLesson)) && (
           <div className="md:hidden fixed inset-x-0 bottom-[var(--app-bottom-nav-height)] z-[55] border-t border-border bg-background/95 backdrop-blur-md shadow-[0_-8px_24px_rgba(0,0,0,0.1)]">
             <div className="flex items-center gap-2 px-3 py-2.5 pb-[max(0.5rem,env(safe-area-inset-bottom,0px))]">
-              <button
-                type="button"
-                onClick={() => setSidebarOpen(true)}
-                className={`${MOBILE_TOUCH_BTN} shrink-0 border border-border bg-card text-muted-foreground px-3`}
-                aria-label="Open syllabus"
-              >
-                <RectangleGroupIcon className="h-4 w-4" />
-              </button>
               <div className="flex min-w-0 flex-1 items-center justify-end gap-2">
                 {isStaff && (
                   <Link
@@ -6529,19 +5873,6 @@ export default function LessonDetailPage() {
                   >
                     <PencilSquareIcon className="h-4 w-4" />
                   </Link>
-                )}
-                {!completed && profile?.role === "student" && (
-                  <button
-                    type="button"
-                    onClick={handleMarkComplete}
-                    disabled={marking}
-                    className={`${MOBILE_TOUCH_BTN} min-w-0 flex-1 bg-primary text-primary-foreground shadow-lg disabled:opacity-60`}
-                  >
-                    <CheckBadgeIcon className="h-4 w-4 shrink-0" />
-                    <span className="truncate">
-                      {marking ? "Saving…" : "Mark complete"}
-                    </span>
-                  </button>
                 )}
                 {completed && nextLesson && (
                   <Link
@@ -6558,9 +5889,9 @@ export default function LessonDetailPage() {
             </div>
           </div>
         )}
-        {lesson && lesson.lesson_notes && (
+        {lesson && speech.length > 0 && (
           <NeuralVoiceReader
-            content={lesson.lesson_notes}
+            parts={speech}
             title={lesson.title}
             isOpen={ttsOpen}
             onClose={() => setTtsOpen(false)}

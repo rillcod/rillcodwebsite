@@ -5,10 +5,10 @@ import Link from "next/link";
 import {
   ArrowPathIcon,
   BookOpenIcon,
+  CalendarDaysIcon,
   CheckCircleIcon,
   CheckIcon,
   ChevronDownIcon,
-  ChevronUpIcon,
   DocumentChartBarIcon,
   DocumentTextIcon,
   EyeSlashIcon,
@@ -27,21 +27,20 @@ import {
   ClipboardDocumentCheckIcon,
 } from "@/lib/icons";
 import type { StageStatus } from "@/lib/academic/status";
+import { partName } from '@/lib/academic/course-part';
+import { teamsHref } from '@/components/teams/ClassTeams';
 import { validateLessonPlanForGeneration } from "@/lib/api-guards";
 import {
   buildAssignmentNewHref,
   buildAttendanceHref,
-  buildClassAssessmentHref,
   buildCbtNewHref,
-  buildCoverageHref,
   buildFlashcardsHref,
-  buildGradesHref,
   buildLessonNewHref,
   buildLessonPlanHref,
   buildSchemeHref,
   buildLessonSlidesHref,
+  buildLiveSessionHref,
   buildProjectNewHref,
-  buildResultsHref,
 } from "@/lib/curriculum/href";
 import {
   weekSessionLookupKey,
@@ -54,7 +53,6 @@ import {
 } from "@/lib/academic/teaching-workspace";
 import {
   teachingMeetingLabel,
-  teachingMeetingShortLabel,
 } from "@/lib/academic/session-identity";
 import {
   expandPlanWeeksForMeetings,
@@ -543,18 +541,16 @@ export function ClassTeachingWorkspace({
           project: weekMeta.project,
         },
       });
-      const liveSessionHref = `/dashboard/live-sessions?create=1&title=${encodeURIComponent(
-        `Week ${week}: ${topic}`
-      )}&notes=${encodeURIComponent(
-        JSON.stringify({
-          class_id: classId,
-          course_id: courseId,
-          lesson_plan_id: plan?.id ?? null,
-          week,
-          session,
-          lesson_id: lesson?.id ?? null,
-        })
-      )}`;
+      const liveSessionHref = buildLiveSessionHref({
+        title: `Week ${week}: ${topic}`,
+        classId,
+        courseId,
+        schoolId: data?.class?.school_id,
+        lessonPlanId: plan?.id ?? null,
+        lessonId: lesson?.id ?? null,
+        week,
+        session,
+      });
       const slotLabel = teachingMeetingLabel(
         week,
         session,
@@ -752,8 +748,21 @@ export function ClassTeachingWorkspace({
     setWeekFilter("all");
     setTermFilter(0);
     setSearchQuery("");
+    setExpandedCards((prev) => new Set(prev).add(rowKey));
     window.setTimeout(() => scrollToWeek(rowKey), 80);
   }
+
+  // A lesson, project or live class sends its teacher back to its own week.
+  const askedWeek = useRef(false);
+  useEffect(() => {
+    if (askedWeek.current || weekRows.length === 0) return;
+    askedWeek.current = true;
+    const asked = new URLSearchParams(window.location.search);
+    const week = Number(asked.get("week"));
+    const session = Number(asked.get("session"));
+    const row = weekRows.find((item) => item.week === week && (!session || item.session === session || item.session === null));
+    if (row) revealWeek(row.rowKey);
+  });
 
   return (
     <div className="space-y-4">
@@ -1153,6 +1162,19 @@ export function ClassTeachingWorkspace({
 
       {plan && (
         <>
+          <nav aria-label="For this class" className="grid grid-cols-3 gap-2">
+            {[
+              ["Scheme of work", "What is taught and what is left", CalendarDaysIcon, buildSchemeHref({ schoolId: data?.class?.school_id, classId })],
+              ["Activity book", "Print the lessons for learners", BookOpenIcon, buildSchemeHref({ schoolId: data?.class?.school_id, classId, book: true })],
+              ["Project teams", "Teams and the steps they finished", RocketLaunchIcon, teamsHref(classId)],
+            ].map(([label, about, Icon, href]: any) => (
+              <Link key={label} href={href} className="flex min-h-14 flex-col items-center justify-center gap-1 rounded-xl border border-border bg-card px-2 py-2.5 text-center text-sm text-foreground hover:border-primary/50 hover:bg-muted sm:flex-row sm:justify-start sm:gap-3 sm:px-4 sm:text-left">
+                <Icon className="h-5 w-5 shrink-0 text-primary" />
+                <span><span className="block font-bold leading-tight">{label}</span><span className="hidden text-xs text-muted-foreground sm:block">{about}</span></span>
+              </Link>
+            ))}
+          </nav>
+
           {/* Up Next / Command Hero Card */}
           {resumeWeek && (
             <div
@@ -1175,7 +1197,7 @@ export function ClassTeachingWorkspace({
                     </span>
                     {resumeWeek.weekMeta?.official_position && (
                       <span className="rounded-full bg-muted/60 px-2 py-0.5 text-[9px] font-bold text-muted-foreground">
-                        T{resumeWeek.weekMeta.official_position.programme_term} · W{resumeWeek.weekMeta.official_position.programme_week}
+                        {partName(resumeWeek.weekMeta.official_position.programme_term, resumeWeek.weekMeta.official_position.programme_year)}, week {resumeWeek.weekMeta.official_position.programme_week}
                       </span>
                     )}
                   </div>
@@ -1184,7 +1206,7 @@ export function ClassTeachingWorkspace({
                   </h3>
                   <div className="flex flex-wrap items-center gap-2 pt-0.5 text-xs text-muted-foreground">
                     <span>
-                      Core package: {resumeWeek.packageStatus.readyCount} of 5 ready
+                      {resumeWeek.packageStatus.readyCount} of 5 items ready
                     </span>
                     <span>•</span>
                     <span className={
@@ -1195,7 +1217,7 @@ export function ClassTeachingWorkspace({
                         : "font-semibold text-amber-600 dark:text-amber-400"
                     }>
                       {resumeWeek.visibilitySummary.needsRelease
-                        ? "Complete package ready for your review"
+                        ? "Look at it, then share it with learners"
                         : resumeWeek.packageStatus.complete
                         ? "Ready for class"
                         : `${resumeWeek.packageStatus.missing.length} learning items still needed`}
@@ -1205,6 +1227,13 @@ export function ClassTeachingWorkspace({
 
                 {/* Hero Quick Action Buttons */}
                 <div className="flex flex-wrap items-center gap-2 shrink-0">
+                  {/* The class can always be held, whatever is prepared. The register then ticks the lesson. */}
+                  {canEdit && !resumeWeek.taught && resumeWeek.recommendedAction !== "teach" && (
+                    <Link href={resumeWeek.attendanceHref} className="inline-flex min-h-11 items-center justify-center gap-2 rounded-xl border border-primary/30 bg-background px-5 py-2.5 text-xs font-black text-primary">
+                      <ClipboardDocumentCheckIcon className="h-4 w-4" />
+                      Take attendance
+                    </Link>
+                  )}
                   {canEdit && resumeWeek.recommendedAction === "release" && (
                     <button
                       type="button"
@@ -1346,7 +1375,7 @@ export function ClassTeachingWorkspace({
                       Content for this teaching session
                     </p>
                     <p className="mt-0.5 text-[11px] leading-5 text-muted-foreground">
-                      These five items belong to the same session. Open any item to check or edit it, then share all five together.
+                      Tap an item to open or change it. You can teach from the book without them.
                     </p>
                   </div>
                   {resumeWeek.visibilitySummary.needsRelease && (
@@ -1355,7 +1384,7 @@ export function ClassTeachingWorkspace({
                     </span>
                   )}
                 </div>
-                <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-5">
+                <div className="grid grid-cols-2 gap-2 lg:grid-cols-5">
                   <AssetCardTile
                     label="Lesson"
                     itemTitle={resumeWeek.lesson?.title}
@@ -1451,12 +1480,6 @@ export function ClassTeachingWorkspace({
                     actionLabel={resumeWeek.project ? "Open project" : "Create project"}
                   />
                 </div>
-                {!resumeWeek.packageStatus.complete && (
-                  <p className="mt-2 rounded-lg border border-amber-500/20 bg-amber-500/5 px-3 py-2 text-[11px] leading-5 text-amber-800 dark:text-amber-200">
-                    <span className="font-black">Prefer to handle it yourself?</span>{" "}
-                    Select any missing item above. Manual work and assistant work use this same teaching session, so completed items are kept and will not be generated again.
-                  </p>
-                )}
               </div>
             </div>
           )}
@@ -1466,18 +1489,15 @@ export function ClassTeachingWorkspace({
             {!planReady && (
               <div className="rounded-2xl border border-amber-500/30 bg-amber-500/10 p-4">
                 <div className="flex items-center gap-2">
-                  <span className="rounded-md border border-amber-500/30 bg-amber-500/20 px-2 py-0.5 text-[9px] font-black uppercase tracking-widest text-amber-700 dark:text-amber-300">
-                    {plan.status ?? "draft"}
-                  </span>
                   <span className="text-[10px] font-black uppercase tracking-widest text-amber-700 dark:text-amber-300">
-                    Not ready to generate
+                    The assistant cannot prepare lessons yet
                   </span>
                 </div>
                 <p className="mt-2 text-xs leading-5 text-foreground/80">
                   {planBlock?.detail ?? planBlock?.error}
                 </p>
                 <div className="mt-3 flex flex-wrap gap-2">
-                  {canEdit && (
+                  {canEdit && plan.status !== "published" && (
                     <button
                       type="button"
                       disabled={busy}
@@ -1504,55 +1524,6 @@ export function ClassTeachingWorkspace({
 
           </div>
 
-          <Link
-            href={buildSchemeHref({ schoolId: data?.class?.school_id, classId })}
-            className="flex min-h-11 items-center justify-between gap-3 rounded-xl border border-border bg-card px-4 py-3 text-sm font-bold text-foreground hover:bg-muted"
-          >
-            Scheme of work: what is taught and what is left
-            <span aria-hidden="true">→</span>
-          </Link>
-
-          {/* Cross-class records stay available without becoming a second tab bar. */}
-          <details className="rounded-xl border border-border bg-card">
-            <summary className="flex min-h-11 cursor-pointer list-none items-center justify-between gap-3 px-4 py-3 [&::-webkit-details-marker]:hidden">
-              <span>
-                <span className="block text-xs font-black text-foreground">
-                  Class records and results
-                </span>
-                <span className="mt-0.5 block text-[11px] text-muted-foreground">
-                  Coverage, assessments, grading and results
-                </span>
-              </span>
-              <ChevronDownIcon className="h-4 w-4 shrink-0 text-muted-foreground" />
-            </summary>
-            <div className="grid gap-2 border-t border-border p-3 sm:grid-cols-2 lg:grid-cols-5">
-              {[
-                {
-                  label: "Coverage",
-                  href: buildCoverageHref({
-                    classId,
-                    courseId,
-                  }),
-                },
-                {
-                  label: "Assessments",
-                  href: buildClassAssessmentHref({ classId, courseId }),
-                },
-                { label: "Grading", href: buildGradesHref({ classId, courseId }) },
-                { label: "Results", href: buildResultsHref({ classId, courseId }) },
-                { label: "Cross-class review queue", href: "/dashboard/teaching/approvals" },
-              ].map((item) => (
-                <Link
-                  key={item.label}
-                  href={item.href}
-                  className="rounded-lg border border-border bg-background px-3 py-2.5 text-xs font-bold text-foreground transition-colors hover:border-primary/40"
-                >
-                  {item.label}
-                </Link>
-              ))}
-            </div>
-          </details>
-
           {/* Main Teaching Packages Hub */}
           <div id="teaching-sessions" className="scroll-mt-24 rounded-2xl border border-border bg-background p-3.5 sm:p-5 shadow-sm">
             <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
@@ -1563,120 +1534,24 @@ export function ClassTeachingWorkspace({
                 <p className="mt-0.5 max-w-2xl text-xs text-muted-foreground">
                   {data?.programme_policy?.usesHostEvaluation
                     ? `Teaching follows this school's calendar. First Test, Second Test and Examination are the official assessments; Rillcod still prepares the lesson materials for teaching weeks.`
-                    : "Lessons, practice and Rillcod assessments feed the same class record and term result."}
+                    : "Taking the register ticks the lesson as taught."}
                 </p>
-                <p className="mt-1 text-[11px] leading-5 text-muted-foreground">
-                  Every session shows its lesson, slides, practice cards, assignment and project below. Open an item to review it, then share the complete package here. Assessment stays separate because a school may use its own paper or CBT.
+                <p className="mt-1 text-xs font-bold text-foreground">
+                  {weeksTaught} of {weekRows.length} taught
                 </p>
-                <div className="mt-2 flex flex-wrap gap-1.5">
-                  <span className="rounded-full border border-primary/20 bg-primary/5 px-2.5 py-1 text-[10px] font-black text-primary">
-                    {data?.programme_policy?.usesHostEvaluation ? "School assessments" : "Rillcod assessments"}
-                  </span>
-                  <span className="rounded-full border border-border bg-card px-2.5 py-1 text-[10px] font-bold text-muted-foreground">
-                    {`${data?.programme_policy?.sessionsPerWeek ?? 1} teaching session${data?.programme_policy?.sessionsPerWeek === 1 ? "" : "s"} / week`}
-                  </span>
-                </div>
               </div>
-              <span className="w-fit rounded-full bg-primary/10 border border-primary/20 px-3 py-1 text-[10px] font-black uppercase tracking-widest text-primary">
-                Prepare · review · share here
-              </span>
-            </div>
-
-            {/* Keep the full approved order available without placing a second
-                row of week cards in front of today's teaching action. */}
-            {weekRows.length > 0 && (
-              <details className="group/order mt-4 rounded-xl border border-border bg-card/50">
-                <summary className="flex min-h-11 cursor-pointer list-none items-center justify-between gap-3 px-3 py-2.5 [&::-webkit-details-marker]:hidden">
-                  <span>
-                    <span className="block text-xs font-black text-foreground">View full teaching order</span>
-                    <span className="mt-0.5 block text-[10px] text-muted-foreground">All approved topics, kept out of the way until needed.</span>
-                  </span>
-                  <span className="shrink-0 text-[10px] font-bold text-muted-foreground">
-                    {workflow.curriculumWeeks} weeks · {workflow.totalSessions} sessions
-                  </span>
-                </summary>
-                <div className="mx-3 flex flex-wrap items-center justify-between gap-2 border-t border-border pt-3">
-                  {data?.curricula?.[0]?.content && (
-                    <button
-                      type="button"
-                      onClick={() =>
-                        setCurriculumDrawer({ open: true, focusWeek: null })
-                      }
-                      className="inline-flex min-h-9 items-center gap-1.5 rounded-xl border border-primary/25 bg-primary/10 hover:bg-primary/15 px-3 py-1.5 text-[11px] font-black text-primary transition-colors"
-                    >
-                      <BookOpenIcon className="h-3.5 w-3.5" />
-                      Full school-calendar roadmap
-                    </button>
-                  )}
-                  {canEdit && planReady && workflow.missingContent > 0 && (
-                    <button
-                      type="button"
-                      disabled={busy || aiBusy}
-                      onClick={() => void generateMissingPackages()}
-                      className="inline-flex min-h-9 items-center gap-1.5 rounded-xl bg-violet-700 hover:bg-violet-800 px-3 py-1.5 text-[11px] font-black text-white transition-colors disabled:opacity-50"
-                    >
-                      <SparklesIcon className="h-3.5 w-3.5" />
-                      {aiBusy
-                        ? "Auto-filling…"
-                        : `Auto-fill ${workflow.missingContent} incomplete session${workflow.missingContent === 1 ? "" : "s"}`}
-                    </button>
-                  )}
-                </div>
-                <div
-                  className="mx-3 flex snap-x snap-mandatory gap-2 overflow-x-auto py-3 scrollbar-none [-webkit-overflow-scrolling:touch]"
-                  style={{ scrollbarWidth: "none" }}
+              {canEdit && planReady && workflow.missingContent > 0 && (
+                <button
+                  type="button"
+                  disabled={busy || aiBusy}
+                  onClick={() => void generateMissingPackages()}
+                  className="inline-flex min-h-11 shrink-0 items-center justify-center gap-2 rounded-xl bg-violet-700 px-4 py-2 text-xs font-black text-white transition-colors hover:bg-violet-800 disabled:opacity-50"
                 >
-                  {weekRows.map((row) => {
-                    const isTaught = row.taught;
-                    const isReady = row.packageStatus.complete;
-                    const isHeld = row.visibilitySummary.needsRelease;
-                    const status = isTaught
-                      ? "Taught"
-                      : isHeld
-                      ? "Ready to review"
-                      : isReady
-                      ? "Shared with students"
-                      : `${row.packageStatus.missing.length} item${row.packageStatus.missing.length === 1 ? "" : "s"} missing`;
-                    const statusClass = isTaught
-                      ? "text-emerald-700 dark:text-emerald-300"
-                      : isHeld
-                        ? "text-orange-700 dark:text-orange-300"
-                        : isReady
-                          ? "text-emerald-700 dark:text-emerald-300"
-                          : "text-amber-700 dark:text-amber-300";
-                    return (
-                      <button
-                        key={row.rowKey}
-                        type="button"
-                        onClick={() => revealWeek(row.rowKey)}
-                        aria-label={`Open ${teachingMeetingLabel(row.week, row.session, row.meetingsInWeek)}: ${row.topic}. ${status}`}
-                        className="group flex min-h-32 w-[78vw] max-w-64 shrink-0 snap-start flex-col rounded-xl border border-border bg-card/80 p-3 text-left transition-all hover:border-primary/50 hover:bg-primary/5 active:scale-[0.98] sm:w-56"
-                      >
-                        <span className="text-[10px] font-black uppercase tracking-widest text-primary">
-                          {teachingMeetingShortLabel(
-                            row.week,
-                            row.session,
-                            row.meetingsInWeek
-                          )}
-                        </span>
-                        <span className="mt-1 line-clamp-2 text-sm font-black leading-snug text-foreground">
-                          {row.topic}
-                        </span>
-                        <span className={`mt-auto pt-3 text-[10px] font-black ${statusClass}`}>
-                          {status}
-                        </span>
-                        <span className="mt-0.5 text-[10px] text-muted-foreground">
-                          {row.packageStatus.readyCount} of 5 learning items ready
-                        </span>
-                      </button>
-                    );
-                  })}
-                </div>
-                <p className="px-3 pb-3 text-[10px] text-muted-foreground sm:hidden">
-                  Swipe sideways to see every curriculum session.
-                </p>
-              </details>
-            )}
+                  <SparklesIcon className="h-4 w-4" />
+                  {aiBusy ? "Preparing…" : `Prepare ${workflow.missingContent} session${workflow.missingContent === 1 ? "" : "s"}`}
+                </button>
+              )}
+            </div>
 
             {/* Filter Bar, Term Selector, and Topic Search Input */}
             <div className="mt-4 flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
@@ -1720,7 +1595,7 @@ export function ClassTeachingWorkspace({
                               : "text-muted-foreground hover:text-foreground border border-transparent"
                           }`}
                         >
-                          {termNum === 0 ? "All Terms" : `Term ${termNum}`}
+                          {termNum === 0 ? "All parts" : partName(termNum, inTerm[0]?.weekMeta.official_position?.programme_year)}
                         </button>
                       );
                     })}
@@ -1759,7 +1634,7 @@ export function ClassTeachingWorkspace({
                     {pickedRows.length}
                   </span>
                   <span className="text-xs font-black text-foreground">
-                    Teaching slot{pickedRows.length === 1 ? "" : "s"} selected
+                    session{pickedRows.length === 1 ? "" : "s"} selected
                   </span>
                 </div>
                 <div className="flex flex-wrap items-center gap-2">
@@ -1780,7 +1655,7 @@ export function ClassTeachingWorkspace({
                     }
                     className="inline-flex min-h-9 items-center rounded-xl bg-primary px-3.5 py-1.5 text-[10px] font-black uppercase tracking-widest text-primary-foreground shadow-sm hover:brightness-110 disabled:opacity-50"
                   >
-                    Mark Delivered
+                    Mark taught
                   </button>
                   <button
                     disabled={busy}
@@ -1820,7 +1695,7 @@ export function ClassTeachingWorkspace({
                     }
                     className="inline-flex min-h-9 items-center rounded-xl border border-border bg-card px-3 py-1.5 text-[10px] font-black uppercase tracking-widest text-muted-foreground hover:text-foreground disabled:opacity-50"
                   >
-                    Not Taught
+                    Not taught
                   </button>
                   <button
                     onClick={() => setPicked(new Set())}
@@ -1833,11 +1708,7 @@ export function ClassTeachingWorkspace({
             )}
 
             {/* List of Week Cards */}
-            <p className="mt-4 text-[11px] leading-relaxed text-muted-foreground">
-              Each week shows how this class got it: generated here, copied from
-              another class, or edited for this class.
-            </p>
-            <div className="mt-2 space-y-3">
+            <div className="mt-4 space-y-2">
               {visibleWeekRows.map((row) => {
                 const {
                   weekMeta,
@@ -1876,23 +1747,16 @@ export function ClassTeachingWorkspace({
 
                 const isExpanded = expandedCards.has(rowKey);
 
-                const statusLabel = calendarLabel
-                  ? calendarLabel
-                  : !packageStatus.complete
-                  ? `${packageStatus.missing.length} missing`
-                  : visibilitySummary.needsRelease
-                  ? "Not visible"
+                // One word for each state, the same as on the item boxes.
+                const [statusLabel, statusClass] = calendarLabel
+                  ? [calendarLabel, "border-sky-500/30 bg-sky-500/10 text-sky-800 dark:text-sky-300"]
                   : taught
-                  ? "Taught"
-                  : "Visible";
-
-                const statusClass = calendarLabel
-                  ? "border-sky-500/30 bg-sky-500/10 text-sky-800 dark:text-sky-300"
+                  ? [visibilitySummary.needsRelease ? "Taught, not shared yet" : "Taught", "border-emerald-500/30 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300"]
                   : !packageStatus.complete
-                  ? "border-amber-500/30 bg-amber-500/10 text-amber-700 dark:text-amber-300"
+                  ? [`${packageStatus.missing.length} to prepare`, "border-amber-500/30 bg-amber-500/10 text-amber-700 dark:text-amber-300"]
                   : visibilitySummary.needsRelease
-                  ? "border-orange-500/30 bg-orange-500/10 text-orange-700 dark:text-orange-300"
-                  : "border-emerald-500/30 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300";
+                  ? ["Ready for review", "border-orange-500/30 bg-orange-500/10 text-orange-700 dark:text-orange-300"]
+                  : ["Shared with students", "border-emerald-500/30 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300"];
 
                 return (
                   <article
@@ -1928,65 +1792,37 @@ export function ClassTeachingWorkspace({
                           </label>
                         )}
 
-                        <div className="min-w-0 flex-1">
-                          <div className="flex flex-wrap items-center gap-2">
-                            <span className="text-[10px] font-black uppercase tracking-widest text-primary">
+                        <button
+                          type="button"
+                          onClick={() => toggleCardExpanded(rowKey)}
+                          aria-expanded={isExpanded}
+                          className="flex min-w-0 flex-1 items-start gap-3 text-left"
+                        >
+                          <span className="min-w-0 flex-1">
+                            <span className="block text-[11px] font-bold text-muted-foreground">
                               {slotLabel}
+                              {weekMeta.official_position
+                                ? ` · ${partName(weekMeta.official_position.programme_term, weekMeta.official_position.programme_year)}, week ${weekMeta.official_position.programme_week}`
+                                : ""}
                             </span>
-                            {weekMeta.official_position && (
-                              <span className="rounded-full border border-border bg-muted/40 px-2 py-0.5 text-[9px] font-black uppercase tracking-wider text-muted-foreground">
-                                Curriculum T
-                                {weekMeta.official_position.programme_term} · W
-                                {weekMeta.official_position.programme_week}
-                              </span>
-                            )}
-                            {taught && (
-                              <span className="rounded-full bg-emerald-500/15 border border-emerald-500/30 px-2 py-0.5 text-[9px] font-black uppercase tracking-wider text-emerald-700 dark:text-emerald-300">
-                                ✓ Taught
-                              </span>
-                            )}
-                            {provenance.origin ? (
-                              <span
-                                className={`rounded-full border px-2 py-0.5 text-[9px] font-black uppercase tracking-wider ${
-                                  provenance.origin === "edited"
-                                    ? "border-violet-500/30 bg-violet-500/10 text-violet-700 dark:text-violet-300"
-                                    : provenance.origin === "copied"
-                                      ? "border-sky-500/30 bg-sky-500/10 text-sky-700 dark:text-sky-300"
-                                      : "border-emerald-500/30 bg-emerald-500/10 text-emerald-800 dark:text-emerald-300"
-                                }`}
-                              >
-                                {WEEK_CONTENT_ORIGIN_LABEL[provenance.origin]}
-                              </span>
-                            ) : null}
-                            {provenance.staleDerived && (
-                              <span className="rounded-full border border-amber-500/30 bg-amber-500/10 px-2 py-0.5 text-[9px] font-black uppercase tracking-wider text-amber-700 dark:text-amber-300">
-                                Updating learning items
-                              </span>
-                            )}
-                          </div>
-
-                          <h4 className="mt-1 text-sm font-black text-foreground sm:text-base leading-snug">
-                            {topic}
-                          </h4>
-
-                          <p className="mt-0.5 text-xs text-muted-foreground">
-                            Core package: {packageStatus.readyCount} of 5 ready
-                            {visibilitySummary.heldCount > 0
-                              ? ` · ${visibilitySummary.heldCount} not visible to students`
-                              : visibilitySummary.fullyLive
-                              ? " · visible to class"
-                              : ""}
-                          </p>
-                        </div>
-
-                        <div className="flex shrink-0 flex-col items-end gap-1">
-                          <span
-                            className={`rounded-full border px-2.5 py-0.5 text-[9px] font-black uppercase tracking-wider ${statusClass}`}
-                          >
-                            {statusLabel}
+                            <span className="mt-0.5 block text-sm font-black leading-snug text-foreground sm:text-base">
+                              {topic}
+                            </span>
+                            <span className={`mt-1.5 inline-flex rounded-full border px-2.5 py-0.5 text-[10px] font-bold ${statusClass}`}>
+                              {statusLabel}
+                            </span>
                           </span>
-                        </div>
+                          <ChevronDownIcon className={`mt-1 h-4 w-4 shrink-0 text-muted-foreground transition-transform ${isExpanded ? "rotate-180" : ""}`} />
+                        </button>
                       </div>
+
+                      {isExpanded && (
+                      <>
+                      <p className="mt-3 text-xs text-muted-foreground">
+                        {packageStatus.readyCount} of 5 items ready
+                        {provenance.origin ? ` · ${WEEK_CONTENT_ORIGIN_LABEL[provenance.origin]}` : ""}
+                        {provenance.staleDerived ? " · Updating learning items" : ""}
+                      </p>
 
                       {/* Interactive 5-Asset Segment Hub */}
                       <div className="mt-3.5 grid grid-cols-2 gap-1.5 sm:grid-cols-3 md:grid-cols-6">
@@ -2140,13 +1976,6 @@ export function ClassTeachingWorkspace({
                         )}
                       </div>
 
-                      {!packageStatus.complete && (
-                        <p className="mt-2 rounded-lg border border-amber-500/20 bg-amber-500/5 px-3 py-2 text-[11px] leading-5 text-amber-800 dark:text-amber-200">
-                          <span className="font-black">Two ways to finish:</span>{" "}
-                          let the assistant fill only the missing items, or select a missing item above to create it yourself. Both paths update this same session and keep completed work.
-                        </p>
-                      )}
-
                       {/* Streamlined Primary & Secondary Action Toolbar */}
                       <div className="mt-3.5 flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
                         {/* Primary Action Button */}
@@ -2289,17 +2118,6 @@ export function ClassTeachingWorkspace({
                             </>
                           )}
 
-                          {canEdit && taught && (
-                            <Link
-                              href={buildGradesHref({ classId, courseId })}
-                              title="Grade Week"
-                              className="inline-flex h-9 items-center justify-center gap-1.5 rounded-xl border border-border bg-card px-3 text-[11px] font-bold text-foreground hover:border-primary/40 hover:bg-primary/5 transition-colors"
-                            >
-                              <DocumentChartBarIcon className="h-3.5 w-3.5 text-muted-foreground" />
-                              <span className="hidden sm:inline">Grade</span>
-                            </Link>
-                          )}
-
                           {data?.curricula?.[0]?.content && (
                             <button
                               type="button"
@@ -2349,159 +2167,17 @@ export function ClassTeachingWorkspace({
                             </button>
                           )}
 
-                          <button
-                            type="button"
-                            onClick={() => toggleCardExpanded(rowKey)}
-                            className="inline-flex h-9 w-9 items-center justify-center rounded-xl border border-border bg-card text-muted-foreground hover:text-foreground transition-colors"
-                            title={isExpanded ? "Hide editing tools" : "Show editing tools"}
-                            aria-expanded={isExpanded}
-                          >
-                            {isExpanded ? (
-                              <ChevronUpIcon className="h-4 w-4" />
-                            ) : (
-                              <ChevronDownIcon className="h-4 w-4" />
-                            )}
-                          </button>
                         </div>
                       </div>
+                      </>
+                      )}
                     </div>
 
-                    {/* Collapsible Deep Asset Builder Section */}
-                    {isExpanded && (
+                    {/* A note for the day, or skip a week the school was closed. */}
+                    {isExpanded && canEdit && (
                       <div className="border-t border-border bg-muted/25 p-3.5 sm:p-4 space-y-3.5 animate-in fade-in duration-200">
-                        <div>
-                          <p className="text-[10px] font-black uppercase tracking-widest text-muted-foreground mb-2.5">
-                            Edit individual learning items
-                          </p>
-                          <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 md:flex md:flex-wrap">
-                            {lesson ? (
-                              <Link
-                                href={`/dashboard/lessons/${lesson.id}`}
-                                className={toolLinkClass}
-                              >
-                                Open lesson ↗
-                              </Link>
-                            ) : canEdit ? (
-                              <Link href={manualLessonHref} className={toolLinkClass}>
-                                Rich lesson builder
-                              </Link>
-                            ) : null}
-                            {lesson && (
-                              <Link
-                                href={buildLessonSlidesHref({
-                                  lessonId: lesson.id,
-                                  returnClassId: classId,
-                                })}
-                                className={toolLinkClass}
-                              >
-                                {slideDeck ? "Open slides ↗" : "Add slides +"}
-                              </Link>
-                            )}
-                            {flashcardDeck ? (
-                              <Link
-                                href={buildFlashcardsHref({
-                                  deckId: flashcardDeck.id,
-                                  classId,
-                                  courseId,
-                                  lessonId: lesson?.id || null,
-                                  lessonPlanId: plan.id,
-                                  topic,
-                                })}
-                                className={toolLinkClass}
-                              >
-                                Open flashcards ↗
-                              </Link>
-                            ) : canEdit ? (
-                              <button
-                                disabled={busy}
-                                onClick={() =>
-                                  void createFlashcardDeck(lesson || weekMeta, week)
-                                }
-                                className={`${toolLinkClass} disabled:opacity-50`}
-                              >
-                                Create flashcards +
-                              </button>
-                            ) : null}
-                            {assignment ? (
-                              <Link
-                                href={`/dashboard/assignments/${assignment.id}`}
-                                className={toolLinkClass}
-                              >
-                                Open assignment ↗
-                              </Link>
-                            ) : canEdit ? (
-                              <Link
-                                href={buildAssignmentNewHref({
-                                  classId,
-                                  courseId,
-                                  lessonPlanId: plan.id,
-                                  lessonId: lesson?.id || null,
-                                  week,
-                                })}
-                                className={toolLinkClass}
-                              >
-                                Create assignment +
-                              </Link>
-                            ) : null}
-                            {project ? (
-                              <Link
-                                href={`/dashboard/projects/${project.id}`}
-                                className={toolLinkClass}
-                              >
-                                Open project ↗
-                              </Link>
-                            ) : canEdit ? (
-                              <Link
-                                href={buildProjectNewHref({
-                                  classId,
-                                  courseId,
-                                  schoolId: data?.class?.school_id,
-                                  lessonPlanId: plan.id,
-                                  lessonId: lesson?.id || null,
-                                  week,
-                                })}
-                                className={toolLinkClass}
-                              >
-                                Create project +
-                              </Link>
-                            ) : null}
-                            {evaluation ? (
-                              <Link
-                                href={`/dashboard/cbt/${evaluation.id}`}
-                                className={toolLinkClass}
-                              >
-                                Open evaluation ↗
-                              </Link>
-                            ) : canEdit && taughtAssessmentHref ? (
-                              <Link
-                                href={taughtAssessmentHref}
-                                className={toolLinkClass}
-                              >
-                                Generate {hostPaperName || "paper"} +
-                              </Link>
-                            ) : canEdit && !data?.programme_policy?.usesHostEvaluation ? (
-                              <Link
-                                href={buildCbtNewHref({
-                                  classId,
-                                  courseId,
-                                  programId: data?.class?.program_id,
-                                  schoolId: data?.class?.school_id,
-                                  lessonPlanId: plan.id,
-                                  lessonId: lesson?.id || null,
-                                  curriculumId: plan.curriculum_version_id,
-                                  week,
-                                  topic,
-                                })}
-                                className={toolLinkClass}
-                              >
-                                Create evaluation +
-                              </Link>
-                            ) : null}
-                          </div>
-                        </div>
-
                         {canEdit && (
-                          <div className="border-t border-border/70 pt-3 flex flex-col gap-2 sm:flex-row sm:items-center">
+                          <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
                             <input
                               type="text"
                               aria-label={`Delivery note for ${slotLabel}`}
@@ -2692,9 +2368,6 @@ export function ClassTeachingWorkspace({
     </div>
   );
 }
-
-const toolLinkClass =
-  "inline-flex min-h-9 items-center justify-center rounded-lg border border-border bg-card px-3 py-1.5 text-[10px] font-black text-foreground transition-colors hover:border-primary/40 hover:bg-primary/5";
 
 function AssetCardTile({
   label,
