@@ -41,7 +41,7 @@ describe('class progress', () => {
 describe('topics printed on a report', () => {
   const week = (topic: string, taught: boolean, kind: 'lesson' | 'test' | 'exam' = 'lesson') => ({ topic, taught, kind });
   it('takes the last topic taught and the next one to come, passing over tests', () => {
-    expect(reportTopics([week('Variables', true), week('Loops', true), week('First Test', true, 'test'), week('Functions', false)])).toEqual({ finished: 'Loops', next: 'Functions' });
+    expect(reportTopics([week('Variables', true), week('Loops', true), week('First Test', true, 'test'), week('Functions', false)])).toEqual({ finished: 'Loops', next: 'Functions', taught: ['Variables', 'Loops'] });
   });
   it('says nothing when no week was marked as taught', () => {
     expect(reportTopics([week('Variables', false)])).toBeNull();

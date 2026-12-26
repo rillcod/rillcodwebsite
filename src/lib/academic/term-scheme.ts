@@ -397,10 +397,11 @@ export function planProgress(scheme: Pick<TermScheme, 'weeks' | 'currentWeek' | 
 }
 
 /** What a report says was finished and what comes next: only weeks really taught, and never a test or exam week. */
-export function reportTopics(weeks: ReadonlyArray<Pick<SchemeWeek, 'kind' | 'topic' | 'taught'>>): { finished: string; next: string } | null {
+export function reportTopics(weeks: ReadonlyArray<Pick<SchemeWeek, 'kind' | 'topic' | 'taught'>>): { finished: string; next: string; taught: string[] } | null {
   const topics = weeks.filter((week) => week.topic && (week.kind === 'lesson' || week.kind === 'project'));
-  const finished = topics.filter((week) => week.taught).at(-1)?.topic;
-  return finished ? { finished, next: topics.find((week) => !week.taught)?.topic ?? '' } : null;
+  const taught = topics.filter((week) => week.taught).map((week) => String(week.topic));
+  const finished = taught.at(-1);
+  return finished ? { finished, next: topics.find((week) => !week.taught)?.topic ?? '', taught } : null;
 }
 
 /** One class in the office's list of who needs attention. */

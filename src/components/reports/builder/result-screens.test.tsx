@@ -41,7 +41,7 @@ describe('result screens', () => {
   });
 
   it('marks each comment as written or needed and offers undo', () => {
-    const box = { hint: '', about: '', quick: [{ label: 'Check work', text: 'Should check work.' }], ideas: [], onValue: nothing, onQuick: nothing, onIdea: nothing, onClear: nothing, onWrite: nothing };
+    const box = { hint: '', about: '', quick: [{ label: 'Check work', text: 'Should check work.' }], seen: [], ideas: [], onValue: nothing, onQuick: nothing, onIdea: nothing, onClear: nothing, onWrite: nothing };
     const html = renderToStaticMarkup(<LearnerComments boxes={[{ ...box, key: 'key_strengths', label: 'Key Strengths', value: 'Works well.' }, { ...box, key: 'areas_for_growth', label: 'Areas for Growth', value: '' }]}
       limit={300} max={600} writing={false} canWrite onWrite={nothing} onQuickComments={nothing} undo={nothing} undoWords="Your earlier words were replaced by the new draft." disabled={false} />);
     expect(html).toContain('Written');

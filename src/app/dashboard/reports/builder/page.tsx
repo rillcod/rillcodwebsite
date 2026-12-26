@@ -23,12 +23,11 @@ import {
     getCurrentTermLabel,
     getCurrentAcademicYear,
     recentSelectableSessions,
+    termRank,
 } from '@/lib/reports/academic-period';
 import { fetchAcademicTerms } from '@/lib/reports/academic-terms';
 import { getSessionBoundary, isStudentInCurrentSession } from '@/lib/academic/session-scope';
 import { isTermlySchoolCalendar, canonicalizeEnrollmentType } from '@/lib/academic/enrollment-type';
-import { buildGrowthRecommendations, composeGrowthRecommendations } from '@/lib/reports/growth-recommendations';
-import { generatePredictiveComments, getStrengthBankSuggestions, getGrowthBankSuggestions } from '@/lib/reports/comment-warehouse';
 import { reconcileCourseWithClassSection, resolveLinkedCourseForClass } from '@/lib/reports/class-course';
 import {
     getModuleSuggestions,
@@ -90,7 +89,7 @@ import { applyHostAssessmentToReportScores, hostAssessmentMetricFields } from '@
 import { ALL_HOST_ASSESSMENT_KINDS, emptyHostPaperExamIds, emptyHostPaperMarks, formatHostMark, formatHostTotalWithPercent, HOST_PAPER_SCALE_PRESETS, hostPaperLabel, hostPapersComplete, hostPapersFromMetrics, hostSchoolTotal, inferRecordedHostPapers, markFromEarned, mergeHostPaperExamIds, mergeHostPaperMarks, parseActiveHostPapers, pickHostPaperExamIds, SUGGESTED_HOST_PAPER_MAX, type HostAssessmentKind, type HostMark, type HostPaperExamIds, type HostPaperMarks } from '@/lib/academic/host-marks';
 import { hostPaperEntryHref, hostPaperEntryLabel } from '@/lib/curriculum/href';
 import { resolveReportClassIdentity } from '@/lib/reports/class-identity';
-import { buildSmartStudentRemarks } from '@/lib/reports/smart-remarks';
+import { buildSmartStudentRemarks, teacherFacts, teacherPoints, type SmartRemarksInput } from '@/lib/reports/smart-remarks';
 import { habitWordChoices, habitWordsFromScores } from '@/lib/reports/learning-habits';
 import { attendanceRate } from '@/lib/attendance/policy';
 import { convertPapers, recallSplit, rememberSplit, splitFromPreset, splitOfClass } from '@/lib/reports/mark-split';
@@ -754,10 +753,13 @@ function ReportBuilderInner() {
         return getModuleSuggestions(sessionConfig.course_name);
     };
 
+    /** Topics this class was taught, for comments that speak about the real lessons. */
+    const [taughtTopics, setTaughtTopics] = useState<string[]>([]);
     // The class plan knows what was taught last and what comes next, so nobody types it again.
     useEffect(() => {
-        const { class_id: classId, term_id: termId, current_module: typed, next_module: typedNext } = sessionConfig;
-        if (!sessionDone || !classId || !termId || typed || typedNext) return;
+        const { class_id: classId, term_id: termId } = sessionConfig;
+        setTaughtTopics([]);
+        if (!sessionDone || !classId || !termId) return;
         let stop = false;
         void fetchJsonWithTimeout<{ data?: { term?: string | null; schemes?: TermScheme[] } }>(`/api/curricula/term-scheme?class_id=${encodeURIComponent(classId)}&term=${encodeURIComponent(termId)}`, {}, 'class plan topics').then(({ data }) => {
             const plans = data?.term === termId ? (data.schemes ?? []).filter((plan) => plan.classId === classId) : [];
@@ -765,6 +767,7 @@ function ReportBuilderInner() {
             const plan = plans.find((row) => row.courseTitle === sessionConfig.course_name) ?? (plans.length === 1 ? plans[0] : null);
             const topics = plan && reportTopics(plan.weeks);
             if (stop || !topics) return;
+            setTaughtTopics(topics.taught);
             setSessionConfig((s) => s.class_id !== classId || s.term_id !== termId || s.current_module || s.next_module ? s : { ...s, current_module: topics.finished, next_module: topics.next });
         });
         return () => { stop = true; };
@@ -2950,18 +2953,51 @@ function ReportBuilderInner() {
         });
     };
 
-    const growthRecommendations = buildGrowthRecommendations({
+    /** This learner's last published result in the same course, from an earlier term. */
+    const lastTotal = (() => {
+        const when = (term?: string | null, period?: string | null) => academicYearStart(period) * 10 + termRank(term);
+        const now = when(sessionConfig.report_term, sessionConfig.report_period);
+        const before = studentHistoryReports
+            .filter((row) => row.is_published && row.course_name === sessionConfig.course_name && row.overall_score != null && when(row.report_term, row.report_period) < now)
+            .sort((a, b) => when(b.report_term, b.report_period) - when(a.report_term, a.report_period))[0];
+        return before ? Number(before.overall_score) : null;
+    })();
+    /** All that is really known about this result. Every comment, by hand or by the writer, starts here. */
+    const remarkFacts: SmartRemarksInput = {
         studentName: form.student_name,
+        gender: form.gender,
         courseName: sessionConfig.course_name,
         currentModule: form.student_current_module || sessionConfig.current_module,
         nextModule: form.student_next_module || sessionConfig.next_module,
-        theory: parseOptionalScore(form.theory_score),
-        classwork: parseOptionalScore(form.classwork_score),
-        practical: parseOptionalScore(form.practical_score),
-        assignments: parseOptionalScore(form.attendance_score),
-        attendance: parseOptionalScore(form.participation_score),
-        assessment: parseOptionalScore(form.assessment_score),
-        assignmentCompletion: studentStats.totalAssignments > 0 ? studentStats.assignmentPct : undefined,
+        taughtTopics,
+        overallScore,
+        tests: recordedScores.assessmentScore,
+        exam: recordedScores.theoryScore,
+        classwork: recordedScores.classworkScore,
+        practical: recordedScores.practicalScore,
+        homework: recordedScores.attendanceScore,
+        attendance: recordedScores.participationScore,
+        lastTotal,
+    };
+    const readyWords = (variant = 0) => {
+        const words = buildSmartStudentRemarks({ ...remarkFacts, variant });
+        return { key_strengths: words.keyStrengths, areas_for_growth: words.areasForGrowth };
+    };
+    /** What the writer is given. Only the first name goes out. */
+    const commentRequest = () => ({
+        type: 'report-feedback',
+        topic: remarkFacts.currentModule || sessionConfig.course_name || 'STEM and coding',
+        courseName: sessionConfig.course_name || '',
+        studentName: String(form.student_name || '').trim().split(/\s+/)[0] || 'The learner',
+        gender: form.gender || null,
+        gradeLevel: form.section_class || '',
+        overallScore,
+        participationGrade: form.participation_grade || '',
+        projectsGrade: form.projects_grade || '',
+        homeworkGrade: form.homework_grade || '',
+        facts: teacherFacts(remarkFacts),
+        // Asking again starts from another wording.
+        commentDraft: readyWords(Math.floor(Math.random() * 4)),
     });
 
     // Preemptive AI Narrative Generation
@@ -2986,25 +3022,11 @@ function ReportBuilderInner() {
                 const res = await apiFetch('/api/ai/generate', {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({
-                        type: 'report-feedback',
-                        topic: sessionConfig.current_module || sessionConfig.course_name || 'STEM & Coding',
-                        courseName: sessionConfig.course_name || '',
-                        studentName: form.student_name || 'The Student',
-                        gender: form.gender || null,
-                        gradeLevel: form.section_class || 'General Academic',
-                        ...recordedScores,
-                        overallScore,
-                        overallGrade: waecCode,
-                        proficiencyLevel: form.proficiency_level,
-                        participationGrade: form.participation_grade || '',
-                        projectsGrade: form.projects_grade || '',
-                        homeworkGrade: form.homework_grade || '',
-                        recommendations: growthRecommendations.slice(0, 2).map(r => r.text),
-                    }),
+                    body: JSON.stringify(commentRequest()),
                 });
 
-                if (res.ok) {
+                if (!res.ok) throw new Error('The writer is away');
+                {
                     const result = await res.json();
                     if (startedFor !== selectionVersion.current) return;
                     const aiData = result.data || {};
@@ -3024,11 +3046,10 @@ function ReportBuilderInner() {
                 }
             } catch (err) {
                 console.error('Preemptive AI comment generation failed', err);
-                if (needsGrowth && startedFor === selectionVersion.current) {
-                    setForm(f => f.areas_for_growth.trim() ? f : {
-                        ...f,
-                        areas_for_growth: compactGrowthText(composeGrowthRecommendations(growthRecommendations.slice(0, 2))),
-                    });
+                // With the writer away, the ready words still fit this learner's marks.
+                if (startedFor === selectionVersion.current) {
+                    const ready = readyWords();
+                    setForm(f => ({ ...f, key_strengths: f.key_strengths.trim() ? f.key_strengths : ready.key_strengths, areas_for_growth: f.areas_for_growth.trim() ? f.areas_for_growth : ready.areas_for_growth }));
                 }
             } finally {
                 if (startedFor === selectionVersion.current) setGenerating(null);
@@ -3438,46 +3459,13 @@ function ReportBuilderInner() {
         try {
             // Qualitative evaluation uses actual AI with a concise fallback system
             const evaluationField = field;
-            const getWarehouseFallback = (type: 'key_strengths' | 'areas_for_growth') => {
-                const p = generatePredictiveComments({
-                    studentName: form.student_name,
-                    gender: form.gender,
-                    topic: sessionConfig.current_module || sessionConfig.course_name,
-                    courseName: sessionConfig.course_name,
-                    overallScore,
-                    ...recordedScores,
-                    qualifiers: {
-                        classwork: form.participation_grade,
-                        projects: form.projects_grade,
-                        homework: form.homework_grade,
-                    },
-                    recommendations: growthRecommendations.slice(0, 2).map(r => r.text),
-                });
-                return p[type];
-            };
+            const ready = readyWords();
 
             try {
                 const res = await apiFetch('/api/ai/generate', {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({
-                        type: 'report-feedback',
-                        topic: sessionConfig.current_module || sessionConfig.course_name || 'STEM & Coding',
-                        courseName: sessionConfig.course_name || '',
-                        studentName: form.student_name || 'The Student',
-                        gender: form.gender || null,
-                        gradeLevel: form.section_class || 'General Academic',
-                        // All 6 WAEC components
-                        ...recordedScores,
-                        overallScore,
-                        overallGrade: waecCode,
-                        proficiencyLevel: form.proficiency_level,
-                        // Teacher-selected qualifiers — ground AI output in real observations
-                        participationGrade: form.participation_grade || '',
-                        projectsGrade: form.projects_grade || '',
-                        homeworkGrade: form.homework_grade || '',
-                        recommendations: growthRecommendations.slice(0, 2).map(r => r.text),
-                    }),
+                    body: JSON.stringify(commentRequest()),
                 });
 
                 if (!res.ok) throw new Error('AI Service unavailable');
@@ -3486,8 +3474,8 @@ function ReportBuilderInner() {
                 // The teacher has moved on to another student: this draft is not theirs.
                 if (startedFor !== selectionVersion.current) return;
 
-                const strengthsText = compactStrengthText(limitStudentNameMentions(aiData.key_strengths || getWarehouseFallback('key_strengths'), form.student_name));
-                const growthText = compactGrowthText(limitStudentNameMentions(aiData.areas_for_growth || getWarehouseFallback('areas_for_growth'), form.student_name));
+                const strengthsText = compactStrengthText(limitStudentNameMentions(aiData.key_strengths || ready.key_strengths, form.student_name));
+                const growthText = compactGrowthText(limitStudentNameMentions(aiData.areas_for_growth || ready.areas_for_growth, form.student_name));
 
                 // Only the box that was asked for changes. The other one is filled only when
                 // it is empty, or when both were asked for.
@@ -3505,7 +3493,7 @@ function ReportBuilderInner() {
                 const wanted = both ? (['key_strengths', 'areas_for_growth'] as const) : ([evaluationField] as const);
                 const empty = wanted.filter((name) => !typedNow(name));
                 if (empty.length) {
-                    replaceComments(Object.fromEntries(empty.map((name) => [name, getWarehouseFallback(name)])), 'the ready-made comment');
+                    replaceComments(Object.fromEntries(empty.map((name) => [name, ready[name]])), 'the ready-made comment');
                     setSuccessMsg('The AI is not available right now, so a ready-made comment was added. Please read it and adjust.');
                 } else {
                     setError('The AI is not available right now. Your comments were not changed.');
@@ -3992,44 +3980,22 @@ function ReportBuilderInner() {
     const totalWords = filledScoresCount === 0 || !previewShowsScores ? null
         : useActualPaperBoard && effectiveHostTotalMark ? formatHostTotalWithPercent(effectiveHostTotalMark) : `${overallScore}%`;
 
-    // Ready sentences that suit this result. A learner who struggled is not
-    // offered praise that the marks do not support.
-    const readySentences = overallScore >= 60 ? {
-        key_strengths: ['Thinks problems through and picks up new ideas quickly.', 'Does careful practical work and pays attention to detail.', 'Takes an active part in class and helps others.', 'Works steadily and can be relied on every week.'],
-        areas_for_growth: ['Is ready to try harder tasks without help.', 'Should check work carefully before handing it in.', 'Should share answers and ideas in class more often.', 'Would enjoy building a small project at home.'],
-    } : {
-        key_strengths: ['Is willing to learn and accepts help well.', 'Keeps trying even when the work is hard.', 'Is polite and works well with others.', 'Enjoys the practical lessons and joins in.'],
-        areas_for_growth: ['Needs short, regular practice at home.', 'Should ask for help as soon as something is not clear.', 'Needs to go back over the basics with the teacher.', 'Should finish and hand in class work and homework on time.'],
-    };
-    const shortNames = overallScore >= 60 ? {
-        key_strengths: ['Thinks clearly', 'Good practical work', 'Active in class', 'Steady effort'],
-        areas_for_growth: ['Harder tasks', 'Check work', 'Speak up', 'Own project'],
-    } : {
-        key_strengths: ['Willing to learn', 'Keeps trying', 'Polite in class', 'Enjoys practicals'],
-        areas_for_growth: ['Practise at home', 'Ask for help', 'Go over basics', 'Hand in work'],
-    };
+    // Words for one tap: first what the marks show, then what only the teacher has seen.
+    const points = filledScoresCount === 0 ? null : teacherPoints(remarkFacts);
     const commentBoxes: CommentBox[] = !selectedStudent ? [] : (['key_strengths', 'areas_for_growth'] as const).map((field) => {
-        const facts = {
-            studentName: form.student_name,
-            gender: form.gender,
-            topic: sessionConfig.current_module || sessionConfig.course_name,
-            courseName: sessionConfig.course_name,
-            overallScore,
-            ...recordedScores,
-            qualifiers: { classwork: form.participation_grade, projects: form.projects_grade, homework: form.homework_grade },
-            recommendations: growthRecommendations.slice(0, 2).map(r => r.text),
-        };
+        const side = field === 'key_strengths' ? 'strength' : 'growth';
         const value = String(form[field] || '');
-        const written = filledScoresCount === 0 ? [] : (field === 'key_strengths' ? getStrengthBankSuggestions(facts) : getGrowthBankSuggestions(facts));
+        const written = points ? [...new Set([0, 1, 2, 3].map((variant) => readyWords(variant)[field]))].slice(0, 3) : [];
         return {
             key: field,
             label: field === 'key_strengths' ? 'Key Strengths' : 'Areas for Growth',
-            about: field === 'key_strengths' ? 'What went well this term' : 'What to work on next, and how',
+            about: field === 'key_strengths' ? 'Tell the family what went well' : 'One need, and how home can help',
             hint: field === 'key_strengths' ? 'One real example is best.' : 'What should this learner practise, and how?',
             value,
             onValue: (text: string) => { setForm(f => ({ ...f, [field]: text })); setIsDirty(true); },
             onWrite: () => void handleAIGenerate(field),
-            quick: readySentences[field].map((text, i) => ({ label: shortNames[field][i], text })),
+            quick: (points?.fromMarks ?? []).filter((point) => point.side === side),
+            seen: (points?.seen ?? []).filter((point) => point.side === side),
             ideas: written,
             // A full suggestion takes the place of the words, and Undo brings them back.
             onIdea: (text: string) => replaceComments({ [field]: text }, 'a suggestion'),
@@ -4047,18 +4013,10 @@ function ReportBuilderInner() {
     });
     // Ready-made words that fit the marks, at once and with no internet writer.
     const writeQuickComments = () => {
-        const names: Record<string, string> = { theory: 'Term Examination', assessment: 'Continuous Assessment (Tests)', practical: 'Hands-On Practical & Projects', classwork: 'In-Class Exercises', assignments: 'Homework & Assignments' };
-        const written = buildSmartStudentRemarks({
-            studentName: form.student_name,
-            courseName: sessionConfig.course_name,
-            currentModule: form.student_current_module || sessionConfig.current_module,
-            nextModule: form.student_next_module || sessionConfig.next_module,
-            overallScore,
-            recordedLabels: reportScoreAuthority === 'host_school'
-                ? effectiveActiveHostPapers.filter((kind) => studentStats.hostPapers[kind] != null).map((kind) => hostPaperLabel(kind))
-                : derivedStandardResult.activeComponents.map((part) => names[part] ?? 'Class Attendance'),
-        });
-        replaceComments({ key_strengths: written.keyStrengths, areas_for_growth: written.areasForGrowth }, 'the quick comments');
+        // A second tap gives another wording.
+        const now = latestForm.current ?? form;
+        const at = [0, 1, 2, 3].findIndex((variant) => readyWords(variant).key_strengths === now.key_strengths && readyWords(variant).areas_for_growth === now.areas_for_growth);
+        replaceComments(readyWords((at + 1) % 4), 'the quick comments');
     };
     const backLabel = fromPrepare ? 'Prepare results' : fromResults ? 'Results' : sessionConfig.section_class || 'Class list';
     const detailsMissing = !sessionConfig.instructor_name.trim() || !sessionConfig.report_date || !sessionConfig.course_id

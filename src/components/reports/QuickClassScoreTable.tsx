@@ -461,14 +461,21 @@ export function QuickClassScoreTable({
 
       const existing = draft.existingReport;
       const existingEm = existing?.engagement_metrics ?? {};
-      const recordedLabels = preview.recorded.map((k) => hostPaperLabel(k));
+      const testPapers = [preview.papers.first_test, preview.papers.second_test].flatMap((paper) => paper ?? []);
+      const testMax = testPapers.reduce((sum, paper) => sum + paper.max, 0);
+      const typedOr = (typed: string, saved: unknown) => typed.trim() !== '' ? Number(typed) : parseOptionalScore(saved as any);
       const smartRemarks = buildSmartStudentRemarks({
         studentName: stu.full_name,
+        gender: stu.gender || existing?.gender,
         courseName: sessionConfig.course_name,
         currentModule: existing?.current_module || sessionConfig.current_module,
         nextModule: existing?.next_module || sessionConfig.next_module,
         overallScore: preview.overall,
-        recordedLabels,
+        tests: testMax > 0 ? Math.round((testPapers.reduce((sum, paper) => sum + paper.earned, 0) / testMax) * 100) : null,
+        exam: preview.papers.examination?.percent ?? null,
+        classwork: typedOr(draft.classwork, existingEm?.classwork_score),
+        practical: typedOr(draft.practical, existing?.practical_score),
+        homework: typedOr(draft.assignments, existing?.attendance_score),
       });
 
       // Keep the words already on the report while the result stays at the same level.

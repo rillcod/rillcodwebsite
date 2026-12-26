@@ -1,40 +1,53 @@
 import { describe, expect, it } from 'vitest';
-import { buildSmartStudentRemarks } from './smart-remarks';
+import { REPORT_COMMENT_LIMIT } from './builder-suggestions';
+import { buildSmartStudentRemarks, teacherFacts, teacherPoints, type SmartRemarksInput } from './smart-remarks';
 
-describe('buildSmartStudentRemarks', () => {
-  it('references only the recorded assessment basis for exam-only records', () => {
-    const out = buildSmartStudentRemarks({
-      studentName: 'Adaeze Okafor',
-      courseName: 'Python Programming',
-      currentModule: 'Functions & Loops',
-      nextModule: 'Data Structures',
-      overallScore: 88,
-      recordedLabels: ['Examination'],
-    });
-    expect(out.keyStrengths).toContain('Adaeze');
-    expect(out.keyStrengths).not.toMatch(/[%()\d]/);
-    expect(out.keyStrengths).toContain('Examination');
-    expect(out.keyStrengths).not.toMatch(/homework|attendance|practical/i);
-    expect(out.areasForGrowth).toContain('Data Structures');
+const python: SmartRemarksInput = { studentName: 'Ada Obi', gender: 'female', courseName: 'Python for Beginners', currentModule: 'Loops', nextModule: 'Functions', overallScore: 72 };
+const both = (input: SmartRemarksInput) => { const out = buildSmartStudentRemarks(input); return `${out.keyStrengths} ${out.areasForGrowth}`; };
+
+describe('what a teacher tells the family', () => {
+  it('never speaks of work that was not marked', () => {
+    for (let variant = 0; variant < 4; variant += 1) for (const overallScore of [20, 45, 60, 75, 92]) {
+      expect(both({ ...python, overallScore, variant })).not.toMatch(/homework|exam|the tests|missed|class exercises|last report/i);
+    }
   });
 
-  it('adapts tone honestly for developing and lower score bands', () => {
-    const mid = buildSmartStudentRemarks({
-      studentName: 'Tunde Bello',
-      courseName: 'Robotics',
-      overallScore: 62,
-      recordedLabels: ['First Test', 'Examination'],
-    });
-    expect(mid.keyStrengths).toContain('First Test and Examination');
-    expect(mid.keyStrengths).not.toMatch(/[%()\d]/);
+  it('says what these marks show, and puts the real need first', () => {
+    expect(buildSmartStudentRemarks({ ...python, tests: 80, exam: 58 }).areasForGrowth).toMatch(/exam/i);
+    expect(buildSmartStudentRemarks({ ...python, overallScore: 45, attendance: 50 }).areasForGrowth).toMatch(/missed (some )?lessons/i);
+    expect(buildSmartStudentRemarks({ ...python, lastTotal: 60 }).keyStrengths).toMatch(/last report/i);
+    expect(both({ ...python, lastTotal: 71 })).not.toMatch(/last report/i);
+  });
 
-    const low = buildSmartStudentRemarks({
-      studentName: 'Chidi Eze',
-      courseName: 'Scratch Coding',
-      overallScore: 34,
-      recordedLabels: ['First Test'],
-    });
-    expect(low.keyStrengths).not.toMatch(/[%()\d]/);
-    expect(low.areasForGrowth).toMatch(/basic|first lessons/i);
+  it('gives advice that belongs to the course', () => {
+    expect(both({ ...python, overallScore: 50 })).toMatch(/Python program/);
+    expect(both({ ...python, overallScore: 50, courseName: 'Creative Coding with Scratch' })).toMatch(/Scratch/);
+    expect(both({ ...python, overallScore: 50, courseName: 'Large Language Models & Prompt Engineering' })).toMatch(/AI/);
+    // "Maintain" holds the letters "ai", and is not an AI course.
+    expect(both({ ...python, overallScore: 50, courseName: 'Maintaining Computers' })).not.toMatch(/\bAI\b/);
+  });
+
+  it('always fits the report, with no gaps, numbers or guessed pronouns', () => {
+    const topic = 'Sensing Blocks and Making Characters React to Each Other';
+    for (const gender of ['male', 'female', null]) for (let variant = 0; variant < 4; variant += 1) for (let score = 0; score <= 100; score += 4) {
+      const input: SmartRemarksInput = { ...python, gender, variant, currentModule: topic, overallScore: score, tests: 100 - score, exam: score, homework: score, classwork: score, practical: 100 - score, attendance: score, lastTotal: 50 };
+      const out = buildSmartStudentRemarks(input);
+      for (const text of [out.keyStrengths, out.areasForGrowth, ...teacherPoints(input).seen.map((point) => point.text)]) {
+        expect(text.length).toBeGreaterThan(20);
+        expect(text.length).toBeLessThanOrEqual(REPORT_COMMENT_LIMIT);
+        expect(text).not.toMatch(/[{}%\d]|undefined/);
+        expect(text).toMatch(/[.!]$/);
+        if (!gender) expect(text).not.toMatch(/\b(he|she|him|her|his)\b/i);
+      }
+    }
+  });
+
+  it('gives the writer the same facts, and offers another wording', () => {
+    const facts = teacherFacts({ ...python, tests: 80, exam: 58, taughtTopics: ['Variables', 'Loops'] }).join(' ');
+    expect(facts).toContain('Variables, Loops');
+    expect(facts).toContain('exam lower than tests');
+    expect(facts).not.toMatch(/homework/i);
+    expect(both({ ...python, variant: 1 })).not.toBe(both(python));
+    expect(both({ ...python, studentName: 'ADA OBI' })).toContain('Ada');
   });
 });

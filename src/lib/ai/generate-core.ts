@@ -29,6 +29,7 @@ import {
   OPENROUTER_MAX_OUTPUT_TOKENS,
 } from "@/lib/ai/openrouter";
 import { modelQueueFor } from "@/lib/ai/model-policy";
+import { remarkBand } from "@/lib/reports/smart-remarks";
 import { recordModelFailure, recordModelSuccess } from "@/lib/ai/model-health";
 import { hasHuggingFaceKey } from "@/lib/ai/huggingface";
 import { buildCbtEntrySuggestion } from "@/lib/cbt/predictive-entry";
@@ -180,6 +181,10 @@ export interface GenerateRequest {
   projectsGrade?: string;
   homeworkGrade?: string;
   recommendations?: string[];
+  /** Plain statements the writer may rely on. It adds no others. */
+  facts?: string[];
+  /** The comment as built from the marks. The writer makes it sound natural and adds nothing. */
+  commentDraft?: { key_strengths: string; areas_for_growth: string };
   prompt?: string;
   difficulty?: string;
   // Curriculum context — used to tailor lessons to specific course/program
@@ -703,125 +708,54 @@ Return a JSON object with this exact shape:
 Important: Be fair but encouraging. For 'essay' questions, look for key concepts. For 'fill_blank', allow minor spelling variations unless it's a technical term.`;
 
     case "report-feedback": {
-      const overallScore = Number(req.overallScore ?? 0);
-      const theory = Number(req.theoryScore ?? 0);
-      const practical = Number(req.practicalScore ?? 0);
-      const participation = Number(req.participationScore ?? 0);
-      const classwork = Number(req.classworkScore ?? 0);
-      const assessment = Number(req.assessmentScore ?? 0);
-      const attendance = Number(req.attendanceScore ?? 0);
-      const proficiency = req.proficiencyLevel ?? "intermediate";
+      const score = req.overallScore === undefined || req.overallScore === null || req.overallScore === "" ? null : Number(req.overallScore);
+      const level = score === null || !Number.isFinite(score) ? "" : {
+        top: "excellent. Give a real challenge, not a weakness",
+        strong: "strong, with a little left to reach the top",
+        steady: "fair and moving forward. Be encouraging and clear",
+        pass: "just passed. Be kind, and honest that the basics are not firm",
+        support: "low. Be gentle and honest, never shame the child, and give hope with a first small step",
+      }[remarkBand(score)];
+      const name = req.studentName ?? "The learner";
+      const seen = [
+        req.participationGrade && `In class: ${req.participationGrade}`,
+        req.projectsGrade && `Projects: ${req.projectsGrade}`,
+        req.homeworkGrade && `Homework: ${req.homeworkGrade}`,
+      ].filter(Boolean);
+      const facts = (Array.isArray(req.facts) ? req.facts : req.recommendations ?? []).slice(0, 14).map((fact) => `- ${String(fact).slice(0, 320)}`);
+      const draft = req.commentDraft;
+      const low = score !== null && score < 55;
+      const pronouns = req.gender === "male" ? "he, him, his" : req.gender === "female" ? "she, her" : `none known, so use the name "${name}" and never he or she`;
 
-      // Convert scores to descriptive bands — never expose raw numbers to the AI output
-      const band = (n: number) =>
-        n >= 85
-          ? "outstanding"
-          : n >= 75
-          ? "excellent"
-          : n >= 65
-          ? "very good"
-          : n >= 55
-          ? "good"
-          : n >= 45
-          ? "satisfactory"
-          : n >= 35
-          ? "fair"
-          : n > 0
-          ? "needs improvement"
-          : "not recorded";
+      return `You are a Nigerian class teacher, and also the person families come to for advice. You taught this child all term. The parents are sitting in front of you. Write what you would say to them about this result, for the two comment boxes on the report.
 
-      const overallBand = band(overallScore);
+Child: ${name}
+Words for the child: ${pronouns}
+${req.gradeLevel ? `Class: ${req.gradeLevel}\n` : ""}${req.courseName || req.subject ? `Course: ${req.courseName || req.subject}\n` : ""}Topic: ${req.topic}
+${level ? `This result is ${level}.` : "No total is recorded, so do not say how strong the result is."}
+${seen.length ? `\nWhat the teacher noted (say it in your own words):\n- ${seen.join("\n- ")}\n` : ""}${facts.length ? `\nWhat is known:\n${facts.join("\n")}\n` : ""}
+${draft ? `YOUR OWN NOTES, made from the marks. Every fact in them is true:
+1. ${String(draft.key_strengths).slice(0, 520)}
+2. ${String(draft.areas_for_growth).slice(0, 520)}
+Say these notes to the parents in your own natural speaking voice. Keep every meaning and keep the same strength of praise or worry. Join short sentences, drop repeats, and add no new fact.
 
-      // Identify weakest/strongest among all 6 WAEC components
-      const allScores = {
-        "Theory/Written Tests": theory,
-        "Classwork & Participation": classwork,
-        "Practical/Projects": practical,
-        "Assignments Submitted": attendance,
-        "Session Attendance": participation,
-        "Mid-term Assessment": assessment,
-      };
-      const sorted = Object.entries(allScores)
-        .filter(([, v]) => v > 0)
-        .sort(([, a], [, b]) => a - b);
-      const weakest = sorted.length > 1 ? sorted[0][0] : "not enough records to say";
-      const strongest = sorted.length > 1 ? sorted[sorted.length - 1][0] : "not enough records to say";
+` : ""}KEY STRENGTHS: ${low ? `the topic was hard for ${name}. Do not say ${name} understands it. Say honestly where things stand, then one true word of encouragement.` : `say where ${name} stands in this topic, then the one thing under "went well" that matters most. If nothing is listed there, end with a short warm word.`}
+AREAS FOR GROWTH: name the ONE need that matters most, kindly and clearly. Then give one small thing to do at home that belongs to this course and needs no computer, or one question the parent can ask ${name}.
 
-      const courseLine = req.courseName ? `Course: "${req.courseName}"` : "";
-      const programLine = req.programName
-        ? `Programme: "${req.programName}"`
-        : "";
-      const contextBlock = [courseLine, programLine].filter(Boolean).join("\n");
+HOW A TEACHER TALKS
+- Speak as "we" to the parents. Short, warm, everyday English. Two or three short sentences in each box, under 300 characters.
+- Be particular to this course and topic. If the sentence would suit any child in any subject, write it again.
+- Use the name once or twice in each box, never "the student" or "the learner".
+- Say only what is written above. Nothing about homework, attendance, projects, behaviour or feelings unless it is listed. Never guess a reason for a mark.
+- No numbers, grades, brackets, religion, or grand report words such as exemplary, commendable, demonstrates, mastery, proficiency, showcases, journey, foster or unlock.
 
-      // Qualifier context — teacher-selected descriptors ground the AI to real observations
-      const qualifierLines = [
-        req.participationGrade
-          ? `Classwork & participation (teacher's observation): "${req.participationGrade}"`
-          : "",
-        req.projectsGrade
-          ? `Projects & practical (teacher's observation): "${req.projectsGrade}"`
-          : "",
-        req.homeworkGrade
-          ? `Assignments & homework (teacher's observation): "${req.homeworkGrade}"`
-          : "",
-      ]
-        .filter(Boolean)
-        .join("\n");
-
-      const recommendationLines = Array.isArray(req.recommendations) && req.recommendations.length > 0
-        ? req.recommendations.filter(Boolean).map(r => `• ${r}`).join("\n")
-        : "";
-
-      // Gender-based pronoun instruction — use student's name as fallback when gender is unknown
-      const pronounInstruction =
-        req.gender === "male"
-          ? `Pronouns: he/him/his — use these consistently instead of "the student"`
-          : req.gender === "female"
-          ? `Pronouns: she/her — use these consistently instead of "the student"`
-          : `Refer to the student by name ("${
-              req.studentName ?? "the student"
-            }") rather than using gendered pronouns`;
-
-      return `You are a Nigerian class teacher who knows this child, writing the two comments on the end-of-term report card. The parents will read them.
-
-Student: "${req.studentName ?? "The student"}"
-${pronounInstruction}
-${contextBlock}
-Current Topic/Module: "${req.topic}"
-Overall performance: ${overallBand}
-Scores by component: Theory=${band(theory)} | Classwork=${band(
-        classwork
-      )} | Practical=${band(practical)} | Assignments=${band(
-        attendance
-      )} | Attendance=${band(participation)} | Mid-term=${band(assessment)}
-Strongest component: ${strongest} | Component needing most attention: ${weakest}
-Proficiency level: ${proficiency}
-${
-  qualifierLines
-    ? `\nTeacher qualifiers (use these to make comments specific and grounded):\n${qualifierLines}`
-    : ""
-}
-${
-  recommendationLines
-    ? `\nKey curriculum growth targets (weave these naturally into actionable advice):\n${recommendationLines}`
-    : ""
-}
-
-RULES — follow strictly:
-1. Write 2 short sentences per section, 3 at most, and no more than 260 characters in each section.
-2. NEVER include numbers, percentages, scores, grades or anything in brackets. The scores are already printed on the card.
-3. Use simple, everyday English that parents and students can easily understand.
-4. Be specific about the course and topic. Put the teacher's observations into your own words; do not copy the phrases as labels.
-5. Sound like a real person talking to a parent: warm, plain and honest. Do not use report-card clichés or grand words such as "exemplary", "commendable", "demonstrates", "mastery", "proficiency", "showcases", "intellectual", "journey", "foster" or "unlock". Use the child's name once, then the pronoun.
-5b. Say ONLY what the information above supports. Never mention anything marked "not recorded", and never invent projects, behaviour, attendance or events.
-6. Key Strengths: celebrate what the student genuinely did well, using the strongest component and teacher qualifiers as evidence.
-7. Areas for Growth: Identify the area for improvement clearly and unambiguously (so the parents/clients know exactly what is lacking), but say it kindly, so the parents know how to help. Give one clear, kind, achievable action the student can take in this specific course, focused on the weakest component and grounded in the teacher's observations.
-8. Do not add religious, faith-based, biblical, or spiritual metaphors unless they are already present in the teacher qualifiers.
+- Do not claim a skill, effort or attitude that is not written above. "Good effort" and "works hard" are claims too.
+- Never write "What went well is", "needs attention" or "The exam was lower than the tests" as a label. Say it as a person would.
 
 Return ONLY this JSON (no extra text):
 {
-  "key_strengths": "2 plain sentences about what the child really did well.",
-  "areas_for_growth": "2 plain sentences: what to work on, and one simple thing to do about it."
+  "key_strengths": "what you would tell the parents went well",
+  "areas_for_growth": "the one need, and how home can help"
 }`;
     }
 

@@ -255,7 +255,7 @@ function CommentArea({ id, value, onValue, placeholder, maxLength }: { id: strin
     className="block min-h-48 w-full resize-none overflow-hidden rounded-xl border border-border bg-background p-3 text-base leading-7 text-foreground" />;
 }
 
-export type CommentBox = { key: string; label: string; about: string; hint: string; value: string; onValue: (value: string) => void; quick: Array<{ label: string; text: string }>; ideas: string[]; onQuick: (text: string) => void; onIdea: (text: string) => void; onClear: () => void; onWrite: () => void };
+export type CommentBox = { key: string; label: string; about: string; hint: string; value: string; onValue: (value: string) => void; quick: Array<{ label: string; text: string }>; /** Things only the teacher has seen. */ seen: Array<{ label: string; text: string }>; ideas: string[]; onQuick: (text: string) => void; onIdea: (text: string) => void; onClear: () => void; onWrite: () => void };
 
 export function LearnerComments({ boxes, limit, max, writing, canWrite, onWrite, onQuickComments, undo, undoWords, disabled }: {
   boxes: CommentBox[];
@@ -283,7 +283,7 @@ export function LearnerComments({ boxes, limit, max, writing, canWrite, onWrite,
         </div>
         <div className="space-y-4 p-1.5 sm:p-4">
           {undo && <p role="status" className="flex items-center justify-between gap-3 rounded-xl border border-amber-500/30 bg-amber-500/10 px-3 text-sm"><span className="py-2">{undoWords}</span><button type="button" onClick={undo} className={LINK}>Undo</button></p>}
-          {!canWrite && <p className="text-sm text-muted-foreground">Add a mark first. Then comments can be written for you.</p>}
+          <p className="px-1 text-sm text-muted-foreground">{canWrite ? 'Written from the marks, the course and the topics taught. Add what you have seen yourself.' : 'Add a mark first. Then comments can be written for you.'}</p>
           {boxes.map((box, i) => (
             <div key={box.key} className={`space-y-3 rounded-xl border border-l-4 border-border p-2.5 sm:p-4 ${i === 0 ? 'border-l-emerald-600' : 'border-l-amber-500'}`}>
               <div className="flex items-start justify-between gap-2">
@@ -300,15 +300,20 @@ export function LearnerComments({ boxes, limit, max, writing, canWrite, onWrite,
                   <button type="button" aria-label={`Clear: ${box.label}`} onClick={box.onClear} className={LINK}>Clear</button>
                 </div>
               )}
-              <div role="group" aria-label={`Quick words: ${box.label}`} className="flex flex-wrap gap-2">
-                {box.quick.map(({ label, text }) => {
-                  const used = box.value.includes(text);
-                  return <button key={label} type="button" aria-pressed={used} title={text} onClick={() => box.onQuick(text)} className={`min-h-11 rounded-full border px-3 sm:px-3.5 text-sm font-semibold ${used ? i === 0 ? toneOf(100) : toneOf(40) : 'border-border bg-card text-foreground hover:bg-muted'}`}><span aria-hidden="true">{used ? '✓ ' : '+ '}</span>{label}</button>;
-                })}
-              </div>
+              {([['From the marks', box.quick], ['What you have seen', box.seen]] as const).map(([title, words]) => words.length > 0 && (
+                <div key={title} role="group" aria-label={`${title}: ${box.label}`}>
+                  <p className="mb-1.5 text-sm font-semibold text-muted-foreground">{title}</p>
+                  <div className="flex flex-wrap gap-2">
+                    {words.map(({ label, text }) => {
+                      const used = box.value.includes(text);
+                      return <button key={label} type="button" aria-pressed={used} title={text} onClick={() => box.onQuick(text)} className={`min-h-11 rounded-full border px-3 text-sm font-semibold sm:px-3.5 ${used ? i === 0 ? toneOf(100) : toneOf(40) : 'border-border bg-card text-foreground hover:bg-muted'}`}><span aria-hidden="true">{used ? '✓ ' : '+ '}</span>{label}</button>;
+                    })}
+                  </div>
+                </div>
+              ))}
               {box.ideas.length > 0 && (
                 <details>
-                  <summary className="flex min-h-11 cursor-pointer items-center text-sm font-semibold text-primary">Suggestions for these marks ({box.ideas.length})</summary>
+                  <summary className="flex min-h-11 cursor-pointer items-center text-sm font-semibold text-primary">Other ways to say it ({box.ideas.length})</summary>
                   <ul className="space-y-2">
                     {box.ideas.map((idea) => <li key={idea}><button type="button" onClick={() => box.onIdea(idea)} className="flex min-h-11 w-full gap-2 rounded-xl border border-border bg-muted/40 px-3 py-2.5 text-left text-sm leading-6 hover:border-primary/40 hover:bg-primary/5"><span aria-hidden="true" className="font-bold text-primary">{box.value === idea ? '✓' : '+'}</span>{idea}</button></li>)}
                   </ul>
