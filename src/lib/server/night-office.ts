@@ -1,0 +1,186 @@
+import { stillInside } from '@/lib/classes/still-inside';
+import { logAudit } from '@/lib/audit/log';
+import { deliverNotificationsOnce } from '@/lib/notifications/deliver-once';
+import { carryClassOffering, FOLLOWS } from '@/lib/reports/class-offering';
+import { allRows } from '@/lib/supabase/fetch-all-rows';
+import { schoolCalendarDate } from '@/lib/timetable/sessions-from-slots';
+
+/**
+ * What the office does overnight without being asked, and the one note about it.
+ * It only does what can be undone and what the records already prove. Marks,
+ * published results, releases and deleting always wait for a person.
+ */
+const DAY = 86_400_000;
+export const EMPTY_DAYS = 14;
+/** More than this at once is a sign that something else is wrong, so a person looks first. */
+export const MOST_IN_ONE_NIGHT = 8;
+const PUT_AWAY = 'class_put_away_empty';
+const LAST_NOTE = 'night_note_last_counts';
+
+type Term = { start_date: string; end_date: string };
+type EmptyInput = {
+  classes: Array<{ id: string; name: string; status: string | null; created_at: string | null }>;
+  /** Learners whose account names the class and is switched on. */
+  attached: Array<{ id: string; class_id: string }>;
+  register: any[];
+  /** Classes with names still waiting to join. */
+  waiting: ReadonlySet<string>;
+  /** When this job last put a class away. Somebody who brought it back wants it. */
+  putAwayBefore: ReadonlyMap<string, string>;
+  terms: readonly Term[];
+  today: string;
+};
+
+const at = (value: unknown) => Date.parse(String(value ?? '')) || 0;
+function grouped<T>(rows: T[], key: (row: T) => string): Map<string, T[]> {
+  const out = new Map<string, T[]>();
+  for (const row of rows) {
+    const list = out.get(key(row));
+    if (list) list.push(row); else out.set(key(row), [row]);
+  }
+  return out;
+}
+
+/** Holidays never count: a class is only empty once a term has been running without anybody in it. */
+export function classesToPutAway(input: EmptyInput): Array<{ id: string; name: string }> {
+  const term = input.terms.find((t) => t.start_date <= input.today && input.today <= t.end_date);
+  if (!term) return [];
+  const people = grouped(input.attached, (row) => row.class_id);
+  const register = grouped(input.register, (row) => row.class_id);
+  return input.classes.filter((room) => {
+    if (room.status !== 'active' || input.waiting.has(room.id)) return false;
+    const rows = register.get(room.id) ?? [];
+    if (stillInside(room.id, (people.get(room.id) ?? []).map((p) => p.id), rows).inside.length > 0) return false;
+    const lastEvent = Math.max(at(room.created_at), ...rows.flatMap((r) => [at(r.started_at), at(r.reinstated_at), at(r.ended_at)]));
+    if (at(input.putAwayBefore.get(room.id)) > lastEvent) return false;
+    return at(input.today) - Math.max(lastEvent, at(term.start_date)) >= EMPTY_DAYS * DAY;
+  }).map(({ id, name }) => ({ id, name }));
+}
+
+async function read<T = any>(query: any, what: string): Promise<T[]> {
+  const { data, error } = await allRows<any>(query);
+  if (error) throw new Error(`${what}: ${error.message}`);
+  return data ?? [];
+}
+
+export async function putEmptyClassesAway(db: any, today: string): Promise<{ away: string[]; tooMany: number }> {
+  const terms = await read<Term>(db.from('academic_terms').select('id, start_date, end_date').lte('start_date', today).gte('end_date', today).order('id'), 'terms');
+  if (!terms.length) return { away: [], tooMany: 0 };
+  const [classes, attached, register, waiting, before] = await Promise.all([
+    read(db.from('classes').select('id, name, status, created_at').eq('status', 'active').order('id'), 'classes'),
+    read(db.from('portal_users').select('id, class_id').eq('role', 'student').eq('is_active', true).not('is_deleted', 'is', true).not('class_id', 'is', null).order('id'), 'learners'),
+    read(db.from('class_term_rosters').select('id, class_id, student_id, status, started_at, reinstated_at, ended_at').order('id'), 'register'),
+    read(db.from('finance_workspace_records').select('id, record_key').eq('kind', 'class_intake_entry').order('id'), 'waiting names'),
+    read(db.from('audit_logs').select('id, resource_id, created_at').eq('action', PUT_AWAY).order('id'), 'earlier runs'),
+  ]);
+  const putAwayBefore = new Map<string, string>();
+  for (const row of before) if (at(row.created_at) > at(putAwayBefore.get(row.resource_id))) putAwayBefore.set(row.resource_id, row.created_at);
+  const found = classesToPutAway({
+    classes, attached, register, terms, today, putAwayBefore,
+    waiting: new Set(waiting.map((row) => String(row.record_key).split(':')[1])),
+  });
+  if (found.length > MOST_IN_ONE_NIGHT) return { away: [], tooMany: found.length };
+  const away: string[] = [];
+  for (const room of found) {
+    const { data, error } = await db.from('classes').update({ status: 'completed' }).eq('id', room.id).eq('status', 'active').select('id');
+    if (error) { console.error('[night-office] put away', room.id, error.message); continue; }
+    if (!data?.length) continue;
+    await logAudit(db, { action: PUT_AWAY, resourceType: 'class', resourceId: room.id, tableName: 'classes', recordId: room.id, oldValue: 'active', newValue: 'completed' });
+    away.push(room.name);
+  }
+  return { away, tooMany: 0 };
+}
+
+/** This term's unpublished work that still points to the programme its class has left. */
+export async function mendProgrammeLinks(db: any): Promise<number> {
+  const classes = await read(db.from('classes').select('id, term_id, academic_offering_id').not('academic_offering_id', 'is', null).not('term_id', 'is', null).order('id'), 'classes');
+  const byId = new Map(classes.map((row) => [row.id, row]));
+  const stale = new Map<string, number>();
+  for (const table of FOLLOWS) {
+    let query = db.from(table).select('id, class_id, term_id, academic_offering_id').not('academic_offering_id', 'is', null).not('class_id', 'is', null);
+    if (table === 'student_progress_reports') query = query.eq('is_published', false);
+    for (const row of await read(query.order('id'), table)) {
+      const room = byId.get(row.class_id);
+      if (room && row.term_id === room.term_id && row.academic_offering_id !== room.academic_offering_id) stale.set(room.id, (stale.get(room.id) ?? 0) + 1);
+    }
+  }
+  let mended = 0;
+  for (const [classId, count] of stale) {
+    const missed = await carryClassOffering(db, classId);
+    if (missed.length) continue;
+    mended += count;
+    await logAudit(db, { action: 'class_programme_links_mended', resourceType: 'class', resourceId: classId, newValues: { records: count } });
+  }
+  return mended;
+}
+
+export type Counts = Record<string, number>;
+const some = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
+const DECISIONS: Array<[string, (n: number) => string]> = [
+  ['papers', (n) => `${some(n, 'exam paper has', 'exam papers have')} waited over a week for marking`],
+  ['families', (n) => `${some(n, 'child is', 'children are')} joined to more than one parent account`],
+  ['noClass', (n) => `${some(n, 'learner has', 'learners have')} no class`],
+  ['noCourse', (n) => `${some(n, 'class has', 'classes have')} no course`],
+  ['tooMany', (n) => `${n} classes look empty, too many to put away without asking`],
+];
+
+/** Speaks when something was done or something got worse, and on Mondays while work is still waiting. */
+export function nightNote(done: string[], now: Counts, before: Counts, today: string): string | null {
+  const waiting = DECISIONS.filter(([key]) => (now[key] ?? 0) > 0);
+  const worse = waiting.some(([key]) => now[key] > (before[key] ?? 0));
+  const monday = new Date(`${today}T12:00:00Z`).getUTCDay() === 1;
+  if (!done.length && !worse && !(monday && waiting.length)) return null;
+  return [
+    done.length ? `Done for you: ${done.join('; ')}.` : '',
+    waiting.length ? `Needs you: ${waiting.map(([key, say]) => say(now[key])).join('; ')}.` : 'Nothing needs you.',
+  ].filter(Boolean).join(' ').slice(0, 500);
+}
+
+async function count(query: any, what: string): Promise<number> {
+  const { count: n, error } = await query;
+  if (error) throw new Error(`${what}: ${error.message}`);
+  return n ?? 0;
+}
+
+export async function runNightOffice(db: any, now = new Date()): Promise<{ note: string | null; errors: string[] }> {
+  const today = schoolCalendarDate(now);
+  const errors: string[] = [];
+  const attempt = async <T,>(work: () => Promise<T>, otherwise: T): Promise<T> => {
+    try { return await work(); } catch (cause) { errors.push(cause instanceof Error ? cause.message : String(cause)); return otherwise; }
+  };
+
+  const { away, tooMany } = await attempt(() => putEmptyClassesAway(db, today), { away: [], tooMany: 0 });
+  const mended = await attempt(() => mendProgrammeLinks(db), 0);
+  // The tidy-up job has just run; its own count is used, but never an old one.
+  const { data: tidy } = await db.from('cron_job_health').select('last_success_at, last_result').eq('job_name', 'integrity-sweep').maybeSingle();
+  const tidied: Counts = tidy && now.getTime() - at(tidy.last_success_at) < DAY / 2 ? tidy.last_result ?? {} : {};
+  const weekAgo = new Date(now.getTime() - 7 * DAY).toISOString();
+  const head = { count: 'exact', head: true };
+  const papers = await attempt(() => count(db.from('cbt_sessions').select('id', head).eq('needs_grading', true).lt('end_time', weekAgo), 'papers'), 0);
+  const noClass = await attempt(() => count(db.from('portal_users').select('id', head).eq('role', 'student').eq('is_active', true).not('is_deleted', 'is', true).is('class_id', null), 'learners'), 0);
+  const noCourse = await attempt(() => count(db.from('classes').select('id', head).eq('status', 'active').is('current_course_id', null).not('term_id', 'is', null), 'courses'), 0);
+
+  const done = [
+    away.length ? `put away ${some(away.length, 'empty class', 'empty classes')} (${away.slice(0, 3).join(', ')}${away.length > 3 ? ' and others' : ''})` : '',
+    mended ? `corrected the programme on ${some(mended, 'record', 'records')}` : '',
+    tidied.siblingsLinked ? `joined ${some(tidied.siblingsLinked, 'child', 'children')} to a parent already on file` : '',
+    tidied.gradesRepaired ? `corrected ${some(tidied.gradesRepaired, 'learner’s grade', 'learners’ grades')}` : '',
+  ].filter(Boolean);
+  const counts: Counts = { papers, noClass, noCourse, tooMany, families: Number(tidied.duplicateParentLinks ?? 0) };
+
+  const { data: saved } = await db.from('app_settings').select('value').eq('key', LAST_NOTE).maybeSingle();
+  const before: Counts = await attempt(async () => JSON.parse(saved?.value || '{}'), {});
+  const note = nightNote(done, counts, before, today);
+  if (note) {
+    const { data: office, error } = await db.from('portal_users').select('id').eq('role', 'admin').eq('is_active', true).not('is_deleted', 'is', true);
+    if (error) errors.push(error.message);
+    const sent = await deliverNotificationsOnce(db, (office ?? []).map((person: any) => ({
+      user_id: person.id, title: 'Your morning note', message: note, type: 'info', is_read: false, action_url: '/dashboard/office',
+    })), { sourceType: 'night_note', sourceId: 'office', version: today }, { replaceUnread: true });
+    if (sent.error) errors.push(sent.error);
+  }
+  const { error: saveError } = await db.from('app_settings')
+    .upsert({ key: LAST_NOTE, value: JSON.stringify(counts), updated_at: now.toISOString() }, { onConflict: 'key' });
+  if (saveError) errors.push(saveError.message);
+  return { note, errors };
+}

@@ -378,6 +378,9 @@ export function OfficeDeskPanel({ embedded = false }: Props) {
                   <li>It records what was sent and whether it arrived.</li>
                   <li>It groups replies into one customer history.</li>
                   <li>It assigns ordinary work to available staff on duty.</li>
+                  <li>It puts away classes that stay empty for two weeks of term, and brings one back when a learner joins.</li>
+                  <li>It corrects records that still point to a class&apos;s old programme.</li>
+                  <li>It sends you a short morning note when it did something or something needs you.</li>
                   <li>It raises late, failed, private, or unusual work for a person.</li>
                   <li>It respects finance controls and marketing permission.</li>
                 </ul>

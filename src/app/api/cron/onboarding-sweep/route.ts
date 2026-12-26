@@ -24,6 +24,7 @@ import { alertFanoutFailures } from '@/lib/server/cron-fanout-alerts';
 import { claimDailyGuard, claimHourlyGuard, recordFanoutResult } from '@/lib/server/cron-daily-guard';
 import { queuePrepareTeaching } from '@/lib/academic/prepare-teaching';
 import { finishForgottenSittings } from '@/lib/cbt/finish-sitting';
+import { runNightOffice } from '@/lib/server/night-office';
 import {
   retryPaidCredentialDelivery,
   retryUnonboardedPaidStudent,
@@ -91,6 +92,13 @@ async function handle(req: NextRequest) {
       for (const slow of DAILY_SLOW) Object.assign(fan, await fanoutCrons(req.url, [slow]));
       await recordFanoutResult(admin as any, FANOUT_RESULT_KEY, 'onboarding-sweep', fan);
       console.log('[onboarding-sweep] fan-out:', fan);
+      // After the tidy-up, so the morning note can tell what it did.
+      try {
+        const night = await runNightOffice(admin);
+        if (night.note || night.errors.length) console.log('[onboarding-sweep] night office:', night);
+      } catch (cause) {
+        console.error('[onboarding-sweep] night office failed:', cause);
+      }
       const failed = fanoutFailures(fan);
       if (failed.length) {
         await claim.release(`fan-out failure: ${failed.map(([p, r]) => `${p}=${r}`).join(', ')}`);

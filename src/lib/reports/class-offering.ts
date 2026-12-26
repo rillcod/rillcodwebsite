@@ -11,7 +11,7 @@ export async function offeringOfClass(db: any, classId: string | null | undefine
   return { academic_offering_id: data.academic_offering_id, offering_period_id: data.offering_period_id ?? null };
 }
 
-const FOLLOWS = ['lesson_plans', 'assignments', 'cbt_exams', 'flashcard_decks', 'student_progress_reports'] as const;
+export const FOLLOWS = ['lesson_plans', 'assignments', 'cbt_exams', 'flashcard_decks', 'student_progress_reports'] as const;
 
 /**
  * After a class moves to another programme, its work of the present term moves

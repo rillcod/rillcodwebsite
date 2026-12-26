@@ -214,6 +214,8 @@ async function upsertClassTermRoster(
   // whose term_id was still pointing at Third Term never stamp stale term IDs onto new rosters.
   let effectiveTermId = cls.term_id ?? null;
   if (status === 'active') {
+    // A class that was put away is in use again as soon as somebody joins it.
+    await admin.from('classes').update({ status: 'active' }).eq('id', cls.id).eq('status', 'completed');
     const { getSessionBoundary } = await import('@/lib/academic/session-scope');
     const boundary = getSessionBoundary();
     const { data: liveTerm } = await admin
